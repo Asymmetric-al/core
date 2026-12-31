@@ -27,6 +27,7 @@ export interface DataToolsBinding {
   readonly findImport: FindImport;
   readonly accessRequests: AccessRequests;
   readonly checkAnyKind?: DataToolsPorts["checkAnyKind"];
+  readonly hasClearedManageHolder?: DataToolsPorts["hasClearedManageHolder"];
   readonly beforeImportRead?: (importId: string) => Promise<void>;
   readonly readStatus?: ReadImportStatus;
   readonly addedTabs?: readonly AddedTab[];

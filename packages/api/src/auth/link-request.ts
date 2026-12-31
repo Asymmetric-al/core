@@ -17,8 +17,7 @@ import { z } from "zod";
 
 import { generateProviderToken } from "./auth-links";
 import type { ProviderTokenKind } from "./auth-links";
-import { readAuthSender } from "./auth-mail";
-import type { AuthMail, AuthSender } from "./auth-mail";
+import type { AuthMail } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { issuanceLeaseKey, issuanceLimitKeys } from "./issuance-keys";
 import {
@@ -27,6 +26,8 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
+import { readNamedSender } from "./organization-name";
+import type { NamedSender } from "./organization-name";
 import {
   noStoreJson,
   readEmail,
@@ -92,7 +93,7 @@ export interface LinkRequest {
   address: string | null;
   addressTenantId: string | null;
   visitor: string | null;
-  sender: AuthSender;
+  sender: NamedSender;
 }
 
 interface Refusal {
@@ -134,7 +135,7 @@ export interface MailedLink {
   keepsEntryGift: boolean;
   admit: (request: LinkRequest) => Promise<boolean>;
   issue?: typeof issueProtectedLink;
-  mail: (request: LinkRequest) => LinkText | Promise<LinkText | null>;
+  mail: (request: LinkRequest) => LinkText | null;
   answers: MailAskAnswers;
 }
 
@@ -147,7 +148,7 @@ async function issueAndSend(
   dispatch: LinkMail,
   holdForSend: () => Promise<boolean>,
 ): Promise<string> {
-  const mailTo = await link.mail(request);
+  const mailTo = link.mail(request);
 
   if (mailTo === null) {
     return "unavailable";
@@ -362,7 +363,7 @@ async function issueQuietly(
       return;
     }
 
-    const sender = await readAuthSender(chosen.tenantId);
+    const sender = await readNamedSender(chosen.tenantId);
 
     if (!sender) {
       return;

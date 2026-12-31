@@ -2,6 +2,7 @@ import { prefixPath } from "@asym/database/app-base-path";
 import { STAFF_DEADLINES_HEADER } from "@asym/database/session-activity";
 import {
   isSessionCookieName,
+  sessionCookieClears,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
   SESSION_CACHE_HEADERS,
@@ -21,6 +22,7 @@ import { reportAccessDiagnostic } from "./access-diagnostics";
 import { getBearerToken, getUserBearerToken } from "./bearer";
 import { confirmedSessionEnd } from "./confirmed-session-end";
 import { safeNextParam } from "./demo-login";
+import { donorRedirectSearch } from "./donor-redirect";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
   e2eAuthCookieNamesToRead,
@@ -77,6 +79,11 @@ import {
   matchesListedRoute,
   matchesProtectedPrefix,
 } from "./route-matching";
+import {
+  isSharedDonorHost,
+  isSharedDonorPage,
+  sharedDonorDestination,
+} from "./shared-donor-address";
 import { readBearerStaffSession } from "./staff-bearer-session";
 import {
   isActivitySignal,
@@ -124,6 +131,7 @@ export interface AuthMiddlewareOptions {
   unauthorizedRedirectTo?: string;
   unassignedDonorRedirectTo?: string;
   suspendedDonorRedirectTo?: string;
+  donorAccountOrigin?: (tenantId: string) => Promise<string | null>;
   operatorRedirectTo?: string;
   allowedRoles?: readonly UserRole[];
   roleClass?: RoleClass;
@@ -365,7 +373,7 @@ function buildUnauthenticatedRedirectUrl(
 
   const next = shouldPreserveNext
     ? safeNextParam(
-        `${request.nextUrl.pathname}${request.nextUrl.search || ""}`,
+        `${request.nextUrl.pathname}${donorRedirectSearch(request)}`,
       )
     : null;
 
@@ -941,6 +949,63 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       return supabaseResponse;
     }
 
+    if (
+      user &&
+      options.donorAccountOrigin &&
+      !accountTenantId &&
+      !nameTenantId &&
+      isSharedDonorPage(request)
+    ) {
+      const destination = await sharedDonorDestination(
+        request,
+        user.id,
+        supabase,
+        options.donorAccountOrigin,
+      );
+
+      if (destination.kind === "account") {
+        if (destination.endSession) {
+          await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+          await session.settle();
+
+          const clears = sessionCookieClears(policy, [
+            ...carried,
+            ...request.cookies.getAll(),
+            ...supabaseResponse.cookies.getAll(),
+          ]);
+
+          for (const write of clears) {
+            supabaseResponse.cookies.set(
+              write.name,
+              write.value,
+              write.options,
+            );
+          }
+        }
+
+        return withSessionFrom(
+          NextResponse.redirect(destination.target, {
+            headers: {
+              ...SESSION_CACHE_HEADERS,
+              "Referrer-Policy": "no-referrer",
+            },
+          }),
+          supabaseResponse,
+        );
+      }
+
+      if (destination.kind === "unavailable") {
+        return withSessionFrom(sessionUnavailable(request), supabaseResponse);
+      }
+
+      return pathname === unauthorizedRedirectTo
+        ? supabaseResponse
+        : redirectWithCookies(
+            buildRedirectUrl(request, unauthorizedRedirectTo),
+            supabaseResponse,
+          );
+    }
+
     let userId = user?.id ?? null;
     let bypassSession: E2EAuthSession | null = null;
 
@@ -1032,7 +1097,23 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     if (isAuthRoute) {
       if (user && redirectAuthenticatedTo) {
-        if (!tenantAddress && allowedRoles && allowedRoles.length > 0) {
+        const requestedNext = safeNextParam(
+          request.nextUrl.searchParams.get("next"),
+        );
+
+        const openCheckout =
+          roleClass === "donor" &&
+          pathname === loginPath &&
+          requestedNext?.split("?")[0] === "/checkout" &&
+          !isProtectedRoute("/checkout", protectedRoutePrefixes) &&
+          isSharedDonorHost(request);
+
+        if (
+          !openCheckout &&
+          !tenantAddress &&
+          allowedRoles &&
+          allowedRoles.length > 0
+        ) {
           const roleSnapshot = resolveUserRole
             ? await resolveUserRole(
                 userRoleLookup(
@@ -1053,10 +1134,6 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             );
           }
         }
-
-        const requestedNext = safeNextParam(
-          request.nextUrl.searchParams.get("next"),
-        );
 
         return redirectWithCookies(
           buildRedirectUrl(request, requestedNext ?? redirectAuthenticatedTo),

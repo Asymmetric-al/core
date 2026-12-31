@@ -10,7 +10,16 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   DataGridPanel,
@@ -994,6 +1003,40 @@ describe("DataGridPanel", () => {
       vi.restoreAllMocks();
     });
 
+    it("numbers a virtual table and moves by logical index beyond rendered rows", () => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+        480,
+      );
+
+      const { container } = render(
+        <Grid
+          data={FIRST_PAGE}
+          virtual={{ height: 480, estimateSize: 48, indexedRows: true }}
+        />,
+      );
+
+      const table = screen.getByRole("table");
+      expect(table.getAttribute("aria-rowcount")).toBe("51");
+      expect(screen.queryByRole("grid")).toBeNull();
+      const first = screen.getByRole("button", { name: "Person 1" });
+      expect(first.closest("tr")?.getAttribute("aria-rowindex")).toBe("2");
+      first.focus();
+      fireEvent.keyDown(first, { key: "End", ctrlKey: true });
+
+      const scroller = container.querySelector(
+        '[data-slot="data-grid-table-viewport"]',
+      );
+
+      assert.isNotNull(scroller);
+      fireEvent.scroll(scroller, { target: { scrollTop: 40 * 48 } });
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Person 50" }),
+      );
+      expect(
+        document.activeElement?.closest("tr")?.getAttribute("aria-rowindex"),
+      ).toBe("51");
+    });
+
     it("asks again after the rows are replaced by as many different rows", () => {
       const onFetchMore = vi.fn<() => void>();
       const grid = virtualGrid(onFetchMore);
@@ -1264,6 +1307,41 @@ describe("DataGridViewToggle", () => {
 });
 
 describe("DataGridSearch", () => {
+  it("keeps a trailing space through a debounced echo but replaces a draft on external navigation", () => {
+    vi.useFakeTimers();
+
+    try {
+      const onValueChange = vi.fn<(value: string) => void>();
+
+      const search = (value: string) => (
+        <DataGridSearch
+          label="Search people"
+          value={value}
+          onValueChange={onValueChange}
+          debounceMs={250}
+        />
+      );
+
+      const { rerender } = render(search(""));
+      const input = screen.getByRole("searchbox");
+      fireEvent.change(input, { target: { value: "Jordan " } });
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      rerender(search("Jordan"));
+      expect(input).toHaveProperty("value", "Jordan ");
+      fireEvent.change(input, { target: { value: "Jordan H" } });
+      rerender(search("Previous"));
+      expect(input).toHaveProperty("value", "Previous");
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("Jordan ");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("debounces typing, clears immediately and adopts external resets", () => {
     vi.useFakeTimers();
     const onValueChange = vi.fn<() => void>();
@@ -1313,4 +1391,69 @@ describe("DataGridSearch", () => {
     expect(input.getAttribute("enterkeyhint")).toBe("search");
     expect(screen.getAllByRole("button", { name: /clear/i })).toHaveLength(1);
   });
+
+  it("cancels a waiting debounced search when cleared within the delay", () => {
+    vi.useFakeTimers();
+
+    try {
+      const onValueChange = vi.fn<(value: string) => void>();
+
+      render(
+        <DataGridSearch
+          label="Search people"
+          value=""
+          onValueChange={onValueChange}
+          debounceMs={250}
+        />,
+      );
+
+      const input = screen.getByRole("searchbox", { name: "Search people" });
+      fireEvent.change(input, { target: { value: "may" } });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(onValueChange).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("");
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+test("reports the first visible card for a shareable page cursor", () => {
+  const visible = vi.fn<(index: number) => void>();
+
+  const respond =
+    vi.fn<(items: { target: Element; isIntersecting: boolean }[]) => void>();
+
+  function observeCards(
+    handler: (items: { target: Element; isIntersecting: boolean }[]) => void,
+  ) {
+    respond.mockImplementation(handler);
+
+    return { observe: vi.fn(), disconnect: vi.fn() };
+  }
+
+  vi.stubGlobal("IntersectionObserver", observeCards);
+
+  try {
+    render(
+      <Grid
+        view="list"
+        virtual={{ height: 460, onFirstVisibleRowChange: visible }}
+      />,
+    );
+    const cards = screen.getAllByRole("listitem");
+    const second = cards[1];
+    assert.isDefined(second);
+    respond([{ target: second, isIntersecting: true }]);
+    expect(visible).toHaveBeenLastCalledWith(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

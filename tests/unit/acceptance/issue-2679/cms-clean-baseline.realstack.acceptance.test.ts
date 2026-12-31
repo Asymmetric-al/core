@@ -23,6 +23,8 @@ const SIXTH = "20261125_120829_clean_baseline";
 const TARGET_TABLES = [
   "_pages_v",
   "_pages_v_rels",
+  "forms",
+  "forms_rels",
   "media",
   "media_rels",
   "navigation",
@@ -44,6 +46,7 @@ const TARGET_TABLES = [
 
 const TARGET_SEQUENCES = [
   "_pages_v_rels_id_seq",
+  "forms_rels_id_seq",
   "media_rels_id_seq",
   "navigation_rels_id_seq",
   "pages_rels_id_seq",
@@ -116,7 +119,7 @@ function applySupabaseChain(url: string) {
   }
 }
 
-function migratePayload(url: string, count?: number) {
+function migratePayload(url: string, count?: number | "down") {
   const result = spawnSync(
     "bun",
     [
@@ -329,6 +332,29 @@ describe.skipIf(!ADMIN_URL)(
       expect(again.ok).toBe(false);
       expect(again.message).toContain("not the prototype");
       expect(catalog(db.url).tables).toEqual(TARGET_TABLES);
+    });
+
+    it("rolls the empty forms migration back without changing earlier tables and reapplies it", async () => {
+      const { migrations } =
+        await import("../../../../apps/admin/src/migrations");
+
+      const index = migrations.findIndex(
+        ({ name }) => name === "20261229_025838_page_forms",
+      );
+
+      expect(index).toBeGreaterThan(0);
+      const db = clone("forms");
+      expect(migratePayload(db.url, index).ok).toBe(true);
+      const before = catalog(db.url);
+      const priorEntries = ledger(db.url);
+      expect(before.tables).not.toContain("forms");
+      expect(migratePayload(db.url, index + 1).ok).toBe(true);
+      expect(catalog(db.url).tables).toContain("forms");
+      expect(migratePayload(db.url, "down").ok).toBe(true);
+      expect(catalog(db.url)).toEqual(before);
+      expect(ledger(db.url)).toEqual(priorEntries);
+      expect(migratePayload(db.url, index + 1).ok).toBe(true);
+      expect(catalog(db.url).tables).toContain("forms");
     });
 
     it("test 12: the upgraded database equals a fresh replay, and holds exactly the target's tables, sequences and enums", async () => {

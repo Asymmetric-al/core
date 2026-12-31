@@ -38,6 +38,7 @@ const pageOnly = new Map([
   ["hero", "Hero"],
   ["cards", "Cards"],
   ["faq", "FAQ"],
+  ["form", "Form"],
   ["impact-stats", "Impact statistics"],
 ]);
 

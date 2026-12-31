@@ -37,7 +37,10 @@ try {
     return file;
   });
 
-  await payload.db.migrate({ migrations: steps });
+  await (process.argv[2] === "down"
+    ? payload.db.migrateDown()
+    : payload.db.migrate({ migrations: steps }));
+
   process.stdout.write("MIGRATED\n");
 } catch (error) {
   code = 1;

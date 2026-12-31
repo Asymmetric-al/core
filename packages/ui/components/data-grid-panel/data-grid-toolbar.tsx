@@ -1,7 +1,7 @@
 "use client";
 
 import { LayoutGrid, LayoutList, Search, Settings2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useDataGridPanelShowsCards } from "./data-grid-panel-layout";
 import { DataGridColumnVisibility } from "../reui/data-grid/data-grid-column-visibility";
@@ -26,6 +26,7 @@ export interface DataGridSearchProps {
   label: string;
   /** Debounce in ms before `onValueChange` fires while typing. */
   debounceMs?: number;
+  normalizeInput?: (text: string) => string;
   className?: string;
 }
 
@@ -36,37 +37,51 @@ export function DataGridSearch({
   placeholder = "Search…",
   label,
   debounceMs = 0,
+  normalizeInput,
   className,
 }: DataGridSearchProps) {
   const [draft, setDraft] = useState(value);
   const [syncedValue, setSyncedValue] = useState(value);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
 
-  // Adopt external resets (e.g. a "Reset filters" action) without an effect.
+  const [pending, setPending] = useState<{
+    text: string;
+    send: (text: string) => void;
+  } | null>(null);
+
   if (value !== syncedValue) {
     setSyncedValue(value);
-    setDraft(value);
+    setSent(null);
+
+    if (value !== sent && value !== sent?.trim()) {
+      setDraft(value);
+      setPending(null);
+    }
   }
 
-  useEffect(
-    () => () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-      }
-    },
-    [],
-  );
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const commit = (next: string) => {
-    setDraft(next);
-
-    if (timer.current) {
-      clearTimeout(timer.current);
+    if (pending) {
+      timer = setTimeout(() => {
+        setSent(pending.text);
+        setPending(null);
+        pending.send(pending.text);
+      }, debounceMs);
     }
 
+    return () => clearTimeout(timer);
+  }, [debounceMs, pending]);
+
+  const commit = (text: string) => {
+    const next = normalizeInput ? normalizeInput(text) : text;
+    setDraft(next);
+
     if (debounceMs > 0 && next !== "") {
-      timer.current = setTimeout(() => onValueChange(next), debounceMs);
+      setPending({ text: next, send: onValueChange });
     } else {
+      setPending(null);
+      setSent(next);
       onValueChange(next);
     }
   };

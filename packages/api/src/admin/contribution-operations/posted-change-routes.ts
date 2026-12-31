@@ -9,7 +9,10 @@ import {
   APPROVAL_OWNERSHIP_MODES,
   secondApproverAmountSchema,
 } from "./approval-policy-answer";
+import { onlinePaymentSchema, onlinePaymentText } from "./online-payment";
+import { donorChangeEffect } from "./posted-change-effect";
 import { POSTED_CHANGE_ACTIONS } from "./types";
+import type { PostedChangeAction } from "./types";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ApiHttpError,
@@ -20,6 +23,11 @@ import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
 
 const confirmation = { reason: z.string(), confirmed: z.boolean() };
+
+const reviewedVersion = z.string().min(1).optional();
+
+const REVIEW_CHANGED =
+  "What the donor will see has changed. Read it again, then confirm.";
 
 const policy = z.strictObject({
   ownershipMode: z.enum(APPROVAL_OWNERSHIP_MODES),
@@ -44,12 +52,14 @@ const change = z.strictObject({
   direct: z.boolean().default(false),
   execute: z.boolean().default(false),
   revision: z.number().int().nonnegative(),
+  reviewedVersion,
   ...confirmation,
 });
 
 const decision = z.strictObject({
   requestId: z.guid(),
   decision: z.enum(["approve", "reject"]),
+  reviewedVersion,
   ...confirmation,
 });
 
@@ -62,9 +72,47 @@ const splitPreview = z.strictObject({
   revision: wholeNumber.pipe(z.int32().nonnegative()),
 });
 
+const effectQuestion = z.union([
+  z.strictObject({
+    giftId: z.guid(),
+    revision: z.int32().nonnegative(),
+    action: z.enum(POSTED_CHANGE_ACTIONS),
+    proposal: z.record(z.string(), z.unknown()),
+  }),
+  z.strictObject({
+    giftId: z.guid(),
+    revision: z.int32().nonnegative(),
+    requestId: z.guid(),
+  }),
+]);
+
+function requireProposalCapability(
+  auth: AuthenticatedContext,
+  action: PostedChangeAction,
+) {
+  if (action === "refund") {
+    requireCapability(auth, "contributions.run_refunds");
+  } else if (!hasContextCapability(auth, "contributions.apply_corrections")) {
+    requireCapability(auth, "contributions.request_corrections");
+  }
+}
+
+function onlinePaymentRefusal(details?: string | null) {
+  const fallback =
+    "This amount is higher than the online payment left for this gift.";
+
+  try {
+    const payment = onlinePaymentSchema.parse(JSON.parse(details ?? "null"));
+
+    return onlinePaymentText(payment)?.refusal ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function result(
   data: Json,
-  error: { code: string; message: string } | null,
+  error: { code: string; message: string; details?: string | null } | null,
   conflict = "The gift or request changed. Refresh it before continuing.",
 ) {
   if (error) {
@@ -72,6 +120,10 @@ function result(
 
     if (staffRefusal) {
       return staffRefusal;
+    }
+
+    if (error.code === "P2671") {
+      throw new ApiHttpError(400, onlinePaymentRefusal(error.details));
     }
 
     if (error.code === "42501" || error.code === "22004") {
@@ -97,7 +149,10 @@ function result(
       error.code === "55000" ||
       error.code === "55P03"
     ) {
-      throw new ApiHttpError(409, conflict);
+      throw new ApiHttpError(
+        409,
+        error.message === REVIEW_CHANGED ? REVIEW_CHANGED : conflict,
+      );
     }
 
     if (error.code === "23505") {
@@ -197,7 +252,7 @@ export function postedChangesHandler(
         );
 
         const { data, error } = await sessionClient.rpc(
-          "apply_posted_gift_item",
+          "apply_reviewed_gift_item",
           {
             p_gift_id: body.giftId,
             p_command: body.key,
@@ -206,6 +261,7 @@ export function postedChangesHandler(
             p_revision: body.revision,
             p_reason: body.reason,
             p_confirmed: body.confirmed,
+            p_reviewed_version: body.reviewedVersion ?? null,
           },
         );
 
@@ -214,18 +270,26 @@ export function postedChangesHandler(
 
       requireChangeCapability(auth, "contributions.request_corrections");
 
-      const { data, error } = await sessionClient.rpc(
-        "request_contribution_change",
-        {
-          p_gift_id: body.giftId,
-          p_action: body.action,
-          p_proposal: { ...body.proposal, reviewedRevision: body.revision },
-          p_reason: body.reason,
-          p_confirmed: body.confirmed,
-          p_key: body.key,
-          p_direct: body.direct,
-        },
-      );
+      const { data, error } = body.direct
+        ? await sessionClient.rpc("request_contribution_change", {
+            p_gift_id: body.giftId,
+            p_action: body.action,
+            p_proposal: { ...body.proposal, reviewedRevision: body.revision },
+            p_reason: body.reason,
+            p_confirmed: body.confirmed,
+            p_key: body.key,
+            p_direct: true,
+          })
+        : await sessionClient.rpc("request_reviewed_gift_change", {
+            p_gift_id: body.giftId,
+            p_command: body.key,
+            p_action: body.action,
+            p_proposal: toJsonObject(body.proposal),
+            p_revision: body.revision,
+            p_reason: body.reason,
+            p_confirmed: body.confirmed,
+            p_reviewed_version: body.reviewedVersion ?? null,
+          });
 
       return result(data, error);
     } catch (error) {
@@ -245,12 +309,13 @@ export const postedChangesPATCH = withOperation(
       const body = decision.parse(await ensureJsonBody(request));
 
       const { data, error } = await sessionClient.rpc(
-        "decide_contribution_change_request",
+        "decide_reviewed_gift_change",
         {
           p_request_id: body.requestId,
           p_decision: body.decision,
           p_reason: body.reason,
           p_confirmed: body.confirmed,
+          p_reviewed_version: body.reviewedVersion ?? null,
         },
       );
 
@@ -300,13 +365,7 @@ export const postedSplitPreviewGET = withOperation(
       const params = new URL(request.url).searchParams;
       const proposed = splitPreview.parse(Object.fromEntries(params));
 
-      if (proposed.action === "refund") {
-        requireCapability(auth, "contributions.run_refunds");
-      } else if (
-        !hasContextCapability(auth, "contributions.apply_corrections")
-      ) {
-        requireCapability(auth, "contributions.request_corrections");
-      }
+      requireProposalCapability(auth, proposed.action);
 
       const { data, error } = await sessionClient.rpc(
         "preview_posted_gift_split",
@@ -319,6 +378,34 @@ export const postedSplitPreviewGET = withOperation(
       );
 
       return result(data, error);
+    } catch (error) {
+      return toErrorResponse(error, "Could not preview a change.", requestId);
+    }
+  },
+  { capability: "admin.gifts.manage" },
+);
+
+export const postedChangeEffectPOST = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
+    try {
+      const asked = effectQuestion.parse(await ensureJsonBody(request));
+
+      if ("action" in asked) {
+        requireProposalCapability(auth, asked.action);
+      }
+
+      const { data, error } = await sessionClient.rpc(
+        "preview_posted_gift_change",
+        {
+          p_gift_id: asked.giftId,
+          p_revision: asked.revision,
+          p_action: "action" in asked ? asked.action : null,
+          p_proposal: "action" in asked ? toJsonObject(asked.proposal) : null,
+          p_request_id: "requestId" in asked ? asked.requestId : null,
+        },
+      );
+
+      return result(error ? null : donorChangeEffect(data), error);
     } catch (error) {
       return toErrorResponse(error, "Could not preview a change.", requestId);
     }

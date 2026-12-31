@@ -206,7 +206,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("only staff readers use public.parties directly, with party lists and merge visibility gated by staff assignment, admin.crm.manage and the selected organization", async () => {
+    it("only staff readers use public.parties directly, with search, party lists and merge visibility gated by staff assignment, admin.crm.manage and the selected organization", async () => {
       const readers = await db.query(`
         select 'policy' as kind, p.polrelid::regclass::text || ' ' || p.polname as name
           from pg_policy p
@@ -235,6 +235,10 @@ describe.skipIf(!ADMIN_URL)(
         {
           kind: "function",
           name: "crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)",
+        },
+        {
+          kind: "function",
+          name: "search_crm_records(uuid,text,integer,uuid[])",
         },
       ]);
     });

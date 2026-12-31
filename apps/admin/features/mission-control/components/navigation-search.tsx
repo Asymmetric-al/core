@@ -2,12 +2,19 @@
 
 import { getNavItemsByRole } from "@asym/config/navigation";
 import type { NavItem, Role } from "@asym/config/navigation";
-import { useOrganizationFundsSummary } from "@asym/database/hooks";
+import { useFixedDocumentScope } from "@asym/database/document-scope";
+import {
+  useAdminCrmSearch,
+  rememberCrmRecord,
+  useOrganizationFundsSummary,
+} from "@asym/database/hooks";
+import { crmSearchPrefix } from "@asym/database/types";
 import { foldForSearch } from "@asym/lib/search-text";
 import {
   useShortcut,
   useShortcutHint,
 } from "@asym/ui/components/primitives/shortcut";
+import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   CommandDialog,
@@ -21,10 +28,20 @@ import {
 } from "@asym/ui/components/shadcn/command";
 import { Kbd } from "@asym/ui/components/shadcn/kbd";
 import { useLoadRetry } from "@asym/ui/hooks";
-import { Landmark, Search } from "lucide-react";
+import {
+  Building2,
+  Church,
+  History,
+  House,
+  Landmark,
+  Search,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { workersHref } from "../workers/worker-view";
 import {
   ALL_TIME_PERIOD,
   RESTRICTION_CLASS_LABELS,
@@ -34,7 +51,11 @@ import {
   pinnedOrganizationFunds,
 } from "./organization-fund-shortcuts";
 
-import type { OrganizationFundSummary } from "@asym/database/types";
+import type {
+  CrmSearchGroup,
+  CrmSearchRecord,
+  OrganizationFundSummary,
+} from "@asym/database/types";
 
 const SEARCH_SHORTCUT = "mod+k";
 const WITHOUT_ACCENTS_SCORE = 0.99;
@@ -46,6 +67,7 @@ interface NavigationCommand {
   icon: NavItem["icon"];
   keywords?: readonly string[];
   fund?: OrganizationFundSummary;
+  record?: CrmSearchRecord;
 }
 
 function pageCommands(item: NavItem): NavigationCommand[] {
@@ -129,6 +151,7 @@ interface FundResults {
 interface NavigationResultsProps {
   inputRef: RefObject<HTMLInputElement | null>;
   items: NavItem[];
+  records?: boolean;
   query: string;
   onSelect: (href: string) => void;
 }
@@ -143,7 +166,8 @@ function NavigationOption({
     command: NavigationCommand;
   }) {
   const optionRef = useRef<HTMLDivElement>(null);
-  const selected = useCommandState((state) => state.value === command.href);
+  const value = command.record?.id ?? command.href;
+  const selected = useCommandState((state) => state.value === value);
 
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -161,8 +185,19 @@ function NavigationOption({
   return (
     <CommandItem
       ref={optionRef}
-      value={command.href}
-      onSelect={() => onSelect(command.href)}
+      value={value}
+      disabled={!command.href}
+      onSelect={() => {
+        if (!command.href) {
+          return;
+        }
+
+        if (command.record) {
+          rememberCrmRecord(command.record.id);
+        }
+
+        onSelect(command.href);
+      }}
     >
       <command.icon aria-hidden />
       {command.fund ? (
@@ -174,13 +209,130 @@ function NavigationOption({
           </span>
         </span>
       ) : (
-        <span>
+        <span className="min-w-0 wrap-anywhere">
           {command.parent
             ? `${command.parent} › ${command.title}`
             : command.title}
         </span>
       )}
+      {command.record?.lifecycleStatus === "archived" && (
+        <Badge variant="secondary">Archived</Badge>
+      )}
+      {command.record && command.record.matchedBy !== "name" && (
+        <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+          {matchLabels[command.record.matchedBy]}
+        </span>
+      )}
     </CommandItem>
+  );
+}
+
+const matchLabels = { email: "Email", phone: "Phone", recent: "Recent" };
+
+const recordKinds = {
+  people: { heading: "People", icon: UserRound },
+  churches: { heading: "Churches", icon: Church },
+  households: { heading: "Households", icon: House },
+  organizations: { heading: "Organizations", icon: Building2 },
+  unknown: { heading: "Kind not known", icon: UsersRound },
+};
+
+function recordHref(record: CrmSearchRecord) {
+  if (record.donorId) {
+    return `/crm?${new URLSearchParams({ donor: record.donorId })}`;
+  }
+
+  if (record.workerId) {
+    return workersHref("all", record.workerId);
+  }
+
+  if (!record.canOpenList) {
+    return "";
+  }
+
+  return `/crm?${new URLSearchParams({
+    q: crmSearchPrefix(record.displayName.trim()),
+    filter: JSON.stringify({ and: [] }),
+  })}`;
+}
+
+function recordCommand(record: CrmSearchRecord, kind: CrmSearchGroup["kind"]) {
+  return {
+    record,
+    title: record.displayName,
+    href: recordHref(record),
+    icon: record.matchedBy === "recent" ? History : recordKinds[kind].icon,
+  };
+}
+
+function RecordResults({
+  query,
+  inputRef,
+  onSelect,
+}: Pick<NavigationResultsProps, "query" | "inputRef" | "onSelect">) {
+  const { groups, recent, loading, failed } = useAdminCrmSearch(query);
+
+  if (loading || failed) {
+    return (
+      <div role="status" className="px-3 py-2 text-sm text-muted-foreground">
+        {failed ? "Couldn’t load records. Try again." : "Searching records…"}
+      </div>
+    );
+  }
+
+  const found = new Map(
+    groups.flatMap(({ kind, records }) =>
+      records.map((record) => [record.id, { kind, record }] as const),
+    ),
+  );
+
+  const matches = recent.flatMap((id) => {
+    const hit = found.get(id);
+
+    return hit?.record.isRecent
+      ? [recordCommand({ ...hit.record, matchedBy: "recent" }, hit.kind)]
+      : [];
+  });
+
+  const option = (command: NavigationCommand) => (
+    <NavigationOption
+      key={command.record?.id}
+      command={command}
+      inputRef={inputRef}
+      onSelect={onSelect}
+    />
+  );
+
+  return (
+    <>
+      <CommandEmpty>No matching pages, funds or records.</CommandEmpty>
+      {matches.length > 0 && (
+        <CommandGroup heading="Recent records">
+          {matches.map(option)}
+        </CommandGroup>
+      )}
+      {[false, true].map((archived) =>
+        groups.map(({ kind, records }) => {
+          const others = records.filter(
+            (record) =>
+              !record.isRecent &&
+              (record.lifecycleStatus === "archived") === archived,
+          );
+
+          const heading = archived
+            ? `Archived ${recordKinds[kind].heading.toLowerCase()}`
+            : recordKinds[kind].heading;
+
+          return (
+            others.length > 0 && (
+              <CommandGroup key={kind} heading={heading}>
+                {others.map((record) => option(recordCommand(record, kind)))}
+              </CommandGroup>
+            )
+          );
+        }),
+      )}
+    </>
   );
 }
 
@@ -192,6 +344,7 @@ function NavigationResults({
   funds,
   fundPeriod,
   fundNotice,
+  records,
 }: NavigationResultsProps & FundResults) {
   const pinned = pinnedOrganizationFunds(funds ?? []);
   const pinnedIds = new Set(pinned.map((fund) => fund.id));
@@ -241,8 +394,16 @@ function NavigationResults({
     <>
       {hasFundMatches && fundNotice}
       <CommandList>
-        <CommandEmpty>No matching pages. Try another page name.</CommandEmpty>
         {options}
+        {records ? (
+          <RecordResults
+            query={query}
+            inputRef={inputRef}
+            onSelect={onSelect}
+          />
+        ) : (
+          <CommandEmpty>No matching pages. Try another page name.</CommandEmpty>
+        )}
       </CommandList>
     </>
   );
@@ -316,6 +477,24 @@ export function MissionControlNavigationSearch({
   const items = getNavItemsByRole(role, capabilities, granted);
 
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
+  const scope = useFixedDocumentScope();
+
+  const canSeeRecords = Boolean(
+    scope && capabilities?.includes("admin.crm.manage"),
+  );
+
+  const buttonLabel = canSeeRecords
+    ? "Search pages and records in Mission Control"
+    : "Search pages in Mission Control";
+
+  const searchLabel = canSeeRecords
+    ? "Search Mission Control pages and records"
+    : "Search Mission Control pages";
+
+  const placeholder = canSeeRecords
+    ? "Search pages and records…"
+    : "Search pages…";
+
   const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;
 
   const Results =
@@ -344,7 +523,7 @@ export function MissionControlNavigationSearch({
           : null,
       );
     },
-    { description: "Search Mission Control pages", overlay: inputRef },
+    { description: searchLabel, overlay: inputRef },
   );
 
   return (
@@ -354,13 +533,13 @@ export function MissionControlNavigationSearch({
           variant="outline"
           size="sm"
           className="w-full"
-          aria-label="Search pages in Mission Control"
+          aria-label={buttonLabel}
           aria-keyshortcuts={shortcut.ariaKeyshortcuts}
           onClick={(event) => openSearch(event.currentTarget)}
         >
           <span className="flex flex-1 items-center gap-2 text-muted-foreground">
             <Search aria-hidden className="size-4" />
-            Search pages…
+            {canSeeRecords ? "Search…" : "Search pages…"}
           </span>
           <Kbd aria-hidden>{shortcut.text}</Kbd>
         </Button>
@@ -369,7 +548,7 @@ export function MissionControlNavigationSearch({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Search pages in Mission Control"
+          aria-label={buttonLabel}
           aria-keyshortcuts={shortcut.ariaKeyshortcuts}
           onClick={(event) => openSearch(event.currentTarget)}
         >
@@ -378,8 +557,13 @@ export function MissionControlNavigationSearch({
       </div>
       <CommandDialog
         title="Mission Control navigation"
-        description="Search the pages available to your role."
-        commandLabel="Search Mission Control pages"
+        description={
+          canSeeRecords
+            ? "Search the pages and records available to your role."
+            : "Search the pages available to your role."
+        }
+        listFit={canSeeRecords && query.trim() ? "dialog" : "default"}
+        commandLabel={searchLabel}
         shouldFilter={false}
         open={open}
         onOpenChange={setOpen}
@@ -391,12 +575,13 @@ export function MissionControlNavigationSearch({
       >
         <CommandInput
           ref={inputRef}
-          aria-label="Search Mission Control pages"
-          placeholder="Search pages…"
+          aria-label={searchLabel}
+          placeholder={placeholder}
           value={query}
           onValueChange={setQuery}
         />
         <Results
+          records={open && canSeeRecords}
           inputRef={inputRef}
           items={items}
           query={query.trim()}

@@ -10,6 +10,10 @@ export const PASSWORD_RECOVERY_WINDOW_SECONDS = 60 * 60;
 
 const CLOCK_SKEW_SECONDS = 60;
 
+export type MailboxProofMethod = "recovery" | "otp";
+
+const RECOVERY_ONLY: readonly MailboxProofMethod[] = ["recovery"];
+
 type AmrEntryClaim = {
   readonly method?: unknown;
   readonly timestamp?: unknown;
@@ -26,6 +30,7 @@ function isAmrEntryClaim(value: unknown): value is AmrEntryClaim {
 export function passwordRecoveryStartedAt(
   amr: AuthenticationMethodsClaim,
   nowSeconds: number,
+  methods: readonly MailboxProofMethod[] = RECOVERY_ONLY,
 ): number | null {
   if (!Array.isArray(amr)) {
     return null;
@@ -41,7 +46,7 @@ export function passwordRecoveryStartedAt(
     const { method, timestamp } = entry;
 
     if (
-      method === "recovery" &&
+      methods.some((accepted) => accepted === method) &&
       isNumeric(timestamp) &&
       timestamp <= nowSeconds + CLOCK_SKEW_SECONDS &&
       nowSeconds - timestamp <= PASSWORD_RECOVERY_WINDOW_SECONDS &&
@@ -57,8 +62,9 @@ export function passwordRecoveryStartedAt(
 export function passwordRecoverySecondsLeft(
   amr: AuthenticationMethodsClaim,
   nowSeconds: number,
+  methods: readonly MailboxProofMethod[] = RECOVERY_ONLY,
 ): number | null {
-  const latest = passwordRecoveryStartedAt(amr, nowSeconds);
+  const latest = passwordRecoveryStartedAt(amr, nowSeconds, methods);
 
   if (latest === null) {
     return null;

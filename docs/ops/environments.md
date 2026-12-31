@@ -669,11 +669,16 @@ environment, leave Preview unset, and redeploy; the release owner's runbook is
 
 ### 5.10 Donor account addresses (`DONOR_ACCOUNT_ZONE`)
 
-Each organization's donor account has its own address, `<label>.<zone>`. The
-donor app reads the zone at run time. Unset, no such address exists: the shared
+Each organization's donor account has its own address, `<label>.<zone>`. Set the
+zone before building and running the donor app. Unset, no such address exists: the shared
 address and every other address in use answer as they did before the variable,
 and a name two or more labels below a Core name answers `503`
 ([ADR 0024](../../packages/auth/docs/adr/0024-the-donor-account-address-names-the-organization.md)).
+
+Leave both `DONOR_ACCOUNT_ZONE` and `donor_account_zone` unset in every
+environment until the release that gives each organization's donor account
+its own login is live and is the oldest release you would roll back to.
+The values below apply only after that point.
 
 | Environment | Value on the `donor` project               |
 | ----------- | ------------------------------------------ |
@@ -685,7 +690,9 @@ and a name two or more labels below a Core name answers `503`
 The admin and missionary projects do not need it. One bare lower-case host, with
 a port only under `localhost`.
 
-Set it last. Do these in order, first for development:
+Register each organization's donor account address separately with the payment provider before offering wallet payments there.
+
+Once the release condition is met, follow these steps in order, starting with development.
 
 1. Release the app and the migration that adds `private.donor_account_names`
    with the variable unset. Nothing changes for anybody. Read the labels back
@@ -710,7 +717,9 @@ Set it last. Do these in order, first for development:
 8. Set `DONOR_ACCOUNT_ZONE` on the `donor` project for this environment and
    redeploy the donor app.
 9. Check one organization's address, an unknown name under the zone (`404`), the
-   shared address, and the donor link on one organization's website.
+   shared address, and the donor link on one organization's website. Sign
+   in on the shared address as a donor of one organization. The browser
+   should open that organization's address and ask for a separate sign-in.
 10. Last, add `donor_account_zone` with the same value to this environment's entry
     in `scripts/release/core-surface-hosts.json` and release. The release writes
     it to `private.core_surface_hosts.account_zone` and reads it back
@@ -732,9 +741,12 @@ to create an account from a checkout during those steps, and finishes it from th
 email, can land on the donor portal instead of the checkout. No gift is lost: it
 stays in the browser tab where it was begun, and the person can go on there.
 
-Leave both settings unset, in every environment, until the release that gives
-each organization's donor account its own login is live and is the oldest
-release you would go back to.
+On these addresses a donor signs in with a link or a code by mail. The auth
+server counts those sign-ins for each internet address, over all organizations:
+30 at once, then one every ten seconds. Many donors at one event share one
+address, so before step 8 set the auth server's `rate_limit_verify` to 300 (Auth,
+Rate Limits, token verifications), which then allows one every second. A person
+above the limit is asked to wait a minute, and the same link or code works then.
 
 Development has no entry in that file: until WP11 it uses the production
 release's database, so steps 10 and 11 are for production, and links that
@@ -754,9 +766,11 @@ person asks for a new one. Then unset the variable and redeploy the donor app.
 An older release does not clear the zone, because it does not know the column,
 so clear it with this release first.
 
-The addresses then answer `503`, the shared address works as before, and a
-person signed in on an organization's address signs in once more there. The DNS
-records, the certificate and the labels stay. The down file of the migration keeps the labels
+The addresses then answer `503` and the shared address works as before.
+Website pages loaded before the change still lead to an organization's
+address. Reload those pages to get links to the shared address. A person
+signed in only at an organization signs in again on the shared address. The DNS records, the
+certificate and the labels stay. The down file of the migration keeps the labels
 too, so an address never passes to another organization while its own exists.
 
 See Vercel's

@@ -1,4 +1,5 @@
 import { agentEndpointIssuer } from "@asym/api/agent-access/connections-open";
+import { ownDonorOrigin } from "@asym/api/auth/donor-account-origin";
 import { isAgentPath } from "@asym/auth/agent-paths";
 import { isUnswitchedDonorAddress } from "@asym/auth/core-names";
 import {
@@ -103,6 +104,7 @@ const authOptions: AuthMiddlewareOptions = {
   suspendedDonorRedirectTo: "/auth/monthly-gifts",
   rootRedirect: { signedOut: "/login" },
   roleClass: "donor",
+  donorAccountOrigin: ownDonorOrigin,
   allowedRoles: ["donor"],
   resolveUserRole: resolveUserRoleFromDatabase,
 };

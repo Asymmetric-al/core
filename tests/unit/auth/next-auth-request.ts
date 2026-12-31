@@ -3,6 +3,7 @@ import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
 import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { appendMutableCookies } from "next/dist/server/web/spec-extension/adapters/request-cookies";
 import { NextRequest } from "next/server";
 import { assert } from "vitest";
 
@@ -13,7 +14,7 @@ interface ResponseTasks {
   failures: unknown[];
 }
 
-export function createAuthRequests() {
+export function createAuthRequests({ keepsCookies = false } = {}) {
   const responses: ResponseTasks[] = [];
 
   function inRequest(
@@ -71,7 +72,18 @@ export function createAuthRequests() {
     });
 
     return workAsyncStorage.run(work, () =>
-      workUnitAsyncStorage.run(store, () => handle(input)),
+      workUnitAsyncStorage.run(store, async () => {
+        const answer = await handle(input);
+
+        if (!keepsCookies) {
+          return answer;
+        }
+
+        const kept = new Response(answer.body, answer);
+        appendMutableCookies(kept.headers, store.mutableCookies);
+
+        return kept;
+      }),
     );
   }
 

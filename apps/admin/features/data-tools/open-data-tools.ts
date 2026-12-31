@@ -29,6 +29,7 @@ export async function openDataTools(
     findImport: binding.findImport,
     accessRequests: binding.accessRequests,
     checkAnyKind: binding.checkAnyKind ?? signedInKindCheck(auth),
+    hasClearedManageHolder: binding.hasClearedManageHolder,
   });
 
   const decision = await area.decide(subject);

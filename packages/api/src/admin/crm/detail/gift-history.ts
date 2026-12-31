@@ -43,6 +43,7 @@ export interface BuildCrmGiftHistoryRowInput {
     | null;
   corrections?: SharedContributionCorrectionInput[];
   designationSet?: ContributionDesignationSet;
+  askedForAnonymity?: boolean;
   hasProviderCharge?: boolean;
   /**
    * Refund classification and availability basis (#265). The refundable basis is the ORIGINAL
@@ -86,7 +87,6 @@ export function buildCrmGiftHistoryRow(
       ? {
           id: stagedGift.id,
           status: stagedGift.status,
-          receipt_status: stagedGift.receipt_status,
           crm_post_status: stagedGift.crm_post_status,
           gift_date: stagedGift.gift_date,
         }
@@ -106,12 +106,7 @@ export function buildCrmGiftHistoryRow(
     ? projectCurrentReceiptFields(staged, current.receiptStatus, delivery)
     : staged;
 
-  const actionReceiptStatus =
-    stagedGift &&
-    delivery &&
-    (delivery.factsVersion !== null || delivery.state === "withheld")
-      ? receiptStatusForAction(shared, delivery)
-      : stagedGift?.receipt_status;
+  const actionReceiptStatus = receiptStatusForAction(shared, delivery);
 
   // Inline operations reuse the exact availability derivation contribution
   // detail uses, so blocked reasons and risk levels stay identical (#270).
@@ -120,7 +115,7 @@ export function buildCrmGiftHistoryRow(
       ? {
           id: stagedGift.id,
           status: stagedGift.status,
-          receiptStatus: actionReceiptStatus ?? null,
+          receiptStatus: actionReceiptStatus,
           giftDate: stagedGift.gift_date,
           paidAt: stagedGift.paid_at,
         }
@@ -173,6 +168,7 @@ export function buildCrmGiftHistoryRow(
       ? (stagedGift?.twenty_record_id ?? null)
       : null,
     inlineActions,
+    isAnonymous: input.askedForAnonymity === true,
     receiptLabel: receipt.label,
     receiptDisplayStatus: receipt.status,
   };
@@ -267,6 +263,7 @@ export function buildCrmPostedGiftHistoryRow(
     twentyRecordId: null,
     inlineActions: { nextBestActionType: null, entries: [] },
     postedOnly: true,
+    isAnonymous: gift.is_anonymous === true,
   };
 
   if (gift.recorded_outside_asym) {

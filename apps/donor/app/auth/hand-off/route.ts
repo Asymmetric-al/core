@@ -1,1 +1,1 @@
-export { handOffGET as GET } from "@asym/api/auth/website-hand-off";
+export { GET } from "@asym/api/auth/hand-off";

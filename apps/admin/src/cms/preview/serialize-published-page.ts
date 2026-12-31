@@ -1,3 +1,5 @@
+import { formPreview, MISSING_FORM } from "@asym/lib/cms/public-form";
+import { idOf } from "../tenancy/reference-id";
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { resolvePublicCmsCtaHref } from "@asym/lib/cms/public-page";
 
@@ -21,6 +23,8 @@ const HEX_UUID =
 
 export type WebStudioPreviewDocument = Pick<PublicCmsPage, "content"> & {
   articleDate?: JsonBodyValue;
+  tenant?: JsonBodyValue;
+  site?: JsonBodyValue | { readonly id: string };
   family?: JsonBodyValue;
   fundId?: JsonBodyValue;
   id?: JsonBodyValue;
@@ -45,6 +49,8 @@ type SerializedPublicMedia = {
 };
 
 type PublicPageContext = {
+  tenant: JsonBodyValue;
+  site: string | null;
   pageType: string | null;
   missionaryId: string | null;
   fundId: string | null;
@@ -179,6 +185,27 @@ function serializePublicBlock(
   }
 
   switch (blockType) {
+    case "form": {
+      const { form } = value;
+
+      if (
+        isJsonBodyRecord(form) &&
+        isString(pageContext.tenant) &&
+        form.tenant === pageContext.tenant &&
+        pageContext.site &&
+        idOf(form.site) === pageContext.site &&
+        form.locale === "en"
+      ) {
+        const checked = formPreview.safeParse(form);
+
+        if (checked.success) {
+          return { ...base, ...checked.data };
+        }
+      }
+
+      return { ...base, previewProblem: MISSING_FORM };
+    }
+
     case "hero": {
       const primaryCtaLabel = readOptionalString(value.primaryCtaLabel);
 
@@ -340,6 +367,8 @@ export function serializePublishedPageLike(
     summary: isString(doc.summary) ? doc.summary : null,
     content: doc.content,
     layout: serializePublicLayout(doc.layout, {
+      site: idOf(doc.site),
+      tenant: doc.tenant,
       pageType,
       missionaryId,
       fundId,

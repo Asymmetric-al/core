@@ -13,6 +13,7 @@ import {
   REVIEW_WORDS,
   SECOND_STOPPED,
   SENDING_STOPPED,
+  VALUE_WORDS,
   STATUS_WORDS,
   STEP_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
@@ -22,11 +23,12 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -34,6 +36,8 @@ import {
 import type { ReactNode, RefObject } from "react";
 
 import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
+import { DiscardDate } from "../components/discard-date";
+import { DiscardDraft, DiscardedDraft } from "./discard-draft";
 import { RequestAccess } from "../components/request-access";
 import { GroupCounts } from "./group-counts";
 import { DownloadRows } from "./download-rows";
@@ -52,9 +56,12 @@ import type {
   ChoiceStep,
   EarlierChoices,
   LeftChoices,
+  News,
+  UnsavedChoices,
 } from "./choice-saves";
 import { decideColumn } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
+import { ValuesStep } from "./values-step";
 import { ColumnsStep } from "./columns-step";
 import { FileStep } from "./file-step";
 import type { FileUploads } from "./file-uploads";
@@ -71,8 +78,16 @@ import {
 import { ApartFileChoice } from "./header-row";
 import { ImportHistory } from "./import-history";
 import { nextTurn, readInTurn } from "./import-turns";
-import { checkOf, isReady, useKeptStep } from "./kept-step";
-import type { KeptColumns, KeptStep, Place } from "./kept-step";
+import {
+  canMatchValues,
+  checkOf,
+  isReady,
+  useKeptStep,
+  optionColumns,
+} from "./kept-step";
+import type { KeptColumns, KeptStep, OwnPick, Place } from "./kept-step";
+import { useOwnPicks } from "./own-picks";
+import type { OwnPicks } from "./own-picks";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import {
   askForImportAgain,
@@ -92,6 +107,7 @@ import { useDecisions } from "./use-decisions";
 import { useSayPhase } from "./use-say-phase";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import {
+  closedSteps,
   stuckSteps,
   unsavedChoices,
   useEarlierChoices,
@@ -113,14 +129,10 @@ interface Sending {
   readonly uploadId: string | undefined;
 }
 
-interface News {
-  readonly happened: string;
-  readonly nextStep?: string;
-}
-
 const STEP_OF = {
   choose: "file",
   file: "file",
+  values: "values",
   columns: "columns",
   review: "review",
   results: "review",
@@ -138,6 +150,7 @@ const STATE_OF: Partial<
 const HEADINGS: Record<Place, string> = {
   choose: FILE_WORDS.choose,
   file: FILE_WORDS.nameRow,
+  values: VALUE_WORDS.heading,
   columns: COLUMN_WORDS.confirm,
   review: STEP_WORDS.review,
   results: STEP_WORDS.review,
@@ -241,6 +254,22 @@ function reasonOf({ file }: Prepared): string {
     : STEP_WORDS.lettersFirst;
 }
 
+function valuesStep(view: ImportAnswer): StepperStep[] {
+  if (optionColumns(view).length === 0) {
+    return [];
+  }
+
+  if (!canMatchValues(view)) {
+    return [notYet("values", STEP_WORDS.values, VALUE_WORDS.first)];
+  }
+
+  return [
+    view.plan?.needsFixing === 0
+      ? finished("values", STEP_WORDS.values)
+      : toDo("values", STEP_WORDS.values),
+  ];
+}
+
 function preparingSteps(view: ImportAnswer): StepperStep[] {
   const { plan, prepared } = view;
   const { file, columns } = STEP_WORDS;
@@ -267,16 +296,24 @@ function preparingSteps(view: ImportAnswer): StepperStep[] {
     (prepared.idReport ?? []).length === 0
       ? finished("file", file)
       : toFix("file", file),
-    plan === null && checkOf(view) === null
+    plan === null && checkOf(view) === null && !canMatchValues(view)
       ? toDo("columns", columns)
       : finished("columns", columns),
-    reviewStep(view, STEP_WORDS.columnsFirst),
+    ...valuesStep(view),
+    reviewStep(
+      view,
+      canMatchValues(view) ? VALUE_WORDS.changed : STEP_WORDS.columnsFirst,
+    ),
   ];
 }
 
 function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
   if (step === "file") {
     return prepared?.file ? "file" : "choose";
+  }
+
+  if (step === "values") {
+    return "values";
   }
 
   return step === "columns" ? "columns" : "review";
@@ -381,6 +418,11 @@ const fileKeyOf = ({ prepared }: ImportAnswer) =>
     prepared?.mapping?.sheet,
   ]);
 
+const PICKED_ON = {
+  mode: "review",
+  value: "values",
+} as const satisfies Record<OwnPick["about"], ChoiceStep>;
+
 const NEXT_PLACE: ReadonlyMap<string | undefined, Place> = new Map([
   ["row", "columns"],
   ["columns", "review"],
@@ -390,6 +432,35 @@ const SAVED_STEP: ReadonlyMap<string | undefined, ChoiceStep> = new Map([
   ["row", "file"],
   ["columns", "columns"],
 ]);
+
+const LEAVES: ReadonlyMap<string | undefined, readonly Place[]> = new Map([
+  ["check", ["values", "review"]],
+  ["columns", ["columns"]],
+  ["letters", ["file"]],
+  ["read", ["file"]],
+  ["row", ["file"]],
+  ["separator", ["file"]],
+]);
+
+function whyGone(
+  step: ChoiceStep,
+  { refusals }: ChoiceSaves,
+  choices: UnsavedChoices,
+): News | undefined {
+  const error = refusals[step]?.error ?? null;
+  const why = refusalOf(error);
+
+  if (why === undefined || isSignedOut(error) || isOutOfDate(error)) {
+    return {
+      happened: COLUMN_WORDS.noLongerFits,
+      nextStep: PAGE_WORDS.showsLatest,
+    };
+  }
+
+  return choices[step].finished.length > 0
+    ? undefined
+    : { happened: why.error, nextStep: why.nextStep };
+}
 
 function builtFrom(
   view: ImportAnswer,
@@ -402,6 +473,13 @@ function builtFrom(
 
   if (place === "columns" && columns !== null) {
     return `${columns.key}/${columns.partSavedIn}`;
+  }
+
+  if (place === "values") {
+    return JSON.stringify([
+      fileKeyOf(view),
+      optionColumns(view).map(({ column }) => column),
+    ]);
   }
 
   if (place === "review") {
@@ -510,6 +588,7 @@ function OpenImport({
   view,
   turn,
   kept,
+  picks,
   saves,
   isLost,
   heading,
@@ -529,6 +608,7 @@ function OpenImport({
   view: ImportAnswer;
   turn: number;
   kept: KeptStep;
+  picks: OwnPicks;
   saves: ChoiceSaves;
   isLost: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
@@ -546,6 +626,7 @@ function OpenImport({
   onRowAccess: (current: boolean) => void;
 }) {
   const { place, columns, apart } = kept;
+  const statusId = useId();
 
   const [sending, setSending] = useState<Sending>();
   const [savedTurn, setSavedTurn] = useState(0);
@@ -579,6 +660,7 @@ function OpenImport({
   const forgetNews = () => {
     setNews(undefined);
     setSending(undefined);
+    saves.tell(undefined);
   };
 
   const announce = useStatusAnnouncer();
@@ -590,8 +672,9 @@ function OpenImport({
     onRowAccess,
     onRunRefused: () => revalidate("confirm"),
     onSaved: async (answer, { same }) => {
-      kept.ownSave(answer.revision);
-      const next = NEXT_PLACE.get(same.split("/", 1)[0]);
+      const [asked] = same.split("/", 1);
+      const next = NEXT_PLACE.get(asked);
+      kept.leave(LEAVES.get(asked) ?? [], answer.revision);
 
       if (answer.revision === view.revision && next !== undefined) {
         kept.pick(next);
@@ -676,9 +759,23 @@ function OpenImport({
     setMessage(undefined);
   }
 
-  const savedStep = SAVED_STEP.get(change.variables?.same.split("/", 1)[0]);
+  const lastAsked = change.variables?.same;
+  const savedStep = SAVED_STEP.get(lastAsked?.split("/", 1)[0]);
 
   const currentError = savedStep !== undefined || applies ? change.error : null;
+
+  const reason = useRef<HTMLDivElement>(null);
+
+  const resumeGone =
+    change.isError &&
+    lastAsked?.startsWith("run/resume/") === true &&
+    !view.resume;
+
+  useEffect(() => {
+    if (resumeGone && document.activeElement === document.body) {
+      (reason.current ?? heading.current)?.focus();
+    }
+  }, [heading, resumeGone]);
 
   const refused = refusalOf(currentError)?.code;
   const readingChanged = view.readingChanged === true;
@@ -689,40 +786,65 @@ function OpenImport({
   const decided = decidedIn(view, columns);
   const resetsEdits = kept.resetsEdits;
 
+  const readsValues =
+    useIsFetching({
+      queryKey: [...importKey(view.id, view.hidden), "values"],
+    }) > 0;
+
   const hasUnsaved =
     place === "columns"
       ? columns?.hasDraft === true
       : row?.unsaved !== undefined;
 
-  const changedMeanwhile =
-    (place === "columns" ? columns : row)?.changedMeanwhile === true;
-
   const lateStep = isOutOfDate(change.error) ? savedStep : undefined;
+  const shut = closedSteps(view);
 
   const choices = unsavedChoices(
     view,
     kept,
+    picks,
     decided,
     (step) => step === lateStep || saves.refusals[step]?.holds === true,
   );
 
   const waits =
     change.isPending ||
+    decisions.busy ||
+    !counted ||
     behind ||
     isUnread ||
     view.confirmed ||
     prepared === null;
 
   useLayoutEffect(() => {
-    saves.offer(view.revision, kept.state, choices, waits);
+    for (const own of picks.gone) {
+      const why = whyGone(PICKED_ON[own.about], saves, choices);
+
+      if (why !== undefined) {
+        saves.tell(why);
+      }
+    }
+
+    if (picks.gone.length > 0) {
+      picks.drop(picks.gone);
+    }
+
+    saves.offer(
+      view.revision,
+      { draft: kept.state, picks: picks.picks },
+      choices,
+      waits,
+    );
   });
 
   const isSaving =
     saves.isSaving ||
     (!waits && CHOICE_STEPS.some((step) => choices[step].due.length > 0));
 
+  const isDraft = place === "columns" || place === "file";
+
   const chosenOn =
-    place === "columns" || place === "file" ? STEP_OF[place] : undefined;
+    place === "choose" || place === "results" ? undefined : STEP_OF[place];
 
   const keepsChoices =
     hasUnsaved &&
@@ -751,7 +873,20 @@ function OpenImport({
   const refusalOn = (step: ChoiceStep) =>
     settled(saves.refusals[step], choices[step]);
 
-  const refusal = chosenOn && refusalOn(chosenOn);
+  const hasOwn = isDraft
+    ? hasUnsaved
+    : chosenOn !== undefined &&
+      shut[chosenOn] === undefined &&
+      choices[chosenOn].finished.length > 0;
+
+  const changedMeanwhile =
+    chosenOn !== undefined &&
+    (isDraft || hasOwn) &&
+    choices[chosenOn].changedMeanwhile;
+
+  const refusal =
+    chosenOn && (isDraft || hasOwn) ? refusalOn(chosenOn) : undefined;
+
   const ownError = refusal?.holds === true ? refusal.error : null;
   const choiceError = keepsChoices ? change.error : ownError;
 
@@ -760,16 +895,39 @@ function OpenImport({
       choices[step].isApart ? refusalOn(step)?.error : undefined,
     ).find((error) => error !== undefined) ?? null;
 
-  const isHeld = hasUnsaved && (choiceError !== null || changedMeanwhile);
+  const isHeld = hasOwn && (choiceError !== null || changedMeanwhile);
 
   const stuck = stuckSteps(choices);
-  const stuckElsewhere = stuck.filter((step) => step !== chosenOn);
+
+  const stuckElsewhere = stuck.filter(
+    (step) => step !== chosenOn || shut[step] !== undefined,
+  );
+
+  const chosen = {
+    file: row,
+    columns,
+    values: picks.values,
+    review: picks.modes,
+  };
 
   const letGo = (step: ChoiceStep) => {
     saves.letGo(step);
 
     if (step === lateStep) {
       change.reset();
+    }
+  };
+
+  const onPicked = (step: "review" | "values", isOnlyOne: boolean) => {
+    forgetNews();
+    kept.stay(step);
+
+    if (change.isError) {
+      change.reset();
+    }
+
+    if (isOnlyOne) {
+      letGo(step);
     }
   };
 
@@ -827,8 +985,8 @@ function OpenImport({
   const unsavedNotice = (
     <>
       <UnsavedNotice
-        error={chosenOn === undefined ? null : (choiceError ?? apartError)}
-        changedMeanwhile={chosenOn !== undefined && changedMeanwhile}
+        error={isDraft ? (choiceError ?? apartError) : choiceError}
+        changedMeanwhile={changedMeanwhile}
         apart={
           apartFile === null ? (
             apartChoices
@@ -839,8 +997,9 @@ function OpenImport({
             </>
           )
         }
+        picks={picks.named.filter(({ step: on }) => on === chosenOn)}
         hasUnsaved={isHeld}
-        busy={change.isPending || reading}
+        busy={change.isPending || reading || readsValues}
         onSave={() => {
           const save = async () => {
             if (choiceError !== null && !isOutOfDate(choiceError)) {
@@ -848,7 +1007,7 @@ function OpenImport({
             }
 
             if (chosenOn !== undefined) {
-              (chosenOn === "columns" ? columns : row)?.takeNewest();
+              chosen[chosenOn]?.takeNewest();
               letGo(chosenOn);
             }
           };
@@ -858,7 +1017,7 @@ function OpenImport({
         }}
         onShowSaved={() => {
           if (chosenOn !== undefined) {
-            (chosenOn === "columns" ? columns : row)?.showSaved();
+            chosen[chosenOn]?.showSaved();
             letGo(chosenOn);
           }
 
@@ -867,14 +1026,15 @@ function OpenImport({
       />
       <UnsavedElsewhere
         steps={stuckElsewhere}
-        nextStep={place === "review" ? REVIEW_WORDS.saveFirst : undefined}
+        closed={shut}
+        saveFirst={place === "review" ? REVIEW_WORDS.saveFirst : undefined}
         onGo={(step) => {
           pick(step);
         }}
         onShowSaved={
           place === "review"
             ? () => {
-                for (const step of stuck) {
+                for (const step of stuckElsewhere) {
                   for (const each of choices[step].finished) {
                     each.drop();
                   }
@@ -892,9 +1052,14 @@ function OpenImport({
 
   const savedStatus = (
     <SavedStatus
+      id={statusId}
       isSaving={isSaving}
       hasSaved={saves.hasSaved && !hasOpenWork(choices)}
-      isHeld={isHeld || stuck.some((step) => step === chosenOn)}
+      isHeld={
+        isHeld ||
+        stuck.some((step) => step === chosenOn) ||
+        (place === "values" && !isSaving && choices.values.finished.length > 0)
+      }
     />
   );
 
@@ -902,8 +1067,13 @@ function OpenImport({
     (step) => choices[step].finished.length > 0,
   );
 
+  const isUnseen = saves.savedIn > view.revision;
+  const waitsToShow = isUnseen ? PAGE_WORDS.saved : undefined;
+
   const unsavedOnReview =
-    isSaving || isWaiting ? COLUMN_WORDS.saving : undefined;
+    isSaving || isWaiting ? COLUMN_WORDS.saving : waitsToShow;
+
+  const newestSaved = Math.max(view.revision, saves.savedIn);
 
   const requested = change.variables?.requestedRead;
 
@@ -938,15 +1108,15 @@ function OpenImport({
   };
 
   const checkAgain = () => {
-    if (!step.busy) {
+    if (!step.busy && !isSaving) {
       heading.current?.focus();
       step.change({
-        same: `check/${view.revision}`,
+        same: `check/${newestSaved}`,
         carryOut: async (operationId) =>
           await checkRows({
             importId: view.id,
             operationId: operationId(0),
-            expectedRevision: view.revision,
+            expectedRevision: newestSaved,
           }),
       });
     }
@@ -972,14 +1142,21 @@ function OpenImport({
 
   const showsResults = shown === "results" && plan !== null;
 
+  const isSaidAbove =
+    shown === "review" &&
+    view.cannotConfirm !== null &&
+    view.cannotConfirm.happened === refusalOf(currentError)?.error;
+
   const problem = (
     <Problem
+      ref={reason}
       error={
         keepsChoices ||
         isOver ||
         readRefreshed ||
         confirmedSince ||
-        (readingChanged && refused === "check_out_of_date")
+        (readingChanged && refused === "check_out_of_date") ||
+        isSaidAbove
           ? null
           : currentError
       }
@@ -995,10 +1172,20 @@ function OpenImport({
   );
 
   const wasStopped = sending !== undefined && sending.at !== view.revision;
-  const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
+
+  const saysHidden = kept.hidesValues && !stuckElsewhere.includes("values");
+
+  const shownNews: readonly News[] = [
+    news ?? (wasStopped ? SENDING_STOPPED : undefined),
+    saves.told,
+    saysHidden
+      ? { happened: VALUE_WORDS.hidden, nextStep: VALUE_WORDS.showToMatch }
+      : undefined,
+  ].filter((each) => each !== undefined);
 
   return (
     <>
+      <DiscardDate notice={view.discard} />
       {isUnread || beingPrepared || view.followOnly ? null : (
         <Stepper
           aria-label={STEP_WORDS.steps}
@@ -1018,9 +1205,9 @@ function OpenImport({
       >
         {isUnread ? <p role="status">{PAGE_WORDS.saved}</p> : null}
         {beingPrepared ? <p>{PAGE_WORDS.beingPrepared}</p> : null}
-        {shownNews === undefined ? null : (
-          <Notice title={shownNews.happened} nextStep={shownNews.nextStep} />
-        )}
+        {shownNews.map(({ happened, nextStep }) => (
+          <Notice key={happened} title={happened} nextStep={nextStep} />
+        ))}
         {shown === undefined || view.confirmed ? null : unsavedNotice}
         {readingChanged && (shown === "review" || shown === "columns") ? (
           <ReadingChanged
@@ -1054,7 +1241,9 @@ function OpenImport({
               runDetached(refresh());
             }}
             onRefused={(error) => {
-              if (refusalOf(error)?.code === "changed_elsewhere") {
+              const code = refusalOf(error)?.code;
+
+              if (code === "changed_elsewhere" || code === "import_not_found") {
                 runDetached(refresh());
               }
             }}
@@ -1097,6 +1286,31 @@ function OpenImport({
             {savedStatus}
           </ColumnsStep>
         ) : null}
+        {shown === "values" && canMatchValues(view) ? (
+          <ValuesStep
+            key={fileKeyOf(view)}
+            view={view}
+            busy={step.busy}
+            picks={picks}
+            isHeld={isHeld}
+            upTo={isSaving || waits ? Number.POSITIVE_INFINITY : newestSaved}
+            waits={
+              isSaving ||
+              choices.values.finished.length > 0 ||
+              (isUnseen && isRefreshed)
+            }
+            statusId={statusId}
+            onPicked={(isOnlyOne) => {
+              onPicked("values", isOnlyOne);
+            }}
+            checkAgain={checkAgain}
+            review={() => pick("review")}
+            reload={() => revalidate("step")}
+            reading={reading}
+          >
+            {savedStatus}
+          </ValuesStep>
+        ) : null}
         {shown === "review" && waitsForNewCheck(change.data, view) ? (
           <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
         ) : null}
@@ -1109,7 +1323,7 @@ function OpenImport({
         {shown === "review" && check !== null ? (
           <CheckStatus
             check={check}
-            busy={step.busy}
+            busy={step.busy || isSaving}
             onCheck={checkAgain}
             onReplace={replace}
           />
@@ -1128,6 +1342,13 @@ function OpenImport({
             checkedAgain={checkedAgain}
             counted={counted}
             unsaved={stuck.length > 0 ? unsavedOn(stuck) : unsavedOnReview}
+            modes={picks.modes.shown}
+            onMode={(column, mode) => {
+              onPicked("review", picks.modes.pick(column, mode));
+            }}
+            checkWaits={
+              isSaving || isUnseen || choices.review.finished.length > 0
+            }
             decisions={decisions}
             correction={correction}
             refresh={refresh}
@@ -1136,6 +1357,7 @@ function OpenImport({
             behind={behind}
             onRowAccess={onRowAccess}
             outOfDate={outOfDate}
+            sending={change.isPending ? change.variables.same : undefined}
             onCheck={checkAgain}
             onReplace={replace}
           />
@@ -1160,12 +1382,30 @@ function OpenImport({
               {...step}
               busy={step.busy || behind}
               readImportAgain={readImportAgain}
+              heading={heading}
+              refresh={refresh}
+              onRowAccess={onRowAccess}
             />
             <FieldsNotWritten fields={view.notWritten} />
           </>
         ) : null}
         {showsResults ? null : problem}
       </Section>
+      <DiscardDraft
+        {...step}
+        heading={heading}
+        isOffered={current && isRefreshed && view.mayDiscard === true}
+        busy={
+          step.busy ||
+          behind ||
+          isUnread ||
+          isSaving ||
+          isUnseen ||
+          isWaiting ||
+          hasUnsaved ||
+          sending !== undefined
+        }
+      />
     </>
   );
 }
@@ -1278,7 +1518,8 @@ function CurrentImport({
   });
 
   const kept = useKeptStep(found.data?.view, earlier?.draft, saves.running);
-  const { onRowAccess } = saves;
+  const picks = useOwnPicks(found.data?.view, earlier?.picks, saves.running);
+  const { end, onRowAccess } = saves;
   const refused = isWithdrawn(found.error);
   const isUsed = kept !== null || (refused && !isSignedOut(found.error));
 
@@ -1293,6 +1534,27 @@ function CurrentImport({
   const correction = useCorrectionDraft(found.data?.view, refused);
 
   useSayPhase(shown);
+
+  const discarded = shown?.status.code === "discarded";
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    if (
+      discarded &&
+      wasOpen.current &&
+      document.activeElement === document.body
+    ) {
+      heading.current?.focus();
+    }
+
+    wasOpen.current = shown !== undefined && !discarded;
+  }, [discarded, shown]);
+
+  useLayoutEffect(() => {
+    if (discarded) {
+      end();
+    }
+  }, [discarded, end]);
 
   useLayoutEffect(() => {
     if (withdrawn) {
@@ -1319,6 +1581,10 @@ function CurrentImport({
         <TryAgain query={askOnce} />
       </Problem>
     );
+  }
+
+  if (discarded) {
+    return <DiscardedDraft view={found.data.view} heading={heading} />;
   }
 
   const { turn, view } = found.data;
@@ -1373,6 +1639,7 @@ function CurrentImport({
         onRowAccess={onRowAccess}
         revalidate={(source) => {
           if (source === "confirm") {
+            asked.current = true;
             clearImport(client, importId, "recheck");
 
             return;
@@ -1387,6 +1654,7 @@ function CurrentImport({
         view={view}
         turn={turn}
         kept={kept}
+        picks={picks}
         saves={saves}
         isLost={isLost}
         heading={heading}

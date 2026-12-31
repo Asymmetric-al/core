@@ -68,7 +68,7 @@ const stagedGift = z.object({
     .optional(),
 });
 
-const stagedGiftSchema: z.ZodType<ContributionDetailInput["stagedGift"]> =
+const stagedGiftSchema: z.ZodType<ContributionDetail["stagedGift"]> =
   stagedGift.nullish();
 
 const recurringAgreementSchema = z.object({

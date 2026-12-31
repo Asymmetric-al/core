@@ -343,6 +343,8 @@ describe("party view routes", () => {
       expect(result.status).toBe(200);
       await expect(result.json()).resolves.toMatchObject({
         defaultViewId: expected,
+        userDefaultViewId: mine === own.id ? mine : null,
+        tenantDefaultViewId: shared === recent.id ? shared : null,
         canManageTenantDefaults: true,
       });
     },

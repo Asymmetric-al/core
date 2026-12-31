@@ -225,7 +225,7 @@ function bareTargets(src: string, args: string[]): string[] {
   }
 
   for (const m of body.matchAll(
-    /(?:\bwith|\)\s*,)\s+(\w+)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(/gi,
+    /(?:\bwith(?:\s+recursive)?|\)\s*,)\s+(\w+)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(/gi,
   )) {
     assert.ok(m[1] !== undefined);
     ok.add(m[1].toLowerCase());
@@ -242,6 +242,15 @@ function bareTargets(src: string, args: string[]): string[] {
     return !t.includes(".") && !ok.has(t.toLowerCase()) ? [t] : [];
   });
 }
+
+test("14: a recursive query can reference its own result but still needs qualified tables", () => {
+  expect(
+    bareTargets(
+      "with recursive chain as (select id from public.parents union all select x.id from chain join children x on x.parent = chain.id) select * from chain",
+      [],
+    ),
+  ).toEqual(["children"]);
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "11: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

@@ -125,7 +125,7 @@ describe("the application's not-found route, which Core's names are rewritten to
       expect.objectContaining({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" }),
     );
     expect(page.metadata).toEqual(globalPage.metadata);
-    expect(page.metadata.title).toEqual({ absolute: "Not Found | Give Hope" });
+    expect(page.metadata.title).toEqual({ absolute: "Page not found" });
     expect(page.metadata.robots).toEqual({ index: false });
   });
 

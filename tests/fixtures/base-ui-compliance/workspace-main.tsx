@@ -4,6 +4,7 @@ import "./analytics-fonts.css";
 import React, { useEffect, useState } from "react";
 
 import { isString } from "../../../apps/admin/lib/value-guards";
+import { DonorPortalBrand } from "../../../apps/donor/features/donor/components/donor-portal-brand";
 import { DonorPortalHeader } from "../../../apps/donor/features/donor/components/donor-portal-header";
 import {
   MissionaryLayoutShell,
@@ -95,7 +96,7 @@ function WorkspaceContracts() {
     </MissionaryLayoutShell>
   ) : (
     <div className="bg-background text-foreground">
-      <DonorPortalHeader />
+      <DonorPortalHeader brand={<DonorPortalBrand organization={null} />} />
       <main>{content}</main>
     </div>
   );

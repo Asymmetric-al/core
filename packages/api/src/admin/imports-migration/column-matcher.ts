@@ -110,10 +110,58 @@ const TIERS: readonly Tier[] = [
   { as: "suggested", find: mostSimilar },
 ];
 
+interface MappingScope {
+  readonly tenantId: string;
+  readonly environment: string;
+  readonly sourceId: string;
+  readonly kind: string;
+}
+
+interface RememberedMatch {
+  readonly current: MappingScope;
+  readonly saved: MappingScope & {
+    readonly headers: readonly string[];
+    readonly fields: readonly (string | null)[];
+  };
+}
+
+function appliesTo(
+  headers: readonly string[],
+  { current, saved }: RememberedMatch,
+): boolean {
+  return (
+    current.tenantId === saved.tenantId &&
+    current.environment === saved.environment &&
+    current.sourceId !== "" &&
+    current.sourceId === saved.sourceId &&
+    current.kind === saved.kind &&
+    headers.length === saved.fields.length &&
+    headers.length === saved.headers.length &&
+    headers.every((header, index) => header === saved.headers[index])
+  );
+}
+
 export function matchHeaders(
   headers: readonly string[],
   fields: readonly FieldToMatch[],
+  remembered?: RememberedMatch,
 ): readonly (MatchedField | undefined)[] {
+  if (remembered !== undefined && appliesTo(headers, remembered)) {
+    const known = new Set(fields.map(({ key }) => key));
+
+    const uneditedTemplate =
+      new Set(headers).size === headers.length &&
+      headers.every((header) => known.has(header));
+
+    if (!uneditedTemplate) {
+      return remembered.saved.fields.map((field) =>
+        field !== null && known.has(field)
+          ? { field, as: "remembered" }
+          : undefined,
+      );
+    }
+  }
+
   const matches = new Map<number, MatchedField>();
   let open = fields;
 

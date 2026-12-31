@@ -1734,19 +1734,23 @@ describe.skipIf(!ADMIN_URL)(
       it("waits when a correction raises an unanswered gift to 250 dollars, and calls the next one a corrected receipt", () =>
         inTx(db, async () => {
           const { A, admin } = await world();
-          const gift = await post(admin, await paid(A, [{ amount: 20_000 }]));
+          const gift = await post(admin, await paid(A, [{ amount: 30_000 }]));
+          await correct(admin, gift, "amount_correction", {
+            amountCents: 20_000,
+          });
           await issued(gift);
           await correct(admin, gift, "amount_correction", {
             amountCents: 30_000,
           });
           await expect(waits(gift)).resolves.toEqual([
-            ["initial", "stated"],
+            ["initial", "waiting"],
+            ["correction", "stated"],
             ["correction", "waiting"],
           ]);
           await expect(projection(gift)).resolves.toEqual([
             "pending",
             "awaiting_answer",
-            2,
+            3,
           ]);
           await setLine(admin, gift.donation, 1, FULL);
           await expect(claimed(gift)).resolves.toMatchObject({
@@ -1820,7 +1824,14 @@ describe.skipIf(!ADMIN_URL)(
       it("keeps a gift from before this change as it was", () =>
         inTx(db, async () => {
           const { A, admin } = await world();
-          const gift = await post(admin, await paid(A, [{ amount: 20_000 }]));
+          const gift = await post(admin, await paid(A, [{ amount: 90_000 }]));
+          await correct(admin, gift, "amount_correction", {
+            amountCents: 20_000,
+          });
+          const earlierWork = await work(gift);
+          await expect(status(gift)).resolves.toEqual([
+            ["resolved", "completed"],
+          ]);
           await rewrite(
             "update public.gift_receipt_facts set disclosure='older' where posted_gift_id=$1",
             [gift.gift],
@@ -1831,9 +1842,10 @@ describe.skipIf(!ADMIN_URL)(
           await expect(waits(gift)).resolves.toEqual([
             ["initial", "older"],
             ["correction", "older"],
+            ["correction", "older"],
           ]);
-          expect((await files(gift)).at(-1)).toEqual([2, 2, "pending"]);
-          await expect(work(gift)).resolves.toEqual([]);
+          expect((await files(gift)).at(-1)).toEqual([3, 2, "pending"]);
+          await expect(work(gift)).resolves.toEqual(earlierWork);
         }));
 
       it("never changes an issued version or its pinned date", () =>

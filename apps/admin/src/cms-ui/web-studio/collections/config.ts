@@ -1,4 +1,4 @@
-import { FileText, ImageIcon, LayoutList } from "lucide-react";
+import { ClipboardList, FileText, ImageIcon, LayoutList } from "lucide-react";
 
 import { isString } from "../../../../lib/value-guards";
 import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
@@ -6,9 +6,14 @@ import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
 
-export type WebStudioCollectionSlug = "media" | "navigation" | "pages";
+export type WebStudioCollectionSlug =
+  | "forms"
+  | "media"
+  | "navigation"
+  | "pages";
 
 export const WEB_STUDIO_COLLECTION_SLUGS: readonly WebStudioCollectionSlug[] = [
+  "forms",
   "media",
   "navigation",
   "pages",
@@ -17,7 +22,12 @@ export const WEB_STUDIO_COLLECTION_SLUGS: readonly WebStudioCollectionSlug[] = [
 export function isWebStudioCollectionSlug(
   slug: string,
 ): slug is WebStudioCollectionSlug {
-  return slug === "media" || slug === "navigation" || slug === "pages";
+  return (
+    slug === "forms" ||
+    slug === "media" ||
+    slug === "navigation" ||
+    slug === "pages"
+  );
 }
 
 export type WebStudioCollectionConfig = {
@@ -41,6 +51,20 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   WebStudioCollectionSlug,
   WebStudioCollectionConfig
 > = {
+  forms: {
+    createLabel: "New form",
+    description: "Prepare questions and try them on a draft page.",
+    hasDrafts: false,
+    hasVersions: false,
+    icon: ClipboardList,
+    listPath: "/web-studio/collections/forms",
+    previewMode: "none",
+    preferences: WEB_STUDIO_COLLECTION_PREFERENCE_MAP.forms,
+    sectionLabel: "Forms",
+    slug: "forms",
+    titlePlural: "Forms",
+    titleSingular: "Form",
+  },
   media: {
     createLabel: "New media record",
     description:
@@ -114,7 +138,7 @@ export const WEB_STUDIO_COLLECTION_GROUPS: readonly {
   {
     id: "content",
     label: "Content",
-    slugs: ["pages"],
+    slugs: ["pages", "forms"],
   },
   {
     id: "site",
