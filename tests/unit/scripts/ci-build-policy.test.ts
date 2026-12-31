@@ -14,10 +14,12 @@ import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
+import { createStackedRepository } from "../helpers/stacked-repository";
 import {
   BUILD_APPS,
   parseBuildSelection,
   readCompilationChanges,
+  resolveAffectedBase,
   resolveCompilation,
   validateCiGate,
 } from "../../../scripts/verify/ci-build-policy.mjs";
@@ -191,6 +193,72 @@ function policyFolders(job: "compilation-plan" | "ci-gate") {
 
   return folders;
 }
+
+describe("the base that Turborepo compares with", () => {
+  it("is one commit after a pull request below this branch has merged", () => {
+    const { root, mergeBases, remove } = createStackedRepository();
+
+    try {
+      const several = mergeBases("origin/develop");
+      const base = resolveAffectedBase({ cwd: root });
+      expect(several).toHaveLength(2);
+      expect(several).toContain(base);
+      expect(mergeBases(base)).toEqual([base]);
+    } finally {
+      remove();
+    }
+  });
+
+  it("stays the branch name when Git can't compare the two", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "affected-base-"));
+
+    try {
+      expect(resolveAffectedBase({ cwd: root })).toBe("origin/develop");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("is one commit of the pull request's own base branch in the typecheck on GitHub", () => {
+    const { root, start, mergeBases, remove } = createStackedRepository();
+    const stubs = mkdtempSync(path.join(tmpdir(), "affected-stubs-"));
+
+    try {
+      writeFileSync(
+        path.join(stubs, "bunx"),
+        '#!/usr/bin/env bash\nprintf "%s" "$TURBO_SCM_BASE"\n',
+        { mode: 0o755 },
+      );
+
+      const step = loadWorkflowJobs(
+        ".github/workflows/ci.yml",
+      ).typecheck?.steps?.find(
+        ({ name }) => name === "Run affected typecheck on pull requests",
+      );
+
+      assert(step?.run);
+
+      const { run } = step;
+
+      const baseFor = (branch: string) =>
+        execFileSync("bash", ["-e", "-c", run], {
+          cwd: root,
+          encoding: "utf-8",
+          env: {
+            PATH: `${stubs}${path.delimiter}${process.env.PATH ?? ""}`,
+            BASE_BRANCH: branch,
+          },
+        });
+
+      expect(step.env).toEqual({ BASE_BRANCH: `\${{ github.base_ref }}` });
+      expect(mergeBases("origin/develop")).toContain(baseFor("develop"));
+      expect(baseFor("production")).toBe(start);
+    } finally {
+      remove();
+      rmSync(stubs, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)

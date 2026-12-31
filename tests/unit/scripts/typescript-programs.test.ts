@@ -611,7 +611,7 @@ describe("root, scripts and tooling programs", () => {
 
     // The same-repository unit matrix also covers changes that select no workspace.
     expect(workflow).toContain(
-      "run: bunx turbo run typecheck //#typecheck:programs --affected",
+      "\n          bunx turbo run typecheck //#typecheck:programs --affected",
     );
   });
 
