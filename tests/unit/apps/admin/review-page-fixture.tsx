@@ -193,7 +193,7 @@ type Body =
   | OutcomesAnswer
   | RefusalAnswer
   | RowsAnswer
-  | SavedAnswer;
+  | (SavedAnswer & { refused?: number[] });
 
 export const answer = (body: Body, status = 200) =>
   Response.json(body, { status });

@@ -7,7 +7,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import type { ColumnLabel, ColumnMode, LeftOutReason } from "./column-labels";
-import { SUSPENDED_IMPORT } from "./data-tools-words";
+import { HELD_ROW_REFUSALS, SUSPENDED_IMPORT } from "./data-tools-words";
 import type { DataToolsKey } from "./data-tools-levels";
 import { NAME_LENGTH } from "./import-name";
 import type {
@@ -262,17 +262,6 @@ export const HELD_REVIEW_WORDS = {
   stopping: "The current row may finish.",
   changes: "Changes and notes",
   limit: "Choose up to 100 rows at a time.",
-} as const;
-
-export const HELD_ROW_REFUSALS = {
-  held_row_has_closed_column: {
-    reason: "This row uses a field you can't edit.",
-    nextStep: "Ask someone who can edit it to review this row.",
-  },
-  held_row_cannot_be_used: {
-    reason: "We couldn't use this row.",
-    nextStep: "Compare the row with the person before trying again.",
-  },
 } as const;
 
 export const bringInChoice = (row: number) =>
