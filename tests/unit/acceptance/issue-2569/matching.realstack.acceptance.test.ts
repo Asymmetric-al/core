@@ -670,7 +670,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
     const { rows } = await db.query(
       `select s.row_number, s.relation from jsonb_array_elements($2::jsonb) with ordinality n(item,i)
       join ${STAGED} s on s.import_id=$1 and s.row_number=2*n.i+1
-      where (s.relation is not null) is distinct from private.crm_first_name_agrees('individual',concat_ws(' ',n.item->>'first',n.item->>'family'),n.item->>'other',n.item->>'last')`,
+      where (s.relation is not null) is distinct from private.crm_first_name_agrees('person',concat_ws(' ',n.item->>'first',n.item->>'family'),n.item->>'other',n.item->>'last')`,
       [id, JSON.stringify(names)],
     );
 
