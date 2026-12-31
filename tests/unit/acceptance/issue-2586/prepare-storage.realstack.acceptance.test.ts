@@ -363,12 +363,20 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       );
     });
 
-    it("are reached by the server's reversal functions and by no signed-in caller, also through other functions", async () => {
+    it("are reached by the server's reversal functions, and by a signed-in caller only for the history of an import", async () => {
       await expect(reach(RECORDS)).resolves.toEqual(
         bothSchemas(
-          [...COMMANDS, "request_waiting_import"]
+          [...COMMANDS, "read_data_import", "request_waiting_import"]
             .toSorted((left, right) => left.localeCompare(right))
-            .map((name) => [name, "service_role"] as const),
+            .map(
+              (name) =>
+                [
+                  name,
+                  name === "read_data_import"
+                    ? "authenticated"
+                    : "service_role",
+                ] as const,
+            ),
         ),
       );
       await expect(

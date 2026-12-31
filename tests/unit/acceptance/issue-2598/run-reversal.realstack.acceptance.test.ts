@@ -24,7 +24,7 @@ import {
   removeWorld,
   withoutTriggers,
 } from "../issue-2557/real-world";
-import type { Member, RealWorld } from "../issue-2557/real-world";
+import type { RealWorld } from "../issue-2557/real-world";
 import {
   IMPORTS,
   RESULTS,
@@ -34,7 +34,6 @@ import {
 } from "../issue-2586/stored-reversals";
 import { importedBy } from "../issue-2594/correction-world";
 import { connectOwner, peopleOf, text } from "../issue-2594/people-owner";
-import { fixtureSessionId } from "../shared/provider-session";
 import {
   ackNoticeRpc,
   ALL_COUNT_KEYS,
@@ -46,6 +45,7 @@ import {
   readHeader,
   readNoticeRpc,
   readReversalsRpc,
+  readSummaries,
   resumeRpc,
   runStage,
   serviceRpc,
@@ -66,56 +66,6 @@ const turnRowSchema = z.object({
 });
 
 const subjectRowSchema = z.object({ subject_type: z.string() });
-
-const workflowSummaryRowSchema = z.object({
-  dispatch_request_id: z.guid(),
-  subject_type: z.string(),
-  subject_id: z.string(),
-  state: z.string(),
-  last_error_code: z.string().nullable(),
-});
-
-const readSummaries = async (db: pg.Client, member: Member) => {
-  const session = await fixtureSessionId(
-    db,
-    "authenticated",
-    member.user,
-    member.tenant,
-  );
-
-  await db.query("begin");
-
-  try {
-    await db.query(
-      "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true), set_config('app.current_tenant_id', '', true)",
-      [
-        JSON.stringify({
-          sub: member.user,
-          role: "authenticated",
-          aal: "aal2",
-          session_id: session,
-        }),
-        JSON.stringify({
-          "x-asym-tenant": member.tenant,
-          "x-asym-assignment": member.assignment,
-        }),
-      ],
-    );
-    await db.query("set local role authenticated");
-
-    const { rows } = await db.query(
-      "select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) as rows from public.admin_workflow_run_summaries() r",
-    );
-
-    await db.query("commit");
-
-    return z.object({ rows: z.array(workflowSummaryRowSchema) }).parse(rows[0])
-      .rows;
-  } catch (error) {
-    await db.query("rollback");
-    throw error;
-  }
-};
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2598: the migrate job supplies the admin database URL for reversal runs",

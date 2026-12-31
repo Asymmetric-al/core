@@ -208,6 +208,8 @@ const versionsSchema = z.object({
 
 const pressedSchema = z.object({ p_expected_version: z.number() });
 
+const CONFIRMED_AT_VERSION = 3;
+
 const askedSchema = z.object({
   p_version: z.number(),
   p_bucket: z.string().nullable(),
@@ -261,7 +263,8 @@ export function projectionWorld({
     const isCurrent =
       confirmedAt === null
         ? asked.p_version === version
-        : asked.p_version <= z.number().parse(version);
+        : asked.p_version >= CONFIRMED_AT_VERSION &&
+          asked.p_version <= z.number().parse(version);
 
     if (!isCurrent) {
       return { outcome: "changed_elsewhere", tenant_id: tenantId };
@@ -338,7 +341,7 @@ export function projectionWorld({
 
     state.attempt = attempted(items, version, {
       state: now,
-      stop_version: 3,
+      stop_version: CONFIRMED_AT_VERSION,
       confirmed_at: "2027-03-04T08:30:00.000000Z",
       schedule: now === "running" ? "active" : null,
       counts: countsOf(items),

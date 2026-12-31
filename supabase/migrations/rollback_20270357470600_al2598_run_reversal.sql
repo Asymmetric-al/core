@@ -585,6 +585,126 @@ AS $function$
   SELECT 16;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.import_results(i public.imports_migration_imports)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT pg_catalog.jsonb_build_object(
+    'finished_at', i.finished_at,
+    'reversal_deadline', i.reversal_deadline,
+    'review_deadline', CASE WHEN i.held_count > i.expired_count + i.reviewed_count
+      THEN tenant_guard.import_review_ends_at(i) END,
+    'review_ended', coalesce(i.held_count > i.expired_count + i.reviewed_count, false)
+      AND tenant_guard.import_review_ended(i, pg_catalog.statement_timestamp()),
+    'outcomes', CASE WHEN i.confirmed_at IS NOT NULL THEN pg_catalog.jsonb_build_object(
+      'added', i.written_count,
+      'not_added', i.not_written_count,
+      'filled_in', i.filled_in_count + i.review_filled_in_count,
+      'not_filled_in', i.not_filled_in_count + i.review_not_filled_in_count,
+      'no_change', coalesce(i.no_change_count, 0) + i.review_no_change_count,
+      'kept', coalesce(i.kept_count, 0) - coalesce(i.update_count - i.fill_in_count, 0)
+              + i.kept_outcome_count + i.review_kept_count,
+      'left_out', coalesce(i.left_out_count, 0) + i.expired_count + i.review_left_out_count,
+      'held', coalesce(i.held_count, 0) - i.expired_count - i.reviewed_count,
+      'waiting', CASE WHEN i.finished_at IS NULL THEN remaining ELSE 0 END,
+      'partly_saved', i.partly_saved_count,
+      'no_result', i.no_result_count,
+      'not_reached', CASE WHEN i.finished_at IS NOT NULL THEN remaining - i.partly_saved_count - i.no_result_count ELSE 0 END)
+    END)
+  FROM (SELECT coalesce(i.new_count, 0) + coalesce(i.update_count, 0)
+               - i.written_count - i.not_written_count - i.filled_in_count
+               - i.not_filled_in_count - i.kept_outcome_count AS remaining) AS pending;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  WITH done AS (
+    SELECT s.revision, s.actor_id, s.recorded_at,
+           CASE
+             WHEN s.step = 'rows_decided' AND s.revision IN (
+               SELECT e.revision
+                 FROM public.imports_migration_plan_edits AS e
+                WHERE e.tenant_id = p_import.tenant_id
+                  AND e.environment = p_import.environment
+                  AND e.import_id = p_import.id
+                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+             -- Every file has an upload of its own. Reading it again only records a step.
+             WHEN s.step = 'file_recorded' AND NOT EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = s.tenant_id
+                  AND u.environment = s.environment
+                  AND u.operation_id = s.operation_id) AND EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = p_import.tenant_id
+                  AND u.environment = p_import.environment
+                  AND u.id = p_import.file_id) THEN 'file_read_again'
+             WHEN s.clear_choice IS NOT NULL THEN 'clear_' || (s.clear_choice ->> 'action')
+             ELSE s.step
+           END AS kind
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+    UNION ALL
+    SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
+     WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
+    SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),
+           CASE r.decision WHEN 'leave_out' THEN 'held_rows_left_out' ELSE 'held_rows_brought_in' END
+      FROM public.imports_migration_held_reviews AS r
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+     GROUP BY r.import_revision, r.actor_id, r.decision
+  ), runs AS (
+    SELECT d.*,
+           pg_catalog.row_number() OVER (ORDER BY d.revision, d.recorded_at)
+           - pg_catalog.row_number() OVER (PARTITION BY d.kind, d.actor_id ORDER BY d.revision, d.recorded_at) AS run
+      FROM done AS d
+  ), newest AS (
+    (SELECT r.kind, r.actor_id,
+            pg_catalog.min(r.recorded_at) AS first_at,
+            pg_catalog.max(r.recorded_at) AS last_at,
+            pg_catalog.max(r.revision) AS revision
+       FROM runs AS r
+      GROUP BY r.kind, r.actor_id, r.run
+      ORDER BY pg_catalog.max(r.revision) DESC, pg_catalog.max(r.recorded_at) DESC
+      LIMIT 200)
+    UNION ALL
+    -- A download changes nothing, so it has a limit of its own and pushes no step out. One line for each
+    -- person, kind of download and revision.
+    (SELECT a.activity, a.actor_id,
+            pg_catalog.min(a.recorded_at),
+            pg_catalog.max(a.recorded_at),
+            a.import_revision
+       FROM public.imports_migration_import_activity AS a
+      WHERE a.tenant_id = p_import.tenant_id
+        AND a.environment = p_import.environment
+        AND a.import_id = p_import.id
+        AND a.activity IN ('rows_downloaded', 'results_downloaded')
+      GROUP BY a.import_revision, a.actor_id, a.activity
+      ORDER BY a.import_revision DESC, pg_catalog.max(a.recorded_at) DESC
+      LIMIT 20)
+  )
+  SELECT coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'kind', n.kind, 'name', p.name, 'yours', n.actor_id IS NOT DISTINCT FROM p_viewer,
+             'first_at', n.first_at, 'last_at', n.last_at, 'revision', n.revision)
+           ORDER BY n.revision, n.last_at), '[]'::jsonb)
+    FROM newest AS n
+    LEFT JOIN (
+      SELECT a.actor_id, CASE WHEN a.actor_id IS NOT NULL THEN tenant_guard.import_person_name(p_import.tenant_id, a.actor_id) END AS name
+        FROM (SELECT DISTINCT m.actor_id FROM newest AS m) AS a
+    ) AS p ON p.actor_id IS NOT DISTINCT FROM n.actor_id;
+$function$;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 

@@ -134,6 +134,8 @@ CREATE FUNCTION tenant_guard.waiting_households(p_attempt public.imports_migrati
  LANGUAGE sql
  STABLE
  SET search_path TO ''
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
 AS $function$
   WITH h AS MATERIALIZED (
       SELECT DISTINCT k.parent_id
@@ -187,12 +189,15 @@ GRANT EXECUTE ON FUNCTION tenant_guard.waiting_households(public.imports_migrati
   TO tenant_guard;
 
 -- This attempt has archived everybody whom the import put into the household, at least one person. Each table
--- is read by its key, one row at a time, so that the plan doesn't depend on statistics.
+-- is read by its key, one row at a time. With enable_sort off, only the index with the order of ORDER BY can
+-- answer. Without that and without statistics, a household of 5,000 people took 18 seconds.
 CREATE FUNCTION tenant_guard.household_is_emptied(p_attempt public.imports_migration_import_reversals, p_members jsonb)
  RETURNS boolean
  LANGUAGE sql
  STABLE
  SET search_path TO ''
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
 AS $function$
   SELECT coalesce(pg_catalog.bool_and(coalesce(a.archived, false)), false)
     FROM pg_catalog.jsonb_array_elements(p_members) AS m (line)

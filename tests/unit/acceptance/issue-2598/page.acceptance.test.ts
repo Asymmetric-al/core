@@ -276,7 +276,7 @@ describe("#2598 the page while an import reversal runs", () => {
     ["duplicate_filing", "Waiting for another job to finish."],
     ["older_job", "Waiting for another job to finish."],
     ["a_later_kind", "Waiting for another job to finish."],
-    [null, "Waiting for another job to finish."],
+    [null, "Waiting to start."],
   ])("says what it waits for behind %s", async (blocker, waiting) => {
     w.confirmed([restored(randomUUID())], { schedule: "waiting", blocker });
 
@@ -859,6 +859,17 @@ describe("#2598 the itemised results after Confirm", () => {
     await expect(refusedAs(w.items({ version: "10" }))).resolves.toBe(
       "changed_elsewhere",
     );
+  });
+
+  it("start again when the page was opened before Confirm", async () => {
+    w.confirmed([restored(ana)]);
+
+    await expect(refusedAs(w.items({ version: "2" }))).resolves.toBe(
+      "changed_elsewhere",
+    );
+    await expect(w.items({ version: "3" })).resolves.toMatchObject({
+      rows: { length: 1 },
+    });
   });
 
   it("say about a restricted person only that something was done", async () => {

@@ -123,9 +123,9 @@ export function waitingWords(
 ): string | null {
   switch (schedule) {
     case "waiting": {
-      return (
-        WAITING_FOR.get(blocker ?? "") ?? "Waiting for another job to finish."
-      );
+      return blocker === null
+        ? "Waiting to start."
+        : (WAITING_FOR.get(blocker) ?? "Waiting for another job to finish.");
     }
 
     case "paused": {

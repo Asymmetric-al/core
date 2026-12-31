@@ -941,6 +941,13 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
     [users],
   );
   await removeImportRights(db);
+
+  for (const table of ["public.account_links", "public.parties"]) {
+    await db.query(`delete from ${table} where tenant_id = any ($1::uuid[])`, [
+      tenants,
+    ]);
+  }
+
   await db.query("delete from auth.users where id = any ($1::uuid[])", [users]);
   await db.query("delete from public.tenants where id = any ($1::uuid[])", [
     tenants,

@@ -378,7 +378,7 @@ const REVERSAL_STRINGS: readonly string[] = [
       }),
     ];
   }),
-  ...["import_reversal", "people_import", "review"].flatMap(
+  ...["import_reversal", "people_import", "review", null].flatMap(
     (blocker) => waitingWords("waiting", blocker) ?? [],
   ),
   RESUME_IT,

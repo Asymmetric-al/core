@@ -31,11 +31,12 @@ import {
   realWorld,
   removeWorld,
 } from "../issue-2557/real-world";
-import type { RealWorld } from "../issue-2557/real-world";
+import type { Member, RealWorld } from "../issue-2557/real-world";
 import { recordOf, REVERSALS } from "../issue-2586/stored-reversals";
 import { WORKING_OWNERS, WORKING_ROUTES } from "../issue-2589/owners";
 import { importedBy } from "../issue-2594/correction-world";
 import { connectOwner, peopleOf, text } from "../issue-2594/people-owner";
+import { fixtureSessionId } from "../shared/provider-session";
 
 export const ALL_COUNT_KEYS = [
   "total",
@@ -266,6 +267,22 @@ export const claimChunkRpc = async (
   return leaseClaimSchema.parse(answer);
 };
 
+export const runBatch = async (
+  db: pg.Client,
+  tenantId: string,
+  request: string,
+  size: number,
+) => {
+  const claim = await claimChunkRpc(db, tenantId, request, size);
+
+  return await applyChunkRpc(
+    db,
+    tenantId,
+    request,
+    z.number().parse(claim.fencing_token),
+  );
+};
+
 export const readHeader = async (db: pg.Client, reversalId: string) => {
   const { rows } = await db.query(
     `select state, version::integer as version, generation, next_chunk,
@@ -331,6 +348,56 @@ export const countsFrom = (
     trashes: header.trashes,
     revisions: header.revisions,
   });
+
+const workflowSummaryRowSchema = z.object({
+  dispatch_request_id: z.guid(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  state: z.string(),
+  last_error_code: z.string().nullable(),
+});
+
+export const readSummaries = async (db: pg.Client, member: Member) => {
+  const session = await fixtureSessionId(
+    db,
+    "authenticated",
+    member.user,
+    member.tenant,
+  );
+
+  await db.query("begin");
+
+  try {
+    await db.query(
+      "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true), set_config('app.current_tenant_id', '', true)",
+      [
+        JSON.stringify({
+          sub: member.user,
+          role: "authenticated",
+          aal: "aal2",
+          session_id: session,
+        }),
+        JSON.stringify({
+          "x-asym-tenant": member.tenant,
+          "x-asym-assignment": member.assignment,
+        }),
+      ],
+    );
+    await db.query("set local role authenticated");
+
+    const { rows } = await db.query(
+      "select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) as rows from public.admin_workflow_run_summaries() r",
+    );
+
+    await db.query("commit");
+
+    return z.object({ rows: z.array(workflowSummaryRowSchema) }).parse(rows[0])
+      .rows;
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
+};
 
 const REVERSE = "imports.reverse";
 

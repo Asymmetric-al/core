@@ -2,11 +2,11 @@
 --
 -- Adds the server commands (confirm_import_reversal, stop_import_reversal, resume_import_reversal)
 -- and worker entry points (start_waiting_reversal, apply_reversal_chunk, read_reversal_notice,
--- ack_reversal_notice), extends hold_reversal, interrupt_reversal, give_up_reversal and
--- read_import_reversals, closes the original import to further writes once confirmed (turn 1),
--- defers reversal_prior_values deletion while a confirmed reversal is unfinished (raising
--- private.imports_deletion_rule_version to 17), and projects import_reversal runs into
--- admin_workflow_run_summaries.
+-- ack_reversal_notice), extends hold_reversal, interrupt_reversal, give_up_reversal,
+-- read_import_reversals and read_reversal_items, closes the original import to further writes once
+-- confirmed (turn 1), defers reversal_prior_values deletion while a confirmed reversal is unfinished
+-- (raising private.imports_deletion_rule_version to 17), and shows import_reversal runs in
+-- admin_workflow_run_summaries and in the history of their import.
 --
 -- Lock order: dispatch FOR NO KEY UPDATE, lease FOR UPDATE, organization share, live assignment,
 -- original import FOR UPDATE, human operation lock, attempt FOR UPDATE, switch locks, owner locks
@@ -1095,6 +1095,141 @@ AS $function$
   SELECT 17;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.import_results(i public.imports_migration_imports)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT pg_catalog.jsonb_build_object(
+    'finished_at', i.finished_at,
+    'reversal_deadline', i.reversal_deadline,
+    'reversal_confirmed', i.reversal_deadline IS NOT NULL AND tenant_guard.import_closed_to_writes(i),
+    'review_deadline', CASE WHEN i.held_count > i.expired_count + i.reviewed_count
+      THEN tenant_guard.import_review_ends_at(i) END,
+    'review_ended', coalesce(i.held_count > i.expired_count + i.reviewed_count, false)
+      AND tenant_guard.import_review_ended(i, pg_catalog.statement_timestamp()),
+    'outcomes', CASE WHEN i.confirmed_at IS NOT NULL THEN pg_catalog.jsonb_build_object(
+      'added', i.written_count,
+      'not_added', i.not_written_count,
+      'filled_in', i.filled_in_count + i.review_filled_in_count,
+      'not_filled_in', i.not_filled_in_count + i.review_not_filled_in_count,
+      'no_change', coalesce(i.no_change_count, 0) + i.review_no_change_count,
+      'kept', coalesce(i.kept_count, 0) - coalesce(i.update_count - i.fill_in_count, 0)
+              + i.kept_outcome_count + i.review_kept_count,
+      'left_out', coalesce(i.left_out_count, 0) + i.expired_count + i.review_left_out_count,
+      'held', coalesce(i.held_count, 0) - i.expired_count - i.reviewed_count,
+      'waiting', CASE WHEN i.finished_at IS NULL THEN remaining ELSE 0 END,
+      'partly_saved', i.partly_saved_count,
+      'no_result', i.no_result_count,
+      'not_reached', CASE WHEN i.finished_at IS NOT NULL THEN remaining - i.partly_saved_count - i.no_result_count ELSE 0 END)
+    END)
+  FROM (SELECT coalesce(i.new_count, 0) + coalesce(i.update_count, 0)
+               - i.written_count - i.not_written_count - i.filled_in_count
+               - i.not_filled_in_count - i.kept_outcome_count AS remaining) AS pending;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  WITH done AS (
+    SELECT s.revision, s.actor_id, s.recorded_at,
+           CASE
+             WHEN s.step = 'rows_decided' AND s.revision IN (
+               SELECT e.revision
+                 FROM public.imports_migration_plan_edits AS e
+                WHERE e.tenant_id = p_import.tenant_id
+                  AND e.environment = p_import.environment
+                  AND e.import_id = p_import.id
+                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+             -- Every file has an upload of its own. Reading it again only records a step.
+             WHEN s.step = 'file_recorded' AND NOT EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = s.tenant_id
+                  AND u.environment = s.environment
+                  AND u.operation_id = s.operation_id) AND EXISTS (
+               SELECT FROM public.imports_migration_uploads AS u
+                WHERE u.tenant_id = p_import.tenant_id
+                  AND u.environment = p_import.environment
+                  AND u.id = p_import.file_id) THEN 'file_read_again'
+             WHEN s.clear_choice IS NOT NULL THEN 'clear_' || (s.clear_choice ->> 'action')
+             ELSE s.step
+           END AS kind
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+    UNION ALL
+    SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
+     WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
+    SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),
+           CASE r.decision WHEN 'leave_out' THEN 'held_rows_left_out' ELSE 'held_rows_brought_in' END
+      FROM public.imports_migration_held_reviews AS r
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+     GROUP BY r.import_revision, r.actor_id, r.decision
+  ), runs AS (
+    SELECT d.*,
+           pg_catalog.row_number() OVER (ORDER BY d.revision, d.recorded_at)
+           - pg_catalog.row_number() OVER (PARTITION BY d.kind, d.actor_id ORDER BY d.revision, d.recorded_at) AS run
+      FROM done AS d
+  ), newest AS (
+    (SELECT r.kind, r.actor_id,
+            pg_catalog.min(r.recorded_at) AS first_at,
+            pg_catalog.max(r.recorded_at) AS last_at,
+            pg_catalog.max(r.revision) AS revision
+       FROM runs AS r
+      GROUP BY r.kind, r.actor_id, r.run
+      ORDER BY pg_catalog.max(r.revision) DESC, pg_catalog.max(r.recorded_at) DESC
+      LIMIT 200)
+    UNION ALL
+    -- A download changes nothing, so it has a limit of its own and pushes no step out. One line for each
+    -- person, kind of download and revision.
+    (SELECT a.activity, a.actor_id,
+            pg_catalog.min(a.recorded_at),
+            pg_catalog.max(a.recorded_at),
+            a.import_revision
+       FROM public.imports_migration_import_activity AS a
+      WHERE a.tenant_id = p_import.tenant_id
+        AND a.environment = p_import.environment
+        AND a.import_id = p_import.id
+        AND a.activity IN ('rows_downloaded', 'results_downloaded')
+      GROUP BY a.import_revision, a.actor_id, a.activity
+      ORDER BY a.import_revision DESC, pg_catalog.max(a.recorded_at) DESC
+      LIMIT 20)
+    UNION ALL
+    -- What people did to take the import back changes nothing in the import either. A stop that nobody
+    -- pressed is told on the page of the Import reversal.
+    (SELECT 'reversal_' || s.step, s.actor_id, s.at, s.at, a.source_revision
+       FROM public.imports_migration_reversal_steps AS s
+       JOIN public.imports_migration_import_reversals AS a
+         ON a.tenant_id = s.tenant_id AND a.environment = s.environment
+        AND a.import_id = s.import_id AND a.reversal_id = s.reversal_id
+      WHERE s.tenant_id = p_import.tenant_id
+        AND s.environment = p_import.environment
+        AND s.import_id = p_import.id
+        AND (s.step IN ('prepare', 'confirm', 'resume', 'finish') OR (s.step = 'stop' AND s.cause = 'asked'))
+      ORDER BY s.at DESC, s.seq DESC
+      LIMIT 50)
+  )
+  SELECT coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'kind', n.kind, 'name', p.name, 'yours', n.actor_id IS NOT DISTINCT FROM p_viewer,
+             'first_at', n.first_at, 'last_at', n.last_at, 'revision', n.revision)
+           ORDER BY n.revision, n.last_at), '[]'::jsonb)
+    FROM newest AS n
+    LEFT JOIN (
+      SELECT a.actor_id, CASE WHEN a.actor_id IS NOT NULL THEN tenant_guard.import_person_name(p_import.tenant_id, a.actor_id) END AS name
+        FROM (SELECT DISTINCT m.actor_id FROM newest AS m) AS a
+    ) AS p ON p.actor_id IS NOT DISTINCT FROM n.actor_id;
+$function$;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -2090,6 +2225,7 @@ AS $function$
 DECLARE
   v_answer jsonb;
   v_time_zone text;
+  v_one boolean;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   PERFORM tenant_guard.reversal_reader(
@@ -2101,6 +2237,8 @@ BEGIN
   END IF;
 
   v_time_zone := private.imports_ministry_time_zone(p_tenant_id);
+  -- Persons, steps and final counts belong to the page of one import. A list shows none of them.
+  v_one := pg_catalog.cardinality(p_import_ids) = 1;
 
   SELECT CASE WHEN pg_catalog.count(*) = 0 THEN pg_catalog.jsonb_build_object('outcome', 'not_found')
            ELSE pg_catalog.jsonb_build_object(
@@ -2137,21 +2275,23 @@ BEGIN
                'blocker', CASE
                  WHEN a.state = 'running' AND lt.released_at IS NULL AND lt.started_at IS NULL THEN
                    CASE
-                     WHEN rq.kind = 'import_reversal' THEN 'import_reversal'
                      WHEN rq.kind IS NOT NULL THEN rq.kind
                      WHEN tenant_guard.import_with_open_review(p_tenant_id) IS NOT NULL THEN 'review'
                      WHEN rq.found THEN 'first_importer'
                      WHEN tenant_guard.import_still_files_duplicates(p_tenant_id) THEN 'duplicate_filing'
-                     ELSE 'older_job' END END,
-               'confirmed_by_name', CASE WHEN a.confirmed_by IS NOT NULL
-                 THEN tenant_guard.import_person_name(p_tenant_id, a.confirmed_by) END,
-               'acting_user_name', CASE WHEN a.confirmed_at IS NOT NULL
+                     -- The order of first_waiting_job, which takes the lock of the queue and so is not asked here.
+                     WHEN EXISTS (
+                       SELECT FROM tenant_guard.waiting_jobs(p_tenant_id) AS w
+                        WHERE w.may_start
+                          AND (w.queued_at, w.job_type COLLATE "C", w.job_id)
+                              < (lt.queued_at, 'import_reversal' COLLATE "C", a.reversal_id)) THEN 'older_job' END END,
+               'acting_user_name', CASE WHEN v_one AND a.confirmed_at IS NOT NULL
                  THEN tenant_guard.import_person_name(p_tenant_id, a.acting_user) END,
                'counts', CASE WHEN a.state <> 'preparing' AND c.closed IS NULL THEN pg_catalog.jsonb_build_object(
                  'total', a.total, 'effects', a.effects, 'ready', a.ready, 'owner', a.owner_count, 'stays', a.stays,
                  'restores', a.restores, 'empties', a.empties, 'removals', a.removals, 'people', a.people,
                  'households', a.households, 'trashes', a.trashes, 'revisions', a.revisions) END,
-               'final_counts', CASE WHEN a.confirmed_at IS NOT NULL THEN (
+               'final_counts', CASE WHEN v_one AND a.state IN ('stopped', 'failed', 'finished', 'finished_left') THEN (
                  SELECT pg_catalog.jsonb_build_object(
                    'restored', pg_catalog.count(*) FILTER (WHERE o.code = 'restored'),
                    'removed', pg_catalog.count(*) FILTER (WHERE o.code = 'removed'),
@@ -2163,13 +2303,35 @@ BEGIN
                    FROM public.imports_migration_reversal_outcomes AS o
                   WHERE o.tenant_id = a.tenant_id AND o.environment = a.environment
                     AND o.import_id = a.import_id AND o.reversal_id = a.reversal_id) END,
-               'steps', (
+               'steps', CASE WHEN v_one THEN (
+                 WITH shown AS (
+                   SELECT s.seq, s.step, s.at, s.actor_id, s.cause
+                     FROM public.imports_migration_reversal_steps AS s
+                    WHERE s.tenant_id = a.tenant_id AND s.environment = a.environment AND s.import_id = a.import_id
+                      AND s.reversal_id = a.reversal_id AND s.step NOT IN ('joined', 'queued', 'start', 'pause')
+                   UNION ALL
+                   -- An outage of days leaves a start and a pause every half hour, so only the newest are read.
+                   (SELECT s.seq, s.step, s.at, s.actor_id, s.cause
+                      FROM public.imports_migration_reversal_steps AS s
+                     WHERE s.tenant_id = a.tenant_id AND s.environment = a.environment AND s.import_id = a.import_id
+                       AND s.reversal_id = a.reversal_id AND s.step IN ('start', 'pause')
+                     ORDER BY s.seq DESC LIMIT 20)
+                 ), people AS (
+                   SELECT d.actor_id, tenant_guard.import_person_name(p_tenant_id, d.actor_id) AS name
+                     FROM (SELECT DISTINCT s.actor_id FROM shown AS s) AS d
+                 )
                  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                           'seq', s.seq, 'step', s.step, 'at', tenant_guard.reversal_time(s.at),
-                          'actor_id', s.actor_id, 'cause', s.cause) ORDER BY s.seq), '[]'::jsonb)
-                   FROM public.imports_migration_reversal_steps AS s
-                  WHERE s.tenant_id = a.tenant_id AND s.environment = a.environment AND s.import_id = a.import_id
-                    AND s.reversal_id = a.reversal_id AND s.step <> 'joined')) ORDER BY i.place)
+                          'actor_id', s.actor_id, 'actor_name', p.name,
+                          'actor_left', p.name IS NULL
+                            AND private.profile_display_name(s.actor_id) = s.actor_id::text
+                            AND NOT EXISTS (
+                              SELECT FROM authz.memberships AS m
+                               WHERE m.tenant_id = p_tenant_id AND m.user_id = s.actor_id
+                                 AND m.is_active AND m.revoked_at IS NULL),
+                          'cause', s.cause) ORDER BY s.seq), '[]'::jsonb)
+                   FROM shown AS s
+                   JOIN people AS p ON p.actor_id = s.actor_id) ELSE '[]'::jsonb END) ORDER BY i.place)
                FILTER (WHERE a.reversal_id IS NOT NULL), '[]'::jsonb)) END
     INTO v_answer
     FROM (
@@ -2202,7 +2364,7 @@ BEGIN
        ORDER BY s.seq DESC LIMIT 1
     ) AS sv ON true
     LEFT JOIN LATERAL (
-      SELECT t.turn_no, t.started_at, t.released_at
+      SELECT t.turn_no, t.queued_at, t.started_at, t.released_at
         FROM public.imports_migration_job_turns AS t
        WHERE a.reversal_id IS NOT NULL AND t.tenant_id = a.tenant_id AND t.environment = a.environment
          AND t.import_id = a.import_id AND t.job_id = a.reversal_id
@@ -2273,7 +2435,14 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
-  IF v_attempt.version IS DISTINCT FROM p_version OR v_attempt.state IN ('preparing', 'expired')
+  -- Confirm settles the list. Batches, Stop and Resume raise the version, but a page opened since then goes on.
+  IF (p_version BETWEEN coalesce((
+        SELECT pg_catalog.min(s.version)
+          FROM public.imports_migration_reversal_steps AS s
+         WHERE s.tenant_id = v_attempt.tenant_id AND s.environment = v_attempt.environment
+           AND s.import_id = v_attempt.import_id AND s.reversal_id = v_attempt.reversal_id
+           AND s.step = 'confirm'), v_attempt.version) AND v_attempt.version) IS NOT TRUE
+     OR v_attempt.state IN ('preparing', 'expired')
      OR (v_attempt.state = 'prepared'
          AND (tenant_guard.reversal_closed(v_attempt, v_import, pg_catalog.clock_timestamp()) IS NOT NULL
               OR NOT tenant_guard.reversal_is_on(p_tenant_id))) THEN
@@ -2291,14 +2460,23 @@ BEGIN
     END IF;
   END IF;
 
+  -- An item that was left as it is stays, for the reason that the run found.
   v_items := ARRAY(
     SELECT i
       FROM public.imports_migration_reversal_items AS i
+      LEFT JOIN LATERAL (
+        SELECT o.code
+          FROM public.imports_migration_reversal_outcomes AS o
+         WHERE o.tenant_id = v_attempt.tenant_id AND o.environment = v_attempt.environment
+           AND o.import_id = v_attempt.import_id AND o.reversal_id = v_attempt.reversal_id
+           AND o.item_no BETWEEN i.item_no AND i.item_no AND o.receipt_id IS NULL
+         ORDER BY o.item_no LIMIT 1) AS kept ON true
      WHERE i.tenant_id = v_attempt.tenant_id AND i.environment = v_attempt.environment
        AND i.import_id = v_attempt.import_id AND i.reversal_id = v_attempt.reversal_id
        AND i.item_no > coalesce(v_after, 0)
-       AND (p_bucket IS NULL OR i.bucket = p_bucket) AND (p_family IS NULL OR i.family = p_family)
-       AND (p_reason IS NULL OR i.reason = p_reason)
+       AND (p_bucket IS NULL OR CASE WHEN kept.code IS NULL THEN i.bucket ELSE 'stays' END = p_bucket)
+       AND (p_family IS NULL OR i.family = p_family)
+       AND (p_reason IS NULL OR coalesce(kept.code, i.reason) = p_reason)
      ORDER BY i.item_no LIMIT p_limit + 1);
 
   SELECT pg_catalog.array_agg(e.record_id ORDER BY i.item_no),
@@ -2314,11 +2492,15 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found', 'tenant_id', p_tenant_id, 'version', v_attempt.version,
+    'confirmed', v_attempt.confirmed_at IS NOT NULL,
     'next', CASE WHEN pg_catalog.cardinality(v_items) > p_limit THEN v_items[p_limit].page_key END,
     'items', (
       SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-               'page_key', i.page_key, 'item_no', i.item_no, 'bucket', i.bucket, 'family', i.family,
-               'reason', i.reason, 'action', i.action, 'empties', i.empties, 'covered', i.covered,
+               'page_key', i.page_key, 'item_no', i.item_no,
+               'bucket', CASE WHEN o.code IS NOT NULL AND o.receipt_id IS NULL THEN 'stays' ELSE i.bucket END,
+               'family', i.family,
+               'reason', CASE WHEN o.code IS NOT NULL AND o.receipt_id IS NULL THEN o.code ELSE i.reason END,
+               'action', i.action, 'empties', i.empties, 'covered', i.covered,
                'target', u.unit -> 'target', 'kind', u.unit -> 'kind', 'record_id', u.unit -> 'record_id',
                'field_key', u.unit -> 'field_key',
                'item_id', coalesce(u.unit -> 'item_id', pg_catalog.to_jsonb(i.external_id)),
@@ -2337,25 +2519,23 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.read_held_import_rows(
-  p_tenant_id uuid,
-  p_membership_id uuid,
-  p_actor_user_id uuid,
-  p_import_id uuid,
-  p_plan_revision integer,
-  p_row_number integer,
-  p_after_row integer,
-  p_limit integer
-)
+CREATE OR REPLACE FUNCTION tenant_guard.read_held_import_rows(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_row_number integer, p_after_row integer, p_limit integer)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
+ SET plan_cache_mode TO 'force_custom_plan'
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
 AS $function$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_import public.imports_migration_imports%ROWTYPE;
   v_open boolean;
+  v_content jsonb;
+  v_restrictions jsonb;
+  v_clears jsonb;
+  v_left_out text[];
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_ctx.actor_id := p_actor_user_id;
@@ -2383,7 +2563,12 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
-  IF p_row_number IS NULL AND tenant_guard.import_closed_to_writes(v_import) THEN
+  -- A decided row stays readable: a repeated request gets its first answer.
+  IF tenant_guard.import_closed_to_writes(v_import) AND (p_row_number IS NULL OR NOT EXISTS (
+    SELECT FROM public.imports_migration_held_rows AS h
+     WHERE h.tenant_id = v_import.tenant_id AND h.environment = v_import.environment
+       AND h.import_id = v_import.id AND h.plan_revision = v_import.plan_revision
+       AND h.row_number = p_row_number AND h.state = 'reviewed')) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'import_reversal_confirmed', 'tenant_id', v_import.tenant_id);
   END IF;
 
@@ -2394,64 +2579,97 @@ BEGIN
   v_open := tenant_guard.import_review_ends_at(v_import) IS NOT NULL
             AND NOT tenant_guard.import_review_ended(v_import, pg_catalog.clock_timestamp());
 
+  SELECT p.content::jsonb INTO v_content FROM public.imports_migration_plan_revisions AS p
+   WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+     AND p.import_id = v_import.id AND p.revision = v_import.plan_revision;
+  v_left_out := ARRAY(
+    SELECT l.field_key FROM public.imports_migration_left_out_fields AS l
+     WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
+       AND l.import_id = v_import.id ORDER BY l.recorded_at, l.field_key);
+  v_clears := coalesce(v_content #> '{use,clear}', '[]'::jsonb);
+  v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
+
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'found',
-    'tenant_id', v_import.tenant_id,
-    'rows', (
+    'outcome', 'found', 'tenant_id', v_import.tenant_id,
+    'use', (v_content -> 'use') - 'clear', 'required_fields', v_content -> 'requiredFields',
+    'left_out_fields', v_left_out, 'rows', (
+      WITH page AS MATERIALIZED (
+        SELECT selected.entry AS held, h.row_number, h.record_id, h.state, h.review_request_id,
+               s.household_key, s.visible_cells,
+               h.state = 'held' AND h.review_request_id IS NOT NULL AND h.review_code IS NULL AS is_open,
+               q.actor_id IS NOT DISTINCT FROM v_ctx.actor_id AS own
+          FROM (
+            SELECT h AS entry
+              FROM public.imports_migration_held_rows AS h
+             WHERE h.tenant_id = v_import.tenant_id AND h.environment = v_import.environment
+               AND h.import_id = v_import.id AND h.plan_revision = v_import.plan_revision
+               AND h.row_number >= coalesce(p_row_number, p_after_row)
+               AND h.row_number <= coalesce(p_row_number, 2147483647)
+               AND (p_row_number IS NOT NULL
+                    OR (v_open AND h.state = 'held' AND h.row_number > p_after_row))
+             ORDER BY h.row_number
+             LIMIT CASE WHEN p_row_number IS NULL THEN p_limit ELSE 1 END
+          ) AS selected
+         CROSS JOIN LATERAL (SELECT (selected.entry).*) AS h
+         CROSS JOIN LATERAL (
+           SELECT s.household_key, src.visible_cells
+             FROM public.imports_migration_staged_rows AS s
+            CROSS JOIN LATERAL (
+              SELECT src.visible_cells FROM private.import_review_source AS src
+               WHERE src.tenant_id = v_import.tenant_id AND src.environment = v_import.environment
+                 AND src.import_id = v_import.id AND src.plan_revision = v_import.plan_revision
+                 AND src.row_number BETWEEN h.row_number AND h.row_number
+               ORDER BY src.row_number LIMIT 1) AS src
+            WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+              AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
+              AND s.row_number BETWEEN h.row_number AND h.row_number
+            ORDER BY s.row_number LIMIT 1) AS s
+          LEFT JOIN public.imports_migration_held_review_requests AS q
+            ON q.tenant_id = v_import.tenant_id AND q.environment = v_import.environment
+           AND q.import_id = v_import.id AND q.plan_revision = v_import.plan_revision
+           AND q.request_id = h.review_request_id
+      ), households AS MATERIALIZED (
+        SELECT keys.household_key, (
+          SELECT pg_catalog.count(DISTINCT CASE WHEN m.planned = 'held' THEN h.record_id::text
+                 WHEN m.planned = 'new' THEN m.row_number::text ELSE coalesce(m.record_id::text, m.row_number::text) END)
+            FROM (
+              SELECT s.planned, s.row_number, s.record_id
+                FROM public.imports_migration_staged_rows AS s
+               WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+                 AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
+                 AND s.household_key BETWEEN keys.household_key AND keys.household_key
+                 AND s.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision', 'held')
+               ORDER BY s.household_key OFFSET 0) AS m
+            LEFT JOIN LATERAL (
+              SELECT h.record_id FROM public.imports_migration_held_rows AS h
+               WHERE m.planned = 'held' AND h.tenant_id = v_import.tenant_id AND h.environment = v_import.environment
+                 AND h.import_id = v_import.id AND h.plan_revision = v_import.plan_revision
+                 AND h.row_number BETWEEN m.row_number AND m.row_number
+                 AND (h.state = 'held' OR (h.state = 'reviewed' AND h.review_code IS NULL AND h.review_handed_out))
+               ORDER BY h.row_number LIMIT 1) AS h ON true) AS members
+          FROM (SELECT DISTINCT household_key FROM page
+                 WHERE household_key IS NOT NULL AND state = 'held' AND NOT is_open AND v_open) AS keys
+      )
       SELECT coalesce(pg_catalog.jsonb_agg(
-               pg_catalog.jsonb_build_object(
-                 'row', page.row_number,
-                 'record_id', held.record_id,
-                 'state', held.state,
-                 'cells', page.visible_cells)
-               ORDER BY page.row_number), '[]'::jsonb)
-        FROM (
-          SELECT s.row_number, s.visible_cells
-            FROM private.import_review_source AS s
-           WHERE s.tenant_id = v_import.tenant_id
-             AND s.environment = v_import.environment
-             AND s.import_id = v_import.id
-             AND s.plan_revision = v_import.plan_revision
-             AND s.planned = 'held'
-             AND s.row_number >= coalesce(p_row_number, p_after_row)
-             AND s.row_number <= coalesce(p_row_number, 2147483647)
-             AND (p_row_number IS NOT NULL OR (v_open AND s.row_number > p_after_row))
-             AND (s.row_number IN (
-                    SELECT h.row_number
-                      FROM public.imports_migration_held_rows AS h
-                     WHERE h.tenant_id = v_import.tenant_id
-                       AND h.environment = v_import.environment
-                       AND h.import_id = v_import.id
-                       AND h.plan_revision = v_import.plan_revision
-                       AND h.row_number >= coalesce(p_row_number, p_after_row)
-                       AND h.row_number <= coalesce(p_row_number, 2147483647)
-                       AND (p_row_number IS NOT NULL OR h.state = 'held'))) IS TRUE
-           ORDER BY s.row_number
-           LIMIT CASE WHEN p_row_number IS NULL THEN p_limit ELSE 1 END
-        ) AS page
-       CROSS JOIN LATERAL (
-         SELECT h.record_id, h.state
-           FROM public.imports_migration_held_rows AS h
-          WHERE h.tenant_id = v_import.tenant_id
-            AND h.environment = v_import.environment
-            AND h.import_id = v_import.id
-            AND h.plan_revision = v_import.plan_revision
-            AND h.row_number = page.row_number
-         OFFSET 0
-       ) AS held));
+        pg_catalog.jsonb_build_object(
+          'row', p.row_number, 'record_id', p.record_id, 'state', p.state,
+          'record_revision', (p.held).record_revision,
+          'prior_request_id', p.review_request_id, 'open', p.is_open, 'own', p.own,
+          'review_code', CASE WHEN p.own THEN (p.held).review_code END,
+          'cells', CASE WHEN v_clears = '[]'::jsonb THEN p.visible_cells ELSE (
+            SELECT coalesce(pg_catalog.jsonb_agg(c.item ORDER BY c.place), '[]'::jsonb)
+              FROM pg_catalog.jsonb_array_elements(p.visible_cells) WITH ORDINALITY AS c(item, place)
+             WHERE (v_clears ? (c.item ->> 'field')) IS NOT TRUE) END)
+        || CASE WHEN v_open AND p.state = 'held' AND NOT p.is_open THEN
+             (tenant_guard.held_review_row(p.held, v_restrictions, v_left_out, v_clears)
+              - ARRAY['changes','withheld_changes','withheld_replacements','ordinal','fitted_record_ids'])
+             || pg_catalog.jsonb_build_object('household_rows', coalesce(households.members, 0))
+           ELSE '{}'::jsonb END ORDER BY p.row_number), '[]'::jsonb)
+        FROM page AS p LEFT JOIN households ON households.household_key = p.household_key));
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.leave_out_held_import_row(
-  p_tenant_id uuid,
-  p_membership_id uuid,
-  p_actor_user_id uuid,
-  p_operation_id uuid,
-  p_import_id uuid,
-  p_plan_revision integer,
-  p_row_number integer,
-  p_record_id uuid
-)
+CREATE OR REPLACE FUNCTION tenant_guard.leave_out_held_import_row(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_operation_id uuid, p_import_id uuid, p_plan_revision integer, p_row_number integer, p_record_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -2525,7 +2743,10 @@ BEGIN
      AND r.environment = v_import.environment
      AND r.operation_id = p_operation_id;
 
-  IF NOT v_repeated THEN
+  IF NOT v_repeated OR EXISTS (
+    SELECT FROM public.imports_migration_held_review_requests AS q
+     WHERE q.tenant_id = v_import.tenant_id AND q.environment = v_import.environment
+       AND q.operation_id = p_operation_id) THEN
     RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
   END IF;
 
@@ -2545,6 +2766,7 @@ BEGIN
       RETURN pg_catalog.jsonb_build_object('outcome', 'held_row_not_found');
     END IF;
 
+    -- A new operation of the same person with the same decision is the same review.
     IF v_state = 'reviewed' THEN
       SELECT r.import_revision
         INTO v_revision
@@ -2565,6 +2787,7 @@ BEGIN
     END IF;
   END IF;
 
+  -- The first answer named the revision the import had then, and Resume raises it.
   IF v_repeated THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing',
@@ -2580,7 +2803,11 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'review_time_over');
   END IF;
 
-  IF tenant_guard.import_review_ends_at(v_import) IS NULL THEN
+  IF tenant_guard.import_review_ends_at(v_import) IS NULL OR EXISTS (
+    SELECT FROM public.imports_migration_held_rows AS h
+     WHERE h.tenant_id = v_import.tenant_id AND h.environment = v_import.environment
+       AND h.import_id = v_import.id AND h.plan_revision = v_import.plan_revision
+       AND h.row_number = p_row_number AND h.review_request_id IS NOT NULL AND h.review_code IS NULL) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
@@ -3126,6 +3353,8 @@ BEGIN
                PARTITION BY r.subject_type, r.subject_id
                ORDER BY r.created_at DESC, r.dispatch_request_id DESC) AS subject_rank
         FROM private.workflow_dispatch_summaries() AS r
+       -- The notice at the end of an Import reversal is no job that staff follow.
+       WHERE r.subject_type IS DISTINCT FROM 'import_reversal_notice'
     )
     SELECT r.dispatch_request_id, r.product_area, r.workflow_name, r.subject_type, r.subject_id,
            CASE
