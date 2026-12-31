@@ -1,5 +1,6 @@
 import { Forbidden } from "payload";
 
+import { isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
 import { payloadDocumentSchema } from "./payload-doc-schema";
 
@@ -19,6 +20,9 @@ export type ActorDocument = PayloadDocument;
 export type RequestedFields = { select?: SelectType; populate?: PopulateType };
 
 const actorDocumentSchema = payloadDocumentSchema;
+
+const PREVIEW_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function requireEditingActor(req: PayloadRequest): CmsActor {
   const actor = readEditingActor(req);
@@ -106,6 +110,10 @@ export async function actorCount(
 export async function actorPreviewPage(req: PayloadRequest, id: string) {
   const actor = requireEditingActor(req);
 
+  if (!PREVIEW_ID.test(id)) {
+    return null;
+  }
+
   const doc = await req.payload.findByID({
     collection: "pages",
     depth: 2,
@@ -117,7 +125,11 @@ export async function actorPreviewPage(req: PayloadRequest, id: string) {
     user: req.user,
   });
 
-  return doc?.tenant === actor.tenantId ? doc : null;
+  if (!doc || !isString(doc.id) || doc.id.toLowerCase() !== id.toLowerCase()) {
+    return null;
+  }
+
+  return doc.tenant === actor.tenantId ? doc : null;
 }
 
 export async function actorPageVersion(req: PayloadRequest, id: string) {
