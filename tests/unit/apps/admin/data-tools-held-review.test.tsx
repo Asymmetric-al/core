@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -533,6 +539,61 @@ describe("#2579 the held rows a person can review", () => {
     expect(screen.getByRole("article", { name: "Row 5" }).textContent).toBe(
       "Row 5In your fileFirst nameFile 5CityCebuIn AsymPerson 5First nameAsym 5CityEmptyLeave out",
     );
+  });
+
+  it("stand in cards on a wide screen while large text leaves the table no room", async () => {
+    const root = document.documentElement;
+    const resized: (() => void)[] = [];
+
+    class Sizes {
+      constructor(tell: () => void) {
+        resized.push(tell);
+      }
+
+      observe = vi.fn<() => void>();
+      unobserve = vi.fn<() => void>();
+      disconnect = vi.fn<() => void>();
+    }
+
+    const text = async (size: string) => {
+      await act(async () => {
+        root.style.fontSize = size;
+
+        for (const tell of resized) {
+          tell();
+        }
+
+        await Promise.resolve();
+      });
+    };
+
+    vi.stubGlobal("ResizeObserver", Sizes);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 752, 20),
+    );
+    root.style.fontSize = "16px";
+
+    try {
+      holding(server, eligible(5), eligible(9));
+      await openReview(server);
+      expect(
+        screen.getByRole("table", { name: HELD_REVIEW_WORDS.title }),
+      ).toBeTruthy();
+      fireEvent.click(choose(9));
+      choose(9).focus();
+
+      await text("32px");
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.getAllByRole("article")).toHaveLength(2);
+      expect(choose(9).getAttribute("aria-checked")).toBe("true");
+      expect(document.activeElement).toBe(choose(9));
+
+      await text("16px");
+      expect(screen.queryByRole("article")).toBeNull();
+      expect(choose(9).getAttribute("aria-checked")).toBe("true");
+    } finally {
+      root.style.fontSize = "";
+    }
   });
 
   it("are not asked for unless the import says so", async () => {

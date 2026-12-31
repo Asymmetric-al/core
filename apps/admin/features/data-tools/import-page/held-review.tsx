@@ -56,7 +56,7 @@ import type { HeldChoice } from "./import-api";
 import { Notice, TryAgain } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import { Side } from "./review-row";
-import { Cells, Changes, PLAIN_TABLE, Value } from "./row-values";
+import { Cells, Changes, PLAIN_CARDS, PLAIN_TABLE, Value } from "./row-values";
 import { nextTurn } from "./import-turns";
 import { changeProblem, useImportChange } from "./use-import-change";
 
@@ -218,7 +218,7 @@ const COLUMNS: ColumnDef<HeldRow>[] = [
   {
     id: "decision",
     header: REVIEW_WORDS.yourDecision,
-    meta: { cellClassName: "align-top" },
+    meta: { cellClassName: "min-w-48 align-top [&:has([role=checkbox])]:pr-4" },
     cell: ({ row: { original } }) => <Decision held={original} />,
   },
 ];
@@ -253,6 +253,35 @@ const CARDS = {
     <HeldCard held={original} />
   ),
 };
+
+const TABLE_NEEDS_REM = 45;
+
+function useRoomForTable() {
+  const [hasRoom, setHasRoom] = useState(true);
+
+  const measure = useCallback((place: HTMLDivElement) => {
+    const update = () => {
+      const { width } = place.getBoundingClientRect();
+      const { fontSize } = getComputedStyle(document.documentElement);
+
+      if (width > 0) {
+        setHasRoom(width >= TABLE_NEEDS_REM * Number.parseFloat(fontSize));
+      }
+    };
+
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(update);
+
+    update();
+    observer?.observe(place);
+
+    return () => observer?.disconnect();
+  }, []);
+
+  return { hasRoom, measure };
+}
 
 const keyOf = ({ id, hidden, plan }: ImportAnswer) =>
   [...resultRowsKey(id, hidden), "held", plan?.revision ?? 0] as const;
@@ -386,6 +415,7 @@ export function HeldReview({
     onRowAccess,
   );
 
+  const { hasRoom, measure } = useRoomForTable();
   const [selection, setSelection] = useState<readonly HeldChoice[]>([]);
   const [denied, setDenied] = useState<readonly number[]>([]);
 
@@ -732,14 +762,17 @@ export function HeldReview({
       ) : null}
       {rows.length === 0 ? null : (
         <Reviewing value={reviewing}>
-          <DataTableResponsive
-            label={HELD_REVIEW_WORDS.title}
-            columns={COLUMNS}
-            data={rows}
-            getRowId={({ row }) => `${row}`}
-            config={PLAIN_TABLE}
-            mobileCardConfig={CARDS}
-          />
+          <div ref={measure}>
+            <DataTableResponsive
+              key={hasRoom ? "table" : "cards"}
+              label={HELD_REVIEW_WORDS.title}
+              columns={COLUMNS}
+              data={rows}
+              getRowId={({ row }) => `${row}`}
+              config={hasRoom ? PLAIN_TABLE : PLAIN_CARDS}
+              mobileCardConfig={CARDS}
+            />
+          </div>
         </Reviewing>
       )}
       {choices.length > 0 ? (

@@ -2307,6 +2307,82 @@ const bringInChoice = (review: Locator, row: number) =>
     exact: true,
   });
 
+const crampedIn = async (review: Locator) =>
+  await review.evaluate((region) => {
+    const TABLE = '[data-slot="table-container"]';
+    const FRAMES = `${TABLE}, article`;
+    const found: string[] = [];
+
+    const letter = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize,
+    );
+
+    for (const { scrollWidth, clientWidth } of region.querySelectorAll(
+      FRAMES,
+    )) {
+      if (scrollWidth > clientWidth) {
+        found.push(`${scrollWidth - clientWidth} px are hidden sideways`);
+      }
+    }
+
+    for (const choice of region.querySelectorAll(
+      'button[aria-label^="Leave out row"]',
+    )) {
+      const frame = choice.closest(FRAMES) ?? region;
+
+      const room =
+        frame.getBoundingClientRect().right -
+        choice.getBoundingClientRect().right;
+
+      if (room < letter) {
+        found.push(`${choice.ariaLabel} is ${room} px from the edge`);
+      }
+    }
+
+    for (const label of region.querySelectorAll(`${TABLE} label`)) {
+      const { height } = label.getBoundingClientRect();
+      const line = Number.parseFloat(getComputedStyle(label).lineHeight);
+
+      if (height > 2.5 * line) {
+        found.push(`${label.textContent} takes more than two lines`);
+      }
+    }
+
+    return found;
+  });
+
+async function checkRoomToDecide(page: Page, given: number) {
+  const root = page.locator("html");
+
+  const review = page
+    .getByRole("region", { name: "Held rows you can review" })
+    .first();
+
+  for (const size of ["100%", "200%"]) {
+    await root.evaluate((html, fontSize) => {
+      html.style.fontSize = fontSize;
+    }, size);
+
+    for (const width of [1280, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect
+        .poll(async () => await crampedIn(review), {
+          message: `at ${width} px with text at ${size}`,
+          timeout: 10_000,
+        })
+        .toEqual([]);
+      await expect(
+        review.getByRole("button", { name: /^Leave out row/ }),
+      ).toHaveCount(3);
+    }
+  }
+
+  await root.evaluate((html) => {
+    html.style.fontSize = "";
+  });
+  await page.setViewportSize({ width: given, height: 800 });
+}
+
 test("#2579 brings in only the two checked rows and leaves one out with the keyboard", async ({
   page,
 }) => {
@@ -2452,6 +2528,7 @@ for (const { width, role } of [
       await expect(leaveOut(row)).toBeFocused();
     }
 
+    await checkRoomToDecide(page, width);
     await checkEachWidth(page, width);
     await picture(page, "held-rows-to-review");
     await page.setViewportSize({ width, height: 800 });
