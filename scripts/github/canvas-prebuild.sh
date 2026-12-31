@@ -22,7 +22,7 @@ case "${1:-}" in
     fi
     archive=$(mktemp "$cache/.canvas-XXXXXX")
     trap 'rm -f -- "$archive"' EXIT
-    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 45 --retry 2 --retry-connrefused --retry-max-time 100 --output "$archive" "$url"
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 45 --retry 5 --retry-all-errors --retry-max-time 100 --output "$archive" "$url"
     printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum --check
     mv -- "$archive" "$target"
     ;;

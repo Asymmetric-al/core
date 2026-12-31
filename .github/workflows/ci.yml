@@ -245,8 +245,11 @@ jobs:
       - name: Run affected typecheck on pull requests
         if: github.event_name == 'pull_request'
         env:
-          TURBO_SCM_BASE: origin/${{ github.base_ref }}
-        run: bunx turbo run typecheck //#typecheck:programs --affected --filter=./apps/* --filter=./packages/* --filter=./tooling/*
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          TURBO_SCM_BASE="$(git merge-base "origin/$BASE_BRANCH" HEAD)"
+          export TURBO_SCM_BASE
+          bunx turbo run typecheck //#typecheck:programs --affected --filter=./apps/* --filter=./packages/* --filter=./tooling/*
       - name: Run full typecheck on protected branch pushes
         if: github.event_name != 'pull_request'
         run: bun run typecheck

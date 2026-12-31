@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
 import { authMailPorts } from "../../scripts/e2e/auth-mail-ports.mjs";
@@ -15,6 +15,7 @@ import {
   withOwner,
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
+import { test } from "./helpers/window-test";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
