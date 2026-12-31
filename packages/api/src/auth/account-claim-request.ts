@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+import { loginMailbox } from "@asym/auth/login-mailbox";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -257,12 +258,11 @@ async function claimQuietly(asked: AskedClaim): Promise<void> {
 
 async function signedInLogin(
   session: RequestSessionClient,
-): Promise<{ id: string; email: string } | null> {
+): Promise<{ id: string; email?: string } | null> {
   try {
     const { data } = await session.auth.getUser();
-    const email = data.user?.email?.trim();
 
-    return data.user && email ? { id: data.user.id, email } : null;
+    return data.user?.email?.trim() ? data.user : null;
   } catch {
     return null;
   }
@@ -293,6 +293,12 @@ export async function requestAccountClaim(
     return noStoreJson(CLAIM_SIGN_IN, 401);
   }
 
+  const email = await loginMailbox(session, login).catch(() => null);
+
+  if (!email) {
+    return noStoreJson(CLAIM_UNAVAILABLE, 503);
+  }
+
   const entry = await readRegistrationSite(request);
 
   if (!entry) {
@@ -309,7 +315,7 @@ export async function requestAccountClaim(
     mail,
     session,
     userId: login.id,
-    email: login.email,
+    email: email.trim(),
     tenantId: entry.tenantId,
     siteId: entry.siteId,
     address,

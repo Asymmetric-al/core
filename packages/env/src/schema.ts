@@ -287,8 +287,8 @@ export const env = createEnv({
     DONOR_ACCOUNT_ZONE: z
       .string()
       .regex(
-        /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]{1,5})?$/,
-        "DONOR_ACCOUNT_ZONE must be one bare lower-case host, such as donor.asymmetric.al or account.localhost:3000.",
+        /^(?:[a-z0-9-]+\.)+(?:asymmetric\.al|asymmetrical\.org|localhost(?::[0-9]{1,5})?)$/,
+        "DONOR_ACCOUNT_ZONE must be a bare lower-case host below asymmetric.al or asymmetrical.org without a port, such as donor.asymmetric.al, or a local one such as account.localhost:3000.",
       )
       .optional(),
     APP_VERSION: z.string().optional(),

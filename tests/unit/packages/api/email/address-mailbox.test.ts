@@ -14,6 +14,7 @@ import {
   extractEmailAddress,
   extractEmailName,
   isBareMailbox,
+  typedMailbox,
 } from "../../../../../packages/api/src/email/address";
 
 describe("AL-2681 P3b-2b fix 2: one parser for an address in a header-style value: the last bracket group with only white space after it, else one bare mailbox, else nothing", () => {
@@ -50,6 +51,27 @@ describe("AL-2681 P3b-2b fix 2: one parser for an address in a header-style valu
 describe("AL-2681 P3b-2a fix 1: a recipient is one bare mailbox, one rule for every sender", () => {
   it.each(invalidBareMailboxes)("refuses %j", (value) => {
     expect(isBareMailbox(value)).toBe(false);
+  });
+
+  it.each([
+    "a@donor-login.invalid",
+    "A@Donor-Login.INVALID",
+    "0123456789abcdef0123456789abcdef@donor-login.invalid",
+  ])(
+    "refuses %j: a donor login's generated address is nobody's mailbox (AL-2671)",
+    (value) => {
+      expect(isBareMailbox(value)).toBe(false);
+      expect(typedMailbox(` ${value} `)).toBeNull();
+      expect(extractEmailAddress(`Donor <${value}>`)).toBeNull();
+    },
+  );
+
+  it.each([
+    "a@donor-login.invalid.example.org",
+    "a@my-donor-login.invalid",
+    "donor-login.invalid@example.org",
+  ])("accepts %j, which only looks like one (AL-2671)", (value) => {
+    expect(isBareMailbox(value)).toBe(true);
   });
 
   it.each(validBareMailboxes)("accepts %j", (value) => {

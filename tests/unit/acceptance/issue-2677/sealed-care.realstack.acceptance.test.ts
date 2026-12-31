@@ -1355,6 +1355,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
+        await db.query(laterWorkflowReaders.back);
+
         for (const file of LATEST_SUPPORT.toReversed()) {
           await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
         }
@@ -1362,7 +1364,6 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           migrationBody(`supabase/migrations/rollback_${CASE_FILES}`),
         );
-        await db.query(laterWorkflowReaders.back);
 
         for (const file of LATER_SUPPORT.toReversed()) {
           await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
@@ -1389,13 +1390,13 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 
-        await db.query(laterWorkflowReaders.forward);
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
 
         for (const file of LATEST_SUPPORT) {
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 
+        await db.query(laterWorkflowReaders.forward);
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");

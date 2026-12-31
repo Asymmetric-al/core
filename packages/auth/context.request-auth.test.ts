@@ -15,6 +15,7 @@ import type {
 } from "./context";
 import { readOrganizationNames } from "./organization-names";
 import { createRpcAssignmentReader } from "./principal/reader";
+import { SessionUnavailableError } from "./provider-answer";
 import type { Database, Json } from "@asym/database/types";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
@@ -115,6 +116,32 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
       error: null,
     });
     rows(row(TA, "donor"));
+  });
+
+  it("names a donor with a separate login by the mailbox, and fails while that cannot be read", async () => {
+    mocks.getUser.mockResolvedValue({
+      data: {
+        user: { id: USER, email: `${"5".repeat(32)}@donor-login.invalid` },
+      },
+      error: null,
+    });
+
+    const readOwnMailbox = vi
+      .fn<NonNullable<AuthSession["readOwnMailbox"]>>()
+      .mockResolvedValueOnce({ data: "donor@example.test", error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: "down" } });
+
+    const separate = () => ({ ...requestSession(), readOwnMailbox });
+    mocks.openSession.mockReturnValueOnce(separate());
+    await expect(getAuthContext()).resolves.toMatchObject({
+      isAuthenticated: true,
+      email: "donor@example.test",
+    });
+
+    mocks.openSession.mockReturnValueOnce(separate());
+    await expect(getAuthContext()).rejects.toThrow(SessionUnavailableError);
+    await expect(getAuthContext()).rejects.toThrow(SessionUnavailableError);
+    expect(readOwnMailbox).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -702,6 +729,10 @@ describe("authSessionOf: the session's reads on Core's generated client", () => 
           return Response.json([donor]);
         }
 
+        case "/rest/v1/rpc/own_login_mailbox": {
+          return Response.json("donor@example.test");
+        }
+
         case "/rest/v1/rpc/current_user_organizations": {
           return Response.json([{ tenant_id: TA, name: "Alpha Mission" }]);
         }
@@ -767,6 +798,17 @@ describe("authSessionOf: the session's reads on Core's generated client", () => 
       ["POST", "/rest/v1/rpc/current_user_assignments"],
       ["POST", "/rest/v1/rpc/current_user_organizations"],
     ]);
+  });
+
+  it("asks the database for the caller's own mailbox", async () => {
+    const { session, sent } = generatedSession();
+    await expect(session.readOwnMailbox?.()).resolves.toMatchObject({
+      data: "donor@example.test",
+      error: null,
+    });
+    expect(
+      sent.map(({ method, href }) => [method, new URL(href).pathname]),
+    ).toEqual([["POST", "/rest/v1/rpc/own_login_mailbox"]]);
   });
 
   it("reads the user of a bearer token from the auth API with that token", async () => {

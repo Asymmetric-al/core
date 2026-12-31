@@ -31,6 +31,9 @@ BEGIN
   IF to_regclass('authz.service_accounts') IS NOT NULL THEN
     DELETE FROM authz.service_accounts;
   END IF;
+  IF to_regclass('private.donor_logins') IS NOT NULL THEN
+    DELETE FROM private.donor_logins;
+  END IF;
 END
 $agents$;
 DELETE FROM authz.memberships;

@@ -1,6 +1,7 @@
 import "next/dist/server/node-environment-baseline";
 import { randomInt, randomUUID } from "node:crypto";
 
+import { loginMailbox } from "@asym/auth/login-mailbox";
 import type { Database } from "@asym/database/types";
 import { createClient as createSupabase } from "@supabase/supabase-js";
 import { Client } from "pg";
@@ -18,9 +19,12 @@ import {
 import { z } from "zod";
 
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import { POST as doorwayPost } from "../../../../packages/api/src/auth/doorway";
+import { POST as changePost } from "../../../../packages/api/src/auth/email-change-request";
 import { readOrganizationName } from "../../../../packages/api/src/auth/organization-name";
 import { POST as claimPost } from "../../../../packages/api/src/auth/account-claim-request";
 import { POST as passwordPost } from "../../../../packages/api/src/auth/password";
+import { POST as registrationPost } from "../../../../packages/api/src/auth/registration-request";
 import { POST as mailRoute } from "../../../../packages/api/src/auth/sign-in-link-request";
 import { createClient } from "../../../../packages/database/supabase/server";
 import { createVisits, isSignedIn } from "../../auth/sign-in-visit";
@@ -206,18 +210,20 @@ describe.skipIf(!READY)(
       return idRows.parse(rows)[0]?.id;
     }
 
-    async function loginOf(email: string) {
+    async function loginOf(email: string, at: Organization) {
       const { rows } = await db.query(
-        `select u.id, u.email_confirmed_at is not null as confirmed, u.encrypted_password as password,
+        `select u.id, u.email, u.email_confirmed_at is not null as confirmed, u.encrypted_password as password,
                 (select count(*)::int from auth.sessions s where s.user_id = u.id) as sessions
-           from auth.users u where u.email = $1`,
-        [email],
+           from private.donor_logins d join auth.users u on u.id = d.user_id
+          where d.tenant_id = $2 and d.mailbox = $1`,
+        [email, at.id],
       );
 
       return z
         .array(
           z.object({
             id: z.string(),
+            email: z.string(),
             confirmed: z.boolean(),
             password: z.string().nullable(),
             sessions: z.number(),
@@ -226,15 +232,24 @@ describe.skipIf(!READY)(
         .parse(rows)[0];
     }
 
+    async function sessionsOf(userId: string) {
+      const { rowCount } = await db.query(
+        "select 1 from auth.sessions where user_id = $1",
+        [userId],
+      );
+
+      return rowCount;
+    }
+
     async function donorsOf(email: string, at: Organization) {
       const { rows } = await db.query(
         `select d.id
            from public.account_links al
-           join auth.users u on u.id = al.user_id
+           join private.donor_logins l on l.tenant_id = al.tenant_id and l.user_id = al.user_id
            join public.donors d on d.tenant_id = al.tenant_id and d.party_id = al.party_id
            join authz.memberships m on m.tenant_id = al.tenant_id and m.user_id = al.user_id
                 and m.role = 'donor' and m.is_active
-          where u.email = $1 and al.tenant_id = $2`,
+          where l.mailbox = $1 and al.tenant_id = $2`,
         [email, at.id],
       );
 
@@ -354,7 +369,9 @@ describe.skipIf(!READY)(
           const client = await createClient(null);
           const { data } = await client.auth.getUser();
 
-          return Response.json(data.user?.email ?? null);
+          return Response.json(
+            data.user ? await loginMailbox(client, data.user) : null,
+          );
         },
       );
 
@@ -383,6 +400,62 @@ describe.skipIf(!READY)(
     }
 
     const arrived = (way: Way) => (way === "link" ? 303 : 200);
+
+    async function choosePassword(
+      at: Organization,
+      browser: Browser,
+      newPassword: string,
+      currentPassword?: string,
+    ) {
+      const answer = await visits.sendJson(
+        "/api/auth/password",
+        { newPassword, currentPassword },
+        passwordPost,
+        { tenant: at.id, browser, visitor: visitor() },
+      );
+
+      return answer.status;
+    }
+
+    async function passwordAnswer(
+      at: Organization,
+      email: string,
+      password: string,
+    ) {
+      const browser: Browser = new Map();
+
+      const answer = await visits.enterPassword(email, password, {
+        tenant: at.id,
+        browser,
+        visitor: visitor(),
+      });
+
+      return { status: answer.status, words: await answer.text(), browser };
+    }
+
+    const entersWith = async (
+      at: Organization,
+      email: string,
+      password: string,
+    ) => (await passwordAnswer(at, email, password)).status === 200;
+
+    async function donorWithPassword(at: Organization, email: string) {
+      await givingRecord(at, email);
+      const { browser } = await signIn("code", at, email);
+      const password = phrase();
+      assert.equal(await choosePassword(at, browser, password), 200);
+
+      return { browser, password };
+    }
+
+    async function reservationsOf(email: string) {
+      const { rows } = await db.query(
+        "select tenant_id as id from private.donor_logins where mailbox = $1 order by tenant_id",
+        [email],
+      );
+
+      return idRows.parse(rows).map(({ id }) => id);
+    }
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", transport);
@@ -459,11 +532,15 @@ describe.skipIf(!READY)(
         expect(right).toEqual(await enter(phrase()));
         expect(right).toMatchObject({ status: 401, cookies: 0 });
         await visits.settle();
-        await expect(loginOf(email)).resolves.toMatchObject({ sessions: 0 });
+        await expect(sessionsOf(userId)).resolves.toBe(0);
 
         await givingRecord(A, email);
         await signIn("code", A, email);
-        expect((await enter(password)).status).toBe(200);
+        const donor = await loginOf(email, A);
+        expect(donor?.id).not.toBe(userId);
+        await expect(enter(password)).resolves.toEqual(right);
+        await visits.settle();
+        await expect(sessionsOf(userId)).resolves.toBe(0);
       },
     );
 
@@ -491,7 +568,7 @@ describe.skipIf(!READY)(
       expect(words).not.toMatch(/\bcore\b|asymmetric/i);
       expect((await visits.pressLink(mail, at)).status).toBe(503);
       expect(isSignedIn(browser)).toBe(false);
-      await expect(loginOf(email)).resolves.toBeUndefined();
+      await expect(loginOf(email, place)).resolves.toBeUndefined();
 
       await rename(place.name);
       expect((await visits.pressLink(mail, at)).status).toBe(303);
@@ -508,7 +585,7 @@ describe.skipIf(!READY)(
         expect(visit.status).toBe(arrived(way));
         expect(visit.to).toMatch(/\/donor-dashboard$/);
         await expect(personIn(visit.browser, A)).resolves.toBe(email);
-        await expect(loginOf(email)).resolves.toMatchObject({
+        await expect(loginOf(email, A)).resolves.toMatchObject({
           confirmed: true,
           sessions: 1,
         });
@@ -534,51 +611,41 @@ describe.skipIf(!READY)(
         const email = mailbox("here");
         const donor = await givingRecord(A, email);
         await signIn(way, A, email);
-        const before = await loginOf(email);
+        const before = await loginOf(email, A);
         const { status, to, browser } = await signIn(way, A, email);
 
         expect(status).toBe(arrived(way));
         expect(to).toMatch(/\/donor-dashboard$/);
         await expect(personIn(browser, A)).resolves.toBe(email);
         await expect(donorsOf(email, A)).resolves.toEqual([donor]);
-        await expect(loginOf(email)).resolves.toMatchObject({
+        await expect(loginOf(email, A)).resolves.toMatchObject({
           id: before?.id,
           password: before?.password,
         });
       });
 
-      it("opens an account here for a person who has one elsewhere, and keeps their password", async () => {
+      it("opens a login of its own here for a person who has one elsewhere, whose password opens nothing here", async () => {
         const email = mailbox("elsewhere");
-        const password = phrase();
-        await confirmedLogin(email, password);
         const there = await givingRecord(B, email);
-        await signIn(way, B, email);
+        const elsewhere = await signIn(way, B, email);
+        const password = phrase();
+        await expect(
+          choosePassword(B, elsewhere.browser, password),
+        ).resolves.toBe(200);
         const here = await givingRecord(A, email);
-
-        const refusal: Browser = new Map();
-
-        const refused = await visits.enterPassword(email, password, {
-          tenant: A.id,
-          browser: refusal,
-          visitor: visitor(),
-        });
-
-        expect(refused.status).toBe(401);
-        expect(refusal.size).toBe(0);
-
+        await expect(entersWith(A, email, password)).resolves.toBe(false);
         expect((await signIn(way, A, email)).status).toBe(arrived(way));
         await expect(donorsOf(email, A)).resolves.toEqual([here]);
         await expect(donorsOf(email, B)).resolves.toEqual([there]);
+        await expect(entersWith(A, email, password)).resolves.toBe(false);
+        await expect(entersWith(B, email, password)).resolves.toBe(true);
 
-        const accepted = await visits.enterPassword(email, password, {
-          tenant: A.id,
-          visitor: visitor(),
-        });
-
-        expect(accepted.status).toBe(200);
+        const [own, other] = [await loginOf(email, A), await loginOf(email, B)];
+        expect(own?.id).not.toBe(other?.id);
+        expect(own?.email).toMatch(/^[0-9a-f]{32}@donor-login\.invalid$/);
       });
 
-      it("finishes a sign-up nobody confirmed, and its earlier password and name are gone", async () => {
+      it("opens a login beside a sign-up nobody confirmed, without that sign-up's password and name", async () => {
         const email = mailbox("unfinished");
         const earlier = phrase();
         await signUpElsewhere(email, earlier);
@@ -587,11 +654,12 @@ describe.skipIf(!READY)(
 
         expect(status).toBe(arrived(way));
         await expect(personIn(browser, A)).resolves.toBe(email);
+        await expect(entersWith(A, email, earlier)).resolves.toBe(false);
         await expect(passwordWorks(email, earlier)).resolves.toBe(false);
 
         const { rows } = await db.query(
-          "select p.full_name, u.raw_user_meta_data ->> 'full_name' as given from public.profiles p join auth.users u on u.id = p.user_id where u.email = $1",
-          [email],
+          "select p.full_name, u.raw_user_meta_data ->> 'full_name' as given from public.profiles p join auth.users u on u.id = p.user_id join private.donor_logins l on l.user_id = u.id where l.mailbox = $1 and l.tenant_id = $2",
+          [email, A.id],
         );
 
         expect(rows).toEqual([{ full_name: null, given: null }]);
@@ -608,7 +676,7 @@ describe.skipIf(!READY)(
 
         expect(status).toBe(way === "link" ? 410 : 401);
         expect(isSignedIn(browser)).toBe(false);
-        await expect(loginOf(email)).resolves.toMatchObject({ sessions: 0 });
+        await expect(reservationsOf(email)).resolves.toEqual([]);
       });
 
       it("tells a person without a giving record so, and keeps them signed in", async () => {
@@ -635,7 +703,7 @@ describe.skipIf(!READY)(
           expect(answersToLose).toEqual([]);
           expect(first.status).toBe(503);
           expect(isSignedIn(first.browser)).toBe(false);
-          await expect(loginOf(email)).resolves.toMatchObject({
+          await expect(loginOf(email, A)).resolves.toMatchObject({
             confirmed: true,
             sessions: 1,
           });
@@ -644,7 +712,9 @@ describe.skipIf(!READY)(
           expect(second.status).toBe(arrived(way));
           await expect(personIn(second.browser, A)).resolves.toBe(email);
           await expect(donorsOf(email, A)).resolves.toEqual([donor]);
-          await expect(loginOf(email)).resolves.toMatchObject({ sessions: 2 });
+          await expect(loginOf(email, A)).resolves.toMatchObject({
+            sessions: 2,
+          });
           await expect(passwordWorks(email, earlier)).resolves.toBe(
             keepsPassword,
           );
@@ -662,7 +732,7 @@ describe.skipIf(!READY)(
         expect(status).toBe(503);
         expect(isSignedIn(browser)).toBe(false);
         expect(browser.has("__Host-sign-in")).toBe(true);
-        await expect(loginOf(email)).resolves.toMatchObject({ sessions: 0 });
+        await expect(loginOf(email, A)).resolves.toMatchObject({ sessions: 0 });
         expect((await present(way, mail, place)).status).toBe(
           way === "link" ? 410 : 401,
         );
@@ -856,5 +926,238 @@ describe.skipIf(!READY)(
         }
       }, 120_000);
     });
+
+    it("finishes an interrupted registration only at the chosen organization after losing the response", async () => {
+      const email = mailbox("interrupted");
+      const other = await donorWithPassword(B, email);
+      const before = await loginOf(email, B);
+      assert.isDefined(before);
+      const donor = await givingRecord(A, email);
+      assert.isDefined(donor);
+
+      await db.query(
+        "insert into public.sites (tenant_id, name, is_default) values ($1, 'Website', true) on conflict do nothing",
+        [A.id],
+      );
+
+      const browser: Browser = new Map();
+      const place = { tenant: A.id, browser, visitor: visitor() };
+      const sent = mails.get(email)?.length ?? 0;
+
+      const register = await visits.sendJson(
+        "/api/auth/registration",
+        { email },
+        registrationPost,
+        place,
+      );
+
+      expect(register.status).toBe(200);
+      await visits.settle();
+      expect(mails.get(email)).toHaveLength(sent + 1);
+      const link = visits.linkIn(mails.get(email)?.at(-1) ?? "");
+      const pressed = await visits.pressLink(link, place);
+      expect(pressed.status).toBe(200);
+      const original = new Map(browser);
+      const unused = phrase();
+      let requests = 0;
+      const deliver = globalThis.fetch;
+
+      try {
+        globalThis.fetch = async (input, init) => {
+          const request = new Request(input, init);
+
+          if (
+            new URL(request.url).pathname.endsWith(
+              "/rpc/stash_protected_landing_session",
+            )
+          ) {
+            requests += 1;
+
+            return Response.json({ message: "not stored" }, { status: 503 });
+          }
+
+          return await deliver(request);
+        };
+
+        const stopped = await visits.submitStep(
+          link.selector,
+          { step: "password", password: unused },
+          place,
+        );
+
+        expect(stopped.status).toBe(503);
+      } finally {
+        globalThis.fetch = deliver;
+      }
+
+      expect(requests).toBe(6);
+      expect(isSignedIn(browser)).toBe(false);
+      await expect(donorsOf(email, A)).resolves.toEqual([]);
+      const pending = await loginOf(email, A);
+      assert.isDefined(pending);
+      expect(pending.confirmed).toBe(true);
+      expect(pending.id).not.toBe(before.id);
+      const chosen = phrase();
+
+      const finished = await visits.submitStep(
+        link.selector,
+        { step: "password", password: chosen },
+        { ...place, browser: original },
+      );
+
+      expect(finished.status).toBe(303);
+      await expect(personIn(original, A)).resolves.toBe(email);
+      await expect(donorsOf(email, A)).resolves.toEqual([donor]);
+      await expect(loginOf(email, B)).resolves.toEqual(before);
+      await expect(personIn(other.browser, B)).resolves.toBe(email);
+      await expect(entersWith(A, email, unused)).resolves.toBe(false);
+      await expect(entersWith(A, email, chosen)).resolves.toBe(true);
+      await expect(entersWith(B, email, chosen)).resolves.toBe(false);
+      await expect(entersWith(B, email, other.password)).resolves.toBe(true);
+      expect(mails.get(email)).toHaveLength(sent + 1);
+    });
+
+    it("keeps password, sessions and later password of one organization's login away from the other's", async () => {
+      const email = mailbox("two");
+      const here = await donorWithPassword(A, email);
+      const there = await donorWithPassword(B, email);
+      expect(here.password).not.toBe(there.password);
+      await expect(entersWith(A, email, there.password)).resolves.toBe(false);
+      await expect(entersWith(B, email, here.password)).resolves.toBe(false);
+      const before = await loginOf(email, B);
+      const later = phrase();
+      await expect(
+        choosePassword(A, here.browser, later, here.password),
+      ).resolves.toBe(200);
+      await expect(entersWith(A, email, here.password)).resolves.toBe(false);
+      await expect(entersWith(A, email, later)).resolves.toBe(true);
+      await expect(loginOf(email, B)).resolves.toEqual(before);
+      await expect(personIn(there.browser, B)).resolves.toBe(email);
+    });
+
+    it("ends the other sessions of one organization's login when its address is changed, and none of the other's", async () => {
+      const email = mailbox("moves");
+      const next = mailbox("moved");
+      const here = await donorWithPassword(A, email);
+      const there = await donorWithPassword(B, email);
+      const otherDevice = await passwordAnswer(A, email, here.password);
+      const place = { tenant: A.id, browser: here.browser, visitor: visitor() };
+
+      const asked = await visits.sendJson(
+        "/api/auth/email-change",
+        { currentPassword: here.password, newEmail: next },
+        changePost,
+        place,
+      );
+
+      expect(asked.status).toBe(200);
+      await visits.settle();
+
+      const confirmLink = async (to: string) => {
+        const link = /\/auth\/link\/([\w-]+)#v1\.([\w-]+)/.exec(
+          mails.get(to)?.at(-1) ?? "",
+        );
+
+        assert.isNotNull(link);
+        const [, selector = "", verifier = ""] = link;
+        const pressed = await visits.pressLink({ selector, verifier }, place);
+        const csrf = /name="csrf" value="([^"]+)"/.exec(await pressed.text());
+
+        return await visits.send(
+          `/auth/link/${selector}`,
+          {
+            body: new URLSearchParams({
+              step: "confirm",
+              csrf: csrf?.[1] ?? "",
+            }).toString(),
+            type: "application/x-www-form-urlencoded",
+          },
+          (request) =>
+            doorwayPost(request, { params: Promise.resolve({ selector }) }),
+          place,
+        );
+      };
+
+      expect((await confirmLink(email)).status).toBe(200);
+      await expect(personIn(otherDevice.browser, A)).resolves.toBe(email);
+      const finished = await confirmLink(next);
+      await expect(finished.text()).resolves.toContain(
+        `From now on, sign in with ${next}. Your other devices were signed out.`,
+      );
+      await expect(personIn(otherDevice.browser, A)).resolves.toBeNull();
+      await expect(personIn(here.browser, A)).resolves.toBe(next);
+      await expect(personIn(there.browser, B)).resolves.toBe(email);
+    });
+
+    it("answers a mailbox with a login at another organization as one nobody knows", async () => {
+      const known = mailbox("known-elsewhere");
+      const { password } = await donorWithPassword(B, known);
+
+      const [elsewhere, nobody] = [
+        await passwordAnswer(A, known, password),
+        await passwordAnswer(A, mailbox("nobody"), password),
+      ];
+
+      expect(elsewhere.status).toBe(401);
+      expect(elsewhere).toEqual(nobody);
+    });
+
+    async function endAccount(
+      own: { id: string },
+      email: string,
+      markDeleted: () => Promise<{ error: Error | null }>,
+    ) {
+      const refused = await markDeleted();
+      expect(refused.error?.message).toBe("Error soft deleting user");
+      await expect(loginOf(email, A)).resolves.toEqual(own);
+      await expect(reservationsOf(email)).resolves.toHaveLength(2);
+      expect((await signIn("code", A, email)).status).toBe(200);
+      await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
+        own.id,
+      ]);
+      await db.query(
+        "UPDATE authz.memberships SET is_active = false WHERE user_id = $1",
+        [own.id],
+      );
+    }
+
+    it.each([
+      ["kept as a deleted login, once its donor account is ended", true],
+      ["removed, having no giving record", false],
+    ])(
+      "forgets the mailbox when the auth server says the login is %s, and the mailbox can begin again",
+      async (_end, soft) => {
+        const email = mailbox("deleted");
+
+        if (soft) {
+          await givingRecord(A, email);
+        }
+
+        await signIn("code", A, email);
+        const { password } = await donorWithPassword(B, email);
+        const own = await loginOf(email, A);
+        assert.isDefined(own);
+
+        const { admin } = createSupabase<Database>(
+          settings.api,
+          settings.service,
+          { auth: { persistSession: false, autoRefreshToken: false } },
+        ).auth;
+
+        if (soft) {
+          await endAccount(own, email, () => admin.deleteUser(own.id, true));
+        }
+
+        const { error } = await admin.deleteUser(own.id, soft);
+        expect(error).toBeNull();
+        await expect(reservationsOf(email)).resolves.toEqual([B.id]);
+        await expect(entersWith(B, email, password)).resolves.toBe(true);
+
+        expect((await signIn("code", A, email)).status).toBe(200);
+        const again = await loginOf(email, A);
+        expect(again?.id).not.toBe(own.id);
+        expect(again?.email).not.toBe(own.email);
+      },
+    );
   },
 );

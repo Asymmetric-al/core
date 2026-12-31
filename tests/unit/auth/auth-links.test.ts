@@ -95,9 +95,55 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     }
   });
 
+  it("creates only the reserved login without sending an invitation or setting a password", async () => {
+    const email = "reserved@example.invalid";
+    const calls = stubProvider(() => json(200, { id: USER_ID, email }));
+
+    await expect(links.createReservedLogin(USER_ID, email)).resolves.toBe(
+      "changed",
+    );
+    expect(calls).toMatchObject([
+      {
+        url: `${URL_BASE}/auth/v1/admin/users`,
+        method: "POST",
+        body: { id: USER_ID, email, email_confirm: true },
+      },
+    ]);
+    expect(calls[0]?.body).toEqual({ id: USER_ID, email, email_confirm: true });
+  });
+
+  it("stops when the provider gives the reservation a different id", async () => {
+    const email = "reserved@example.invalid";
+    const calls = stubProvider(() => json(200, { id: "other", email }));
+
+    await expect(links.createReservedLogin(USER_ID, email)).resolves.toBe(
+      "unavailable",
+    );
+    await expect(links.createReservedLogin("invalid", email)).resolves.toBe(
+      "refused",
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  it("distinguishes database refusals from missing replies for the move", async () => {
+    const email = "reserved@example.invalid";
+    stubProvider(() => json(500, { error_code: "unexpected_failure" }));
+    await expect(links.setLoginAddress(USER_ID, email, true)).resolves.toBe(
+      "refused",
+    );
+    await expect(links.createReservedLogin(USER_ID, email)).resolves.toBe(
+      "refused",
+    );
+    stubProvider(() => json(503, {}));
+    await expect(links.createReservedLogin(USER_ID, email)).resolves.toBe(
+      "unavailable",
+    );
+  });
+
   it("exports only its named calls", () => {
     expect(Object.keys(links).sort()).toEqual([
       "confirmedLoginAddress",
+      "createReservedLogin",
       "generateProviderToken",
       "isAuthLinkKeyConfigured",
       "loginAwaitsConfirmation",

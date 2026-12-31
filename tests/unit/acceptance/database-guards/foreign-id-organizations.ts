@@ -577,6 +577,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         other_party_id: rows.get("public.parties")?.id,
       };
     },
+    "private.donor_logins": ({ marker, donor }) => ({
+      mailbox: `${marker.toLowerCase()}@example.test`,
+      login_address: `${randomUUID().replaceAll("-", "")}@donor-login.invalid`,
+      user_id: donor.user,
+    }),
     "private.tenant_bank_accounts": () => ({
       label: "Main checking",
       last4: "4417",
@@ -2861,7 +2866,11 @@ async function seedOrganization(
   await db.query("SET LOCAL session_replication_role = origin");
   await db.query(
     `UPDATE auth.users AS u
-        SET email = $2 || '-' || u.email
+        SET email = COALESCE(
+          (SELECT d.login_address FROM private.donor_logins AS d
+            WHERE d.tenant_id = m.tenant_id AND d.user_id = u.id),
+          $2 || '-' || u.email
+        )
        FROM authz.memberships AS m
       WHERE m.tenant_id = $1 AND m.user_id = u.id`,
     [side.tenant, marker.toLowerCase()],

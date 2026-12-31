@@ -1918,6 +1918,35 @@ describe.skipIf(!ADMIN_URL)(
       return problems;
     };
 
+    it("keeps donor moves and their profile fields private to the database operator", async () => {
+      const commands = [
+        "donor_move_site",
+        "finish_donor_reservations",
+        "donor_move_plan",
+        "lock_donor_move",
+        "prepare_donor_move",
+        "record_donor_move",
+        "change_moving_login",
+        "transfer_donor_rights",
+        "move_donor_account",
+        "move_donor_account_back",
+      ];
+
+      const answer = await db.query(
+        `SELECT proname FROM pg_proc WHERE pronamespace='private'::regnamespace AND proname=ANY($1::text[])
+           AND proowner='postgres'::regrole AND NOT EXISTS (
+             SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role','tenant_guard']) AS r
+             WHERE has_function_privilege(r,oid,'execute'))`,
+        [commands],
+      );
+
+      expect(
+        answer.rows
+          .map((row) => readText(readColumn(row, "proname")))
+          .toSorted(),
+      ).toEqual(commands.toSorted());
+    });
+
     it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, the change history finance then reads, and the preview finance reads before confirming, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login, designation or fund name", async () => {
       await expect(correctionProblems()).resolves.toEqual([]);
     });

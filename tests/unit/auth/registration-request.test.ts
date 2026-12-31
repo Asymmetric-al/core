@@ -205,6 +205,7 @@ beforeEach(() => {
       admitLinkRecipient: h.admit,
       readSoleRecoveryAssignment: h.sole,
       readOrganizationAccountSite: h.site,
+      reserveDonorLogin: async (_anchor, mailbox) => mailbox,
       takeLinkIssuanceLease: h.lease,
       releaseLinkIssuanceLease: h.release,
       extendLinkIssuanceLease: h.extend,
@@ -473,7 +474,10 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       h.admit.mockClear();
 
       const visited = {
-        cookie: cookie === "" ? "" : `asym-entry-site=v1.${cookie}.`,
+        cookie:
+          cookie === ""
+            ? ""
+            : `${account === null ? "asym-entry-site" : "entry-site"}=v1.${cookie}.`,
       };
 
       const response = await ask(
@@ -678,11 +682,17 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
   });
 
   it("refuses a body without an address with its own code, and holds the lease around the provider call and the send", async () => {
-    const refused = await ask({ password: TYPED });
-    expect(refused.status).toBe(400);
-    await expect(refused.json()).resolves.toMatchObject({
-      code: "REGISTRATION_INVALID",
-    });
+    for (const body of [
+      { password: TYPED },
+      { email: `${"c".repeat(32)}@donor-login.invalid` },
+    ]) {
+      const refused = await ask(body);
+      expect(refused.status).toBe(400);
+      await expect(refused.json()).resolves.toMatchObject({
+        code: "REGISTRATION_INVALID",
+      });
+    }
+
     h.token.mockResolvedValue({
       userId: USER,
       email: "new@example.test",

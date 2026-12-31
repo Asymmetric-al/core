@@ -6,7 +6,8 @@ What erasure and closure do to published content about a worker is the plan
 section 15.1 default taken under the implementation record (D-06), not a fresh
 owner ruling: erasure withdraws that content one way, and closure changes no
 organization's records. Amended 2026-12-22 by
-[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md).
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md), and 2026-12-29
+for donor logins that belong to one organization (AL-2671).
 
 This records target intent. It does not say that anything is built; see the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md).
@@ -53,6 +54,35 @@ person's folder, and no database row removes them (NR-51).
    valid for up to an hour.
 6. **A login is otherwise ended only when a platform operator locks a compromised
    one,** which is a ban, not a delete (ADR-0228).
+
+## Amendments
+
+### 2026-12-29: A donor login that belongs to one organization
+
+Decision 1 spares the login because several organizations share it. Since the
+owner's decision of 28 December 2026
+([ADR-0214](0214-path2-tenant-isolation-with-shared-native-credential.md)) a
+donor account can have a login of its own, which serves one organization and
+nobody else. For such a login:
+
+- **Erasure at its organization ends the login too.** The command anonymizes its
+  profile, soft-deletes the login through the Auth admin API and revokes its
+  sessions. An email address that was only reserved there, with no login yet,
+  goes in the same command. The person's logins at other organizations, and a
+  login that several organizations share, stay as decision 1 says.
+- **Closing the account closes that one donor account.** The proof is a code sent
+  to the donor's email address, never to the login's generated address. Decision
+  3 applies unchanged otherwise. The same person's accounts at other
+  organizations have logins of their own and stay open.
+- **The email address goes with the login.** `private.donor_logins` holds it. When
+  the login is deleted at the auth server, softly or not, the database deletes
+  that row in the same transaction
+  (`20270357366800_al2671_donor_login_release.sql`). A later sign-in with the same
+  address at that organization starts a new login that knows nothing of the old
+  one. The database refuses either deletion while the login still has an account
+  link or an active membership, so both commands end those first.
+
+Only the last point is built. The two commands are still to come (WP10).
 
 ## Consequences
 

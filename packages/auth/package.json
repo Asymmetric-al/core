@@ -57,6 +57,8 @@
     "./operator-mfa": "./operator-mfa.ts",
     "./operator-mfa-client": "./operator-mfa-client.ts",
     "./sign-in-ask": "./sign-in-ask.ts",
+    "./login-mailbox": "./login-mailbox.ts",
+    "./account-cookies": "./account-cookies.ts",
     "./provider-answer": "./provider-answer.ts",
     "./visitor-address": "./visitor-address.ts"
   },

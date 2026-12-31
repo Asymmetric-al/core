@@ -38,10 +38,11 @@ const FORWARD =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
-const LATER_ROLLBACK = migration("_al2671_link_standing").replace(
-  /(\d+_al2671_link_standing\.sql)$/,
-  "rollback_$1",
-);
+const LATER_ROLLBACKS = [
+  "_al2671_validate_donor_moves",
+  "_al2671_donor_account_move",
+  "_al2671_link_standing",
+].map((name) => migration(name).replace(/(\d+_\w+\.sql)$/, "rollback_$1"));
 
 const NAMES = "private.withheld_folded_names_for_parties(uuid,uuid[])";
 
@@ -1689,7 +1690,10 @@ describe.skipIf(!ADMIN_URL)(
 
       it("down removes what it added and restores each replaced function byte for byte, up again gives the same functions, and the recovery check is true only while it is in force", async () => {
         await aside(async () => {
-          await db.query(migrationBody(LATER_ROLLBACK));
+          for (const rollback of LATER_ROLLBACKS) {
+            await db.query(migrationBody(rollback));
+          }
+
           const replaced = await catalog(Object.keys(BODY_BEFORE));
           const added = await catalog(ADDED);
           await expect(committed()).resolves.toBe(true);

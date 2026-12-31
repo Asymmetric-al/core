@@ -1,3 +1,5 @@
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
+
 import { RESEND_ERROR_CODES, RESEND_LIMITS, RETRY_CONFIG } from "../constants";
 import { escapeHtmlValue } from "../escape-html";
 import {
@@ -17,6 +19,9 @@ import type {
   SendEmailOptions,
   SendTestEmailOptions,
 } from "./types";
+
+export const NO_MAIL_AT_ADDRESS =
+  "An address of this email belongs to a login and receives no mail.";
 
 const DISPLAY_NAME_SPECIAL_CHARS = /[()<>[\]:;@\\,."]/;
 const DISPLAY_NAME_CONTROL_CHARS = /\p{Cc}/u;
@@ -155,6 +160,14 @@ function collectDisplayNames(
   ];
 }
 
+function collectMailAddresses(options: SendEmailOptions): string[] {
+  const recipients = Array.isArray(options.to) ? options.to : [options.to];
+
+  return [...recipients, ...(options.replyTo ? [options.replyTo] : [])].map(
+    ({ email }) => email,
+  );
+}
+
 export interface ValidatedSendEmailOptions {
   error: EmailSendResult | null;
   idempotencyKey: string;
@@ -207,6 +220,17 @@ export function validateSendEmailOptions(
         correlationId,
         recipientCount,
         `Resend supports at most ${RESEND_LIMITS.maxRecipientsPerEmail} recipients per single email request.`,
+      ),
+    };
+  }
+
+  if (collectMailAddresses(options).some(isDonorLoginAddress)) {
+    return {
+      idempotencyKey,
+      error: validationFailure(
+        correlationId,
+        recipientCount,
+        NO_MAIL_AT_ADDRESS,
       ),
     };
   }

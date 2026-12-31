@@ -1,6 +1,7 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { visitorAddress } from "@asym/auth/visitor-address";
 import type { JsonObject } from "@asym/database/types";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
@@ -106,7 +107,11 @@ const bodySchema = z.object({
   isAnonymous: z.boolean(),
   sourceCode: z.string().max(200).nullish(),
   contact: z.object({
-    email: z.string().min(3).max(254),
+    email: z
+      .string()
+      .min(3)
+      .max(254)
+      .refine((email) => !isDonorLoginAddress(email)),
     firstName: contactNameSchema,
     lastName: contactNameSchema,
     address: z.record(z.string(), z.string().max(500)).nullish(),
