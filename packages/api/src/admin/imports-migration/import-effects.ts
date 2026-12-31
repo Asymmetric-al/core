@@ -360,7 +360,7 @@ export const storedEffect = ({
 }: RowEffect) => ({
   part,
   kind,
-  person_id: personId,
+  record_id: personId,
   write_id: write,
   ...(field !== undefined && { field_key: field }),
   ...(itemId !== undefined && { item_id: itemId }),

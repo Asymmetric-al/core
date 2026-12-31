@@ -21,7 +21,7 @@ const sentSchema = z.array(
   z.strictObject({
     part: text,
     kind: text,
-    person_id: id,
+    record_id: id,
     write_id: orNull(id),
     field_key: orNull(key),
     item_id: orNull(id),
@@ -237,7 +237,7 @@ export function capturedIn(
     !sent?.every(
       (effect) =>
         isWellFormed(effect) &&
-        (effect.person_id === person ||
+        (effect.record_id === person ||
           (effect.part === "household" &&
             ["household_linked", "person_created"].includes(effect.kind))) &&
         wasPlanned(effect, changes),

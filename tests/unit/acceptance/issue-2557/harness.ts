@@ -124,7 +124,7 @@ export interface StoredEffect {
   readonly part: string;
   readonly kind: string;
   readonly stays: boolean;
-  readonly person_id: string;
+  readonly record_id: string;
   readonly write_id: string | null;
   readonly field_key: string | null;
   readonly item_id: string | null;

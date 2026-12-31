@@ -78,7 +78,7 @@ export function describeCapture(
         for (const effect of effects) {
           expect(effect).toMatchObject({
             row_number: 2,
-            person_id: ana,
+            record_id: ana,
             written_in: "import",
             before: null,
           });
@@ -99,28 +99,28 @@ export function describeCapture(
           { row_number: 2, captured_effects: 5 },
           { row_number: 3, captured_effects: 2 },
         ]);
-        expect(second?.person_id).not.toBe(ana);
+        expect(second?.record_id).not.toBe(ana);
         expect(effects).toMatchObject([
-          { part: "person", kind: "person_created", person_id: ana },
+          { part: "person", kind: "person_created", record_id: ana },
           { part: "household", kind: "person_created" },
-          { part: "household", kind: "household_created", person_id: ana },
+          { part: "household", kind: "household_created", record_id: ana },
           {
             part: "household",
             kind: "household_linked",
-            person_id: ana,
+            record_id: ana,
             parent_id: home?.item_id,
           },
           {
             part: "household",
             kind: "household_linked",
-            person_id: second?.person_id,
+            record_id: second?.record_id,
             parent_id: home?.item_id,
           },
-          { part: "person", kind: "person_created", person_id: ben },
+          { part: "person", kind: "person_created", record_id: ben },
           {
             part: "household",
             kind: "household_linked",
-            person_id: ben,
+            record_id: ben,
             parent_id: home?.item_id,
           },
         ]);
@@ -153,21 +153,21 @@ export function describeCapture(
             row_number: 2,
             part: "fill_in",
             kind: "field_filled",
-            person_id: idOf("Ana"),
+            record_id: idOf("Ana"),
             field_key: "employer",
             before: { state: "absent", ...NOTHING, write_id: null },
           },
           {
             row_number: 3,
             kind: "field_filled",
-            person_id: idOf("Ben"),
+            record_id: idOf("Ben"),
             field_key: "employer",
             before: { state: "null", ...NOTHING, write_id: blank },
           },
           {
             row_number: 4,
             kind: "field_filled",
-            person_id: idOf("Cem"),
+            record_id: idOf("Cem"),
             field_key: "custom_note",
             before: { state: "empty", ...NOTHING, write_id: empty },
           },
@@ -203,7 +203,7 @@ export function describeCapture(
             {
               part: "fill_in",
               kind: "field_replaced",
-              person_id: idOf("Ana"),
+              record_id: idOf("Ana"),
               field_key: key,
               before: { state: "value", type, value, write_id: write },
             },
@@ -421,7 +421,7 @@ export function describeCapture(
           {
             part: "restriction",
             kind: "restriction_added",
-            person_id: idOf("Ana"),
+            record_id: idOf("Ana"),
             field_key: "no_mail",
             stays: true,
             before: null,
@@ -429,7 +429,7 @@ export function describeCapture(
           {
             part: "fill_in",
             kind: "list_joined",
-            person_id: idOf("Ana"),
+            record_id: idOf("Ana"),
             field_key: "list",
             item_id: r.itemOf("Ana", "list", "News"),
             parent_id: r.s.crm.known.get("list/News"),
@@ -758,7 +758,7 @@ export function describeCapture(
         const { effects } = await r.captured(id);
 
         expect(effects).toMatchObject([
-          { kind: "person_created", person_id: r.added("Ana") },
+          { kind: "person_created", record_id: r.added("Ana") },
           { kind: "restriction_added", field_key: "no_mail" },
         ]);
       });

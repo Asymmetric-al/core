@@ -7,7 +7,7 @@ import { clearStage } from "../issue-2575/clear-stage";
 
 const receiptOf = ({
   kind,
-  person_id: personId,
+  record_id: personId,
   write_id: write,
   field_key: field,
   item_id: itemId,
