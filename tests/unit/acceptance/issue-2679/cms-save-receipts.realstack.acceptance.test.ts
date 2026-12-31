@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { z } from "zod";
+
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -487,6 +489,436 @@ describe("AL-1347 Web Studio save receipts", () => {
       });
     });
 
+    const templatePath = "/web-studio/api/web-studio/create-from-template";
+
+    const draft = async (id: string) => {
+      const reply = await s.restAs(
+        ana,
+        "GET",
+        `/web-studio/api/pages/${id}?draft=true&depth=0`,
+      );
+
+      return z
+        .object({
+          id: z.guid(),
+          title: z.string(),
+          slug: z.string(),
+          updatedAt: z.string(),
+          summary: z.string().nullish(),
+          seoDescription: z.string().nullish(),
+          family: z.string(),
+          articleDate: z.string().nullish(),
+          templateKey: z.string().nullish(),
+          templateVersion: z.number().nullish(),
+          templateDigest: z.string().nullish(),
+          _status: z.string(),
+          layout: z.array(
+            z.looseObject({ id: z.string().min(1), blockType: z.string() }),
+          ),
+        })
+        .parse(reply.json);
+    };
+
+    it("rejects mismatched template provenance even on a direct draft create", async () => {
+      const { findPageStarter } =
+        await import("../../../../apps/admin/src/cms/starters");
+
+      const starter = findPageStarter("standard");
+
+      const fields = {
+        family: "article",
+        title: "Field journal",
+        site,
+        slug: randomUUID(),
+        templateKey: starter?.key,
+        templateVersion: starter?.version,
+        templateDigest: starter?.digest,
+      };
+
+      const response = await s.restAs(
+        ana,
+        "POST",
+        "/web-studio/api/pages?draft=true",
+        fields,
+      );
+
+      if (response.status === 201) {
+        s.created.push(["pages", docField(response, "id")]);
+      }
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.json)).toMatch(/template/i);
+    });
+
+    it("rejects matching template provenance on a direct draft with an empty layout", async () => {
+      const { findPageStarter } =
+        await import("../../../../apps/admin/src/cms/starters");
+
+      const starter = findPageStarter("standard");
+
+      if (!starter) {
+        throw new Error("Missing standard template");
+      }
+
+      const response = await s.restAs(
+        ana,
+        "POST",
+        "/web-studio/api/pages?draft=true",
+        {
+          family: starter.family,
+          title: "Field journal",
+          site,
+          slug: randomUUID(),
+          layout: [],
+          templateKey: starter.key,
+          templateVersion: starter.version,
+          templateDigest: starter.digest,
+        },
+      );
+
+      if (response.status === 201) {
+        s.created.push(["pages", docField(response, "id")]);
+      }
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.json)).toMatch(/template/i);
+    });
+
+    it("explains an impossible date when creating an article and refuses dates on a page", async () => {
+      const start = (starterKey: string, articleDate: string) =>
+        s.restAs(ana, "POST", templatePath, {
+          site,
+          starterKey,
+          articleDate,
+          title: "School news",
+          slug: randomUUID(),
+        });
+
+      await expect(start("article", "2026-02-31")).resolves.toMatchObject({
+        status: 400,
+        json: { error: "This date doesn't exist. Choose another one." },
+      });
+      await expect(start("standard", "2026-02-28")).resolves.toMatchObject({
+        status: 400,
+      });
+    });
+
+    it("sets today on a direct article create and lets the editor clear it", async () => {
+      const doc = await s.page(tenant, site, { family: "article" });
+
+      const current = await draft(doc.id);
+      expect(current.articleDate).toBe(new Date().toISOString().slice(0, 10));
+
+      const changed = await s.restAs(
+        ana,
+        "PATCH",
+        `/web-studio/api/pages/${doc.id}?draft=true`,
+        { articleDate: null },
+      );
+
+      expect(changed.status).toBe(200);
+      await expect(draft(doc.id)).resolves.toMatchObject({ articleDate: null });
+    });
+
+    it("can copy a just-started article into a page without inventing text", async () => {
+      const answer = await s.restAs(ana, "POST", templatePath, {
+        site,
+        starterKey: "article",
+        title: "Just started",
+        slug: randomUUID(),
+      });
+
+      const id = readText(answer.json?.id);
+      s.created.push(["pages", id]);
+      const source = await draft(id);
+
+      const copy = await s.restAs(ana, "POST", templatePath, {
+        site,
+        starterKey: "standard",
+        slug: randomUUID(),
+        source: { id, updatedAt: source.updatedAt },
+      });
+
+      expect(copy.status, JSON.stringify(copy.json)).toBe(200);
+      const copyId = readText(copy.json?.id);
+      s.created.push(["pages", copyId]);
+      await expect(draft(copyId)).resolves.toMatchObject({
+        family: "standard",
+        title: "Just started",
+        _status: "draft",
+      });
+    });
+
+    it("article starts copy their template once, replay the original and keep separate section identities", async () => {
+      const make = async () => {
+        const body = {
+          site,
+          family: "article",
+          starterKey: "article",
+          title: "Journal",
+          slug: randomUUID(),
+        };
+
+        const headers = { [KEY]: randomUUID() };
+
+        const send = () =>
+          s.restAs(ana, "POST", templatePath, body, { headers });
+
+        const first = await send();
+        expect(first.status, JSON.stringify(first.json)).toBe(200);
+        const id = readText(first.json?.id);
+        s.created.push(["pages", id]);
+        await expect(send()).resolves.toEqual(first);
+
+        return await draft(id);
+      };
+
+      const first = await make();
+      const second = await make();
+      expect(first.id).not.toBe(second.id);
+      expect(first.layout).toMatchObject([{ blockType: "rich-text" }]);
+      expect(first.layout[0]?.id).not.toBe(second.layout[0]?.id);
+      expect(first.articleDate).toBe(new Date().toISOString().slice(0, 10));
+      expect(first.templateKey).toBe("article");
+      expect(first.templateVersion).toBe(1);
+      expect(first.templateDigest).toMatch(/^[0-9a-f]{64}$/);
+      expect(first.templateDigest).toBe(second.templateDigest);
+
+      const { STARTER_SEEDS } =
+        await import("../../../../apps/admin/src/cms/starters/catalog");
+
+      const seed = STARTER_SEEDS.find((entry) => entry.key === "article");
+
+      if (!seed) {
+        throw new Error("Missing article template");
+      }
+
+      const changed = vi.spyOn(seed, "layout").mockReturnValue([]);
+
+      try {
+        expect(seed.layout()).toEqual([]);
+        await expect(draft(first.id)).resolves.toEqual(first);
+        await expect(draft(second.id)).resolves.toEqual(second);
+      } finally {
+        changed.mockRestore();
+      }
+
+      for (const data of [
+        { family: "standard" },
+        { templateDigest: "changed" },
+        { articleDate: "2025-02-31" },
+        { slug: "home" },
+        { layout: [{ blockType: "hero", headline: "Story" }] },
+      ]) {
+        const answer = await s.restAs(
+          ana,
+          "PATCH",
+          `/web-studio/api/pages/${first.id}?draft=true`,
+          data,
+        );
+
+        expect(answer.status, JSON.stringify(answer.json)).toBe(400);
+      }
+
+      await expect(versions(first.id)).resolves.toHaveLength(1);
+    });
+
+    it("an ordinary copy takes only the reviewed save and suitable sections, with fresh identities and a single receipt", async () => {
+      const picture = await s.media(tenant);
+      const images = [{ media: picture.id }, { media: picture.id }];
+
+      const source = await s.page(tenant, site, {
+        title: "Field report",
+        summary: "Winter",
+        seoDescription: "An update from the winter school",
+        layout: [
+          { blockType: "hero", headline: "Heading" },
+          {
+            blockType: "testimonial",
+            quote: "Good news",
+            attribution: "A friend",
+          },
+          { blockType: "gallery", images },
+        ],
+      });
+
+      const original = await draft(source.id);
+      const headers = { [KEY]: randomUUID() };
+
+      const body = {
+        starterKey: "article",
+        family: "article",
+        site,
+        slug: randomUUID(),
+        source: { id: source.id, updatedAt: original.updatedAt },
+      };
+
+      const send = () => s.restAs(ana, "POST", templatePath, body, { headers });
+      const first = await send();
+      expect(first.status, JSON.stringify(first.json)).toBe(200);
+      const id = readText(first.json?.id);
+      s.created.push(["pages", id]);
+      await expect(send()).resolves.toEqual(first);
+      const copy = await draft(id);
+      expect(copy).toMatchObject({
+        family: "article",
+        templateKey: null,
+        templateVersion: null,
+        templateDigest: null,
+        _status: "draft",
+        slug: body.slug,
+        title: "Field report",
+        summary: "Winter",
+        seoDescription: "An update from the winter school",
+        layout: [
+          { blockType: "testimonial", quote: "Good news" },
+          { blockType: "gallery", images },
+        ],
+      });
+      expect(copy.layout[0]?.id).not.toBe(original.layout[1]?.id);
+      const rows = z.array(z.object({ id: z.string().min(1) }));
+
+      const rowIds = [
+        ...rows.parse(original.layout[2]?.images),
+        ...rows.parse(copy.layout[1]?.images),
+      ].map((row) => row.id);
+
+      expect(new Set(rowIds).size).toBe(4);
+      await expect(versions(id)).resolves.toHaveLength(1);
+      await expect(draft(source.id)).resolves.toEqual(original);
+      const wrong = await s.person(randomUUID());
+      const foreignSite = await s.site(wrong.tenantId);
+      await expect(
+        s.restAs(wrong, "POST", templatePath, {
+          ...body,
+          site: foreignSite.id,
+        }),
+      ).resolves.toMatchObject({ status: 404 });
+      await expect(
+        s.restAs(ana, "POST", templatePath, {
+          ...body,
+          source: { id, updatedAt: copy.updatedAt },
+        }),
+      ).resolves.toMatchObject({ status: 400 });
+      await s.service.serviceUpdate(s.payload, {
+        collection: "pages",
+        id: source.id,
+        draft: true,
+        data: { title: "Later" },
+      });
+      await expect(
+        s.restAs(ana, "POST", templatePath, { ...body, slug: randomUUID() }),
+      ).resolves.toMatchObject({ status: 409 });
+      await expect(send()).resolves.toEqual(first);
+    });
+
+    it("keeps the original template on a duplicate of a draft", async () => {
+      const source = await s.restAs(ana, "POST", templatePath, {
+        site,
+        starterKey: "article",
+        title: "School news",
+        slug: randomUUID(),
+      });
+
+      const id = readText(source.json?.id);
+      s.created.push(["pages", id]);
+      const original = await draft(id);
+
+      const reply = await s.restAs(
+        ana,
+        "POST",
+        `/web-studio/api/pages/${id}/duplicate?draft=true`,
+        { slug: randomUUID() },
+      );
+
+      expect(reply.status, JSON.stringify(reply.json)).toBe(200);
+      const duplicate = docField(reply, "id");
+      s.created.push(["pages", duplicate]);
+      expect(duplicate).not.toBe(id);
+      await expect(draft(duplicate)).resolves.toMatchObject({
+        templateKey: "article",
+        templateVersion: original.templateVersion,
+        templateDigest: original.templateDigest,
+      });
+    });
+
+    it.each([
+      { templateKey: "standard" },
+      { templateVersion: 999 },
+      { templateDigest: "changed" },
+    ])(
+      "refuses changed template details on a duplicate: %o",
+      async (change) => {
+        const source = await s.restAs(ana, "POST", templatePath, {
+          site,
+          starterKey: "article",
+          title: "School news",
+          slug: randomUUID(),
+        });
+
+        const id = readText(source.json?.id);
+        s.created.push(["pages", id]);
+
+        const reply = await s.restAs(
+          ana,
+          "POST",
+          `/web-studio/api/pages/${id}/duplicate?draft=true`,
+          { ...change, slug: randomUUID() },
+        );
+
+        expect(reply.status, JSON.stringify(reply.json)).toBe(400);
+        expect(JSON.stringify(reply.json)).toContain(
+          "The starting template cannot be changed.",
+        );
+      },
+    );
+
+    it("refuses a change of kind on a duplicate, a bulk edit and a service update", async () => {
+      const doc = await s.page(tenant, site, {
+        family: "article",
+        articleDate: "2025-11-10",
+      });
+
+      const data = {
+        family: "standard",
+        title: "A page",
+        site,
+        slug: randomUUID(),
+      };
+
+      await expect(
+        s.payload.create({
+          collection: "pages",
+          user: ana,
+          overrideAccess: false,
+          draft: true,
+          duplicateFromID: doc.id,
+          data,
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+
+      const bulk = await s.payload.update({
+        collection: "pages",
+        user: ana,
+        overrideAccess: false,
+        draft: true,
+        where: { id: { equals: doc.id } },
+        data,
+      });
+
+      expect(bulk.docs).toHaveLength(0);
+      expect(bulk.errors).toHaveLength(1);
+      await expect(
+        s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          id: doc.id,
+          draft: true,
+          data,
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(versions(doc.id)).resolves.toHaveLength(1);
+    });
+
     it("checks access before a template replay and lets the same editor resume after sign-in", async () => {
       const key = randomUUID();
       const path = "/web-studio/api/web-studio/create-from-template";
@@ -693,7 +1125,22 @@ describe("AL-1347 Web Studio save receipts", () => {
 
         const subjectRead = vi.fn(async () =>
           Response.json([
-            { id: subject, public_name: "Welcome", is_active: true },
+            starterKey === "missionary-giving"
+              ? {
+                  id: subject,
+                  public_name: "Welcome",
+                  security_level: "standard",
+                  security_level_source: "confirmed",
+                }
+              : {
+                  id: subject,
+                  public_name: "Welcome",
+                  public_description: null,
+                  is_active: true,
+                  missionary_id: null,
+                  worker_security_level: null,
+                  worker_security_level_source: null,
+                },
           ]),
         );
 

@@ -30,6 +30,7 @@ import {
   FileText,
   HandHeart,
   LayoutTemplate,
+  Newspaper,
   Search,
   Target,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import {
   PagePublicationProvider,
 } from "../collections/shared/list-workspace/page-publication";
 import { NOT_SHOWN_LABEL } from "../collections/shared/page-publication-badge";
+import { useStudioTemplates } from "../flows/studio-templates";
 import { Link } from "../routing";
 import { StudioLayout } from "../shell/studio-layout";
 import { ViewerDate } from "../shell/viewer-date";
@@ -58,18 +60,28 @@ import type { ComponentType, ReactNode } from "react";
 
 const CREATE_FLOWS = [
   {
-    title: "Standard page",
+    family: "standard",
+    title: "New page",
     description: "About, events, campaigns",
     href: "/web-studio/pages/new-from-template",
     icon: FileText,
   },
   {
+    family: "article",
+    title: "New article",
+    description: "A dated story or news item",
+    href: "/web-studio/pages/new-from-template?template=article",
+    icon: Newspaper,
+  },
+  {
+    family: "missionary",
     title: "Giving page",
     description: "Support for a missionary",
     href: "/web-studio/pages/new-from-template?template=missionary-giving",
     icon: HandHeart,
   },
   {
+    family: "project",
     title: "Project page",
     description: "Landing page for a fund",
     href: "/web-studio/pages/new-from-template?template=project",
@@ -122,6 +134,12 @@ function DashboardSection({
 }
 
 function CreateFlows() {
+  const templates = useStudioTemplates();
+
+  const flows = CREATE_FLOWS.filter((flow) =>
+    templates.some((template) => template.family === flow.family),
+  );
+
   const headingId = useId();
 
   return (
@@ -132,8 +150,8 @@ function CreateFlows() {
       <h2 id={headingId} className="text-base font-semibold">
         Create
       </h2>
-      <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
-        {CREATE_FLOWS.map((flow) => (
+      <ul className="grid grid-cols-1 gap-3 @3xl:grid-cols-4">
+        {flows.map((flow) => (
           <li key={flow.href} className="flex">
             <Item
               variant="outline"
