@@ -31,6 +31,7 @@ import {
   confirmCorrections,
 } from "../issue-1090/correction-policy-harness";
 import { readInteger, readRow } from "../issue-2681/postgres-result";
+import { feeFund } from "../issue-2681/wp8a-p2r2a-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -150,7 +151,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("a dispute above the gift", () => {
       it.each([true, false])(
-        "returns only the refund that failed after the loss, and counts the gift as changed by the rest (refund released before the loss: %s)",
+        "books the refund and its return alone while the dispute takes the returned money too, and stands as Giving does once the dispute is won (refund released before the loss: %s)",
         (releasedFirst) =>
           inTx(db, async () => {
             const { org, gift } = await settledBooks();
@@ -160,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
               await releaseRefunds(db, org);
             }
 
-            await lost(org, gift, 15_000, dayIn(-1, 10));
+            const dispute = await lost(org, gift, 15_000, dayIn(-1, 10));
             await expect(leftInGiving(gift.gift)).resolves.toStrictEqual({
               left: 0,
               lost: 6500,
@@ -195,13 +196,83 @@ describe.skipIf(!ADMIN_URL)(
               [["revenue", 10_000]],
             );
             await expect(leftInGiving(gift.gift)).resolves.toStrictEqual({
-              left: 3500,
-              lost: 6500,
+              left: 0,
+              lost: 10_000,
             });
             await expect(giftsChanged(org)).resolves.toBe(1);
             await expect(stateOf(db, org)).resolves.toStrictEqual([]);
+
+            await givingKit(db).dispute(org, gift.stage, {
+              status: "won",
+              cents: 15_000,
+              at: noonOf(dayIn(-1, 20)),
+              created: noonOf(dayIn(-1, 10)),
+              id: dispute.id,
+            });
+            await expect(leftInGiving(gift.gift)).resolves.toMatchObject({
+              left: 10_000,
+            });
+            await expect(giftsChanged(org)).resolves.toBe(0);
+            await expect(standingOf(db, org, gift.gift)).resolves.toStrictEqual(
+              [["revenue", 10_000]],
+            );
           }),
       );
+
+      it("treats the card fee like any other line: its own Fund gives and gets back", () =>
+        inTx(db, async () => {
+          const org = await refundBooks(db);
+          const fees = await feeFund(db, org);
+
+          const gift = await giftOn(db, org, GIVEN, [
+            { amount: 10_000, fund: org.fund },
+            { amount: 300, fund: fees, fee: true },
+          ]);
+
+          await decided(db, org, org.fund, NO_WORDS_TO_A_FUND, {
+            p_donor_restriction: PLAIN.donor_restriction,
+            p_support_condition: PLAIN.support_condition,
+            p_held_as: PLAIN.held_as,
+          });
+          await released(db, org, {}, month(-2));
+          const id = await refunded(db, org, gift, 5150, dayIn(-2, 15));
+          await releaseRefunds(db, org);
+          await lost(org, gift, 10_300, dayIn(-2, 18));
+          await refundFailed(db, org, gift, 5150, dayIn(-2, 20), id);
+          await releaseRefunds(db, org);
+
+          const both = (sign: 1 | -1) => [
+            [
+              "contribution_income",
+              org.fund,
+              5000 * sign,
+              "without_donor_restrictions",
+            ],
+            [
+              "contribution_income",
+              fees,
+              150 * sign,
+              "without_donor_restrictions",
+            ],
+            ["processor_clearing", org.fund, -5000 * sign, "not_applicable"],
+            ["processor_clearing", fees, -150 * sign, "not_applicable"],
+          ];
+
+          const booked = await bookedFor(db, gift.gift);
+          expect(booked.map(({ event }) => event)).toStrictEqual([
+            "refund",
+            "refund_returned",
+          ]);
+          expect(booked.map(({ lines }) => new Set(lines))).toStrictEqual([
+            new Set(both(-1)),
+            new Set(both(1)),
+          ]);
+          await expect(leftInGiving(gift.gift)).resolves.toStrictEqual({
+            left: 0,
+            lost: 10_300,
+          });
+          await expect(giftsChanged(org)).resolves.toBe(1);
+        }));
     });
 
     describe("a restriction", () => {
@@ -255,8 +326,8 @@ describe.skipIf(!ADMIN_URL)(
             held: 2000,
           });
           await expect(leftInGiving(gift.gift)).resolves.toStrictEqual({
-            left: 4000,
-            lost: 6000,
+            left: 0,
+            lost: 10_000,
           });
         }));
     });
@@ -313,6 +384,18 @@ describe.skipIf(!ADMIN_URL)(
             dayIn(-2, 20),
             dayIn(-2, 25),
           ]);
+
+          const fees = await feeFund(db, org);
+
+          const withFee = await giftOn(db, org, dayIn(-2, 26), [
+            { amount: 10_000, fund: org.fund },
+            { amount: 300, fund: fees, fee: true },
+          ]);
+
+          await released(db, org, {}, month(-2));
+          await refunded(db, org, withFee, 10_300, dayIn(-2, 27));
+          await releaseRefunds(db, org);
+          await expect(standingOf(db, org, withFee.gift)).resolves.toEqual([]);
           await expect(shown(db, org, statement)).resolves.toMatchObject({
             state: "finished",
             figures: { book_balance: -3500, books_off: 0, refusals: [] },

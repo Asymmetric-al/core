@@ -214,6 +214,34 @@ $new$),
          IS NOT DISTINCT FROM (NEW.status, NEW.last_event_id, NEW.gift_cents) THEN$old$,
        $new$(OLD.status, OLD.last_event_id)
          IS NOT DISTINCT FROM (NEW.status, NEW.last_event_id) THEN$new$),
+      ('private.field_account_line_changes(uuid,uuid)', 1,
+       $old$                    THEN private.gift_change_source(e.entry_kind, e.source_key)
+                  ELSE e.id::TEXT END AS source
+$old$,
+       $new$                    THEN pg_catalog.split_part(e.source_key, '/', 1)
+                  ELSE e.id::TEXT END AS source
+$new$),
+      ('private.settle_field_account_gift(uuid,uuid)', 1,
+       $old$                 SELECT pg_catalog.to_jsonb(d) || COALESCE((
+                          SELECT pg_catalog.jsonb_build_object('step', s.step, 'returned_by', s.returned_by)
+                            FROM private.gift_dispute_steps AS s
+                           WHERE s.tenant_id = c.tenant_id AND s.gift_dispute_id = c.id
+                             AND item.provider_source = c.dispute_id || '/' || s.step::TEXT), '{}'::JSONB)
+                   FROM public.gift_disputes AS c
+                   CROSS JOIN LATERAL private.gift_dispute_days(c) AS d
+                  WHERE c.tenant_id = p_tenant_id AND c.donation_id = gift.donation_id
+                    AND c.dispute_id = pg_catalog.split_part(item.provider_source, '/', 1)
+$old$,
+       $new$                 SELECT pg_catalog.to_jsonb(d) FROM public.gift_disputes AS c
+                   CROSS JOIN LATERAL private.gift_dispute_days(c) AS d
+                  WHERE c.tenant_id = p_tenant_id AND c.donation_id = gift.donation_id
+                    AND c.dispute_id = item.provider_source
+$new$),
+      ('private.settle_field_account_gift(uuid,uuid)', 2,
+       $old$           AND e.entry_kind = item.provider_kind AND private.gift_change_source(e.entry_kind, e.source_key) = item.provider_source;
+$old$,
+       $new$           AND e.entry_kind = item.provider_kind AND pg_catalog.split_part(e.source_key, '/', 1) = item.provider_source;
+$new$),
       ('private.rebuild_gift_dispute_steps(public.gift_disputes)', 1,
        $old$      v_unknown, NULL
     )::private.gift_dispute_steps;$old$,
@@ -292,6 +320,19 @@ SELECT s.tenant_id, s.gift_dispute_id, s.step, s.kind, s.amount_cents, s.gift_ce
      LIMIT 1
   ) AS source ON TRUE;
 
+CREATE OR REPLACE VIEW private.field_account_provider_date_conflicts WITH (security_invoker = true) AS
+SELECT p.tenant_id, p.posted_gift_id, p.entry_kind, p.provider_source, p.occurrence_id,
+       o.occurred_on AS recorded_day, d.observed_day
+  FROM private.field_account_provider_dates AS p
+  JOIN private.field_account_occurrences AS o ON o.tenant_id = p.tenant_id AND o.id = p.occurrence_id
+  CROSS JOIN LATERAL (
+    SELECT (pg_catalog.min(private.gift_change_happened_at(e)) AT TIME ZONE p.cutover_tz)::DATE AS observed_day
+      FROM public.posted_gift_entries AS e
+     WHERE e.tenant_id = p.tenant_id AND e.posted_gift_id = p.posted_gift_id
+       AND e.entry_kind = p.entry_kind AND pg_catalog.split_part(e.source_key, '/', 1) = p.provider_source
+  ) AS d
+ WHERE d.observed_day IS DISTINCT FROM o.occurred_on;
+
 CREATE OR REPLACE FUNCTION private.gift_dispute_entry_shares(
   p_tenant_id UUID,
   p_gift_id UUID,
@@ -316,6 +357,7 @@ $function$;
 DROP FUNCTION private.take_lost_excess_after_request();
 DROP FUNCTION private.take_lost_excess(UUID, UUID, TEXT, UUID, BIGINT);
 DROP FUNCTION private.late_excess_note(UUID, UUID, UUID);
+DROP FUNCTION private.gift_change_source(TEXT, TEXT);
 DROP FUNCTION private.gift_dispute_late_day(private.gift_dispute_steps);
 DROP FUNCTION private.gift_dispute_late_shares(UUID, UUID, TEXT, INTEGER);
 

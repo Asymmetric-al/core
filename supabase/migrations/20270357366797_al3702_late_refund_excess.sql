@@ -24,7 +24,9 @@
 -- 6. The tasks say what the dispute took. An excess that is gone is no longer in their text.
 -- 7. private.online_gift_payment(...) no longer refuses a correction that lowers a gift, or
 --    one that leaves the amount as it is. A correction upward keeps its limit.
--- 8. Upgrade. A gift that is already in this state is brought to the same end, with the refund
+-- 8. The account of a missionary counts each take as a change of its own, on its own day.
+--    private.gift_change_source(...) tells it from the first loss (AL-1144).
+-- 9. Upgrade. A gift that is already in this state is brought to the same end, with the refund
 --    or dispute that gave the money back and its day. When the records don't name one, the
 --    step says 'upgrade' and has the day of the upgrade.
 --
@@ -317,6 +319,21 @@ COMMENT ON FUNCTION private.take_lost_excess_after_request() IS
 REVOKE ALL ON FUNCTION private.take_lost_excess_after_request()
   FROM PUBLIC, anon, authenticated, service_role;
 
+CREATE FUNCTION private.gift_change_source(p_entry_kind TEXT, p_source_key TEXT)
+RETURNS TEXT
+LANGUAGE SQL
+IMMUTABLE
+SET search_path = ''
+AS $function$
+  SELECT pg_catalog.split_part(p_source_key, '/', 1)
+         || CASE WHEN p_entry_kind = 'dispute_reversal' AND pg_catalog.split_part(p_source_key, '/', 3) <> ''
+                 THEN '/' || pg_catalog.split_part(p_source_key, '/', 2) ELSE '' END;
+$function$;
+COMMENT ON FUNCTION private.gift_change_source(TEXT, TEXT) IS
+  'Which change of a gift an entry belongs to: the provider''s refund or dispute, and for money that a lost dispute took later also its step, because that has a day of its own (AL-3702).';
+REVOKE ALL ON FUNCTION private.gift_change_source(TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 
 DO $patch$
@@ -506,6 +523,34 @@ $new$),
          IS NOT DISTINCT FROM (NEW.status, NEW.last_event_id) THEN$old$,
        $new$(OLD.status, OLD.last_event_id, OLD.gift_cents)
          IS NOT DISTINCT FROM (NEW.status, NEW.last_event_id, NEW.gift_cents) THEN$new$),
+      ('private.field_account_line_changes(uuid,uuid)', 1,
+       $old$                    THEN pg_catalog.split_part(e.source_key, '/', 1)
+                  ELSE e.id::TEXT END AS source
+$old$,
+       $new$                    THEN private.gift_change_source(e.entry_kind, e.source_key)
+                  ELSE e.id::TEXT END AS source
+$new$),
+      ('private.settle_field_account_gift(uuid,uuid)', 1,
+       $old$                 SELECT pg_catalog.to_jsonb(d) FROM public.gift_disputes AS c
+                   CROSS JOIN LATERAL private.gift_dispute_days(c) AS d
+                  WHERE c.tenant_id = p_tenant_id AND c.donation_id = gift.donation_id
+                    AND c.dispute_id = item.provider_source
+$old$,
+       $new$                 SELECT pg_catalog.to_jsonb(d) || COALESCE((
+                          SELECT pg_catalog.jsonb_build_object('step', s.step, 'returned_by', s.returned_by)
+                            FROM private.gift_dispute_steps AS s
+                           WHERE s.tenant_id = c.tenant_id AND s.gift_dispute_id = c.id
+                             AND item.provider_source = c.dispute_id || '/' || s.step::TEXT), '{}'::JSONB)
+                   FROM public.gift_disputes AS c
+                   CROSS JOIN LATERAL private.gift_dispute_days(c) AS d
+                  WHERE c.tenant_id = p_tenant_id AND c.donation_id = gift.donation_id
+                    AND c.dispute_id = pg_catalog.split_part(item.provider_source, '/', 1)
+$new$),
+      ('private.settle_field_account_gift(uuid,uuid)', 2,
+       $old$           AND e.entry_kind = item.provider_kind AND pg_catalog.split_part(e.source_key, '/', 1) = item.provider_source;
+$old$,
+       $new$           AND e.entry_kind = item.provider_kind AND private.gift_change_source(e.entry_kind, e.source_key) = item.provider_source;
+$new$),
       ('private.rebuild_gift_dispute_steps(public.gift_disputes)', 1,
        $old$      v_unknown
     )::private.gift_dispute_steps;$old$,
@@ -585,6 +630,19 @@ SELECT s.tenant_id, s.gift_dispute_id, s.step, s.kind, s.amount_cents, s.gift_ce
               (e.id = s.event_id) DESC, e.event_created_at, e.id
      LIMIT 1
   ) AS source ON TRUE;
+
+CREATE OR REPLACE VIEW private.field_account_provider_date_conflicts WITH (security_invoker = true) AS
+SELECT p.tenant_id, p.posted_gift_id, p.entry_kind, p.provider_source, p.occurrence_id,
+       o.occurred_on AS recorded_day, d.observed_day
+  FROM private.field_account_provider_dates AS p
+  JOIN private.field_account_occurrences AS o ON o.tenant_id = p.tenant_id AND o.id = p.occurrence_id
+  CROSS JOIN LATERAL (
+    SELECT (pg_catalog.min(private.gift_change_happened_at(e)) AT TIME ZONE p.cutover_tz)::DATE AS observed_day
+      FROM public.posted_gift_entries AS e
+     WHERE e.tenant_id = p.tenant_id AND e.posted_gift_id = p.posted_gift_id
+       AND e.entry_kind = p.entry_kind AND private.gift_change_source(e.entry_kind, e.source_key) = p.provider_source
+  ) AS d
+ WHERE d.observed_day IS DISTINCT FROM o.occurred_on;
 
 CREATE OR REPLACE TRIGGER deferred_payment_attention_dispute
 AFTER INSERT OR UPDATE OF status, last_event_id, gift_cents ON public.gift_disputes

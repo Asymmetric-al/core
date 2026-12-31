@@ -7,6 +7,7 @@ const FILES = [
   "20270357366790_al1139_reader_proof.sql",
   "20270357366791_al1139_support_updates.sql",
   "20270357366792_al1161_publication_off.sql",
+  "20270357366797_al3702_late_refund_excess.sql",
 ] as const;
 
 export type FieldFile = (typeof FILES)[number];
