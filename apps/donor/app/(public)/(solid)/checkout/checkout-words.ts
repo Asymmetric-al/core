@@ -109,6 +109,8 @@ export const CHECKOUT_WORDS = {
     "The card processing fee has changed too. Look at the new total.",
   feeGoneToo:
     "This ministry also no longer asks donors to pay the card processing fee. Look at the new total.",
+  feeNotAdded:
+    "The card processing fee isn't added now. Look at the new total.",
   feeChanged:
     "The card processing fee has changed, so this attempt took no payment. Look at the new total, then choose Give to continue.",
   feeGone:
