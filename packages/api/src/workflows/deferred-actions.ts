@@ -68,6 +68,14 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     ],
   },
   {
+    name: "workflows/chunk.requested/import_reversal",
+    class: "proves_assignment",
+    functions: [
+      "tenant_guard.read_reversal_page",
+      "tenant_guard.record_reversal_page",
+    ],
+  },
+  {
     name: "import-schedule",
     class: "proves_assignment",
     functions: IMPORT_CHUNK_FUNCTIONS,
