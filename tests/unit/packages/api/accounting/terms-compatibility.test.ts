@@ -22,6 +22,7 @@ const earlier = {
   supportCondition: "unconditional",
   heldAs: "own",
   reason: row.reason,
+  reasonKeptBack: false,
   decidedAt: row.decided_at,
   decidedByName: null,
 };
