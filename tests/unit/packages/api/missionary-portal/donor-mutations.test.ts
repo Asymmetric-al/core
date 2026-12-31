@@ -98,8 +98,6 @@ describe("missionary donor mutations", () => {
         preferred_contact: "email",
         location: "",
         website: "",
-        organization: "",
-        spouse: "",
         birthday: "",
         anniversary: "",
       },
@@ -117,8 +115,6 @@ describe("missionary donor mutations", () => {
       preferred_contact: "email",
       location: null,
       website: null,
-      organization: null,
-      spouse: null,
       birthday: null,
       anniversary: null,
     });

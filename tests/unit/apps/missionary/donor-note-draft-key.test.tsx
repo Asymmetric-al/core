@@ -33,7 +33,7 @@ function donor(index: number): Donor {
     id: `donor-${index}`,
     name: `Partner ${index}`,
     initials: "PT",
-    type: "Individual",
+    type: "Person",
     status: "Active",
     total_given: 100,
     last_gift_date: null,

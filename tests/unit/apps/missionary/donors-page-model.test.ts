@@ -113,11 +113,11 @@ describe("donors page model helpers", () => {
       address: { street: "123 Hidden St", city: "Denver" },
       work_address: { street: "9 Office Rd" },
       website: "https://janesecret.test",
-      organization: "Secret Org",
+      legal_name: "Secret Org",
       title: "Director",
       notes: "Do not share",
       tags: ["vip"],
-      spouse: "Hidden Spouse",
+      org_type: "foundation",
       birthday: "1980-04-02",
       anniversary: "2005-06-18",
       activities: [createActivity({ title: "Called Jane at home" })],
@@ -141,10 +141,10 @@ describe("donors page model helpers", () => {
     expect(safe.address).toEqual({});
     expect(safe.work_address).toBeUndefined();
     expect(safe.website).toBeUndefined();
-    expect(safe.organization).toBeUndefined();
+    expect(safe.legal_name).toBeUndefined();
     expect(safe.title).toBeUndefined();
     expect(safe.notes).toBeUndefined();
-    expect(safe.spouse).toBeUndefined();
+    expect(safe.org_type).toBeUndefined();
     expect(safe.birthday).toBeUndefined();
     expect(safe.anniversary).toBeUndefined();
     expect(safe.tags).toEqual([]);

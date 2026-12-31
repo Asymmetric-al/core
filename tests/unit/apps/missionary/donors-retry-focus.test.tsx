@@ -36,7 +36,7 @@ const partner: Donor = {
   id: "retry-a",
   name: "Avery Stone",
   initials: "AS",
-  type: "Individual",
+  type: "Person",
   status: "Active",
   total_given: 100,
   last_gift_date: null,

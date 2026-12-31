@@ -22,7 +22,7 @@ describe("filterAndSortDonors", () => {
       createDonor({
         id: "org-match",
         name: "Grace Hopper",
-        organization: "Naval Computing Lab",
+        legal_name: "Naval Computing Lab",
       }),
       createDonor({
         id: "miss",
@@ -46,7 +46,7 @@ describe("filterAndSortDonors", () => {
         createDonor({ id: "accented", name: "Ana Quiñones" }),
         createDonor({ id: "plain", name: "Jose Quinones" }),
         createDonor({ id: "separate-accent", name: "Luis Quin\u0303ones" }),
-        createDonor({ id: "organization", organization: "Fundación Quiñones" }),
+        createDonor({ id: "organization", legal_name: "Fundación Quiñones" }),
         createDonor({ id: "location", location: "Quiñones, Puerto Rico" }),
         createDonor({ id: "miss", name: "Ana Quintero" }),
       ];
@@ -89,7 +89,7 @@ describe("filterAndSortDonors", () => {
       createDonor({
         id: "alpha",
         name: "Alpha Partner",
-        organization: "Local Computing Lab",
+        legal_name: "Local Computing Lab",
       }),
       createDonor({
         id: "zulu",

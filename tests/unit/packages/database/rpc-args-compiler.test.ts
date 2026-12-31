@@ -302,7 +302,10 @@ type ArgumentName = {
 }[keyof Fns];
 export const everyOrganizationNameIsDecided: Same<
   Extract<ArgumentName, \`\${string}${pattern}\${string}\`>,
-  "p_account_organization"
+  | "p_account_organization"
+  | "p_organization"
+  | "p_organization_id"
+  | "p_org_type"
 > = true;
 `;
 
