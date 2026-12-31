@@ -151,6 +151,7 @@ export const turnOff = async () => {
       name: "Turn off",
     }),
   );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 };
 
 export const refused = (code: string, error: string) =>

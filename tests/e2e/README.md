@@ -75,6 +75,13 @@ route, because no screen calls them. Web Studio's Payload reads the stack's
 database (`PAYLOAD_DATABASE_URI`, which the config takes from the stack when it
 is unset).
 
+`tests/e2e/auth-support-reply.spec.ts` (AL-1743) answers an email from Support
+Hub by email. The message arrives through the signed webhook. The inbound job and
+the mail schedule run as child processes on the same stack, and staff write and
+send in Mission Control. `tests/e2e/helpers/support-mail.ts` stands in for the mail
+service and the event service on this machine, so no mail leaves it. The journey
+uses an organization of its own and removes it afterwards.
+
 ## Running in UI mode
 
 `bun run test:e2e:ui`

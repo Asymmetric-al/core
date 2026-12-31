@@ -185,7 +185,7 @@ interface TenantSnapshot {
   teams: Map<string, SupportTeam>;
 }
 
-class SupportHubDbError extends Error {
+export class SupportHubDbError extends Error {
   readonly code?: string;
 
   constructor(message: string, code?: string) {
@@ -974,7 +974,7 @@ function toAttachment(row: AttachmentRow): SupportMessageAttachment {
   };
 }
 
-function toCommandMessage(payload: Json): SupportMessage {
+export function toCommandMessage(payload: Json): SupportMessage {
   const parsed = commandMessagePayloadSchema.safeParse(payload);
 
   if (!parsed.success) {

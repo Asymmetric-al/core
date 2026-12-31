@@ -1,5 +1,6 @@
 import { MAX_FUNCTION_IMAGE_BYTES } from "@asym/lib/image-utils";
 
+import { readCappedBody } from "../shared/capped-body";
 import { ApiHttpError } from "../shared/http-errors";
 
 export const MAX_PROFILE_IMAGE_BYTES = MAX_FUNCTION_IMAGE_BYTES;
@@ -68,70 +69,12 @@ export function matchesImageSignature(
   }
 }
 
-function assertDeclaredLengthWithinCap(request: Request) {
-  const declared = request.headers.get("content-length")?.trim();
-
-  if (
-    declared &&
-    /^\d+$/.test(declared) &&
-    Number(declared) > MAX_UPLOAD_BODY_BYTES
-  ) {
-    throw new ApiHttpError(413, IMAGE_TOO_LARGE);
-  }
-}
-
-async function readCappedBody(
-  request: Request,
-): Promise<Uint8Array<ArrayBuffer>> {
-  if (!request.body) {
-    return new Uint8Array(0);
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-
-      if (done) {
-        break;
-      }
-
-      total += value.byteLength;
-
-      if (total > MAX_UPLOAD_BODY_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        throw new ApiHttpError(413, IMAGE_TOO_LARGE);
-      }
-
-      chunks.push(value);
-    }
-  } catch (error) {
-    if (error instanceof ApiHttpError) {
-      throw error;
-    }
-
-    throw new ApiHttpError(400, "Invalid form data.");
-  } finally {
-    reader.releaseLock();
-  }
-
-  const joined = new Uint8Array(total);
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    joined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return joined;
-}
-
 export async function readForm(request: Request): Promise<FormData> {
-  assertDeclaredLengthWithinCap(request);
-  const body = await readCappedBody(request);
+  const body = await readCappedBody(request, {
+    maxBytes: MAX_UPLOAD_BODY_BYTES,
+    tooLarge: IMAGE_TOO_LARGE,
+    unreadable: "Invalid form data.",
+  });
 
   try {
     return await new Response(body, {

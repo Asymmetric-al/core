@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { NonRetriableError } from "inngest";
 import { z } from "zod";
 
+import { retryFrozenMail } from "../../email/frozen-mail-schedule";
 import { defaultMailDependencies } from "../../email/gateway";
 import type { MailDependencies } from "../../email/gateway";
 import {
@@ -28,12 +29,32 @@ function mailScheduleClient(): MailScheduleClient {
 
 const mailScheduleErrorSchema = z.object({ error: z.string() });
 
+export async function runMailParts<Receipts extends object, Replies>(parts: {
+  receipts: () => Promise<Receipts>;
+  supportReplies: () => Promise<Replies>;
+}) {
+  let receipts: Receipts;
+  let supportReplies: Replies;
+
+  try {
+    receipts = await parts.receipts();
+  } finally {
+    supportReplies = await parts.supportReplies();
+  }
+
+  return { ...receipts, supportReplies };
+}
+
 async function runWithAdminClient() {
   const client = mailScheduleClient();
 
-  return await runMailPart({
-    supabaseAdmin: client,
-    deps: defaultMailDependencies(client),
+  return await runMailParts({
+    receipts: () =>
+      runMailPart({
+        supabaseAdmin: client,
+        deps: defaultMailDependencies(client),
+      }),
+    supportReplies: () => retryFrozenMail(client, "support_reply"),
   });
 }
 

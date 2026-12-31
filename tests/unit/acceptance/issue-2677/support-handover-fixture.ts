@@ -201,6 +201,7 @@ export const work = (db: Client, fn: string, args: readonly unknown[]) =>
 
 export type Mail = {
   answers?: string;
+  replyTo?: string[];
   references?: string[];
   from?: string;
   subject?: string;
@@ -232,26 +233,30 @@ export const readBody = (
   mail: Mail,
   request?: string,
   status = "available",
-) =>
-  work(
-    db,
-    request
-      ? "inbound_email_record_dispatch_body"
-      : "inbound_email_record_body",
-    [
-      tenant,
-      inbound,
-      ...(request ? [request] : []),
-      status,
-      1,
-      mail.text ?? `${SECRET} again`,
-      mail.html ?? null,
-      mail.messageId ?? `<${inbound}@field.example.test>`,
-      mail.answers ?? null,
-      mail.references ?? [],
-      null,
-    ],
-  );
+) => {
+  let command = "inbound_email_record_body";
+
+  if (request) {
+    command = mail.replyTo
+      ? "inbound_email_record_dispatch_reply_body"
+      : "inbound_email_record_dispatch_body";
+  }
+
+  return work(db, command, [
+    tenant,
+    inbound,
+    ...(request ? [request] : []),
+    status,
+    1,
+    mail.text ?? `${SECRET} again`,
+    mail.html ?? null,
+    mail.messageId ?? `<${inbound}@field.example.test>`,
+    mail.answers ?? null,
+    mail.references ?? [],
+    null,
+    ...(request && mail.replyTo ? [mail.replyTo] : []),
+  ]);
+};
 
 export const routeMail = (
   db: Client,

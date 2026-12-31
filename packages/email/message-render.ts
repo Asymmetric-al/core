@@ -80,6 +80,7 @@ export interface RenderedMessage {
   subject: string;
   html: string;
   text: string;
+  content: { html: string; text: string };
   evidence: MessageRenderEvidence;
 }
 
@@ -280,7 +281,7 @@ function blockText(block: MessageBlock): string {
   );
 }
 
-function messageText(document: MessageDocument, frame: FrameParts): string {
+function messageText(words: string, frame: FrameParts): string {
   const closing = [
     TEXT_RULE,
     frame.organizationName,
@@ -290,7 +291,7 @@ function messageText(document: MessageDocument, frame: FrameParts): string {
 
   return `${joinBlocks([
     frame.notice === "" ? "" : `[${frame.notice}]`,
-    ...document.body.content.map((block) => blockText(block)),
+    words,
     closing,
   ])}\n`;
 }
@@ -446,7 +447,7 @@ const TABLE = `<table role="presentation" width="100%" cellpadding="0" cellspaci
 function messageHtml(
   document: MessageDocument,
   frame: FrameParts,
-  context: HtmlContext,
+  content: { start: HtmlContext["start"]; html: string },
 ): string {
   const { direction, locale, preheader, subject } = document;
   const language = `lang="${locale}" dir="${direction}"`;
@@ -468,11 +469,11 @@ function messageHtml(
       : `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtmlValue(preheader)}</div>`,
     `${TABLE}><tr><td class="m-page" align="center" style="padding:24px;background-color:#ffffff">`,
     `<!--[if mso]>${TABLE.replace("100%", String(CONTENT_WIDTH))}><tr><td><![endif]-->`,
-    `${TABLE} style="max-width:${CONTENT_WIDTH}px"><tr><td class="m-text" ${language} style="${FONT};font-size:16px;line-height:1.5;color:#18181b;text-align:${context.start};overflow-wrap:anywhere;word-break:break-word">`,
+    `${TABLE} style="max-width:${CONTENT_WIDTH}px"><tr><td class="m-text" ${language} style="${FONT};font-size:16px;line-height:1.5;color:#18181b;text-align:${content.start};overflow-wrap:anywhere;word-break:break-word">`,
     frame.notice === ""
       ? ""
       : `<div class="m-line" dir="auto" style="margin:0 0 24px;padding:8px 12px;border:1px solid #71717a">${escapeHtmlValue(frame.notice)}</div>`,
-    ...document.body.content.map((block) => blockHtml(block, context, "16px")),
+    content.html,
     RULE_HTML,
     closingHtml(frame),
     "</td></tr></table>",
@@ -501,12 +502,20 @@ export function renderMessage({
 
   const document = checked.data;
   const parts = readFrame(frame);
-  const text = messageText(document, parts);
+  const blocks = document.body.content;
+  const start = document.direction === "rtl" ? "right" : "left";
+  const context = { start, images: new Map(Object.entries(images)) } as const;
 
-  const html = messageHtml(document, parts, {
-    start: document.direction === "rtl" ? "right" : "left",
-    images: new Map(Object.entries(images)),
-  });
+  const content = {
+    html: blocks
+      .map((block) => blockHtml(block, context, "16px"))
+      .filter((block) => block !== "")
+      .join("\n"),
+    text: joinBlocks(blocks.map((block) => blockText(block))),
+  };
+
+  const text = messageText(content.text, parts);
+  const html = messageHtml(document, parts, { start, html: content.html });
 
   const htmlBytes = Buffer.byteLength(html, "utf-8");
 
@@ -518,6 +527,7 @@ export function renderMessage({
     subject: document.subject,
     html,
     text,
+    content,
     evidence: {
       schema: document.schema,
       renderer: MESSAGE_RENDERER,

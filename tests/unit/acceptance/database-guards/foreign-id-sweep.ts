@@ -468,7 +468,7 @@ const TIMES =
 const FRESH_TOKENS = /("(?:selector|verifier)": ")[^"]+|(asym-verify=)[\w-]+/g;
 
 function comparable(answer: string, passed: string[], seeded: Set<string>) {
-  let text = answer.toLowerCase();
+  let text = answer.toLowerCase().replaceAll(TIMES, "<time>");
 
   for (const value of passed) {
     text = text.replaceAll(value, "<arg>");
@@ -476,8 +476,9 @@ function comparable(answer: string, passed: string[], seeded: Set<string>) {
 
   return text
     .replaceAll(FRESH_TOKENS, "$1$2<token>")
-    .replaceAll(UNIQUE_VALUES, (value) => (seeded.has(value) ? value : "<new>"))
-    .replaceAll(TIMES, "<time>");
+    .replaceAll(UNIQUE_VALUES, (value) =>
+      seeded.has(value) ? value : "<new>",
+    );
 }
 
 export function marksIn(

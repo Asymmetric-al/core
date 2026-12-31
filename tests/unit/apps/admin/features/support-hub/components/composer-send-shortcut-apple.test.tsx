@@ -75,6 +75,7 @@ function mountComposer() {
   client.setQueryData(keys.conversation(conversation.id), conversation);
   client.setQueryData(keys.cannedResponses, []);
   client.setQueryData(keys.macros, []);
+  client.setQueryData(keys.replyDesk(conversation.id), { enabled: false });
   const pending = pendingSupportResponse();
   fetchSupport.mockReturnValue(pending.promise);
   render(<ConversationComposer conversation={conversation} />, {

@@ -1,4 +1,5 @@
 import { supportHubAdapter } from "../adapter";
+import { SupportReplyRefusalError } from "../reply-refusal";
 import {
   addPrivateNoteSchema,
   assignConversationSchema,
@@ -9,6 +10,7 @@ import {
   toggleConversationLabelSchema,
   unsnoozeConversationSchema,
 } from "../schemas";
+import { isFrozenMailOn } from "../../../email/frozen-mail-switch";
 
 import type {
   AddPrivateNoteInput,
@@ -77,6 +79,10 @@ export async function toggleSupportConversationLabel(
 }
 
 export async function sendSupportReply(input: SendReplyInput) {
+  if (isFrozenMailOn("support_reply")) {
+    throw new SupportReplyRefusalError("sending_on");
+  }
+
   const parsed = sendReplySchema.parse(input);
 
   return await supportHubAdapter.messages.sendReply(parsed);

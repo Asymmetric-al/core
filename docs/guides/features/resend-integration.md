@@ -365,8 +365,80 @@ code that sends it.
 - A message lives at most 23 hours. Its sealed text is cleared when its record
   ends; digests, versions and call counts stay.
 - A class of message can be stored only when the database has its function
-  `private.mail_source_<purpose>`. Today no class has one, and no application
-  calls these commands.
+  `private.mail_source_<purpose>`. Today only `support_reply` has one, and its
+  switch is off.
+
+### Support replies by email
+
+While `SUPPORT_REPLY_SENDING_ENABLED` is not `true`, a reply is stored in Support
+Hub and nobody gets an email. With it on, the old route
+(`/conversations/[id]/replies`) refuses, so a page that was open since before
+cannot store a reply that looks sent, and a reply goes out like this
+(`20270357366781`,
+[`reply-mail.ts`](../../../packages/api/src/admin/support-hub/reply-mail.ts)):
+
+1. A reply answers the newest message that a person wrote. It answers automatic
+   mail only when nobody wrote, and never a delivery report. The composer shows
+   who the reply goes to: that message's own `Reply-To`, or its sender when it
+   names none. The reply stops when that is more than one address, one that Core
+   cannot compare with the blocked addresses, or one of the organization's own:
+   an address that an inbox or the organization receives at, sends from or takes
+   answers at, or that a saved route names. It also stops when nobody read the
+   `Reply-To` of the message. The worker saves this address and the body in one
+   transaction. A delayed attempt cannot replace the address after a newer
+   dispatch takes over or after the body has been saved.
+2. The words are kept as a private draft of one person, with a revision and the
+   message they answer. The server fills the merge fields. It takes the donor's
+   name from their own email while the conversation holds none. A field without a
+   value, or a field in the address of a link, stops the reply. Each save answers
+   what the finished email looks like and its digest, and says whether it still
+   goes the way the composer showed before. When it does not, or when the words
+   hold a field, the writer sees the finished email before they send it.
+   The draft also keeps the address its writer saw. A newer message can come from
+   somebody else and change the recipient. The composer then names both addresses
+   and shows the finished email first, also after a reload or in another window. A
+   newer message from the same address does not ask for that.
+3. Sending names the draft, its revision, that digest and the address its writer
+   confirmed. The reply is made again and stops when anything differs: a newer
+   message from the donor or a colleague, another address, a changed sender or
+   signature. The server compares the address itself, so a page that skips the
+   check cannot send the words to somebody else.
+4. One transaction takes the draft, writes the message into the conversation and
+   stores the sealed email. It answers with IDs only, because the conversation may
+   be with Member Care by the time that answer arrives. A repeat with the same
+   draft, revision and digest answers the same reply. A repeat with another digest
+   is refused.
+5. The email leaves right after that. While a call may have reached the provider
+   and nobody knows, the reply shows `sending`. The mail schedule takes up a reply
+   that is due again (`listDueFrozenMail`), under the rules for
+   [mail whose text a person wrote](#mail-whose-text-a-person-wrote), and its
+   ordinary sweep ends one that ran out of time.
+6. The provider's signed reports name the Message-ID of the reply. Core keeps it, so
+   an answer that names only our reply finds the conversation, or its sealed copy
+   when Member Care has it by then. The conversation may have moved: the worker
+   first asks which inbox it is in now (`inbound_email_answered_inbox`) and goes by
+   the address only when the answer names no single conversation.
+
+Staff can be field workers too. One who goes by another name in public, or must
+not be shown there, signs a reply with that public name or with none, and without
+their own address or picture (`private.support_reply_author`). A reply that still
+waits does not go out when that name changes.
+
+Before the database takes a reply, and before each call to the provider, it checks
+again that the organization is active and that the writer is still staff and an
+active agent. It locks those rows, the link of the login and the public name first
+(`private.hold_support_reply_author`). A change stored before that check stops the
+reply. A change that comes later waits until the check is stored.
+
+A reply can go out only when answers can come back: the inbox needs an address
+whose domain the organization has proved for receiving
+(`private.mail_return_address_proved`). A reply does not close or reopen a
+conversation. A reply that never left, came back, or may not have arrived opens a
+resolved one again, once. A complaint does not, because the message arrived.
+
+Turn the switch on only when the release before this one is no longer one to go
+back to. That release cannot read the states `delayed`, `not_sent`, `unknown` and
+`suppressed`: one such reply hides its whole conversation there.
 
 ## Consent & Suppression Enforcement (Outbound)
 
@@ -857,20 +929,22 @@ A support message has its own row, written by
 `private.record_support_communication` in the transaction that stores the
 message. It names the conversation and the message and holds no content. A mail
 that came in is `inbound`, a note is `internal`, and a draft has no row.
-A reply that staff record in the Support Hub is `not_sent`, although the message
-itself still says `queued`, because no mail goes out.
+While `SUPPORT_REPLY_SENDING_ENABLED` is not `true`, a reply that staff record in
+the Support Hub is `not_sent`, although the message itself still says `queued`,
+because no mail goes out.
 
-A support reply that is mailed must have exactly one row, and the delivery record
-owns it, because only that row receives the delivery facts. The message trigger
-therefore skips a message with `outbound_send_log_id`. No code sets that column
-yet. The code that will (#1743) must follow two rules:
+A support reply that is mailed has exactly one row, and the delivery record owns
+it, because only that row receives the delivery facts. The message trigger
+therefore skips a message with `outbound_send_log_id`. Only `support_admit_reply`
+(#1743) sets that column. Two rules keep it at one row:
 
-- It opens the delivery record first and stores the message with its ID in the
-  same transaction. Linking the record to a stored message afterwards leaves two
-  rows, and the message's own row stays `not_sent`.
-- `private.record_mail_communication` must know the new purpose and accept the
-  support conversation as recipient. For a recipient it can't place, it writes no
-  row and raises no error, so the reply would have none.
+- The command opens the delivery record first and stores the message with its ID
+  in the same transaction. Linking the record to a stored message afterwards
+  would leave two rows, and the message's own row would stay `not_sent`.
+- `private.record_mail_communication` hands the purpose `support_reply` to
+  `private.record_support_reply_mail`, which writes the row for the conversation.
+  It raises an error when it can't find the reply, so no reply is stored for
+  sending without its row.
 
 A new mail purpose must be added to `private.record_mail_communication`; until
 then, opening its record fails. Business code cannot import the provider's send

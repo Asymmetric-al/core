@@ -118,6 +118,9 @@ export function authMailDeliveryEnv(env = process.env) {
     AUTH_MAIL_RESEND_ENCRYPTION_KEY:
       env.AUTH_MAIL_RESEND_ENCRYPTION_KEY?.trim() ||
       randomBytes(32).toString("hex"),
+    AUTH_MAIL_RESEND_WEBHOOK_SECRET:
+      env.AUTH_MAIL_RESEND_WEBHOOK_SECRET?.trim() ||
+      `whsec_${randomBytes(24).toString("base64")}`,
     AUTH_MAIL_MAIL_PORT: env.AUTH_MAIL_MAIL_PORT?.trim() || "3199",
   };
 }

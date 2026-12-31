@@ -105,10 +105,11 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366751_al2579_held_expiry.sql",
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
-  "20270357366793_al2584_results.sql",
-  "20270357366794_al2569_same_file.sql",
-  "20270357366795_al2575_clear_values.sql",
-  "20270357366796_al2579_bring_held_rows_in.sql",
+  "20270357366781_al1743_support_reply.sql",
+  "20270357366795_al2584_results.sql",
+  "20270357366796_al2569_same_file.sql",
+  "20270357366797_al2575_clear_values.sql",
+  "20270357366798_al2579_bring_held_rows_in.sql",
   "20270357470200_al2586_import_effects.sql",
   "20270357470300_al2586_prepare_reversal.sql",
   "20270357470400_al2598_heavy_jobs.sql",
@@ -576,6 +577,7 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('public.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_api_ok,
            pg_catalog.to_regprocedure('tenant_guard.inbound_email_dispatch_state(uuid,uuid,uuid)') IS NOT NULL AS dispatch_ok,
            pg_catalog.to_regprocedure('public.admin_inbound_processing_issues(uuid,uuid)') IS NOT NULL AS issues_ok,
+           pg_catalog.to_regprocedure('public.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)') IS NOT NULL AS reply_ok,
            pg_catalog.to_regprocedure('public.support_retry_inbound_body(uuid,uuid,uuid)') IS NOT NULL AS retry_ok`,
       );
 
@@ -588,6 +590,7 @@ describe.skipIf(!ADMIN_URL)(
         dispatch_ok: true,
         issues_ok: true,
         retry_ok: true,
+        reply_ok: true,
       });
     });
   },

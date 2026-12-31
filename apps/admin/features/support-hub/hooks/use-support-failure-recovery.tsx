@@ -40,6 +40,7 @@ interface SupportFailureRecoveryContextValue {
   failure: SupportFailureRecord | null;
   report: (record: Omit<SupportFailureRecord, "id" | "occurredAt">) => void;
   clear: () => boolean;
+  whenCleared: (listener: () => void) => () => void;
   begin: (
     conversationId: string,
     kind: SupportFailureKind,
@@ -72,6 +73,7 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
   const [failure, setFailure] = React.useState<FailureNotice | null>(null);
   const active = React.useRef<SupportFailureRecord | null>(null);
   const pending = React.useRef(new Map<string, PendingAction>());
+  const onCleared = React.useRef<(() => void) | null>(null);
 
   const [actions, setActions] = React.useState<
     ReadonlyMap<string, PendingAction>
@@ -103,6 +105,14 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
     [dismiss],
   );
 
+  const whenCleared = React.useCallback((listener: () => void) => {
+    onCleared.current = listener;
+
+    return () => {
+      onCleared.current = null;
+    };
+  }, []);
+
   const value = React.useMemo<SupportFailureRecoveryContextValue>(
     () => ({
       failure: failure && {
@@ -122,7 +132,16 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
         active.current = { ...next, retry };
         setFailure(next);
       },
-      clear: () => failure !== null && dismiss(failure.id),
+      clear: () => {
+        if (!failure || !dismiss(failure.id)) {
+          return false;
+        }
+
+        onCleared.current?.();
+
+        return true;
+      },
+      whenCleared,
       pendingFor: (conversationId) => actions.get(conversationId)?.kind,
       begin: (conversationId, kind) => {
         if (pending.current.has(conversationId)) {
@@ -145,7 +164,7 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
       },
       withdraw,
     }),
-    [actions, dismiss, failure, withdraw],
+    [actions, dismiss, failure, whenCleared, withdraw],
   );
 
   return (

@@ -18,7 +18,7 @@ const MIGRATION = "20270357366750_al2575_fill_or_ignore.sql";
 
 const REPLACE_MIGRATION = "20270357366752_al2575_replace_values.sql";
 
-const CLEAR_MIGRATION = "20270357366795_al2575_clear_values.sql";
+const CLEAR_MIGRATION = "20270357366797_al2575_clear_values.sql";
 
 const read = (file: string) => readFileSync(file, "utf-8");
 

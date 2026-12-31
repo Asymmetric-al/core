@@ -58,6 +58,12 @@ const FORWARD = "supabase/migrations/20270357366540_al2113_frozen_mail.sql";
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366540_al2113_frozen_mail.sql";
 
+const LATER_MIGRATION =
+  "supabase/migrations/20270357366781_al1743_support_reply.sql";
+
+const LATER_ROLLBACK =
+  "supabase/migrations/rollback_20270357366781_al1743_support_reply.sql";
+
 const RETRIES = "supabase/migrations/20270357366658_al897_frozen_retries.sql";
 
 const UNDO_RETRIES =
@@ -2205,6 +2211,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.email_send_logs SET status = 'unknown' WHERE status = 'submitting' AND purpose = $1",
             [PURPOSE],
           );
+          await db.query(migrationBody(LATER_ROLLBACK));
           await db.query(migrationBody(UNDO_RETRIES));
           await db.query("SAVEPOINT live");
           await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject(
@@ -2237,6 +2244,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query(migrationBody(FORWARD));
           await db.query(migrationBody(RETRIES));
+          await db.query(migrationBody(LATER_MIGRATION));
           await expect(mailFunctions()).resolves.toStrictEqual(before);
         } finally {
           await db.query("ROLLBACK");

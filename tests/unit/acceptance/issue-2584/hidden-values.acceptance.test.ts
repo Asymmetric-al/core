@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -205,18 +207,48 @@ describe("#2584 what a note may say while values are hidden", () => {
     ]);
   });
 
-  it("still says that an email address was left out", async () => {
-    s.answers.next = () => ({
-      outcome: "added",
-      personId: idOf("Ben"),
-      leftOut: ["email"],
-      effects: [personCreated(idOf("Ben"))],
+  describe("a person who came in without the email address", () => {
+    beforeEach(() => {
+      s.answers.next = () => ({
+        outcome: "added",
+        personId: idOf("Ben"),
+        leftOut: ["email"],
+        effects: [personCreated(idOf("Ben"))],
+      });
     });
-    const id = await run.imported([{ first_name: "Ben" }]);
 
-    await expect(results(id, "added", true)).resolves.toMatchObject([
-      { row: 2, notes: [EMAIL_LEFT_OUT_WORDS.inResults] },
-    ]);
+    it("still says that an email address was left out", async () => {
+      const id = await run.imported([{ first_name: "Ben" }]);
+
+      await expect(results(id, "added", true)).resolves.toMatchObject([
+        { row: 2, notes: [EMAIL_LEFT_OUT_WORDS.inResultsAlone] },
+      ]);
+    });
+
+    it("still says that somebody in Asym has the email address", async () => {
+      s.crm.emails.set("ben@example.org", people.know("Ana"));
+
+      const { id } = await run.planned([
+        { first_name: "Ben", email: "ben@example.org" },
+      ]);
+
+      const decided = await s.commands.decideRow(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        planRevision: 1,
+        row: 2,
+        seenDecision: null,
+        choice: "add_as_new",
+      });
+
+      expect(decided.outcome).toBe("recorded");
+      await run.confirm(id);
+      await run.drainAll();
+
+      await expect(results(id, "added", true)).resolves.toMatchObject([
+        { row: 2, notes: [EMAIL_LEFT_OUT_WORDS.inResults] },
+      ]);
+    });
   });
 
   it.each([
