@@ -472,8 +472,38 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_m
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH done AS (
-    SELECT s.revision, s.actor_id, s.recorded_at, coalesce(s.history_kind, s.step) AS kind
+  WITH snap AS (
+    SELECT s.prior_history_kinds AS kinds
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.prior_history_kinds IS NOT NULL
+     ORDER BY s.revision DESC
+     LIMIT 1
+  ), done AS (
+    SELECT s.revision, s.actor_id, s.recorded_at,
+           coalesce(
+             s.history_kind,
+             (SELECT snap.kinds ->> s.revision::text FROM snap),
+             CASE
+               WHEN s.step = 'rows_decided' AND s.revision IN (
+                 SELECT e.revision
+                   FROM public.imports_migration_plan_edits AS e
+                  WHERE e.tenant_id = p_import.tenant_id
+                    AND e.environment = p_import.environment
+                    AND e.import_id = p_import.id
+                    AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
+               WHEN s.step = 'file_recorded' AND NOT EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = s.tenant_id
+                    AND u.environment = s.environment
+                    AND u.operation_id = s.operation_id) AND EXISTS (
+                 SELECT FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = p_import.tenant_id
+                    AND u.environment = p_import.environment
+                    AND u.id = p_import.file_id) THEN 'file_read_again'
+               ELSE s.step END) AS kind
       FROM public.imports_migration_import_steps AS s
      WHERE s.tenant_id = p_import.tenant_id
        AND s.environment = p_import.environment

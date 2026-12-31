@@ -827,6 +827,43 @@ describe("#2565 the list of values", () => {
     },
   );
 
+  it("lets staff reveal and hide more spellings of a value", async () => {
+    lists = new Map([
+      ...LISTS,
+      [
+        3,
+        {
+          ...FREQUENCY,
+          values: [
+            {
+              ...value(2, "1.5"),
+              rows: 8,
+              spellings: ["15", ".15", "1-5", "(15)", "1_5", "-15"],
+              otherSpellings: 6,
+            },
+          ],
+        },
+      ],
+    ]);
+    await open(TO_MATCH);
+
+    expect(describedBy(box("1.5"))).toBe(
+      "Also written as “15”, “.15”, “1-5”, “(15)”, and “1_5”",
+    );
+    expect(screen.queryByText("“-15”")).toBeNull();
+
+    await press("Show 1 more for 1.5");
+    expect(describedBy(box("1.5"))).toBe(
+      "Also written as “15”, “.15”, “1-5”, “(15)”, “1_5”, and “-15”",
+    );
+    expect(screen.getByText("“-15”")).not.toBeNull();
+
+    await press("Show fewer for 1.5");
+    expect(describedBy(box("1.5"))).toBe(
+      "Also written as “15”, “.15”, “1-5”, “(15)”, and “1_5”",
+    );
+  });
+
   it("takes a choice after a cell was corrected", async () => {
     await open({ ...READY, prepared: CORRECTED });
     await goTo("Values");

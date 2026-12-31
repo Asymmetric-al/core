@@ -357,8 +357,10 @@ BEGIN
                  WHERE p.other_spellings > 0 AND o.group_key = p.group_key
                    AND pg_catalog.btrim(o.source_value) <> pg_catalog.btrim(c.source_value)
                  GROUP BY 1) AS s
-         ORDER BY s.line
-         LIMIT 5))
+         ORDER BY (p_search IS NOT NULL
+                   AND pg_catalog.strpos(pg_catalog.lower(s.source_value), pg_catalog.lower(p_search)) > 0) DESC,
+                  s.line
+         LIMIT 100))
       ORDER BY p.first_row), '[]'::jsonb)
     INTO v_values FROM page AS p JOIN cells AS c ON c.line = p.first_row
     LEFT JOIN tenant_guard.import_option_choices(v_import) AS d

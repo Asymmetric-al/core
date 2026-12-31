@@ -7,6 +7,10 @@ import {
   matchValueLabel,
   rowsWithValue,
   savedChoiceIs,
+  showFewerSpellings,
+  showFewerSpellingsFor,
+  showMoreSpellings,
+  showMoreSpellingsFor,
   valuesShown,
 } from "@asym/api/admin/imports-migration/import-words";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
@@ -109,12 +113,22 @@ function Pick({ value }: { value: Choice }) {
   );
 }
 
+const SHOWN_SPELLINGS = 5;
+
 function Source({
   value: { alsoId, otherSpellings, source, spellings },
 }: {
   value: Choice;
 }) {
-  const { before, names } = alsoWrittenAs(spellings, otherSpellings);
+  const [expanded, setExpanded] = useState(false);
+  const expandable = spellings.length > SHOWN_SPELLINGS;
+  const hiddenCount = spellings.length - SHOWN_SPELLINGS;
+
+  const shown =
+    expanded || !expandable ? spellings : spellings.slice(0, SHOWN_SPELLINGS);
+
+  const shownOthers = expanded || !expandable ? otherSpellings : shown.length;
+  const { before, names } = alsoWrittenAs(shown, shownOthers);
 
   return (
     <div className="min-w-0">
@@ -122,21 +136,41 @@ function Source({
         {source}
       </bdi>
       {alsoId === undefined ? null : (
-        <p
-          id={alsoId}
-          className="text-sm whitespace-normal wrap-anywhere text-muted-foreground"
-        >
-          {before}
-          {columnParts(names).map(({ type, value }, part) =>
-            type === "element" ? (
-              <bdi key={`${part}/${value}`} className="whitespace-pre-wrap">
-                {value}
-              </bdi>
-            ) : (
-              value
-            ),
-          )}
-        </p>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <p
+            id={alsoId}
+            className="text-sm whitespace-normal wrap-anywhere text-muted-foreground"
+          >
+            {before}
+            {columnParts(names).map(({ type, value }, part) =>
+              type === "element" ? (
+                <bdi key={`${part}/${value}`} className="whitespace-pre-wrap">
+                  {value}
+                </bdi>
+              ) : (
+                value
+              ),
+            )}
+          </p>
+          {expandable ? (
+            <Button
+              type="button"
+              variant="link"
+              size="inline"
+              aria-expanded={expanded}
+              aria-label={
+                expanded
+                  ? showFewerSpellingsFor(source)
+                  : showMoreSpellingsFor(source, hiddenCount)
+              }
+              onClick={() => {
+                setExpanded((open) => !open);
+              }}
+            >
+              {expanded ? showFewerSpellings : showMoreSpellings(hiddenCount)}
+            </Button>
+          ) : null}
+        </div>
       )}
     </div>
   );

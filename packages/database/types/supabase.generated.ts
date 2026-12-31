@@ -8836,6 +8836,7 @@ export type Database = {
           import_id: string;
           last_row: number | null;
           operation_id: string;
+          prior_history_kinds: Json | null;
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
@@ -8854,6 +8855,7 @@ export type Database = {
           import_id: string;
           last_row?: number | null;
           operation_id: string;
+          prior_history_kinds?: Json | null;
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
@@ -8871,6 +8873,7 @@ export type Database = {
           import_id?: string;
           last_row?: number | null;
           operation_id?: string;
+          prior_history_kinds?: Json | null;
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision?: number;
