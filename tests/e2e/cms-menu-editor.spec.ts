@@ -324,6 +324,7 @@ async function checkLockedShortcut(
     await expect(
       other.getByRole("heading", { name: "Document locked" }),
     ).toBeVisible();
+    await other.getByRole("button", { name: "View read-only" }).click();
     const locked = other.locator('fieldset[aria-label="Menu items"]');
 
     const savedLabel = locked.locator('input[id^="menu-label-"]');
