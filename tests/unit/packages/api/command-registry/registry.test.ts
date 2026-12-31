@@ -24,63 +24,22 @@ import {
   REPORT,
 } from "../../../apps/admin/app/accounting-reports-fixture";
 import { CLOSING, LAST_MONTH, MONTHS, RECORDED } from "./accounting-answers";
+import { freeTexts } from "./free-texts";
 import { ANY_FIELD, serverKnownFields } from "./server-known-fields";
 
-const WRITTEN_BY_CORE = /Id$|^number$/;
+const TREE_WITH_NAMES = z.object({
+  name: z.string(),
+  get parts() {
+    return z.array(TREE_WITH_NAMES);
+  },
+});
 
-const SAYS_WHICH_TEXT = ["enum", "const", "format"];
-
-const TYPED = ["Support Sam Ortiz", "Sam", "sam"];
-
-const schemaNode = z.record(z.string(), z.unknown());
-
-const patternSchema = z.object({ pattern: z.string().default("") });
-
-function keepsTypedOut(node: z.infer<typeof schemaNode>) {
-  const pattern = new RegExp(patternSchema.parse(node).pattern, "u");
-
-  return (
-    SAYS_WHICH_TEXT.some((word) => Object.hasOwn(node, word)) ||
-    !TYPED.some((text) => pattern.test(text))
-  );
-}
-
-function freeTexts(schema: unknown, field = ""): string[] {
-  if (Array.isArray(schema)) {
-    return schema.flatMap((part) => freeTexts(part, field));
-  }
-
-  const node = schemaNode.safeParse(schema).data;
-
-  if (!node) {
-    return [];
-  }
-
-  const own =
-    [node.type].flat().includes("string") &&
-    !WRITTEN_BY_CORE.test(field) &&
-    !keepsTypedOut(node)
-      ? [field]
-      : [];
-
-  const fields = Object.entries(
-    schemaNode.safeParse(node.properties).data ?? {},
-  );
-
-  return [
-    ...own,
-    ...fields.flatMap(([name, child]) => freeTexts(child, name)),
-    ...[
-      node.items,
-      node.prefixItems,
-      node.anyOf,
-      node.oneOf,
-      node.allOf,
-      node.propertyNames,
-      node.additionalProperties,
-    ].flatMap((part) => freeTexts(part, field)),
-  ];
-}
+const TREE_OF_NUMBERS = z.object({
+  count: z.number(),
+  get parts() {
+    return z.array(TREE_OF_NUMBERS);
+  },
+});
 
 const withoutNames = (json: string) =>
   z
@@ -366,12 +325,71 @@ describe("AL-2898: the answers the pages are tested with", () => {
       z.string().regex(/^[a-z-]+$/u),
       ["note"],
     ],
-    ["a pattern of its own", z.string().regex(/^[0-9]+$/u), []],
+    [
+      "a pattern that takes John",
+      z.string().regex(/^[A-Z][a-z]{3,}$/u),
+      ["note"],
+    ],
+    [
+      "a pattern that no answer uses today",
+      z.string().regex(/^[0-9]+$/u),
+      ["note"],
+    ],
+    ["an email address", z.email(), ["note"]],
+    ["a web address", z.url(), ["note"]],
+    ["a date", z.iso.date(), []],
+    ["one of a few words", z.enum(["open", "closed"]).nullable(), []],
     ["texts by a known key", z.record(z.enum(["a"]), z.string()), ["note"]],
     ["numbers by a typed key", z.record(z.string(), z.number()), ["note"]],
     ["a pair", z.tuple([z.number(), z.string()]), ["note"]],
+    ["a field that takes anything", z.unknown().optional(), ["note"]],
+    [
+      "a field that takes anything and says so",
+      z.any().describe("Anything"),
+      ["note"],
+    ],
+    ["a list of anything", z.array(z.unknown()), ["note"]],
+    ["any JSON", z.json().optional(), ["note"]],
+    [
+      "an object that takes any other field",
+      z.looseObject({ count: z.number() }),
+      ["note"],
+    ],
+    ["a list that holds itself", TREE_WITH_NAMES, ["name"]],
+    ["a list that holds itself, without a text", TREE_OF_NUMBERS, []],
   ])("find typed text in %s", (_what, note, found) => {
     expect(freeTexts(z.toJSONSchema(z.object({ note })))).toEqual(found);
+  });
+
+  it.each([z.unknown(), z.json(), z.record(z.string(), z.number())])(
+    "find typed text behind a field with the name of an ID (%#)",
+    (fundId) => {
+      expect(freeTexts(z.toJSONSchema(z.object({ fundId })))).toEqual([
+        "fundId",
+      ]);
+    },
+  );
+
+  it.each([
+    ["true", true],
+    ["a reference to nothing", { $ref: "#/$defs/gone" }],
+    ["a reference to another document", { $ref: "https://example.org/a" }],
+    ["an object that doesn't refuse other fields", { type: "object" }],
+    ["a list that doesn't say of what", { type: "array" }],
+  ])("find typed text in a schema that is %s", (_what, note) => {
+    expect(
+      freeTexts({
+        type: "object",
+        properties: { note },
+        additionalProperties: false,
+      }),
+    ).toEqual(["note"]);
+  });
+
+  it("stop at a keyword that the check doesn't know, and name it", () => {
+    expect(() =>
+      freeTexts(z.toJSONSchema(z.object({ note: z.base64() }))),
+    ).toThrow(/contentEncoding/u);
   });
 });
 
