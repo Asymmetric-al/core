@@ -12,7 +12,7 @@
 | `private.expense_reviewer_problem(uuid, uuid, uuid)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `authz.assignment_capabilities(uuid)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357366774_al1184_expense_program.sql` adds two guarded human commands with their `public` wrappers. Both lock the tenant and the caller's membership and recheck `expenses.manage_program` before reading the available Legal Entities. `read_expense_program` writes nothing.
+Migration `20270357366768_al1184_expense_program.sql` adds two guarded human commands with their `public` wrappers. Both lock the tenant and the caller's membership and recheck `expenses.manage_program` before reading the available Legal Entities. `read_expense_program` writes nothing.
 
 Saving "on" also needs `expenses.activate_program` and `expenses.assign_reviewer`. Turning off or replacing a version before its first day needs `expenses.cancel_program`. A replay checks the same rights on the live assignment, using the original save time in the previous version's pinned time zone to decide whether that version had begun. Each new save appends one version and one audit row with IDs, a number and a day.
 

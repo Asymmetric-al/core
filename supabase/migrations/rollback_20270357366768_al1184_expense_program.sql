@@ -1,4 +1,4 @@
--- Rollback of 20270357366774_al1184_expense_program.sql. Operator use only; the
+-- Rollback of 20270357366768_al1184_expense_program.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the
 -- newest applied and after the application that calls these functions is
 -- rolled back. It refuses once any Legal Entity has turned its Expense Program

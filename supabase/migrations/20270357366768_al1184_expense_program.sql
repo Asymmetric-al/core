@@ -50,7 +50,7 @@
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.expense_program_versions') IS NOT NULL;
 -- Grants: docs/security/function-execute-grants/al-1184-expense-program.md.
--- Down: rollback_20270357366774_al1184_expense_program.sql, which refuses while
+-- Down: rollback_20270357366768_al1184_expense_program.sql, which refuses while
 -- the table holds a row.
 
 BEGIN;

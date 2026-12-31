@@ -104,7 +104,7 @@ const MIGRATION = path.basename(migration("_al1137_people_and_access"));
 
 const FINANCE_APPROVALS = path.basename(migration("_al2983_finance_approvals"));
 
-const NEXT_MIGRATION = "20270357366774_al1184_expense_program.sql";
+const NEXT_MIGRATION = "20270357366768_al1184_expense_program.sql";
 
 const OWN_READ = "SELECT public.read_own_support_accounts($1) AS r";
 

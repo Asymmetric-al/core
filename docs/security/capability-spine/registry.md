@@ -230,7 +230,7 @@ for each support assignment and which count for none, and
 public name only. Neither shows an amount or changes a gift.
 
 AL-1184 added five expense capabilities with
-`20270357366774_al1184_expense_program.sql`. `expenses.manage_program` opens a
+`20270357366768_al1184_expense_program.sql`. `expenses.manage_program` opens a
 Legal Entity's expense setup and is needed for every change to it. Turning the
 program on or replacing its setup also needs `expenses.activate_program` and
 `expenses.assign_reviewer`; turning it off or dropping a start that is still to
