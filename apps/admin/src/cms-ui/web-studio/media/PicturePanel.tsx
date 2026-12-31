@@ -1,7 +1,10 @@
 "use client";
 
 import { pictureUse } from "@asym/api/cms/media/picture-use";
-import type { PictureAnswer } from "@asym/api/cms/media/picture-use";
+import type {
+  PictureAnswer,
+  PictureUse,
+} from "@asym/api/cms/media/picture-use";
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -17,6 +20,7 @@ import { PictureRow } from "./PictureRow";
 async function send<T>(
   schema: z.ZodType<T>,
   body: PictureAnswer | { assetIds: string[]; siteId: string | null },
+  unconfirmed: string,
   signal?: AbortSignal,
 ): Promise<T> {
   const reply = await fetch(
@@ -42,7 +46,7 @@ async function send<T>(
     : null;
 
   if (!result?.success) {
-    throw new Error("We couldn’t check this picture. Try again.");
+    throw new Error(unconfirmed);
   }
 
   return result.data;
@@ -72,15 +76,49 @@ export function PicturePanel({
   const answers = useQuery({
     queryKey: [...key, assetId, siteId],
     queryFn: ({ signal }) =>
-      send(z.array(pictureUse).min(1), { assetIds: [assetId], siteId }, signal),
+      send(
+        z.array(pictureUse).min(1),
+        { assetIds: [assetId], siteId },
+        "We couldn’t check this picture.",
+        signal,
+      ),
     retry: false,
   });
 
   async function save(answer: PictureAnswer) {
+    const uses = { queryKey: [...key, assetId] };
+
     try {
-      return await send(pictureUse, answer);
-    } finally {
-      await cache.invalidateQueries({ queryKey: [...key, assetId] });
+      const saved = await send(
+        pictureUse,
+        answer,
+        answer.action === "withdraw"
+          ? "We couldn’t confirm the withdrawal. This picture may still be public. Try again."
+          : "We couldn’t confirm that your answers were saved. Try again.",
+      );
+
+      cache.setQueriesData<PictureUse[]>(uses, (known) =>
+        known?.map((use) => (use.siteId === saved.siteId ? saved : use)),
+      );
+      await cache.invalidateQueries(uses);
+
+      return saved;
+    } catch (error) {
+      await cache.invalidateQueries(uses);
+
+      const now = cache
+        .getQueryData<PictureUse[]>([...key, assetId, siteId])
+        ?.find((use) => use.siteId === answer.siteId);
+
+      if (
+        answer.action === "withdraw" &&
+        now?.reason === "withdrawn" &&
+        Boolean(now.safetyWithdrawal) === (answer.reason === "safety")
+      ) {
+        return now;
+      }
+
+      throw error;
     }
   }
 
@@ -93,9 +131,13 @@ export function PicturePanel({
         Where this picture may be shown
       </h3>
       {answers.isPending && <p role="status">Checking this picture…</p>}
-      {answers.isError ? (
+      {answers.isError && (
         <div className="grid justify-items-start gap-2">
-          <p role="alert">We couldn’t check this picture.</p>
+          <p role="alert">
+            {answers.data
+              ? "We couldn’t read the latest answers."
+              : "We couldn’t check this picture."}
+          </p>
           <Button
             type="button"
             variant="outline"
@@ -104,22 +146,19 @@ export function PicturePanel({
             Try again
           </Button>
         </div>
-      ) : (
-        answers.data?.map((item) => (
-          <PictureRow
-            key={item.siteId}
-            use={item}
-            website={
-              !siteId && answers.data.length === 1
-                ? "your website"
-                : item.website
-            }
-            canPublish={isJsonBodyRecord(user) && user.canPublish === true}
-            choose={choose}
-            save={save}
-          />
-        ))
       )}
+      {answers.data?.map((item) => (
+        <PictureRow
+          key={item.siteId}
+          use={item}
+          website={
+            !siteId && answers.data.length === 1 ? "your website" : item.website
+          }
+          canPublish={isJsonBodyRecord(user) && user.canPublish === true}
+          choose={answers.isError ? undefined : choose}
+          save={save}
+        />
+      ))}
     </section>
   );
 }

@@ -387,7 +387,9 @@ An old live page can keep an unanswered picture until the next publish. Staff
 can still edit its text. Withdrawing permission stops new picture requests on
 this website, including checks for a saved copy. It leaves the file and the
 other websites alone. Use **Contain image** for an urgent restriction
-across websites. A copy someone already downloaded cannot be recalled.
+across websites. A copy someone already downloaded cannot be recalled. If Web
+Studio says that it couldn’t confirm the withdrawal, the picture may still be
+public: try again until the picture says **Blocked**.
 
 The picture’s description and caption stay on every page that uses it. If they
 name somebody, change them and publish the page again, or withdraw the page.

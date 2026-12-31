@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 
-import { cleanup, render as renderView, screen } from "@testing-library/react";
+import type { PictureUse } from "@asym/api/cms/media/picture-use";
+import {
+  cleanup,
+  fireEvent,
+  render as renderView,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   onTestFinished,
   afterEach,
@@ -13,6 +21,7 @@ import {
 
 import { MediaNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
 import { MediaNativeListView } from "../../../../apps/admin/src/cms-ui/web-studio/media/list/MediaNativeListView";
+import { PicturePanel } from "../../../../apps/admin/src/cms-ui/web-studio/media/PicturePanel";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -298,5 +307,158 @@ describe("the media library offers its controls only to people who may edit (WP6
     expect(screen.queryAllByRole("button", { name: "Delete image" })).toEqual(
       [],
     );
+  });
+});
+
+describe("a picture answer that Core does not confirm", () => {
+  const live: PictureUse = {
+    siteId: "00000000-0000-4000-8000-000000000006",
+    website: "Harbor",
+    assetId: "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f",
+    revision: 1,
+    source: "own",
+    safety: "no",
+    safetyWithdrawal: false,
+    lastDay: null,
+    state: "allowed",
+    reason: "confirmed",
+  };
+
+  const withdrawn: PictureUse = {
+    ...live,
+    revision: 2,
+    safetyWithdrawal: true,
+    state: "blocked",
+    reason: "withdrawn",
+  };
+
+  const core = {
+    reads: vi.fn<() => Promise<Response>>(),
+    writes: vi.fn<() => Promise<Response>>(),
+  };
+
+  const down = async () => new Response(null, { status: 503 });
+
+  const panel = () =>
+    within(
+      screen.getByRole("region", { name: "Where this picture may be shown" }),
+    );
+
+  function press(name: string) {
+    const button = panel().getByRole("button", { name });
+    button.focus();
+    fireEvent.click(button);
+  }
+
+  const announced = () =>
+    document.querySelector('[data-ui-sdk-announcer][aria-live="polite"]')
+      ?.textContent;
+
+  beforeEach(() => {
+    state.canPublish = true;
+    core.reads.mockReset().mockResolvedValueOnce(Response.json([live]));
+    core.writes.mockReset();
+    vi.stubGlobal(
+      "fetch",
+      async (_url: string, { body }: { body: string }) =>
+        await (body.includes('"action"') ? core.writes() : core.reads()),
+    );
+  });
+
+  async function withdraw() {
+    render(<PicturePanel assetId={live.assetId} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Withdraw permission" }),
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Somebody needs protection" }),
+    );
+    press("Withdraw permission");
+  }
+
+  it("keeps the withdrawal open and says that the picture may still be public", async () => {
+    core.reads.mockImplementation(down);
+    core.writes.mockImplementationOnce(down);
+    await withdraw();
+
+    const refusal = await screen.findByText(
+      "We couldn’t confirm the withdrawal. This picture may still be public. Try again.",
+    );
+
+    await waitFor(() => expect(document.activeElement).toBe(refusal));
+    expect(
+      screen.getByRole("radio", {
+        name: "Somebody needs protection",
+        checked: true,
+      }),
+    ).toBeTruthy();
+
+    core.writes.mockResolvedValueOnce(Response.json(withdrawn));
+    press("Withdraw permission");
+    await waitFor(() =>
+      expect(announced()).toBe("Permission withdrawn. Blocked."),
+    );
+    expect(
+      screen.getByRole("heading", { name: "your website · Blocked" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("We couldn’t read the latest answers."),
+    ).toBeTruthy();
+  });
+
+  it("settles a withdrawal whose answer was lost with the next read", async () => {
+    core.reads.mockResolvedValue(Response.json([withdrawn]));
+    core.writes.mockRejectedValueOnce(new TypeError("connection lost"));
+    await withdraw();
+    await waitFor(() =>
+      expect(announced()).toBe("Permission withdrawn. Blocked."),
+    );
+    expect(panel().queryByRole("alert")).toBeNull();
+    expect(panel().queryByRole("radio")).toBeNull();
+  });
+
+  it("keeps a withdrawal open when the next read shows another reason", async () => {
+    core.reads.mockResolvedValue(
+      Response.json([{ ...withdrawn, safetyWithdrawal: false }]),
+    );
+    core.writes.mockResolvedValueOnce(Response.json(null, { status: 409 }));
+    await withdraw();
+    await expect(panel().findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "The answers changed. Cancel and review the latest answers before trying again.",
+    );
+    expect(panel().getAllByRole("radio")).toHaveLength(3);
+  });
+
+  it("keeps typed answers and offers no picture while the latest answers can't be read", async () => {
+    core.reads.mockImplementation(down);
+    core.writes.mockImplementation(down);
+    render(<PicturePanel assetId={live.assetId} choose={() => {}} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Answer the questions" }),
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "We were given permission to use it" }),
+    );
+    press("Save answers");
+    await screen.findByText(
+      "We couldn’t confirm that your answers were saved. Try again.",
+    );
+    expect(
+      screen.getByRole("radio", {
+        name: "We were given permission to use it",
+        checked: true,
+      }),
+    ).toBeTruthy();
+    press("Cancel");
+    expect(
+      panel().queryByRole("button", { name: "Use this picture" }),
+    ).toBeNull();
+    core.reads.mockResolvedValue(Response.json([live]));
+    press("Try again");
+    await expect(
+      panel().findByRole("button", { name: "Use this picture" }),
+    ).resolves.toBeTruthy();
+    expect(panel().queryByRole("alert")).toBeNull();
   });
 });
