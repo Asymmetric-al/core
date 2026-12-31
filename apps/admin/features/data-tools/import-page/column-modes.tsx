@@ -6,30 +6,21 @@ import {
   MODE_NAMES,
   MODE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { chooseMode } from "./import-api";
 import { Choice } from "./parts";
-import type { StepProps } from "./step-props";
 
-type Column = NonNullable<ImportAnswer["columnModes"]>[number];
+export type ModeColumn = NonNullable<ImportAnswer["columnModes"]>[number];
 
-interface Wish {
-  readonly column: number;
-  readonly mode: ColumnMode;
-}
-
-const NONE: readonly Wish[] = [];
 const NO_MODES: readonly ColumnMode[] = [];
 const MODES_BEFORE_REPLACE: readonly ColumnMode[] = ["fill_empty", "ignore"];
 
-const modesOf = ({ mayChoose, modes }: Column): readonly ColumnMode[] =>
+export const modesOf = ({
+  mayChoose,
+  modes,
+}: ModeColumn): readonly ColumnMode[] =>
   modes ?? (mayChoose ? MODES_BEFORE_REPLACE : NO_MODES);
-
-const requestFor = (planRevision: number, { column, mode }: Wish) =>
-  `mode/${planRevision}/${column}/${mode}`;
 
 function ColumnChoice({
   id,
@@ -38,7 +29,7 @@ function ColumnChoice({
   onChoose,
 }: {
   id: string;
-  column: Column;
+  column: ModeColumn;
   mode: ColumnMode;
   onChoose: ((mode: ColumnMode) => void) | undefined;
 }) {
@@ -136,90 +127,20 @@ function ColumnChoice({
 
 export function ColumnModes({
   view,
-  planRevision,
   isOpen,
-  waits,
-  failed,
-  sending,
-  change,
-}: Pick<StepProps, "view" | "change"> & {
-  planRevision: number;
+  chosen,
+  onChoose,
+}: {
+  view: ImportAnswer;
   isOpen: boolean;
-  waits: boolean;
-  failed: boolean;
-  sending: string | undefined;
+  chosen: ReadonlyMap<number, ColumnMode>;
+  onChoose: (column: ModeColumn, mode: ColumnMode) => void;
 }) {
   const id = useId();
-  const announce = useStatusAnnouncer();
-  const [waiting, setWaiting] = useState(NONE);
   const columns = view.columnModes ?? [];
 
-  if (failed && waiting.length > 0) {
-    setWaiting(NONE);
-  }
-
-  const send = (wish: Wish) => {
-    change({
-      same: requestFor(planRevision, wish),
-      carryOut: async (operationId) => {
-        setWaiting((before) => before.filter((each) => each !== wish));
-
-        const saved = await chooseMode(
-          {
-            importId: view.id,
-            operationId: operationId(0),
-            expectedRevision: view.revision,
-          },
-          { ...wish, planRevision },
-        );
-
-        announce("");
-        announce(MODE_WORDS.saved);
-
-        return saved;
-      },
-    });
-  };
-
-  const sendNext = useEffectEvent(() => {
-    const [next] = waiting;
-
-    if (next !== undefined) {
-      send(next);
-    }
-  });
-
-  useEffect(() => {
-    if (!waits && !failed && waiting.length > 0) {
-      sendNext();
-    }
-  }, [failed, waiting, waits]);
-
-  const modeShown = (each: Column): ColumnMode => {
-    const { column, mode } = each;
-    const modes = modesOf(each);
-    const wish = waiting.find((other) => other.column === column);
-
-    return (
-      modes.find((other) => other === wish?.mode) ??
-      modes.find(
-        (other) =>
-          sending === requestFor(planRevision, { column, mode: other }),
-      ) ??
-      mode
-    );
-  };
-
-  const choose = (wish: Wish) => {
-    if (waits) {
-      setWaiting((before) => [
-        ...before.filter(({ column }) => column !== wish.column),
-        wish,
-      ]);
-    } else {
-      send(wish);
-    }
-  };
+  const modeShown = (each: ModeColumn): ColumnMode =>
+    modesOf(each).find((mode) => mode === chosen.get(each.column)) ?? each.mode;
 
   return columns.length === 0 ? null : (
     <section
@@ -245,7 +166,7 @@ export function ColumnModes({
             onChoose={
               isOpen
                 ? (mode) => {
-                    choose({ column: each.column, mode });
+                    onChoose(each, mode);
                   }
                 : undefined
             }

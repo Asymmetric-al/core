@@ -20,6 +20,9 @@ const NO_LONGER_SHOWN: ReadonlySet<string | undefined> = new Set([
 export const isWithdrawn = (error: Error | null) =>
   NO_LONGER_SHOWN.has(refusalOf(error)?.code);
 
+export const isSignedOut = (error: Error | null) =>
+  refusalOf(error)?.code === "sign_in_needed";
+
 export const askAgain = (count: number, error: Error) =>
   refusalOf(error) === undefined && count < RETRIES;
 

@@ -1,15 +1,40 @@
 import type { SavedAnswer } from "@asym/api/admin/imports-migration/import-answers";
-import { useLayoutEffect, useRef } from "react";
+import { MODE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import { isDocumentScopeRetired } from "@asym/database/document-scope";
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { choiceFor, isComplete } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
-import { refusalOf, saveColumns, saveRowPick } from "./import-api";
+import {
+  chooseMode,
+  chooseValue,
+  refusalOf,
+  saveColumns,
+  saveRowPick,
+} from "./import-api";
 import type { Edit } from "./import-api";
-import type { Advice, KeptColumns, KeptRow, SentChoices } from "./kept-step";
+import type {
+  Advice,
+  KeptState,
+  KeptStep,
+  OwnPick,
+  SentChoices,
+} from "./kept-step";
+import type { OwnPicks } from "./own-picks";
+import { isSignedOut } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { useImportChange } from "./use-import-change";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const ABOUT_THE_CHOICE: ReadonlySet<string | undefined> = new Set([
@@ -25,23 +50,38 @@ const ABOUT_THE_CHOICE: ReadonlySet<string | undefined> = new Set([
   "source_not_named",
 ]);
 
+export const CHOICE_STEPS = ["file", "columns", "values", "review"] as const;
+
+export type ChoiceStep = (typeof CHOICE_STEPS)[number];
+
+const SAVE_ORDER = [
+  "review",
+  "values",
+  "file",
+  "columns",
+] as const satisfies readonly ChoiceStep[];
+
 export interface ChoiceSave {
+  readonly step: ChoiceStep;
+  readonly act: symbol;
+  readonly sent: SentChoices;
+  readonly isRefused: boolean;
   readonly same: string;
+  readonly seenIn?: number;
+  readonly news?: string;
   readonly carryOut: (edit: Edit) => Promise<SavedAnswer>;
   readonly saved: (revision: number) => void;
-  readonly refused: (advice: Advice) => void;
+  readonly lost?: (expectedRevision: number) => void;
+  readonly refused?: (advice: Advice) => void;
+  readonly takeBack?: () => void;
+  readonly drop: () => void;
 }
 
-const isDue = (kept: {
-  readonly isWriting?: boolean | undefined;
-  readonly refused?: Advice | undefined;
-}) => kept.isWriting !== true && kept.refused === undefined;
-
-export function rowSave(row: KeptRow | null): ChoiceSave | undefined {
+export function rowSaves({ row, keepReset }: KeptStep): readonly ChoiceSave[] {
   const own = row?.unsaved;
 
-  if (row === null || own === undefined || !isDue(own)) {
-    return undefined;
+  if (row === null || own === undefined) {
+    return [];
   }
 
   const picked = {
@@ -49,46 +89,58 @@ export function rowSave(row: KeptRow | null): ChoiceSave | undefined {
     ...(own.separator !== null && { separator: own.separator }),
   };
 
-  return {
-    same: `pick/${JSON.stringify([own.fit, picked])}`,
-    carryOut: async (edit) => await saveRowPick(edit, picked),
-    saved: (revision) => {
-      row.saved(own, revision);
+  return [
+    {
+      step: "file",
+      act: own.act,
+      sent: { row: own, columns: new Map() },
+      isRefused: own.refused !== undefined,
+      same: `pick/${JSON.stringify([own.fit, picked])}`,
+      carryOut: async (edit) => await saveRowPick(edit, picked),
+      saved: (revision) => {
+        row.saved(own, revision);
+        keepReset(revision);
+      },
+      refused: (advice) => {
+        row.refused(own, advice);
+      },
+      drop: () => {
+        row.drop(own);
+      },
     },
-    refused: (advice) => {
-      row.refused(own, advice);
-    },
-  };
+  ];
 }
 
-function columnsOf(
-  { unsaved: { columns, source, address } }: KeptColumns,
+interface Together extends Pick<SentChoices, "address" | "source"> {
+  readonly act: symbol;
+  readonly isRefused: boolean;
+  readonly found: readonly DecidedColumn[];
+}
+
+function savedTogether(
+  { source, address, columns }: NonNullable<KeptStep["columns"]>["unsaved"],
   decided: readonly DecidedColumn[],
   sources: Prepared["sources"],
-):
-  | (Pick<SentChoices, "address" | "source"> & {
-      readonly act: symbol;
-      readonly found: readonly DecidedColumn[];
-    })
-  | undefined {
+): readonly Together[] {
   const complete = decided.filter(isComplete);
 
-  const first = complete.find(({ column: { column } }) => {
-    const own = columns.get(column);
+  const own = complete.flatMap(
+    ({ column: { column } }) => columns.get(column) ?? [],
+  );
 
-    return own !== undefined && isDue(own);
-  });
+  const acts = new Set(
+    own.flatMap(({ act, isWriting }) => (isWriting === true ? [] : [act])),
+  );
 
-  const act = first && columns.get(first.column.column)?.act;
-
-  if (act !== undefined) {
-    return {
-      act,
-      found: complete.filter(
-        ({ column: { column } }) => columns.get(column)?.act === act,
-      ),
-    };
-  }
+  const all: Together[] = [...acts].map((act) => ({
+    act,
+    isRefused: own.some(
+      (each) => each.act === act && each.refused !== undefined,
+    ),
+    found: complete.filter(
+      ({ column: { column } }) => columns.get(column)?.act === act,
+    ),
+  }));
 
   const ids = complete.filter(
     ({ field }) =>
@@ -97,152 +149,442 @@ function columnsOf(
 
   if (
     source !== undefined &&
-    isDue(source) &&
+    source.isWriting !== true &&
     sourceOf(source.answer) !== undefined
   ) {
-    return { act: source.act, found: ids, source };
+    const { act, refused } = source;
+    all.push({ act, isRefused: refused !== undefined, found: ids, source });
   }
 
   const addresses = complete.filter(({ field }) => field?.address === true);
 
-  return address !== undefined && isDue(address) && addresses.length > 0
-    ? { act: address.act, found: addresses, address }
-    : undefined;
+  if (address !== undefined && addresses.length > 0) {
+    const { act, refused } = address;
+
+    all.push({
+      act,
+      isRefused: refused !== undefined,
+      found: addresses,
+      address,
+    });
+  }
+
+  return all;
 }
 
-export function columnsSave(
-  columns: KeptColumns | null,
+export function columnsSaves(
+  { columns, resetsEdits, keepReset }: KeptStep,
   decided: readonly DecidedColumn[],
   sources: Prepared["sources"],
-  resetEdits: boolean,
-): ChoiceSave | undefined {
-  const next = columns && columnsOf(columns, decided, sources);
+): readonly ChoiceSave[] {
+  if (columns === null) {
+    return [];
+  }
 
-  if (columns === null || !next) {
+  const { unsaved } = columns;
+
+  return savedTogether(unsaved, decided, sources).map(
+    ({ act, isRefused, found, source, address }) => {
+      const choices = found.map(choiceFor);
+
+      const sent: SentChoices = {
+        source,
+        address,
+        columns: new Map(
+          choices.flatMap((choice) => {
+            const own = unsaved.columns.get(choice.column);
+
+            return own === undefined ? [] : [[choice.column, { own, choice }]];
+          }),
+        ),
+      };
+
+      return {
+        step: "columns",
+        act,
+        sent,
+        isRefused,
+        same: `choices/${JSON.stringify([columns.key, choices, source?.answer, address?.answer])}`,
+        carryOut: async (edit) =>
+          await saveColumns(
+            edit,
+            choices,
+            source && sourceOf(source.answer),
+            address?.answer,
+            resetsEdits,
+          ),
+        saved: (revision) => {
+          columns.saved(sent, revision);
+          keepReset(revision);
+        },
+        refused: (advice) => {
+          columns.refused(act, advice);
+        },
+        drop: () => {
+          columns.drop(sent);
+        },
+      };
+    },
+  );
+}
+
+const pickSave = (
+  { saved, lost, drop }: OwnPicks,
+  own: OwnPick,
+): Pick<
+  ChoiceSave,
+  "act" | "drop" | "isRefused" | "lost" | "saved" | "sent"
+> => ({
+  act: own.act,
+  sent: { pick: own, columns: new Map() },
+  isRefused: false,
+  saved: (revision) => {
+    saved(own, revision);
+  },
+  lost: (expectedRevision) => {
+    lost(own, expectedRevision);
+  },
+  drop: () => {
+    drop([own]);
+  },
+});
+
+export const valueSaves = (picks: OwnPicks): readonly ChoiceSave[] =>
+  picks.values.unsaved.map((own) => ({
+    ...pickSave(picks, own),
+    step: "values",
+    same: `value/${JSON.stringify([own.column, own.row, own.optionId])}`,
+    seenIn: own.seenIn,
+    carryOut: async (edit) =>
+      await chooseValue(edit, own.column, own.row, own.optionId),
+  }));
+
+export const modeSaves = (
+  picks: OwnPicks,
+  planRevision: number,
+): readonly ChoiceSave[] =>
+  picks.modes.unsaved.map((own) => ({
+    ...pickSave(picks, own),
+    step: "review",
+    same: `mode/${JSON.stringify([planRevision, own.column, own.mode])}`,
+    news: MODE_WORDS.saved,
+    carryOut: async (edit) =>
+      await chooseMode(edit, {
+        planRevision,
+        column: own.column,
+        mode: own.mode,
+      }),
+    takeBack: picks.modes.showSaved,
+  }));
+
+export interface StepChoices {
+  readonly finished: readonly ChoiceSave[];
+  readonly due: readonly ChoiceSave[];
+  readonly changedMeanwhile: boolean;
+  readonly isApart: boolean;
+  readonly hasWork: boolean;
+}
+
+export type UnsavedChoices = Readonly<Record<ChoiceStep, StepChoices>>;
+
+interface OwnChoices {
+  readonly draft: KeptState;
+  readonly picks: readonly OwnPick[];
+}
+
+export interface LeftChoices extends OwnChoices {
+  readonly finished: readonly ChoiceStep[];
+}
+
+export interface EarlierChoices extends LeftChoices {
+  readonly error: Error;
+}
+
+interface Refusal {
+  readonly error: Error;
+  readonly holds: boolean;
+}
+
+export interface News {
+  readonly happened: string;
+  readonly nextStep?: string | undefined;
+  readonly error?: Error | undefined;
+}
+
+export function settled(
+  refusal: Refusal | undefined,
+  { finished, changedMeanwhile, isApart }: StepChoices,
+): Refusal | undefined {
+  if (refusal === undefined || finished.length > 0 || changedMeanwhile) {
+    return refusal;
+  }
+
+  if (!isApart) {
     return undefined;
   }
 
-  const { act, found, source, address } = next;
-  const choices = found.map(choiceFor);
-  const { unsaved } = columns;
+  return refusal.holds ? { ...refusal, holds: false } : refusal;
+}
 
-  const sent: SentChoices = {
-    source,
-    address,
-    columns: new Map(
-      choices.flatMap((choice) => {
-        const own = unsaved.columns.get(choice.column);
+export const hasOpenWork = (choices: UnsavedChoices): boolean =>
+  CHOICE_STEPS.some((step) => choices[step].hasWork);
 
-        return own === undefined ? [] : [[choice.column, { own, choice }]];
-      }),
-    ),
+interface Offered extends OwnChoices {
+  readonly choices: UnsavedChoices;
+}
+
+const leftOf = (offered: Offered | null): LeftChoices | undefined =>
+  offered !== null && hasOpenWork(offered.choices)
+    ? {
+        draft: offered.draft,
+        picks: offered.picks,
+        finished: CHOICE_STEPS.filter(
+          (step) => offered.choices[step].finished.length > 0,
+        ),
+      }
+    : undefined;
+
+const isUnsaved = (choices: UnsavedChoices): boolean =>
+  CHOICE_STEPS.some(
+    (step) => choices[step].finished.length > 0 || choices[step].isApart,
+  );
+
+export function askBeforeUnload() {
+  const ask = (event: BeforeUnloadEvent) => {
+    if (!isDocumentScopeRetired()) {
+      event.preventDefault();
+    }
   };
 
-  return {
-    same: `choices/${JSON.stringify([columns.key, choices, source?.answer, address?.answer])}`,
-    carryOut: async (edit) =>
-      await saveColumns(
-        edit,
-        choices,
-        source && sourceOf(source.answer),
-        address?.answer,
-        resetEdits,
-      ),
-    saved: (revision) => {
-      columns.saved(sent, revision);
-    },
-    refused: (advice) => {
-      columns.refused(act, advice);
-    },
+  window.addEventListener("beforeunload", ask);
+
+  return () => {
+    window.removeEventListener("beforeunload", ask);
   };
 }
 
 export function useChoiceSaves({
   importId,
-  revision,
-  next,
-  waits,
+  earlier,
   refresh,
-  onSaved,
   onRowAccess,
 }: {
   importId: string;
-  revision: number;
-  next: ChoiceSave | undefined;
-  waits: boolean;
+  earlier: EarlierChoices | undefined;
   refresh: () => Promise<void>;
-  onSaved: (revision: number) => void;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (
+    current: boolean,
+    error?: Error | null,
+    left?: LeftChoices,
+  ) => void;
 }) {
   const own = useRef(0);
-  const sending = useRef<Promise<void>>(null);
+  const latest = useRef(0);
   const seen = useRef(0);
+  const links = useRef(new Map<number, number>());
+  const sending = useRef<Promise<void>>(null);
+  const rest = useRef<readonly ChoiceSave[]>([]);
+  const isLeft = useRef(false);
+  const offered = useRef<Offered>(null);
+  const [access] = useState(() => new AbortController());
+  const [running, setRunning] = useState<SentChoices>();
+  const [asks, setAsks] = useState(false);
+  const [hasSaved, setHasSaved] = useState(false);
+  const [savedIn, setSavedIn] = useState(0);
+  const [told, setTold] = useState<News>();
+  const announce = useStatusAnnouncer();
 
-  const saving = useImportChange({
+  const [refusals, setRefusals] = useState<
+    Partial<Record<ChoiceStep, Refusal | undefined>>
+  >(() =>
+    Object.fromEntries(
+      earlier?.finished.map((step) => [
+        step,
+        { error: earlier.error, holds: true },
+      ]) ?? [],
+    ),
+  );
+
+  const endWithAccess = useCallback(
+    (current: boolean, error?: Error | null) => {
+      if (!current) {
+        access.abort();
+      }
+
+      onRowAccess(current, error, leftOf(offered.current));
+    },
+    [access, onRowAccess],
+  );
+
+  const { isPending, mutateAsync } = useImportChange({
     importId,
-    onRowAccess,
+    onRowAccess: endWithAccess,
     onOutOfDate: refresh,
   });
 
-  const { error, isPending, mutateAsync, reset } = saving;
-  const lastSaved = saving.data?.revision ?? 0;
+  useEffect(() => (asks ? askBeforeUnload() : undefined), [asks]);
+  useEffect(
+    () => registerUnsavedWork(() => leftOf(offered.current) !== undefined),
+    [],
+  );
 
   useLayoutEffect(() => {
-    if (waits || error !== null || sending.current !== null) {
-      return;
+    isLeft.current = false;
+
+    return () => {
+      isLeft.current = true;
+
+      if (sending.current !== null) {
+        runDetached(sending.current.finally(askBeforeUnload()));
+      }
+    };
+  }, []);
+
+  const follow = (from: number): number => {
+    const after = links.current.get(from);
+
+    return after === undefined ? from : follow(after);
+  };
+
+  const saveInTurn = async (
+    save: ChoiceSave,
+    newest: number,
+  ): Promise<void> => {
+    const expectedRevision =
+      save.seenIn === undefined ? newest : follow(save.seenIn);
+
+    let revision = expectedRevision;
+    let next: ChoiceSave | undefined;
+    setRunning(save.sent);
+
+    try {
+      const answer = await mutateAsync({
+        same: `${expectedRevision}/${save.same}`,
+        carryOut: async (operationId) => {
+          access.signal.throwIfAborted();
+
+          return await save.carryOut({
+            importId,
+            operationId: operationId(0),
+            expectedRevision,
+          });
+        },
+      });
+
+      revision = Math.min(answer.revision, expectedRevision + 1);
+      own.current = revision;
+      latest.current = answer.revision;
+
+      if (revision > expectedRevision) {
+        links.current.set(expectedRevision, revision);
+      }
+
+      save.saved(revision);
+      setSavedIn(revision);
+      setHasSaved(true);
+      setTold(undefined);
+
+      if (save.news !== undefined && !isLeft.current) {
+        announce("");
+        announce(save.news);
+      }
+
+      rest.current = rest.current.filter(({ act }) => act !== save.act);
+      next = isLeft.current ? rest.current[0] : undefined;
+    } catch (error_) {
+      const error =
+        error_ instanceof Error ? error_ : new Error("No known answer");
+
+      const refusal = refusalOf(error);
+
+      const advice = refusal && {
+        happened: refusal.error,
+        nextStep: refusal.nextStep,
+      };
+
+      if (advice !== undefined && save.takeBack && !isSignedOut(error)) {
+        save.takeBack();
+        setTold({ ...advice, error });
+      } else if (
+        advice !== undefined &&
+        save.refused &&
+        ABOUT_THE_CHOICE.has(refusal?.code)
+      ) {
+        save.refused(advice);
+      } else {
+        setRefusals((before) => ({
+          ...before,
+          [save.step]: { error, holds: true },
+        }));
+      }
+
+      setHasSaved(false);
+
+      if (isUnknownOutcome(error)) {
+        save.lost?.(expectedRevision);
+        runDetached(refresh());
+      }
     }
 
     if (next === undefined) {
-      if (lastSaved > revision && lastSaved > seen.current) {
-        seen.current = lastSaved;
-        runDetached(refresh());
-      }
+      sending.current = null;
+      setRunning(undefined);
 
       return;
     }
 
-    const expectedRevision = Math.max(revision, own.current);
-
-    const save = async () => {
-      try {
-        const answer = await mutateAsync({
-          same: next.same,
-          carryOut: async (operationId) =>
-            await next.carryOut({
-              importId,
-              operationId: operationId(0),
-              expectedRevision,
-            }),
-        });
-
-        const saved = Math.min(answer.revision, expectedRevision + 1);
-        own.current = saved;
-        next.saved(saved);
-        onSaved(saved);
-      } catch (error_) {
-        const refused = error_ instanceof Error ? refusalOf(error_) : undefined;
-
-        if (refused !== undefined && ABOUT_THE_CHOICE.has(refused.code)) {
-          next.refused({ happened: refused.error, nextStep: refused.nextStep });
-          reset();
-        }
-      } finally {
-        sending.current = null;
-      }
-    };
-
-    sending.current = save();
-  });
+    await saveInTurn(next, revision);
+  };
 
   return {
-    error,
-    isSaving: isPending || (next !== undefined && !waits && error === null),
-    hasSaved: lastSaved > 0,
-    letGo: reset,
-    newest: async () => {
+    refusals,
+    running,
+    isSaving: isPending,
+    hasSaved,
+    savedIn,
+    told,
+    tell: setTold,
+    onRowAccess: endWithAccess,
+    letGo: (step: ChoiceStep) => {
+      setRefusals((before) => ({ ...before, [step]: undefined }));
+      setHasSaved(false);
+    },
+    newest: async (revision: number) => {
       await sending.current;
 
       return Math.max(revision, own.current);
+    },
+    offer: (
+      revision: number,
+      left: OwnChoices,
+      choices: UnsavedChoices,
+      waits: boolean,
+    ) => {
+      offered.current = { ...left, choices };
+      rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);
+      setAsks(isUnsaved(choices));
+
+      for (const step of CHOICE_STEPS) {
+        if (settled(refusals[step], choices[step]) !== refusals[step]) {
+          setRefusals((before) => ({
+            ...before,
+            [step]: settled(before[step], choices[step]),
+          }));
+        }
+      }
+
+      if (waits || sending.current !== null) {
+        return;
+      }
+
+      const [next] = rest.current;
+
+      if (next !== undefined) {
+        sending.current = saveInTurn(next, Math.max(revision, own.current));
+      } else if (latest.current > Math.max(revision, seen.current)) {
+        seen.current = latest.current;
+        runDetached(refresh());
+      }
     },
   };
 }

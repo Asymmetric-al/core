@@ -25,6 +25,7 @@ import {
   decideColumn,
   choiceFor,
   hasSavedChoices,
+  isComplete,
   nameOf,
   openPoints,
 } from "./column-decisions";
@@ -239,11 +240,10 @@ function savedWords(
     );
   }
 
-  const label = fields.get(field)?.label;
   const format = rules?.dateFormat;
 
   return savedChoiceIs([
-    ...(label === undefined ? [] : [label]),
+    fields.get(field)?.label ?? COLUMN_WORDS.lostFieldShort,
     ...(format === undefined ? [] : [DATE_FORMAT_WORDS[format]]),
   ]);
 }
@@ -285,6 +285,7 @@ export function ColumnsStep({
   const form = useRef<HTMLFormElement>(null);
   const announce = useStatusAnnouncer();
   const [asked, setAsked] = useState<readonly OpenPoint[]>([]);
+  const [hasOwnSource] = useState(unsaved.source !== undefined);
   const { addressService: fromService } = draft;
   const { sources } = prepared;
   const answer = sources && (draft.source ?? answerBefore(sources));
@@ -630,7 +631,7 @@ export function ColumnsStep({
           : COLUMN_WORDS.confirmNote}
       </p>
       {question === undefined && sourceControl && !view.hidden ? (
-        <details className="flex flex-col gap-3">
+        <details className="flex flex-col gap-3" open={hasOwnSource}>
           <summary className="cursor-pointer text-sm font-medium">
             {COLUMN_WORDS.bySource}
           </summary>
@@ -672,6 +673,11 @@ export function ColumnsStep({
         const { column } = each.column;
         const own = unsaved.columns.get(column);
 
+        const isUnsaved =
+          isHeld ||
+          own?.refused !== undefined ||
+          (needsReview && isComplete(each) && own?.isWriting !== true);
+
         return (
           <ColumnCard
             key={column}
@@ -683,7 +689,7 @@ export function ColumnsStep({
             missing={missing.has(column)}
             missingId={`${id}-missing`}
             needed={needed.has(column)}
-            unsaved={isHeld || own?.refused !== undefined ? own : undefined}
+            unsaved={isUnsaved ? own : undefined}
             saved={savedWords(each.column, fieldsByKey)}
             onDecide={onDecide}
             onRules={giveRules}
@@ -711,7 +717,11 @@ export function ColumnsStep({
         <FieldError id={`${id}-missing`}>{COLUMN_WORDS.confirmEach}</FieldError>
       ) : null}
       {mapping?.hasEdits ? (
-        <ResetEdits checked={resetEdits} onChange={onReset} />
+        <ResetEdits
+          checked={resetEdits}
+          noteId={needsReview ? `${id}-tick` : undefined}
+          onChange={onReset}
+        />
       ) : null}
       <BeforeNext id={`${id}-open`} points={points} />
       <SubmitButton
@@ -719,9 +729,12 @@ export function ColumnsStep({
         waits={points.length > 0 || needsReview}
         busyText={COLUMN_WORDS.checking}
         describedBy={
-          points.length === 0
-            ? undefined
-            : `${id}-open-heading ${id}-open-items`
+          [
+            ...(points.length === 0
+              ? []
+              : [`${id}-open-heading`, `${id}-open-items`]),
+            ...(needsReview ? [`${id}-tick`] : []),
+          ].join(" ") || undefined
         }
       >
         {COLUMN_WORDS.next}

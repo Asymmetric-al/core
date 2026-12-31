@@ -1,21 +1,30 @@
 import {
   COLUMN_WORDS,
   PAGE_WORDS,
+  STEP_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
+import type { ChoiceStep } from "./choice-saves";
 import { refusalOf } from "./import-api";
 import type { Advice } from "./kept-step";
+import type { NamedPick } from "./own-picks";
 import { Notice } from "./parts";
+import { isSignedOut } from "./polling";
+import type { ClosedSteps } from "./unsaved-choices";
 
 function whatHappened(
   error: Error | null,
   changedMeanwhile: boolean,
 ): string | undefined {
-  if (error !== null) {
+  if (isSignedOut(error) && !changedMeanwhile) {
+    return COLUMN_WORDS.signedOutBefore;
+  }
+
+  if (error !== null && !isSignedOut(error)) {
     return refusalOf(error)?.error ?? PAGE_WORDS.notKnown;
   }
 
@@ -26,6 +35,7 @@ export function UnsavedNotice({
   error,
   changedMeanwhile,
   apart = null,
+  picks,
   hasUnsaved,
   busy,
   onSave,
@@ -34,6 +44,7 @@ export function UnsavedNotice({
   error: Error | null;
   changedMeanwhile: boolean;
   apart?: ReactNode;
+  picks: readonly NamedPick[];
   hasUnsaved: boolean;
   busy: boolean;
   onSave: () => void;
@@ -60,6 +71,18 @@ export function UnsavedNotice({
 
   return (
     <Notice title={happened} nextStep={nextStep}>
+      {isKept && picks.length > 0 ? (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          {picks.map(({ key, name, choice, saved }) => (
+            <li key={key} className="wrap-anywhere">
+              <p>
+                <bdi>{name}</bdi>: <bdi>{choice}</bdi>
+              </p>
+              {saved === undefined ? null : <p>{saved}</p>}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {isKept ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <Button
@@ -90,11 +113,95 @@ export function UnsavedNotice({
   );
 }
 
+const ELSEWHERE = {
+  file: { unsaved: STEP_WORDS.fileUnsaved, goThere: STEP_WORDS.toFile },
+  columns: {
+    unsaved: STEP_WORDS.columnsUnsaved,
+    goThere: STEP_WORDS.toColumns,
+  },
+  values: { unsaved: STEP_WORDS.valuesUnsaved, goThere: STEP_WORDS.toValues },
+  review: { unsaved: STEP_WORDS.reviewUnsaved, goThere: STEP_WORDS.toReview },
+} as const satisfies Record<ChoiceStep, Record<string, string>>;
+
+export const unsavedOn = (steps: readonly ChoiceStep[]): string =>
+  steps.map((step) => ELSEWHERE[step].unsaved).join(" ");
+
+export function UnsavedElsewhere({
+  steps,
+  closed,
+  saveFirst,
+  onGo,
+  onShowSaved,
+}: {
+  steps: readonly ChoiceStep[];
+  closed: ClosedSteps;
+  saveFirst?: string | undefined;
+  onGo: (step: ChoiceStep) => void;
+  onShowSaved?: (() => void) | undefined;
+}) {
+  const announce = useStatusAnnouncer();
+  const title = unsavedOn(steps);
+  const open = steps.filter((step) => closed[step] === undefined);
+
+  const nextStep =
+    [
+      ...new Set([
+        open.length > 0 ? saveFirst : undefined,
+        ...steps.map((step) => closed[step]),
+      ]),
+    ]
+      .filter((each) => each !== undefined)
+      .join(" ") || undefined;
+
+  useEffect(() => {
+    if (title !== "") {
+      announce("");
+      announce(nextStep === undefined ? title : `${title} ${nextStep}`);
+    }
+  }, [announce, nextStep, title]);
+
+  if (steps.length === 0) {
+    return null;
+  }
+
+  return (
+    <Notice title={title} nextStep={nextStep}>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {open.map((step) => (
+          <Button
+            key={step}
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={() => {
+              onGo(step);
+            }}
+          >
+            {ELSEWHERE[step].goThere}
+          </Button>
+        ))}
+        {onShowSaved === undefined ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onShowSaved}
+          >
+            {COLUMN_WORDS.showSaved}
+          </Button>
+        )}
+      </div>
+    </Notice>
+  );
+}
+
 export function SavedStatus({
+  id,
   isSaving,
   hasSaved,
   isHeld,
 }: {
+  id?: string;
   isSaving: boolean;
   hasSaved: boolean;
   isHeld: boolean;
@@ -103,7 +210,7 @@ export function SavedStatus({
   const told = isSaving ? COLUMN_WORDS.saving : saved;
 
   return (
-    <p role="status" className="min-h-5 text-sm text-muted-foreground">
+    <p id={id} role="status" className="min-h-5 text-sm text-muted-foreground">
       {isHeld ? COLUMN_WORDS.notSavedYet : told}
     </p>
   );
