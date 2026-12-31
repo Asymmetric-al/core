@@ -1611,7 +1611,7 @@ export function memoryWorld(
       handed_out_to: handedOutTo,
       no_result_count: unsureRows,
       partly_saved_count: openParts,
-      finished_at: new Date().toISOString(),
+      finished_at: staffTime().toISOString(),
       revision: stored.row.revision + 1,
     };
 
@@ -3629,7 +3629,7 @@ export function memoryWorld(
         ...counts,
         revision: stored.row.revision + 1,
         status: isFinished ? ended : stored.row.status,
-        finished_at: isFinished ? new Date().toISOString() : null,
+        finished_at: isFinished ? staffTime().toISOString() : null,
         importing_stopped: isFinished ? null : stored.row.importing_stopped,
       };
 

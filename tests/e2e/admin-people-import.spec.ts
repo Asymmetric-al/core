@@ -2169,8 +2169,8 @@ for (const width of [1280, 320]) {
     await expect(counted(page, "Added")).toHaveText("100");
     await expect(counted(page, "Not reached")).toHaveText("150");
     await expect(
-      page.getByText(/^You can reverse this import until/),
-    ).toHaveCount(0);
+      page.getByText(/^You can reverse this import until .+ \(in 30 days\)\.$/),
+    ).toBeVisible();
 
     await checkEachWidth(page, width);
     await imports().finish();
@@ -4535,7 +4535,6 @@ for (const width of [1280, 390]) {
 
     const { id: importId } = imports().startedImport();
     const today = imports().permissions.ports.now().getTime();
-    await imports().world.finishAt(importId, new Date(today));
 
     const world = projectionWorld({
       importId,
