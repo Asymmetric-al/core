@@ -1,21 +1,28 @@
 import {
   COLUMN_WORDS,
   PAGE_WORDS,
+  STEP_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
+import type { ChoiceStep } from "./choice-saves";
 import { refusalOf } from "./import-api";
 import type { Advice } from "./kept-step";
 import { Notice } from "./parts";
+import { isSignedOut } from "./polling";
 
 function whatHappened(
   error: Error | null,
   changedMeanwhile: boolean,
 ): string | undefined {
-  if (error !== null) {
+  if (isSignedOut(error) && !changedMeanwhile) {
+    return COLUMN_WORDS.signedOutBefore;
+  }
+
+  if (error !== null && !isSignedOut(error)) {
     return refusalOf(error)?.error ?? PAGE_WORDS.notKnown;
   }
 
@@ -86,6 +93,73 @@ export function UnsavedNotice({
         </div>
       ) : null}
       {apart}
+    </Notice>
+  );
+}
+
+const ELSEWHERE = {
+  file: { unsaved: STEP_WORDS.fileUnsaved, goThere: STEP_WORDS.toFile },
+  columns: {
+    unsaved: STEP_WORDS.columnsUnsaved,
+    goThere: STEP_WORDS.toColumns,
+  },
+} as const satisfies Record<ChoiceStep, Record<string, string>>;
+
+export const unsavedOn = (steps: readonly ChoiceStep[]): string =>
+  steps.map((step) => ELSEWHERE[step].unsaved).join(" ");
+
+export function UnsavedElsewhere({
+  steps,
+  nextStep,
+  onGo,
+  onShowSaved,
+}: {
+  steps: readonly ChoiceStep[];
+  nextStep?: string | undefined;
+  onGo: (step: ChoiceStep) => void;
+  onShowSaved?: (() => void) | undefined;
+}) {
+  const announce = useStatusAnnouncer();
+  const title = unsavedOn(steps);
+
+  useEffect(() => {
+    if (title !== "") {
+      announce("");
+      announce(nextStep === undefined ? title : `${title} ${nextStep}`);
+    }
+  }, [announce, nextStep, title]);
+
+  if (steps.length === 0) {
+    return null;
+  }
+
+  return (
+    <Notice title={title} nextStep={nextStep}>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {steps.map((step) => (
+          <Button
+            key={step}
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={() => {
+              onGo(step);
+            }}
+          >
+            {ELSEWHERE[step].goThere}
+          </Button>
+        ))}
+        {onShowSaved === undefined ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onShowSaved}
+          >
+            {COLUMN_WORDS.showSaved}
+          </Button>
+        )}
+      </div>
     </Notice>
   );
 }
