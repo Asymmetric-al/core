@@ -365,14 +365,22 @@ describe("a picture answer that Core does not confirm", () => {
     );
   });
 
-  async function withdraw() {
+  async function stateOnceClosed() {
+    await waitFor(() => expect(panel().queryByRole("radio")).toBeNull());
+
+    return panel().getByRole("heading", { level: 4 }).textContent;
+  }
+
+  async function chooseReason(name = "Somebody needs protection") {
     render(<PicturePanel assetId={live.assetId} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "Withdraw permission" }),
     );
-    fireEvent.click(
-      screen.getByRole("radio", { name: "Somebody needs protection" }),
-    );
+    fireEvent.click(screen.getByRole("radio", { name }));
+  }
+
+  async function withdraw(reason?: string) {
+    await chooseReason(reason);
     press("Withdraw permission");
   }
 
@@ -417,6 +425,109 @@ describe("a picture answer that Core does not confirm", () => {
     expect(panel().queryByRole("radio")).toBeNull();
   });
 
+  it("settles a lost withdrawal for another reason while an older safety warning stays", async () => {
+    const answered: PictureUse = {
+      ...live,
+      safetyWithdrawal: true,
+      state: "needs_review",
+      reason: "confirmation",
+    };
+
+    core.reads
+      .mockReset()
+      .mockResolvedValueOnce(Response.json([answered]))
+      .mockResolvedValue(Response.json([withdrawn]));
+    core.writes.mockImplementationOnce(down);
+    await withdraw("Permission has ended");
+    await expect(stateOnceClosed()).resolves.toBe("your website · Blocked");
+    expect(panel().queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't settle a lost withdrawal with an older read", async () => {
+    await chooseReason();
+    core.reads.mockResolvedValueOnce(Response.json([withdrawn]));
+    fireEvent(window, new Event("offline"));
+    fireEvent(window, new Event("online"));
+    await screen.findByRole("heading", { name: "your website · Blocked" });
+
+    core.reads.mockImplementation(down);
+    core.writes.mockImplementationOnce(down);
+    press("Withdraw permission");
+    await expect(
+      screen.findByText(
+        "We couldn’t confirm the withdrawal. This picture may still be public. Try again.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(panel().getAllByRole("radio")).toHaveLength(3);
+  });
+
+  async function sendSlowly(open: string, answer: string, send: string) {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    core.writes.mockReturnValueOnce(promise);
+
+    render(<PicturePanel assetId={live.assetId} />);
+    fireEvent.click(await screen.findByRole("button", { name: open }));
+    fireEvent.click(screen.getByRole("radio", { name: answer }));
+    press(send);
+    await waitFor(() => expect(core.writes).toHaveBeenCalledOnce());
+
+    return (use: PictureUse) => {
+      core.reads.mockResolvedValue(Response.json([use]));
+      resolve(Response.json(use));
+    };
+  }
+
+  it("takes no other answer while the first ones are being saved", async () => {
+    const chosen = "We were given permission to use it";
+
+    const finish = await sendSlowly(
+      "Answer the questions",
+      chosen,
+      "Save answers",
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "We made it" }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(
+      screen.getByRole("radio", { name: chosen, checked: true }),
+    ).toBeTruthy();
+    expect(screen.getByRole("checkbox", { checked: false })).toBeTruthy();
+    expect(screen.getByLabelText("Last day of use (optional)")).toHaveProperty(
+      "disabled",
+      true,
+    );
+
+    finish({
+      ...live,
+      revision: 2,
+      source: "given",
+      state: "needs_review",
+      reason: "confirmation",
+    });
+    await expect(stateOnceClosed()).resolves.toBe(
+      "your website · Needs review",
+    );
+  });
+
+  it("takes no other reason while a withdrawal is being sent", async () => {
+    const finish = await sendSlowly(
+      "Withdraw permission",
+      "Somebody needs protection",
+      "Withdraw permission",
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Another reason" }));
+    expect(
+      screen.getByRole("radio", {
+        name: "Somebody needs protection",
+        checked: true,
+      }),
+    ).toBeTruthy();
+
+    finish(withdrawn);
+    await expect(stateOnceClosed()).resolves.toBe("your website · Blocked");
+  });
+
   it("keeps a withdrawal open when the next read shows another reason", async () => {
     core.reads.mockResolvedValue(
       Response.json([{ ...withdrawn, safetyWithdrawal: false }]),
@@ -451,6 +562,11 @@ describe("a picture answer that Core does not confirm", () => {
       }),
     ).toBeTruthy();
     press("Cancel");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Answer the questions" }),
+      ),
+    );
     expect(
       panel().queryByRole("button", { name: "Use this picture" }),
     ).toBeNull();
@@ -460,5 +576,12 @@ describe("a picture answer that Core does not confirm", () => {
       panel().findByRole("button", { name: "Use this picture" }),
     ).resolves.toBeTruthy();
     expect(panel().queryByRole("alert")).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", {
+          name: "Where this picture may be shown",
+        }),
+      ),
+    );
   });
 });

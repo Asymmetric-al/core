@@ -72,11 +72,13 @@ function Choices({
   question,
   options,
   value,
+  disabled,
   onChange,
 }: {
   question: string;
   options: Record<string, string>;
   value: string;
+  disabled: boolean;
   onChange: (next: string) => void;
 }) {
   const id = useId();
@@ -88,6 +90,7 @@ function Choices({
       </p>
       <RadioGroup
         aria-labelledby={id}
+        disabled={disabled}
         value={value}
         onValueChange={(next) => {
           if (isString(next)) {
@@ -224,6 +227,7 @@ function Questions({
             other: "Another reason",
           }}
           value={values.reason}
+          disabled={busy}
           onChange={(next) => form.setFieldValue("reason", next)}
         />
       ) : (
@@ -237,6 +241,7 @@ function Questions({
               unsure: "Not sure",
             }}
             value={values.source}
+            disabled={busy}
             onChange={(next) => {
               form.setFieldValue("confirmed", false);
               form.setFieldValue("source", next);
@@ -250,6 +255,7 @@ function Questions({
               type="date"
               className="max-w-full"
               max="9999-12-31"
+              disabled={busy}
               value={values.lastDay}
               onChange={(event) => {
                 form.setFieldValue("confirmed", false);
@@ -265,6 +271,7 @@ function Questions({
             question="Could somebody recognise a person, a child, a worker or a place that must be protected? Think of faces, name tags, documents, screens and signs."
             options={{ no: "No", yes: "Yes", unsure: "Not sure" }}
             value={values.safety}
+            disabled={busy}
             onChange={(next) => {
               form.setFieldValue("confirmed", false);
               form.setFieldValue("safety", next);
@@ -282,6 +289,7 @@ function Questions({
               <Checkbox
                 className="mt-0.5 self-start"
                 checked={values.confirmed}
+                disabled={busy}
                 onCheckedChange={(next) =>
                   form.setFieldValue("confirmed", next)
                 }

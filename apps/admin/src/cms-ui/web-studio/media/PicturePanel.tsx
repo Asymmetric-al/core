@@ -10,7 +10,7 @@ import { useDocumentScope } from "@asym/database/document-scope";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useAuth } from "@payloadcms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
@@ -62,6 +62,7 @@ export function PicturePanel({
   choose?: () => void;
 }) {
   const title = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const { user } = useAuth();
   const scope = useDocumentScope();
   const cache = useQueryClient();
@@ -106,14 +107,17 @@ export function PicturePanel({
     } catch (error) {
       await cache.invalidateQueries(uses);
 
-      const now = cache
-        .getQueryData<PictureUse[]>([...key, assetId, siteId])
-        ?.find((use) => use.siteId === answer.siteId);
+      const read = cache.getQueryState<PictureUse[]>([...key, assetId, siteId]);
+
+      const now =
+        read?.status === "success" && !read.isInvalidated
+          ? read.data?.find((use) => use.siteId === answer.siteId)
+          : undefined;
 
       if (
         answer.action === "withdraw" &&
         now?.reason === "withdrawn" &&
-        Boolean(now.safetyWithdrawal) === (answer.reason === "safety")
+        (answer.reason !== "safety" || now.safetyWithdrawal)
       ) {
         return now;
       }
@@ -122,12 +126,25 @@ export function PicturePanel({
     }
   }
 
+  async function readAgain() {
+    const { isSuccess } = await answers.refetch();
+
+    if (isSuccess) {
+      heading.current?.focus();
+    }
+  }
+
   return (
     <section
       aria-labelledby={title}
       className="grid min-w-0 gap-4 rounded-xl border bg-card p-4 text-card-foreground"
     >
-      <h3 id={title} className="text-base font-semibold">
+      <h3
+        ref={heading}
+        id={title}
+        tabIndex={-1}
+        className="text-base font-semibold outline-none"
+      >
         Where this picture may be shown
       </h3>
       {answers.isPending && <p role="status">Checking this picture…</p>}
@@ -141,7 +158,7 @@ export function PicturePanel({
           <Button
             type="button"
             variant="outline"
-            onClick={() => runDetached(answers.refetch())}
+            onClick={() => runDetached(readAgain())}
           >
             Try again
           </Button>
