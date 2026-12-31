@@ -45,6 +45,7 @@ import {
   matchedWith,
   shownImport,
 } from "../issue-2559/harness";
+import { migrationBody } from "../issue-2674/harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -784,6 +785,56 @@ describe.skipIf(!ADMIN_URL)("#2565 named sources and exact headers", () => {
     },
     45_000,
   );
+
+  it("goes back only before the first remembered mapping, also while somebody is saving one", async () => {
+    const before = await committedRows(db);
+
+    const rollback = migrationBody(
+      "supabase/migrations/rollback_20270357366748_al2565_remembered_mappings.sql",
+    );
+
+    const check = rollback.slice(0, rollback.indexOf("$$;") + "$$;".length);
+    const { world } = await setup();
+    const second = new pg.Client({ connectionString: ADMIN_URL });
+
+    const attempt = async () => {
+      try {
+        await second.query(check);
+
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : "";
+      }
+    };
+
+    try {
+      await second.connect();
+      await second.query("begin");
+      const { rows } = await second.query("select pg_backend_pid() as pid");
+      const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
+      const waiting = attempt();
+
+      await expect
+        .poll(async () => {
+          const blocked = await db.query(
+            "select cardinality(pg_blocking_pids($1)) as blockers",
+            [pid],
+          );
+
+          return z.object({ blockers: z.number() }).parse(blocked.rows[0])
+            .blockers;
+        })
+        .toBeGreaterThan(0);
+
+      await db.query("commit");
+      await expect(waiting).resolves.toBe("imports: a mapping was remembered");
+    } finally {
+      await second.end();
+      await removeWorld(db, world);
+    }
+
+    await expect(committedRows(db)).resolves.toEqual(before);
+  }, 45_000);
 
   it("requires the acting assignment's full Manage level, and conceals foreign and missing IDs", async () => {
     const { change, world, member, mapping } = await managed();

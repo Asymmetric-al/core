@@ -683,6 +683,175 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
     });
   });
 
+  describe("a large import that the statistics do not know yet", () => {
+    const ROWS = T("staged_rows");
+    const TABLES = [IMPORTS, ROWS, HELD, REVIEWS];
+    const FIRST = 10;
+    const LISTED = 2000;
+    const LAST = FIRST + LISTED - 1;
+    const AFTER = LAST - 500;
+
+    const grown = async (importId: string) => {
+      await db.query("begin");
+
+      for (const table of TABLES) {
+        await db.query(`alter table ${table} disable trigger user`);
+      }
+
+      await db.query(
+        `insert into ${ROWS}
+         select copied.* from ${ROWS} s
+          cross join generate_series($2::int, $3::int) n
+          cross join lateral jsonb_populate_record(s, jsonb_build_object(
+                  'row_number', n, 'position', n,
+                  'content', s.content || jsonb_build_object('ordinal', n))) copied
+          where s.import_id = $1 and s.row_number = 3`,
+        [importId, FIRST, LAST],
+      );
+      await db.query(
+        `insert into ${HELD}
+         select copied.* from ${HELD} h
+          cross join generate_series($2::int, $3::int) n
+          cross join lateral jsonb_populate_record(h, jsonb_build_object('row_number', n)) copied
+          where h.import_id = $1 and h.row_number = 3`,
+        [importId, FIRST, LAST],
+      );
+      await db.query(
+        `update ${IMPORTS} set row_count = row_count + $2, held_count = held_count + $2 where id = $1`,
+        [importId, LISTED],
+      );
+
+      const unknown = [...TABLES, T("plan_revisions"), T("mapping_versions")];
+      await db.query(
+        "delete from pg_catalog.pg_statistic where starelid = any ($1::regclass[])",
+        [unknown],
+      );
+      await db.query(
+        "update pg_catalog.pg_class set reltuples = -1 where oid = any ($1::regclass[])",
+        [unknown],
+      );
+    };
+
+    const halfExpiredHalfReviewed = async (
+      importId: string,
+      { userId }: ReviewPerson,
+    ) => {
+      await db.query(
+        `update ${HELD} set state = case when row_number % 2 = 0 then 'reviewed' else 'expired' end
+          where import_id = $1 and row_number >= $2`,
+        [importId, FIRST],
+      );
+      await db.query(
+        `insert into ${REVIEWS}
+           (tenant_id, environment, import_id, plan_revision, row_number, operation_id, import_revision,
+            decision, outcome, actor_id, retention_class)
+         select tenant_id, environment, import_id, plan_revision, row_number, gen_random_uuid(), 1,
+                'leave_out', 'left_out', $2, 'run_evidence'
+           from ${HELD} where import_id = $1 and state = 'reviewed'`,
+        [importId, userId],
+      );
+      await db.query(
+        `update ${IMPORTS} set expired_count = $2, reviewed_count = $2, review_left_out_count = $2 where id = $1`,
+        [importId, LISTED / 2],
+      );
+    };
+
+    const rowsRead = async () => {
+      const { rows } = await db.query(
+        `select sum(seq_tup_read + idx_tup_fetch)::int as n
+           from pg_stat_xact_user_tables where relid = any ($1::regclass[])`,
+        [TABLES],
+      );
+
+      return z.object({ n: z.number() }).parse(rows[0]).n;
+    };
+
+    const costOf = async <Answer>(read: () => Promise<Answer>) => {
+      const before = await rowsRead();
+      const answer = await read();
+
+      return { answer, rows: (await rowsRead()) - before };
+    };
+
+    it("is listed and counted by reading its rows once", async () => {
+      const { s, person } = await heldImport();
+
+      const asked = {
+        p_membership_id: person.assignmentId,
+        p_actor_user_id: person.userId,
+        p_import_id: s.id,
+        p_plan_revision: 1,
+        p_group: "left_out",
+        p_outcome: null,
+      };
+
+      const shown = Array.from(
+        { length: LAST - AFTER },
+        (_, n) => AFTER + 1 + n,
+      );
+
+      await grown(s.id);
+
+      const held = await costOf(
+        async () => await rowsIn(s.id, person, { p_after_row: AFTER }),
+      );
+
+      expect(held.answer).toEqual(shown.map((row) => [row, "held"]));
+      await halfExpiredHalfReviewed(s.id, person);
+
+      const listed = await costOf(async () =>
+        dataOf(
+          await asService(db, "read_import_review_rows", {
+            ...asked,
+            p_reason_code: null,
+            p_problem_code: null,
+            p_search: null,
+            p_after_row: AFTER,
+            p_limit: 1000,
+          }),
+        ),
+      );
+
+      expect(listed.answer).toMatchObject({
+        rows: shown.map((row) => ({
+          row,
+          group: "left_out",
+          expired: row % 2 === 1,
+          left_out_in_review: row % 2 === 0,
+        })),
+      });
+
+      const grouped = await costOf(async () =>
+        dataOf(await asService(db, "read_import_review_records", asked)),
+      );
+
+      const { records } = z
+        .object({
+          records: z.array(
+            z.object({
+              rows: z.int(),
+              expired: z.boolean(),
+              left_out_in_review: z.boolean(),
+            }),
+          ),
+        })
+        .parse(grouped.answer);
+
+      expect(records).toHaveLength(3);
+      expect(records).toEqual(
+        expect.arrayContaining([
+          { rows: 1, expired: false, left_out_in_review: false },
+          { rows: LISTED / 2, expired: true, left_out_in_review: false },
+          { rows: LISTED / 2, expired: false, left_out_in_review: true },
+        ]),
+      );
+
+      for (const { rows } of [held, listed, grouped]) {
+        expect(rows).toBeLessThan(6 * LISTED);
+      }
+    });
+  });
+
   describe("taking the step back", () => {
     const definitions = async () => {
       await db.query("set local search_path = ''");

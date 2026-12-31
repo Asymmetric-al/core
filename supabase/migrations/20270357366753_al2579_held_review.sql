@@ -798,7 +798,7 @@ BEGIN
                  'row', page.row_number,
                  'group', CASE WHEN page.outcome = 'kept' THEN 'kept'
                                WHEN page.expired OR page.left_out_in_review THEN 'left_out' ELSE page.planned END,
-                 'expired', coalesce(page.expired, false),
+                 'expired', page.expired,
                  'left_out_in_review', page.left_out_in_review,
                  'cells', page.visible_cells,
                  'file_cells', CASE WHEN page.planned IN ('held','left_out') THEN
@@ -837,8 +837,7 @@ BEGIN
         FROM (
           -- The columns that hold the search term, so the caller can leave out
           -- a row that only a column closed to the person matches.
-          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.state = 'expired' AS expired,
-                 r.row_number IS NOT NULL AS left_out_in_review,
+          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.expired, h.left_out_in_review,
                  CASE WHEN p_search IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
                      FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
@@ -850,24 +849,26 @@ BEGIN
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
-            LEFT JOIN public.imports_migration_held_rows AS h
-              ON v_import.expired_count > 0
-             AND s.planned = 'held'
-             AND h.tenant_id = s.tenant_id
-             AND h.environment = s.environment
-             AND h.import_id = s.import_id
-             AND h.plan_revision = s.plan_revision
-             AND h.row_number = s.row_number
-             AND h.state = 'expired'
-            LEFT JOIN public.imports_migration_held_reviews AS r
-              ON v_import.review_left_out_count > 0
-             AND s.planned = 'held'
-             AND r.tenant_id = s.tenant_id
-             AND r.environment = s.environment
-             AND r.import_id = s.import_id
-             AND r.plan_revision = s.plan_revision
-             AND r.row_number = s.row_number
-             AND r.outcome = 'left_out'
+           CROSS JOIN LATERAL (
+             -- Each set is read once. As joins they were looked up by import alone while the
+             -- statistics do not know the expired rows yet: all of them for each row.
+             SELECT v_import.expired_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_rows AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.state = 'expired') AS expired,
+                    v_import.review_left_out_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_reviews AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.outcome = 'left_out') AS left_out_in_review
+           ) AS h
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
@@ -875,7 +876,7 @@ BEGIN
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
                       AND CASE WHEN o.outcome = 'kept' THEN 'kept'
-                               WHEN h.state = 'expired' OR r.row_number IS NOT NULL THEN 'left_out'
+                               WHEN h.expired OR h.left_out_in_review THEN 'left_out'
                                ELSE s.planned END = p_group))
              AND s.row_number > p_after_row
              AND (p_reason_code IS NULL OR s.reason_code = p_reason_code)
@@ -1034,8 +1035,7 @@ BEGIN
         FROM (
           SELECT coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false) AS multiple,
                  s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.content ? 'excluded' AS excluded, f.address_from_service,
-                 coalesce(h.state = 'expired', false) AS expired,
-                 review.row_number IS NOT NULL AS left_out_in_review,
+                 h.expired, h.left_out_in_review,
                  pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
             FROM private.import_review_source AS s
             LEFT JOIN public.imports_migration_row_outcomes AS o
@@ -1043,24 +1043,26 @@ BEGIN
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
-            LEFT JOIN public.imports_migration_held_rows AS h
-              ON v_import.expired_count > 0
-             AND s.planned = 'held'
-             AND h.tenant_id = s.tenant_id
-             AND h.environment = s.environment
-             AND h.import_id = s.import_id
-             AND h.plan_revision = s.plan_revision
-             AND h.row_number = s.row_number
-             AND h.state = 'expired'
-            LEFT JOIN public.imports_migration_held_reviews AS review
-              ON v_import.review_left_out_count > 0
-             AND s.planned = 'held'
-             AND review.tenant_id = s.tenant_id
-             AND review.environment = s.environment
-             AND review.import_id = s.import_id
-             AND review.plan_revision = s.plan_revision
-             AND review.row_number = s.row_number
-             AND review.outcome = 'left_out'
+           CROSS JOIN LATERAL (
+             -- Each set is read once. As joins they were looked up by import alone while the
+             -- statistics do not know the expired rows yet: all of them for each row.
+             SELECT v_import.expired_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_rows AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.state = 'expired') AS expired,
+                    v_import.review_left_out_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_reviews AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.outcome = 'left_out') AS left_out_in_review
+           ) AS h
            CROSS JOIN LATERAL (
              SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
            ) AS f (address_from_service)
@@ -1071,7 +1073,7 @@ BEGIN
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
                       AND CASE WHEN o.outcome = 'kept' THEN 'kept'
-                               WHEN h.state = 'expired' OR review.row_number IS NOT NULL THEN 'left_out'
+                               WHEN h.expired OR h.left_out_in_review THEN 'left_out'
                                ELSE s.planned END = p_group))
              AND (p_outcome IS NULL
                   OR o.outcome = p_outcome
@@ -1079,7 +1081,7 @@ BEGIN
                       AND s.planned = 'kept'
                       AND NOT s.changes @> '[{"kept": false}]'::jsonb))
            GROUP BY coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false), s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, f.address_from_service, s.content ? 'excluded',
-                    coalesce(h.state = 'expired', false), review.row_number IS NOT NULL
+                    h.expired, h.left_out_in_review
         ) AS r));
 END;
 $function$;
@@ -1137,30 +1139,46 @@ BEGIN
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
                  'row', page.row_number,
-                 'record_id', page.record_id,
-                 'state', page.state,
-                 'cells', s.visible_cells)
+                 'record_id', held.record_id,
+                 'state', held.state,
+                 'cells', page.visible_cells)
                ORDER BY page.row_number), '[]'::jsonb)
         FROM (
-          SELECT h.row_number, h.record_id, h.state
-            FROM public.imports_migration_held_rows AS h
-           WHERE h.tenant_id = v_import.tenant_id
-             AND h.environment = v_import.environment
-             AND h.import_id = v_import.id
-             AND h.plan_revision = v_import.plan_revision
-             AND h.row_number >= coalesce(p_row_number, p_after_row)
-             AND h.row_number <= coalesce(p_row_number, 2147483647)
-             AND (p_row_number IS NOT NULL
-                  OR (v_open AND h.state = 'held' AND h.row_number > p_after_row))
-           ORDER BY h.row_number
+          SELECT s.row_number, s.visible_cells
+            FROM private.import_review_source AS s
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND s.planned = 'held'
+             AND s.row_number >= coalesce(p_row_number, p_after_row)
+             AND s.row_number <= coalesce(p_row_number, 2147483647)
+             AND (p_row_number IS NOT NULL OR (v_open AND s.row_number > p_after_row))
+             -- IS TRUE reads the held rows once, as a set. As a join they were looked up by import
+             -- alone while the statistics do not know a large import yet: all its rows for each one.
+             AND (s.row_number IN (
+                    SELECT h.row_number
+                      FROM public.imports_migration_held_rows AS h
+                     WHERE h.tenant_id = v_import.tenant_id
+                       AND h.environment = v_import.environment
+                       AND h.import_id = v_import.id
+                       AND h.plan_revision = v_import.plan_revision
+                       AND h.row_number >= coalesce(p_row_number, p_after_row)
+                       AND h.row_number <= coalesce(p_row_number, 2147483647)
+                       AND (p_row_number IS NOT NULL OR h.state = 'held'))) IS TRUE
+           ORDER BY s.row_number
            LIMIT CASE WHEN p_row_number IS NULL THEN p_limit ELSE 1 END
         ) AS page
-        JOIN private.import_review_source AS s
-          ON s.tenant_id = v_import.tenant_id
-         AND s.environment = v_import.environment
-         AND s.import_id = v_import.id
-         AND s.plan_revision = v_import.plan_revision
-         AND s.row_number = page.row_number));
+       CROSS JOIN LATERAL (
+         SELECT h.record_id, h.state
+           FROM public.imports_migration_held_rows AS h
+          WHERE h.tenant_id = v_import.tenant_id
+            AND h.environment = v_import.environment
+            AND h.import_id = v_import.id
+            AND h.plan_revision = v_import.plan_revision
+            AND h.row_number = page.row_number
+         OFFSET 0
+       ) AS held));
 END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.read_held_import_rows(uuid, uuid, uuid, uuid, integer, integer, integer, integer)

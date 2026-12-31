@@ -651,7 +651,7 @@ BEGIN
                  'row', page.row_number,
                  'group', CASE WHEN page.outcome = 'kept' THEN 'kept'
                                WHEN page.expired THEN 'left_out' ELSE page.planned END,
-                 'expired', coalesce(page.expired, false),
+                 'expired', page.expired,
                  'cells', page.visible_cells,
                  'file_cells', CASE WHEN page.planned IN ('held','left_out') THEN
                      coalesce(page.content -> 'file_cells', page.visible_cells)
@@ -689,7 +689,7 @@ BEGIN
         FROM (
           -- The columns that hold the search term, so the caller can leave out
           -- a row that only a column closed to the person matches.
-          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.state = 'expired' AS expired,
+          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.expired,
                  CASE WHEN p_search IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
                      FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
@@ -701,22 +701,25 @@ BEGIN
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
-            LEFT JOIN public.imports_migration_held_rows AS h
-              ON v_import.expired_count > 0
-             AND s.planned = 'held'
-             AND h.tenant_id = s.tenant_id
-             AND h.environment = s.environment
-             AND h.import_id = s.import_id
-             AND h.plan_revision = s.plan_revision
-             AND h.row_number = s.row_number
-             AND h.state = 'expired'
+           CROSS JOIN LATERAL (
+             -- The set is read once. As a join it was looked up by import alone while the
+             -- statistics do not know the expired rows yet: all of them for each row.
+             SELECT v_import.expired_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_rows AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.state = 'expired') AS expired
+           ) AS h
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
              AND s.plan_revision = v_import.plan_revision
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
-                      AND CASE WHEN o.outcome = 'kept' THEN 'kept' WHEN h.state = 'expired' THEN 'left_out' ELSE s.planned END = p_group))
+                      AND CASE WHEN o.outcome = 'kept' THEN 'kept' WHEN h.expired THEN 'left_out' ELSE s.planned END = p_group))
              AND s.row_number > p_after_row
              AND (p_reason_code IS NULL OR s.reason_code = p_reason_code)
              AND (p_problem_code IS NULL
@@ -872,7 +875,7 @@ BEGIN
         FROM (
           SELECT coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false) AS multiple,
                  s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.content ? 'excluded' AS excluded, f.address_from_service,
-                 coalesce(h.state = 'expired', false) AS expired,
+                 h.expired,
                  pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
             FROM private.import_review_source AS s
             LEFT JOIN public.imports_migration_row_outcomes AS o
@@ -880,15 +883,18 @@ BEGIN
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
-            LEFT JOIN public.imports_migration_held_rows AS h
-              ON v_import.expired_count > 0
-             AND s.planned = 'held'
-             AND h.tenant_id = s.tenant_id
-             AND h.environment = s.environment
-             AND h.import_id = s.import_id
-             AND h.plan_revision = s.plan_revision
-             AND h.row_number = s.row_number
-             AND h.state = 'expired'
+           CROSS JOIN LATERAL (
+             -- The set is read once. As a join it was looked up by import alone while the
+             -- statistics do not know the expired rows yet: all of them for each row.
+             SELECT v_import.expired_count > 0 AND s.planned = 'held' AND s.row_number IN (
+                      SELECT q.row_number
+                        FROM public.imports_migration_held_rows AS q
+                       WHERE q.tenant_id = v_import.tenant_id
+                         AND q.environment = v_import.environment
+                         AND q.import_id = v_import.id
+                         AND q.plan_revision = v_import.plan_revision
+                         AND q.state = 'expired') AS expired
+           ) AS h
            CROSS JOIN LATERAL (
              SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
            ) AS f (address_from_service)
@@ -898,14 +904,14 @@ BEGIN
              AND s.plan_revision = v_import.plan_revision
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
-                      AND CASE WHEN o.outcome = 'kept' THEN 'kept' WHEN h.state = 'expired' THEN 'left_out' ELSE s.planned END = p_group))
+                      AND CASE WHEN o.outcome = 'kept' THEN 'kept' WHEN h.expired THEN 'left_out' ELSE s.planned END = p_group))
              AND (p_outcome IS NULL
                   OR o.outcome = p_outcome
                   OR (p_outcome = 'kept'
                       AND s.planned = 'kept'
                       AND NOT s.changes @> '[{"kept": false}]'::jsonb))
            GROUP BY coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false), s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, f.address_from_service, s.content ? 'excluded',
-                    coalesce(h.state = 'expired', false)
+                    h.expired
         ) AS r));
 END;
 $function$;
