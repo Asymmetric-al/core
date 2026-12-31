@@ -18,6 +18,7 @@ import {
   requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
+  endClean,
   existingDonor,
   inTx,
   outcomeOf,
@@ -66,8 +67,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await db.end();
-      vi.unstubAllGlobals();
+      try {
+        await endClean(db);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     async function commit<T>(action: () => Promise<T>) {
@@ -353,7 +357,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await db.query(
             `insert into public.contribution_receipt_delivery_policies (tenant_id, pdf_capability)
-            values ($1,'contributions.approve_corrections')
+            values ($1,'contributions.manage_settings')
             on conflict (tenant_id) do update set pdf_capability=excluded.pdf_capability`,
             [g.tenantId],
           );
