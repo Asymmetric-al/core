@@ -193,8 +193,17 @@ describe("UI route cleanup contracts", () => {
 // client island behind a Suspense boundary with a server-rendered loading
 // fallback, so first paint is a skeleton rather than a blank table. Removing
 // the boundary or the fallback from any of these routes must fail here.
+const CRM_ROUTE = "apps/admin/app/(app)/crm";
+
+const CRM_LIST_SCOPES = [
+  "all",
+  "people",
+  "churches",
+  "organizations",
+  "households",
+] as const;
+
 const ADMIN_TABLE_ROUTES = [
-  "apps/admin/app/(app)/crm",
   "apps/admin/app/(app)/crm/notes",
   "apps/admin/app/(app)/crm/relationships",
   "apps/admin/app/(app)/contributions",
@@ -203,6 +212,33 @@ const ADMIN_TABLE_ROUTES = [
 ] as const;
 
 describe("admin table routes stream behind a Suspense boundary", () => {
+  it.each(CRM_LIST_SCOPES)("renders the shared server list for %s", (scope) => {
+    const route = scope === "all" ? CRM_ROUTE : `${CRM_ROUTE}/${scope}`;
+    const modulePath = scope === "all" ? "./list-page" : "../list-page";
+    const page = readRepoFile(`${route}/page.tsx`);
+
+    expect(page).not.toMatch(/^\s*["']use client["']/m);
+    expect(page).toContain(`import { ListPage } from "${modulePath}"`);
+    expect(page).toContain(`return <ListPage scope="${scope}" />`);
+  });
+
+  it("wraps the shared CRM client in Suspense with server loading skeletons", () => {
+    const listPage = readRepoFile(`${CRM_ROUTE}/list-page.tsx`);
+
+    expect(listPage).not.toMatch(/^\s*["']use client["']/m);
+    expect(listPage).toContain('import { Suspense } from "react"');
+    expect(listPage).toContain('import PageClient from "./page-client"');
+
+    const boundary =
+      /<Suspense\s+fallback=\{([\s\S]+?)\}\s*>\s*<PageClient scope=\{scope\} \/>\s*<\/Suspense>/.exec(
+        listPage,
+      );
+
+    expect(boundary).not.toBeNull();
+    expect(boundary?.[1]).toContain("<Skeleton ");
+    expect(boundary?.[1]).toContain("<DataTableSkeleton ");
+  });
+
   it("wraps each table island in Suspense with a server loading fallback", () => {
     for (const route of ADMIN_TABLE_ROUTES) {
       const pageSource = readRepoFile(`${route}/page.tsx`);
@@ -217,7 +253,7 @@ describe("admin table routes stream behind a Suspense boundary", () => {
   });
 
   it("gives each table route a server-rendered loading skeleton", () => {
-    for (const route of ADMIN_TABLE_ROUTES) {
+    for (const route of [CRM_ROUTE, ...ADMIN_TABLE_ROUTES]) {
       const loadingSource = readRepoFile(`${route}/loading.tsx`);
 
       expect(loadingSource, route).not.toMatch(/^["']use client["'];/m);

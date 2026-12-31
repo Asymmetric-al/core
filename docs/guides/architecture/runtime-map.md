@@ -233,11 +233,13 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/crm/relationships`                                 | Node.js (no `runtime` segment export) | Staff-only native CRM relationships                                         |
 | admin      | `/api/admin/crm/reports`                                       | Node.js (no `runtime` segment export) | Staff-only CRM reporting                                                    |
 | admin      | `/api/admin/crm/reports/export`                                | Node.js (no `runtime` segment export) | Audited CRM CSV export                                                      |
+| admin      | `/api/admin/crm/search`                                        | Node.js (no `runtime` segment export) | Staff record search and recent records in the selected scope                |
 | admin      | `/api/admin/crm/table-preferences`                             | Node.js (no `runtime` segment export) | Staff-only CRM view preferences                                             |
 | admin      | `/api/admin/crm/table-preferences/tenant-default`              | Node.js (no `runtime` segment export) | Audited CRM tenant default preferences                                      |
 | admin      | `/api/admin/crm/table-preferences/views`                       | Node.js (no `runtime` segment export) | Built-in and personal CRM views                                             |
 | admin      | `/api/admin/crm/table-preferences/views/[viewId]`              | Node.js (no `runtime` segment export) | Personal CRM named view mutation                                            |
 | admin      | `/api/admin/crm/tags`                                          | Node.js (no `runtime` segment export) | Staff-only tenant CRM tag options                                           |
+| admin      | `/api/admin/crm/tasks`                                         | Node.js (no `runtime` segment export) | Staff CRM work queue over projected attention items (`withOperation`)       |
 | admin      | `/api/admin/data-tools/import-kinds`                           | Node.js (no `runtime` segment export) | Caller-session offered import kinds (`withImportsOperation`)                |
 | admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session list and start of imports (`withImportsOperation`)           |
 | admin      | `/api/admin/data-tools/remembered-mappings`                    | Node.js (no `runtime` segment export) | List, rename and retire remembered mappings (`withImportsOperation`)        |

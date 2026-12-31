@@ -64,15 +64,6 @@ type DrawerInputs = React.ComponentProps<typeof RecordDrawer>;
 
 type HistoryInputs = React.ComponentProps<typeof GiftHistoryView>["settings"];
 
-const readGrid =
-  vi.fn<
-    (
-      options: Parameters<
-        typeof import("@asym/database/hooks").useAdminCrmRecordsInfiniteGrid
-      >[0],
-    ) => WorkspaceInputs["records"]
-  >();
-
 const readDetail = vi.fn<(id: string | null) => WorkspaceInputs["detail"]>();
 
 const createNote = vi.fn<(id: string) => DrawerInputs["createNoteMutation"]>();
@@ -123,10 +114,6 @@ function renderRecords(selection: CrmSelection) {
   return (
     <CrmWorkspace
       selection={selection}
-      records={readGrid({
-        initialColumnFilters: selection.initialUrlState.columnFilters,
-        initialSorting: selection.initialUrlState.sorting,
-      })}
       detail={readDetail(selection.selectedDonorId)}
       Drawer={Drawer}
     />
@@ -542,26 +529,6 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     serveGift(null, vi.fn());
     installDom();
 
-    readGrid.mockReturnValue({
-      hasIncompleteRows: false,
-      dataUpdatedAt: 0,
-      listKey: "list",
-      isError: false,
-      columnFilters: [],
-      hasMore: false,
-      isFetchingMore: false,
-      isLoading: false,
-      isUpdating: false,
-      loadMore: vi.fn<() => void>(),
-      onFiltersChange: vi.fn<() => void>(),
-      onRefresh: vi.fn().mockResolvedValue(undefined),
-      onRetry: vi.fn<() => void>(),
-      onSortingChange: vi.fn<() => void>(),
-      refreshError: null,
-      rows: [crmGridRow],
-      sorting: [],
-      tableError: null,
-    });
     readDetail.mockReturnValue(mockQuery({ data: crmDonorDetail }));
     createNote.mockReturnValue({
       isPending: false,
@@ -919,26 +886,6 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   it("restores donor drawer deep links even when the donor is off the loaded grid", async () => {
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    readGrid.mockReturnValue({
-      hasIncompleteRows: false,
-      dataUpdatedAt: 0,
-      listKey: "list",
-      isError: false,
-      columnFilters: [],
-      hasMore: false,
-      isFetchingMore: false,
-      isLoading: false,
-      isUpdating: false,
-      loadMore: vi.fn<() => void>(),
-      onFiltersChange: vi.fn<() => void>(),
-      onRefresh: vi.fn().mockResolvedValue(undefined),
-      onRetry: vi.fn<() => void>(),
-      onSortingChange: vi.fn<() => void>(),
-      refreshError: null,
-      rows: [],
-      sorting: [],
-      tableError: null,
-    });
     serveGift(
       DONATION_ID,
       vi.fn().mockResolvedValue({

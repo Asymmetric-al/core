@@ -382,6 +382,13 @@ BEGIN
       LOOP
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated, tenant_guard', dependency);
       END LOOP;
+      -- An accepted party insert also computes the search index keys.
+      -- Keep these privileges inside this table's wide-grant savepoint.
+      IF target = 'public.parties' AND to_regclass('public.crm_search_party_name_idx') IS NOT NULL THEN
+        GRANT EXECUTE ON FUNCTION authz.staff_party_name(text, text, text),
+          authz.crm_search_fold(text), authz.crm_search_name_keys(text), authz.crm_search_pairs(text)
+          TO anon;
+      END IF;
       -- Production never updates crm_relationship_types through tenant_guard,
       -- so only the rolled-back wide-grant check needs its CHECK helper.
       IF target = 'public.crm_relationship_types' THEN
