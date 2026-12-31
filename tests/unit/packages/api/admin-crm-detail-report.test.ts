@@ -1337,6 +1337,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         status: "open",
         reserved_cents: 4000,
         amount_cents: 4000,
+        gift_cents: 4000,
         currency: "usd",
       };
 
@@ -1362,6 +1363,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
               status: "open",
               reserved_cents: 4000,
               amount_cents: 4000,
+              gift_cents: 4000,
               currency: "usd",
             },
           ],

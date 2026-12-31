@@ -1451,6 +1451,7 @@ describe("AL-2671 FR-68, FR-77, FR-116: the list and the gift sheet say the same
     status: "open",
     reserved_cents: 4000,
     amount_cents: 4000,
+    gift_cents: 4000,
     currency: "usd",
   };
 

@@ -1,10 +1,10 @@
+import { formatMoney, isSupportedCurrency } from "../../money";
 import {
   receiptDeliveryCoarseStatus,
   receiptDeliveryLabel,
 } from "./receipt-delivery-state";
 import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import {
-  formatSharedContributionAmount,
   SHARED_PAYMENT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
 } from "./row-contract";
@@ -109,6 +109,12 @@ export function sharedReceiptDisplay(
   };
 }
 
+function disputeAmount(minorUnits: number, code: string): string {
+  return isSupportedCurrency(code)
+    ? formatMoney(minorUnits, code, "en-US")
+    : `${minorUnits} ${code} minor units`;
+}
+
 export function sharedDisputeLabel({
   dispute,
 }: Pick<SharedContributionRowFields, "dispute">): string | null {
@@ -116,14 +122,26 @@ export function sharedDisputeLabel({
     return null;
   }
 
-  const amount = formatSharedContributionAmount(
-    dispute.amountCents,
-    dispute.currencyCode,
-  );
+  const amount = disputeAmount(dispute.amountCents, dispute.currencyCode);
 
   return dispute.state === "open"
     ? `Dispute open · ${amount} held`
     : `Dispute lost · ${amount}`;
+}
+
+export function sharedDisputeExcessText({
+  dispute,
+}: Pick<SharedContributionRowFields, "dispute">): string | null {
+  if (dispute?.disputedCents === undefined) {
+    return null;
+  }
+
+  const { amountCents, currencyCode, disputedCents } = dispute;
+
+  const money = (minorUnits: number) => disputeAmount(minorUnits, currencyCode);
+  const when = dispute.state === "open" ? "opened" : "was lost";
+
+  return `${money(disputedCents)} disputed, ${money(amountCents)} of it from this gift. The remaining ${money(disputedCents - amountCents)} exceeded the gift balance when each dispute ${when}.`;
 }
 
 const REVIEW_REASON_LABELS = new Map<string, string>([

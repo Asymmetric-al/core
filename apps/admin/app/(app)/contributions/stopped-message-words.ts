@@ -37,7 +37,6 @@ const causes = new Map<string, string>([
     "The gift shows money paid back without saying which refund it was.",
   ],
   ["above_balance", "The amount is more than what is left of the gift."],
-  ["above_gift", "The amount is more than was paid for the gift."],
   [
     "lines_changed",
     "The parts of the gift this refund was meant for no longer hold its amount.",
@@ -76,7 +75,6 @@ const steps = new Map<string, string>([
     "Giving takes this message up by itself once the payment is recorded.",
   ],
   ["above_balance", NOT_YET],
-  ["above_gift", NOT_YET],
   ["lines_changed", NOT_YET],
   ["other_currency", NOT_YET],
   ["refund_in_flight", "Wait until that refund is done, then try again."],

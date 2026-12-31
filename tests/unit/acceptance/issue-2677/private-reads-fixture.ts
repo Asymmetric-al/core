@@ -633,6 +633,7 @@ async function seedGiftHistory(db: pg.Client) {
     provider_account_ref: "'acct_al3552'",
     dispute_id: "'dp_al3552'",
     amount_cents: `${GIFT_CENTS}`,
+    gift_cents: `${GIFT_CENTS}`,
     currency: "'usd'",
     status: "'open'",
   });

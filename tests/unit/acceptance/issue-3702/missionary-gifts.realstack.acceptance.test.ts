@@ -52,7 +52,9 @@ import {
   readEntry,
 } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
+import { filesFrom } from "./books-files";
 import { accountFor } from "./chart-of-accounts-harness";
+import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
   decide,
   readTerms,
@@ -61,6 +63,8 @@ import {
   termsServiceFor,
 } from "./donor-terms-harness";
 import {
+  DISPUTE_FUND_MIGRATION,
+  LOCKS_MIGRATION,
   MISSIONARY_MIGRATION,
   NO_WORDS_TO_A_FUND,
   NO_WORDS_TO_MISSIONARIES,
@@ -1190,8 +1194,19 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     describe("the migration", () => {
-      const up = sqlOf(MISSIONARY_MIGRATION);
-      const down = sqlOf(`rollback_${MISSIONARY_MIGRATION}`);
+      const files = [
+        MISSIONARY_MIGRATION,
+        DISPUTE_FUND_MIGRATION,
+        LOCKS_MIGRATION,
+        ...filesFrom(STEPS_MIGRATION),
+      ];
+
+      const up = files.map(sqlOf).join("\n");
+
+      const down = files
+        .toReversed()
+        .map((name) => sqlOf(`rollback_${name}`))
+        .join("\n");
 
       const definitions = async () =>
         readRows(
