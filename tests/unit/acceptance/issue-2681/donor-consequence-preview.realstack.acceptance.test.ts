@@ -872,6 +872,19 @@ describe.skipIf(!ADMIN_URL)(
         const g = await posted([10_000]);
         const water = await newFund(g.A, "Clean Water");
 
+        const requester = await staff(db, g.A, "mobilizer");
+
+        const hide = {
+          action: "anonymity_correction",
+          proposal: { anonymous: true },
+        } as const;
+
+        const asksFirst = await ask(requester, g, hide);
+        expect(effectOf(asksFirst)).toMatchObject({
+          anonymous: { from: false, to: true },
+        });
+        const noRefundWaits = readCommand(asksFirst.rows[0]);
+
         const queued = await asCaller(
           db,
           g.admin,
@@ -905,18 +918,10 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).toMatchObject({ anonymous: { from: false, to: true } });
 
-        const requester = await ask(await staff(db, g.A, "mobilizer"), g, {
-          action: "anonymity_correction",
-          proposal: { anonymous: true },
-        });
-
-        expect(effectOf(requester)).toMatchObject({
-          anonymous: { from: false, to: true },
-        });
         expect(
-          JSON.stringify(readCommand(requester.rows[0])),
-          "the waiting refund is told only in a refund preview",
-        ).not.toContain("waitingCents");
+          readCommand((await ask(requester, g, hide)).rows[0]),
+          "a requester's answer, version included, is the same while a refund waits",
+        ).toEqual(noRefundWaits);
         expect(
           effectOf(
             await ask(g.admin, g, {
