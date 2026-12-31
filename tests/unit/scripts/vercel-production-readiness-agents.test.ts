@@ -11,6 +11,8 @@ function inspect(app: string, envValues: Record<string, string>) {
 
   return summarizeProjectReadiness({
     project,
+    envKeys: undefined,
+    envTypes: undefined,
     envValues,
     deployments: [],
     commit: "release",
