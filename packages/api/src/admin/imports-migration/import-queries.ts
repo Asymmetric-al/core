@@ -1115,7 +1115,7 @@ const omittedAt = (first: number | null | undefined, row: number) =>
 
 function sharedAddressView(
   {
-    role,
+    state,
     basis,
     seen,
     rows,
@@ -1153,11 +1153,11 @@ function sharedAddressView(
         : words.omitted;
     }
 
-    return sharingWords(row, role, firstRows, rows, holderRow);
+    return sharingWords(row, state, firstRows, rows, holderRow);
   };
 
   return {
-    role,
+    state,
     ownGroup,
     seen,
     firstRows,
@@ -1166,14 +1166,14 @@ function sharedAddressView(
     yours: !locked && !omitted && yours === true,
     summary: summary(),
     ...(canChoose &&
-      role === "open" && { action: words.choose, explain: words.explain }),
+      state === "open" && { action: words.choose, explain: words.explain }),
     ...(canChoose &&
-      role === "shares" &&
+      state === "shares" &&
       basis === "chosen" && { action: words.change }),
     ...(showsValues &&
       !locked &&
       !omitted &&
-      role === "holds" &&
+      state === "holds" &&
       basis &&
       basis !== "chosen" && { evidence: words[basis] }),
   };
@@ -1343,7 +1343,7 @@ function rowView(
     ...(row.address && {
       sharedAddress: sharedAddressView(
         row.address,
-        row.address.role === "open" ? planned : row.group,
+        row.address.state === "open" ? planned : row.group,
         row.row,
         {
           mayDecide,
@@ -1563,7 +1563,7 @@ function leftOutNotes(row: ReviewRow, omitted: OmittedIdentifiers) {
 
   const { address } = row;
 
-  if (address?.role !== "shares" || address.basis === "in_asym") {
+  if (address?.state !== "shares" || address.basis === "in_asym") {
     return [EMAIL_LEFT_OUT_WORDS.inResults];
   }
 

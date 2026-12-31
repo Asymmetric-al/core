@@ -2339,7 +2339,7 @@ describe("#2569 one address in a file", () => {
   const change = "Give the address to this person";
 
   const shared = {
-    role: "open" as const,
+    state: "open" as const,
     summary: "Rows 2 and 3 have the same email address.",
     seen: 7,
     ownGroup: "new" as const,
@@ -2406,7 +2406,7 @@ describe("#2569 one address in a file", () => {
                         ...shared,
                         seen: 8,
                         summary: taken,
-                        role: "shares",
+                        state: "shares",
                         holderRow: 3,
                         action: change,
                       },
@@ -2485,7 +2485,7 @@ describe("#2569 one address in a file", () => {
               plainRow(2, "new", {
                 sharedAddress: {
                   ...shared,
-                  role: "shares",
+                  state: "shares",
                   summary,
                   action: undefined,
                   explain: undefined,

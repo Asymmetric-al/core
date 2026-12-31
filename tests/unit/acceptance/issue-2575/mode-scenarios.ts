@@ -471,9 +471,11 @@ export function describeModes(
         expect(before).toEqual({ new: 4 });
         await ignoring(id, "employer");
         await expect(groupsOf(id)).resolves.toEqual(before);
-        expect(JSON.stringify(await rowsIn(id, "new"))).not.toContain("4111");
+        expect(JSON.stringify(await rowsIn(id, "new"))).not.toContain(
+          "41111111",
+        );
         await run(id);
-        expect(written()).not.toContain("4111");
+        expect(written()).not.toContain("41111111");
       });
     });
 

@@ -527,7 +527,7 @@ BEGIN
                       ORDER BY m.row_number LIMIT 1) = page.household_key, false)) END,
                  'address', CASE WHEN page.address_role IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_build_object(
-                     'role', page.address_role, 'basis', page.address_basis, 'seen', pg_catalog.max(a.address_revision),
+                     'state', page.address_role, 'basis', page.address_basis, 'seen', pg_catalog.max(a.address_revision),
                      'rows', pg_catalog.count(*), 'first_rows', (pg_catalog.array_agg(a.row_number ORDER BY a.row_number))[1:10],
                      'first_groups', (pg_catalog.array_agg(a.planned ORDER BY a.row_number))[1:10],
                      'holder_row', pg_catalog.min(a.row_number) FILTER (WHERE a.address_role = 'holds'),
