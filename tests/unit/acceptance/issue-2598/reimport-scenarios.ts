@@ -455,10 +455,11 @@ export function describeReimport(
       const known = s.people.size;
       s.crm.archive(ana, "import_reversal");
       change(ana);
-      const { id } = await file.plan([ANA]);
+      const { id } = await file.plan([{ ...ANA, employer: "School" }]);
 
       await expect(file.groupsOf(id)).resolves.toMatchObject({
-        needs_fixing: 1,
+        no_change: 1,
+        fill_in: 0,
         needs_decision: 0,
         new: 0,
       });
@@ -717,7 +718,7 @@ export function describeReimport(
         target: { kind: "person", id: ben },
       });
 
-      const { id } = await file.plan([ANA]);
+      const { id } = await file.plan([{ ...ANA, employer: "School" }]);
       const found = await file.rowsIn(id, "needs_decision");
 
       expect(found.reasons).toMatchObject([{ code: "uncertain_match" }]);
@@ -728,9 +729,12 @@ export function describeReimport(
         outcome: "refused",
       });
 
-      saved(await file.decideOne(id, 2, "use_match"));
-      await file.run(id);
+      saved(await file.decideOne(id, 2, "use_match", ana));
 
+      await expect(file.groupsOf(id)).resolves.toMatchObject({
+        no_change: 1,
+        fill_in: 0,
+      });
       expect(file.isArchived(ana)).toBe(true);
       expect(file.portsFor(ana)).toEqual([]);
       expect(s.people.size).toBe(2);
@@ -741,7 +745,8 @@ export function describeReimport(
       s.crm.archive(ana, "import_reversal");
       await alsoBind({ sourceId: "D-9" });
 
-      const { id } = await file.plan([ANA, { ...ANA, donor: "D-9" }]);
+      const shared = { ...ANA, email: "ana@example.org" };
+      const { id } = await file.plan([shared, { ...shared, donor: "D-9" }]);
 
       await expect(file.groupsOf(id)).resolves.toMatchObject({
         needs_decision: 2,

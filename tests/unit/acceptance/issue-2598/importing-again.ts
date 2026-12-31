@@ -153,6 +153,7 @@ export function importingAgain(
     importId: string,
     row: number,
     choice: RowChoice,
+    recordId?: string,
   ) => {
     const { plan: known } = await readImport(s, importId);
 
@@ -163,6 +164,7 @@ export function importingAgain(
       row,
       seenDecision: null,
       choice,
+      recordId,
     });
   };
 

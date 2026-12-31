@@ -79,6 +79,8 @@ leaves the row out, and the page does not say why. Several people need a decisio
 and "Add as a new person" is not offered, because a bound ID can't get a second
 person. When the bound record no longer exists, the row needs fixing. An ID that no
 binding can take needs fixing in the file. A lookup that is refused stops the check.
+When an import reversal archived the one person whom the ID names, the row waits for a
+decision. See [Restoring a person](#restoring-a-person).
 
 Only a row without a binding is matched by its values. If the person who matches is
 already bound to another ID of the same system (`findBoundPeople`), the row needs a
@@ -210,6 +212,7 @@ in the same transaction as what they write. If one of them fails, neither stays.
 - A record that was merged away or archived gets nothing, no value and no binding. For a
   merged record the owner either writes and binds everything on the last survivor, or
   answers `changed_since_check` and saves nothing. This holds without a source ID too.
+  One thing is saved for an archived person: a restriction by `restrictPerson`.
 - Somebody who became a member of staff, was marked deceased or is no longer visible to the
   acting person gets nothing, no value and no binding, and the answer is
   `changed_since_check`. The import asks who is protected once for each part, so only the
@@ -243,6 +246,33 @@ again. Review says that the email stays with the other person before anybody cho
 
 A file without source IDs and without emails has nothing to match. Imported twice, it
 adds its people twice.
+
+### Restoring a person
+
+An import reversal archives the people whom its import added. When the same file comes
+again, each source ID still names its person. The check asks one question for all of them:
+restore them, or leave their rows out. Nobody is restored without that decision, and "Add
+as a new person" is not offered. Each new check asks again. Both ports belong to the owner
+of People, and the real owner must pass their part of `describePersonContract`.
+
+- **Who can be restored** (`restorableAmong`). The check asks about every person whom a
+  source ID names alone. The owner answers with the person's revision only if an import
+  reversal archived them, they still exist and the acting person may restore them. For
+  everybody else the answer is `null`, also for a person whom somebody archived by hand.
+  This answer counts, whatever `revisionsOf` says about an archived person. The revision
+  is the one that `validate` and `restorePerson` compare.
+- **What the row would fill in** (`validate`). For such a person the question carries
+  `restores: true`. The owner then answers as if the person were in Asym already. Without
+  the mark an archived person gets nothing.
+- **Restoring** (`restorePerson`). It comes after the row's restrictions and before every
+  value, so nobody is back in Asym without a wish not to be contacted. The answer is
+  `added` with one effect, `person_unarchived`. It is `already_there` when somebody else
+  restored the person by now. It is `changed_since_check` when the person has another
+  revision, was erased or became protected. Then the rest of the row is not written.
+- The rules above for `identity`, the right of the acting person and the organization hold
+  for both ports.
+
+A reversal of the later import archives the person again if nothing else has changed.
 
 ## Source IDs the first importer saved
 

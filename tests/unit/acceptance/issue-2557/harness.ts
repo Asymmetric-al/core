@@ -562,13 +562,9 @@ export function ownerDoubles(
     revisionsOf: async ({ recordIds }) => {
       await Promise.resolve();
 
-      return recordIds.map((id) => {
-        if (crm.archived.has(id)) {
-          return null;
-        }
-
-        return answers.revision === undefined ? "r1" : answers.revision(id);
-      });
+      return recordIds.map((id) =>
+        answers.revision === undefined ? "r1" : answers.revision(id),
+      );
     },
     restorableAmong: async ({ actingPerson, people: wanted }) => {
       await Promise.resolve();

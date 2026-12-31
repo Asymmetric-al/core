@@ -278,6 +278,207 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION private.check_crm_people(p_tenant_id uuid, p_rows jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_row record;
+  v_item record;
+  v_values jsonb;
+  v_text text;
+  v_refused text[];
+  v_given jsonb;
+  v_person public.donors%ROWTYPE;
+  v_archived boolean;
+  v_holders uuid[];
+  v_sharers uuid[];
+  v_agreeing uuid[];
+  v_beside uuid[];
+  v_left_out boolean;
+  v_email text;
+  v_name text;
+  v_has_address boolean;
+  v_same_address boolean;
+  v_now text;
+  v_kept boolean;
+  v_changes jsonb;
+  v_answers jsonb := '[]'::jsonb;
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+
+  FOR v_row IN
+    SELECT asked.*
+      FROM pg_catalog.jsonb_to_recordset(p_rows)
+             AS asked (row_number integer, record_id uuid, given jsonb, separate_from uuid[],
+                       email_candidates uuid[], marked boolean, record_revision text)
+  LOOP
+    v_values := private.crm_person_values(v_row.given);
+
+    IF v_values IS NULL THEN
+      RAISE EXCEPTION 'crm: the values are not a list of fields' USING ERRCODE = '22023';
+    END IF;
+
+    v_given := v_values -> 'person';
+    v_refused := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(v_values -> 'refused'));
+    v_changes := '[]'::jsonb;
+    v_left_out := false;
+    v_email := NULL;
+
+    IF v_given ? 'email' THEN
+      v_email := private.crm_typed_email(v_row.given);
+    END IF;
+
+    SELECT coalesce(pg_catalog.array_agg((known.person).party_id) FILTER (WHERE NOT known.shares), '{}'),
+           coalesce(pg_catalog.array_agg((known.person).party_id) FILTER (WHERE known.shares), '{}'),
+           coalesce(pg_catalog.array_agg((known.person).party_id) FILTER (WHERE v_row.record_id IS NULL
+             AND private.crm_first_name_agrees(
+                   private.crm_match_kind(known.person), private.crm_present_name(known.person),
+                   v_given ->> 'first_name', v_given ->> 'last_name')), '{}')
+      INTO v_holders, v_sharers, v_agreeing
+      FROM private.crm_people_at_email(p_tenant_id, v_email) AS known;
+
+    IF v_row.email_candidates IS NOT NULL AND pg_catalog.cardinality(v_refused) = 0
+       AND (NOT (v_holders || v_sharers) <@ v_row.email_candidates
+            OR NOT v_row.email_candidates <@ (v_holders || v_sharers)
+            OR v_row.marked IS DISTINCT FROM EXISTS (
+              SELECT FROM public.crm_shared_mailboxes AS m
+               WHERE m.tenant_id = p_tenant_id
+                 AND m.email_normalized = private.crm_email_key(v_email))) THEN
+      RAISE EXCEPTION 'crm: the mailbox changed after the search' USING ERRCODE = 'CRM01';
+    END IF;
+
+    IF v_row.record_id IS NULL THEN
+      v_beside := private.crm_surviving_people(p_tenant_id, v_row.separate_from);
+
+      -- Without a reviewed list the planner retries only for a single agreeing holder.
+      -- With a list, every agreeing person must have been in the search and every sharer
+      -- must be covered by the decision. Never retry a row that has a value to correct.
+      IF pg_catalog.cardinality(v_refused) = 0 AND (
+          (v_row.separate_from IS NULL AND pg_catalog.cardinality(v_holders) = 1
+           AND v_holders && v_agreeing)
+          OR (v_row.separate_from IS NOT NULL
+              AND (NOT v_agreeing <@ v_row.separate_from OR NOT v_sharers <@ v_beside))) THEN
+        RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
+      END IF;
+
+      -- One person of an organization holds an address. Beside a holder whom the search named, the new
+      -- person comes without it; the address of anybody else is refused.
+      IF pg_catalog.cardinality(v_holders) > 0 THEN
+        IF v_holders <@ v_beside THEN
+          v_left_out := true;
+        ELSE
+          v_refused := v_refused || 'email'::text;
+        END IF;
+      END IF;
+
+      IF NOT (v_given ? 'first_name' OR v_given ? 'last_name') THEN
+        v_refused := v_refused || ARRAY['first_name', 'last_name'];
+      END IF;
+    ELSE
+      SELECT d.* INTO v_person
+        FROM public.donors AS d
+       WHERE d.tenant_id = p_tenant_id
+         AND d.party_id = v_row.record_id
+         AND NOT EXISTS (
+           SELECT FROM public.donor_merge_redirects AS m
+            WHERE m.tenant_id = p_tenant_id AND m.merged_donor_id = d.id);
+
+      IF NOT FOUND OR (v_row.record_revision IS NOT NULL
+                       AND private.crm_person_revision(v_person) <> v_row.record_revision) THEN
+        RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
+      END IF;
+
+      v_archived := v_person.status IS NOT DISTINCT FROM 'archived' OR EXISTS (
+        SELECT FROM public.parties AS p
+         WHERE p.tenant_id = p_tenant_id
+           AND p.id = v_person.party_id
+           AND p.import_archived_at IS NOT NULL);
+
+      IF pg_catalog.cardinality(v_holders) > 0
+         AND v_person.email_normalized IS NULL
+         AND NOT v_archived
+         AND v_person.party_id <> ALL (v_holders || v_sharers) THEN
+        v_refused := v_refused || 'email'::text;
+      END IF;
+
+      v_name := private.crm_folded_text(private.crm_present_name(v_person));
+
+      SELECT pg_catalog.bool_or(private.normalize_safety_text(part.value) IS NOT NULL),
+             pg_catalog.bool_and(
+               private.crm_folded_text(part.value)
+               IS NOT DISTINCT FROM private.crm_folded_text(v_given ->> ('address_' || part.key)))
+        INTO v_has_address, v_same_address
+        FROM (SELECT keys.key, v_person.address ->> keys.key AS value
+                FROM pg_catalog.unnest(ARRAY['street', 'street2', 'city', 'state', 'zip', 'country']) AS keys (key)) AS part;
+
+      FOR v_item IN
+        SELECT given.value ->> 'field' AS field, v_given ->> (given.value ->> 'field') AS value
+          FROM pg_catalog.jsonb_array_elements(v_row.given) WITH ORDINALITY AS given (value, place)
+         WHERE v_given ? (given.value ->> 'field')
+           AND given.value ->> 'field' <> ALL (v_refused)
+         ORDER BY given.place
+      LOOP
+        v_kept := NULL;
+        v_text := private.crm_folded_text(v_item.value);
+
+        IF v_item.field = 'first_name' THEN
+          IF v_name IS NULL THEN
+            v_kept := false;
+          ELSIF v_name <> v_text AND NOT pg_catalog.starts_with(v_name, v_text || ' ') THEN
+            v_kept := true;
+          END IF;
+        ELSIF v_item.field = 'last_name' THEN
+          IF v_name IS NULL THEN
+            v_kept := false;
+          ELSIF v_name <> v_text
+                AND pg_catalog.right(v_name, pg_catalog.char_length(v_text) + 1) <> ' ' || v_text THEN
+            v_kept := true;
+          END IF;
+        ELSIF v_item.field = 'email' THEN
+          -- A holder includes the survivor of a merged record. Skip a sharer's address
+          -- only while it still has a holder. A marker alone does not reserve it.
+          IF pg_catalog.cardinality(v_holders) = 0
+             OR v_person.party_id <> ALL (v_holders || v_sharers) THEN
+            v_kept := v_person.email_normalized IS NOT NULL;
+          END IF;
+        ELSIF v_item.field = 'phone' THEN
+          v_now := private.crm_folded_text(v_person.phone);
+
+          IF v_now IS NULL THEN
+            v_kept := false;
+          ELSIF v_now <> v_text THEN
+            v_kept := true;
+          END IF;
+        ELSIF NOT v_has_address THEN
+          v_kept := false;
+        ELSIF NOT v_same_address THEN
+          v_kept := true;
+        END IF;
+
+        IF v_kept THEN
+          v_changes := v_changes || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', true);
+        ELSIF NOT v_kept AND NOT v_archived THEN
+          v_changes := v_changes
+            || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', false, 'result', v_item.value);
+        END IF;
+      END LOOP;
+    END IF;
+
+    v_answers := v_answers || (pg_catalog.jsonb_build_object(
+      'row_number', v_row.row_number,
+      'refused', (SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT r.field), '[]'::jsonb)
+                    FROM pg_catalog.unnest(v_refused) AS r (field)),
+      'changes', v_changes)
+      || CASE WHEN v_left_out THEN '{"left_out": ["email"]}'::jsonb ELSE '{}'::jsonb END);
+  END LOOP;
+
+  RETURN v_answers;
+END;
+$function$;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 

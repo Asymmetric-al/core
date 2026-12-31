@@ -54,7 +54,7 @@ export const CRM_PEOPLE_FIELDS: readonly PeopleField[] = [
   field("address_country", "Country", "address", PART),
 ];
 
-export const CRM_PEOPLE_RULES = "crm-people-rules-6";
+export const CRM_PEOPLE_RULES = "crm-people-rules-7";
 
 const CATALOG = {
   catalogRevision: `crm-people-${createHash("sha256")
@@ -295,12 +295,16 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
               p_expected_tenant_id: tenantId,
               p_import_id: importId,
               p_rows: people.map(
-                ({ values, record, separateFrom, emailMatch }, position) => ({
+                (
+                  { values, record, restores, separateFrom, emailMatch },
+                  position,
+                ) => ({
                   row_number: position,
                   record_id: record?.id ?? null,
                   ...(record !== undefined && {
                     record_revision: record.revision,
                   }),
+                  ...(restores && { restores }),
                   ...(separateFrom !== undefined && {
                     separate_from: [...separateFrom],
                   }),

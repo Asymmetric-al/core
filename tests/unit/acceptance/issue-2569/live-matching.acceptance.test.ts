@@ -79,7 +79,7 @@ describe("#2569 the live matching owner", () => {
   });
 
   it("requires the current matching policy when an import is confirmed", () => {
-    expect(CRM_PEOPLE_RULES).toBe("crm-people-rules-6");
+    expect(CRM_PEOPLE_RULES).toBe("crm-people-rules-7");
   });
 
   it("takes no answer of another organization, and none it does not know", async () => {

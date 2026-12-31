@@ -222,6 +222,7 @@ export function describeMatchOwnerContract(
       values: readonly PersonValue[],
       recordId?: string,
       separateFrom?: readonly string[],
+      restores?: true,
     ) => {
       const [answer] = await world.owner.validate({
         actingPerson: world.acting,
@@ -234,6 +235,7 @@ export function describeMatchOwnerContract(
               recordId === undefined
                 ? undefined
                 : await asItIsNow(world.owner, world.acting.tenantId, recordId),
+            restores,
             separateFrom,
           },
         ],
@@ -285,14 +287,16 @@ export function describeMatchOwnerContract(
       ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
     });
 
-    it("fills in what a person lacks, and nothing for an archived one", async () => {
+    it("fills in what a person lacks, and nothing for an archived one unless the row restores them", async () => {
       const ana = await world.add(ANA);
       const values = [...rowOf(ANA), ...valuesOf({ phone: "555 1234" })];
 
-      await expect(check(values, ana)).resolves.toEqual({
+      const filledIn = {
         outcome: "accepted",
         changes: [{ field: "phone", kept: false, result: "555 1234" }],
-      });
+      };
+
+      await expect(check(values, ana)).resolves.toEqual(filledIn);
 
       await world.archive(ana);
 
@@ -300,6 +304,9 @@ export function describeMatchOwnerContract(
         outcome: "accepted",
         changes: [],
       });
+      await expect(check(values, ana, undefined, true)).resolves.toEqual(
+        filledIn,
+      );
     });
 
     it("files each pair once, gives one identity one answer and merges nobody", async () => {

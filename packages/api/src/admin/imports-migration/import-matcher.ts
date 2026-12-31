@@ -204,15 +204,15 @@ function boundTo(
   guarded: Protection,
 ): MatchAnswer {
   const only = onlyPerson(ids) ?? "";
-  const record = versions.get(only);
-
-  if (record !== undefined) {
-    return { match: "matched", by: "source_id", record };
-  }
-
   const archived = restorable.get(only);
 
-  return archived === undefined
+  if (archived !== undefined) {
+    return { match: "archived", record: archived };
+  }
+
+  const record = versions.get(only);
+
+  return record === undefined
     ? {
         ...uncertain(
           "uncertain_match",
@@ -221,7 +221,7 @@ function boundTo(
         ),
         by: "source_id",
       }
-    : { match: "archived", record: archived };
+    : { match: "matched", by: "source_id", record };
 }
 
 export function createImportMatcher({
@@ -276,28 +276,25 @@ export function createImportMatcher({
 
     const { tenantId } = actingPerson;
 
-    const versions = await answeredVersions(
-      [...new Set([...bound.values()].flat())],
-      async (recordIds) => await owners.revisionsOf({ tenantId, recordIds }),
-    );
-
-    const restorable = await answeredVersions(
-      [
-        ...new Set(
-          [...bound.values()].flatMap((ids) => {
-            const id = onlyPerson(ids);
-
-            return id === undefined || versions.has(id) ? [] : [id];
+    const [versions, restorable] = await Promise.all([
+      answeredVersions(
+        [...new Set([...bound.values()].flat())],
+        async (recordIds) => await owners.revisionsOf({ tenantId, recordIds }),
+      ),
+      answeredVersions(
+        [
+          ...new Set(
+            [...bound.values()].flatMap((ids) => onlyPerson(ids) ?? []),
+          ),
+        ],
+        async (alone) =>
+          await owners.restorableAmong({
+            actingPerson,
+            importId,
+            people: alone,
           }),
-        ),
-      ],
-      async (archived) =>
-        await owners.restorableAmong({
-          actingPerson,
-          importId,
-          people: archived,
-        }),
-    );
+      ),
+    ]);
 
     const others = people.filter(
       ({ row }) => !answers.has(row) && !bound.has(row),

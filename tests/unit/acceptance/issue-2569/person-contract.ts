@@ -24,7 +24,11 @@ interface BoundPerson {
 export interface PersonWorld {
   readonly owner: Pick<
     ImportOwners,
-    "addPerson" | "fillInPerson" | "restrictPerson"
+    | "addPerson"
+    | "fillInPerson"
+    | "restorableAmong"
+    | "restorePerson"
+    | "restrictPerson"
   >;
   readonly knownOf: (
     personId: string,
@@ -52,6 +56,11 @@ export interface PersonWorld {
     personId: string,
     how: "deceased" | "hidden" | "staff",
   ) => Promise<void>;
+  readonly archive: (
+    personId: string,
+    by: "import_reversal" | "person",
+  ) => Promise<void>;
+  readonly isArchived: (personId: string) => Promise<boolean>;
   readonly eraseSource: (sourceId: string) => Promise<void>;
   readonly erasePerson: (personId: string) => Promise<void>;
   readonly breakNextBinding: () => void;
@@ -73,6 +82,8 @@ const AUTHORITY_LOST = { outcome: "authority_lost" } as const;
 const ID: unknown = expect.stringMatching(
   /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u,
 );
+
+const REVISION: unknown = expect.any(String);
 
 const restrictionFor = (personId: string) => ({
   kind: "restriction_added",
@@ -648,12 +659,7 @@ export function describePersonContract(
         ],
       ] as const;
 
-      const matched = async (
-        sourceId: string | undefined,
-        row: number,
-        chosen: boolean,
-      ) => ({
-        chosen,
+      const fromRow = (row: number) => ({
         actingPerson: world.subject,
         fence: {
           dispatchRequestId: randomUUID(),
@@ -661,6 +667,15 @@ export function describePersonContract(
           planRevision: 1,
         },
         origin: { kind: "import", importId, row } as const,
+      });
+
+      const matched = async (
+        sourceId: string | undefined,
+        row: number,
+        chosen: boolean,
+      ) => ({
+        ...fromRow(row),
+        chosen,
         binding:
           sourceId === undefined
             ? undefined
@@ -959,6 +974,142 @@ export function describePersonContract(
           await expect(boundPeople()).resolves.toEqual([]);
         },
       );
+
+      describe("whom an Import reversal archived", () => {
+        const [[, fillIn], , [, restrict]] = writes;
+
+        const restorable = async (
+          people: readonly string[],
+          actingPerson = world.subject,
+        ) =>
+          await world.owner.restorableAmong({ actingPerson, importId, people });
+
+        const archived = async () => {
+          const ana = await world.addKnown("Ana", "ana@example.org");
+          await world.archive(ana, "import_reversal");
+          const [revision] = await restorable([ana]);
+
+          return { ana, revision: revision ?? "none" };
+        };
+
+        const restore = async (
+          personId: string,
+          revision: string,
+          { row = 2, actingPerson = world.subject } = {},
+        ) =>
+          await world.owner.restorePerson({
+            ...fromRow(row),
+            actingPerson,
+            identity: `import/${importId}/plan/1/row/${row}/restore`,
+            personId,
+            revision,
+          });
+
+        it("can be restored, unlike somebody in Asym and somebody a person archived", async () => {
+          const { ana } = await archived();
+          const ben = await world.addKnown("Ben", "ben@example.org");
+          const cara = await world.addKnown("Cara", "cara@example.org");
+          await world.archive(cara, "person");
+
+          await expect(restorable([cara, ana, ben])).resolves.toEqual([
+            null,
+            REVISION,
+            null,
+          ]);
+        });
+
+        it("is restored once, however often it is asked", async () => {
+          const { ana, revision } = await archived();
+
+          const answer = await restore(ana, revision);
+
+          expect(answer).toEqual({
+            outcome: "added",
+            effects: [{ kind: "person_unarchived", personId: ana, write: ID }],
+          });
+          await expect(world.isArchived(ana)).resolves.toBe(false);
+          await expect(restorable([ana])).resolves.toEqual([null]);
+          await expect(restore(ana, revision, { row: 3 })).resolves.toEqual({
+            outcome: "already_there",
+          });
+
+          await world.archive(ana, "person");
+
+          await expect(restore(ana, revision)).resolves.toEqual(answer);
+          await expect(world.isArchived(ana)).resolves.toBe(true);
+        });
+
+        it.each(["import_reversal", "person"] as const)(
+          "stays archived when they were archived again since the check, by %s",
+          async (by) => {
+            const { ana, revision } = await archived();
+            await world.archive(ana, by);
+
+            await expect(restore(ana, revision)).resolves.toEqual(CHANGED);
+            await expect(world.isArchived(ana)).resolves.toBe(true);
+          },
+        );
+
+        it.each(["deceased", "hidden", "staff"] as const)(
+          "stays archived when they became protected since the check: %s",
+          async (how) => {
+            const { ana, revision } = await archived();
+            await world.protect(ana, how);
+
+            await expect(restore(ana, revision)).resolves.toEqual(CHANGED);
+            await expect(world.isArchived(ana)).resolves.toBe(true);
+          },
+        );
+
+        it("can't be restored after they were erased", async () => {
+          const { ana, revision } = await archived();
+          await world.erasePerson(ana);
+
+          await expect(restorable([ana])).resolves.toEqual([null]);
+          await expect(restore(ana, revision)).resolves.toEqual(CHANGED);
+        });
+
+        it("gets a wish not to be contacted while archived, and a value only afterwards", async () => {
+          const { ana, revision } = await archived();
+
+          await expect(fillIn(ana)).resolves.toEqual(CHANGED);
+          await expect(world.knownOf(ana)).resolves.toEqual(nothing);
+          await expect(restrict(ana)).resolves.toEqual(restricted(ana));
+          await expect(world.isArchived(ana)).resolves.toBe(true);
+
+          await restore(ana, revision);
+
+          await expect(fillIn(ana)).resolves.toEqual(
+            tagged("added", false)(ana),
+          );
+          await expect(world.knownOf(ana)).resolves.toEqual({
+            details: 1,
+            restrictions: 1,
+          });
+        });
+
+        it("stays archived when the acting person lost the right", async () => {
+          const { ana, revision } = await archived();
+          await world.endAuthority();
+
+          await expect(restorable([ana])).resolves.toEqual([null]);
+          await expect(restore(ana, revision)).resolves.toEqual(AUTHORITY_LOST);
+          await expect(world.isArchived(ana)).resolves.toBe(true);
+        });
+
+        it("means nothing to another organization", async () => {
+          const { ana, revision } = await archived();
+          const actingPerson = world.elsewhere;
+
+          await expect(restorable([ana], actingPerson)).resolves.toEqual([
+            null,
+          ]);
+          await expect(
+            restore(ana, revision, { actingPerson }),
+          ).resolves.toEqual(CHANGED);
+          await expect(world.isArchived(ana)).resolves.toBe(true);
+        });
+      });
     });
 
     it("adds and binds nobody for a person who lost the right", async () => {

@@ -297,6 +297,7 @@ async function groupRows(
   const candidates = free.map(({ staged, match }) => ({
     staged,
     records: fittedBy(match),
+    restores: match.match === "archived",
     emailMatch: mailboxMatchOf(staged, match),
   }));
 
@@ -306,22 +307,25 @@ async function groupRows(
   >();
 
   for (let index = 0; ; index += 1) {
-    const batch = candidates.flatMap(({ staged, records, emailMatch }) => {
-      const record = records[index];
+    const batch = candidates.flatMap(
+      ({ staged, records, restores, emailMatch }) => {
+        const record = records[index];
 
-      return record === undefined
-        ? []
-        : [
-            {
-              row: staged.row,
-              values: valuesOf(staged.effects),
-              record,
-              ...(replace.length > 0 && { replace }),
-              ...(clear.length > 0 && { clear }),
-              ...emailMatch,
-            },
-          ];
-    });
+        return record === undefined
+          ? []
+          : [
+              {
+                row: staged.row,
+                values: valuesOf(staged.effects),
+                record,
+                ...(restores && { restores }),
+                ...(replace.length > 0 && { replace }),
+                ...(clear.length > 0 && { clear }),
+                ...emailMatch,
+              },
+            ];
+      },
+    );
 
     if (batch.length === 0) {
       break;

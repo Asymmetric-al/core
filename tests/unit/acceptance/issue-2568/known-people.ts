@@ -123,6 +123,7 @@ export function knownPeople(
   answers.validate = ({
     values,
     record,
+    restores,
     replace = [],
     clear = [],
   }): ValidationAnswer => {
@@ -131,6 +132,7 @@ export function knownPeople(
     }
 
     const person = crm.personOf(record.id);
+    const isInAsym = restores === true || !crm.archived.has(record.id);
 
     const has = (key: string, value: string) =>
       person.fields.get(key)?.value === value ||
@@ -163,7 +165,7 @@ export function knownPeople(
             ? [{ field: key, kept: false, clears: true, result: "" }]
             : [],
         ),
-      ],
+      ].filter(({ kept }) => kept || isInAsym),
     };
   };
 

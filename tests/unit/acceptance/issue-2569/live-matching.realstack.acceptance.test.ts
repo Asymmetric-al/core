@@ -136,7 +136,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       .slice(0, 16);
 
     expect({ [CRM_PEOPLE_RULES]: digest }).toEqual({
-      "crm-people-rules-6": "9d52017dd853108e",
+      "crm-people-rules-7": "e6ceea8963c64f50",
     });
   });
 
@@ -173,6 +173,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       values: Values,
       recordId?: string,
       separateFrom?: readonly string[],
+      restores?: true,
     ) => {
       const [answer] = await live.owner.validate({
         actingPerson: live.acting,
@@ -185,6 +186,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
               recordId === undefined
                 ? undefined
                 : await asItIsNow(live.owner, live.tenant, recordId),
+            restores,
             separateFrom,
           },
         ],
@@ -1155,7 +1157,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       ["in the CRM", "archived", false],
       ["by an import", "active", true],
     ])(
-      "fills in nothing for a person who was archived %s",
+      "fills in nothing for a person who was archived %s, unless the row restores them",
       async (_, status, byImport) => {
         const id = await add({ name: "Mary Smith", status });
         await add({ name: "John Smith", email: "b@example.org" });
@@ -1164,23 +1166,35 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
           await live.archive(id);
         }
 
+        const given = (email: string) => ({
+          first_name: "Mary",
+          last_name: "Jones",
+          email,
+          phone: "1",
+          address_street: "Main 1",
+        });
+
         for (const email of ["a@example.org", "b@example.org"]) {
-          await expect(
-            check(
-              {
-                first_name: "Mary",
-                last_name: "Jones",
-                email,
-                phone: "1",
-                address_street: "Main 1",
-              },
-              id,
-            ),
-          ).resolves.toEqual({
+          await expect(check(given(email), id)).resolves.toEqual({
             outcome: "accepted",
             changes: [{ field: "last_name", kept: true }],
           });
         }
+
+        await expect(
+          check(given("a@example.org"), id, undefined, true),
+        ).resolves.toEqual({
+          outcome: "accepted",
+          changes: [
+            { field: "last_name", kept: true },
+            { field: "email", kept: false, result: "a@example.org" },
+            { field: "phone", kept: false, result: "1" },
+            { field: "address_street", kept: false, result: "Main 1" },
+          ],
+        });
+        await expect(
+          check(given("b@example.org"), id, undefined, true),
+        ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
       },
     );
 
