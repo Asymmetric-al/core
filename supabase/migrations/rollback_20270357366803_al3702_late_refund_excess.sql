@@ -17,6 +17,27 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE VIEW private.posted_gift_revision_state AS
+ SELECT g.tenant_id, g.id AS posted_gift_id, last_change.id AS successor_id, facts.id AS current_facts_id,
+        (COALESCE(last_change.staff_changes,0) + ledger.financial_changes + COALESCE(facts.label_changes,0))::integer AS revision,
+        COALESCE(visibility.is_anonymous,g.is_anonymous) AS is_anonymous,
+        COALESCE(last_change.action='imported_void',false) OR COALESCE(g.amount+ledger.delta<=0,false) AS is_void
+   FROM public.posted_gifts g
+   CROSS JOIN LATERAL (
+     SELECT sum(e.amount_delta_cents) AS delta,
+            count(DISTINCT (e.entry_kind,split_part(e.source_key,'/',1))) FILTER (
+              WHERE e.entry_kind IN ('refund_reversal','refund_reinstatement','dispute_reversal','dispute_reinstatement')
+            ) AS financial_changes
+       FROM public.posted_gift_entries e WHERE e.tenant_id=g.tenant_id AND e.posted_gift_id=g.id
+   ) ledger
+   LEFT JOIN LATERAL (SELECT s.id,s.action,count(*) OVER () AS staff_changes FROM public.posted_gift_successors s
+     WHERE s.tenant_id=g.tenant_id AND s.posted_gift_id=g.id ORDER BY s.revision DESC LIMIT 1) last_change ON true
+   LEFT JOIN LATERAL (SELECT s.is_anonymous FROM public.posted_gift_successors s
+     WHERE s.tenant_id=g.tenant_id AND s.posted_gift_id=g.id AND s.action='anonymity_correction'
+     ORDER BY s.revision DESC LIMIT 1) visibility ON true
+   LEFT JOIN LATERAL (SELECT f.id,count(*) FILTER (WHERE f.fact_reason='worker_restricted') OVER () AS label_changes FROM public.gift_receipt_facts f
+     WHERE f.tenant_id=g.tenant_id AND f.posted_gift_id=g.id ORDER BY f.facts_version DESC LIMIT 1) facts ON true;
+
 DROP TRIGGER take_lost_excess_request ON private.posted_refund_reservations;
 DROP TRIGGER take_lost_excess_attempt ON public.contribution_refund_attempts;
 DROP TRIGGER take_lost_excess_claim ON public.contribution_refund_attempts;

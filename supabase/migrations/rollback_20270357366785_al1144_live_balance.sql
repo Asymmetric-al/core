@@ -1,5 +1,6 @@
 -- Undo AL-1144 only before any activity or pending gift. Take the writer
--- locks before the check so a concurrent post cannot slip past it.
+-- locks before the check so a concurrent post cannot slip past it. Undo 20270357366803 and
+-- 20270357366789 first: they change or call the functions that this file drops.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -12,6 +13,14 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.field_account_gift_work)
      OR EXISTS (SELECT 1 FROM private.field_account_occurrences) THEN
     RAISE EXCEPTION 'Field Accounts hold activity or work. Repair forward.' USING ERRCODE = '23514';
+  END IF;
+
+  IF pg_catalog.to_regprocedure('private.gift_change_source(text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1144: roll back 20270357366803 first' USING ERRCODE = '55000';
+  END IF;
+
+  IF pg_catalog.to_regprocedure('private.published_support_account(uuid,uuid,timestamptz)') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1144: roll back 20270357366789 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;
