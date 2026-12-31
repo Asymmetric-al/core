@@ -44,6 +44,7 @@ import {
   readEntry,
 } from "./accounting-entries-harness";
 import { hardClose, month, softClose } from "./accounting-periods-harness";
+import { newestFirst } from "../issue-1133/field-files";
 import { filesFrom } from "./books-files";
 import { accountFor, accountsOf, addFund } from "./chart-of-accounts-harness";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
@@ -631,9 +632,10 @@ describe.skipIf(!ADMIN_URL)(
         OCCURRENCES_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         LOCKS_MIGRATION,
-        ...filesFrom(STEPS_MIGRATION),
-        STATEMENT_MIGRATION,
-        LIVE_BALANCE_MIGRATION,
+        ...newestFirst(filesFrom(STEPS_MIGRATION), [
+          STATEMENT_MIGRATION,
+          LIVE_BALANCE_MIGRATION,
+        ]).toReversed(),
       ];
 
       const later = [
