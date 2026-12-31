@@ -1,4 +1,4 @@
--- AL-1357. Restore the answer of 20270357480480, which holds menu IDs only.
+-- AL-1357. Restore the answer from AL-1356, which holds menu IDs only.
 -- An editor that reads places treats that answer as a failed check.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

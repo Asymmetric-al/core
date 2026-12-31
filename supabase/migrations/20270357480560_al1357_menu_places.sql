@@ -4,7 +4,7 @@
 -- a visitor cannot see never leave the database, and a menu that shows visitors
 -- no link to the page is left out. The caller applies the same
 -- display rules as the public website and keeps only this page's places.
--- The signature, owner and grants of 20270357480480 stay as they are.
+-- The signature, owner and grants from AL-1356 stay as they are.
 --
 -- Recovery. Every statement can run again. Repair a missing ledger entry only
 -- if the following is true.
