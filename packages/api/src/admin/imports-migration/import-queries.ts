@@ -2928,12 +2928,7 @@ export function createImportQueries({
         return refuse("changed_elsewhere");
       }
 
-      const field = await optionFieldFor(
-        owners,
-        subject,
-        file.mapping,
-        request.column,
-      );
+      const field = await optionFieldFor(owners, subject, file, request.column);
 
       if (field.outcome === "refused") {
         return field;
@@ -2961,20 +2956,22 @@ export function createImportQueries({
 
       const available = new Set(field.options.map((option) => option.id));
 
-      const values = page.values
-        .slice(0, pageSize)
-        .map(({ row, rows, source, optionId, decided }) => {
-          const current =
-            decided && (optionId === null || available.has(optionId));
+      const values = page.values.slice(0, pageSize).map((value) => {
+        const { row, rows, source, optionId, decided } = value;
 
-          return {
-            row,
-            rows,
-            source,
-            decided: current,
-            optionId: current ? optionId : null,
-          };
-        });
+        const current =
+          decided && (optionId === null || available.has(optionId));
+
+        return {
+          row,
+          rows,
+          source,
+          spellings: value.spellings,
+          otherSpellings: value.other_spellings,
+          decided: current,
+          optionId: current ? optionId : null,
+        };
+      });
 
       return {
         outcome: "found" as const,

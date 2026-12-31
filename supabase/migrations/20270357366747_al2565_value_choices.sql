@@ -2,6 +2,8 @@
 -- The group comes from visible checked cells. The staff request names only a row,
 -- column and existing option ID (null leaves the cell out). The worker checks that
 -- ID against the current field before a row can be proposed.
+-- A choice belongs to the column, the field and the way the file is read. It outlives a new
+-- confirmation of the columns, and corrections made in Review outlive a choice.
 -- The new step restarts draft inactivity. Rule 12 requires a fresh retention review.
 -- ALTER TABLE uses ACCESS EXCLUSIVE for the new column and the widened step check.
 -- Recovery. A second run stops at ADD COLUMN value_choice (42701) without changing data.
@@ -92,24 +94,45 @@ AS $$
         WHERE f.item ->> 'kind' = 'option' AND f.item ->> 'key' = cell.item ->> 'field');
 $$;
 
--- Each Values change appends one delta to the same immutable mapping series.
--- A new header, set of columns or file starts afresh.
+-- Each Values change appends one delta to the confirmed columns. This names the version
+-- they start from: corrections of any plan since then still fit the file and its columns.
+CREATE FUNCTION tenant_guard.import_mapping_base(i public.imports_migration_imports)
+RETURNS integer LANGUAGE sql STABLE SET search_path = ''
+AS $$
+  SELECT coalesce((m.value_choice ->> 'base')::integer, m.version)
+    FROM public.imports_migration_mapping_versions AS m
+   WHERE m.tenant_id = i.tenant_id AND m.environment = i.environment AND m.import_id = i.id
+     AND m.version = i.mapping_version;
+$$;
+
+-- A choice stays with the column and the field it was made for, also after the columns are
+-- confirmed again, for as long as the same file is read the same way. The newest one counts.
 CREATE FUNCTION tenant_guard.import_option_choices(i public.imports_migration_imports)
 RETURNS TABLE (choice jsonb) LANGUAGE sql STABLE SET search_path = ''
 AS $$
   SELECT DISTINCT ON (v.value_choice -> 'column', v.value_choice -> 'group') v.value_choice
     FROM public.imports_migration_mapping_versions AS m
+    JOIN public.imports_migration_uploads AS u
+      ON u.tenant_id = m.tenant_id AND u.environment = m.environment AND u.id = i.file_id
     JOIN public.imports_migration_mapping_versions AS v
       ON v.tenant_id = m.tenant_id AND v.environment = m.environment AND v.import_id = m.import_id
-     AND v.version BETWEEN (m.value_choice ->> 'base')::integer + 1 AND m.version
+     AND v.version <= m.version AND v.recorded_at > u.finished_at
+     AND (v.header_row, v.separator, v.text_encoding, v.sheet)
+         IS NOT DISTINCT FROM (m.header_row, m.separator, m.text_encoding, m.sheet)
    WHERE m.tenant_id = i.tenant_id AND m.environment = i.environment AND m.import_id = i.id
      AND m.version = i.mapping_version AND v.value_choice IS NOT NULL
+     AND m.columns @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+           'column', v.value_choice -> 'column', 'field', v.value_choice -> 'field'))
    ORDER BY v.value_choice -> 'column', v.value_choice -> 'group', v.version DESC;
 $$;
 
 ALTER FUNCTION tenant_guard.import_option_cells(public.imports_migration_imports, integer, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.import_option_cells(public.imports_migration_imports, integer, integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_option_cells(public.imports_migration_imports, integer, integer) TO tenant_guard;
+
+ALTER FUNCTION tenant_guard.import_mapping_base(public.imports_migration_imports) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_mapping_base(public.imports_migration_imports) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_mapping_base(public.imports_migration_imports) TO tenant_guard;
 
 ALTER FUNCTION tenant_guard.import_option_choices(public.imports_migration_imports) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.import_option_choices(public.imports_migration_imports) FROM PUBLIC, anon, authenticated, service_role;
@@ -152,7 +175,8 @@ BEGIN
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
            AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
            AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
-           AND (p.mapping_version = v_import.mapping_version OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
+           AND (p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+                OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
            AND (EXISTS (
              SELECT FROM public.imports_migration_plan_edits AS e
               WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
@@ -231,6 +255,61 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.stage_import_plan_rows(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_first_position integer, p_rows jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_base integer;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_base := tenant_guard.import_mapping_base(v_import);
+
+  IF v_lease.chunk_key <> 1 THEN
+    RAISE EXCEPTION 'imports: only the first chunk stores the rows of a plan' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.imports_migration_staged_rows (
+    tenant_id, environment, import_id, plan_revision, row_number, position, planned, content,
+    file_source_id, content_key, household_key, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id, v_import.checking_revision,
+         (r.item #>> '{content,ordinal}')::integer, p_first_position + r.place::integer - 1,
+         CASE WHEN last.edit_kind = 'exclude' OR r.item #>> '{content,correction,excluded}' = 'true' THEN 'left_out'
+              WHEN r.item #>> '{content,disposition}' = 'proposed' THEN 'checking' ELSE 'needs_fixing' END,
+         CASE WHEN last.edit_kind = 'exclude' OR r.item #>> '{content,correction,excluded}' = 'true' THEN
+                (r.item -> 'content') || '{"disposition":"proposed","excluded":true}'::jsonb
+              ELSE r.item -> 'content' END, r.item ->> 'source_id', r.item ->> 'content_key',
+         r.item ->> 'household_key', 'run_staging'
+    FROM pg_catalog.jsonb_array_elements(p_rows) WITH ORDINALITY AS r (item, place)
+    LEFT JOIN LATERAL (
+      SELECT e.edit_kind FROM private.import_mapped_edits AS e
+       WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
+         AND e.import_id = v_import.id AND e.file_id = v_import.file_id AND e.column_number = 0
+         AND e.mapping_version BETWEEN v_base AND v_import.mapping_version
+         AND e.row_number = (r.item #>> '{content,ordinal}')::integer
+       ORDER BY e.revision DESC LIMIT 1
+    ) AS last ON true
+  ON CONFLICT (tenant_id, environment, import_id, plan_revision, row_number) DO NOTHING;
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'staged', 'tenant_id', v_import.tenant_id);
+END;
+$function$;
+
 CREATE FUNCTION tenant_guard.read_import_option_values(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_column integer, p_after_row integer, p_limit integer, p_search text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
@@ -256,7 +335,8 @@ BEGIN
   WITH cells AS MATERIALIZED (
     SELECT * FROM tenant_guard.import_option_cells(v_import, p_column, NULL)
   ), page AS (
-    SELECT c.group_key, pg_catalog.min(c.line) AS first_row, pg_catalog.count(*) AS n
+    SELECT c.group_key, pg_catalog.min(c.line) AS first_row, pg_catalog.count(*) AS n,
+           pg_catalog.count(DISTINCT pg_catalog.btrim(c.source_value)) - 1 AS other_spellings
       FROM cells AS c
      GROUP BY c.group_key
     HAVING pg_catalog.min(c.line) > p_after_row
@@ -267,7 +347,18 @@ BEGIN
   )
   SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'row', p.first_row, 'source', c.source_value, 'rows', p.n, 'field', c.field_key,
-      'decided', d.choice IS NOT NULL, 'optionId', d.choice -> 'optionId')
+      'decided', d.choice IS NOT NULL, 'optionId', d.choice -> 'optionId',
+      -- One choice counts for all of them, so the person has to see that "15" goes with "1.5".
+      'other_spellings', p.other_spellings,
+      'spellings', ARRAY(
+        SELECT s.source_value
+          FROM (SELECT pg_catalog.btrim(o.source_value) AS source_value, pg_catalog.min(o.line) AS line
+                  FROM cells AS o
+                 WHERE p.other_spellings > 0 AND o.group_key = p.group_key
+                   AND pg_catalog.btrim(o.source_value) <> pg_catalog.btrim(c.source_value)
+                 GROUP BY 1) AS s
+         ORDER BY s.line
+         LIMIT 5))
       ORDER BY p.first_row), '[]'::jsonb)
     INTO v_values FROM page AS p JOIN cells AS c ON c.line = p.first_row
     LEFT JOIN tenant_guard.import_option_choices(v_import) AS d
@@ -353,17 +444,6 @@ IF v_import.confirmed_at IS NOT NULL OR v_import.status = 'discarded'
                 AND d.choice ->> 'optionId' IS NOT DISTINCT FROM p_option_id) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'existing',
       'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
-  END IF;
-
-  IF EXISTS (
-    SELECT FROM public.imports_migration_plan_revisions AS p
-     WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-       AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
-       AND (p.content::jsonb ->> 'hasEdits' = 'true' OR EXISTS (
-          SELECT FROM public.imports_migration_plan_edits AS e
-           WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
-             AND e.import_id = p.import_id AND e.plan_revision = p.revision))) THEN
-    RAISE EXCEPTION 'review_existing_edits_first' USING ERRCODE = '22023';
   END IF;
 
   INSERT INTO public.imports_migration_mapping_versions (

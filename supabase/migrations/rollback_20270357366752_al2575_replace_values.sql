@@ -1897,12 +1897,14 @@ BEGIN
       SELECT FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version)
+         AND e.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version)
       OR EXISTS (
         SELECT FROM public.imports_migration_plan_revisions AS p
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
-           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'));
+           AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
+           AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
+           AND p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+           AND p.content::jsonb ->> 'hasEdits' = 'true'));
 
   IF p_source_namespace_id IS NOT NULL AND NOT EXISTS (
     SELECT FROM public.imports_migration_source_namespaces AS n
@@ -2047,7 +2049,7 @@ BEGIN
                       JOIN public.imports_migration_remembered_mappings AS r
                         ON (r.tenant_id, r.environment, r.id) = (v.tenant_id, v.environment, v.mapping_id)
                      WHERE (v.tenant_id, v.environment, v.import_id, v.mapping_version)
-                           = (m.tenant_id, m.environment, m.import_id, m.version)
+                           = (m.tenant_id, m.environment, m.import_id, coalesce((m.value_choice ->> 'base')::integer, m.version))
                        AND r.source_namespace_id = v_remember_source_id))
            END
   ) THEN

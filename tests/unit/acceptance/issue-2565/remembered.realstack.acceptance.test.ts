@@ -243,6 +243,63 @@ describe.skipIf(!ADMIN_URL)("#2565 named sources and exact headers", () => {
     expect(JSON.stringify(offered.mapping.remembered)).not.toContain("Monthly");
   });
 
+  it("keeps no text of a cell that is left out or longer than a code", async () => {
+    const { world, s } = await setup();
+    const long = "long note ".repeat(30).trim();
+
+    const reviewed = await checkRows(
+      s,
+      target(
+        saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(
+              await columnsOf(
+                s,
+                `${FILE}\n25,Ben,Monthly by post\n26,Cy,${long}`,
+              ),
+            ),
+            columns: COLUMNS,
+            source: SOURCE,
+          }),
+        ),
+      ),
+    );
+
+    let current = reviewed;
+
+    for (const [row, optionId] of [
+      [2, null],
+      [3, "freq_m"],
+      [4, "freq_m"],
+      [3, null],
+    ] as const) {
+      current = saved(
+        await s.commands.chooseValue(s.caller(), {
+          ...target(current),
+          column: 3,
+          row,
+          optionId,
+        }),
+      );
+    }
+
+    const { rows } = await db.query<{
+      value_choice: { group: string; source?: string };
+    }>(
+      "select value_choice from public.imports_migration_remembered_versions where tenant_id = $1 and value_choice is not null order by version",
+      [world.A],
+    );
+
+    const group = rows[0]?.value_choice.group;
+    expect(group).toMatch(/^[0-9a-f]{64}$/u);
+
+    const known = { column: 3, field: "frequency", group };
+    expect(rows.map(({ value_choice: choice }) => choice)).toEqual([
+      { ...known, source: "Monthly by post", optionId: "freq_m" },
+      { ...known, optionId: null },
+    ]);
+  });
+
   it("offers a new file the current version, keeps it unconfirmed, and uses its stable option on one confirmation", async () => {
     const { world, s, member, confirmed, read, again } = await setup();
     const checked = await checkRows(s, target(confirmed));

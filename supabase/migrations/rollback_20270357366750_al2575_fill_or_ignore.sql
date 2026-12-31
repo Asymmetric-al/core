@@ -126,7 +126,8 @@ BEGIN
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
            AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
            AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
-           AND (p.mapping_version = v_import.mapping_version OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
+           AND (p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+                OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
            AND (EXISTS (
              SELECT FROM public.imports_migration_plan_edits AS e
               WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment

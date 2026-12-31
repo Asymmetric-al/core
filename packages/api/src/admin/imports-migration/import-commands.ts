@@ -1741,7 +1741,7 @@ export function createImportCommands({
       const field = await optionFieldFor(
         opened.owners,
         caller.subject,
-        found.mapping,
+        found,
         request.column,
       );
 

@@ -15,11 +15,10 @@ $$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-CREATE OR REPLACE FUNCTION tenant_guard.read_import_file_values(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_upload_id uuid, p_part text, p_read_revision integer, p_header_row integer)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_file_values(
+  p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid,
+  p_upload_id uuid, p_part text, p_read_revision integer, p_header_row integer
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
 DECLARE
   v_ctx tenant_guard.command_context;
@@ -549,11 +548,8 @@ END;
 $function$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.record_data_import_value(p_tenant_id uuid, p_operation_id uuid, p_import_id uuid, p_expected_revision integer, p_row integer, p_column integer, p_option_id text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_import public.imports_migration_imports%ROWTYPE;
@@ -626,17 +622,6 @@ IF v_import.confirmed_at IS NOT NULL OR v_import.status = 'discarded'
       'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
   END IF;
 
-  IF EXISTS (
-    SELECT FROM public.imports_migration_plan_revisions AS p
-     WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-       AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
-       AND (p.content::jsonb ->> 'hasEdits' = 'true' OR EXISTS (
-          SELECT FROM public.imports_migration_plan_edits AS e
-           WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
-             AND e.import_id = p.import_id AND e.plan_revision = p.revision))) THEN
-    RAISE EXCEPTION 'review_existing_edits_first' USING ERRCODE = '22023';
-  END IF;
-
   INSERT INTO public.imports_migration_mapping_versions (
     tenant_id, environment, import_id, version, header_row, separator, text_encoding, columns,
     confirmed, sheet, sheet_name, retention_class, value_choice
@@ -669,26 +654,29 @@ IF v_import.confirmed_at IS NOT NULL OR v_import.status = 'discarded'
   RETURN pg_catalog.jsonb_build_object('outcome', 'recorded',
     'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
 END;
-$function$;
+$$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.import_option_choices(i public.imports_migration_imports)
- RETURNS TABLE(choice jsonb)
- LANGUAGE sql
- STABLE
- SET search_path TO ''
-AS $function$
+RETURNS TABLE (choice jsonb) LANGUAGE sql STABLE SET search_path = ''
+AS $$
   SELECT DISTINCT ON (v.value_choice -> 'column', v.value_choice -> 'group') v.value_choice
     FROM public.imports_migration_mapping_versions AS m
+    JOIN public.imports_migration_uploads AS u
+      ON u.tenant_id = m.tenant_id AND u.environment = m.environment AND u.id = i.file_id
     JOIN public.imports_migration_mapping_versions AS v
       ON v.tenant_id = m.tenant_id AND v.environment = m.environment AND v.import_id = m.import_id
-     AND v.version BETWEEN (m.value_choice ->> 'base')::integer + 1 AND m.version
+     AND v.version <= m.version AND v.recorded_at > u.finished_at
+     AND (v.header_row, v.separator, v.text_encoding, v.sheet)
+         IS NOT DISTINCT FROM (m.header_row, m.separator, m.text_encoding, m.sheet)
    WHERE m.tenant_id = i.tenant_id AND m.environment = i.environment AND m.import_id = i.id
      AND m.version = i.mapping_version AND v.value_choice IS NOT NULL
+     AND m.columns @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+           'column', v.value_choice -> 'column', 'field', v.value_choice -> 'field'))
    ORDER BY v.value_choice -> 'column', v.value_choice -> 'group', v.version DESC;
-$function$;
+$$;
 
 DROP FUNCTION tenant_guard.remember_import_mapping(public.imports_migration_imports, uuid, uuid, integer, jsonb, jsonb, jsonb);
 

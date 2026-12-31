@@ -77,6 +77,8 @@ const optionPage = z.object({
       row: z.int().positive(),
       field: z.string(),
       source: z.string(),
+      spellings: z.array(z.string()),
+      other_spellings: z.int().nonnegative(),
       rows: z.int().positive(),
       decided: z.boolean(),
       optionId: z.string().nullable(),

@@ -41,7 +41,17 @@ import {
   visible,
   writesToMatch,
 } from "./memory-plan";
-import { optionPage, withChoice } from "./memory-values";
+import {
+  choicesUpTo,
+  currentMapping,
+  latestVersion,
+  optionPage,
+  rememberedChoice,
+  rememberedColumns,
+  stillFits,
+  withChoice,
+} from "./memory-values";
+import type { RememberedMapping } from "./memory-values";
 import type { Plan, PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 import {
   firstRowWith,
@@ -699,6 +709,20 @@ interface Stored extends Reviewed {
   omittedRows: ReadonlySet<number>;
 }
 
+const hasOpenCorrections = (stored: Stored) => {
+  const { row, plans, edits, excluded } = stored;
+  const plan = plans.get(row.reviewed_plan_revision ?? 0);
+
+  return (
+    edits.length > 0 ||
+    excluded.size > 0 ||
+    (plan !== undefined &&
+      row.edits_set_aside_revision !== row.reviewed_plan_revision &&
+      stillFits(stored, plan.mapping) &&
+      hasCorrections(plan))
+  );
+};
+
 const FITTING = new Map([
   ["new", new Set(["added", "not_added"])],
   ["fill_in", new Set(["filled_in", "not_filled_in", "kept"])],
@@ -891,35 +915,27 @@ export function memoryWorld(
   const columnVersions = new Map<string, number>();
   const steps = new Map<string, string>();
 
-  const remembered = new Map<
-    string,
-    {
-      id: string;
-      version: number;
-      fields: (string | null)[];
-      choices: Json;
-      name: string;
-      sequence: number;
-      sourceId: string;
-      tenantId: string;
-      usedBy: string;
-      usedAt: string;
-    }
-  >();
+  const remembered = new Map<string, RememberedMapping>();
 
   function offered(row: Row, mapping: JsonObject) {
     const saved = savedHeaders(row, row.source_namespace_id, mapping.columns);
     const known = saved ? remembered.get(saved.key) : undefined;
+    const latest = known && latestVersion(known);
 
-    if (mapping.confirmed === true || saved === null || known === undefined) {
+    if (
+      mapping.confirmed === true ||
+      saved === null ||
+      known === undefined ||
+      latest === undefined
+    ) {
       return null;
     }
 
     return {
       ...saved.saved,
       id: known.id,
-      version: known.version,
-      fields: known.fields,
+      version: latest.version,
+      fields: [...latest.fields],
     };
   }
 
@@ -2025,6 +2041,7 @@ export function memoryWorld(
     }
 
     stored.firstFinishedAt ??= row.finished_at;
+
     const lost = earlierLosses(stored.leftOut, Math.max(0, ...outcomes.keys()));
     stored.earlierLosses.push(...lost);
 
@@ -3310,7 +3327,7 @@ export function memoryWorld(
         return { outcome: "not_found" };
       }
 
-      if (next === mappings.at(-1)) {
+      if (next === currentMapping(stored)) {
         return answer("existing", stored);
       }
 
@@ -3321,14 +3338,14 @@ export function memoryWorld(
       );
 
       const prior = saved && remembered.get(saved.key);
+      const version = prior && rememberedChoice(prior, stored, next);
 
-      if (saved && prior) {
+      if (saved && prior && version) {
         remembered.set(saved.key, {
           ...prior,
-          version: prior.version + 1,
           usedBy: userOf(row.tenant_id),
           usedAt: staffTime().toISOString(),
-          choices: next.choices ?? [],
+          versions: [...prior.versions, version],
         });
       }
 
@@ -3422,30 +3439,25 @@ export function memoryWorld(
         : answer("existing", stored);
     }
 
-    const current = stored.plans.get(row.plan_revision ?? 0);
-
-    if (
-      (stored.edits.length ||
-        stored.excluded.size ||
-        (current && hasCorrections(current))) &&
-      !sent?.resetEdits
-    ) {
+    if (hasOpenCorrections(stored) && !sent?.resetEdits) {
       return undefined;
     }
 
-    const saved = isConfirmed ? savedHeaders(row, source, columns) : undefined;
-
-    const chosen = sent?.remembered;
+    const saved = isConfirmed ? savedHeaders(row, source, columns) : null;
+    const offer = sent?.remembered;
     const prior = saved ? remembered.get(saved.key) : undefined;
 
-    if (
-      chosen &&
-      (!prior ||
-        !saved ||
-        chosen.id !== prior.id ||
-        chosen.version !== prior.version ||
-        !isDeepStrictEqual(prior.fields, saved.saved.fields))
-    ) {
+    const version =
+      saved !== null &&
+      savedHeaders(row, source, known?.columns)?.key === saved.key
+        ? rememberedColumns(prior, stored, {
+            columns,
+            mapping: mappings.length + 1,
+            offer,
+          })
+        : undefined;
+
+    if (offer && (added || version === undefined)) {
       return { outcome: "changed_elsewhere" };
     }
 
@@ -3453,10 +3465,9 @@ export function memoryWorld(
       namespaces.set(added.namespace.id, added.namespace);
     }
 
-    const choices = chosen && prior ? prior.choices : [];
-
-    if (saved) {
+    if (saved && version) {
       const id = prior?.id ?? randomUUID();
+
       remembered.set(saved.key, {
         id,
         name: prior?.name ?? `People import ${id.slice(0, 8)}`,
@@ -3465,9 +3476,7 @@ export function memoryWorld(
         tenantId: row.tenant_id,
         usedBy: userOf(row.tenant_id),
         usedAt: staffTime().toISOString(),
-        version: (prior?.version ?? 0) + 1,
-        fields: saved.saved.fields,
-        choices,
+        versions: [...(prior?.versions ?? []), version],
       });
     }
 
@@ -3484,7 +3493,7 @@ export function memoryWorld(
       sheet_name: sheet?.name ?? null,
       columns,
       confirmed: isConfirmed,
-      ...(chosen && { choices }),
+      ...(prior && version && { accepted: choicesUpTo(prior, version.parent) }),
       ...(sent?.mappingOnly && { rememberedSource: source }),
     });
 
@@ -3754,10 +3763,7 @@ export function memoryWorld(
               ...mapping,
               environment: "preview",
               remembered: offered(row, mapping) ?? null,
-              has_edits:
-                stored.edits.length > 0 ||
-                stored.excluded.size > 0 ||
-                !!(plan && hasCorrections(plan)),
+              has_edits: hasOpenCorrections(stored),
             }
           : null,
         left_out_fields: [
@@ -3843,7 +3849,7 @@ export function memoryWorld(
               id: entry.id,
               name: entry.name,
               sequence: entry.sequence,
-              version: entry.version,
+              version: latestVersion(entry)?.version ?? 0,
               used_by: names.get(entry.usedBy) ?? null,
               used_at: entry.usedAt,
               source_system: system,
@@ -3890,7 +3896,7 @@ export function memoryWorld(
       const [key, entry] = found;
 
       if (
-        entry.version !== args.p_expected_version ||
+        latestVersion(entry)?.version !== args.p_expected_version ||
         entry.sequence !== args.p_expected_sequence
       ) {
         return { outcome: "changed_elsewhere" };

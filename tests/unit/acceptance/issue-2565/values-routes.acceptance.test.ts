@@ -150,11 +150,21 @@ describe("#2565 the Values routes", () => {
         {
           row: 2,
           source: "ΝΕΟΣ ΜΗΝΑΣ",
+          spellings: ["ΝΕΟΣΜΗΝΑΣ"],
+          otherSpellings: 1,
           rows: 2,
           decided: false,
           optionId: null,
         },
-        { row: 4, source: "Other", rows: 1, decided: false, optionId: null },
+        {
+          row: 4,
+          source: "Other",
+          spellings: [],
+          otherSpellings: 0,
+          rows: 1,
+          decided: false,
+          optionId: null,
+        },
       ],
     });
 
@@ -217,7 +227,7 @@ describe("#2565 the Values routes", () => {
 
     expect(
       valuesAnswer.parse(await (await read("column=2", "week")).json()).values,
-    ).toEqual([
+    ).toMatchObject([
       { row: 2, source: "Weekly", rows: 1, decided: false, optionId: null },
     ]);
   });
@@ -238,7 +248,7 @@ describe("#2565 the Values routes", () => {
       await (await read("column=2&afterRow=51")).json(),
     );
 
-    expect(last.values).toEqual([
+    expect(last.values).toMatchObject([
       { row: 52, source: "Code50", rows: 1, decided: false, optionId: null },
     ]);
     expect(last.nextAfterRow).toBeNull();

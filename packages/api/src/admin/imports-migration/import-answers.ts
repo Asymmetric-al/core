@@ -438,6 +438,8 @@ export const valuesAnswer = z.object({
       row,
       rows: row,
       source: z.string(),
+      spellings: z.array(z.string()),
+      otherSpellings: z.int().nonnegative(),
       decided: z.boolean(),
       optionId: z.string().nullable(),
     }),
