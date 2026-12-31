@@ -1110,7 +1110,12 @@ function reasonsOf(
   mayDecide: boolean,
   hasEmails: boolean,
 ): readonly ReasonView[] {
-  const { records } = reasoned;
+  const { group, records } = reasoned;
+
+  if (group !== "needs_decision") {
+    return togetherView(reasoned, mayDecide);
+  }
+
   const open = rowsOf(records.filter((record) => record.address_open));
 
   const shared: ReasonView[] =
@@ -2465,11 +2470,12 @@ export function createImportQueries({
 
     const notListed = isFull ? 0 : (known?.notListed ?? 0);
 
+    const isDecided =
+      isReasoned && !confirmed && (group === "fill_in" || group === "left_out");
+
     const reasoned =
       undecided ??
-      (isReasoned && !confirmed && (group === "fill_in" || group === "left_out")
-        ? known
-        : undefined);
+      (isDecided && known?.visible.some(isDecidedTogether) ? known : undefined);
 
     const together = reasoned?.visible.some(isDecidedTogether)
       ? await readGroupSight(review, owners, subject, {

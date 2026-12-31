@@ -47,13 +47,15 @@ export function describeReimport(
     let world: World;
     let bindings: ReturnType<typeof boundSources>;
     let s: Stage;
+    let inAsym: ReturnType<typeof knownPeople>;
 
     beforeEach(async () => {
       world = await makeWorld();
       await turnOn(world);
       bindings = boundSources();
       s = stage(world, undefined, bindings);
-      findKnownPeople(s, knownPeople(s));
+      inAsym = knownPeople(s);
+      findKnownPeople(s, inAsym, (name) => name === "Dora");
     });
 
     const plan = async (rows: readonly Row[]) => {
@@ -367,6 +369,36 @@ export function describeReimport(
       await expect(decide(id, "leave_out")).resolves.toMatchObject(
         refused("changed_elsewhere"),
       );
+    });
+
+    test("asks about the restored people alone where rows are already decided", async () => {
+      inAsym.know("Dora");
+
+      const { id, record } = await again([
+        ANA,
+        BEN,
+        { first_name: "Dora", donor: "D-4", phone: "555-0104" },
+      ]);
+
+      saved(
+        await s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: id,
+          planRevision: record.plan?.revision,
+          row: 4,
+          seenDecision: null,
+          choice: "leave_out",
+        }),
+      );
+
+      const alone = await rowsIn(id, "left_out");
+      expect(alone.rows.map(({ row }) => row)).toEqual([4]);
+      expect(alone.reasons).toBeUndefined();
+
+      await decide(id, "leave_out");
+      const both = await rowsIn(id, "left_out");
+      expect(both.rows.map(({ row }) => row)).toEqual([2, 3, 4]);
+      expect(both.reasons).toMatchObject([{ code: ARCHIVED, rows: 2 }]);
     });
 
     test("doesn't replace a newer decision of a colleague", async () => {
