@@ -66,6 +66,7 @@ const TO_REVIEW = "Go to the Review and import step";
 const CHANGED_MEANWHILE = "Somebody changed these choices meanwhile.";
 const VALUES_WAIT = "Your choices on the Values step aren't saved yet.";
 const NOT_LOADED = "We couldn't load these values.";
+const NAME = "Name of the system";
 
 const REVIEW_WAITS =
   "Your choices on the Review and import step aren't saved yet.";
@@ -271,6 +272,11 @@ const neverAnswers = (address: string) => {
   answerNext(address, lost, lost, lost, lost);
 };
 
+const saveLast =
+  (save: (body: string) => Response): Reply =>
+  () =>
+    save(asked.at(-1)?.body ?? "");
+
 const slowly = (address: string, answer: Reply = (usual) => usual()) => {
   const { promise, resolve } = Promise.withResolvers<undefined>();
   answerNext(address, async (usual) => {
@@ -397,6 +403,11 @@ const modeSchema = editSchema.extend({
   planRevision: z.number(),
   column: z.number(),
   mode: z.enum(COLUMN_MODES),
+});
+
+const sourceSchema = editSchema.extend({
+  columns: z.array(z.json()).length(0),
+  source: z.object({ name: z.string() }),
 });
 
 const sent = (address: string) =>
@@ -1513,6 +1524,96 @@ describe("#2566 what we do with a column while it is saved", () => {
     expect(isChosen(ORDERS, "Fill empty only")).toBe(true);
     expect(alertText()).toBe("");
     expect(isHeld(CHECK_AGAIN)).toBe(false);
+  });
+});
+
+describe("#2566 a name for the source of a file without IDs", () => {
+  const NAMED: ImportAnswer = {
+    ...READY,
+    prepared: {
+      ...PREPARED,
+      sources: { known: [], chosen: null, fields: [] },
+    },
+  };
+
+  const BY_SOURCE = "Remember matches by source";
+  const nameField = () => screen.getByLabelText<HTMLInputElement>(NAME);
+
+  const details = () =>
+    screen.getByText(BY_SOURCE).closest<HTMLDetailsElement>("details");
+
+  const saveSource = (body: string): Response => {
+    const { source, expectedRevision } = sourceSchema.parse(JSON.parse(body));
+
+    if (expectedRevision !== view.revision || view.prepared === null) {
+      return changedBy(TOO_LATE);
+    }
+
+    view = {
+      ...view,
+      revision: view.revision + 1,
+      plan: null,
+      confirm: null,
+      columnModes: [],
+      prepared: {
+        ...view.prepared,
+        sources: {
+          known: [{ id: SOURCE, label: source.name }],
+          chosen: SOURCE,
+          fields: [],
+        },
+      },
+    };
+
+    return Response.json({ importId: ID, revision: view.revision });
+  };
+
+  const name = async (given: string) => {
+    fireEvent.change(nameField(), { target: { value: given } });
+    await pass();
+    fireEvent.blur(nameField());
+    await pass();
+  };
+
+  const openSource = async () => {
+    await open(NAMED);
+    await goTo("Columns");
+    fireEvent.click(screen.getByText(BY_SOURCE));
+    await pass();
+  };
+
+  it("is saved like every other choice", async () => {
+    always.set("PATCH columns", saveLast(saveSource));
+    await openSource();
+    await name("Old Donor List");
+
+    expect(sent("PATCH columns")).toMatchObject([
+      { expectedRevision: 7, columns: [], source: { name: "Old Donor List" } },
+    ]);
+    expect(status()).toContain(SAVED);
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("holds Confirm when it got no answer, and is still there to save", async () => {
+    await openSource();
+    neverAnswers("PATCH columns");
+    await name("Old Donor List");
+    await pass(4000);
+    expect(alertText()).toContain(NO_ANSWER);
+
+    await goTo("Review and import");
+    expect(isHeld(CONFIRM)).toBe(true);
+    expect(alertText()).toContain("Columns step");
+
+    await press("Go to the Columns step");
+    expect(details()?.open).toBe(true);
+    expect(nameField().value).toBe("Old Donor List");
+
+    always.set("PATCH columns", saveLast(saveSource));
+    await press(SAVE_MINE);
+    expect(sent("PATCH columns")).toHaveLength(5);
+    expect(alertText()).toBe("");
+    expect(details()?.open).toBe(true);
   });
 });
 

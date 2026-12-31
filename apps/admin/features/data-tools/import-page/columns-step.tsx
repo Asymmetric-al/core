@@ -285,6 +285,7 @@ export function ColumnsStep({
   const form = useRef<HTMLFormElement>(null);
   const announce = useStatusAnnouncer();
   const [asked, setAsked] = useState<readonly OpenPoint[]>([]);
+  const [hasOwnSource] = useState(unsaved.source !== undefined);
   const { addressService: fromService } = draft;
   const { sources } = prepared;
   const answer = sources && (draft.source ?? answerBefore(sources));
@@ -630,7 +631,7 @@ export function ColumnsStep({
           : COLUMN_WORDS.confirmNote}
       </p>
       {question === undefined && sourceControl && !view.hidden ? (
-        <details className="flex flex-col gap-3">
+        <details className="flex flex-col gap-3" open={hasOwnSource}>
           <summary className="cursor-pointer text-sm font-medium">
             {COLUMN_WORDS.bySource}
           </summary>
