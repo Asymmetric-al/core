@@ -74,7 +74,7 @@ describe("#2550 writer code", () => {
     expect(writerProblems(withLine(line))).toContain(`${INDEX}: ${problem}`);
   });
 
-  it("has no caller yet, and no second workbook writer beside it", () => {
+  it("has only the guarded import row download as a caller and no second workbook writer", () => {
     const callers = [...sources].filter(
       ([file, text]) =>
         !file.startsWith(WRITER) &&
@@ -83,7 +83,12 @@ describe("#2550 writer code", () => {
         ),
     );
 
-    expect(callers).toEqual([]);
+    expect(callers.map(([file]) => file)).toEqual([
+      "packages/api/src/admin/imports-migration/row-download.ts",
+    ]);
+    expect(callers[0]?.[1]).toContain(
+      'import { writeWorkbook } from "@asym/lib/xlsx"',
+    );
   });
 
   it("is recorded in the qualification record as own code that only writes", () => {

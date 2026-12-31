@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  laterWorkflowReaders,
   migrationBody,
 } from "../issue-2674/harness";
 import { pgError } from "../issue-2680/harness";
@@ -182,6 +183,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the rollback restores three nullable text columns only the service role reads, Postgres's own function defaults and the export audit command, and applying again leads back here", () =>
       inTx(async () => {
+        const newest = await exportAudit();
+        await db.query(laterWorkflowReaders.back);
+
         const migrated = {
           defaults: await defaults(),
           audit: await exportAudit(),
@@ -231,6 +235,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(keyColumns()).resolves.toEqual([]);
         await expect(defaults()).resolves.toEqual(migrated.defaults);
         await expect(exportAudit()).resolves.toEqual(migrated.audit);
+
+        await db.query(laterWorkflowReaders.forward);
+        await expect(exportAudit()).resolves.toEqual(newest);
       }));
 
     it.each(NEW_FUNCTIONS)(

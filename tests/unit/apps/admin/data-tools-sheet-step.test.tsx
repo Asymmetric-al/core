@@ -68,6 +68,8 @@ const withFile = (
 ): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "checking_file", label: "Checking file" },
@@ -392,9 +394,8 @@ describe("#2564 the sheet that was read", () => {
     );
     await open();
 
-    view = { ...withFile(READ), revision: 6 };
-
     answers.set("GET file", () => {
+      view = { ...withFile(READ), revision: 6 };
       const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
 
       answers.delete("GET file");

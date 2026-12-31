@@ -3,6 +3,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -24,6 +25,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
+import { shownAlerts } from "../../helpers/shown-alerts";
 
 import type { usePreferences } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import type { ComponentProps, ReactNode } from "react";
@@ -38,6 +40,10 @@ const HEAD_A = "55555555-5555-4555-8555-555555555555";
 const REL_A = "66666666-6666-4666-8666-666666666666";
 const VER_1 = "77777777-7777-4777-8777-777777777777";
 const VER_2 = "88888888-8888-4888-8888-888888888888";
+
+configure({ defaultIgnore: "script, style, [data-ui-sdk-announcer]" });
+
+const warnings = () => shownAlerts().map(({ textContent }) => textContent);
 
 const fixture = vi.hoisted(() => ({
   fields: {},
@@ -73,7 +79,12 @@ const fixture = vi.hoisted(() => ({
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The Payload form, locale and live-preview providers require an initialized editor while this test exercises the separate Core release-head requests.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({
+  async (original) => ({
+    ServerFunctionsContext: (
+      await original<
+        typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+      >()
+    ).ServerFunctionsContext,
     DefaultEditView: ({
       BeforeDocumentControls,
     }: {
@@ -90,6 +101,8 @@ vi.mock(
         routes: { admin: "/web-studio", api: fixture.api },
       },
     }),
+    useDocumentDrawerContext: () => ({}),
+    useModal: () => ({}),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,
@@ -161,10 +174,20 @@ beforeEach(() => {
 
     if (
       init?.method === "POST" &&
-      (path === "/web-studio-api/web-studio/publish" ||
-        path === "/web-studio-api/web-studio/withdraw")
+      path === "/web-studio-api/web-studio/publish"
     ) {
-      return Promise.resolve(Response.json({}));
+      return Promise.resolve(
+        Response.json({ intentId: HEAD_A, pageReleaseId: REL_A }),
+      );
+    }
+
+    if (
+      init?.method === "POST" &&
+      path === "/web-studio-api/web-studio/withdraw"
+    ) {
+      return Promise.resolve(
+        Response.json({ status: "withdrawn", withdrawnReleaseId: REL_A }),
+      );
     }
 
     if (
@@ -409,7 +432,7 @@ describe("Web Studio published page address from Core heads", () => {
     );
     const view = render(editor());
     await expectPublishedLinks("https://site-a.example.org/about");
-    expect(screen.getByRole("alert").textContent).toContain("closed or hidden");
+    expect(warnings()).toEqual([expect.stringContaining("closed or hidden")]);
     expect(screen.getAllByText("Older version public").length).toBeGreaterThan(
       0,
     );
@@ -418,14 +441,14 @@ describe("Web Studio published page address from Core heads", () => {
     );
     fixture.info.versionCount += 1;
     view.rerender(editor());
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(warnings()).toEqual([]));
   });
 
   it("keeps the published link and reports an unknown fund status when the check fails", async () => {
     fetchMock.mockResolvedValueOnce(headResponse({ hasUnavailableFund: null }));
     render(editor());
     await expectPublishedLinks("https://site-a.example.org/about");
-    expect(screen.getByRole("alert").textContent).toContain("couldn’t check");
+    expect(warnings()).toEqual([expect.stringContaining("couldn’t check")]);
   });
 
   it("says a published page is not showing to visitors, offers no link to it, and recovers", async () => {
@@ -467,9 +490,11 @@ describe("Web Studio published page address from Core heads", () => {
     );
     const view = render(editor());
     await screen.findAllByText("Public · Giving is off");
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
-    );
+    expect(warnings()).toEqual([
+      expect.stringContaining(
+        "Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
+      ),
+    ]);
     await expectPublishedLinks("https://site-a.example.org/about");
 
     fetchMock.mockResolvedValueOnce(
@@ -477,7 +502,7 @@ describe("Web Studio published page address from Core heads", () => {
     );
     fixture.info.versionCount += 1;
     view.rerender(editor());
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(warnings()).toEqual([]));
   });
 
   it.each([
@@ -502,9 +527,7 @@ describe("Web Studio published page address from Core heads", () => {
       );
       render(editor());
       await screen.findAllByText("Public · Giving is off");
-      expect(
-        screen.getAllByRole("alert").map((alert) => alert.textContent),
-      ).toEqual([words]);
+      expect(warnings()).toEqual([words]);
     },
   );
 

@@ -6,7 +6,7 @@ export type FollowerRequestDonor = {
   id?: string | null;
   name?: string | null;
   avatar_url?: string | null;
-  total_given?: number | null;
+  has_given?: boolean | null;
   named_to_worker?: unknown;
 };
 
@@ -19,7 +19,7 @@ export type FollowerRequestRow = {
   updated_at: string | null;
   donor_name: string | null;
   donor_avatar_url: string | null;
-  donor_total_given?: number | null;
+  donor_has_given?: boolean | null;
   donor_named_to_worker?: unknown;
 };
 
@@ -31,7 +31,7 @@ export function donorOfRequest(row: FollowerRequestRow): FollowerRequestDonor {
       row.donor_avatar_url && !custodyImagePath(row.donor_avatar_url)
         ? row.donor_avatar_url
         : null,
-    total_given: row.donor_total_given ?? null,
+    has_given: row.donor_has_given ?? null,
     named_to_worker: row.donor_named_to_worker,
   };
 }

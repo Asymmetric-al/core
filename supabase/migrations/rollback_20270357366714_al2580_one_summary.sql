@@ -1,0 +1,469 @@
+-- AL-2580. Restores the readers and the end of an import, only while no import keeps a count
+-- of rows without a result or saved in part: these counts can't be worked out again.
+-- LOCK TABLE takes the strongest lock of this file first, so it never waits for a stronger one.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = '';
+
+LOCK TABLE public.imports_migration_imports IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM public.imports_migration_imports WHERE no_result_count <> 0 OR partly_saved_count <> 0) THEN
+    RAISE EXCEPTION 'imports: counts of open rows still in use' USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_rights text[];
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_runs_check boolean;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
+  PERFORM tenant_guard.require_import_reader(v_ctx);
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  v_rights := authz.assignment_capabilities(v_ctx.assignment_id);
+  -- Confirm compares the checked file and columns. Only a finished check needs that.
+  v_runs_check := 'imports.run' = ANY(v_rights)
+    AND v_import.plan_revision IS NOT NULL AND v_import.confirmed_at IS NULL;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'started_by_name', tenant_guard.import_person_name(v_import.tenant_id, v_import.created_by),
+    'shown_status', tenant_guard.shown_import_status(v_import),
+    'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id)
+      || CASE WHEN v_runs_check THEN pg_catalog.jsonb_build_object(
+           'file_id', v_import.file_id, 'file_type', v_import.file_type,
+           'mapping_version', v_import.mapping_version)
+         ELSE '{}'::jsonb END,
+    'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
+    'stopped_for', CASE WHEN v_import.importing_stopped = 'authority_lost'
+                        THEN tenant_guard.import_person_name(v_import.tenant_id, v_import.confirmed_by) END,
+    'people', CASE WHEN v_import.confirmed_at IS NULL AND v_import.plan_revision IS NOT NULL
+                        AND v_import.needs_fixing_count + coalesce(v_import.needs_decision_count, 0) = 0
+                   THEN tenant_guard.count_import_people(v_import) END,
+    'waits_for', CASE WHEN v_import.status = 'waiting_to_start' THEN coalesce(
+      (SELECT pg_catalog.jsonb_build_object(
+                'job', CASE WHEN j.import_id IS NULL THEN 'first_importer' ELSE 'import' END,
+                'kind', j.kind, 'started_at', j.started_at, 'started_by', j.started_by_name)
+         FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+        ORDER BY j.import_id NULLS LAST
+        LIMIT 1),
+      (SELECT pg_catalog.jsonb_build_object(
+                'job', 'older_import', 'kind', NULL, 'started_at', NULL, 'started_by', NULL)
+         FROM public.imports_migration_imports AS i
+        WHERE i.tenant_id = v_import.tenant_id
+          AND i.environment = v_import.environment
+          AND i.status = 'waiting_to_start'
+          AND (i.confirmed_at, i.id) < (v_import.confirmed_at, v_import.id)
+        LIMIT 1)) END,
+    'check_opened', EXISTS (
+      SELECT FROM public.imports_migration_plan_revisions AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.revision = v_import.checking_revision),
+    'mapping', (
+      SELECT tenant_guard.import_mapping_choices(m)
+        FROM public.imports_migration_mapping_versions AS m
+       WHERE ('imports.prepare' = ANY(v_rights) OR v_runs_check)
+         AND m.tenant_id = v_import.tenant_id
+         AND m.environment = v_import.environment
+         AND m.import_id = v_import.id
+         AND m.version = v_import.mapping_version),
+    'left_out_fields', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+               ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
+        FROM public.imports_migration_left_out_fields AS l
+       WHERE ('imports.prepare' = ANY(v_rights)
+              -- Whoever confirmed agreed to leave these fields out.
+              OR ('imports.run' = ANY(v_rights) AND v_import.confirmed_by = v_ctx.actor_id
+                  AND l.reason_code = 'confirmer_cannot_edit'))
+         AND l.tenant_id = v_import.tenant_id
+         AND l.environment = v_import.environment
+         AND l.import_id = v_import.id));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_imports(p_tenant_id uuid, p_needs_attention boolean, p_kind text, p_status text, p_started_by uuid, p_from date, p_to date, p_page integer, p_page_size integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_zone text;
+  v_answer jsonb;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.view');
+
+  IF (p_needs_attention IS NOT NULL AND p_page >= 1 AND p_page_size BETWEEN 1 AND 100) IS NOT TRUE THEN
+    RAISE EXCEPTION 'imports: this page of the list cannot be read'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_zone := private.imports_ministry_time_zone(v_ctx.tenant_id);
+
+  WITH listed AS MATERIALIZED (
+    SELECT i.id, i.kind, i.name, i.created_by, i.created_at, i.row_count,
+           tenant_guard.shown_import_status(i) AS status,
+           CASE WHEN i.started_at IS NOT NULL THEN
+             pg_catalog.jsonb_build_object(
+               'added', i.written_count,
+               'not_added', i.not_written_count,
+               'filled_in', i.filled_in_count,
+               'not_filled_in', i.not_filled_in_count,
+               'no_change', coalesce(i.no_change_count, 0),
+               'kept', coalesce(i.kept_count, 0) - coalesce(i.update_count - i.fill_in_count, 0)
+                       + i.kept_outcome_count,
+               'left_out', coalesce(i.left_out_count, 0),
+               'held', coalesce(i.held_count, 0))
+           END AS outcomes
+      FROM public.imports_migration_imports AS i
+     WHERE i.tenant_id = v_ctx.tenant_id
+       AND i.environment = private.imports_environment()
+       AND i.kind IN ('people_import', 'gift_file', 'switch_run')
+  ), starters AS MATERIALIZED (
+    SELECT s.created_by AS id, r.is_protected,
+           CASE WHEN r.is_protected THEN NULL
+                ELSE NULLIF(private.profile_display_name(s.created_by), s.created_by::text) END AS name
+      FROM (SELECT DISTINCT l.created_by FROM listed AS l) AS s
+     CROSS JOIN LATERAL (
+       SELECT EXISTS (
+                SELECT FROM public.account_links AS a
+                  JOIN public.parties AS p ON p.tenant_id = a.tenant_id AND p.id = a.party_id
+                 WHERE a.tenant_id = v_ctx.tenant_id
+                   AND a.user_id = s.created_by
+                   AND (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE) AS is_protected
+     ) AS r
+  ), matched AS MATERIALIZED (
+    SELECT l.*
+      FROM listed AS l
+     WHERE (NOT p_needs_attention OR l.status IN ('needs_attention', 'stopped', 'failed'))
+       AND (p_kind IS NULL OR l.kind = p_kind)
+       AND (p_status IS NULL OR l.status = p_status)
+       AND (p_started_by IS NULL
+            OR l.created_by = p_started_by
+            OR NOT EXISTS (
+                 SELECT FROM starters AS s WHERE s.id = p_started_by AND NOT s.is_protected))
+       AND (p_from IS NULL OR (l.created_at AT TIME ZONE v_zone)::date >= p_from)
+       AND (p_to IS NULL OR (l.created_at AT TIME ZONE v_zone)::date <= p_to)
+  ), counted AS (
+    SELECT pg_catalog.count(*)::integer AS total FROM matched
+  ), asked AS (
+    SELECT c.total,
+           LEAST(p_page, GREATEST(1, pg_catalog.ceil(c.total::numeric / p_page_size)::integer)) AS page
+      FROM counted AS c
+  ), shown AS (
+    SELECT m.*
+      FROM matched AS m
+     ORDER BY m.created_at DESC, m.id DESC
+    OFFSET (SELECT (a.page - 1)::bigint * p_page_size FROM asked AS a)
+     LIMIT p_page_size
+  )
+  SELECT pg_catalog.jsonb_build_object(
+           'outcome', 'found',
+           'tenant_id', v_ctx.tenant_id,
+           'time_zone', v_zone,
+           'any', EXISTS (SELECT FROM listed),
+           'total', a.total,
+           'page', a.page,
+           'kinds', (
+             SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT l.kind), '[]'::jsonb) FROM listed AS l),
+           'statuses', (
+             SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT l.status), '[]'::jsonb) FROM listed AS l),
+           'people', (
+             SELECT coalesce(pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object('id', s.id, 'name', s.name)
+                      ORDER BY pg_catalog.lower(s.name) NULLS LAST, s.id), '[]'::jsonb)
+               FROM starters AS s
+              WHERE NOT s.is_protected),
+           'imports', (
+             SELECT coalesce(pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object(
+                        'id', p.id,
+                        'kind', p.kind,
+                        'name', p.name,
+                        'status', p.status,
+                        'started_by_name', s.name,
+                        'created_at', p.created_at,
+                        'row_count', p.row_count,
+                        'outcomes', p.outcomes,
+                        'reversal_deadline', NULL)
+                      ORDER BY p.created_at DESC, p.id DESC), '[]'::jsonb)
+               FROM shown AS p
+               JOIN starters AS s ON s.id = p.created_by))
+    INTO STRICT v_answer
+    FROM asked AS a;
+
+  RETURN v_answer;
+END;
+$function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.import_has_unknown_rows(p_import public.imports_migration_imports)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT p_import.handed_out_to > 0 AND EXISTS (
+    SELECT
+      FROM public.imports_migration_staged_rows AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.plan_revision = p_import.plan_revision
+       AND NOT s.omitted_at_confirmation
+       AND s.position <= p_import.handed_out_to
+       AND s.position > p_import.handed_out_to - tenant_guard.import_chunk_size(p_import)
+       AND (s.planned IN ('new', 'fill_in')
+            OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+       AND NOT EXISTS (
+         SELECT FROM public.imports_migration_row_outcomes AS o
+          WHERE o.tenant_id = s.tenant_id
+            AND o.environment = s.environment
+            AND o.import_id = s.import_id
+            AND o.row_number = s.row_number));
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.end_import(p_import public.imports_migration_imports, p_code text, p_handed_out_to integer, p_wrote_part boolean)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_code text := coalesce(p_code, p_import.importing_stopped);
+  v_part boolean;
+  v_written boolean;
+  v_chunk integer;
+  v_request uuid;
+  v_next uuid;
+BEGIN
+  v_part := p_wrote_part IS NOT FALSE
+    OR (p_import.not_filled_in_count > 0 AND EXISTS (
+      SELECT FROM public.imports_migration_row_outcomes AS o
+       WHERE o.tenant_id = p_import.tenant_id
+         AND o.environment = p_import.environment
+         AND o.import_id = p_import.id
+         AND o.outcome = 'not_filled_in'
+         AND o.reason_code IN ('restriction_partly_saved', 'row_unfinished')));
+  v_written := v_part
+    OR p_import.written_count + p_import.filled_in_count + p_import.kept_saved_count > 0;
+
+  UPDATE public.imports_migration_imports AS i
+     SET status = CASE
+           WHEN i.status = 'waiting_to_start' AND v_code = 'repeated_failure' THEN 'failed'
+           WHEN i.status = 'waiting_to_start' THEN 'stopped'
+           WHEN v_written OR v_code = 'write_not_confirmed' THEN 'needs_attention'
+           WHEN v_code IN ('cancelled_by_person', 'stopped_by_person') THEN 'stopped'
+           WHEN v_code = 'repeated_failure' THEN 'failed'
+           ELSE 'needs_attention' END,
+         importing_stopped = v_code,
+         handed_out_to = p_handed_out_to,
+         writing_token = NULL,
+         part_saved = v_part,
+         finished_at = pg_catalog.clock_timestamp(),
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = p_import.tenant_id
+     AND i.environment = p_import.environment
+     AND i.id = p_import.id
+     AND i.status IN ('waiting_to_start', 'importing', 'stopping');
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  -- A delivery that was given up cannot carry the filing. Give it a fresh chunk after
+  -- all prior deliveries, so a completed lease never replays the last write as a filing.
+  IF p_import.written_count > 0 AND v_code <> 'authority_lost'
+     AND NOT tenant_guard.import_still_files_duplicates(p_import.tenant_id, p_import.id)
+     AND EXISTS (SELECT FROM tenant_guard.unfiled_import_rows(p_import)) THEN
+    SELECT coalesce(pg_catalog.max((r.context ->> 'chunk')::integer), 0) + 1
+      INTO v_chunk
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_import.tenant_id AND r.subject_type = 'import'
+       AND r.subject_id = p_import.id::text
+       AND r.context ->> 'planRevision' = p_import.plan_revision::text;
+
+    INSERT INTO public.workflow_dispatch_requests (
+      tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
+    ) VALUES (
+      p_import.tenant_id, 'imports-migration', 'workflows/chunk.requested', 'import', p_import.id::text,
+      'workflow-chunk/import/' || p_import.id::text || '/' || p_import.plan_revision::text || '/' || v_chunk::text,
+      pg_catalog.jsonb_build_object(
+        'planRevision', p_import.plan_revision, 'chunk', v_chunk, 'actorId', p_import.acting_profile_id)
+    ) RETURNING id INTO v_request;
+  END IF;
+
+  v_next := tenant_guard.request_next_import(p_import.tenant_id);
+  RETURN coalesce(v_request, v_next);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.give_up_running_import(p_import public.imports_migration_imports, OUT request_id uuid, OUT failure jsonb)
+ RETURNS record
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_unknown boolean;
+  v_code text;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  IF (p_import.status IN ('waiting_to_start', 'importing', 'stopping')) IS NOT TRUE
+     OR tenant_guard.import_has_open_request(p_import)
+     OR tenant_guard.import_is_being_written(p_import) THEN
+    RETURN;
+  END IF;
+
+  v_unknown := tenant_guard.import_has_unknown_rows(p_import);
+
+  IF p_import.look_up_requested OR NOT v_unknown THEN
+    v_code := CASE WHEN v_unknown THEN 'write_not_confirmed'
+                   WHEN p_import.status IN ('waiting_to_start', 'importing') THEN 'repeated_failure'
+                   ELSE p_import.importing_stopped END;
+    request_id := tenant_guard.end_import(p_import, v_code, p_import.handed_out_to, false);
+    IF v_code IN ('repeated_failure', 'write_not_confirmed') THEN
+      failure := pg_catalog.jsonb_build_object('import_id', p_import.id, 'code', v_code);
+    END IF;
+    RETURN;
+  END IF;
+
+  UPDATE public.imports_migration_imports AS i
+     SET status = 'stopping',
+         importing_stopped = coalesce(i.importing_stopped, 'repeated_failure'),
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = p_import.tenant_id
+     AND i.environment = p_import.environment
+     AND i.id = p_import.id
+  RETURNING i.* INTO v_import;
+
+  request_id := tenant_guard.request_import_look_up(v_import);
+END;
+$function$;
+
+DROP FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, integer, integer);
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+DROP FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, integer, integer);
+CREATE FUNCTION tenant_guard.settle_import_stop(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_is_sure boolean, p_wrote_part boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_unknown boolean;
+  v_reason text;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  v_import := v_held.import;
+
+  IF v_held.outcome NOT IN ('held', 'authority_lost') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  IF v_import.status = 'stopping' THEN
+    v_from := ((v_held.lease).chunk_key::bigint - 1) * (v_held.lease).chunk_size;
+    v_unknown := tenant_guard.import_has_unknown_rows(v_import);
+
+    IF v_import.writing_token IS NOT NULL THEN
+      RAISE EXCEPTION 'imports: close the batch before looking up writes' USING ERRCODE = '22023';
+    END IF;
+
+    IF p_is_sure IS TRUE AND v_unknown AND v_import.handed_out_to <> v_from + (v_held.lease).chunk_size THEN
+      RAISE EXCEPTION 'imports: the rows to look up are in another chunk' USING ERRCODE = '22023';
+    END IF;
+
+    PERFORM tenant_guard.end_import(
+      v_import,
+      CASE WHEN v_unknown AND p_is_sure IS NOT TRUE THEN 'write_not_confirmed' END,
+      CASE WHEN v_unknown AND p_is_sure IS TRUE THEN v_from::integer ELSE v_import.handed_out_to END,
+      p_wrote_part);
+  END IF;
+
+  SELECT i.importing_stopped
+    INTO v_reason
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_import.tenant_id
+     AND i.environment = v_import.environment
+     AND i.id = v_import.id;
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'settled', 'tenant_id', p_tenant_id, 'reason', v_reason,
+    'is_filing', tenant_guard.import_still_files_duplicates(p_tenant_id, v_import.id));
+END;
+$function$;
+REVOKE ALL ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean) TO service_role;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.settle_import_stop(p_expected_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_is_sure boolean, p_wrote_part boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT r.tenant_id INTO v_tenant
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
+
+  IF v_tenant IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
+  END IF;
+
+  RETURN tenant_guard.settle_import_stop(v_tenant, p_dispatch_request_id, p_fencing_token, p_is_sure, p_wrote_part);
+END;
+$function$;
+ALTER FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean) TO service_role;
+
+DROP TRIGGER imports_migration_imports_retain_open_rows ON public.imports_migration_imports;
+DROP FUNCTION private.retain_import_open_rows();
+DROP FUNCTION tenant_guard.import_results(public.imports_migration_imports);
+DROP FUNCTION tenant_guard.import_saved_part(public.imports_migration_imports);
+DROP FUNCTION tenant_guard.import_unknown_count(public.imports_migration_imports);
+DELETE FROM public.field_policies WHERE record_type = 'imports_migration_imports' AND field_key IN ('no_result_count', 'partly_saved_count');
+ALTER TABLE public.imports_migration_imports DROP COLUMN no_result_count, DROP COLUMN partly_saved_count;
+
+COMMIT;

@@ -121,8 +121,7 @@ async function readPartner(
 ): Promise<MissionaryPortalTaskRow["donor"]> {
   try {
     const { data, error } = await sessionClient
-      .rpc("missionary_own_partners", { p_donor_ids: [donorId] })
-      .select("id, name, email, avatar_url, named_to_worker")
+      .rpc("missionary_supporter_names", { p_donor_ids: [donorId] })
       .maybeSingle();
 
     if (error && error.code !== "PGRST116") {
@@ -132,8 +131,14 @@ async function readPartner(
     }
 
     return data
-      ? { ...data, named_to_worker: data.named_to_worker ?? null }
-      : null;
+      ? { ...data, named_to_worker: true }
+      : {
+          id: donorId,
+          name: null,
+          email: null,
+          avatar_url: null,
+          named_to_worker: false,
+        };
   } catch (error) {
     logApiError("missionary_portal.task_donor_enrichment", error);
 

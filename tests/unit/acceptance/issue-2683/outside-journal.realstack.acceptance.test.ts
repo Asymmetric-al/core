@@ -196,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT r.rolname, c.relname
              FROM pg_catalog.pg_roles AS r, pg_catalog.pg_class AS c
             WHERE r.rolname IN ('anon', 'authenticated', 'service_role', 'tenant_guard')
-              AND c.oid IN ('private.outside_journal_kinds'::regclass, 'private.outside_journal_records'::regclass)
+              AND c.oid IN ('private.outside_journal_kinds'::regclass, 'private.outside_journal_records'::regclass, 'private.outside_journal_sources'::regclass)
               AND has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')`,
         ),
       ).resolves.toEqual([]);
@@ -226,6 +226,11 @@ describe.skipIf(!ADMIN_URL)(
         },
         {
           relname: "outside_journal_records",
+          relrowsecurity: true,
+          relforcerowsecurity: true,
+        },
+        {
+          relname: "outside_journal_sources",
           relrowsecurity: true,
           relforcerowsecurity: true,
         },

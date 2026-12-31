@@ -36,7 +36,7 @@ const partner: Donor = {
   id: "retry-a",
   name: "Avery Stone",
   initials: "AS",
-  type: "Individual",
+  type: "Person",
   status: "Active",
   total_given: 100,
   last_gift_date: null,
@@ -237,7 +237,7 @@ test("frees Try again and announces again when the reload fails with the same me
   expect(fixture.reload).toHaveBeenCalledOnce();
 });
 
-test("keeps focus on Retry over loaded partners while it asks once, and frees it when that fails too", async () => {
+test("keeps focus on Try again after a failed refresh while it asks once, and frees it when that fails too", async () => {
   const pending = Promise.withResolvers<Response>();
   fixture.reload.mockReturnValueOnce(pending.promise);
   fixture.firstReadFails = false;
@@ -250,20 +250,26 @@ test("keeps focus on Retry over loaded partners while it asks once, and frees it
       error: Object.assign(new Error("Unavailable"), { status: 500 }),
     });
   await act(async () => render(page()));
-  const button = await screen.findByRole("button", { name: "Retry" });
+  const button = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByRole("alert").textContent).toContain("Unavailable");
+  expect(screen.queryByText("Avery Stone")).toBeNull();
   button.focus();
   fireEvent.click(button);
-  await waitFor(() => expect(button.textContent).toContain("Trying again"));
+  await waitFor(() =>
+    expect(button.getAttribute("aria-disabled")).toBe("true"),
+  );
   fireEvent.click(button);
   expect(fixture.reload).toHaveBeenCalledOnce();
-  expect(screen.getByText("Avery Stone")).toBeTruthy();
+  expect(screen.queryByText("Avery Stone")).toBeNull();
 
   await act(async () =>
     pending.resolve(Response.json({ error: "Unavailable" }, { status: 500 })),
   );
-  await waitFor(() => expect(button.textContent).toBe("Retry"));
+  await waitFor(() =>
+    expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+  );
   expect(document.activeElement).toBe(button);
-  expect(screen.getByText("Avery Stone")).toBeTruthy();
+  expect(screen.queryByText("Avery Stone")).toBeNull();
 });
 
 async function renderLoadedRoster(hasMore = false) {
@@ -282,7 +288,7 @@ async function loseConnection(): Promise<Response> {
 }
 
 test.each(["before", "during"])(
-  "warns over loaded partners when going offline %s a refresh until one resumed read succeeds",
+  "hides loaded partners when going offline %s a refresh until one resumed read succeeds",
   async (when) => {
     await renderLoadedRoster();
 
@@ -305,20 +311,23 @@ test.each(["before", "during"])(
       }),
     );
     const notice = await screen.findByRole("alert");
-    expect(notice.textContent).toContain("may be out of date");
-    expect(screen.getByText("Avery Stone")).toBeTruthy();
+    expect(notice.textContent).toContain("Your connection was lost.");
+    expect(screen.queryByText("Avery Stone")).toBeNull();
     const paused = client.getQueryCache().find({ queryKey: key })?.promise;
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", { name: "Try again" });
     retry.focus();
     fireEvent.click(retry);
     fireEvent.click(retry);
     expect(read).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
 
     act(() => onlineManager.setOnline(true));
-    await waitFor(() => expect(retry.textContent).toContain("Trying again"));
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledTimes(when === "during" ? 2 : 1),
+    );
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(retry);
     expect(screen.getByRole("alert")).toBe(notice);
-    expect(screen.getByText("Avery Stone")).toBeTruthy();
+    expect(screen.queryByText("Avery Stone")).toBeNull();
     fireEvent.click(retry);
     await act(async () => {
       resumed.resolve(

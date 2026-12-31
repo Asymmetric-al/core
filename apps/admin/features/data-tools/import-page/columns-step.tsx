@@ -29,7 +29,7 @@ import { checkRows, confirmColumns, readImport, refusalOf } from "./import-api";
 import type { ColumnChoice, GivenRules } from "./import-api";
 import type { Decision, KeptColumns, Mapping } from "./kept-step";
 import { LeaveOutSeveral } from "./leave-out-several";
-import { Choice, SubmitButton } from "./parts";
+import { ResetEdits, Choice, SubmitButton } from "./parts";
 import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
 
@@ -232,6 +232,9 @@ export function ColumnsStep({
   const { sources } = prepared;
   const answer = sources && (draft.source ?? answerBefore(sources));
 
+  const [reviewed, setReviewed] = useState<number>();
+  const resetEdits = mapping.hasEdits === true && reviewed === view.revision;
+  const needsReview = mapping.hasEdits === true && !resetEdits;
   const refused = mapping.columns.filter((each) => each.refused !== undefined);
 
   const fieldsByKey = new Map(
@@ -375,6 +378,7 @@ export function ColumnsStep({
             columns,
             source,
             addressService,
+            resetEdits,
           );
           partSaved(revision);
 
@@ -443,7 +447,7 @@ export function ColumnsStep({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (busy) {
+        if (busy || needsReview) {
           return;
         }
 
@@ -546,10 +550,18 @@ export function ColumnsStep({
       {lacksDecision ? (
         <FieldError id={`${id}-missing`}>{COLUMN_WORDS.confirmEach}</FieldError>
       ) : null}
+      {mapping?.hasEdits ? (
+        <ResetEdits
+          checked={resetEdits}
+          onChange={(checked) =>
+            setReviewed(checked ? view.revision : undefined)
+          }
+        />
+      ) : null}
       <BeforeNext id={`${id}-open`} points={points} />
       <SubmitButton
         busy={busy}
-        waits={points.length > 0}
+        waits={points.length > 0 || needsReview}
         busyText={COLUMN_WORDS.checking}
         describedBy={
           points.length === 0

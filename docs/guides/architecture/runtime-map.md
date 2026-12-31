@@ -192,6 +192,16 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/connection/confirm`                     | Node.js (no `runtime` segment export) | Caller-session confirmation of a company (`withOperation`)              |
 | admin      | `/api/admin/accounting/connection/quickbooks/callback`         | Node.js (no `runtime` segment export) | Caller-session return from QuickBooks (`withOperation`)                 |
 | admin      | `/api/admin/accounting/connection/xero/callback`               | Node.js (no `runtime` segment export) | Caller-session return from Xero (`withOperation`)                       |
+| admin      | `/api/admin/agents`                                            | Node.js (no `runtime` segment export) | Caller-session agents, list and make (`withOperation`)                  |
+| admin      | `/api/admin/agents/connections`                                | Node.js (no `runtime` segment export) | Caller-session list of an agent’s programs (`withOperation`)            |
+| admin      | `/api/admin/agents/connections/allow`                          | Node.js (no `runtime` segment export) | Caller-session permission for one program (`withOperation`)             |
+| admin      | `/api/admin/agents/connections/end`                            | Node.js (no `runtime` segment export) | Caller-session end of one connection (`withOperation`)                  |
+| admin      | `/api/admin/agents/connections/refuse`                         | Node.js (no `runtime` segment export) | Caller-session refusal of a program’s request (`withOperation`)         |
+| admin      | `/api/admin/agents/connections/start`                          | Node.js (no `runtime` segment export) | Caller-session look at a program’s request (`withOperation`)            |
+| admin      | `/api/admin/agents/programs/end`                               | Node.js (no `runtime` segment export) | Caller-session end of a program’s connections (`withOperation`)         |
+| admin      | `/api/admin/agents/rights`                                     | Node.js (no `runtime` segment export) | Caller-session change of an agent’s rights (`withOperation`)            |
+| admin      | `/api/admin/agents/stop`                                       | Node.js (no `runtime` segment export) | Caller-session stop of one agent (`withOperation`)                      |
+| admin      | `/api/admin/agents/stop-all`                                   | Node.js (no `runtime` segment export) | Caller-session stop of every agent (`withOperation`)                    |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |
@@ -236,6 +246,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/imports/[importId]/plan`                | Node.js (no `runtime` segment export) | Caller-session check of the rows (`withImportsOperation`)               |
 | admin      | `/api/admin/data-tools/imports/[importId]/problems`            | Node.js (no `runtime` segment export) | Caller-session rows that need fixing (`withImportsOperation`)           |
 | admin      | `/api/admin/data-tools/imports/[importId]/rows`                | Node.js (no `runtime` segment export) | Caller-session rows of one review group (`withImportsOperation`)        |
+| admin      | `/api/admin/data-tools/imports/[importId]/edits`               | Node.js (no `runtime` segment export) | Caller-session problem cell corrections (`withImportsOperation`)        |
+| admin      | `/api/admin/data-tools/imports/[importId]/download`            | Node.js (no `runtime` segment export) | Prepare-only file row workbook (`withImportsOperation`)                 |
 | admin      | `/api/admin/data-tools/imports/[importId]/decisions`           | Node.js (no `runtime` segment export) | Caller-session decision about rows (`withImportsOperation`)             |
 | admin      | `/api/admin/data-tools/imports/[importId]/confirm`             | Node.js (no `runtime` segment export) | Caller-session Confirm of an import (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports/[importId]/end`                 | Node.js (no `runtime` segment export) | Caller-session Cancel or Stop of an import (`withImportsOperation`)     |
@@ -456,7 +468,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
-| donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Anonymous giving config read (`W8-R18`), anon client                    |
+| donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Giving config (`W8-R18`) or the state of one payment, service client    |
 | donor      | `/api/checkout/restart`                                        | Node.js (no `runtime` segment export) | Own stopped monthly gift, what the checkout suggests, service client    |
 | donor      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | donor      | `/api/donate`                                                  | Node.js (no `runtime` segment export) | Stripe SDK, admin client                                                |

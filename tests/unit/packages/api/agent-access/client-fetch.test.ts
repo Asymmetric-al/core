@@ -238,6 +238,48 @@ describe("reading a program's document", () => {
     });
   });
 
+  it("tells the program's server nothing of Core's own traces while Sentry runs", async () => {
+    vi.stubEnv("SENTRY_DSN", "https://public@example.invalid/1");
+    vi.stubEnv("NODE_ENV", "development");
+    const Sentry = await import("@sentry/nextjs");
+    await import("../../../../../apps/admin/sentry.server.config");
+    const client = Sentry.getClient();
+    const transport = client?.getTransport();
+    assert.exists(client);
+    assert.exists(transport);
+    vi.spyOn(transport, "send").mockResolvedValue({});
+
+    const headersOf = async (clientId: string) => {
+      answer = json({ ...document, client_id: clientId });
+
+      const { ok } = await Sentry.startSpan(
+        { name: "connect" },
+        async () => await read(clientId),
+      );
+
+      expect(ok).toBe(true);
+
+      return Object.keys(local.requests.at(-1)?.headers ?? {});
+    };
+
+    try {
+      expect((await headersOf(CLIENT)).toSorted()).toEqual([
+        "accept",
+        "accept-encoding",
+        "connection",
+        "host",
+        "user-agent",
+      ]);
+
+      client.getOptions().tracePropagationTargets = ["127.0.0.1"];
+      const told = await headersOf(`https://${HOST}/other.json`);
+      expect(told).toEqual(expect.arrayContaining(["sentry-trace", "baggage"]));
+    } finally {
+      await Sentry.close(1);
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     ["loopback", "127.0.0.1", 4],
     ["every address of the machine", "0.0.0.0", 4],

@@ -73,16 +73,32 @@ export const storedPlan = (
   plan: ImportStagedPlan,
   decisionsFrom: number | null,
   use: ColumnUse,
+  hasEdits = false,
 ): string =>
   JSON.stringify({
     ...plan,
     schemaVersion: 3,
     rulesVersion: CELL_RULES_VERSION,
     decisionsFrom,
+    ...(hasEdits && { hasEdits }),
     use,
   });
 
+const editedPlanSchema = z.object({
+  sourceRef: z.string(),
+  sourceDigest: z.string(),
+});
+
+export const editedStoredPlan = (content: string) =>
+  editedPlanSchema.safeParse(JSON.parse(content)).data;
+
 export const currentStoredPlan = (
   content: string,
-): ImportStagedPlan | undefined =>
-  planSchema.safeParse(JSON.parse(content)).data;
+  sourceDigest?: string,
+): ImportStagedPlan | undefined => {
+  const plan = z.looseObject({}).safeParse(JSON.parse(content)).data;
+
+  return planSchema.safeParse(
+    sourceDigest === undefined ? plan : { ...plan, sourceDigest },
+  ).data;
+};

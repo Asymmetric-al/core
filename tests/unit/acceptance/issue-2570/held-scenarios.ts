@@ -398,6 +398,7 @@ export function describeHeldRows(
           nextAfterRow: undefined,
           notOpen: undefined,
           reasons: undefined,
+          seesCells: true,
           rows: FOUR.map((kind, index) => {
             const name = personName(kind, index + 2);
 

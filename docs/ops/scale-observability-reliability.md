@@ -301,16 +301,17 @@ because `replay` believes the store. So a hosted store needs a login of its own
 for the one database that writes, files that nobody can change once they are
 there, and a person who reads the list of `replay` before `--apply`.
 
-It holds two kinds of decision. Every other row of the table in step 4 stays hand
+It holds three kinds of decision. Every other row of the table in step 4 stays hand
 work, a monthly gift that staff or the provider ended among them.
 
-| Decision                       | Recorded when                                                                                   |
-| ------------------------------ | ----------------------------------------------------------------------------------------------- |
-| An organization was closed     | `public.tenants.status` becomes `closed`                                                        |
-| A donor stopped a monthly gift | `public.recurring_groups.commitment_status` becomes `stop_pending` with `cancel_kind` = `donor` |
+| Decision                               | Recorded when                                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| An organization was closed             | `public.tenants.status` becomes `closed`                                                        |
+| A donor stopped a monthly gift         | `public.recurring_groups.commitment_status` becomes `stop_pending` with `cancel_kind` = `donor` |
+| A Support conversation was transferred | An authorized handover creates a private intake from Support                                    |
 
 Triggers write the record into `private.outside_journal_records` in the
-transaction of the decision: the kind, the organization, the monthly gift and the
+transaction of the decision: the kind, the organization, an opaque subject and the
 time. No name, address or amount goes there or into the store. The rows stay in
 the database for good. Never delete one by hand: `write` counts them, and refuses
 a database that lacks one.
@@ -321,6 +322,7 @@ a database that lacks one.
 bun run outside-journal start --database-url-env NAME <store>
 bun run outside-journal write --database-url-env NAME <store> [--keep-days N] [--take-over]
 bun run outside-journal expect-restore <store>
+bun run outside-journal resume-original --database-url-env NAME <store>
 bun run outside-journal replay --database-url-env NAME <store> [--apply] [--older-backup] [--leave-out POSITIONS]
 ```
 
@@ -344,6 +346,9 @@ login is `postgres`: no other role can reach the tables.
   database can start to write until its replay is complete. It needs no database.
   It can't stop a `write` that is already under way: first stop whatever runs
   `write`, and wait until the last run has ended.
+- **`resume-original`** is for a cancelled restore with a newer confidential
+  decision on the original writer. Follow the cancellation steps below.
+  It publishes the current checkpoint and invalidates earlier approvals.
 - **`replay`** applies every decision in the store that the database lacks, in
   one transaction. Without `--apply` it changes nothing and says what it would
   do: read that list first. With `--apply` it refuses a database that is already
@@ -358,12 +363,19 @@ login is `postgres`: no other role can reach the tables.
   `--apply` to read its list, and go on. Just before it commits, it looks at the
   store once more and refuses if that has changed. A decision that arrives later
   is not in its list, and the next `write` refuses.
-  `--older-backup` admits a backup from before the journal started; the decisions
-  between the two are not in it.
+  `--older-backup` allows closure and stop replay on a pre-start copy. That
+  copy cannot prove the missing interval, complete or take over.
 
-**Leave out a decision that was itself the damage.** If you restore because an
-organization was closed by mistake, the journal holds that closing too, and
-`replay` would repeat it. Its list starts each line with a position. Give the
+**Record every omission.** You may leave out a mistaken closure or gift stop.
+For a legitimate stop with an unfinished checkout, first follow the steps
+under “Can't be applied yet” below. Omit that stop only after confirming
+the subscription has ended in Stripe and recording the evidence. Use the
+same positions on each applicable dry run, including the separate review
+copy, and on the matching application. Never omit a restricted decision.
+
+If you restore because an organization was closed by mistake, the journal
+holds that closing too, and `replay` would repeat it. Its list starts each
+line with a position. Give the
 wrong ones to both runs, for example `--leave-out 7,12`. The organization then
 stays open, and it can be closed for good later. A backup that already holds the
 decision is refused: take an earlier one. A decision once applied can't be taken
@@ -376,8 +388,9 @@ open: they were settled when it closed. The same holds for payments, refunds and
 Stripe events that the backup shows as unfinished. The usual command would refuse
 to close over them; `replay` does not. They stay on the list for the table in
 step 4, like those of every other organization. To have them finished before the
-organization closes, give the closing to `--leave-out`, bring its payments up to
-date, and close it with the usual command.
+organization closes, document the temporary deferral, give that position to
+`--leave-out` on the review and application runs, bring its payments up to
+date and close it with the usual command before reopening.
 
 `replay` stops a gift through the donor's own stop, with the time of the first
 one, and asks the provider again. If the subscription had already ended there,
@@ -393,8 +406,8 @@ at the provider.
   there if it is still active, or the donor is charged again. `replay` names the
   gift until the request is sent again or Core knows that the subscription has
   ended. So if you lost the list, run `replay` without `--apply` once more.
-- **"Can't be applied yet"** names a gift that the backup holds unfinished, for
-  example while its checkout was still open. Once the new project answers, send
+- **"Can't be applied yet"** can include a restricted decision, which must
+  follow the procedure below. For a gift with an unfinished checkout, send
   the events of that subscription again from Stripe, then run `replay --apply`
   again. As long as one gift waits, `write` is refused, and new decisions have no
   copy outside the database. So if a gift can't be brought up to date, end its
@@ -405,19 +418,128 @@ at the provider.
   `public.recurring_execution_legs` in the old project, or by its start date in
   Stripe, and end it there.
 
+### A restricted decision must be settled before opening
+
+This rehearsal covers new Support handovers only while all three kinds are on.
+It does not cover earlier transfers, direct email intakes, files, disposal or
+new claims to access. Do not put a name, address, message, case, conversation
+key or the identity of a carer into a restore ticket or log. Keep the bucket,
+the dump and the detailed comparison under separate, restricted custody.
+The report gives a position for a restricted decision. Use that position only
+in the confidential review. General operators get no case lookup.
+These six steps assume an active journal. For a hosted project that has never
+had one, follow the manual procedure in step 4 of “Restoring A Hosted Database”.
+A missing or damaged journal is never a reason to switch to that procedure.
+
+1. **Prepare a recoverable copy.** Isolate the source from application writes
+   and drain in-flight transfers and mail before the final `write`. Collect
+   any donor stops through cutover. Finish the write, take a confidential
+   backup after it, and keep its time and the outside generation. A changed
+   handover, case link, participant, receiver, emergency grant, review or
+   reply can require another write and backup. Repeat both when someone
+   appoints or removes a receiver, even if that person is inactive. Also
+   repeat both if a login with access becomes linked to the worker on the
+   case or that link ends.
+   Keep backups through the retention window. A record past the head can
+   mean an interrupted write. Finish on the original writer before raising
+   the generation if possible.
+2. **Keep every restored target isolated.** Deny all ordinary reads and writes,
+   including search, exports, previews, caches, mail and jobs. Check that the
+   old credentials cannot reach it. Run `expect-restore` for each attempt
+   to put a candidate back in service.
+   Match the intended database and bucket. Run `replay` first and read its
+   report. A dry run rolls back. Applying can settle unrelated closures and
+   donor stops while a restriction waits. Never use `--leave-out` for it.
+   A closure must name the same organization in both fields. The script
+   refuses a malformed record before applying anything. Preserve the
+   suspect store and locate an intact copy. Never relabel a record.
+3. **Reconcile privately.** If a public copy survives, the private original
+   or withdrawn mail is missing, a provider message ID differs from the
+   sealed original, access differs or coverage is uncertain,
+   keep the target offline. Discard that isolated attempt and use a verified
+   later backup. Even if the old writer is lost, a backup holding the last
+   matching checkpoint can pass. The journal cannot reconstruct a body or
+   grant. Do not create another case, delete records, repeat a transfer as
+   another person, change a marker by hand or treat an empty inbox as proof.
+4. **Confirm authority separately.** The authorized custodians must account
+   for every change through cutover, including before start and after the
+   complete-to time. Check access terminations, worker links, current
+   participants, emergency access and its reviews, recipients, replies,
+   file custody and later withdrawals against independent evidence.
+   A matching checkpoint proves the state at the cut only. Without a
+   trustworthy interval or matching copy, stay offline.
+5. **Keep readers off the candidate.** Opening the first page can mark a
+   reply read and invalidate the comparison. For authorized content checks,
+   restore a separate isolated copy of the same backup, even if the old
+   writer is gone. Use the same generation and intact journal. Require a
+   successful dry `replay` on the review copy before reading. Include the
+   same documented omissions for closures and stops. Never run
+   `expect-restore`, `resume-original`, `replay --apply` or `write` for that
+   copy. Only a currently authorized person using the normal human route
+   may inspect the thread. Confirm ordinary staff cannot find, count or export it
+   and only the neutral notice remains at the old address. Preserve the
+   private access log under restricted custody and retire the review copy
+   without carrying any changes back. If someone opened the candidate,
+   keep it offline and start again from the untouched backup with a fresh
+   generation. Never reset an unread flag or remove an opening log.
+6. **Verify the same target again.** Require successful `replay --apply` for
+   the expected generation, a clean dry run and `write --take-over` before
+   opening. Resolve the other rows of step 4 too. Keep isolation until then.
+   Any change invalidates review. Re-establish the cut and check again.
+   The script serializes journal commands on one database. It cannot stop
+   a second database or a reader with working credentials.
+
+The private source map gives a conversation a fresh random key, even when
+another conversation had the same Support address. Only the original handover
+can move that key to the intake. The writer keeps its comparison of sealed
+messages and access inside Postgres. Only a random checkpoint goes in the
+head. The comparison includes expired decisions retained locally. Preserve
+all three private journal tables. A two-kind bucket or backup lacks coverage.
+Use fresh disposable fixtures for this version. The guarded rollback applies
+only before activation. After activation preserve evidence and repair forward.
+
 **To rehearse a replay,** use a copy of the bucket and a restored copy of the
 database that you throw away afterwards. `replay --apply` asks the provider to
 end subscriptions as soon as workers run on that database, so none may.
-`expect-restore` on the live store stops the live database from writing. If that
-happened, run `replay` on the live database, check that it would apply nothing,
-then run `replay --apply` and `write`.
+`expect-restore` on the live store stops the live database from writing.
+
+**If the restore is cancelled**, stop all writers and isolate every candidate.
+Confirm independently that the original database is intact, has never been
+restored in place and is still the only source of live decisions. Two restores
+can share an identity. Have the custodians reconcile any changes since the
+last write, including access removals. If any of this is uncertain, keep
+everything offline and follow the confidential review above.
+
+The store may have accepted a new checkpoint even if the writer could not
+read it back. The database keeps both the previous proof and the pending
+one until it confirms which checkpoint is in the store. Never replace the
+head or edit the proofs by hand.
+
+1. On the original, run `replay`. Confirm there is nothing to apply or
+   omit. Run `replay --apply`. If it completes, run `write`.
+2. If only a restricted decision remains unsettled because the original
+   has newer activity, run `resume-original` on that database. It checks
+   the previous cut, the retained decisions and current containment.
+   After an interrupted write, every uploaded record must still match,
+   including records beyond the last checkpoint. The original can finish
+   numbering and uploading the remaining decisions. It advances the
+   generation again so a previously cleared copy cannot take over. It
+   never restores former access. If it refuses, stay offline.
+3. The command runs `write` before reporting success. If interrupted, keep
+   every copy offline. Check the generation and run a dry `replay` on the
+   original. If the original has already resumed, finish with `write`.
+   Otherwise repeat the cancellation checks from step 1. Stop if the
+   evidence disagrees. Never use `--take-over` to force a resumption.
+4. Confirm a clean dry `replay`, take a new restricted backup and retire the
+   candidates before restarting the original. Never run `resume-original`
+   on a restored or review copy.
 
 ### When it refuses
 
 | Message                                                   | What to do                                                                                                                                                                                                                                                                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Another database writes to this store                     | Find out which of the two is the live one before you run anything else. If it is this one, complete its replay and run `write --take-over`. If not, leave it alone                                                                                                                                                  |
-| This database has not applied generation N                | Run `replay`, then `replay --apply`. After a restore that was called off, run them on the old database                                                                                                                                                                                                              |
+| This database has not applied generation N                | Run `replay`, then `replay --apply`. For a cancelled restore, follow the original-writer checks above before resuming.                                                                                                                                                                                              |
 | The store holds decisions that this database lacks        | If this database was restored, `expect-restore` was forgotten, or the old database wrote once more after it: stop that one, run `expect-restore`, then `replay` and `replay --apply`. If it was not, another database wrote to this store: go on as in the next row                                                 |
 | The store holds another record at position N              | Two databases wrote to this store. Stop the one that is not live. On the live one run `expect-restore`, `replay`, `replay --apply` and `write --take-over`. It repeats the other one's decisions and adds its own after them, so read the list of `replay` and leave out what was never meant for the live database |
 | The journal is off in this database                       | For `replay`: a backup from before the journal needs `--older-backup`. Any other database is the wrong one                                                                                                                                                                                                          |
@@ -425,24 +547,15 @@ then run `replay --apply` and `write`.
 | This database is complete for generation N                | This database has answered for this restore already, also if the last run was cut off after it had saved: read its list with `replay` without `--apply`, and go on. After a new restore, run `expect-restore` first                                                                                                 |
 | canceling statement due to lock timeout                   | Somebody else holds a row or a table that the run needs. Nothing was changed. Run it again                                                                                                                                                                                                                          |
 | The store changed during this run                         | For `write`: run it again. For `replay`: another database still writes. Stop it, then run `replay` again                                                                                                                                                                                                            |
-| The store holds no `records/...`                          | A decision was lost. Do not go on with this store: use the table in step 4, then start over                                                                                                                                                                                                                         |
+| The store holds no `records/...`                          | A decision was lost. Keep the target offline and find a complete copy                                                                                                                                                                                                                                               |
+| The store listing disagrees with the records read         | Keep the target offline. Stop the old writer and check for a missing record, even after the last checkpoint. Find a complete copy before replay or takeover.                                                                                                                                                        |
 | This database belongs to another journal                  | If the journal was started over after this backup, see below. If not, it is the wrong store or the wrong database                                                                                                                                                                                                   |
 | This database already answers for a later generation      | An old copy of the store, or the wrong one                                                                                                                                                                                                                                                                          |
 | This backup is older than the journal reaches             | Decisions expired that the backup lacks. Use the table in step 4                                                                                                                                                                                                                                                    |
 
-**To start over,** delete the rows of `private.outside_journal_kinds` and
-`private.outside_journal_records` in the live database, and run `start` with a
-new bucket. Keep the old bucket as long as a backup from before that day may
-still be restored. Such a backup belongs to the old journal, and the new store
-refuses it. After restoring one:
-
-1. With the old bucket, run `expect-restore`, `replay` and `replay --apply`. If
-   the old store lost a decision, use the table in step 4 instead.
-2. Delete the rows of the two tables in the restored database.
-3. With the new bucket, run `expect-restore`, then `replay --older-backup`, then
-   the same with `--apply`.
-4. Go through the table in step 4 for the time between the old store's
-   complete-to time and the start of the new journal.
+**A gap between journals cannot be certified.** Keep the old database and
+store intact. A restart into a fresh bucket does not repair a lost position
+or prove a missing interval. Use the restricted procedure above.
 
 ## Restoring A Hosted Database
 
@@ -571,15 +684,16 @@ ended. Compare the old project with the new one from the restore point on, and
 apply each later decision to the new project with the command staff or operators
 use for it, not by writing rows. At least:
 
-| Later decision                                     | Where to look in the old project                                                                                  |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Organizations suspended or closed                  | `public.tenants`                                                                                                  |
-| People whose access ended, and revoked invitations | `authz.memberships`, `authz.platform_operators`, `public.membership_invitations`                                  |
-| Monthly gifts stopped                              | `public.recurring_groups`                                                                                         |
-| Unsubscribes, bounces and complaints               | `public.email_suppressions`                                                                                       |
-| Pages and stories withdrawn, people made private   | `public.site_release_heads`, `public.parties`                                                                     |
-| Files purged                                       | `public.media_storage_generations`                                                                                |
-| Payments, refunds and mail already sent            | `public.recurring_provider_ops`, `public.workflow_dispatch_requests`, and the event lists in Stripe and in Resend |
+| Later decision                                     | Where to look in the old project                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Support handovers to Member Care                   | Authorized custodians compare the intact source, private history and subsequent access decisions as described below |
+| Organizations suspended or closed                  | `public.tenants`                                                                                                    |
+| People whose access ended, and revoked invitations | `authz.memberships`, `authz.platform_operators`, `public.membership_invitations`                                    |
+| Monthly gifts stopped                              | `public.recurring_groups`                                                                                           |
+| Unsubscribes, bounces and complaints               | `public.email_suppressions`                                                                                         |
+| Pages and stories withdrawn, people made private   | `public.site_release_heads`, `public.parties`                                                                       |
+| Files purged                                       | `public.media_storage_generations`                                                                                  |
+| Payments, refunds and mail already sent            | `public.recurring_provider_ops`, `public.workflow_dispatch_requests`, and the event lists in Stripe and in Resend   |
 
 Accepted contracts set this order: later restrictions first, then readers and
 jobs
@@ -589,14 +703,30 @@ jobs
 `openspec/contracts/governed-sms.md`,
 `openspec/contracts/enterprise-identity.md`).
 
-[The outside journal](#the-outside-journal) is Core's tool for two of these
-decisions: an organization that was closed, and a monthly gift that its donor
-stopped. No hosted journal runs yet, so do these by hand too. Once one runs, run
-`replay` against the new project first, read its list, then `replay --apply`,
-before anything else in this step. If one of those decisions was itself the
-damage, name it with `--leave-out`. The script must first be allowed to reach a
-hosted address. Go through the table by hand for everything else, and for these
-two from a few minutes before the complete-to time of step 2 on.
+**No hosted journal runs yet.** Perform the table checks by hand. Keep the
+confidential review and isolation rules above. Without a journal there is
+no generation, checkpoint, replay or writer to take over.
+
+1. Instead of a writer cut, preserve the isolated original, the backup time
+   and independent transfer, access and delivery history through cutover.
+   Authorized custodians must account for every transfer and later change.
+2. Before reading on a separate review copy, compare that copy and the
+   untouched candidate with those records under restricted custody.
+   Verify the original sealed messages, withdrawals, neutral Support notice,
+   recipients, current authority and access removals. Include changes from
+   before the backup. Keep ordinary readers and jobs off both copies. Use
+   the normal human route only on the review copy. Preserve its restricted
+   access log and retire that copy. Do not copy its activity back.
+3. Before opening, repeat the comparison on the untouched candidate and
+   record the custodians’ confirmation without confidential details. If
+   coverage or current access cannot be proved, keep the whole target offline.
+
+If a hosted [outside journal](#the-outside-journal) is approved later,
+also follow the full journal procedure, including the dry review, application
+and takeover. Use the same omission rules for mistaken decisions and a
+verified subscription end after an unfinished checkout. Never leave out a
+handover. Reconcile the interval from just before the recorded complete-to
+time through cutover.
 
 If the old project cannot be read, only the outside records are left: Stripe,
 Resend, and the logs of Vercel and Inngest. Treat every item in the table that
@@ -604,6 +734,12 @@ they cannot settle as unknown. Keep its organization, page or sender closed
 until somebody responsible has decided.
 
 ### 5. Check before opening
+
+- Require confirmation from authorized custodians that no transferred
+  conversation is exposed and current access has been verified. Keep the
+  entire target offline while that is unknown. If a journal runs, require
+  completion and `write --take-over` as described above before any reader
+  or job connects. Invalidate stale caches before reconnecting.
 
 - Fetch the bytes of every media row and every receipt row, an issued receipt and
   a public image among them, as
@@ -618,6 +754,29 @@ until somebody responsible has decided.
   back and names every file it could not. Both commands print the manifest they
   used: it must be the same one, and no copy may run in between. Without a second copy,
   Core has no tool for this check.
+- **Keep restored agents from working.** A backup can bring back a program
+  that someone disconnected or an agent they stopped. Keep
+  `AGENT_CONNECTIONS_ENABLED=false` on the isolated admin app and on every
+  deployment in step 6. The switch leaves earlier grants in the database.
+  Record the result for each organization after step 4.
+  - **Active.** In the isolated app, have an administrator with
+    `people.manage_members` open **Administration → Agents**. Go directly to
+    `/settings/agents` if the entry is hidden. If any agent is working, choose
+    **Stop all agents** and confirm. This runs `stop_all_agents` for that
+    organization alone and permanently ends its agents, their connections and
+    unused approval codes. Reload and record **No agent works now** or
+    **No agents yet**. Either message on the first read also passes. A failed
+    read or missing permission leaves this check open.
+  - **Closed.** Verify and record the closure. Leave the organization closed.
+  - **Suspended.** Keep the suspension in place. Administrators cannot list or
+    stop agents while it holds. Record the outstanding stop with the suspension.
+    If the organization is later approved to return, first keep access isolated
+    and connections disabled. Once active, complete the administrator check
+    above before anyone else can use it.
+
+  Repeat these checks after every restore. Enabling connections again requires
+  a separate decision. New access requires new agents and fresh consent.
+
 - End every session, so a session that was revoked after the restore point does
   not come back.
 - Have a second person read the list from step 4 and confirm each line.
@@ -639,11 +798,7 @@ until somebody responsible has decided.
    again before you look for the cause. Do not put an app back on its earlier
    deployment: that one holds the old address.
 5. When all three are live, compare the event lists in Stripe and Resend with the
-   new database once more, for what arrived while the previous build answered. If
-   an outside journal runs and its replay in step 4 did not end with 0, run
-   `replay --apply` again until it does, or until it says that the database is
-   complete for this restore's generation. Then run `write --take-over` against
-   the new project.
+   new database once more, for what arrived while the previous build answered.
 6. Deploy `core-development` again. Delete the previews made before the restore,
    and make new ones where they are needed.
 7. Set the Auth SMTP sender.

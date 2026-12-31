@@ -11,8 +11,6 @@ const POLL_MS: Partial<Record<ImportAnswer["status"]["code"], number>> = {
   stopping: 2000,
 };
 
-const FILING_MS = 5000;
-
 const NO_LONGER_SHOWN: ReadonlySet<string | undefined> = new Set([
   "access_refused",
   "import_not_found",
@@ -35,4 +33,9 @@ export const pollEvery = (
 ): number | false =>
   view === undefined || (error !== null && !isOutage(error))
     ? false
-    : (POLL_MS[view.status.code] ?? (view.filing === true && FILING_MS));
+    : (POLL_MS[view.status.code] ?? false);
+
+export const readOnReturn = (
+  view: ImportAnswer | undefined,
+  error: Error | null,
+): "always" | false => (pollEvery(view, error) === false ? false : "always");

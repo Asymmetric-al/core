@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2543 gives only the guard access to a postgres-owned invoker. After the standard human opening, it checks the selected assignment for View or Prepare before any import read."
+  ],
+  "entries": [
+    "tenant_guard.require_import_reader(tenant_guard.command_context) EXECUTE"
+  ]
+}

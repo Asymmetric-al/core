@@ -10,7 +10,7 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
-import { migrationBody } from "../issue-2674/harness";
+import { laterWorkflowReaders, migrationBody } from "../issue-2674/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, asRole } from "./harness";
 import { withAccents } from "../shared/with-accents";
 
@@ -23,6 +23,7 @@ const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
 const STAFF_SEARCH = "20270357366401_al2671_search_without_accents.sql";
 
 const LATER_PAGES = [
+  "20270357366694_al2671_missionary_named_givers.sql",
   "20270357366584_al2671_note_author_on_record.sql",
   "20270357366546_al2671_person_record_notes.sql",
   "20270357366405_al2671_r36b_task_search_without_accents.sql",
@@ -712,6 +713,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await during(
         async () => {
+          await db.query(laterWorkflowReaders.back);
+
           for (const later of LATER_PAGES) {
             await db.query(migrationBody(`${MIG}/rollback_${later}`));
           }

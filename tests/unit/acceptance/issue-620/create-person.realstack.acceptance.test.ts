@@ -40,7 +40,6 @@ import {
   createAsStaff,
   createImported,
   DONORS,
-  grantImportsRun,
   IMPORTS,
   OUTCOMES,
   PARTIES,
@@ -405,6 +404,11 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         [people[1]],
       );
       await db.query(
+        `update public.parties set party_kind = 'person', party_kind_source = 'staff'
+          where id in ($1, $2) and party_kind is null`,
+        [people[2], people[0]],
+      );
+      await db.query(
         `insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id)
          select $1, a.id, b.id from ${DONORS} a, ${DONORS} b where a.party_id = $2 and b.party_id = $3`,
         [world.A, people[2], people[0]],
@@ -522,7 +526,9 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
 
     it("gives the error of another unique index as it is", async () => {
       const { staff } = await staffWorld();
-      await db.query(`create unique index on ${DONORS} (phone)`);
+      await db.query(
+        `create unique index on ${DONORS} (phone) where tenant_id = '${staff.tenant}'`,
+      );
       personOf(await createAsStaff(db, staff, valuesOf(FULL)));
 
       await expect(
@@ -1329,8 +1335,8 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
     ["one operation", true],
   ])("with %s they make one person", async (_, same) => {
     const members = [
-      await addMember(db, tenant, { admin: true }),
-      await addMember(db, tenant, { admin: true }),
+      await addMember(db, tenant, { admin: true, dataTools: false }),
+      await addMember(db, tenant, { admin: true, dataTools: false }),
     ];
 
     const [one, two] = members;
@@ -1371,7 +1377,11 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
   });
 
   it("a member whose assignment ends first adds nobody", async () => {
-    const member = await addMember(db, tenant, { admin: true });
+    const member = await addMember(db, tenant, {
+      admin: true,
+      dataTools: false,
+    });
+
     users.push(member.user);
     const before = await countsOf(db, tenant);
     const isBlocked = await blocked(other);
@@ -1490,7 +1500,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const isWaiting = await waitsFor(recorder);
 
     await late.query("begin");
-    await grantImportsRun(late);
     personOf(await createImported(late, running));
 
     const recording = recordNotAdded(running);
@@ -1505,7 +1514,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const isWaiting = await waitsFor(late);
 
     await late.query("begin");
-    await grantImportsRun(late);
     await expect(recordNotAdded(running)).resolves.toMatchObject(ENDED);
 
     const creating = createImported(late, running);
@@ -1524,7 +1532,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const running = await claimed();
 
     await late.query("begin isolation level repeatable read");
-    await grantImportsRun(late);
     await expect(createImported(late, running)).resolves.toEqual({
       code: "25001",
       message: "read_committed_required",

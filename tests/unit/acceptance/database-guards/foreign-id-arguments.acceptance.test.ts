@@ -86,6 +86,7 @@ test("sends the day of the call, not the day on which the file was loaded", () =
     "resume on": sentTo("resume_recurring_gift", "p_ends_on", "date"),
     skip: sentTo("skip_recurring_gift", "p_date", "date"),
     month: sentTo("missionary_giving_summary", "p_month", "date"),
+    supporters: sentTo("missionary_supporter_summary", "p_month", "date"),
     year: sentTo("donor_annual_activity", "p_year", "integer"),
   });
 
@@ -96,6 +97,7 @@ test("sends the day of the call, not the day on which the file was loaded", () =
     "resume on": ["2026-12-31"],
     skip: ["2027-01-01"],
     month: ["2026-12-31"],
+    supporters: ["2026-12-31"],
     year: [2026],
   });
 
@@ -106,6 +108,7 @@ test("sends the day of the call, not the day on which the file was loaded", () =
     "resume on": ["2027-01-01"],
     skip: ["2027-02-01"],
     month: ["2027-01-01"],
+    supporters: ["2027-01-01"],
     year: [2027],
   });
 });

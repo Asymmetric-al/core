@@ -136,8 +136,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       preferred_contact: "phone",
       location: partner.location,
       website: "",
-      organization: "",
-      spouse: "",
       birthday: "",
       anniversary: "",
     });

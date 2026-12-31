@@ -3,12 +3,15 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { createFileRecords } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
-import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import {
+  createFileRecords,
+  readFileValues,
+} from "../../../../packages/api/src/admin/imports-migration/import-file-records";
 
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { drain } from "../issue-2547/harness";
+import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
+import { clientOf as serviceClient, drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { LEAVE_OUT, PERSON } from "../issue-2560/harness";
@@ -97,11 +100,25 @@ export function describeSheets(
         ),
       );
 
+    const review = () =>
+      openImportReview(s.caller().assignment, serviceClient(world.work));
+
     const storedFile = async (importId: string) => {
       const { client, subject } = s.caller();
 
-      const found = await createFileRecords(client, subject.tenantId).read(
+      const direct = await createFileRecords(client, subject.tenantId).read(
         importId,
+      );
+
+      if (direct.outcome === "refused" || direct.file === undefined) {
+        throw new Error("The import has no file");
+      }
+
+      const found = await readFileValues(
+        review(),
+        subject.tenantId,
+        importId,
+        direct.file.id,
       );
 
       if (found.outcome === "refused" || found.file === undefined) {
@@ -112,18 +129,11 @@ export function describeSheets(
     };
 
     const planOf = async (importId: string, revision: number) => {
-      const { client, subject } = s.caller();
+      const content = z
+        .string()
+        .parse(await world.storedPlan(importId, revision));
 
-      const plan = await createImportRecords(client, subject.tenantId).readPlan(
-        importId,
-        revision,
-      );
-
-      if (plan.outcome === "refused") {
-        throw new Error(plan.code);
-      }
-
-      return planSchema.parse(JSON.parse(plan.content));
+      return planSchema.parse(JSON.parse(content));
     };
 
     it("keeps a restriction on its own sheet through a round trip", async () => {
@@ -147,7 +157,37 @@ export function describeSheets(
           ],
         }),
       );
-      await matched(await choose(2));
+      const other = await choose(2);
+      s.answers.mayEdit = (key) => key !== "no_mail";
+
+      const preview = await s.queries.readFileStart(s.caller(), {
+        ...previewOf(other),
+        sheet: 2,
+      });
+
+      expect(preview).toEqual({
+        separator: null,
+        rows: [
+          { row: 1, cells: ["First name", "Last name", ""] },
+          { row: 2, cells: ["Ben", "Okoro", ""] },
+        ],
+      });
+      const view = await s.queries.readImport(s.caller(), id);
+
+      expect(JSON.stringify(view)).not.toMatch(/ben@example/u);
+      await expect(
+        s.commands.confirmColumns(s.caller(), {
+          ...target(other),
+          columns: THREE_COLUMNS,
+        }),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "restriction_required",
+        present: { columns: [3] },
+      });
+
+      s.answers.mayEdit = () => true;
+      await matched(other);
 
       const back = await choose(1);
 
@@ -162,6 +202,137 @@ export function describeSheets(
         present: { columns: [3] },
       });
     });
+
+    it("uses the selected header to distinguish a locked heading from a first name on another sheet", async () => {
+      s.offer(PERSON);
+
+      const { id } = await uploadWorkbook(
+        s,
+        twoSheets(
+          rowsOf([
+            ["First name", "Last name", "May"],
+            ["Ana", "Reyes", "yes"],
+          ]),
+          rowsOf([
+            ["New members"],
+            [...NAMES, " May "],
+            ["May", "Okoro", "may@example.org", "no"],
+          ]),
+        ),
+      );
+
+      saved(await readSheet(s, await readImport(s, id), 1));
+      saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(
+            saved(await nameSheetRow(s, await readImport(s, id), 1, 1)),
+          ),
+          columns: [
+            ...THREE_COLUMNS.slice(0, 2),
+            { column: 3, field: "no_mail" },
+          ],
+        }),
+      );
+      s.answers.mayEdit = (key) => key !== "no_mail";
+      saved(await readSheet(s, await readImport(s, id), 2));
+      const second = await readImport(s, id);
+
+      await expect(
+        s.queries.readFileStart(s.caller(), { ...previewOf(second), sheet: 2 }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 1 },
+          { row: 2, cells: ["", "Last name", "Email", ""] },
+          { row: 3, cells: ["", "Okoro", "may@example.org", ""] },
+        ],
+      });
+
+      const named = saved(await nameSheetRow(s, second, 2, 2));
+
+      await expect(
+        s.queries.readFileStart(s.caller(), { ...previewOf(named), sheet: 2 }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 1 },
+          { row: 2, cells: [...NAMES, ""] },
+          { row: 3, cells: ["May", "Okoro", "may@example.org", ""] },
+        ],
+      });
+    });
+
+    it.each([
+      { restricted: "Preference", afterRevocation: "Email" },
+      { restricted: "Email", afterRevocation: "Column 3" },
+    ])(
+      "keeps the headings after Confirm while allowed to edit $restricted from an earlier sheet",
+      async ({ restricted, afterRevocation }) => {
+        s.offer(PERSON);
+
+        const { id } = await uploadWorkbook(
+          s,
+          twoSheets(
+            rowsOf([
+              [...NAMES.slice(0, 2), restricted],
+              ["Ana", "Reyes", "yes"],
+            ]),
+            rowsOf([
+              [...NAMES, "Shoe size"],
+              ["Ben", "Okoro", "ben@example.org", "41"],
+            ]),
+          ),
+        );
+
+        saved(await readSheet(s, await readImport(s, id), 1));
+        saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(
+              saved(await nameSheetRow(s, await readImport(s, id), 1, 1)),
+            ),
+            columns: [
+              ...THREE_COLUMNS.slice(0, 2),
+              { column: 3, field: "no_mail" },
+            ],
+          }),
+        );
+        saved(await readSheet(s, await readImport(s, id), 2));
+
+        const named = saved(
+          await nameSheetRow(s, await readImport(s, id), 2, 1),
+        );
+
+        await checkRows(
+          s,
+          target(
+            saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(named),
+                columns: [...THREE_COLUMNS, { column: 4, ...LEAVE_OUT }],
+              }),
+            ),
+          ),
+        );
+
+        const headings = async () => {
+          const view = await s.queries.readImport(s.caller(), id);
+
+          return view.outcome === "found"
+            ? view.prepared?.mapping?.columns.map(({ header }) => header)
+            : view.code;
+        };
+
+        await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
+        expect((await pressConfirm(s, id)).outcome).toBe("recorded");
+        await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
+
+        s.answers.mayEdit = (key) => key !== "no_mail";
+        await expect(headings()).resolves.toEqual([
+          "First name",
+          "Last name",
+          afterRevocation,
+          "Shoe size",
+        ]);
+      },
+    );
 
     it.each([false, true])(
       "uses only the chosen rows after losing a worker (stop requested %s)",
@@ -614,7 +785,7 @@ export function describeSheets(
       const header = await createFileRecords(
         client,
         subject.tenantId,
-      ).readHeader(id, await storedFile(id), 1);
+      ).readHeader(review(), id, await storedFile(id), 1);
 
       expect(header).toMatchObject({
         header: { cells: [...NAMES, "CLASS  OF ••••", "SSN"] },
@@ -1035,7 +1206,7 @@ export function describeSheets(
       const header = await createFileRecords(
         client,
         subject.tenantId,
-      ).readHeader(uploaded.id, stored, 1);
+      ).readHeader(review(), uploaded.id, stored, 1);
 
       expect(header).toMatchObject({
         outcome: "found",

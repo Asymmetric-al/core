@@ -51,6 +51,10 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_dispatch_id:
       "public.email_inbound_messages:routing_failure_dispatch_id",
     expected_release_id: "public.site_releases",
+    expected_page_release_id: "public.site_releases",
+    expected_navigation_release_id: "public.site_releases",
+    "read_site_publish_result.request_key":
+      "public.publish_intents:request_key",
     external_id: "public.external_identifiers:external_id",
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
@@ -148,6 +152,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "release_import_legal_hold.hold_id": "standing legal hold",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
+    "missionary_partner_kinds.donor_ids": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
     "missionary_task_command.expected_version":
       "public.missionary_tasks:row_version",
@@ -163,6 +168,17 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
+    "create_crm_household.operation_id": null,
+    "create_crm_organization.operation_id": null,
+    "update_crm_household.household_id": "public.households",
+    "add_crm_household_member.household_id": "public.households",
+    "add_crm_household_member.person_id": "public.parties",
+    "end_crm_household_member.membership_id": "public.household_members",
+    "update_crm_organization.organization_id": "public.org_profiles",
+    "add_crm_organization_contact.organization_id": "public.org_profiles",
+    "add_crm_organization_contact.person_id": "public.parties",
+    "end_crm_organization_contact.contact_id": "public.org_contacts",
+    "set_crm_party_kind.party_ids": "public.parties",
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
@@ -406,6 +422,7 @@ const NEW_ROW_ID = new Map(
       "public.workspace_resource_publications:command_id",
     "record_missionary_partner_activity.idempotency_key":
       "public.crm_command_logs:idempotency_key",
+    "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
@@ -555,6 +572,7 @@ const VALUES_AT_THE_CALL = new Map<string, () => Json>(
   Object.entries({
     "donor_annual_activity.year": thisYear,
     "missionary_giving_summary.month": today,
+    "missionary_supporter_summary.month": today,
     "pause_recurring_gift.starts_on": today,
     "resume_recurring_gift.ends_on": today,
     "skip_recurring_gift.date": firstOfNextMonth,
@@ -591,6 +609,9 @@ const VALUES = new Map<string, Json>(
     reason: "Recorded by the foreign ID sweep",
     reach: "listed",
     request_key: "sweep-request-key-0001",
+    "request_site_publish.request_fingerprint": "a".repeat(64),
+    "read_site_publish_result.request_fingerprint": null,
+    "read_site_publish_result.withdrawal": false,
     role: "staff",
     search: "donor",
     security_level: "standard",
@@ -705,6 +726,7 @@ const VALUES = new Map<string, Json>(
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
+    "set_crm_party_kind.kind": "person",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",
     "create_field_support_assignment.currency_version": 0,
@@ -738,6 +760,7 @@ const VALUES = new Map<string, Json>(
     "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
+    "missionary_supporter_summary.since": "2000-01-01",
     "missionary_task_counts.day_end": "2100-01-01",
     "missionary_task_counts.day_start": "2000-01-01",
     "missionary_task_command.operation": "update",

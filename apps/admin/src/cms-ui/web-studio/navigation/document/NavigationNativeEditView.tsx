@@ -9,7 +9,7 @@ import {
 } from "@payloadcms/ui";
 import { useLayoutEffect } from "react";
 
-import { useCreateRetry } from "../../shell/web-studio-document-create";
+import { useCreateMessage } from "../../shell/web-studio-document-create";
 import { NativeCollectionEditView } from "../../collections/shared/document-workspace/NativeCollectionEditView";
 
 import type { DocumentViewClientProps } from "payload";
@@ -31,7 +31,7 @@ function RetrySave() {
 
 export function NavigationNativeEditView(props: DocumentViewClientProps) {
   const { id } = useDocumentInfo();
-  const retry = useCreateRetry("/navigation", id);
+  const retry = useCreateMessage("/navigation", id);
 
   return (
     <NativeCollectionEditView

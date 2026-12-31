@@ -687,6 +687,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       expires_at: "2026-02-16T10:00:00Z",
       purged_at: null,
     }),
+    "private.outside_journal_sources": ({ marker }) => ({
+      conversation_id: `${marker}-before-handover`,
+      intake_id: null,
+    }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.field_support_participant_ends": () => ({
       ends_at: "2026-02-01T00:00:00Z",
@@ -891,6 +895,33 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       import_id: rows.get("public.imports_migration_imports")?.id,
       field_key: "sweep_field",
       reason_code: "confirmer_cannot_edit",
+    }),
+    "public.imports_migration_plan_edits": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      plan_revision: 1,
+      revision: 1,
+      row_number: 1,
+      column_number: 1,
+      edit_kind: "fix",
+    }),
+    "public.imports_migration_review_counts": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      revision: 1,
+      people: "{}",
+      groups: "{}",
+    }),
+    "public.imports_migration_plan_edit_values": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      revision: 1,
+      row_number: 1,
+      column_number: 1,
+      old_value: "old",
+      new_value: "new",
+      cell_change_digest: hexDigest(),
+      retention_class: "plan_edit_cell_values",
     }),
     "public.imports_migration_plan_decisions": ({ rows }) => ({
       ...importStaging(rows),
@@ -1317,6 +1348,8 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       verifier_digest_version: 1,
     }),
     "public.publish_intents": ({ marker }) => ({
+      request_key: randomUUID(),
+      request_fingerprint: hexDigest(),
       page_doc_id: randomUUID(),
       page_version_id: randomUUID(),
       page_path: `/${marker.toLowerCase()}`,
@@ -2333,6 +2366,17 @@ async function seedOrganization(
   });
 
   const { event } = await pay(db, intake);
+
+  await db.query(
+    `INSERT INTO public.crm_relationships
+       (tenant_id, from_party_id, to_party_id, relationship_type_id, relationship_role, staff_from)
+     SELECT tenant_id, $2, $3, id, role_vocabulary[1], requires_staff_from
+       FROM public.crm_relationship_types
+      WHERE tenant_id = $1 AND NOT requires_staff_from
+        AND 'person' = ANY(from_party_kinds) AND 'person' = ANY(to_party_kinds)
+      ORDER BY key LIMIT 1`,
+    [side.tenant, field.party, recruit.party],
+  );
 
   for (const table of tables.keys()) {
     if (table === "public.crm_command_logs") {

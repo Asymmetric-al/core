@@ -1,4 +1,5 @@
 import {
+  ADDITION_WORDS,
   CHANGE_WORDS,
   decisionMade,
   PAGE_WORDS,
@@ -6,11 +7,12 @@ import {
   rowName,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef } from "react";
+import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { ReviewRow } from "./import-api";
-import { Notice } from "./parts";
+import { Choice, Notice } from "./parts";
 import { Cells, Changes } from "./row-values";
 import type { Decisions } from "./use-decisions";
 
@@ -54,6 +56,7 @@ function EarlierDecision({ yours }: { yours: boolean }) {
 }
 
 function DecideRow({
+  recordId,
   row,
   contested,
   search,
@@ -61,6 +64,7 @@ function DecideRow({
   decisions,
 }: {
   row: ReviewRow;
+  recordId: string | undefined;
   contested: boolean;
   search: string;
   current: boolean;
@@ -70,8 +74,19 @@ function DecideRow({
 
   const idle = current && !decisions.busy;
 
+  const canChoose = (choice: string) =>
+    idle &&
+    (choice !== "use_match" ||
+      !row.matches ||
+      (recordId !== undefined &&
+        !row.matches.some(
+          (person) => person.id === recordId && person.chosen,
+        )));
+
   const others = (choices ?? []).filter(
-    ({ choice }) => choice !== decision?.choice,
+    ({ choice }) =>
+      choice !== decision?.choice ||
+      (choice === "use_match" && row.matches !== undefined),
   );
 
   return (
@@ -102,10 +117,15 @@ function DecideRow({
               type="button"
               variant="outline"
               size="multiline"
-              aria-disabled={idle ? undefined : true}
+              aria-disabled={canChoose(offered.choice) ? undefined : true}
               onClick={() => {
-                if (idle) {
-                  decisions.decideRow(row, offered, search);
+                if (canChoose(offered.choice)) {
+                  decisions.decideRow(
+                    row,
+                    offered,
+                    search,
+                    offered.choice === "use_match" ? recordId : undefined,
+                  );
                 }
               }}
             >
@@ -161,11 +181,50 @@ export function ReviewRowDetail({
     notice,
     match,
     fits,
-    changes,
+    matches,
     decision,
   } = row;
 
-  const showChanges = decision === null || decision.choice === "use_match";
+  const groupId = useId();
+  const [picked, setPicked] = useState<string>();
+
+  const selected = matches?.find((person) =>
+    picked === undefined ? person.chosen : person.id === picked,
+  );
+
+  const changes = matches ? (selected?.changes ?? null) : row.changes;
+
+  const showChanges =
+    decision === null ||
+    decision.choice === "use_match" ||
+    selected !== undefined;
+
+  const hiddenValues = (
+    <p className="text-muted-foreground">{PAGE_WORDS.hiddenValues}</p>
+  );
+
+  const visible =
+    matches && matches.length > 0 ? (
+      <RadioGroup
+        aria-label={`${REVIEW_WORDS.choosePerson}: ${rowName(row.row)}`}
+        value={selected?.id ?? null}
+        disabled={!current || decisions.busy}
+        onValueChange={(value: string) => setPicked(value)}
+      >
+        {matches.map((person, index) => (
+          <Choice
+            key={person.id}
+            id={`${groupId}-person-${index}`}
+            value={person.id}
+            hint={person.restricted ? ADDITION_WORDS.doNotContact : undefined}
+          >
+            {person.record}
+          </Choice>
+        ))}
+      </RadioGroup>
+    ) : (
+      <InAsym match={match} />
+    );
 
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
@@ -198,11 +257,7 @@ export function ReviewRowDetail({
         </Side>
         {reason === null && match === null ? null : (
           <Side title={REVIEW_WORDS.inAsym}>
-            {hidden ? (
-              <p className="text-muted-foreground">{PAGE_WORDS.hiddenValues}</p>
-            ) : (
-              <InAsym match={match} />
-            )}
+            {hidden ? hiddenValues : visible}
             {fits === undefined ? null : <p>{fits}</p>}
           </Side>
         )}
@@ -219,6 +274,7 @@ export function ReviewRowDetail({
         </Side>
       )}
       <DecideRow
+        recordId={selected?.id}
         row={row}
         contested={collision !== undefined}
         search={search}

@@ -43,7 +43,7 @@ const literalUnion = (names: readonly string[]) =>
 const tenantKey = `
 type TenantKey<A> = Extract<
   keyof A,
-  \`\${string}_tenant_id\` | "p_tenant" | "target_tenant"
+  \`\${string}_tenant_id\` | "p_account_organization" | "p_tenant" | "target_tenant"
 >;
 `;
 
@@ -61,6 +61,7 @@ describe("SQL function arguments in the Database type the typed clients take", (
       "activate_eve_model_policy",
       "apply_eve_model_budget_override",
       "check_staff_session",
+      "checkout_payment_state",
       "claim_media_generation_purges",
       "claim_media_staging_sweeps",
       "create_eve_model_policy_draft",
@@ -212,7 +213,7 @@ export function rejected() {
         otherNames: tenantIds.otherNames.map((other) => other.name),
       }).toEqual({
         suffix: "_tenant_id",
-        otherNames: ["p_tenant", "target_tenant"],
+        otherNames: ["p_tenant", "target_tenant", "p_account_organization"],
       });
 
       const { source, errors } = compileProbe(`
@@ -289,7 +290,7 @@ export const everyTenantNameIsDecided: Same<
       expect(errors).toEqual([]);
     });
 
-    it("knows every argument name that mentions an organization, so a tenant id under such a name fails here until it is renamed as a tenant id or decided not to be one", () => {
+    it("recognizes the account organization as a tenant id and flags any new organization argument", () => {
       const probe = (pattern: string) => `
 type LiteralKey<K> = K extends string ? (string extends K ? never : K) : never;
 type ArgumentName = {
@@ -301,7 +302,10 @@ type ArgumentName = {
 }[keyof Fns];
 export const everyOrganizationNameIsDecided: Same<
   Extract<ArgumentName, \`\${string}${pattern}\${string}\`>,
-  never
+  | "p_account_organization"
+  | "p_organization"
+  | "p_organization_id"
+  | "p_org_type"
 > = true;
 `;
 

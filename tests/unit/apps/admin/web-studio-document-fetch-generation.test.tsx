@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -41,10 +41,13 @@ function forgetInstall() {
   Reflect.deleteProperty(window, Symbol.for("asym.webStudio.documentFetch"));
 }
 
-async function openStudio(generation: number | undefined) {
+async function openStudio(
+  generation: number | undefined,
+  fetch = underlyingFetch(),
+) {
   vi.resetModules();
   forgetInstall();
-  window.fetch = underlyingFetch();
+  window.fetch = fetch;
 
   const { DocumentScopeProvider, SessionDocument } =
     await import("../../../../packages/database/document-scope");
@@ -94,6 +97,67 @@ describe("on: the Web Studio document sends the name's generation", () => {
       "",
       "/admin/web-studio/collections/pages",
     );
+  });
+
+  const preference =
+    "/admin/web-studio/api/payload-preferences/collection-pages-1";
+
+  it("lets the form finish a save after a preference read lost its connection", async () => {
+    const fetch = underlyingFetch();
+    fetch.mockRejectedValueOnce(new TypeError("Offline"));
+    fetch.mockResolvedValueOnce(new Response('{"value":'));
+    fetch.mockResolvedValueOnce(Response.json({ value: { collapsed: true } }));
+    await openStudio(7, fetch);
+
+    for (const url of [preference, `${preference}?depth=0`]) {
+      const unavailable = await window.fetch(url);
+      expect(unavailable.status).toBe(200);
+      await expect(unavailable.json()).resolves.toEqual({ errors: [] });
+    }
+
+    const restored = await window.fetch(preference);
+    await expect(restored.json()).resolves.toEqual({
+      value: { collapsed: true },
+    });
+  });
+
+  it("asks the person about a refused preference read, and passes on failed writes, pins and unrelated reads", async () => {
+    const fetch = underlyingFetch();
+
+    const refused = Response.json(
+      { errors: [] },
+      {
+        status: 409,
+        headers: { "x-asym-web-studio-refusal": "scope_mismatch" },
+      },
+    );
+
+    fetch.mockResolvedValueOnce(refused);
+    fetch.mockRejectedValue(new TypeError("Offline"));
+    await openStudio(7, fetch);
+
+    const { useWebStudioRefusalNotice } =
+      await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-refusal-notice");
+
+    const notice = renderHook(() => useWebStudioRefusalNotice());
+    const answer = await act(() => window.fetch(preference));
+    await expect(answer.json()).resolves.toEqual({ errors: [] });
+    expect(notice.result.current).toBe("scope_mismatch");
+
+    await expect(window.fetch(preference, { method: "POST" })).rejects.toThrow(
+      "Offline",
+    );
+    await expect(
+      window.fetch(
+        "/admin/web-studio/api/payload-preferences/pinned-documents",
+      ),
+    ).rejects.toThrow("Offline");
+    await expect(window.fetch("/admin/web-studio/api/pages")).rejects.toThrow(
+      "Offline",
+    );
+    await expect(
+      window.fetch("/admin/web-studio/api/pages/1/payload-preferences/key"),
+    ).rejects.toThrow("Offline");
   });
 
   it("sends 7 on a REST call, replacing a caller's 6 (base: none sent, the caller's kept)", async () => {
