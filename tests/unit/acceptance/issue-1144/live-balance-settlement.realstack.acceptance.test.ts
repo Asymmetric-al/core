@@ -245,6 +245,71 @@ describe.skipIf(!ADMIN_URL)("AL-1144 live support from Giving", () => {
       ]);
     }));
 
+  it("takes from each account only the part of a dispute that falls on the gift, and gives back the same", () =>
+    inTx(db, async () => {
+      const { A, admin, x, y, missionary } = await setup();
+      await start();
+
+      const staged = await kit.stage(A, admin, {
+        lines: [
+          { amount: 10_000, missionary },
+          { amount: 5000, fund: A.fund },
+        ],
+      });
+
+      const gift = (await kit.approve(staged)).posted_gift_id;
+
+      const holds = async (one: number, two: number) => {
+        await flush();
+        await expectExactEntries(gift);
+        await expect(work(gift)).resolves.toEqual([]);
+        await expect(figures(A.tenant)).resolves.toEqual(
+          expect.arrayContaining([
+            { support_assignment_id: x, cents: String(one), pending: 0 },
+            { support_assignment_id: y, cents: String(two), pending: 0 },
+          ]),
+        );
+      };
+
+      await kit.event(staged, "refund", "succeeded", 3000);
+      await holds(8000, 4000);
+
+      const dispute = await kit.event(
+        staged,
+        "dispute",
+        "needs_response",
+        15_000,
+      );
+
+      await holds(8000, 4000);
+      await kit.event(staged, "dispute", "lost", 15_000, dispute.id);
+      await holds(0, 0);
+      await kit.event(staged, "dispute", "won", 15_000, dispute.id);
+      await holds(8000, 4000);
+
+      const known = [
+        "gift",
+        "gift_reversal",
+        "gift_reversal",
+        "gift_reinstated",
+      ];
+
+      await expect(kinds(gift)).resolves.toEqual(known);
+
+      await kit.event(staged, "refund", "succeeded", 12_000);
+      await holds(0, 0);
+      await kit.event(staged, "dispute", "lost", 15_000);
+      await holds(0, 0);
+      await expect(kinds(gift)).resolves.toEqual([...known, "gift_reversal"]);
+
+      const { rows } = await db.query(
+        "SELECT amount_cents::int AS amount, gift_cents::int AS gift FROM public.gift_disputes WHERE tenant_id=$1 AND status='lost'",
+        [A.tenant],
+      );
+
+      expect(rows).toEqual([{ amount: 15_000, gift: 0 }]);
+    }));
+
   it("recovers a refused dispute loss before its win even when the balance is unchanged", () =>
     inTx(db, async () => {
       const { A, post, y } = await setup();
