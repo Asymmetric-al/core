@@ -1,7 +1,14 @@
+import { randomUUID } from "node:crypto";
+
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
-import type { JsonObject } from "@asym/database/types";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import type { Json, JsonObject } from "@asym/database/types";
 
+import { recordedTelemetry } from "../issue-2545/harness";
+import { drain } from "../issue-2547/harness";
+import { REGISTRY } from "../issue-2552/harness";
 import { readImport } from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
@@ -11,6 +18,8 @@ import { captureStage } from "./harness";
 import type { CaptureStage } from "./harness";
 
 const NOTHING = { type: null, value: null };
+
+const jsonRows = z.array(z.record(z.string(), z.json()));
 
 export function describeCapture(
   title: string,
@@ -716,6 +725,193 @@ export function describeCapture(
         expect(repeated).toEqual([true, true, false]);
         expect(people()).toEqual(EVERYBODY);
         await expect(kinds(id)).resolves.toEqual(KINDS);
+      });
+
+      it("stands in the stored record alone, and in no payload, log, trace or error", async () => {
+        const marker = `m${randomUUID()}`;
+        const telemetry = recordedTelemetry();
+        const thrown: unknown[] = [];
+        const { world, planBox: box, owners, ports } = r.s;
+
+        r.people.know("Dee", { employer: `${marker}-before` });
+
+        const { id } = await r.plan([
+          { first_name: "Dee", employer: `${marker}-after` },
+        ]);
+
+        await r.replacing(id, "employer");
+        await r.start(id);
+        const sent = structuredClone(box.events);
+
+        const job = createPeopleImportJob({
+          owners,
+          access: ports.access,
+          registry: REGISTRY,
+          telemetry: telemetry.ports,
+        });
+
+        const deliverAll = async () => {
+          try {
+            return await drain(world.work, job, box);
+          } catch (error) {
+            thrown.push(error);
+
+            return [];
+          } finally {
+            await r.s.settle();
+          }
+        };
+
+        await world.failEffects(true);
+        await deliverAll();
+        await world.failEffects(false);
+        await recoverImport(world, box);
+        sent.push(...structuredClone(box.events));
+        const answers = await deliverAll();
+        const { effects } = await r.captured(id);
+
+        expect(effects.map(({ before }) => before?.value)).toEqual([
+          `${marker}-before`,
+        ]);
+        expect(thrown).toHaveLength(1);
+        expect(telemetry.lines()).not.toEqual([]);
+
+        const told = JSON.stringify([
+          sent,
+          answers,
+          telemetry.emitted,
+          thrown.map((error) =>
+            error instanceof Error
+              ? [error.name, error.message, error.stack, String(error.cause)]
+              : error,
+          ),
+          await world.work.requests(),
+          await world.work.leases(),
+          await world.outcomes(id),
+        ]);
+
+        expect(told).toContain(id);
+        expect(told).not.toContain(marker);
+      });
+    });
+
+    describe("a record that was sent", () => {
+      const sending = (
+        change: (effects: readonly JsonObject[]) => Json | undefined,
+      ) => {
+        const { work } = r.s.world;
+
+        const changed = (args: JsonObject) => ({
+          ...args,
+          p_outcomes: jsonRows
+            .parse(args.p_outcomes)
+            .map(({ effects, ...row }) => {
+              const next = change(jsonRows.parse(effects));
+
+              return next === undefined ? row : { ...row, effects: next };
+            }),
+        });
+
+        return {
+          ...work,
+          rpc: async (name: string, args: JsonObject) =>
+            await work.rpc(
+              name,
+              name === "record_import_outcomes" ? changed(args) : args,
+            ),
+        };
+      };
+
+      const but = (more: JsonObject) => (effects: readonly JsonObject[]) =>
+        effects.map((effect) => ({ ...effect, ...more }));
+
+      const filled = async () => {
+        r.people.know("Dee");
+
+        const { id } = await r.plan([
+          { first_name: "Dee", employer: "Northside" },
+        ]);
+
+        await r.start(id);
+
+        return id;
+      };
+
+      beforeEach(async () => {
+        await open({ transactional: true });
+      });
+
+      it.each<readonly [string, (effects: readonly JsonObject[]) => Json]>([
+        ["is no list", () => ({})],
+        ["is empty although a field was filled", () => []],
+        ["names a change that nobody knows", but({ kind: "field_painted" })],
+        ["names a part that nobody knows", but({ part: "gift" })],
+        ["puts the change into another part", but({ part: "person" })],
+        ["leaves out the field", but({ field_key: null })],
+        ["names a field that is blank", but({ field_key: " " })],
+        ["names a field that the row leaves alone", but({ field_key: "job" })],
+        ["names an item beside a field", but({ item_id: randomUUID() })],
+        ["names a parent beside a field", but({ parent_id: randomUUID() })],
+        ["leaves out the write", but({ write_id: null })],
+        ["names somebody else", but({ record_id: randomUUID() })],
+        ["leaves out what was there before", but({ before: null })],
+        [
+          "had a value although the field was empty",
+          but({
+            before: {
+              state: "value",
+              type: "text",
+              value: "Southside",
+              write_id: randomUUID(),
+            },
+          }),
+        ],
+        [
+          "was left blank by no write",
+          but({ before: { state: "null", write_id: null } }),
+        ],
+        [
+          "has a value without a state for it",
+          but({
+            before: { state: "absent", type: "text", value: "Southside" },
+          }),
+        ],
+        [
+          "creates a person who was there",
+          (effects) =>
+            effects.map(({ record_id, write_id }) => ({
+              part: "person",
+              kind: "person_created",
+              record_id: record_id ?? null,
+              write_id: write_id ?? null,
+            })),
+        ],
+        ["knows more than it may say", but({ note: "Southside" })],
+      ])("is refused with its row when it %s", async (_problem, change) => {
+        const id = await filled();
+
+        await expect(r.work(sending(change))).rejects.toThrow(
+          "unexpected_failure",
+        );
+        expect(r.valueOf("Dee", "employer")).toBeUndefined();
+        await expect(r.world.outcomes(id)).resolves.toEqual([]);
+        await expect(r.captured(id)).resolves.toEqual({
+          counts: [],
+          effects: [],
+        });
+      });
+
+      it("has no number when the sender said nothing about it", async () => {
+        const id = await filled();
+        await r.work(sending(() => undefined));
+
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "filled_in" },
+        ]);
+        await expect(r.world.captured(id)).resolves.toEqual({
+          counts: [{ row_number: 2, captured_effects: null }],
+          effects: [],
+        });
       });
     });
 

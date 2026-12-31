@@ -2,23 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { assert, describe, expect, it } from "vitest";
 
-import { createHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review";
-import { createHeldReviewJob } from "../../../../packages/api/src/admin/imports-migration/held-review-job";
-import type { ReviewBatch } from "../../../../packages/api/src/admin/imports-migration/held-review-job";
-import type { ReviewResult } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createReviewRecords } from "../../../../packages/api/src/admin/imports-migration/review-records";
 import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { requestWaitingImports } from "../../../../packages/api/src/workflows/waiting-imports";
 import { recordedTelemetry } from "../issue-2545/harness";
-import {
-  clientOf,
-  deliver,
-  drain as drainWorkflow,
-  outbox,
-} from "../issue-2547/harness";
-import { REGISTRY } from "../issue-2552/harness";
+import { clientOf } from "../issue-2547/harness";
 import { readImport, target, turnOn } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import {
@@ -28,7 +18,6 @@ import {
 } from "../issue-2557/job-scenarios";
 import { fileOf, knownPeople, recordIdOf } from "../issue-2561/people";
 import { REPLACE, replaceStage } from "../issue-2575/replace-stage";
-import { boundSources } from "../issue-2569/people";
 import {
   endReviewIn,
   expire,
@@ -43,7 +32,8 @@ import {
   viewOf,
 } from "./expiry-scenarios";
 import { giveLevel, leaveOutRow, listHeld } from "./held-review";
-import { guardReview, reviewOwner } from "./review-owner";
+import { reviewStage } from "./review-stage";
+import type { Committed } from "./review-stage";
 
 const refused = (code: string) => ({ outcome: "refused", code });
 
@@ -56,99 +46,14 @@ const statusOf = async (s: Stage, importId: string) =>
 export function describeBringIn<W extends World>(
   title: string,
   makeWorld: () => W | Promise<W>,
-  committed: (
-    world: W,
-    batch: ReviewBatch,
-    offered: ReviewResult | undefined,
-  ) => Promise<boolean>,
+  committed: Committed<W>,
 ) {
   describe(title, () => {
     const forReview = async <S extends Stage & { id: string }>(
       world: W,
       s: S,
       planRevision = 1,
-    ) => {
-      await s.seat("Ada Moss");
-      giveLevel(s);
-      const bindings = boundSources();
-
-      const owner = reviewOwner(s, {
-        bindings: bindings.owners,
-        guard: async (batch) => await guardReview(s, batch),
-        committed: async (batch, offered) =>
-          await committed(world, batch, offered),
-      });
-
-      const job = createHeldReviewJob({
-        owners: owner.owners,
-        sources: bindings.sources,
-        access: s.permissions.ports,
-        registry: REGISTRY,
-        telemetry: recordedTelemetry().ports,
-      });
-
-      const box = outbox();
-      const commands = createHeldReview(s.ports);
-
-      const select = async (...numbers: number[]) => {
-        const page = await listHeld(s, s.id, { changes: { planRevision } });
-
-        if (page.outcome === "refused") {
-          throw new Error(page.code);
-        }
-
-        const items = numbers.map((row) => {
-          const shown = page.rows.find((item) => item.row === row);
-          expect(shown?.choices).toEqual(["bring_in", "leave_out"]);
-
-          if (!shown?.previewId) {
-            throw new Error("Missing preview");
-          }
-
-          return { row, previewId: shown.previewId };
-        });
-
-        return {
-          importId: s.id,
-          operationId: randomUUID(),
-          planRevision,
-          choice: "bring_in",
-          items,
-        };
-      };
-
-      const press = async (
-        request: Awaited<ReturnType<typeof select>>,
-        caller = s.caller(),
-      ) => await commands.bringIn(caller, request, {});
-
-      const start = async (request: Awaited<ReturnType<typeof select>>) => {
-        const answer = await press(request);
-        expect(answer).toMatchObject({ outcome: "recorded", refused: [] });
-
-        if (answer.outcome === "refused" || !answer.job) {
-          throw new Error("A new review must dispatch work");
-        }
-
-        await sendJob(answer.job, box.dispatcher);
-
-        return answer.job;
-      };
-
-      return {
-        world,
-        s,
-        select,
-        press,
-        start,
-        commands,
-        owner,
-        box,
-        run: async (event = nextEvent({ box }), work = world.work) =>
-          await deliver(work, job, box, event),
-        drain: async () => await drainWorkflow(world.work, job, box),
-      };
-    };
+    ) => await reviewStage(world, s, committed, planRevision);
 
     const setup = async (finish = finishedWithHeld) => {
       const world = await makeWorld();

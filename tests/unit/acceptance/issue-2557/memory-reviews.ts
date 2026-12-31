@@ -261,6 +261,7 @@ interface ReviewStore {
     id: string | null,
   ) => { profile_id: string; profile_version: string } | null;
   readonly namespace: (id: string) => Json;
+  readonly effectsFail: () => boolean;
 }
 
 export const hasManage = (rights: readonly DataToolsKey[]) =>
@@ -1029,6 +1030,10 @@ export function memoryReviews(store: ReviewStore) {
 
     if (!code && !settled) {
       return bad;
+    }
+
+    if (settled && store.effectsFail()) {
+      return { code: "XX000", message: "effects" };
     }
 
     const affected = code && releaseAll.has(code) ? rows : [hold];

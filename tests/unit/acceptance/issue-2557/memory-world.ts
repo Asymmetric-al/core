@@ -1929,6 +1929,7 @@ export function memoryWorld(
     next: requestNext,
     file: files.describe,
     namespace: (id) => namespaces.get(id) ?? null,
+    effectsFail: () => effectsFail,
     busy: async (tenant) =>
       isBusy(tenant) ||
       oldestWaiting(tenant) !== undefined ||
