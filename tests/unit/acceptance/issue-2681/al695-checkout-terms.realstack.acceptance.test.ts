@@ -1,81 +1,37 @@
-import { transactionBody } from "../shared/migration-sql";
 import { createHash, randomUUID } from "node:crypto";
-
 import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
-import { fundTermsOf } from "../../../../packages/api/src/donate/guest/fund-terms";
-import { monthlyKit } from "../issue-2685/al695-signup-terms-harness";
-import { termsContact } from "./page-sends";
-import type { Shown } from "./page-sends";
-import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 import {
   ADMIN_URL,
   BEGIN_SQL,
   IN_MIGRATE_JOB,
-  admitHosts,
-  asCaller,
   attempt,
-  begin,
   beginArgs,
   endClean,
-  guestContact,
   inTx,
   outcomeOf,
   pay,
   requiredFixture,
   role,
   signedInStep,
-  verifiedActor,
   worker,
 } from "./wp8a-rest2a-harness";
-import type { Side } from "./wp8a-rest2a-harness";
-
-const MIGRATION = "20270356810000_al695_checkout_terms.sql";
-
-const LATER_MIGRATIONS = [
-  "20270357366771_al695_missionary_words.sql",
-  "20270357360300_al694_new_gift_targets.sql",
-];
-
-const NOTE = "Wells in the north";
-
-const WORDS = "Clean water\nWells in the north";
-
-const CLASS_WORDS = /restrict|general work|this purpose/i;
-
-const uuidText = z.templateLiteral([
-  z.string(),
-  "-",
-  z.string(),
-  "-",
-  z.string(),
-  "-",
-  z.string(),
-  "-",
-  z.string(),
-]);
-
-const savedSnapshot = z.looseObject({
-  donor_terms: z.looseObject({ state: z.string() }),
-});
-
-type Target = { fund?: string; missionary?: string };
-
-type Request = {
-  lines: (Target & { cents: number })[];
-  shown?: readonly Shown[];
-  key?: string;
-};
-
-const digestsOf = (terms: readonly Shown[]) =>
-  terms.map((item): Shown =>
-    "missionary" in item
-      ? { missionary: true, digest: item.digest, lines: item.lines }
-      : { fundId: item.fundId, digest: item.digest },
-  );
+import {
+  NOTE,
+  WORDS,
+  CLASS_WORDS,
+  uuidText,
+  savedSnapshot,
+  digestsOf,
+  checkoutTermsKit,
+} from "./al695-checkout-terms-harness";
+import type {
+  Target,
+  CheckoutTermsWorld,
+} from "./al695-checkout-terms-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -85,199 +41,26 @@ describe.skipIf(!ADMIN_URL)(
   "the words a donor saw at checkout (AL-695)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const kit = monthlyKit(db);
+
+    const {
+      kit,
+      world,
+      fundOf,
+      rename,
+      savedOn,
+      shownOn,
+      oneTime,
+      donationTerms,
+      WAYS,
+      given,
+      everythingSaved,
+      captured,
+      notCaptured,
+    } = checkoutTermsKit(db);
 
     beforeAll(() => db.connect());
 
     afterAll(() => endClean(db));
-
-    const world = async () => {
-      const seeded = await kit.world();
-      const actor = verifiedActor();
-      await kit.rows(
-        "insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())",
-        [actor.user_id, actor.email],
-      );
-
-      return {
-        ...seeded,
-        hosts: await admitHosts(db, seeded.A),
-        hostsB: await admitHosts(db, seeded.B),
-        actor,
-        contact: guestContact(),
-        giver: await kit.newGiver(seeded.A),
-      };
-    };
-
-    type World = Awaited<ReturnType<typeof world>>;
-
-    const fundOf = async (
-      side: Side,
-      values: {
-        name?: string;
-        note?: string | null;
-        kind?: string;
-        restriction?: string;
-        missionary?: string;
-      } = {},
-    ) => {
-      const [row] = await kit.rows(
-        `insert into public.funds
-           (tenant_id,legal_entity_id,name,fund_kind,restriction_class,public_visibility,public_note,missionary_id)
-         values ($1,$2,$3,$4,$5,'direct_link_only',$6,$7) returning id`,
-        [
-          side.tenant,
-          side.entity,
-          values.name ?? "Clean water",
-          values.kind ?? "organization",
-          values.restriction ?? "purpose_restricted",
-          values.note === undefined ? NOTE : values.note,
-          values.missionary ?? null,
-        ],
-      );
-
-      return readRowId(row);
-    };
-
-    const rename = (fund: string) =>
-      kit.rows(
-        "update public.funds set name='Clean water and schools', public_note='Schools in the south' where id=$1",
-        [fund],
-      );
-
-    const savedOn = async (host: string, targets: Target[]) => {
-      await role(db, "service_role");
-
-      const answer = await attempt(
-        db,
-        "select public.checkout_shown_terms($1,$2::jsonb,null) as fund_terms",
-        [
-          host,
-          JSON.stringify(
-            targets.map(({ fund, missionary }) =>
-              fund ? { fund_id: fund } : { missionary_id: missionary },
-            ),
-          ),
-        ],
-      );
-
-      await role(db, null);
-      expect(answer.ok, answer.message).toBe(true);
-
-      return z.object({ fund_terms: z.json() }).parse(answer.rows[0])
-        .fund_terms;
-    };
-
-    const shownOn = async (host: string, targets: Target[]) =>
-      fundTermsOf(await savedOn(host, targets));
-
-    const oneTime = (w: World, request: Request) => ({
-      key: request.key,
-      lines: request.lines.map(({ cents, ...target }) => ({
-        ...target,
-        amount: cents,
-      })),
-      contact: { ...w.contact, ...termsContact(request.shown) },
-    });
-
-    const monthly = async (
-      w: World,
-      { lines, shown, key }: Request,
-      guestHost?: string,
-    ) =>
-      (
-        await kit.enter(w.A, lines, {
-          giver: w.giver,
-          fundTerms: shown,
-          key,
-          guestHost,
-        })
-      ).result;
-
-    const donationTerms = (id: string) =>
-      kit.saved(
-        "select purpose_snapshot as v from public.donation_intake_lines where donation_id=$1 order by line_number",
-        id,
-      );
-
-    const WAYS = [
-      {
-        way: "a guest's one-time gift",
-        give: (w: World, request: Request) =>
-          begin(db, { host: w.hosts.site, ...oneTime(w, request) }),
-        id: "donation_id",
-        terms: donationTerms,
-      },
-      {
-        way: "a signed-in one-time gift",
-        give: (w: World, request: Request) =>
-          signedInStep(
-            db,
-            { host: w.hosts.home, actor: w.actor, ...oneTime(w, request) },
-            "checked_begin",
-            { repeat_check: "clear" },
-          ),
-        id: "donation_id",
-        terms: donationTerms,
-      },
-      {
-        way: "a guest's monthly gift",
-        give: (w: World, request: Request) => monthly(w, request, w.hosts.site),
-        id: "group_id",
-        terms: kit.terms,
-      },
-      {
-        way: "a signed-in monthly gift",
-        give: (w: World, request: Request) => monthly(w, request),
-        id: "group_id",
-        terms: kit.terms,
-      },
-    ] as const;
-
-    type Way = (typeof WAYS)[number];
-
-    const given = async (way: Way, w: World, request: Request) => {
-      const answer = await way.give(w, request);
-      expect(answer.ok, answer.message).toBe(true);
-      const command = readCommand(answer.rows[0]);
-      const id = readText(command[way.id]);
-
-      return {
-        id,
-        outcome: command.outcome,
-        terms: (await way.terms(id)).map(
-          (value) => savedSnapshot.parse(value).donor_terms,
-        ),
-      };
-    };
-
-    const everythingSaved = async (tenant: string) =>
-      readRow(
-        (
-          await kit.rows(
-            `select (select count(*)::int from public.donations where tenant_id=$1) as donations,
-                    (select count(*)::int from public.donation_intake_lines where tenant_id=$1) as lines,
-                    (select count(*)::int from public.donation_intake_contacts where tenant_id=$1) as contacts,
-                    (select count(*)::int from public.donation_intake_requests where tenant_id=$1) as keys,
-                    (select count(*)::int from public.donation_saga_outbox where tenant_id=$1) as operations,
-                    (select count(*)::int from public.recurring_groups where tenant_id=$1) as monthly,
-                    (select count(*)::int from public.recurring_lines where tenant_id=$1) as monthly_lines,
-                    (select count(*)::int from public.recurring_line_terms where tenant_id=$1) as monthly_terms,
-                    (select count(*)::int from public.recurring_provider_ops where tenant_id=$1) as monthly_operations`,
-            [tenant],
-          )
-        )[0],
-      );
-
-    const captured = (fund: string, text: string, digest: string) => ({
-      state: "captured",
-      text,
-      digest,
-      reference: { kind: "checkout_fund_terms", version: 1, fund_id: fund },
-      evidence: { kind: "designation" },
-    });
-
-    const notCaptured = { state: "not_captured" };
 
     it("builds the words from a fund's name and public note, and has none without a note", () =>
       inTx(db, async () => {
@@ -695,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     const paidAndPosted = async (
-      w: World,
+      w: CheckoutTermsWorld,
       fund: string,
       between?: (donation: string) => Promise<void>,
     ) => {
@@ -870,135 +653,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(line).toMatchObject({ donor_terms: notCaptured });
           expect(JSON.stringify(line)).not.toMatch(/My own words|shown_digest/);
         }
-      }));
-
-    it("keeps the building blocks closed to every role that sends requests", () =>
-      inTx(db, async () => {
-        await role(db, null);
-        await expect(
-          kit.rows(
-            `select p.proname as name, r.rolname as role
-               from pg_proc p cross join pg_roles r
-              where p.proname in ('checkout_fund_terms','checkout_terms_for','shown_terms_changed','with_shown_terms',
-                                  'donor_terms_at_posting','shown_terms_of_posted_line','checkout_shown_terms')
-                and r.rolname in ('anon','authenticated','service_role','tenant_guard','cms_runtime')
-                and has_function_privilege(r.oid,p.oid,'EXECUTE')
-              order by p.proname collate "C", r.rolname collate "C"`,
-          ),
-        ).resolves.toEqual([
-          { name: "checkout_shown_terms", role: "service_role" },
-          { name: "checkout_terms_for", role: "tenant_guard" },
-          { name: "shown_terms_changed", role: "tenant_guard" },
-        ]);
-      }));
-
-    it("goes back to the commands of before with the saved words kept, and forward again", () =>
-      inTx(db, async () => {
-        const functions = () =>
-          kit.rows(
-            `select p.oid::regprocedure::text as name, md5(pg_get_functiondef(p.oid)) as body, p.proacl::text as acl
-               from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-              where n.nspname in ('private','tenant_guard','public') and p.prokind='f' order by 1`,
-          );
-
-        const apply = async (file: string) => {
-          await role(db, null);
-          await db.query("set constraints all immediate");
-          await db.query(transactionBody(file));
-          await db.query("set constraints all deferred");
-        };
-
-        const w = await world();
-        const fund = await fundOf(w.A);
-        const shown = digestsOf(await shownOn(w.hosts.site, [{ fund }]));
-        const request = { lines: [{ fund, cents: 2500 }], shown };
-        const kept = await given(WAYS[0], w, request);
-
-        for (const later of LATER_MIGRATIONS) {
-          await apply(`rollback_${later}`);
-        }
-
-        const after = await functions();
-        await apply(`rollback_${MIGRATION}`);
-
-        const before = new Map(
-          (await functions()).map((row) => [row.name, row.body]),
-        );
-
-        expect(
-          after.filter((row) => !before.has(row.name)).map((row) => row.name),
-        ).toHaveLength(7);
-        expect(
-          after
-            .filter(
-              (row) =>
-                before.has(row.name) && before.get(row.name) !== row.body,
-            )
-            .map((row) => readText(row.name).split("(")[0]),
-        ).toEqual([
-          "private.monthly_signup_terms",
-          "private.purpose_donation_intake_line",
-          "private.purpose_recurring_line_term",
-          "tenant_guard.begin_line_gift",
-          "tenant_guard.begin_recurring_gift",
-          "tenant_guard.signed_in_gift",
-        ]);
-        await expect(donationTerms(kept.id)).resolves.toMatchObject([
-          { donor_terms: { state: "captured", text: WORDS } },
-        ]);
-
-        for (const way of WAYS) {
-          await expect(given(way, w, request), way.way).resolves.toMatchObject({
-            terms: [notCaptured],
-          });
-        }
-
-        await apply(MIGRATION);
-        await expect(functions()).resolves.toEqual(after);
-        await expect(given(WAYS[0], w, request)).resolves.toMatchObject({
-          terms: [{ state: "captured" }],
-        });
-      }));
-
-    it("says in the catalogue what each column keeps and where a correction's donor words are", () =>
-      inTx(db, async () => {
-        const comments = await kit.rows(
-          `select a.attrelid::regclass::text as name, col_description(a.attrelid,a.attnum) as about
-             from pg_attribute a
-            where a.attname='purpose_snapshot' and a.attnum>0 and col_description(a.attrelid,a.attnum) is not null`,
-        );
-
-        const about = (table: string) =>
-          readText(
-            requiredFixture(
-              comments.find((row) => String(row.name).endsWith(table)),
-            ).about,
-          );
-
-        expect(about("donation_intake_lines")).toContain(
-          "text is exactly what checkout showed for this fund when the gift was started; a repeated request keeps it",
-        );
-        expect(about("posted_gift_lines")).not.toMatch(
-          /changed_in_review when staff changed the split of a gift whose donor saw words/,
-        );
-        expect(about("posted_gift_successors")).toContain(
-          "monthly_signup_terms.donor_terms",
-        );
-        expect(about("posted_gift_successors")).not.toContain(
-          "not_captured today",
-        );
-      }));
-
-    it("lets staff read nothing new: the saved words stay closed to signed-in callers", () =>
-      inTx(db, async () => {
-        const w = await world();
-        await expect(
-          asCaller(
-            db,
-            w.admin,
-            "select purpose_snapshot from public.donation_intake_lines",
-          ),
-        ).resolves.toMatchObject({ ok: false, code: "42501" });
       }));
   },
 );

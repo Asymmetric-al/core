@@ -190,8 +190,10 @@ Points 2 to 6 come from the oracle review recorded on #2988. The limits are in
   no cover gives zero, and `ach` and `wallet` are refused before any call.
 - `tests/unit/apps/donor/checkout-client.test.tsx` covers what checkout shows and
   posts.
-- `tests/unit/acceptance/issue-2681/al705-fee-choice.realstack.acceptance.test.ts`
-  covers the setting and the refusals on a real database.
+- `tests/unit/acceptance/issue-2681/al705-fee-choice.realstack.acceptance.test.ts`,
+  `al705-card-fee-setting.realstack.acceptance.test.ts` and
+  `al705-running-monthly-fee.realstack.acceptance.test.ts` beside it cover the
+  refusals, the setting and running monthly gifts on a real database.
 - `tests/unit/packages/api/admin/card-fee-route.test.ts` and
   `tests/unit/apps/admin/app/settings/payments/card-fee.test.tsx` cover the
   staff setting.

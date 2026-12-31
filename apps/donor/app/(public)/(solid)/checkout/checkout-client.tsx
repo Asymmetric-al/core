@@ -3730,6 +3730,7 @@ function CheckoutGift(
           <Input
             id="checkout-amount"
             inputMode="decimal"
+            aria-required="true"
             disabled={giving}
             value={amountText}
             aria-invalid={amountError !== null}

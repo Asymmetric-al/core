@@ -297,6 +297,9 @@ test("previews the exact next gift date and same-day rule before an amount chang
   };
   show(false);
   fireEvent.click(screen.getByRole("button", { name: /Change amount/ }));
+  expect(screen.getByRole("textbox").getAttribute("aria-required")).toBe(
+    "true",
+  );
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "20.35" } });
   const preview = screen.getByText(/^Request \$20\.35/);
   expect(preview.textContent).toContain("from Feb 29, 2028");

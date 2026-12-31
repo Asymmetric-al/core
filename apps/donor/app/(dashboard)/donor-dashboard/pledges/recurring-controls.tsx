@@ -695,6 +695,7 @@ function Controls({
           <Input
             value={amount}
             inputMode="decimal"
+            aria-required="true"
             disabled={mutation.isPending}
             onChange={(event) => {
               setAmount(event.target.value);

@@ -220,6 +220,11 @@ describe("the organization's choice about the card processing fee (AL-705)", () 
       "The box at checkout starts ticked.",
     );
     expect(checked()).toEqual([choice(UNLESS)]);
+    expect(
+      screen
+        .getByRole("radiogroup", { name: "Do donors pay the fee?" })
+        .getAttribute("aria-required"),
+    ).toBe("true");
     expect(rate().value).toBe("2.9");
     expect(descriptionOf(rate())).toBe(RATE_WORDS);
   });

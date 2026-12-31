@@ -233,6 +233,7 @@ export function CardFeeForm({
               Do donors pay the fee?
             </FieldLegend>
             <RadioGroup
+              aria-required="true"
               aria-labelledby={`${ID}-legend`}
               value={shown.choice}
               disabled={disabled}

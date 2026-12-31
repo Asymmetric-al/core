@@ -3901,6 +3901,7 @@ describe("AL-2681 B fix round X5: the amount can be typed", () => {
     render(<CheckoutPageClient {...props()} />);
     await fill();
     const amount = screen.getByLabelText<HTMLInputElement>("Amount (USD)");
+    expect(amount.getAttribute("aria-required")).toBe("true");
     typeInto(amount, "50");
     expect(giveButton().textContent).toBe("Give $50.00");
     typeInto(amount, "");
