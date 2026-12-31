@@ -200,6 +200,7 @@ export const claimRequest = async (
     dataOf(
       await world.work.rpc("claim_workflow_chunk", {
         ...claimArgs(tenant, request),
+        p_lease_seconds: 600,
         p_chunk_size: size,
       }),
     ),
