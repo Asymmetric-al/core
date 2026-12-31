@@ -124,6 +124,11 @@ const GRANTEES = `(select coalesce(string_agg(distinct case when a.grantee = 0 t
 
 const GUARD_REACH = readGuardReach();
 
+const RUN_BY_THEIR_OWNER_ONLY = new Set([
+  "public.create_imported_person",
+  "tenant_guard.create_imported_person",
+]);
+
 /**
  * Catalog checks, one block each: "title" line, SQL returning one column `v`,
  * then "=> expected v". Blocks are separated by a blank line.
@@ -220,7 +225,7 @@ function bareTargets(src: string, args: string[]): string[] {
   }
 
   for (const m of body.matchAll(
-    /(?:\bwith|\)\s*,)\s+(\w+)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(/gi,
+    /(?:\bwith(?:\s+recursive)?|\)\s*,)\s+(\w+)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(/gi,
   )) {
     assert.ok(m[1] !== undefined);
     ok.add(m[1].toLowerCase());
@@ -237,6 +242,15 @@ function bareTargets(src: string, args: string[]): string[] {
     return !t.includes(".") && !ok.has(t.toLowerCase()) ? [t] : [];
   });
 }
+
+test("14: a recursive query can reference its own result but still needs qualified tables", () => {
+  expect(
+    bareTargets(
+      "with recursive chain as (select id from public.parents union all select x.id from chain join children x on x.parent = chain.id) select * from chain",
+      [],
+    ),
+  ).toEqual(["children"]);
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "11: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -412,7 +426,16 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     for (const fn of fns) {
       let expected: string[];
 
-      if (fn.f.startsWith("tenant_guard.") && fn.owner === "tenant_guard")
+      if (RUN_BY_THEIR_OWNER_ONLY.has(fn.f)) {
+        expected = [
+          fn.f.startsWith("tenant_guard.")
+            ? "tenant_guard definer sp=true acl=true -"
+            : "postgres invoker sp=true acl=true -",
+        ];
+      } else if (
+        fn.f.startsWith("tenant_guard.") &&
+        fn.owner === "tenant_guard"
+      )
       // An entry point: one lane, never both, never PUBLIC or anon.
       {
         expected = ["authenticated", "service_role"].map(

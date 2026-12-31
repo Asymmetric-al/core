@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LoginPage from "../../../../apps/donor/app/(auth)/login/page";
 import RegisterPage from "../../../../apps/donor/app/(auth)/register/page";
 
-import { portalRequest, SITE } from "./portal-request";
+import { portalRequest } from "./portal-request";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "portal-service-key");
@@ -75,27 +75,6 @@ describe("registering starts from the organization's website (FR-96)", () => {
     );
   });
 
-  it("on an organization's own donor address asks for the address without a visit to its website, unless it cannot register anybody", async () => {
-    vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    portal.state.entry = false;
-    portal.state.account = {
-      host: "hope.account.localhost:3000",
-      name: "Hope Mission",
-    };
-
-    for (const [site, enabled] of [
-      [SITE, true],
-      [null, false],
-      ["down", false],
-    ] as const) {
-      portal.state.accountSite = site;
-      await expect(propsOf(RegisterPage), String(site)).resolves.toMatchObject({
-        enabled,
-      });
-    }
-  });
-
   it("shows registration unavailable with no email-link subtitle when demo-only login is enabled", async () => {
     vi.resetModules();
     vi.stubEnv("DEMO_ONLY_LOGIN", "true");
@@ -122,14 +101,6 @@ describe("the sign-in page leads to the page that mails the address of an accoun
     vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
     await expect(propsOf(LoginPage)).resolves.toMatchObject({
       accountAddressHref: "/forgot-password/address",
-    });
-
-    portal.state.account = {
-      host: "hope.account.localhost:3000",
-      name: "Hope Mission",
-    };
-    await expect(propsOf(LoginPage)).resolves.toMatchObject({
-      accountAddressHref: null,
     });
   });
 });
@@ -174,27 +145,13 @@ describe("the return address goes with the visitor between sign-in and registrat
   });
 });
 
-describe("signing in on an organization's own donor address", () => {
-  const host = "hope.account.localhost:3000";
-
-  beforeEach(() => {
+describe("signing in on the shared donor address", () => {
+  it("keeps today's screen and heading once organizations have their own", async () => {
     vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
-  });
-
-  it("names the organization, and leaves the demo sign-in out", async () => {
-    portal.state.account = { host, name: "Hope Mission" };
     await expect(propsOf(LoginPage)).resolves.toMatchObject({
-      title: "Sign in to Hope Mission",
-      subtitle: "Access your donor account",
-      demoOnly: false,
+      appId: "donor",
+      title: "Sign In",
+      subtitle: "Access the donor portal",
     });
-  });
-
-  it("keeps the general heading when the name cannot be read, and on the bare address", async () => {
-    const general = { title: "Sign In", subtitle: "Access the donor portal" };
-    portal.state.account = { host, name: null };
-    await expect(propsOf(LoginPage)).resolves.toMatchObject(general);
-    portal.state.account = null;
-    await expect(propsOf(LoginPage)).resolves.toMatchObject(general);
   });
 });

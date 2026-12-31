@@ -1,4 +1,9 @@
-import type { CellProblem, ColumnRules, RefusedColumn } from "../cells";
+import type {
+  CellProblem,
+  ColumnRules,
+  OptionColumn,
+  RefusedColumn,
+} from "../cells";
 
 export interface ImportTextSource {
   readonly sourceRef: string;
@@ -235,7 +240,8 @@ export interface ImportPlanProblem {
     | "number_for_word"
     | "shifted_row"
     | "spreadsheet_error"
-    | "totals_row";
+    | "totals_row"
+    | "unknown_option";
   readonly column: number;
   readonly field: string | null;
   readonly value: string;
@@ -280,6 +286,7 @@ export interface ImportStagedPlanReview extends Omit<
   ImportPlanReview,
   "excludedRows"
 > {
+  readonly optionColumns?: readonly OptionColumn[];
   readonly includeFileCells?: boolean;
   readonly requiredFields: readonly string[];
 }

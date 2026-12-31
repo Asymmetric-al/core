@@ -31,7 +31,7 @@ interface GiftFacts {
   payment?: string;
   giftDate?: string | null;
   refunded?: number;
-  staged?: { status: string; giftDate: string | null; receipt?: string } | null;
+  staged?: { status: string; giftDate: string | null } | null;
   isPosted?: boolean;
   dispute?: BuildSharedContributionRowFieldsInput["dispute"];
 }
@@ -75,7 +75,6 @@ function gift({
       ? {
           id: "staged-1",
           status: staged.status,
-          receipt_status: staged.receipt ?? "pending",
           crm_post_status: null,
           gift_date: staged.giftDate,
         }
@@ -179,7 +178,7 @@ const STATES: [string, GiftFacts, Expected][] = [
       status: "completed",
       money: "received",
       pendingDate: undefined,
-      receipt: "Not yet",
+      receipt: "Unavailable",
     },
   ],
   [
@@ -190,7 +189,7 @@ const STATES: [string, GiftFacts, Expected][] = [
       status: "completed",
       money: "received",
       pendingDate: undefined,
-      receipt: "Not yet",
+      receipt: "Unavailable",
     },
   ],
   [
@@ -297,10 +296,10 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     expect(sharedReceiptDisplay(shared, null).label).toBe("Not due");
   });
 
-  it("a recorded receipt keeps its own word when the reader has no delivery state", () => {
+  it("a coarse word without a delivery state behind it is not shown", () => {
     const shared = projectCurrentReceiptFields(
       gift({
-        staged: { status: "posted", giftDate: DATED, receipt: "sent" },
+        staged: { status: "posted", giftDate: DATED },
         isPosted: true,
       }),
       "sent",
@@ -308,12 +307,12 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     );
 
     expect(sharedReceiptDisplay(shared, null)).toEqual({
-      status: "sent",
-      label: "Sent",
+      status: "unavailable",
+      label: "Unavailable",
     });
   });
 
-  it("a gift in the older format carries no state, date or dispute of its own, and no receipt is due for it (red: Queued, though none is ever made)", () => {
+  it("a gift in the older format carries no state, date or dispute of its own, and its receipt reads Unavailable, never Not due, because no record proves either", () => {
     const shared = gift({
       intakeFormat: "legacy_header",
       staged: { status: "needs_review", giftDate: null },
@@ -327,27 +326,20 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     expect(sharedGiftStatus(shared)).toBe("completed");
     expect(sharedGiftMoneyBucket(shared)).toBe("received");
     expect(sharedReceiptDisplay(shared, null)).toEqual({
-      status: "not_sent",
-      label: "Not due",
+      status: "unavailable",
+      label: "Unavailable",
     });
   });
 
-  it.each([
-    ["sent", "Sent"],
-    ["failed", "Failed"],
-    ["suppressed", "Not sent"],
-  ])(
-    "an older gift whose receipt is recorded as %s keeps saying %s",
-    (receipt, label) => {
-      const shared = gift({
-        intakeFormat: "legacy_header",
-        staged: { status: "posted", giftDate: DATED, receipt },
-      });
+  it("a posted gift with no answer about its receipt reads Unavailable, never Queued or Not due", () => {
+    const shared = gift({
+      staged: { status: "posted", giftDate: DATED },
+      isPosted: true,
+    });
 
-      expect(shared).not.toHaveProperty("receiptDue");
-      expect(sharedReceiptDisplay(shared, null).label).toBe(label);
-    },
-  );
+    expect(shared).not.toHaveProperty("receiptDue");
+    expect(shared.receiptStatus).toBe("unavailable");
+  });
 
   it.each([
     ["failed", "failed", "Failed · v1"],
@@ -416,7 +408,7 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     expect(lostAndPartlyRefunded.paymentStatus).toBe("reversed");
     expect(refunded.paymentStatus).toBe("refunded");
     expect(sharedGiftMoneyBucket(lost)).toBeNull();
-    expect(sharedReceiptDisplay(lost, null).label).toBe("Not due");
+    expect(sharedReceiptDisplay(lost, null).label).toBe("Unavailable");
   });
 
   it("a refund or a reversal wins over a gift that still waits for review", () => {

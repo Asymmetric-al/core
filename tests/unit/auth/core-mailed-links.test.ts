@@ -99,6 +99,8 @@ const SENDER = (tenant: string) => ({
   fromEmail: `care@${tenant.slice(-1)}.example.test`,
   fromName: `Organization ${tenant.slice(-1)}`,
   replyTo: null,
+  id: "sender",
+  organization: `Organization ${tenant.slice(-1)}`,
 });
 
 const SURFACES = [
@@ -279,6 +281,7 @@ describe.each([
       userId: USER,
       email: "person@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     h.issue.mockImplementation(async (link: { surface: string }) => ({
       host:

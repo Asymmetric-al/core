@@ -1,5 +1,6 @@
 export type PublicCmsPage = {
   id: string;
+  articleDate?: string;
   title: string;
   slug: string;
   summary?: string | null;
@@ -11,6 +12,13 @@ export type PublicCmsPage = {
   legacyContentFallback?: boolean | null;
   updatedAt?: string;
 };
+
+export function formatArticleDate(day: string) {
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "long",
+    timeZone: "UTC",
+  }).format(new Date(day));
+}
 
 export type PublicCmsField =
   | boolean
@@ -29,6 +37,7 @@ const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
 ] as const;
 
 export const PERMANENT_PUBLIC_PAGE_SEGMENTS = [
+  ".well-known",
   "_next",
   "admin",
   "api",

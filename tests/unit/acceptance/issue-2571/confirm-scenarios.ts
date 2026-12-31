@@ -643,6 +643,13 @@ export function describeConfirm(
       ])("counts people, not rows: %s", async (_, rows, button) => {
         const s = stage(world);
         knownPeople(s);
+        s.answers.validate = ({ record }) => ({
+          outcome: "accepted",
+          changes:
+            record === undefined
+              ? []
+              : [{ field: "last_name", kept: false, result: "Okoro" }],
+        });
 
         const { id } = await toReview(s, [HEADER, ...rows].join("\n"), 1);
 
@@ -653,7 +660,44 @@ export function describeConfirm(
       });
     });
 
-    describe("a header confirmed again after a refused Confirm", () => {
+    describe("an address that two people want", () => {
+      const ACCESSIBLE = "Add or update people you can access";
+
+      it.each([
+        [
+          "two people in Asym",
+          ["Filled1x,Reyes,,38", "Filled2x,Reyes,,41"],
+          ACCESSIBLE,
+        ],
+        [
+          "a new person and one in Asym",
+          ["Fresh,Reyes,result@asym.example.org,38", "Filled1x,Reyes,,41"],
+          ACCESSIBLE,
+        ],
+        [
+          "one person in Asym in two rows",
+          ["Filled1x,Reyes,,38", "Filled1x,Okoro,,41"],
+          "Update 1 person",
+        ],
+        [
+          "two new people with different first names",
+          [
+            "Fresh,Reyes,office@example.org,38",
+            "Ben,Okoro,OFFICE@example.org ,41",
+          ],
+          "Add 1 person",
+        ],
+      ])("promises no number it can't keep: %s", async (_, rows, button) => {
+        const s = stage(world);
+        knownPeople(s);
+
+        const { id } = await toReview(s, [HEADER, ...rows].join("\n"), 1);
+
+        await expect(view(s, id)).resolves.toMatchObject({ confirm: button });
+      });
+    });
+
+    describe("another header row confirmed after a refused Confirm", () => {
       it("needs its own columns and check, and only that plan starts", async () => {
         const { s, id, record } = await reviewed(["Fresh", "Fresh"]);
 
@@ -669,7 +713,8 @@ export function describeConfirm(
         );
         s.say("clean");
 
-        const named = saved(await confirmHeader(s, record, 1));
+        const other = saved(await confirmHeader(s, record, 2));
+        const named = saved(await confirmHeader(s, other, 1));
 
         expect(named.plan).toBeUndefined();
         await expect(pressConfirm(s, id, press)).resolves.toEqual(CHANGED);
@@ -1249,6 +1294,19 @@ export function describeConfirm(
 
       it("checks the file and agreed fields before starting and can stop", async () => {
         const { s, id } = await runner();
+
+        const labels = new Map([
+          ["first_name", "Given name"],
+          ["last_name", "Family name"],
+          ["email", "Contact address"],
+        ]);
+
+        s.offer(
+          PEOPLE_FIELDS.map((field) => ({
+            ...field,
+            label: labels.get(field.key) ?? field.label,
+          })),
+        );
         s.answers.mayEdit = (field) => field !== "email";
         await expect(pressConfirm(s, id, { planRevision: 2 })).resolves.toEqual(
           CHANGED,
@@ -1273,8 +1331,13 @@ export function describeConfirm(
           prepared: undefined,
           notWritten: [{ field: "email" }],
         });
+        expect(shown.columnModes).toMatchObject([
+          { label: "Given name", header: null, mayChoose: false },
+          { label: "Family name", header: null, mayChoose: false },
+          { label: "Contact address", header: null, mayChoose: false },
+        ]);
         expect(JSON.stringify(shown)).not.toMatch(
-          /people of may|Shoe size|First name|Reyes|Fresh2x|file.example.org/,
+          /people of may|Shoe size|First name|Last Name|Email|Reyes|Fresh2x|file.example.org/,
         );
 
         const press = {

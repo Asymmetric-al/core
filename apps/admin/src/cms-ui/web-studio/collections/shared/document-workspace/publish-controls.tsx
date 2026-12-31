@@ -50,6 +50,7 @@ import {
   isSaveUnsettled,
   useSaveStatus,
 } from "../../../shell/web-studio-save-status";
+import { FORM_PUBLICATION_REFUSAL } from "../../../../../cms/form-placement";
 import { readInstant } from "../../../../../cms/stale-document";
 
 import type { createPublishNotice } from "./publish-notice";
@@ -552,7 +553,11 @@ function ScopedPublishControls({
       ? compareLatestSave(pageUpdatedAt, headState.latestVersionUpdatedAt)
       : "same";
 
+  const returnToForm = useRef(false);
+  const { formSection } = headState;
+
   const missingTarget =
+    formSection !== undefined ||
     (docKind === "page" && !latestVersionId) ||
     latestSave !== "same" ||
     (docKind === "navigation" && !navigationUpdatedAt);
@@ -762,7 +767,22 @@ function ScopedPublishControls({
             </Button>
           }
         />
-        <DialogContent scrollable>
+        <DialogContent
+          scrollable
+          finalFocus={() => {
+            if (!returnToForm.current || formSection === undefined) {
+              return true;
+            }
+
+            returnToForm.current = false;
+
+            return (
+              document
+                .querySelector(`[id$="layout-row-${formSection}"]`)
+                ?.querySelector<HTMLElement>("button, input, textarea") ?? true
+            );
+          }}
+        >
           <form
             noValidate
             onSubmit={(event) => {
@@ -782,6 +802,22 @@ function ScopedPublishControls({
                   : "Publish the latest saved version of this menu."}
               </DialogDescription>
             </DialogHeader>
+            {formSection === undefined ? null : (
+              <Alert>
+                <AlertTitle>Keep this page as a draft</AlertTitle>
+                <AlertDescription>
+                  {FORM_PUBLICATION_REFUSAL}
+                  <DialogClose
+                    render={<Button type="button" variant="outline" />}
+                    onClick={() => {
+                      returnToForm.current = true;
+                    }}
+                  >
+                    Go to form
+                  </DialogClose>
+                </AlertDescription>
+              </Alert>
+            )}
             {hold === null ? null : (
               <Alert>
                 <AlertTitle>Unsaved changes</AlertTitle>

@@ -44,6 +44,9 @@ const state = vi.hoisted(() => ({
   suspended: new Array<HeldRow>(),
   historyAt: [] as string[],
   lookups: [] as string[],
+  origins: [] as string[],
+  label: "give-hope-demo" as string | null,
+  unavailable: "",
   asked: [] as string[],
   down: false,
   staff: "unrestricted",
@@ -67,14 +70,23 @@ vi.mock("@supabase/ssr", () => ({
         data: { user: state.userId ? { id: state.userId } : null },
         error: null,
       }),
-      signOut: async () => {
+      signOut: async (options: { scope: string }) => {
+        state.asked.push(`signOut:${options.scope}`);
         state.signedOut += 1;
+
+        if (state.unavailable === "signOut") {
+          throw new Error("unavailable");
+        }
 
         return { error: null };
       },
     },
     rpc: async (fn: string, args?: { p_tenant_id?: string }) => {
       state.asked.push(fn);
+
+      if (state.unavailable === fn) {
+        return { data: null, error: { message: "unavailable" } };
+      }
 
       const answers = new Map<string, unknown>([
         ["current_user_assignments", state.rows],
@@ -108,7 +120,19 @@ vi.mock("@supabase/ssr", () => ({
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2671: Count which labels the proxy asks for, and make that read fail, without a network.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    rpc: (fn: string, args: { p_label?: string }) => {
+    rpc: (fn: string, args: { p_label?: string; p_tenant_id?: string }) => {
+      if (fn === "donor_account_label" && args.p_tenant_id) {
+        state.origins.push(args.p_tenant_id);
+
+        if (state.unavailable === "donor_account_label") {
+          return new Promise((resolve) => {
+            setTimeout(resolve, 6000);
+          });
+        }
+
+        return Promise.resolve({ data: state.label, error: null });
+      }
+
       if (fn !== "resolve_donor_account_name" || args.p_label === undefined) {
         throw new Error(fn);
       }
@@ -137,6 +161,8 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
+vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-role-test-key");
+
 const { proxy } = await import("../../../../apps/donor/proxy");
 
 const ask = async (host: string, path: string, init: Init = {}) =>
@@ -153,11 +179,15 @@ const signedIn = (
   state.historyAt = historyAt;
 };
 
-const visit = async (host: string, path: string) => {
+const visit = async (host: string, path: string, init: Init = {}) => {
   const policy = sessionCookiePolicy({ protocol: "https:", host });
 
   return await ask(host, path, {
-    headers: { cookie: `${policy?.name}=x; ${policy?.signalName}=x` },
+    ...init,
+    headers: {
+      cookie: `${policy?.name}=x; ${policy?.signalName}=x`,
+      ...init.headers,
+    },
   });
 };
 
@@ -177,6 +207,9 @@ beforeEach(() => {
     suspended: [],
     historyAt: [],
     lookups: [],
+    origins: [],
+    label: "give-hope-demo",
+    unavailable: "",
     asked: [],
     down: false,
     staff: "unrestricted",
@@ -312,6 +345,50 @@ describe("an organization's address", () => {
     expect(landing(await visit(AT_A, "/donor-dashboard"))).toBe("/no-access");
     expect(landing(await visit(AT_B, "/donor-dashboard"))).toBe("/auth/claim");
   });
+
+  it.each([BARE, AT_A])(
+    "keeps the gift and leaves the router key out of sign-in at %s",
+    async (host) => {
+      const path = "/donor-dashboard/history?gift=a%2Fb&year=2025";
+      const data = { headers: { rsc: "1" } };
+      const response = await ask(host, `${path}&_rsc=cache`, data);
+      const target = new URL(response.headers.get("location") ?? "");
+      expect(target.pathname).toBe("/login");
+      expect(target.searchParams.get("next")).toBe(path);
+    },
+  );
+
+  it.each([BARE, AT_A])(
+    "leaves the router key out of the staff return address at %s",
+    async (host) => {
+      signedIn([D_A, { ...D_B, role: "staff", staff_role: "development" }]);
+      state.staff = "expired";
+
+      const response = await visit(
+        host,
+        "/donor-dashboard?year=2025&_rsc=cache",
+        { headers: { rsc: "1" } },
+      );
+
+      const target = new URL(response.headers.get("location") ?? "");
+      expect(target.pathname).toBe("/login");
+      expect(target.searchParams.get("next")).toBe(
+        "/donor-dashboard?year=2025",
+      );
+    },
+  );
+
+  it.each([BARE, AT_A])(
+    "leaves the router key out of the home address at %s",
+    async (host) => {
+      const response = await ask(host, "/home?_rsc=cache&from=mail", {
+        headers: { rsc: "1" },
+      });
+
+      const target = new URL(response.headers.get("location") ?? "");
+      expect(target.pathname + target.search).toBe("/?from=mail");
+    },
+  );
 
   it("keeps the time limit of a login that also holds a staff role elsewhere", async () => {
     signedIn([D_A, { ...D_B, role: "staff", staff_role: "development" }]);
@@ -481,17 +558,317 @@ describe("the bare address while organizations have their own", () => {
     expect(state.lookups).toEqual([]);
   });
 
-  it("still opens the portal of a person with one account", async () => {
+  it.each(["GET", "HEAD"])(
+    "sends a sole donor's %s to the current address with the same path and query",
+    async (method) => {
+      signedIn([D_A, { ...D_B, role: "missionary" }]);
+      const path = "/donor-dashboard/history?year=2025&gift=a%2Fb&gift=c+d";
+
+      const response = await visit(BARE, path, {
+        method,
+        headers: {
+          "x-forwarded-host": AT_B,
+          [ACCOUNT]: TB,
+          "x-asym-tenant": TB,
+        },
+      });
+
+      expect(response.status).toBe(307);
+      expect(state.signedOut).toBe(method === "GET" ? 1 : 0);
+      expect(response.headers.get("location")).toBe(`https://${AT_A}${path}`);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect((await visit(AT_A, path)).status).toBe(200);
+      expect(state.origins).toEqual([TA]);
+    },
+  );
+
+  it.each([
+    "/",
+    "/login",
+    "/donor-dashboard",
+    "/no-access",
+    "/auth/monthly-gifts",
+  ])(
+    "counts a suspended account at %s and never selects between two accounts",
+    async (path) => {
+      signedIn([], [D_A]);
+      expect((await visit(BARE, path)).headers.get("location")).toBe(
+        `https://${AT_A}${path === "/no-access" ? "/" : path}`,
+      );
+      signedIn([D_A], [D_B]);
+      const response = await visit(BARE, path);
+
+      expect(response.status).toBe(path === "/no-access" ? 200 : 307);
+      expect(landing(response)).toBe(
+        path === "/no-access" ? null : "/no-access",
+      );
+
+      expect(state.origins).toEqual([TA]);
+    },
+  );
+
+  it.each(["", "signOut"])(
+    "ends only the shared session on a page load when %s is unavailable",
+    async (failure) => {
+      signedIn([D_A]);
+      state.unavailable = failure;
+      const response = await visit(BARE, "/donor-dashboard");
+
+      expect(state.asked).toContain("signOut:local");
+      expect(response.headers.get("location")).toBe(
+        `https://${AT_A}/donor-dashboard`,
+      );
+      const cookies = response.headers.getSetCookie();
+      expect(cookies.length).toBeGreaterThanOrEqual(2);
+      expect(cookies.every((cookie) => cookie.includes("Max-Age=0"))).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each(["staff", "missionary"])(
+    "keeps an active %s session on paths and leaves Switch account reachable",
+    async (role) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      signedIn([
+        D_A,
+        { ...D_B, role, staff_role: role === "staff" ? "development" : null },
+      ]);
+      const portal = await visit(BARE, "/donor-dashboard");
+
+      expect(portal.headers.get("location")).toBe(
+        `https://${AT_A}/donor-dashboard`,
+      );
+      expect((await visit(BARE, "/no-access")).status).toBe(200);
+      expect(state.signedOut).toBe(0);
+    },
+  );
+
+  it("counts a single organization once across a suspension and clears a donor-only session on paths", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    signedIn([D_A], [D_A]);
+
+    const response = await visit(
+      BARE,
+      "/login?from=mail&next=%2Fno-access%3Fretry%3D1",
+    );
+
+    expect(response.headers.get("location")).toBe(
+      `https://${AT_A}/login?from=mail`,
+    );
+    expect(state.signedOut).toBe(1);
+  });
+
+  it("preserves a protected link through sign-in on the shared address", async () => {
+    const path = "/login?next=%2Fauth%2Flink%2Fexample";
+    expect((await ask(BARE, path)).status).toBe(200);
     signedIn([D_A]);
+    const next = await visit(BARE, path);
+    expect(landing(next)).toBe("/auth/link/example");
+    expect(new URL(next.headers.get("location") ?? "").host).toBe(BARE);
+    expect(state.signedOut).toBe(0);
+    expect(state.origins).toEqual([]);
+  });
+
+  it("forwards a navigation data request without ending the session", async () => {
+    signedIn([D_A]);
+
+    const response = await visit(BARE, "/donor-dashboard", {
+      headers: { rsc: "1" },
+    });
+
+    expect(response.headers.get("location")).toBe(
+      `https://${AT_A}/donor-dashboard`,
+    );
+    expect(state.signedOut).toBe(0);
+  });
+
+  it.each([
+    ["/donor-dashboard", { "next-router-prefetch": "1" }],
+    ["/donor-dashboard", { "next-router-segment-prefetch": "/tree" }],
+    ["/donor-dashboard", { "sec-purpose": "prefetch;prerender" }],
+    ["/donor-dashboard", { purpose: "Prefetch" }],
+    ["/donor-dashboard/history.rsc", {}],
+    ["/donor-dashboard/history.segments/_tree.segment.rsc", {}],
+  ] as const)(
+    "keeps transport and prefetch requests on %s with %j local",
+    async (path, headers) => {
+      signedIn([D_A]);
+      const response = await visit(BARE, path, { headers });
+      expect(response.headers.get("location")).toBeNull();
+      expect(state.signedOut).toBe(0);
+      expect(state.origins).toEqual([]);
+    },
+  );
+
+  it("lets checkout decide for zero, one and two accounts while giving is open", async () => {
+    vi.stubEnv("GUEST_GIVING_ENABLED", "true");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_test_51giving");
+    vi.resetModules();
+
+    const { proxy: open } = await import("../../../../apps/donor/proxy");
+    const policy = sessionCookiePolicy({ protocol: "https:", host: BARE });
+    const headers = { cookie: `${policy?.name}=x; ${policy?.signalName}=x` };
+    const target = "/checkout?fund_id=one&amount=25.00";
+
+    for (const rows of [[D_A, D_B], [], [D_A]]) {
+      signedIn(rows);
+      expect((await open(donorRequest(BARE, target, { headers }))).status).toBe(
+        200,
+      );
+
+      const moved = await open(
+        donorRequest(BARE, `/login?next=${encodeURIComponent(target)}`, {
+          headers,
+        }),
+      );
+
+      const url = new URL(moved.headers.get("location") ?? "");
+      expect(url.host).toBe(BARE);
+      expect(url.pathname + url.search).toBe(target);
+    }
+
+    expect(state.signedOut).toBe(0);
+    expect(state.origins).toEqual([]);
+  });
+
+  it("keeps the local donor port from the configured zone", async () => {
+    signedIn([D_A]);
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:25160");
+    const response = await visit("localhost:25160", "/donor-dashboard");
+    expect(response.headers.get("location")).toBe(
+      "http://give-hope-demo.account.localhost:25160/donor-dashboard",
+    );
+  });
+
+  it.each([
+    "current_user_assignments",
+    "current_user_suspended_donor_assignments",
+  ])("serves no portal when %s cannot answer", async (fn) => {
+    signedIn([D_A]);
+    state.unavailable = fn;
     const response = await visit(BARE, "/donor-dashboard");
-    expect(response.status).toBe(200);
-    expect(forwarded(response, ACCOUNT)).toBeNull();
+    expect(response.status).toBe(503);
+    expect(response.headers.get("location")).toBeNull();
+    expect(state.origins).toEqual([]);
+  });
+
+  it("records a missing key once without any account details", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    vi.resetModules();
+
+    const { ownDonorOrigin } =
+      await import("../../../../packages/api/src/auth/donor-account-origin");
+
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    try {
+      await expect(ownDonorOrigin(TA)).resolves.toBeNull();
+      expect(log.mock.calls).toEqual([
+        ["[auth] donor_account_origin_missing_key"],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("reports a label timeout once without identifying the person or organization", async () => {
+    signedIn([D_A]);
+    state.unavailable = "donor_account_label";
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
+    vi.useFakeTimers();
+
+    try {
+      const response = visit(BARE, "/donor-dashboard");
+      await vi.advanceTimersByTimeAsync(3001);
+      expect((await response).status).toBe(503);
+      expect(log.mock.calls).toEqual([["[auth] donor_account_origin_timeout"]]);
+    } finally {
+      log.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([null, "wrong.example.org", "a/b"])(
+    "serves no portal for a missing or invalid label %j",
+    async (label) => {
+      signedIn([D_A]);
+      state.label = label;
+      const log = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+      try {
+        const response = await visit(BARE, "/donor-dashboard");
+        expect(response.status).toBe(503);
+        expect(response.headers.get("location")).toBeNull();
+        expect(log.mock.calls).toEqual([
+          ["[auth] donor_account_origin_refused"],
+        ]);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  it("keeps protected actions, checkout, APIs and writes on the shared address", async () => {
+    signedIn([D_A]);
+
+    for (const path of [
+      "/auth/link/earlier",
+      "/auth/link/earlier/confirm",
+      "/auth/callback?code=x",
+      "/auth/hand-off?site=x",
+      "/auth/claim",
+      "/forgot-password",
+      "/forgot-password/reset",
+      "/forgot-password/callback",
+      "/api/auth/signout",
+      "/api/donor/portal",
+      "/checkout?fund_id=x",
+      "/login?next=%2Fcheckout%3Ffund_id%3Dx",
+    ]) {
+      const location = (await visit(BARE, path)).headers.get("location");
+      expect(location === null || new URL(location).host === BARE, path).toBe(
+        true,
+      );
+    }
+
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      expect(
+        (await visit(BARE, "/donor-dashboard", { method })).headers.get(
+          "location",
+        ),
+      ).toBeNull();
+    }
+
+    expect(state.origins).toEqual([]);
+  });
+
+  it("keeps an expired staff session on the shared sign-in page", async () => {
+    signedIn([D_A]);
+    state.staff = "expired";
+    expect(landing(await visit(BARE, "/donor-dashboard"))).toBe("/login");
+    expect(state.origins).toEqual([]);
+    expect(state.signedOut).toBe(1);
   });
 });
 
 describe("while no organization has its own address", () => {
   beforeEach(() => {
     vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+  });
+
+  it("still opens the portal of a person with one account", async () => {
+    signedIn([D_A]);
+    const response = await visit(BARE, "/donor-dashboard");
+    expect(response.status).toBe(200);
+    expect(forwarded(response, ACCOUNT)).toBeNull();
+    expect(state.origins).toEqual([]);
+    expect(state.asked).not.toContain(
+      "current_user_suspended_donor_assignments",
+    );
   });
 
   it.each([...PATHS, "/admin/_next/%2e%2e/x"])(

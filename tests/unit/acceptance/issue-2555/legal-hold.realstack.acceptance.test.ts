@@ -451,7 +451,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       ).resolves.toMatchObject({ data: { outcome: "changed_elsewhere" } });
     });
 
-    it("says that an import was already deleted, to its own ministry only", async () => {
+    it("holds the remaining file after staging is deleted and reports that deletion only to the owning ministry", async () => {
       const { world, sweeps, holds } = await setup();
       const draft = await toReview(stage(world), peopleFile(2), 1);
       await age(db, draft.id, 15);
@@ -460,7 +460,13 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       await expect(logOf(db, draft.id)).resolves.toHaveLength(1);
 
       await expect(holds.placeOn(draft.id)).resolves.toMatchObject({
-        code: "import_already_deleted",
+        outcome: "recorded",
+        hold: {
+          importId: draft.id,
+          alreadyDeleted: 1,
+          files: 1,
+          filesPending: 1,
+        },
       });
       await expect(holds.as(world.B).placeOn(draft.id)).resolves.toMatchObject({
         code: "import_not_found",
@@ -1085,12 +1091,12 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
         {
           role: "authenticated",
           names:
-            "place_import_legal_hold, release_import_legal_hold, tenant_guard.list_import_legal_holds, tenant_guard.place_import_legal_hold, tenant_guard.release_import_legal_hold",
+            "place_import_legal_hold, release_import_legal_hold, tenant_guard.discard_data_import, tenant_guard.list_import_legal_holds, tenant_guard.place_import_legal_hold, tenant_guard.release_import_legal_hold",
         },
         {
           role: "service_role",
           names:
-            "plan_import_storage_holds, record_import_storage_hold, tenant_guard.delete_import_sweep_artifact, tenant_guard.plan_import_storage_holds, tenant_guard.record_import_storage_hold",
+            "plan_import_storage_holds, record_import_storage_hold, tenant_guard.delete_import_sweep_artifact, tenant_guard.plan_import_storage_holds, tenant_guard.record_import_storage_hold, tenant_guard.report_import_sweep_page",
         },
       ]);
     });

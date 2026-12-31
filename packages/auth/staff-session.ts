@@ -19,6 +19,7 @@ import type { NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
 import { safeNextParam } from "./demo-login";
+import { donorRedirectSearch } from "./donor-redirect";
 import { isObjectValue, isText } from "./guards";
 import { withinPublicReadDeadline } from "./release-admission";
 import { requestOrigin } from "./request-headers";
@@ -163,7 +164,8 @@ export function isStaffExpiryRedirect(response: Response): boolean {
 
 const LOGIN_AFTER_EXPIRY = signInPathAfter("expired");
 
-function loginLocation({ headers, nextUrl }: NextRequest): URL {
+function loginLocation(request: NextRequest): URL {
+  const { headers, nextUrl } = request;
   const host = headers.get("host") ?? nextUrl.host;
 
   if (!isCoreSessionHost(host)) {
@@ -178,7 +180,7 @@ function loginLocation({ headers, nextUrl }: NextRequest): URL {
   );
 
   const next =
-    safeNextParam(`${nextUrl.pathname}${nextUrl.search}`) ??
+    safeNextParam(`${nextUrl.pathname}${donorRedirectSearch(request)}`) ??
     safeNextParam(nextUrl.searchParams.get("next"));
 
   if (next) {

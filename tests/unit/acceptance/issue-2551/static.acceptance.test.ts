@@ -187,6 +187,20 @@ describe("#2551 reader code", () => {
     ]);
   });
 
+  it("tells the length of a name from a limit of a file", () => {
+    const line = (name: string) => `export const ${name} = 120;`;
+
+    expect(
+      limitProblems(
+        withLine(phase30, line("MAPPING_NAME_LIMIT")),
+        everyVersion,
+      ),
+    ).toEqual([]);
+    expect(
+      limitProblems(withLine(phase30, line("COLUMN_LIMIT")), everyVersion),
+    ).toEqual([`${phase30}: states the profile limit 120`]);
+  });
+
   it.each([
     [phase30, 'import { parse } from "csv-parse/sync";'],
     [phase30, 'import { read } from "xlsx";'],

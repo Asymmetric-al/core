@@ -7,13 +7,44 @@ export interface LeftOutField {
   readonly first_row: number | null;
 }
 
+export interface EarlierLoss {
+  readonly field_key: string;
+  readonly reason_code: "right_ended";
+  readonly first_row: number;
+  readonly last_row: number;
+}
+
+export const earlierLosses = (
+  stored: ReadonlyMap<string, LeftOutField>,
+  lastRow: number,
+): readonly EarlierLoss[] =>
+  [...stored.values()].flatMap(
+    ({ field_key: field, reason_code: reason, first_row: first }) =>
+      reason === "right_ended" && first !== null
+        ? [
+            {
+              field_key: field,
+              reason_code: reason,
+              first_row: first,
+              last_row: lastRow,
+            },
+          ]
+        : [],
+  );
+
 const planSchema = z.object({
   requiredFields: z.array(z.string()),
+  columnModes: z
+    .array(z.object({ column: z.number(), mode: z.string() }))
+    .default([]),
   mapping: z.object({
-    columns: z.array(z.object({ field: z.string().nullable() })),
+    columns: z.array(
+      z.object({ column: z.number(), field: z.string().nullable() }),
+    ),
   }),
   use: z.object({
     fields: z.array(z.object({ key: z.string(), kind: z.string() })),
+    replace: z.array(z.string()).default([]),
   }),
 });
 
@@ -32,6 +63,32 @@ const stagedSchema = z.object({
 });
 
 const contentOf = (content: string) => planSchema.parse(JSON.parse(content));
+
+export const mappedFieldsIn = (content: string) => {
+  const { columnModes, mapping } = contentOf(content);
+
+  const ignored = new Set(
+    columnModes
+      .filter(({ mode }) => mode === "ignore")
+      .map(({ column }) => column),
+  );
+
+  return [
+    ...new Set(
+      mapping.columns.flatMap(({ column, field }) =>
+        field === null || ignored.has(column) ? [] : [field],
+      ),
+    ),
+  ];
+};
+
+export const replacedFieldsIn = (content: string) => {
+  const { fields, replace } = contentOf(content).use;
+
+  return fields.flatMap(({ key, kind }) =>
+    replace.includes(key) ? [{ key, kind }] : [],
+  );
+};
 
 export const requiredIn = (content: string) =>
   contentOf(content).requiredFields;
@@ -172,7 +229,9 @@ export function isWritable(
   );
 }
 
-const changed = z.array(named.extend({ kept: z.boolean() }));
+const changed = z.array(
+  named.extend({ kept: z.boolean(), replaces: z.boolean().optional() }),
+);
 
 export function strippedChanges(
   leftOut: ReadonlyMap<string, LeftOutField>,
@@ -184,6 +243,9 @@ export function strippedChanges(
     changes: changes.filter(({ field }) => !leftOut.has(field)),
     withheld_changes: changes.flatMap(({ field, kept }) =>
       !kept && leftOut.has(field) ? [field] : [],
+    ),
+    withheld_replacements: changes.flatMap(({ field, kept, replaces }) =>
+      !kept && replaces === true && leftOut.has(field) ? [field] : [],
     ),
   };
 }

@@ -8,19 +8,31 @@ import {
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { createGivingConfigHandler } from "../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
 import type { GuestActor } from "../../../../packages/api/src/donate/guest/intake-handler";
 import { createRecurringIntakeHandler } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import type { RecurringRpcArgs } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
+import { monthlyKit } from "../issue-2685/al695-signup-terms-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   actorOf,
   answer,
   attempt,
+  donorAssignment,
+  existingDonor,
   giftRow,
   giver,
   inTx,
@@ -29,6 +41,7 @@ import {
   revoke,
   role,
   step,
+  website,
   world,
   writes,
 } from "./n5-2-signed-in-checkout-harness";
@@ -45,11 +58,18 @@ const checkoutBody = z.looseObject({
 
 const CORE = "give.asymmetric.al";
 
-const MONTHLY = "monthly";
+const MONTHLY = new Map([
+  [
+    "signed_in_recurring_gift_for_fund",
+    "SELECT public.signed_in_recurring_gift_for_fund($1::uuid,$2::jsonb) AS r",
+  ],
+  [
+    "signed_in_recurring_gift_for_worker",
+    "SELECT public.signed_in_recurring_gift_for_worker($1::uuid,$2::jsonb) AS r",
+  ],
+]);
 
 const WRAPPERS = {
-  signed_in_recurring_gift_for_fund:
-    "SELECT public.signed_in_recurring_gift_for_fund(p_fund_id => $1::uuid, p_req => $2::jsonb) AS r",
   signed_in_gift_for_fund:
     "SELECT public.signed_in_gift_for_fund(p_fund_id => $1::uuid, p_step => $2, p_request => $3::jsonb) AS r",
   signed_in_gift_for_worker:
@@ -58,7 +78,10 @@ const WRAPPERS = {
 
 type Wire = {
   calls: string[];
+  paymentAccounts: string[];
+  headers: string[];
   after?: (step: string, nth: number) => Promise<void>;
+  subscribe?: (group: string) => Promise<void>;
 };
 
 type Line = { fundId?: string; missionaryId?: string; amountCents: number };
@@ -67,22 +90,27 @@ function checkoutSession(actor: GuestActor | null) {
   return { actor };
 }
 
-function onDatabase(db: Client, who: { actor: GuestActor | null }) {
-  const wire: Wire = { calls: [] };
+function onDatabase(
+  db: Client,
+  who: { actor: GuestActor | null },
+  account?: { host: string; tenant: string },
+) {
+  const wire: Wire = { calls: [], paymentAccounts: [], headers: [] };
   const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
   const sent = new Map<string, string>();
 
   const rpc = async (fn: string, args: RecurringRpcArgs) => {
-    const sql = Object.entries(WRAPPERS).find(
-      ([command]) => command === fn,
-    )?.[1];
+    const monthly = MONTHLY.get(fn);
+
+    const sql =
+      monthly ??
+      Object.entries(WRAPPERS).find(([command]) => command === fn)?.[1];
 
     if (!sql) {
       return { data: null, error: { code: "XX000", message: `unwired ${fn}` } };
     }
 
-    const isMonthly = fn === "signed_in_recurring_gift_for_fund";
-    const name = isMonthly ? MONTHLY : readText(args.p_step);
+    const name = monthly ? "monthly" : readText(args.p_step);
     wire.calls.push(name);
     await role(db, null);
     await db.query(
@@ -90,14 +118,16 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     );
     await role(db, "service_role");
 
-    const target = args.p_fund_id ?? args.p_missionary_id;
-
     const a = await attempt(
       db,
       sql,
-      isMonthly
-        ? [target, JSON.stringify(args.p_req)]
-        : [target, name, JSON.stringify(args.p_request)],
+      monthly
+        ? [args.p_fund_id ?? args.p_missionary_id, JSON.stringify(args.p_req)]
+        : [
+            args.p_fund_id ?? args.p_missionary_id,
+            name,
+            JSON.stringify(args.p_request),
+          ],
     );
 
     await role(db, null);
@@ -114,7 +144,8 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     verifyChallenge: async () => ({ ok: true as const }),
     rpc: () => rpc,
     resolveActor: async () => who.actor,
-    readPayment: async () => {
+    readPayment: async ({ account: connected }) => {
+      wire.paymentAccounts.push(connected);
       counts.readPayment += 1;
       throw new Error("the provider is not reachable in this test");
     },
@@ -137,27 +168,12 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
 
       return { paymentIntentId };
     },
-    clientSecret: async ({ paymentIntentId }) => {
+    clientSecret: async ({ paymentIntentId, account: connected }) => {
+      wire.paymentAccounts.push(connected);
       counts.clientSecret += 1;
 
       return `${paymentIntentId}_secret_http`;
     },
-  });
-
-  const recurring = createRecurringIntakeHandler({
-    enabled: () => true,
-    challengeSecret: () => "1x0000000000000000000000000000000AA",
-    verifyChallenge: async () => ({ ok: true as const }),
-    rpc: () => rpc,
-    resolveActor: async () => who.actor,
-    dispatch: {
-      sendOperation: async () => {
-        counts.sendFirst += 1;
-
-        return null;
-      },
-    },
-    invoices: { retrieveInvoiceClientSecret: async () => null },
   });
 
   const config = createGivingConfigHandler({
@@ -167,11 +183,53 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     resolveActor: async () => who.actor,
   });
 
+  const recurring = createRecurringIntakeHandler({
+    enabled: () => true,
+    challengeSecret: () => "1x0000000000000000000000000000000AA",
+    verifyChallenge: async () => ({ ok: true as const }),
+    rpc: () => rpc,
+    resolveActor: async () => who.actor,
+    dispatch: {
+      sendOperation: async (id) => {
+        counts.sendFirst += 1;
+
+        const linked = await db.query(
+          "SELECT group_id FROM public.recurring_provider_ops WHERE id = $1",
+          [id],
+        );
+
+        await wire.subscribe?.(readText(readRow(linked.rows[0]).group_id));
+
+        return null;
+      },
+    },
+    invoices: {
+      retrieveInvoiceClientSecret: async ({
+        invoiceId,
+        account: connected,
+      }) => {
+        wire.paymentAccounts.push(connected);
+        counts.clientSecret += 1;
+
+        return `${invoiceId}_secret_http`;
+      },
+    },
+  });
+
+  const resultOf = async (res: Response) => {
+    wire.headers.push(JSON.stringify([...res.headers]));
+
+    return { status: res.status, body: checkoutBody.parse(await res.json()) };
+  };
+
+  const host = account?.host ?? CORE;
+
   const post = (path: string, payload: unknown) =>
-    new Request(`https://${CORE}${path}`, {
+    new Request(`https://${host}${path}`, {
       method: "POST",
       headers: {
-        host: CORE,
+        host,
+        ...(account && { "x-asym-account-tenant": account.tenant }),
         "content-type": "application/json",
         "x-forwarded-for": "198.51.100.4",
       },
@@ -182,21 +240,21 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     wire,
     counts,
     sent,
-    give: async (body: ReturnType<typeof giftBody>) => {
-      const res = await intake(post("/api/donate/guest", body));
-
-      return { status: res.status, body: checkoutBody.parse(await res.json()) };
-    },
-    giveMonthly: async (body: ReturnType<typeof giftBody>) => {
+    monthly: async (body: ReturnType<typeof giftBody>) => {
       const res = await recurring(
-        post("/api/donate/recurring", {
+        post("/api/donate/guest", {
           ...body,
-          cadence: MONTHLY,
+          cadence: "monthly",
           anchorDate: new Date().toISOString().slice(0, 10),
         }),
       );
 
-      return { status: res.status, body: checkoutBody.parse(await res.json()) };
+      return await resultOf(res);
+    },
+    give: async (body: ReturnType<typeof giftBody>) => {
+      const res = await intake(post("/api/donate/guest", body));
+
+      return await resultOf(res);
     },
     read: async (body: {
       targets: Omit<Line, "amountCents">[];
@@ -205,7 +263,7 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     }) => {
       const res = await config(post("/api/checkout/config", body));
 
-      return { status: res.status, body: checkoutBody.parse(await res.json()) };
+      return await resultOf(res);
     },
   };
 }
@@ -238,7 +296,252 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
     afterAll(() => db.end());
+
+    const accountOf = async (tenant: string) => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", CORE);
+
+      const label = await db.query(
+        "SELECT public.donor_account_label($1) AS label",
+        [tenant],
+      );
+
+      return {
+        host: `${readText(readRow(label.rows[0]).label)}.${CORE}`,
+        tenant,
+      };
+    };
+
+    it("books a gift and a confirmed repeat only at the address's organization, even with another Site", () =>
+      inTx(db, async () => {
+        const { A, B, siteB } = await world(db);
+        const both = await giver(db, [A, B]);
+
+        const http = onDatabase(
+          db,
+          checkoutSession(actorOf(both)),
+          await accountOf(A.tenant),
+        );
+
+        const before = await writes(db, [B.tenant]);
+
+        const first = giftBody([{ fundId: A.fund, amountCents: 2500 }], {
+          sourceSiteId: siteB.siteId,
+        });
+
+        const initial = await http.give(first);
+        expect(initial).toMatchObject({
+          status: 200,
+          body: { connectedAccountId: A.account },
+        });
+        const again = { ...first, key: randomUUID() };
+        await expect(http.give(again)).resolves.toEqual({
+          status: 200,
+          body: { repeatCheck: { state: "unavailable", amountCents: 2500 } },
+        });
+        const decision = { ...again, repeatDecision: "confirmed_unchecked" };
+        const repeat = await http.give(decision);
+        expect(repeat).toMatchObject({
+          status: 200,
+          body: { connectedAccountId: A.account },
+        });
+        expect(repeat.body.intakeId).not.toBe(initial.body.intakeId);
+
+        for (const result of [initial, repeat]) {
+          await expect(
+            giftRow(db, readText(result.body.intakeId)),
+          ).resolves.toMatchObject({
+            tenant_id: A.tenant,
+            actor_user_id: both.user,
+            site_id: null,
+          });
+        }
+
+        expect(new Set(http.wire.paymentAccounts)).toEqual(
+          new Set([A.account]),
+        );
+        await expect(writes(db, [B.tenant])).resolves.toEqual(before);
+      }));
+
+    it.each(["fund", "worker"])(
+      "starts a monthly gift for a donor of two at the address's %s and only there",
+      (target) =>
+        inTx(db, async () => {
+          const { A, B, siteA, workerA } = await world(db);
+          const kit = monthlyKit(db);
+          const both = await kit.newGiver(A);
+          await donorAssignment(db, B.tenant, both.user);
+          const other = await existingDonor(db, B, { name: "Ada Giver" });
+          await db.query(
+            "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) SELECT tenant_id, $2, party_id, 'account_claim' FROM public.donors WHERE id = $1",
+            [other, both.user],
+          );
+          const who = checkoutSession(actorOf({ ...both, confirmed: true }));
+          const http = onDatabase(db, who, await accountOf(A.tenant));
+          http.wire.subscribe = async (group) => {
+            await kit.linkSubscription(A, group, both);
+          };
+
+          const line =
+            target === "fund" ? { fundId: A.fund } : { missionaryId: workerA };
+
+          const body = giftBody([{ ...line, amountCents: 2500 }], {
+            sourceSiteId: siteA.siteId,
+          });
+
+          const result = await http.monthly(body);
+          expect(result).toMatchObject({
+            status: 200,
+            body: { connectedAccountId: A.account },
+          });
+          expect(http.wire.paymentAccounts).toEqual([A.account]);
+
+          const rows = await kit.rows(
+            `SELECT g.tenant_id, g.id, g.site_id, l.fund_id, l.missionary_id, c.actor_user_id FROM public.recurring_groups g
+             JOIN public.recurring_lines l ON l.group_id=g.id AND l.tenant_id=g.tenant_id
+             JOIN public.recurring_intake_contacts c ON c.group_id=g.id AND c.tenant_id=g.tenant_id
+            WHERE g.tenant_id IN ($1, $2)`,
+            [A.tenant, B.tenant],
+          );
+
+          expect(rows).toEqual([
+            {
+              tenant_id: A.tenant,
+              id: result.body.intakeId,
+              site_id: siteA.siteId,
+              fund_id: target === "fund" ? A.fund : null,
+              missionary_id: target === "worker" ? workerA : null,
+              actor_user_id: both.user,
+            },
+          ]);
+        }),
+    );
+
+    it("keeps one-time giving open for an account awaiting a link to its giving record", () =>
+      inTx(db, async () => {
+        const { A } = await world(db);
+        const member = await giver(db, [A]);
+
+        const http = onDatabase(
+          db,
+          checkoutSession(actorOf(member)),
+          await accountOf(A.tenant),
+        );
+
+        const body = giftBody([{ fundId: A.fund, amountCents: 2500 }]);
+
+        expect((await http.give(body)).status).toBe(200);
+        await expect(
+          http.monthly({ ...body, key: randomUUID() }),
+        ).resolves.toEqual({
+          status: 403,
+          body: { error: "monthly_account_required" },
+        });
+        expect(http.wire.calls).not.toContain("guest_way");
+      }));
+
+    it("offers the website the donor came from when the organization has two", () =>
+      inTx(db, async () => {
+        const { A } = await world(db);
+        const other = await website(db, A, false);
+        const person = await giver(db, []);
+
+        const http = onDatabase(
+          db,
+          checkoutSession(actorOf(person)),
+          await accountOf(A.tenant),
+        );
+
+        const body = giftBody([{ fundId: A.fund, amountCents: 2500 }], {
+          sourceSiteId: other.siteId,
+        });
+
+        const refused = {
+          status: 403,
+          body: { error: "no_donor_account", guestGivingHost: other.host },
+        };
+
+        await expect(http.give(body)).resolves.toEqual(refused);
+        await expect(http.monthly(body)).resolves.toEqual(refused);
+      }));
+
+    it("answers foreign and unknown designations alike for every donor and offers the local website only for a missing local account", () =>
+      inTx(db, async () => {
+        const { A, B, siteA, siteB } = await world(db);
+        const account = await accountOf(A.tenant);
+        const who = checkoutSession(null);
+        const http = onDatabase(db, who, account);
+        const both = await giver(db, [A, B]);
+        const nobody = await giver(db, []);
+        const elsewhere = await giver(db, [B]);
+        const before = await writes(db, [A.tenant, B.tenant]);
+
+        const answers = async (fundId: string) => {
+          const body = giftBody([{ fundId, amountCents: 2500 }], {
+            sourceSiteId: siteB.siteId,
+          });
+
+          const repeat = { ...body, repeatDecision: "confirmed_unchecked" };
+
+          return {
+            config: await http.read({
+              surface: "donor_account",
+              targets: [{ fundId }],
+              sourceSiteId: siteB.siteId,
+            }),
+            once: await http.give(body),
+            repeat: await http.give(repeat),
+            monthly: await http.monthly(body),
+          };
+        };
+
+        who.actor = actorOf(both);
+        const unknown = await answers(randomUUID());
+        expect(unknown).toEqual({
+          config: { status: 503, body: { error: "giving_unavailable" } },
+          once: { status: 400, body: { error: "target_not_found" } },
+          repeat: { status: 400, body: { error: "target_not_found" } },
+          monthly: { status: 403, body: { error: "monthly_account_required" } },
+        });
+        const unknownHeaders = http.wire.headers.splice(0);
+        const unknownSteps = http.wire.calls.splice(0);
+
+        for (const person of [both, nobody, elsewhere]) {
+          who.actor = actorOf(person);
+          http.wire.headers.length = 0;
+          http.wire.calls.length = 0;
+          await expect(answers(B.fund)).resolves.toEqual(unknown);
+          expect(http.wire.headers).toEqual(unknownHeaders);
+          expect(http.wire.calls).toEqual(unknownSteps);
+        }
+
+        for (const person of [nobody, elsewhere]) {
+          who.actor = actorOf(person);
+
+          const refused = {
+            status: 403,
+            body: { error: "no_donor_account", guestGivingHost: siteA.host },
+          };
+
+          await expect(answers(A.fund)).resolves.toEqual({
+            config: refused,
+            once: refused,
+            repeat: refused,
+            monthly: refused,
+          });
+        }
+
+        await expect(writes(db, [A.tenant, B.tenant])).resolves.toEqual(before);
+        expect(http.counts).toEqual({
+          readPayment: 0,
+          sendFirst: 0,
+          clientSecret: 0,
+        });
+      }));
 
     it("H2: a second giver who posts the first giver's key and terms gets a gift and a payment of their own; the first giver's retry gets the first gift and payment again, and nothing is sent again", () =>
       inTx(db, async () => {
@@ -462,7 +765,7 @@ describe.skipIf(!ADMIN_URL)(
         const ended = await giver(db, [w.A]);
         await revoke(db, ended.assignments[w.A.tenant]);
         who.actor = actorOf(ended);
-        await expect(http.giveMonthly(gift())).resolves.toEqual(
+        await expect(http.monthly(gift())).resolves.toEqual(
           refused("no_donor_account"),
         );
         expect(http.wire.calls).toEqual(["limit", "guest_way"]);
@@ -475,7 +778,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         };
 
-        await expect(http.giveMonthly(gift())).resolves.toEqual(
+        await expect(http.monthly(gift())).resolves.toEqual(
           refused("monthly_account_required"),
         );
         http.wire.after = undefined;
@@ -489,7 +792,7 @@ describe.skipIf(!ADMIN_URL)(
           unlinked.user,
         ]);
         who.actor = actorOf(unlinked);
-        await expect(http.giveMonthly(gift())).resolves.toEqual(
+        await expect(http.monthly(gift())).resolves.toEqual(
           refused("monthly_account_required"),
         );
         expect(http.counts.sendFirst).toBe(0);

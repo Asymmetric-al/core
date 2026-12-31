@@ -103,7 +103,7 @@ export function createImportFileJob({
       return { held: stopped("changed_elsewhere") };
     }
 
-    if (job === "authority_lost") {
+    if (job === "authority_lost" || job === "organization_suspended") {
       return { held: stopped(job) };
     }
 
@@ -166,7 +166,10 @@ export function createImportFileJob({
       return stopped("changed_elsewhere");
     }
 
-    if (recorded === "authority_lost") {
+    if (
+      recorded === "authority_lost" ||
+      recorded === "organization_suspended"
+    ) {
       return stopped(recorded);
     }
 

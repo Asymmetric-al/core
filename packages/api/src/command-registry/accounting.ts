@@ -7,6 +7,7 @@ import {
 } from "../admin/accounting/asked";
 import { periodChangedSchema } from "../admin/accounting/periods-answer";
 import {
+  reportAnswerForAgentsSchema,
   reportAnswerSchema,
   reportGapsAnswerSchema,
 } from "../admin/accounting/reports-answer";
@@ -17,7 +18,7 @@ export const ACCOUNTING_REPORT_READ = defineEntry({
   kind: "read",
   label: "Accounting report",
   meaning:
-    "Shows what each account and fund holds in the books kept in Asym, for the months you choose in one fiscal year.",
+    "A working report showing what each account and fund holds in the books kept in Asym for the months you choose in one fiscal year.",
   links: [{ verb: "is explained by", to: "accounting.report_gaps.read" }],
   notSameAs: ["A tax form", "An audited statement"],
   capability: "accounting.view",
@@ -25,7 +26,13 @@ export const ACCOUNTING_REPORT_READ = defineEntry({
   input: reportScopeSchema,
   answer: reportAnswerSchema,
   serverFills: ["legalEntityId"],
-  agents: { open: true, tier: 1 },
+  agents: {
+    open: true,
+    tier: 1,
+    answer: reportAnswerForAgentsSchema,
+    leftOut:
+      "The names of accounts, funds and designations are left out, because people type them and a name can say who a protected worker is. A person sees them on the page.",
+  },
 });
 
 export const ACCOUNTING_REPORT_GAPS_READ = defineEntry({
@@ -41,7 +48,12 @@ export const ACCOUNTING_REPORT_GAPS_READ = defineEntry({
   input: reportGapsScopeSchema,
   answer: reportGapsAnswerSchema,
   serverFills: ["legalEntityId"],
-  agents: { open: true, tier: 1 },
+  agents: {
+    open: true,
+    tier: 1,
+    answer: reportGapsAnswerSchema,
+    leftOut: null,
+  },
 });
 
 export const ACCOUNTING_MONTH_CHANGE = defineEntry({

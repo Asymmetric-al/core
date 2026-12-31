@@ -1,15 +1,20 @@
 import { z } from "zod";
 
+import { canReplace } from "./column-modes";
+import { fileVisibility } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
+import type { FileRestrictions } from "./import-file-records";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
-import type { ImportRecord } from "./import-records";
+import type { FoundImport, ImportRecord } from "./import-records";
+import { cannotResumeReplacing, cannotResumeWithout } from "./import-words";
 import {
   readGroupSight,
   readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
+import { ROWS_AT_ONCE } from "./review-records";
 import type {
   createReviewRecords,
   ReviewRow,
@@ -58,6 +63,66 @@ export async function lockedAmong<Field extends Pick<PeopleField, "key">>(
   );
 
   return fields.filter(({ key }) => !editable.has(key));
+}
+
+export async function optionFieldFor(
+  owners: Pick<ImportOwners, "mayEditFields" | "peopleFields">,
+  subject: AccessSubject,
+  {
+    mapping,
+    restrictions,
+  }: Pick<FoundImport, "mapping"> & {
+    readonly restrictions?: FileRestrictions;
+  },
+  column: number,
+) {
+  const { fields } = await owners.peopleFields(subject);
+
+  const locked = new Set(
+    (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
+  );
+
+  const { hidden } = fileVisibility(
+    mapping,
+    restrictions ?? [],
+    fields,
+    locked,
+  );
+
+  if (hidden.has(column)) {
+    return refuse("access_refused");
+  }
+
+  const chosen = mapping?.columns.find((item) => item.column === column);
+  const key = chosen?.field;
+
+  if (
+    !mapping?.confirmed ||
+    key === null ||
+    key === undefined ||
+    chosen?.refused !== undefined
+  ) {
+    return refuse("columns_not_confirmed");
+  }
+
+  if (locked.has(key)) {
+    return refuse("field_not_editable");
+  }
+
+  const field = fields.find(
+    (candidate) => candidate.key === key && candidate.kind === "option",
+  );
+
+  if (field?.options === undefined) {
+    return refuse("check_out_of_date");
+  }
+
+  return {
+    outcome: "found" as const,
+    key,
+    label: field.label,
+    options: field.options.choices,
+  };
 }
 
 export function whyNotWritten(
@@ -172,6 +237,33 @@ type Review = ReturnType<typeof createReviewRecords>;
 
 type Sight = Pick<ImportOwners, "sightOf"> | undefined;
 
+type Fitted = Exclude<
+  Awaited<ReturnType<Review["readDuplicates"]>>,
+  Refused
+>["fitted"];
+
+export async function fitsSeen(
+  owners: Sight,
+  subject: AccessSubject,
+  fitted: Fitted,
+): Promise<ReadonlyMap<number, number>> {
+  const sights = await readSights(
+    owners,
+    subject,
+    fitted.flatMap(({ record_ids: ids }) =>
+      ids.map((id) => ({ record_id: id })),
+    ),
+  );
+
+  return new Map(
+    fitted.flatMap(({ row, record_ids: ids }) =>
+      ids.every((id) => seesMatch({ record_id: id }, sights))
+        ? [[row, ids.length] as const]
+        : [],
+    ),
+  );
+}
+
 export async function visibleFits(
   review: Review,
   owners: Sight,
@@ -193,21 +285,7 @@ export async function visibleFits(
     return refuse("changed_elsewhere");
   }
 
-  const sights = await readSights(
-    owners,
-    subject,
-    found.fitted.flatMap(({ record_ids: ids }) =>
-      ids.map((id) => ({ record_id: id })),
-    ),
-  );
-
-  return new Map(
-    found.fitted.flatMap(({ row, record_ids: ids }) =>
-      ids.every((id) => seesMatch({ record_id: id }, sights))
-        ? [[row, ids.length] as const]
-        : [],
-    ),
-  );
+  return await fitsSeen(owners, subject, found.fitted);
 }
 
 const isDecidedWrite = (row: ReviewRow) =>
@@ -218,6 +296,121 @@ export const isWriteWithheld = (
   row: ReviewRow,
   fitting: ReadonlyMap<number, number>,
 ) => isDecidedWrite(row) && !fitting.has(row.row);
+
+export function remainingIn(record: ImportRecord): number {
+  const { plan } = record;
+
+  if (
+    record.status !== "needs_attention" ||
+    record.stopped === undefined ||
+    plan === undefined
+  ) {
+    return 0;
+  }
+
+  return (
+    plan.new +
+    plan.updates -
+    record.written -
+    record.notWritten -
+    record.filledIn -
+    record.notFilledIn -
+    record.keptOutcomes
+  );
+}
+
+export async function checkResume(
+  review: Review,
+  owners: ImportOwners,
+  subject: AccessSubject,
+  {
+    import: record,
+    resume_fields: resumeFields,
+    resume_replaces: replaced,
+  }: Pick<FoundImport, "import" | "resume_fields" | "resume_replaces">,
+): Promise<
+  Refused | { outcome: "allowed"; fields: string[]; remaining: number }
+> {
+  const remaining = remainingIn(record);
+
+  if (remaining <= 0 || !record.plan) {
+    return refuse("import_ended");
+  }
+
+  if (resumeFields === undefined || resumeFields.length === 0) {
+    return refuse("access_refused");
+  }
+
+  const matches = await review.readResumeMatches(
+    record.id,
+    record.plan.revision,
+  );
+
+  if (matches.outcome === "refused") {
+    return matches;
+  }
+
+  const { fields } = await owners.peopleFields(subject);
+
+  const replaceable = new Map(
+    fields.flatMap((field) =>
+      canReplace(field) ? [[field.key, field.kind] as const] : [],
+    ),
+  );
+
+  const changed = new Set(
+    replaced.flatMap(({ key, kind }) =>
+      replaceable.get(key) === kind ? [] : [key],
+    ),
+  );
+
+  if (changed.size > 0) {
+    return {
+      ...refuse("access_refused"),
+      advice: cannotResumeReplacing(
+        fields.flatMap(({ key, label }) => (changed.has(key) ? [label] : [])),
+      ),
+    };
+  }
+
+  const omitted = new Set(matches.left_out_fields);
+  const needed = new Set(resumeFields.filter((key) => !omitted.has(key)));
+  const used = fields.filter(({ key }) => needed.has(key));
+
+  if (used.length === 0 || used.length !== needed.size) {
+    return refuse("access_refused");
+  }
+
+  const locked = await lockedAmong(owners, subject, used);
+
+  if (locked.length > 0) {
+    return {
+      ...refuse("access_refused"),
+      advice: cannotResumeWithout(locked.map(({ label }) => label)),
+    };
+  }
+
+  const ids = [...new Set(matches.match_ids)];
+
+  for (let first = 0; first < ids.length; first += ROWS_AT_ONCE) {
+    const batch = ids.slice(first, first + ROWS_AT_ONCE);
+    const sights = await owners.sightOf(subject, batch);
+
+    if (sights.length !== batch.length) {
+      throw new Error("unexpected_failure");
+    }
+
+    if (sights.some(({ sight }) => sight !== "seen")) {
+      return refuse("access_refused");
+    }
+  }
+
+  return {
+    outcome: "allowed",
+    remaining,
+    fields: matches.left_out_fields,
+  };
+}
 
 export async function visibleWrites(
   review: Review,

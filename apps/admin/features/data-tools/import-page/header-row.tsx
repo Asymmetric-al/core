@@ -16,10 +16,12 @@ import {
   FieldLegend,
   FieldSet,
 } from "@asym/ui/components/shadcn/field";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   confirmHeaderRow,
@@ -29,7 +31,8 @@ import {
   readFileStart,
   refusalOf,
 } from "./import-api";
-import type { RowDraft } from "./kept-step";
+import type { readInTurn } from "./import-turns";
+import type { KeptRow, RowDraft } from "./kept-step";
 import {
   ResetEdits,
   Choice,
@@ -40,6 +43,7 @@ import {
 } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
+import { NotSaved } from "./unsaved-notice";
 import { runDetached } from "@/lib/detached";
 
 const CHECK_AGAIN_MS = 3000;
@@ -49,6 +53,63 @@ const SEPARATORS: readonly (readonly [Separator, string])[] = [
   [";", FILE_WORDS.semicolon],
   ["\t", FILE_WORDS.tab],
 ];
+
+export function ApartFileChoice({
+  choice,
+  busy,
+  onTakeBack,
+  onClose,
+}: {
+  choice: RowDraft;
+  busy: boolean;
+  onTakeBack: (() => void) | undefined;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const { headerRow, separator } = choice;
+  const label = SEPARATORS.find(([value]) => value === separator)?.[1];
+
+  return (
+    <section
+      aria-labelledby={id}
+      className="mt-2 flex flex-col gap-2 text-foreground"
+    >
+      <h4 id={id} className="font-medium">
+        {FILE_WORDS.earlierChoice}
+      </h4>
+      <p>
+        {[headerRow === undefined ? undefined : rowName(headerRow), label]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {onTakeBack === undefined ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) {
+                onTakeBack();
+              }
+            }}
+          >
+            {FILE_WORDS.takeBackChoice}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="multiline"
+          onClick={onClose}
+        >
+          {FILE_WORDS.closeChoice}
+        </Button>
+      </div>
+    </section>
+  );
+}
 
 const isBeingChecked = (error: Error | null) =>
   refusalOf(error)?.code === "file_being_checked";
@@ -71,16 +132,21 @@ export function HeaderRow({
   busy,
   change,
   file,
-  kept,
-  onKeep,
+  row: { shown, unsaved, keep },
+  resetsEdits,
+  onReset,
+  newest,
+  children,
 }: PreparedStepProps & {
+  children: ReactNode;
   reading: boolean;
   revalidate: () => void;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (current: boolean, error?: Error | null) => void;
   onPreview: (visible: boolean) => void;
   file: PreparedFile;
-  kept: RowDraft | undefined;
-  onKeep: (row: RowDraft) => void;
+  row: KeptRow;
+  resetsEdits: boolean;
+  onReset: (isChosen: boolean) => void;
 }) {
   const client = useQueryClient();
   const id = useId();
@@ -90,20 +156,10 @@ export function HeaderRow({
   const { mapping } = prepared;
 
   const [tried, setTried] = useState<Separator | null>(
-    kept?.tried ?? file.separator,
+    shown.tried ?? file.separator,
   );
 
-  const { separator: chosen, headerRow } = kept ?? {
-    separator: file.separator,
-    headerRow:
-      mapping?.separator === file.separator && mapping?.sheet === file.sheet
-        ? mapping?.headerRow
-        : undefined,
-  };
-
-  const [reviewed, setReviewed] = useState<number>();
-  const resetEdits = mapping?.hasEdits === true && reviewed === view.revision;
-  const needsReview = mapping?.hasEdits === true && !resetEdits;
+  const { separator: chosen, headerRow } = shown;
 
   const [missing, setMissing] = useState(false);
   const previewed = useRef(false);
@@ -116,12 +172,15 @@ export function HeaderRow({
     previewed.current = true;
   };
 
+  const [readIn, setReadIn] = useState(0);
+
   const start = useQuery({
     queryKey: [
       ...importKey(view.id, view.hidden),
       "file",
       file.id,
-      view.revision,
+      file.readRevision,
+      readIn,
       chosen,
       file.sheet,
     ],
@@ -132,7 +191,7 @@ export function HeaderRow({
         {
           importId: view.id,
           fileId: file.id,
-          expectedRevision: view.revision,
+          expectedRevision: await newest(),
           sheet: file.sheet,
         },
         chosen,
@@ -160,15 +219,22 @@ export function HeaderRow({
     }
 
     const refresh = async () => {
-      await client.invalidateQueries({
-        queryKey: importKey(view.id, view.hidden),
-        exact: true,
-      });
+      const queryKey = importKey(view.id, view.hidden);
+      await client.invalidateQueries({ queryKey, exact: true });
+
+      const latest =
+        client.getQueryData<Awaited<ReturnType<typeof readInTurn>>>(queryKey);
+
+      setReadIn((before) =>
+        latest === undefined || latest.view.revision === view.revision
+          ? before
+          : latest.view.revision,
+      );
       setRefreshed(stale);
     };
 
     runDetached(refresh());
-  }, [client, stale, view.id, view.hidden]);
+  }, [client, stale, view.id, view.hidden, view.revision]);
 
   useEffect(() => {
     if (status !== "pending" && asked.current) {
@@ -203,9 +269,9 @@ export function HeaderRow({
     }
 
     if (withdrawn || current) {
-      onRowAccess(!withdrawn);
+      onRowAccess(!withdrawn, start.error);
     }
-  }, [current, onRowAccess, withdrawn]);
+  }, [current, onRowAccess, start.error, withdrawn]);
 
   useLayoutEffect(() => {
     onPreview(current && !withheld);
@@ -216,6 +282,14 @@ export function HeaderRow({
   const hide = view.hidden || reading;
   const known = file.state === "stopped" ? tried : file.separator;
   const isOther = separator !== null && separator !== known;
+
+  const isMapped =
+    !isOther &&
+    mapping?.headerRow === headerRow &&
+    mapping?.separator === file.separator &&
+    mapping?.sheet === file.sheet;
+
+  const needsReview = mapping?.hasEdits === true && !resetsEdits && !isMapped;
   const hasRows = found !== undefined && found.length > 0 && !withheld;
   const isUnread = refusalOf(start.error)?.code === "file_over_limits";
   const isTold = isUnread && (isOther || file.state === "stopped");
@@ -281,7 +355,7 @@ export function HeaderRow({
                     {
                       importId: view.id,
                       operationId: operationId(0),
-                      expectedRevision: view.revision,
+                      expectedRevision: await newest(),
                       readRevision: file.readRevision,
                     },
                     file.id,
@@ -313,11 +387,11 @@ export function HeaderRow({
                   {
                     importId: view.id,
                     operationId: operationId(0),
-                    expectedRevision: view.revision,
+                    expectedRevision: await newest(),
                   },
                   headerRow,
                   place,
-                  resetEdits,
+                  resetsEdits,
                 ),
             });
           }}
@@ -337,7 +411,7 @@ export function HeaderRow({
                 aria-describedby={`${id}-separator-note`}
                 value={separator}
                 onValueChange={(value: string) => {
-                  onKeep({
+                  keep({
                     separator: separatorSchema.parse(value),
                     headerRow: undefined,
                     tried,
@@ -392,12 +466,7 @@ export function HeaderRow({
                 </ul>
               </section>
               {mapping?.hasEdits ? (
-                <ResetEdits
-                  checked={resetEdits}
-                  onChange={(checked) =>
-                    setReviewed(checked ? view.revision : undefined)
-                  }
-                />
+                <ResetEdits checked={resetsEdits} onChange={onReset} />
               ) : null}
               <SubmitButton busy={busy} waits={needsReview}>
                 {FILE_WORDS.otherSeparator}
@@ -422,7 +491,7 @@ export function HeaderRow({
                   aria-invalid={missing ? true : undefined}
                   value={headerRow === undefined ? null : `${headerRow}`}
                   onValueChange={(value: string) => {
-                    onKeep({
+                    keep({
                       separator: chosen,
                       headerRow: Number(value),
                       tried,
@@ -456,18 +525,17 @@ export function HeaderRow({
                 </p>
               )}
               {mapping?.hasEdits ? (
-                <ResetEdits
-                  checked={resetEdits}
-                  onChange={(checked) =>
-                    setReviewed(checked ? view.revision : undefined)
-                  }
-                />
+                <ResetEdits checked={resetsEdits} onChange={onReset} />
               ) : null}
               <SubmitButton busy={busy} waits={needsReview}>
                 {FILE_WORDS.takeRow}
               </SubmitButton>
             </>
           )}
+          {unsaved?.refused === undefined ? null : (
+            <NotSaved id={`${id}-refused`} refused={unsaved.refused} />
+          )}
+          {children}
         </form>
       )}
     </div>

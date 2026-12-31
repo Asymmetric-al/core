@@ -36,7 +36,8 @@
     "RUN-038",
     "RUN-039",
     "RUN-040",
-    "RUN-041"
+    "RUN-041",
+    "RUN-042"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -923,6 +924,27 @@
         {
           "file": "packages/api/src/auth/account-address-request.ts",
           "symbol": "mailPlace",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-042",
+      "place": "Mail with a link and a code that sign a person in at one organization's donor account address, on the person's own request.",
+      "owner": "Donor Portal",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/auth/sign-in-link-request.ts",
+          "symbol": "issueAndMail",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/sign-in-link-request.ts",
+          "symbol": "liveMail",
           "kinds": ["gateway"]
         }
       ]

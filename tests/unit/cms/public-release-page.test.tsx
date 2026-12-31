@@ -33,7 +33,11 @@ type ReleaseFixture = {
   headerReads: number;
   page: {
     title: string;
-    blocks: readonly { blockType: string }[];
+    articleDate?: string;
+    blocks: readonly {
+      blockType: string;
+      images?: { mediaId: string; mediaAlt: string }[];
+    }[];
     family?: string;
     description?: string;
     summary?: string;
@@ -807,6 +811,45 @@ describe("the public page draws the release through the block registry", () => {
 
     return renderToStaticMarkup(await page.default(propsFor(["about-us"])));
   }
+
+  it("shows an article day above the heading, in metadata and with the gallery in the public renderer", async () => {
+    state.page = {
+      family: "article",
+      title: "News from the field",
+      articleDate: "2024-02-29",
+      blocks: [
+        {
+          blockType: "gallery",
+          images: [
+            {
+              mediaId: "00000000-0000-4000-8000-0000000000f1",
+              mediaAlt: "The field",
+            },
+          ],
+        },
+      ],
+      content: null,
+    };
+
+    const html = await markup();
+    expect(html).toMatch(
+      /<time[^>]+2024-02-29[^>]*>February 29, 2024<\/time>.*<h1[^>]*>News from the field<\/h1>/,
+    );
+    expect(html).toContain('alt="The field"');
+    const page = await loadPage();
+
+    await expect(
+      page.generateMetadata(propsFor(["about-us"])),
+    ).resolves.toMatchObject({
+      openGraph: { type: "article", publishedTime: "2024-02-29" },
+    });
+  });
+
+  it("refuses a release containing a form even if its body claims it is a preview", async () => {
+    state.page = { ...ABOUT, blocks: [{ blockType: "form" }] };
+
+    await expect(markup()).rejects.toThrow("public_release_unavailable");
+  });
 
   it("draws the title, the summary and the seven blocks, and drops an unknown block", async () => {
     const html = await markup();

@@ -19,7 +19,7 @@ export function RefusedNames({
   const refusal = refusalOf(error);
   const present = refusal?.present;
 
-  if (present === undefined || "choice" in present) {
+  if (present === undefined || "choice" in present || "changedAt" in present) {
     return null;
   }
 

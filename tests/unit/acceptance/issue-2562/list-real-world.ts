@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { Client } from "pg";
 
-import { addMember, realWorld } from "../issue-2557/real-world";
+import { addMember, linkRecord, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { NAMES, STARTED } from "./list-world";
 import type { ListWorld } from "./list-world";
@@ -11,27 +11,6 @@ const IMPORTS = "public.imports_migration_imports";
 const DIGEST = "a".repeat(64);
 
 export const FILE_NAME = "Familie Reyes.csv";
-
-export async function linkRecord(
-  db: Client,
-  tenant: string,
-  user: string,
-  level: string,
-) {
-  const party = randomUUID();
-
-  await db.query(
-    `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
-     values ($1, $2, 'Own record', 'Friend', $3, 'manual')`,
-    [party, tenant, level],
-  );
-
-  await db.query(
-    `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
-     values ($1, $2, $3, 'account_claim')`,
-    [tenant, user, party],
-  );
-}
 
 export async function listRealWorld(
   db: Client,
@@ -99,7 +78,8 @@ export async function listRealWorld(
         held = 0,
         environment,
       } of imports) {
-        const hasFile = status !== "draft";
+        const discarded = status === "discarded";
+        const hasFile = status !== "draft" && !discarded;
         const hasPlan = rows > 0;
         const started = STARTED.has(status);
 
@@ -121,7 +101,9 @@ export async function listRealWorld(
           not_written_count: notAdded,
           filled_in_count: filledIn,
           not_filled_in_count: notFilledIn,
-          retention_class: confirmed ? "run_evidence" : "import_draft",
+          retention_class:
+            confirmed || discarded ? "run_evidence" : "import_draft",
+          ...(discarded && { discarded_at: at }),
           ...(hasFile && {
             file_id: randomUUID(),
             file_name: FILE_NAME,

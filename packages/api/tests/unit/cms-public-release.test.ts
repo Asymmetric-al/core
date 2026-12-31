@@ -331,7 +331,6 @@ describe("readPublicRelease", () => {
     ["project", "project"],
     ["standard", "standard"],
     [undefined, "standard"],
-    ["anything else", "standard"],
   ])(
     "gives the page's family, which picks its frame: %j reads as %s",
     async (family, expected) => {
@@ -351,6 +350,23 @@ describe("readPublicRelease", () => {
   });
 
   it.each<[string, { data: unknown; error: unknown }]>([
+    [
+      "unknown kind",
+      { data: [{ body: { ...BODY, family: "anything else" } }], error: null },
+    ],
+    [
+      "undated article",
+      { data: [{ body: { ...BODY, family: "article" } }], error: null },
+    ],
+    [
+      "impossible article date",
+      {
+        data: [
+          { body: { ...BODY, family: "article", articleDate: "2026-02-31" } },
+        ],
+        error: null,
+      },
+    ],
     ["an error", { data: null, error: { message: "down" } }],
     ["an answer that is not a list", { data: { body: BODY }, error: null }],
     ["two rows", { data: [{ body: BODY }, { body: BODY }], error: null }],

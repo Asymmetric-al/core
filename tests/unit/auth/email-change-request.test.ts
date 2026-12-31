@@ -100,6 +100,7 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
+  id: "sender",
 };
 
 const CURRENT = "person@example.test";
@@ -229,6 +230,14 @@ beforeEach(() => {
           reply_to_email: sender.replyTo,
           resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
         });
+      }
+
+      if (
+        senderRequest.url.startsWith(
+          "https://sender.example.test/rest/v1/tenants?",
+        )
+      ) {
+        return Response.json({ message: "Unavailable" }, { status: 500 });
       }
 
       unexpected.push(senderRequest.url);
@@ -830,6 +839,17 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       "EMAIL_CHANGE_MAIL_UNAVAILABLE",
     );
     expect(h.check).not.toHaveBeenCalled();
+    expect(requests.scheduled()).toEqual([]);
+  });
+
+  it("answers unavailable, and issues nothing, while the organization's name cannot be read", async () => {
+    h.sender.mockResolvedValue({ ...SENDER, fromName: null });
+    const response = await change();
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
+      "EMAIL_CHANGE_UNAVAILABLE",
+    );
     expect(requests.scheduled()).toEqual([]);
   });
 

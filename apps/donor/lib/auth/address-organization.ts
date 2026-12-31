@@ -1,6 +1,7 @@
-import { lookUpDonorAccountName } from "@asym/auth/donor-account-name";
 import { requestHost } from "@asym/auth/organization-name";
+import { readServerAccountTenantState } from "@asym/auth/tenant-server";
 import { headers } from "next/headers";
+import { addressName } from "../address-name";
 
 import type { AccountTenantState } from "@asym/auth/request-headers";
 
@@ -11,11 +12,12 @@ export async function readAddressOrganization(
     return null;
   }
 
-  const name = await lookUpDonorAccountName(
+  return await addressName(
     requestHost({ headers: await headers() }),
+    account.tenantId,
   );
+}
 
-  return name.kind === "named" && name.tenantId === account.tenantId
-    ? name.displayName
-    : null;
+export async function readRequestOrganization(): Promise<string | null> {
+  return await readAddressOrganization(await readServerAccountTenantState());
 }

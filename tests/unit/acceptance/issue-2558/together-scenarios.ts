@@ -50,6 +50,7 @@ const GOOD: Readonly<Record<PeopleFieldKind, string>> = {
   makes_current: "yes",
   makes_primary: "yes",
   opt_in_date: "2021-04-03",
+  option: "",
   phone: "202-555-0101",
   postal_code: "02134",
   restriction: "yes",

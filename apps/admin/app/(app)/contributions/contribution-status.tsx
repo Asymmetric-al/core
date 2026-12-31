@@ -14,6 +14,7 @@ import { cn } from "@asym/ui/lib/utils";
 import {
   CircleCheck,
   CircleDashed,
+  CircleHelp,
   Clock,
   ClockCheck,
   Eye,
@@ -155,6 +156,7 @@ const RECEIPT_PRESENTATION: Record<
   pending: { icon: Clock, className: "text-muted-foreground" },
   failed: { icon: XCircle, className: "text-destructive" },
   not_sent: { icon: CircleDashed, className: "text-muted-foreground" },
+  unavailable: { icon: CircleHelp, className: "text-muted-foreground" },
 };
 
 /** Receipt state as quiet icon + text, so a row keeps one status badge. */

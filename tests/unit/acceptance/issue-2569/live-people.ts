@@ -124,19 +124,29 @@ export const profileOf = async (db: pg.Client, user: string) => {
 const forget = async (db: pg.Client) =>
   await db.query("select set_config('app.current_tenant_id', '', true)");
 
-export const ownerWithin = (db: pg.Client, { work }: Pick<RealWorld, "work">) =>
-  createCrmPeopleOwner(
-    clientOf({
-      ...work,
-      rpc: async (name, args) => {
-        await forget(db);
-        const answer = await asServiceWithin(db, name, args);
-        await forget(db);
+export const clientWithin = (
+  db: pg.Client,
+  { work }: Pick<RealWorld, "work">,
+) =>
+  clientOf({
+    ...work,
+    rpc: async (name, args) => {
+      const { p_values: values } = args;
+      await forget(db);
 
-        return answer;
-      },
-    }),
-  );
+      const answer = await asServiceWithin(db, name, {
+        ...args,
+        ...(values !== undefined && { p_values: JSON.stringify(values) }),
+      });
+
+      await forget(db);
+
+      return answer;
+    },
+  });
+
+export const ownerWithin = (db: pg.Client, world: Pick<RealWorld, "work">) =>
+  createCrmPeopleOwner(clientWithin(db, world));
 
 export interface LiveWorld extends MatchWorld {
   readonly world: RealWorld;

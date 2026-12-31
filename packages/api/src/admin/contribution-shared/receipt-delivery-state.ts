@@ -17,6 +17,7 @@ export const RECEIPT_DELIVERY_STATES = [
   "failed",
   "unknown",
   "withheld",
+  "unavailable",
 ] as const;
 
 export type ReceiptDeliveryStateName = (typeof RECEIPT_DELIVERY_STATES)[number];
@@ -48,6 +49,10 @@ export function receiptDeliveryCoarseStatus(
 
   if (state === "withheld" || state === "not_due") {
     return "not_sent";
+  }
+
+  if (state === "unavailable") {
+    return "unavailable";
   }
 
   return "pending";
@@ -85,6 +90,11 @@ const rowSchema = z.object({
 
 type RpcClient = Pick<RequestSessionClient, "rpc">;
 
+const NO_RECEIPT_YET: StaffReceiptDeliveryAnswer = {
+  receiptStatus: "pending",
+  delivery: null,
+};
+
 export async function loadStaffReceiptDeliveryStates(
   client: RpcClient,
   ids: readonly string[],
@@ -111,6 +121,26 @@ export async function loadStaffReceiptDeliveryStates(
     const row = rowSchema.parse(raw);
 
     if (!wanted.has(row.contribution_id)) {
+      continue;
+    }
+
+    if (row.state === null) {
+      answers.set(
+        row.contribution_id,
+        row.reason === null
+          ? NO_RECEIPT_YET
+          : {
+              receiptStatus: "unavailable",
+              delivery: {
+                state: "unavailable",
+                factsVersion: row.facts_version,
+                receiptNumber: row.receipt_number,
+                reason: row.reason,
+                attemptedAt: null,
+                nextAttemptAt: null,
+              },
+            },
+      );
       continue;
     }
 
@@ -142,17 +172,15 @@ export async function loadStaffReceiptDeliveryStates(
 
     answers.set(row.contribution_id, {
       receiptStatus: row.receipt_status,
-      delivery: row.state
-        ? {
-            state: row.state,
-            factsVersion: row.facts_version,
-            receiptNumber: row.receipt_number,
-            reason: row.reason,
-            attemptedAt: row.attempted_at,
-            ...attempt,
-            nextAttemptAt: row.next_attempt_at,
-          }
-        : null,
+      delivery: {
+        state: row.state,
+        factsVersion: row.facts_version,
+        receiptNumber: row.receipt_number,
+        reason: row.reason,
+        attemptedAt: row.attempted_at,
+        ...attempt,
+        nextAttemptAt: row.next_attempt_at,
+      },
     });
   }
 
@@ -173,7 +201,7 @@ export function receiptDeliveryStateForViewer(
     canRetrySuppressed: undefined,
     factsVersion: null,
     receiptNumber: null,
-    reason: null,
+    reason: delivery.state === "unavailable" ? delivery.reason : null,
     attemptedAt: null,
   };
 }
@@ -192,11 +220,12 @@ const STATE_LABELS: Record<ReceiptDeliveryStateName, string> = {
   failed: "Failed",
   unknown: "Delivery unknown",
   withheld: "Withheld",
+  unavailable: "Unavailable",
 };
 
 export function receiptDeliveryLabel(delivery: ReceiptDeliveryState) {
-  return delivery.state === "not_due"
-    ? STATE_LABELS.not_due
+  return delivery.state === "not_due" || delivery.state === "unavailable"
+    ? STATE_LABELS[delivery.state]
     : `${STATE_LABELS[delivery.state]}${versionOf(delivery)}`;
 }
 
@@ -204,7 +233,20 @@ interface ReceiptReasonText {
   readonly [code: string]: string | undefined;
 }
 
+const NO_RECEIPT_REASON_TEXT: ReceiptReasonText = {
+  issuer_tax_id_missing: "the organization had no tax ID when it was posted",
+  issuer_not_supported:
+    "Asym does not issue receipts for the organization that received it",
+  donor_legal_name_missing: "the donor had no legal name when it was posted",
+};
+
+const FILE_FAILURE_TEXT: ReceiptReasonText = {
+  render_failed: "its PDF could not be made",
+  template_unknown: "its PDF has no known template",
+};
+
 const REASON_TEXT: ReceiptReasonText = {
+  ...NO_RECEIPT_REASON_TEXT,
   receipt_preparation_failed: "the request failed before sending",
   receipt_request_expired: "the request expired before sending",
   not_taken_up: "the send window expired before the first attempt",
@@ -227,6 +269,18 @@ const REASON_TEXT: ReceiptReasonText = {
 
 function reasonText(reason: string | null) {
   return reason ? REASON_TEXT[reason] : undefined;
+}
+
+function fileFailureText(delivery: ReceiptDeliveryState) {
+  return delivery.state === "failed" && delivery.reason
+    ? FILE_FAILURE_TEXT[delivery.reason]
+    : undefined;
+}
+
+export function isReceiptRecordMissing(delivery: ReceiptDeliveryState) {
+  return (
+    delivery.state === "unavailable" && delivery.reason !== "no_delivery_record"
+  );
 }
 
 function receiptName(delivery: ReceiptDeliveryState) {
@@ -269,6 +323,14 @@ export function receiptDeliveryMessage(delivery: ReceiptDeliveryState) {
     }
 
     case "failed": {
+      const fileFailure = fileFailureText(delivery);
+
+      if (fileFailure) {
+        return delivery.previouslyAccepted
+          ? `${name} was accepted by the email provider. Another copy can’t be emailed because ${fileFailure}.`
+          : `${name} can’t be emailed because ${fileFailure}. The donor has not been sent this version.`;
+      }
+
       if (delivery.previouslyAccepted) {
         let cause = "";
 
@@ -304,6 +366,12 @@ export function receiptDeliveryMessage(delivery: ReceiptDeliveryState) {
       return `${name} was not sent${reason ? ` because ${reason}` : ""}.`;
     }
 
+    case "unavailable": {
+      return isReceiptRecordMissing(delivery)
+        ? "This gift has no receipt record, so the state of its receipt can’t be shown."
+        : `${name} has no delivery record, so whether it was emailed can’t be shown.`;
+    }
+
     default: {
       throw new TypeError("Unknown receipt delivery state.");
     }
@@ -324,6 +392,16 @@ export function receiptDeliveryAction(
     delivery.factsVersion === null
       ? "the current receipt"
       : `version ${delivery.factsVersion} of the receipt`;
+
+  const fileFailure = fileFailureText(delivery);
+
+  if (fileFailure) {
+    return {
+      label: delivery.previouslyAccepted ? "Resend receipt" : "Send receipt",
+      description: `Sending is unavailable: ${version} can’t be emailed because ${fileFailure}. It is emailed without another request once its PDF is made.`,
+      blocked: true,
+    };
+  }
 
   const actionState =
     delivery.state === "failed" && delivery.previouslyAccepted
@@ -366,10 +444,40 @@ export function receiptDeliveryAction(
       };
     }
 
+    case "unavailable": {
+      return isReceiptRecordMissing(delivery)
+        ? {
+            label: "Send receipt",
+            description:
+              "This gift has no receipt record, so no receipt can be sent.",
+            blocked: true,
+          }
+        : {
+            label:
+              delivery.factsVersion === null
+                ? "Send receipt"
+                : `Send receipt v${delivery.factsVersion}`,
+            description: `The donor may already have ${version}: it has no delivery record. Sending emails it to the donor now.`,
+            blocked: false,
+          };
+    }
+
     case "held":
     case "owed":
     case "failed":
     case "withheld": {
+      if (
+        delivery.state === "withheld" &&
+        delivery.reason &&
+        NO_RECEIPT_REASON_TEXT[delivery.reason]
+      ) {
+        return {
+          label: "Send receipt",
+          description: `No receipt was made for this gift because ${NO_RECEIPT_REASON_TEXT[delivery.reason]}.`,
+          blocked: true,
+        };
+      }
+
       if (
         delivery.state === "withheld" &&
         delivery.reason === "contact_blocked" &&

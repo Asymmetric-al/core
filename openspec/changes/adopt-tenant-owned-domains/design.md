@@ -544,11 +544,19 @@ section governs wherever an earlier one leaves the point open.
    is no organization chooser, list or switch in the donor account.
 4. **An unknown address** answers like any page that does not exist and never
    falls back to the shared address.
-5. **The shared address** (the zone's own name) keeps working for a person with
-   one donor account. Everyone else is told, in the same words for all, to open
-   the donor account from the organization's website or from an email it sent.
-   A hand-off from an organization's website leads to that organization's
-   address.
+5. **The shared address** (the zone's own name) sends signed-in portal
+   visits to the organization's address when the person has an active or
+   suspended donor account at exactly one organization. The path and query
+   go along, except that `/no-access` leads to `/` and a `next` pointing to
+   `/no-access` drops out. A page load ends the shared sign-in before the
+   person signs in at the organization. A person with an active staff or
+   missionary role on a host shared under paths keeps that sign-in and can
+   still switch accounts at `/no-access`. HEAD and navigation data requests
+   leave the sign-in alone. Prefetches and transport paths stay put.
+   People with several donor accounts or none see the same invitation to
+   open their account from the organization's website or an email it sent.
+   Protected links, APIs and hand-offs stay where they were opened. The
+   website hand-off sends the person to the organization's address.
 6. **Checkout.** On an organization's address the designation must belong to that
    organization. A designation of another organization and an unknown one get the
    same answer: `400 target_not_found` when a gift is started,

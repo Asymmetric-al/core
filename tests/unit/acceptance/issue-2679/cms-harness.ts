@@ -302,6 +302,7 @@ export async function bootCmsStack() {
     for (const collection of [
       "navigation",
       "pages",
+      "forms",
       "media",
       "site-presentations",
     ]) {

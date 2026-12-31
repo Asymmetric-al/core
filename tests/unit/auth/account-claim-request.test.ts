@@ -50,6 +50,7 @@ const h = vi.hoisted(() => {
   const state = {
     after: new Array<() => Promise<void>>(),
     entry: vi.fn<() => Promise<{ siteId: string; tenantId: string } | null>>(),
+    site: vi.fn<(tenantId: string) => Promise<string | null>>(),
     sender:
       vi.fn<
         typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
@@ -105,6 +106,7 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
+  id: "sender",
 };
 
 const ISSUED = {
@@ -236,6 +238,7 @@ beforeEach(() => {
       releaseLinkIssuanceLease: h.release,
       issueAccountClaimLink: h.issue,
       endUnsentProtectedLink: h.end,
+      readOrganizationAccountSite: h.site,
     },
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const query = new Request(input, init);
@@ -331,6 +334,7 @@ beforeEach(() => {
 
   for (const fn of [
     h.entry,
+    h.site,
     h.sender,
     h.take,
     h.lease,
@@ -630,7 +634,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       purpose: "auth_account_claim",
       recipient: { kind: "login", id: USER.id, email: ISSUED.email },
     });
-    expect(mail.subject).toBe("Add your giving history to your account");
+    expect(mail.subject).toBe(
+      "Add your giving history with Give Hope to your account",
+    );
     expect(mail.text).toContain("Give Hope");
     expect(mail.text).toMatch(/one hour/);
     const url = /open this link: (\S+)/.exec(mail.text)?.[1];
@@ -755,6 +761,30 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
     await expect(page()).resolves.toBe("signed_out");
     h.entry.mockResolvedValueOnce(null);
     await expect(page()).resolves.toBe("no_site");
+  });
+
+  it("needs no website visit on an organization's own donor address, for the page and for the ask (AL-2671 FR-59)", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.entry.mockResolvedValue(null);
+    h.site.mockResolvedValue(SITE);
+    h.answer.mockReturnValue({ data: [], error: null });
+
+    const here = (request: Request) => {
+      request.headers.set("x-asym-account-tenant", TENANT);
+
+      return readClaimPageState(request.headers);
+    };
+
+    await expect(
+      inRequest(
+        new Request("https://give.asymmetric.al/auth/claim", {
+          headers: { host: "give.asymmetric.al" },
+        }),
+        here,
+      ),
+    ).resolves.toBe("claim");
+    expect(h.site).toHaveBeenCalledWith(TENANT);
+    await expect(page("")).resolves.toBe("no_site");
   });
 
   it("says the history is already linked when the login redeemed a claim in the Site's organization, asking with that organization only", async () => {

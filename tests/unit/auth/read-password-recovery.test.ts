@@ -90,6 +90,24 @@ describe("reading a password recovery session", () => {
     await expect(readPasswordRecovery()).resolves.toBeNull();
   });
 
+  it("accepts a sign-in by mail only where the caller names it (AL-2671)", async () => {
+    auth.getClaims.mockResolvedValue({
+      data: {
+        claims: {
+          email: "mailed@example.com",
+          amr: [{ method: "otp", timestamp: NOW - 30 }],
+        },
+      },
+      error: null,
+    });
+
+    await expect(readPasswordRecovery()).resolves.toBeNull();
+    await expect(readPasswordRecovery(["recovery", "otp"])).resolves.toEqual({
+      email: "mailed@example.com",
+      secondsLeft: 60 * 60 - 30,
+    });
+  });
+
   it.each([
     ["no session", { data: null, error: null }],
     [

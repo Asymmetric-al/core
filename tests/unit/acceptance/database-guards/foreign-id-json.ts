@@ -151,6 +151,7 @@ const jsonArguments = {
     }),
   },
   "apply_posted_gift_item.proposal": { names: fundCorrection },
+  "apply_reviewed_gift_item.proposal": { names: fundCorrection },
   "change_imports_switch.gates": {
     namesNoRow: "Names of safety checks and of the switch each belongs to",
     value: [],
@@ -176,6 +177,7 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
+  "resume_data_import.left_out_fields": importFields,
   "confirm_data_import.omitted_rows": {
     namesNoRow:
       "Line numbers within the current plan. They cannot name another import or tenant.",
@@ -264,7 +266,9 @@ const jsonArguments = {
       status: "completed",
     }),
   },
+  "preview_posted_gift_change.proposal": { names: fundCorrection },
   "request_contribution_change.proposal": { names: fundCorrection },
+  "request_reviewed_gift_change.proposal": { names: fundCorrection },
   "request_gift_refund.lines": {
     names: (organization) => ({
       [idOf(organization, "public.posted_gift_lines")]: 1,

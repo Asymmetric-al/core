@@ -6,8 +6,8 @@ import type { ImportReview } from "../../identity/tenant-guard";
 import type { JobAuthority } from "./acting-person";
 import { headerReadSchema } from "./column-schemas";
 import type { HeaderRead } from "./header-reads";
-import { answered as answeredToJob } from "./import-job-records";
-import type { Anchor, Reply } from "./import-job-records";
+import { preparationAnswer } from "./import-job-records";
+import type { Anchor } from "./import-job-records";
 import type { SealedFile } from "./import-owners";
 import { answered, mappingSchema, savedSchema } from "./import-records";
 import type { EditTarget } from "./import-records";
@@ -410,8 +410,6 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
   };
 }
 
-const replacedSchema = z.object({ outcome: z.literal("replaced") });
-
 const jobSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -429,15 +427,6 @@ const doneSchema = z.object({
   outcome: z.enum(["recorded", "stopped"]),
   tenant_id: z.guid(),
 });
-
-const fileAnswer = <Answer extends { readonly tenant_id: string }>(
-  schema: z.ZodType<Answer>,
-  reply: Reply,
-  tenantId: string,
-) =>
-  reply.error === null && replacedSchema.safeParse(reply.data).success
-    ? "replaced"
-    : answeredToJob(schema, reply, tenantId);
 
 export type FileFacts = RowFacts &
   (
@@ -479,7 +468,7 @@ const readJob = async (
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
 ) =>
-  fileAnswer(
+  preparationAnswer(
     jobSchema,
     await client.rpc(
       "read_import_file_job",
@@ -494,7 +483,12 @@ export async function readJobFile(
   client: RpcClient,
   anchor: Anchor,
 ): Promise<
-  StoredFile | "authority_lost" | "lease_lost" | "refused" | "replaced"
+  | StoredFile
+  | "organization_suspended"
+  | "authority_lost"
+  | "lease_lost"
+  | "refused"
+  | "replaced"
 > {
   const answer = await readJob(client, anchor);
 
@@ -506,13 +500,18 @@ export async function readFileJob(
   anchor: Anchor,
 ): Promise<
   | (JobAuthority & { readonly file: StoredFile })
+  | "organization_suspended"
   | "authority_lost"
   | "replaced"
   | undefined
 > {
   const answer = await readJob(client, anchor);
 
-  if (answer === "authority_lost" || answer === "replaced") {
+  if (
+    answer === "authority_lost" ||
+    answer === "organization_suspended" ||
+    answer === "replaced"
+  ) {
     return answer;
   }
 
@@ -533,7 +532,7 @@ export const recordVerdict = async (
   { tenantId, dispatchRequestId }: Anchor,
   verdict: "clean" | "infected" | "refused",
 ) =>
-  fileAnswer(
+  preparationAnswer(
     verdictSchema,
     await client.rpc(
       "record_import_file_verdict",
@@ -551,7 +550,7 @@ export const stopFileRead = async (
   { code, sheets }: Unread,
   fencingToken?: number,
 ) =>
-  fileAnswer(
+  preparationAnswer(
     doneSchema,
     await client.rpc(
       "stop_import_file_read",
@@ -572,7 +571,7 @@ export const openFileChunk = (
   readFile: async () => await readJobFile(client, anchor),
 
   finish: async (facts: FileFacts) =>
-    fileAnswer(
+    preparationAnswer(
       doneSchema,
       await client.rpc(
         "finish_import_file_read",

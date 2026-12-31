@@ -64,6 +64,14 @@ export const FIELD_ACCOUNTS = [
 
 export const FIELD_ACCOUNT_PEOPLE = ["field_accounts.manage_people"];
 
+export const EXPENSES = [
+  "expenses.manage_program",
+  "expenses.activate_program",
+  "expenses.assign_reviewer",
+  "expenses.cancel_program",
+  "expenses.review",
+];
+
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY_PARTNERS = ["partners.add"];
 export const MISSIONARY_SUPPORT = ["field_accounts.view_own"];
@@ -86,6 +94,7 @@ export const ALL = [
   ...WORKSPACE_RESOURCES,
   ...FIELD_ACCOUNTS,
   ...FIELD_ACCOUNT_PEOPLE,
+  ...EXPENSES,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
 ];
@@ -114,6 +123,7 @@ export const BUNDLES = {
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
     ...FIELD_ACCOUNT_PEOPLE,
+    ...EXPENSES,
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_development: [

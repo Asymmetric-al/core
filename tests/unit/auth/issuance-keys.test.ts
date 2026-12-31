@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   addressMailLeaseKey,
+  codeAccountKey,
+  codeLimitKey,
   issuanceLeaseKey,
   issuanceLimitKeys,
+  passwordLimitKey,
+  signInMailKeys,
 } from "../../../packages/api/src/auth/issuance-keys";
 
 const A = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -69,6 +73,44 @@ describe("what the limits of a mailed link count by", () => {
     expect(account.length).toBeLessThanOrEqual(320);
     expect(visitor.length).toBeLessThanOrEqual(100);
     expect(account).not.toContain("@");
+  });
+});
+
+describe("what the limits of a sign-in count by (AL-2671 FR-59)", () => {
+  it("adds sign-in mails to the mailbox's other mails, and counts a visitor's by themselves", () => {
+    const [account, visitor] = signInMailKeys(A, EMAIL, VISITOR);
+    const [otherAccount, otherVisitor] = issuanceLimitKeys(A, EMAIL, VISITOR);
+    expect(account).toBe(otherAccount);
+    expect(visitor).not.toBe(otherVisitor);
+    expect(visitor).not.toBe(signInMailKeys(B, EMAIL, VISITOR)[1]);
+    expect(visitor.length).toBeLessThanOrEqual(100);
+  });
+
+  it("counts passwords as before where no organization's address was asked, and for each organization there", () => {
+    expect(passwordLimitKey(null, ` ${EMAIL.toUpperCase()}`, VISITOR)).toEqual({
+      account: EMAIL,
+      address: VISITOR,
+    });
+
+    const a = passwordLimitKey(A, EMAIL, VISITOR);
+    const b = passwordLimitKey(B, EMAIL, VISITOR);
+    expect(a.account).not.toBe(b.account);
+    expect(a.address).not.toBe(b.address);
+  });
+
+  it("counts codes apart from passwords, for each organization and address", () => {
+    const code = codeLimitKey(A, codeAccountKey(A, EMAIL), VISITOR);
+
+    for (const other of [
+      passwordLimitKey(A, EMAIL, VISITOR).account,
+      codeAccountKey(B, EMAIL),
+      codeAccountKey(A, "other@example.test"),
+    ]) {
+      expect(code.account).not.toBe(other);
+    }
+
+    expect(codeAccountKey(A, ` ${EMAIL.toUpperCase()} `)).toBe(code.account);
+    expect(code.address).toBe(passwordLimitKey(A, EMAIL, VISITOR).address);
   });
 });
 

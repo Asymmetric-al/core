@@ -117,7 +117,6 @@ function detailForProjection(input: {
     stagedGift: {
       id: postedStagedGift.id,
       status: postedStagedGift.status,
-      receiptStatus: postedStagedGift.receiptStatus,
       crmPostStatus: postedStagedGift.crmPostStatus,
       reviewReason: null,
       twentyRecordId: null,

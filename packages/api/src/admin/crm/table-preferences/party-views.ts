@@ -134,10 +134,14 @@ export async function listPartyViews(
   const choice = preferences.user?.settings?.activeViewId;
   const shared = preferences.tenantDefault?.settings?.activeViewId;
 
+  const personal = views.find((view) => view.id === choice);
+
+  const organization = views.find(
+    (view) => view.isSystem && view.id === shared,
+  );
+
   const selected =
-    views.find((view) => view.id === choice) ??
-    views.find((view) => view.isSystem && view.id === shared) ??
-    views.find((view) => view.isSystem);
+    personal ?? organization ?? views.find((view) => view.isSystem);
 
   if (!selected) {
     throw new ApiHttpError(500, "Missing default list view.");
@@ -147,6 +151,8 @@ export async function listPartyViews(
     tableId,
     views,
     defaultViewId: selected.id,
+    userDefaultViewId: personal?.id ?? null,
+    tenantDefaultViewId: organization?.id ?? null,
     canManageTenantDefaults: input.canManageTenantDefaults,
   };
 }

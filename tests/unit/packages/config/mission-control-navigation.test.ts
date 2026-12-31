@@ -51,6 +51,35 @@ describe("Mission Control navigation", () => {
     }
   });
 
+  it("offers the six CRM lists in page order to staff with CRM access and finds each breadcrumb", () => {
+    const lists = [
+      ["All records", "/crm"],
+      ["People", "/crm/people"],
+      ["Churches", "/crm/churches"],
+      ["Organizations", "/crm/organizations"],
+      ["Households", "/crm/households"],
+      ["Tasks", "/crm/tasks"],
+    ] as const;
+
+    const visible = getNavItemsByRole("staff", ["admin.crm.manage"]).find(
+      (item) => item.id === "crm",
+    );
+
+    expect(
+      visible?.items?.slice(0, 6).map((item) => [item.title, item.href]),
+    ).toEqual(lists);
+    expect(
+      getNavItemsByRole("staff", []).some((item) => item.id === "crm"),
+    ).toBe(false);
+
+    for (const [title, href] of lists) {
+      expect(findNavDestination(href)).toMatchObject({
+        item: { title: "CRM" },
+        sub: { title, href },
+      });
+    }
+  });
+
   it("names each destination once", () => {
     const titles = navigation.map((item) => item.title);
     expect(new Set(titles).size).toBe(titles.length);

@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "A donor signs in at an organization's own address with one mail: private.donor_account_host (a definer reading that organization's current label and the zone) answers the address the mail leads to"
+  ],
+  "entries": ["private.donor_account_host(uuid) EXECUTE"]
+}

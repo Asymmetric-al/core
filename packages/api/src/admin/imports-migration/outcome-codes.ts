@@ -4,7 +4,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
-import { SIGNED_OUT } from "./data-tools-words";
+import { SIGNED_OUT, SUSPENDED_IMPORT } from "./data-tools-words";
 
 export interface Outcome {
   readonly status: number;
@@ -36,6 +36,16 @@ export const OUTCOMES = {
     reason: "We need to check that it's you.",
     nextStep: "Confirm your identity with your password.",
   },
+  mapping_not_found: {
+    status: 404,
+    reason: "We couldn't find this mapping.",
+    nextStep: "Refresh the list of remembered mappings.",
+  },
+  mapping_name_needed: {
+    status: 400,
+    reason: "Check the mapping name.",
+    nextStep: "Enter the mapping name using up to 120 characters.",
+  },
   import_not_found: {
     status: 404,
     reason: "We couldn't find this import.",
@@ -45,6 +55,11 @@ export const OUTCOMES = {
     status: 409,
     reason: "This import is already gone, so there is nothing left to hold.",
     nextStep: "Go back to the Imports list.",
+  },
+  draft_must_be_kept: {
+    status: 409,
+    reason: "This draft has to be kept for now, so you can't discard it.",
+    nextStep: "Ask the person who manages access for your ministry.",
   },
   hold_not_found: {
     status: 404,
@@ -60,6 +75,11 @@ export const OUTCOMES = {
     status: 400,
     reason: "The review date has to be a later day than today.",
     nextStep: "Choose a day after today.",
+  },
+  name_needed: {
+    status: 400,
+    reason: "A name is needed.",
+    nextStep: "Write a name for this import.",
   },
   changed_elsewhere: {
     status: 409,
@@ -101,6 +121,11 @@ export const OUTCOMES = {
     status: 409,
     reason: "Import reversal is switched off for this ministry.",
     nextStep: "Switch import reversal on first.",
+  },
+  organization_suspended: {
+    status: 403,
+    reason: SUSPENDED_IMPORT,
+    nextStep: "Check the import when your ministry has access again.",
   },
   authority_lost: {
     status: 403,
@@ -290,6 +315,21 @@ export const OUTCOMES = {
     reason: "A restriction must stay with its own field.",
     nextStep: "Ask someone who can edit that field to confirm it in Columns.",
   },
+  column_always_used: {
+    status: 409,
+    reason: "A restriction or a required field can't be ignored.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
+  column_cannot_replace: {
+    status: 409,
+    reason: "Asym can't replace the values of this column.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
+  replace_not_held: {
+    status: 403,
+    reason: "You don't have permission to replace existing values.",
+    nextStep: "Ask a person who may replace values to do this.",
+  },
   restriction_blank: {
     status: 409,
     reason: "Treating this text as blank could hide a restriction.",
@@ -381,6 +421,26 @@ export const OUTCOMES = {
     reason: "You can't search while values are hidden.",
     nextStep: "Switch Hide values off to search.",
   },
+  held_row_not_found: {
+    status: 404,
+    reason: "We couldn't find this row.",
+    nextStep: "Reload this page to see the rows you can review.",
+  },
+  held_row_already_reviewed: {
+    status: 409,
+    reason: "Somebody has already reviewed this row.",
+    nextStep: "This page now shows the rows you can still review.",
+  },
+  not_reviewed_in_time: {
+    status: 409,
+    reason: "The time to review this row is over.",
+    nextStep: "Rows that are still held will be left out.",
+  },
+  review_hidden: {
+    status: 409,
+    reason: "You can't review rows while values are hidden.",
+    nextStep: "Switch Hide values off to review these rows.",
+  },
   nothing_to_add: {
     status: 409,
     reason: "This file has no rows to add.",
@@ -390,6 +450,16 @@ export const OUTCOMES = {
     status: 409,
     reason: "Another import is running for your ministry.",
     nextStep: "Try again when it has finished.",
+  },
+  already_running: {
+    status: 409,
+    reason: "Someone has already continued this import.",
+    nextStep: "Refresh the page to follow its progress.",
+  },
+  rows_no_longer_kept: {
+    status: 409,
+    reason: "The rows left in this import are no longer available.",
+    nextStep: "Start a new import with the rows that are still missing.",
   },
   import_ended: {
     status: 409,
@@ -449,12 +519,24 @@ export const FRESH_PROOF_REQUIRED =
 
 const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
 
+const changedSchema = z.object({ happened: z.string(), nextStep: z.string() });
+
 export function refusal(
   code: OutcomeCode,
   present?: SafeOutcome["present"],
   rowLimit?: number,
 ): ApiHttpError {
-  const { status, reason, nextStep } = OUTCOMES[code];
+  const { status, ...said } = OUTCOMES[code];
+
+  const changed =
+    code === "changed_elsewhere" ||
+    code === "check_out_of_date" ||
+    code === "access_refused"
+      ? changedSchema.safeParse(present).data
+      : undefined;
+
+  const reason = changed?.happened ?? said.reason;
+  const nextStep = changed?.nextStep ?? said.nextStep;
 
   return new ApiHttpError(
     status,

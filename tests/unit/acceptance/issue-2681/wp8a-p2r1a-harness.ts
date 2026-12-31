@@ -137,6 +137,7 @@ export type Attempt = {
   rows: Row[];
   code?: string;
   message?: string;
+  detail?: string;
   constraint?: string;
   hint?: string;
 };
@@ -223,6 +224,7 @@ export async function attempt(
       rows: [],
       code: optionalText(e.code),
       message: optionalText(e.message),
+      detail: optionalText(e.detail),
       constraint: optionalText(e.constraint),
       hint: optionalText(e.hint),
     };

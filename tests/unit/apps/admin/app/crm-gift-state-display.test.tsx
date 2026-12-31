@@ -60,7 +60,6 @@ function gift({
     stagedGift: {
       id: "staged-1",
       status: staged.status,
-      receipt_status: "pending",
       crm_post_status: null,
       gift_date: staged.giftDate,
     },
@@ -169,15 +168,48 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     expect(row.queryByText("No gift date yet")).toBeNull();
   });
 
+  it("shows the anonymity request beside the amount and describes it when opening the gift", () => {
+    const posted = gift({ staged: POSTED, isPostedLineBasedGift: true });
+    const row = rowOf({ ...posted, isAnonymous: true });
+    const words = "Asked to be anonymous";
+
+    expect(row.getByText(words)).toBeTruthy();
+    expect(
+      describedBy(row.getByRole("button", { name: /^Open gift detail/ })),
+    ).toContain(words);
+  });
+
+  it("marks an anonymous import without requiring a detail button", () => {
+    const row = rowOf({ ...importedGift("none"), isAnonymous: true });
+
+    expect(row.getByText("Asked to be anonymous")).toBeTruthy();
+  });
+
   it("a posted gift needs no payment badge, and a posted gift that lost everything reads Reversed with no receipt due", () => {
     const posted = rowOf(gift({ staged: POSTED, isPostedLineBasedGift: true }));
 
+    expect(posted.queryByText("Asked to be anonymous")).toBeNull();
     expect(posted.queryByText("Needs review")).toBeNull();
     expect(posted.queryByText("Completed")).toBeNull();
     cleanup();
 
     const lost = rowOf(
-      gift({ staged: POSTED, isPostedLineBasedGift: true, amount: 0 }),
+      gift({
+        staged: POSTED,
+        isPostedLineBasedGift: true,
+        amount: 0,
+        currentReceipt: {
+          receiptStatus: "not_sent",
+          delivery: {
+            state: "not_due",
+            factsVersion: 2,
+            receiptNumber: 1,
+            attemptedAt: null,
+            reason: null,
+            nextAttemptAt: null,
+          },
+        },
+      }),
     );
 
     expect(lost.getByText("Reversed")).toBeTruthy();
@@ -301,14 +333,14 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     },
   );
 
-  it("a gift in the older format has its date and says that no receipt is due (red: Receipt queued)", () => {
+  it("a gift in the older format has its date and says that the state of its receipt is unavailable", () => {
     const row = rowOf(gift({ isLineBasedGift: false }));
 
     expect(row.queryByText("Needs review")).toBeNull();
     expect(row.queryByText("No gift date yet")).toBeNull();
     expect(row.getByText("Dec 22, 2026")).toBeTruthy();
-    expect(row.getByText("Receipt not due")).toBeTruthy();
-    expect(row.queryByText(/queued/i)).toBeNull();
+    expect(row.getByText("Receipt unavailable")).toBeTruthy();
+    expect(row.queryByText(/queued|not due|sent/i)).toBeNull();
   });
 
   it("the browser's answer check keeps every new fact", () => {
@@ -374,6 +406,12 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     const parsed = crmRecordDetailSchema.parse(answer);
 
     expect(parsed.giftHistory[0]).toEqual(row);
+    expect(
+      crmRecordDetailSchema.safeParse({
+        ...answer,
+        giftHistory: [{ ...row, isAnonymous: "no" }],
+      }).success,
+    ).toBe(false);
     expect(
       crmRecordDetailSchema.safeParse({
         ...answer,

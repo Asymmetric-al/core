@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   cannotConfirmWithout,
+  lostWhileWriting,
   rowsNotWritten,
-  wasNotWritten,
   willNotBeWritten,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
@@ -185,6 +185,38 @@ describe("#2560 what is not written, on the Review step", () => {
 });
 
 describe("#2560 what was not written, with the results", () => {
+  it("names a field again when its right ended in a second run", async () => {
+    server.shows(
+      importWith(
+        { new: 12 },
+        {
+          status: { code: "done", label: "Done" },
+          confirmed: true,
+          outcomes: { ...NO_OUTCOMES, written: 12 },
+          notWritten: [
+            {
+              field: "last_name",
+              happened: lostWhileWriting("Last name", 4, 5),
+            },
+            {
+              field: "last_name",
+              happened: lostWhileWriting("Last name", 9, null),
+            },
+          ],
+        },
+      ),
+    );
+    const errors = vi.spyOn(console, "error");
+    await openReview(server);
+
+    expect(itemsOf(NOT_WRITTEN)).toEqual([
+      "Not written from row 4 to row 5: Last name. The person importing these rows couldn't edit this field.",
+      "Not written from row 9 on: Last name. The person importing these rows couldn't edit this field.",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
   it("names the field, and the row from which on it is missing", async () => {
     server.shows(
       importWith(
@@ -194,7 +226,7 @@ describe("#2560 what was not written, with the results", () => {
           confirmed: true,
           outcomes: { ...NO_OUTCOMES, written: 3 },
           notWritten: [
-            { field: "last_name", happened: wasNotWritten("Last name", 12) },
+            { field: "last_name", happened: lostWhileWriting("Last name", 12) },
           ],
         },
       ),
@@ -202,7 +234,7 @@ describe("#2560 what was not written, with the results", () => {
     await openReview(server);
 
     expect(itemsOf(NOT_WRITTEN)).toEqual([
-      "Not written from row 12 on: Last name. The person who confirmed this import can't edit it any more.",
+      "Not written from row 12 on: Last name. The person importing these rows couldn't edit this field.",
     ]);
   });
 });

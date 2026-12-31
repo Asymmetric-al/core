@@ -53,6 +53,16 @@ export const remappingScenarios = (openWorld: () => Promise<World>) =>
           ...target(checked),
           columns: MATCHES,
         }),
+      ).resolves.toMatchObject({ outcome: "existing" });
+      await expect(
+        s.commands.confirmColumns(s.caller(), {
+          ...target(checked),
+          columns: [
+            ...MATCHES.slice(0, 2),
+            { column: 3, field: null, reason: "not_needed" },
+            ...MATCHES.slice(3),
+          ],
+        }),
       ).resolves.toMatchObject({ code: "request_refused" });
       await expect(
         s.commands.confirmHeader(s.caller(), header),

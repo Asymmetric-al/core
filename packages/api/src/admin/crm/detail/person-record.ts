@@ -11,6 +11,7 @@ const text = z.string().nullable();
 const linkedGiftSchema = z.object({
   donation_id: z.string(),
   is_posted: z.boolean(),
+  is_anonymous: z.boolean().optional(),
 });
 
 const postedGiftSchema = z.object({
@@ -22,6 +23,7 @@ const postedGiftSchema = z.object({
   posted_cents: z.int(),
   current_cents: z.int(),
   recorded_outside_asym: z.boolean(),
+  is_anonymous: z.boolean().optional(),
   lines: z.array(
     z.object({ fund_id: text, missionary_id: text, cents: z.int() }),
   ),
@@ -91,7 +93,6 @@ const personRecordSchema = z.object({
       fund_id: text,
       missionary_id: text,
       status: z.string(),
-      receipt_status: z.string(),
       crm_post_status: z.string(),
       twenty_record_id: text,
       gift_date: text,
@@ -160,7 +161,23 @@ const personRecordSchema = z.object({
     .nullable(),
 });
 
-export type CrmPersonRecord = z.infer<typeof personRecordSchema>;
+const recordWithGiftChoices = personRecordSchema.transform((record) => {
+  const anonymous = new Set(
+    record.gifts.flatMap((gift) =>
+      gift.donation_id !== null && gift.is_anonymous ? [gift.donation_id] : [],
+    ),
+  );
+
+  return {
+    ...record,
+    donations: record.donations.map((donation) => ({
+      ...donation,
+      askedForAnonymity: anonymous.has(donation.id),
+    })),
+  };
+});
+
+export type CrmPersonRecord = z.infer<typeof recordWithGiftChoices>;
 
 export type CrmPersonDonation = CrmPersonRecord["donations"][number];
 
@@ -184,7 +201,7 @@ export async function loadCrmPersonRecord(
     throw toApiHttpError(error, "Failed to load the CRM donor record.");
   }
 
-  const record = personRecordSchema.nullable().safeParse(data);
+  const record = recordWithGiftChoices.nullable().safeParse(data);
 
   if (!record.success) {
     throw new ApiHttpError(

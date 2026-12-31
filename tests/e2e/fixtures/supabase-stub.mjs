@@ -624,6 +624,15 @@ const server = http.createServer((req, res) => {
       );
     }
 
+    if (url.pathname === "/rest/v1/rpc/crm_party_facets" && person) {
+      return send(res, 200, {
+        kinds: [],
+        orgTypes: [],
+        lifecycleStatuses: [],
+        tags: [],
+      });
+    }
+
     if (url.pathname === "/rest/v1/rpc/web_studio_publish_hold" && person) {
       return send(res, 200, "clear");
     }
