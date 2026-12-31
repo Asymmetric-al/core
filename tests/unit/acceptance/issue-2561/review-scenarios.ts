@@ -1832,14 +1832,16 @@ export function describeReview(
           {
             code: "shared_mailbox",
             happened: "This email address is marked as shared.",
-            nextStep: "Decide if this person is already in Asym.",
+            nextStep:
+              "Decide if this person is already in Asym. If you add someone as new, any email address already in Asym stays with its current holder.",
             rows: 4,
             choices: choices(3, 3, 4),
           },
           {
             code: "uncertain_match",
             happened: "This person may already be in Asym.",
-            nextStep: "Decide if this is the same person.",
+            nextStep:
+              "Decide if this is the same person. If you add someone as new, any email address already in Asym stays with its current holder.",
             rows: 1,
             choices: choices(1, 0, 1),
           },
@@ -1895,9 +1897,47 @@ export function describeReview(
         expect(
           found(await readPage(s, id, { group: "needs_decision" })).reasons,
         ).toMatchObject([
-          { code: "shared_mailbox", rows: 4, choices: undefined },
-          { code: "uncertain_match", rows: 1, choices: undefined },
+          {
+            code: "shared_mailbox",
+            nextStep: "Decide if this person is already in Asym.",
+            rows: 4,
+            choices: undefined,
+          },
+          {
+            code: "uncertain_match",
+            nextStep: "Decide if this is the same person.",
+            rows: 1,
+            choices: undefined,
+          },
         ]);
+      });
+
+      it("speaks of the email address only when the import brings one", async () => {
+        const s = stage(world);
+        knownPeople(s);
+
+        const { id } = await toReview(
+          s,
+          fileOf(["Loose"]),
+          1,
+          MATCHES.map((match) =>
+            match.field === "email"
+              ? { column: match.column, field: null, reason: "not_needed" }
+              : match,
+          ),
+        );
+
+        await expect(
+          readPage(s, id, { group: "needs_decision" }),
+        ).resolves.toMatchObject({
+          reasons: [
+            {
+              code: "uncertain_match",
+              nextStep: "Decide if this is the same person.",
+              rows: 1,
+            },
+          ],
+        });
       });
 
       it("offers a choice only to somebody who may prepare, and only before Confirm", async () => {

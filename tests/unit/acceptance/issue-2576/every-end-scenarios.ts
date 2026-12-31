@@ -13,6 +13,7 @@ import {
 } from "../issue-2564/harness";
 import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { FoundWrite } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { workflowChunkEvent } from "../../../../packages/api/src/workflows/events";
@@ -46,6 +47,7 @@ import {
   directory,
   FIELDS,
   fileOf,
+  SOURCE_FIELD,
 } from "../issue-2569/people";
 import { PAPER, PAPER_CASES } from "./paper";
 import type { PaperCase } from "./paper";
@@ -71,7 +73,7 @@ export function describeEveryEnd(
       await turnOn(world);
     });
 
-    const setting = (s = stage(world)) => {
+    const setting = (s = stage(world), sources?: ImportSources) => {
       const people = knownPeople(s);
 
       const telemetry = {
@@ -83,6 +85,7 @@ export function describeEveryEnd(
       const job = createPeopleImportJob({
         telemetry,
         owners: s.owners,
+        ...(sources && { sources }),
         access: s.ports.access,
         registry: REGISTRY,
       });
@@ -91,6 +94,15 @@ export function describeEveryEnd(
     };
 
     type Setting = ReturnType<typeof setting>;
+
+    const inBatchesOf = (all: Setting, chunkSize: number): Setting => ({
+      ...all,
+      job: {
+        ...all.job,
+        limits: async () =>
+          await Promise.resolve({ chunkSize, leaseSeconds: 60 }),
+      },
+    });
 
     const confirmReview = async ({ s, box }: Setting, id: string) => {
       const answer = await pressConfirm(s, id);
@@ -574,6 +586,15 @@ export function describeEveryEnd(
       await sendJob(answer.job, box.dispatcher);
     };
 
+    const stopBetweenBatches = async (all: Setting, id: string) => {
+      firstEvent(all);
+      await press(all, id, "stop");
+      await expect(endOf(all, id)).resolves.toMatchObject({
+        status: "needs_attention",
+        reason: "stopped_by_person",
+      });
+    };
+
     const decided = async (
       choice: "use_match" | "add_as_new",
       decidedRow: 2 | 102,
@@ -699,6 +720,54 @@ export function describeEveryEnd(
         await expect(endOf(all, request.importId)).resolves.toMatchObject({
           status: "done",
           written: 102,
+        });
+      });
+
+      it("lets an import go first that waits already, also when nothing runs", async () => {
+        const all = setting();
+        const { s } = all;
+        const request = await stopped(all);
+        await world.startFirstImporter(world.A);
+        const waiting = await confirmFile(all, SMALL);
+        await world.endFirstImporter(world.A);
+        await expect(endOf(all, waiting)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("other_import_running"));
+        await takeUpAgain(all);
+        await drainAll(all);
+        await expect(endOf(all, waiting)).resolves.toMatchObject({
+          status: "done",
+        });
+        await goOn(all, request);
+        await drainAll(all);
+        await expect(endOf(all, request.importId)).resolves.toMatchObject({
+          status: "done",
+          written: 102,
+        });
+      });
+
+      it("counts only its own rows in the result of a batch that was partly saved before", async () => {
+        const all = inBatchesOf(setting(), 4);
+        const { s } = all;
+        const id = await confirmFile(all, { added: 5, filledIn: 0, same: 0 });
+        s.answers.next = ({ origin }) =>
+          origin.row === 5 ? { outcome: "authority_lost" } : undefined;
+
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({ recorded: 3 });
+        s.answers.next = undefined;
+        await s.handToColleague();
+        await goOn(all, target(await readImport(s, id)));
+        await expect(run(all)).resolves.toMatchObject({
+          outcome: "completed",
+          result: { added: 1, notAdded: 0 },
+        });
+        await expect(run(all)).resolves.toMatchObject({
+          outcome: "completed",
+          result: { added: 1, notAdded: 0 },
         });
       });
 
@@ -1125,6 +1194,248 @@ export function describeEveryEnd(
           status: "done",
           written: 102,
         });
+      });
+
+      const withoutRightFor = ({ s }: Setting, key: string) => {
+        s.answers.mayEdit = (field) => field !== key;
+      };
+
+      const colleagueGoesOn = async (all: Setting, id: string) => {
+        const { s } = all;
+        await s.handToColleague();
+        s.answers.mayEdit = undefined;
+        await goOn(all, target(await readImport(s, id)));
+      };
+
+      const rowsWith = ({ s }: Setting, key: string) =>
+        s.asked.flatMap(({ origin, values, restrictions }) =>
+          values.some(({ field }) => field === key) ||
+          restrictions.includes(key)
+            ? [origin.row]
+            : [],
+        );
+
+      const notWrittenIn = async ({ s }: Setting, id: string) => {
+        const view = await s.queries.readImport(s.caller(), id);
+
+        if (view.outcome === "refused") {
+          throw new Error(view.code);
+        }
+
+        return view.notWritten.map(({ happened }) => happened);
+      };
+
+      const couldNotEdit =
+        "The person importing these rows couldn't edit this field.";
+
+      it.each([
+        ["employer", "Employer", "added"],
+        ["no_mail", "No mail", "not_added"],
+        ["first_name", "First name", "not_added"],
+      ])(
+        "writes %s again for a colleague who may edit it, after the right ended in the first run",
+        async (key, label, without) => {
+          const all = inBatchesOf(setting(), 2);
+          const { s } = all;
+
+          const { file, columns } = csv(
+            named("New", 6).map((name) => ({
+              first_name: name,
+              employer: "Northside",
+              no_mail: "yes",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          await confirmReview(all, id);
+          await run(all);
+          withoutRightFor(all, key);
+          await run(all);
+          await stopBetweenBatches(all, id);
+          await expect(notWrittenIn(all, id)).resolves.toEqual([
+            `Not written from row 4 on: ${label}. ${couldNotEdit}`,
+          ]);
+          await colleagueGoesOn(all, id);
+          await drainAll(all);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { row_number: 2, outcome: "added", reason_code: null },
+            { row_number: 3, outcome: "added", reason_code: null },
+            { row_number: 4, outcome: without },
+            { row_number: 5, outcome: without },
+            { row_number: 6, outcome: "added", reason_code: null },
+            { row_number: 7, outcome: "added", reason_code: null },
+          ]);
+          expect(rowsWith(all, key)).toEqual([2, 3, 6, 7]);
+          await expect(notWrittenIn(all, id)).resolves.toEqual([
+            `Not written from row 4 to row 5: ${label}. ${couldNotEdit}`,
+          ]);
+        },
+      );
+
+      it("keeps a second end of the same right apart from the first", async () => {
+        const all = inBatchesOf(setting(), 2);
+        const id = await confirmFile(all, { added: 10, filledIn: 0, same: 0 });
+        await run(all);
+        withoutRightFor(all, "employer");
+        await run(all);
+        await stopBetweenBatches(all, id);
+        await colleagueGoesOn(all, id);
+        await run(all);
+        withoutRightFor(all, "employer");
+        await run(all);
+        const first = `Not written from row 4 to row 5: Employer. ${couldNotEdit}`;
+        await expect(notWrittenIn(all, id)).resolves.toEqual([
+          first,
+          `Not written from row 8 on: Employer. ${couldNotEdit}`,
+        ]);
+        await stopBetweenBatches(all, id);
+        await colleagueGoesOn(all, id);
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 10,
+        });
+        expect(rowsWith(all, "employer")).toEqual([2, 3, 6, 7, 10, 11]);
+        await expect(notWrittenIn(all, id)).resolves.toEqual([
+          first,
+          `Not written from row 8 to row 9: Employer. ${couldNotEdit}`,
+        ]);
+      });
+
+      const losingAnswerOf = (all: Setting, row: number): Setting => {
+        const { s, job } = all;
+        const { addPerson } = s.owners;
+
+        const owners = {
+          ...s.owners,
+          addPerson: async (person: Parameters<typeof addPerson>[0]) => {
+            const answer = await addPerson(person);
+
+            if (person.origin.row === row) {
+              throw new Error("The answer was lost");
+            }
+
+            return answer;
+          },
+        };
+
+        return {
+          ...all,
+          job: {
+            ...createPeopleImportJob({
+              owners,
+              access: s.ports.access,
+              registry: REGISTRY,
+            }),
+            limits: job.limits,
+          },
+        };
+      };
+
+      it.each([
+        ["the first row", 6, []],
+        [
+          "a later row",
+          8,
+          [`Not written from row 6 to row 7: Employer. ${couldNotEdit}`],
+        ],
+      ] as const)(
+        "says who lacks a field when the answer of %s without it was lost",
+        async (_which, lost, sentences) => {
+          const all = inBatchesOf(setting(), 4);
+          const { s } = all;
+          const id = await confirmFile(all, { added: 9, filledIn: 0, same: 0 });
+          await run(all);
+          withoutRightFor(all, "employer");
+          await expect(run(losingAnswerOf(all, lost))).rejects.toThrow(
+            "unexpected_failure",
+          );
+          s.answers.wrote = () => ({ outcome: "unknown" });
+          await press(all, id, "stop");
+          await takeUpAgain(all);
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            recorded: lost - 2,
+          });
+          s.answers.wrote = undefined;
+          await colleagueGoesOn(all, id);
+          await drainAll(all);
+          const outcomes = await world.outcomes(id);
+          expect(outcomes.map(({ outcome }) => outcome)).toEqual(
+            Array.from({ length: 9 }, () => "added"),
+          );
+          expect(
+            outcomes.flatMap(({ row_number: row, reason_code: reason }) =>
+              reason === null ? [] : [[row, reason]],
+            ),
+          ).toEqual([[lost, "row_unfinished"]]);
+          expect(rowsWith(all, "employer")).toEqual(
+            [2, 3, 4, 5, 6, 7, 8, 9, 10].filter((row) => row < 6 || row > lost),
+          );
+          expect(s.asked).toHaveLength(9);
+          await expect(notWrittenIn(all, id)).resolves.toEqual(sentences);
+          await expect(
+            s.queries.readOutcomes(s.caller(), {
+              importId: id,
+              outcome: "added",
+            }),
+          ).resolves.toMatchObject({
+            rows: outcomes.map(({ row_number: row }) => ({
+              row,
+              notes:
+                row === lost
+                  ? [
+                      "We couldn't write everything in this row. Check this person in the People list.",
+                    ]
+                  : [],
+            })),
+          });
+        },
+      );
+
+      it("gives the source IDs out again to a colleague who may edit them", async () => {
+        const bound = boundSources();
+
+        const all = inBatchesOf(
+          setting(stage(world, undefined, bound), bound.sources),
+          1,
+        );
+
+        const { s } = all;
+        s.offer(FIELDS);
+        directory(s);
+
+        const { id } = await toReview(
+          s,
+          fileOf(
+            "Ana,Reyes,ana@example.org,D-1",
+            "Ben,Cole,ben@example.org,D-2",
+            "Cy,Lind,cy@example.org,D-3",
+          ),
+          1,
+          COLUMNS,
+          { name: "SiteStacker" },
+        );
+
+        await confirmReview(all, id);
+        withoutRightFor(all, SOURCE_FIELD);
+        await run(all);
+        await stopBetweenBatches(all, id);
+        await colleagueGoesOn(all, id);
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 3,
+        });
+        expect(s.asked.map(({ binding }) => binding?.sourceId)).toEqual([
+          undefined,
+          "D-2",
+          "D-3",
+        ]);
+        await expect(notWrittenIn(all, id)).resolves.toEqual([
+          "Not written in row 2: Donor ID. The person importing this row couldn't edit this field.",
+        ]);
       });
 
       it("rehearses #2605 switching off during a run and switching on before continuing", async () => {
@@ -3424,8 +3735,7 @@ export function describeEveryEnd(
     });
 
     describe("filing after the end", () => {
-      const ready = async (count = 101, uncertain = 1) => {
-        const all = setting();
+      const ready = async (count = 101, uncertain = 1, all = setting()) => {
         const { s } = all;
         const other = all.people.know("Benedict");
         const { match } = s.answers;
@@ -3600,16 +3910,9 @@ export function describeEveryEnd(
 
       it("keeps earlier duplicate filings and files only the new ones after staff resume", async () => {
         const { all, id } = await ready(4, 3);
-        const { s, job, box } = all;
+        const { s, box } = all;
 
-        const small = {
-          ...all,
-          job: {
-            ...job,
-            limits: async () =>
-              await Promise.resolve({ chunkSize: 2, leaseSeconds: 60 }),
-          },
-        };
+        const small = inBatchesOf(all, 2);
 
         await run(small);
         await press(all, id, "stop");
@@ -3640,18 +3943,116 @@ export function describeEveryEnd(
         });
       });
 
+      it("goes on while it files its own possible duplicates, and files each of them once", async () => {
+        const { all, id, other } = await ready(6);
+        const { s } = all;
+        const small = inBatchesOf(all, 2);
+        await run(small);
+        await press(all, id, "stop");
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.toMatchObject({ filing: true, resume: { remaining: 4 } });
+        const filing = deliveryFor(all, id);
+        await goOn(all, target(await readImport(s, id)));
+        await run(small, filing);
+        expect(s.filed).toEqual([]);
+        await drainAll(small);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 6,
+        });
+        expect(s.filed).toHaveLength(1);
+        await expect(world.duplicates(id)).resolves.toMatchObject([
+          { row_number: 2, other_record_id: other },
+        ]);
+      });
+
+      it("keeps the successor of an old filing apart from the first batch after Go on", async () => {
+        const { all, id } = await ready(6, 3);
+        const { s, box } = all;
+        const small = inBatchesOf(all, 2);
+        await run(small);
+        await run(small);
+        await press(all, id, "stop");
+
+        await run(small, deliveryFor(all, id), {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "complete_workflow_chunk") {
+              await goOn(all, target(await readImport(s, id)));
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        });
+
+        expect(
+          box.events.map(
+            ({ data }) => workflowChunkEvent.parse(data).context.chunk,
+          ),
+        ).toEqual([5, 4]);
+        const [late] = box.events.splice(1, 1);
+
+        if (late === undefined) {
+          throw new Error("The old filing sent no successor");
+        }
+
+        const rowsFiled = () =>
+          s.filed.flatMap(({ people }) => people.map(({ row }) => row));
+
+        await run(small, late);
+        expect(rowsFiled()).toEqual([2, 3]);
+        expect(s.asked).toHaveLength(4);
+        await drainAll(small);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          written: 6,
+        });
+        expect(rowsFiled()).toEqual([2, 3, 4]);
+        await expect(world.duplicates(id)).resolves.toHaveLength(3);
+      });
+
+      it("doesn't go on while another import files its possible duplicates", async () => {
+        const all = setting();
+        const { s } = all;
+        const small = inBatchesOf(all, 2);
+
+        const first = await confirmFile(all, {
+          added: 4,
+          filledIn: 0,
+          same: 0,
+        });
+
+        await run(small);
+        await stopBetweenBatches(all, first);
+        const { id } = await ready(2, 1, all);
+
+        await expect(
+          run(small, firstEvent(all), failingAt("record_import_duplicates")),
+        ).rejects.toThrow();
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.toMatchObject({ filing: true });
+        const request = target(await readImport(s, first));
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject(refused("other_import_running"));
+        await takeUpAgain(all);
+        await drainAll(small);
+        await expect(world.duplicates(id)).resolves.toHaveLength(1);
+        await goOn(all, request);
+        await drainAll(small);
+        await expect(endOf(all, first)).resolves.toMatchObject({
+          status: "done",
+          written: 4,
+        });
+      });
+
       it("finishes a stopped batch before filing, then frees the place after the last filing chunk", async () => {
         const { all, id } = await ready(5, 3);
-        const { s, job } = all;
+        const { s } = all;
 
-        const small = {
-          ...all,
-          job: {
-            ...job,
-            limits: async () =>
-              await Promise.resolve({ chunkSize: 2, leaseSeconds: 60 }),
-          },
-        };
+        const small = inBatchesOf(all, 2);
 
         await run(small);
         await run(small, firstEvent(small), {

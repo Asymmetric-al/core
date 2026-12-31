@@ -448,6 +448,38 @@ BEGIN
                   AND v_import.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
            END
   ) THEN
+    -- Whoever confirms this header row again has settled another pick for the same read of the
+    -- file. Left there, it would close Review and come back with the next confirmed columns.
+    IF v_name = 'header_confirmed' AND EXISTS (
+      SELECT
+        FROM public.imports_migration_uploads AS u
+       WHERE u.tenant_id = v_import.tenant_id
+         AND u.environment = v_import.environment
+         AND u.id = v_import.file_id
+         AND v_import.file_choice @> pg_catalog.jsonb_build_object(
+               'file_id', u.id, 'read_revision', u.read_revision)
+         AND ((v_import.file_choice ->> 'header_row')::integer <> p_header_row
+              OR v_import.file_choice ->> 'separator' <> p_separator)) THEN
+      UPDATE public.imports_migration_imports AS i
+         SET file_choice = NULL,
+             revision = i.revision + 1,
+             updated_at = pg_catalog.clock_timestamp()
+       WHERE i.tenant_id = v_import.tenant_id
+         AND i.environment = v_import.environment
+         AND i.id = v_import.id
+      RETURNING i.* INTO v_import;
+
+      INSERT INTO public.imports_migration_import_steps (
+        tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+      )
+      VALUES (
+        v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
+        v_name, v_ctx.actor_id, 'run_evidence'
+      );
+
+      RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+    END IF;
+
     RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
   END IF;
 

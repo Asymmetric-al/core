@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { chunkDispatchRequest } from "../../../../packages/api/src/workflows/chunk-job";
+import type { ChunkJob } from "../../../../packages/api/src/workflows/chunk-job";
 import {
   LEASE_LOST,
   LEASE_SECONDS,
@@ -517,6 +518,38 @@ export function describeChunkLease(label: string, open: () => World) {
 
       expect(outcome).toEqual({ outcome: "lease_lost" });
       expect(lease).toMatchObject({ status: "completed", fencing_token: 3 });
+    });
+
+    it("gives a batch back that has to wait, and finishes it on a later delivery", async () => {
+      const world = open();
+      const { box, subjectId, id } = await begin(world);
+      const job = fixtureJob({ total: 2 });
+      let waits = true;
+
+      const waiting: ChunkJob<StopReason> = {
+        ...job,
+        processChunk: async (work) =>
+          waits ? { paused: true } : await job.processChunk(work),
+      };
+
+      expect(await drain(world, waiting, box)).toEqual([{ outcome: "paused" }]);
+      expect(await leaseOf(world, subjectId)).toMatchObject({
+        status: "leased",
+        result: null,
+      });
+      expect(await recover(world, box)).toMatchObject({ scanned: 0 });
+
+      waits = false;
+      await world.expireLeases();
+      expect(await recover(world, box)).toMatchObject({ dispatched: 1 });
+      expect(box.events).toMatchObject([{ data: { dispatchRequestId: id } }]);
+      expect(await drain(world, waiting, box)).toMatchObject([
+        { outcome: "completed" },
+      ]);
+      expect(await leaseOf(world, subjectId)).toMatchObject({
+        status: "completed",
+      });
+      expect(job.processed).toEqual([1]);
     });
 
     it("stops a worker whose lease was taken over and not completed", async () => {

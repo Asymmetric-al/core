@@ -6,7 +6,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.imports_migration_imports, public.imports_migration_import_steps IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.imports_migration_imports, public.imports_migration_import_steps,
+           public.imports_migration_left_out_fields IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM public.imports_migration_import_steps WHERE step = 'import_resumed') THEN
@@ -21,6 +22,8 @@ DROP FUNCTION tenant_guard.resume_data_import(uuid, uuid, uuid, integer, jsonb);
 RESET ROLE;
 
 ALTER TABLE public.imports_migration_import_steps
+  DROP CONSTRAINT imports_migration_import_steps_last_row_check,
+  DROP COLUMN last_row,
   DROP CONSTRAINT imports_migration_import_steps_step_check,
   ADD CONSTRAINT imports_migration_import_steps_step_check
     CHECK (step IN ('draft_started', 'file_recorded', 'file_choice_saved', 'letters_confirmed', 'header_confirmed',
@@ -1329,6 +1332,99 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk_sources(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_kind text;
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_sources_left_out text[];
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  SELECT r.subject_type
+    INTO v_kind
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id;
+
+  IF v_kind = 'import_plan' THEN
+    v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  ELSE
+    v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  v_sources_left_out := ARRAY(
+    SELECT l.field_key
+      FROM public.imports_migration_left_out_fields AS l
+      JOIN public.imports_migration_plan_revisions AS p
+        ON p.tenant_id = l.tenant_id
+       AND p.environment = l.environment
+       AND p.import_id = l.import_id
+       AND p.revision = v_import.plan_revision
+     CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+     WHERE l.tenant_id = v_import.tenant_id
+       AND l.environment = v_import.environment
+       AND l.import_id = v_import.id
+       AND f.item ->> 'key' = l.field_key
+       AND f.item ->> 'kind' = 'source_id');
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'namespace', (
+      SELECT pg_catalog.jsonb_build_object(
+               'id', n.id, 'tenant_id', n.tenant_id, 'environment', n.environment,
+               'source_system', n.source_system, 'installation', n.installation, 'mode', n.mode)
+        FROM public.imports_migration_source_namespaces AS n
+       WHERE n.tenant_id = v_import.tenant_id
+         AND n.environment = v_import.environment
+         AND n.id = v_import.source_namespace_id),
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', s.row_number,
+                 'source_id', CASE WHEN pg_catalog.cardinality(v_sources_left_out) = 0 OR NOT EXISTS (
+                    SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+                     WHERE e.item ->> 'field' = ANY (v_sources_left_out))
+                   THEN s.file_source_id END,
+                 'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END,
+                 'chosen', coalesce(s.decision = 'use_match' AND s.reason_code <> 'address_from_service', false))
+               ORDER BY s.position), '[]'::jsonb)
+        FROM public.imports_migration_staged_rows AS s
+       WHERE v_kind = 'import' AND v_import.finished_at IS NULL
+         AND NOT s.omitted_at_confirmation
+         AND s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.position > v_from
+         AND s.position <= v_from + v_lease.chunk_size
+         AND (s.planned IN ('new', 'fill_in')
+              OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+         AND NOT EXISTS (
+           SELECT FROM public.imports_migration_row_outcomes AS o
+            WHERE o.tenant_id = s.tenant_id
+              AND o.environment = s.environment
+              AND o.import_id = s.import_id
+              AND o.row_number = s.row_number)));
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.record_import_outcomes(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_outcomes jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1551,6 +1647,79 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_import_lost_fields(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_fields jsonb, p_outcomes jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_recorded jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_recorded := tenant_guard.record_import_outcomes(
+    p_tenant_id, p_dispatch_request_id, p_fencing_token, p_outcomes);
+
+  IF v_recorded ->> 'outcome' IS DISTINCT FROM 'recorded' THEN
+    RETURN v_recorded;
+  END IF;
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  -- The right ended after these rows were written: they are recorded and the import is
+  -- stopping. The worker has to hear that, because it settles the stop.
+  IF v_held.outcome = 'authority_lost' AND v_recorded ->> 'status' = 'stopping' THEN
+    RETURN v_recorded;
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  IF pg_catalog.jsonb_typeof(p_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the lost fields are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.imports_migration_left_out_fields (
+    tenant_id, environment, import_id, field_key, reason_code, first_row, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id,
+         f.field_key, 'right_ended', pg_catalog.min(s.row_number), 'run_evidence'
+    FROM pg_catalog.jsonb_array_elements_text(p_fields) AS f (field_key)
+    JOIN public.imports_migration_staged_rows AS s
+      ON s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+     AND s.plan_revision = v_import.plan_revision
+     AND s.position > v_from
+     AND s.position <= v_from + v_lease.chunk_size
+     AND (s.planned IN ('new', 'fill_in')
+          OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+     AND EXISTS (
+       SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+        WHERE e.item ->> 'field' = f.field_key)
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_row_outcomes AS o
+        WHERE o.tenant_id = s.tenant_id
+          AND o.environment = s.environment
+          AND o.import_id = s.import_id
+          AND o.row_number = s.row_number)
+   GROUP BY f.field_key
+  ON CONFLICT (tenant_id, environment, import_id, field_key) DO NOTHING;
+
+  RETURN v_recorded;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1752,6 +1921,18 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 DELETE FROM public.field_policies
  WHERE record_type = 'imports_migration_imports'
    AND field_key IN ('resumed_by', 'resume_first_chunk', 'resume_chunk_shift', 'saved_before_resume', 'resume_partly_saved_count');
+DELETE FROM public.field_policies
+ WHERE (record_type, field_key) IN (('imports_migration_import_steps', 'last_row'),
+                                    ('imports_migration_left_out_fields', 'run_revision'));
+
+DROP FUNCTION tenant_guard.import_run_revision(public.imports_migration_imports);
+
+ALTER TABLE public.imports_migration_left_out_fields
+  DROP CONSTRAINT imports_migration_left_out_fields_pkey,
+  DROP CONSTRAINT imports_migration_left_out_fields_run_check,
+  DROP COLUMN run_revision,
+  ADD CONSTRAINT imports_migration_left_out_fields_pkey
+    PRIMARY KEY (tenant_id, environment, import_id, field_key);
 
 ALTER TABLE public.imports_migration_imports
   DROP COLUMN resume_partly_saved_count,

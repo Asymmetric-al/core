@@ -857,7 +857,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)

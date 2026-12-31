@@ -72,6 +72,7 @@ import {
   isWriteWithheld,
   optionFieldFor,
   lockedAmong,
+  fitsSeen,
   visibleFits,
   visibleWrites,
 } from "./field-rights";
@@ -129,6 +130,7 @@ import {
   KEPT_WORDS,
   KIND_WORDS,
   lockedColumnLabel,
+  lostWhileWriting,
   MATCHED_BY_WORDS,
   NOT_RESTRICTED_WORDS,
   NOT_STARTED_WORDS,
@@ -1126,6 +1128,7 @@ const isOtherReason = (reason: MatchReason) =>
 function reasonsOf(
   records: readonly ReviewRecord[],
   mayDecide: boolean,
+  hasEmails: boolean,
 ): readonly ReasonView[] {
   return MATCH_REASONS.flatMap((code) => {
     const found = records.filter(({ reason_code: reason }) => reason === code);
@@ -1144,10 +1147,9 @@ function reasonsOf(
             code,
             ...REASON_WORDS[code],
             ...(mayDecide &&
-              found.some(
-                (record) =>
-                  leavesEmailOut(record) &&
-                  groupChoices(record).includes("add_as_new"),
+              hasEmails &&
+              found.some((record) =>
+                groupChoices(record).includes("add_as_new"),
               ) && {
                 nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
               }),
@@ -1428,13 +1430,27 @@ function outcomeRow(
   row: ReviewRow,
   outcome: RowOutcome,
   sights: Sights,
-  { fields, seesCells }: { fields: KnownFields; seesCells: boolean },
+  {
+    fields,
+    seesCells,
+    fitting,
+  }: {
+    fields: KnownFields;
+    seesCells: boolean;
+    fitting: ReadonlyMap<number, number>;
+  },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
   const reason = code === null ? null : reasonWords(code, outcome);
 
   const notes = [
-    ...(leavesEmailOut(row) ? [EMAIL_LEFT_OUT_WORDS.inResults] : []),
+    ...(leavesEmailOut(row)
+      ? [
+          fitting.has(row.row)
+            ? EMAIL_LEFT_OUT_WORDS.inResults
+            : EMAIL_LEFT_OUT_WORDS.inResultsAlone,
+        ]
+      : []),
     ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(seesCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
@@ -1461,6 +1477,13 @@ function outcomeRow(
         : [`${reason.happened} ${reason.nextStep}`, ...notes],
   };
 }
+
+interface Duplicates {
+  readonly shown: ReadonlyMap<number, DuplicateSight | "unfinished">;
+  readonly fitting: ReadonlyMap<number, number>;
+}
+
+const NO_DUPLICATES: Duplicates = { shown: new Map(), fitting: new Map() };
 
 const outcomesOf = ({ import: record, outcomes }: FoundImport) => ({
   written: outcomes?.added ?? 0,
@@ -1704,13 +1727,13 @@ export function createImportQueries({
     { subject, assignment }: ReviewCaller,
     importId: string,
     listed: readonly { readonly row: ReviewRow }[],
-  ): Promise<ReadonlyMap<number, DuplicateSight | "unfinished"> | Refused> => {
+  ): Promise<Duplicates | Refused> => {
     const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
       reason === null ? [] : [row],
     );
 
     if (rows.length === 0) {
-      return new Map();
+      return NO_DUPLICATES;
     }
 
     const found = await createReviewRecords(
@@ -1730,7 +1753,17 @@ export function createImportQueries({
       shown.set(row, "unfinished");
     }
 
-    return shown;
+    const without = new Set(
+      listed.flatMap(({ row }) => (leavesEmailOut(row) ? [row.row] : [])),
+    );
+
+    const fitting = await fitsSeen(
+      owners,
+      subject,
+      found.fitted.filter(({ row }) => without.has(row)),
+    );
+
+    return { shown, fitting };
   };
 
   const fieldsFor = async (subject: AccessSubject) =>
@@ -1875,13 +1908,20 @@ export function createImportQueries({
       const labels = new Map(fields.map(({ key, label }) => [key, label]));
 
       return {
-        notWritten: recorded.map((left) => ({
-          field: left.field_key,
-          happened: wasNotWritten(
-            labels.get(left.field_key) ?? left.field_key,
-            left.reason_code === "right_ended" ? left.first_row : undefined,
-          ),
-        })),
+        notWritten: recorded.flatMap((left) => {
+          const field = left.field_key;
+          const label = labels.get(field) ?? field;
+
+          if (left.reason_code === "confirmer_cannot_edit") {
+            return [{ field, happened: wasNotWritten(label) }];
+          }
+
+          const { first_row: first, last_row: last } = left;
+
+          return last !== null && last !== undefined && last < first
+            ? []
+            : [{ field, happened: lostWhileWriting(label, first, last) }];
+        }),
         cannotConfirm: undefined,
         fields,
         locked: [],
@@ -3061,6 +3101,11 @@ export function createImportQueries({
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
 
+      const hasEmails =
+        mapping?.columns.some(
+          ({ field }) => field !== null && known.get(field)?.kind === "email",
+        ) === true;
+
       return {
         outcome: "found",
         seesCells,
@@ -3078,7 +3123,8 @@ export function createImportQueries({
         ),
         nextAfterRow: found.nextAfterRow,
         notOpen: found.notOpen,
-        reasons: found.reasoned && reasonsOf(found.reasoned, mayDecide),
+        reasons:
+          found.reasoned && reasonsOf(found.reasoned, mayDecide, hasEmails),
       };
     },
 
@@ -3149,20 +3195,23 @@ export function createImportQueries({
       const duplicates =
         outcome === "added"
           ? await duplicatesOf(caller, importId, listed)
-          : new Map<number, DuplicateSight>();
+          : NO_DUPLICATES;
 
       if ("outcome" in duplicates) {
         return duplicates;
       }
 
+      const { shown, fitting } = duplicates;
+
       return {
         outcome: "found",
         rows: listed.map(({ row, sights }) => {
-          const duplicate = duplicates.get(row.row);
+          const duplicate = shown.get(row.row);
 
           const result = outcomeRow(row, outcome, sights, {
             fields,
             seesCells,
+            fitting,
           });
 
           if (duplicate === "unfinished") {

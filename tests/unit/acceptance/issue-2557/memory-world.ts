@@ -46,6 +46,7 @@ import type { Plan, PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 import {
   firstRowWith,
   isWritable,
+  earlierLosses,
   leftOutAtConfirm,
   requiredIn,
   mappedFieldsIn,
@@ -54,7 +55,7 @@ import {
   strippedChanges,
   strippedRow,
 } from "../issue-2560/memory-rights";
-import type { LeftOutField } from "../issue-2560/memory-rights";
+import type { EarlierLoss, LeftOutField } from "../issue-2560/memory-rights";
 
 const text = z.string();
 const whole = z.number().int();
@@ -691,8 +692,10 @@ interface Stored extends Reviewed {
   readonly history: StoredStep[];
   readonly mappings: JsonObject[];
   readonly outcomes: Map<number, RowOutcome>;
+  readonly recordedIn: Map<number, number>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
   leftOut: Map<string, LeftOutField>;
+  readonly earlierLosses: EarlierLoss[];
   omittedRows: ReadonlySet<number>;
 }
 
@@ -1057,7 +1060,7 @@ export function memoryWorld(
     stored.resumeFirst === undefined ||
     whole.parse(request.context.chunk) >= stored.resumeFirst;
 
-  const stillFiling = async (tenant: string, id?: string) => {
+  const stillFiling = async (tenant: string, id?: string, besides?: string) => {
     const requests = await workflows.requests();
 
     return requests.some((request) => {
@@ -1066,6 +1069,7 @@ export function memoryWorld(
       return (
         stored !== undefined &&
         (id === undefined || stored.row.id === id) &&
+        stored.row.id !== besides &&
         ENDED.has(stored.row.status) &&
         stored.row.importing_stopped !== "authority_lost" &&
         !stored.filingGivenUp &&
@@ -1531,19 +1535,23 @@ export function memoryWorld(
     return true;
   };
 
+  const picksAnother = (
+    { file_id: file, file_choice: pick }: Row,
+    mapping: JsonObject,
+  ): boolean =>
+    pick !== null &&
+    pick.file_id === file &&
+    pick.read_revision === files.readRevisionOf(file) &&
+    ((pick.header_row !== null && pick.header_row !== mapping.header_row) ||
+      (pick.separator !== null && pick.separator !== mapping.separator));
+
   const isReadingChanged = ({ row, mappings }: Stored): boolean => {
     const mapping = mappings[(row.mapping_version ?? 0) - 1];
-    const choice = row.file_choice;
 
     return (
       row.confirmed_at === null &&
       mapping?.confirmed === true &&
-      choice !== null &&
-      choice.file_id === row.file_id &&
-      choice.read_revision === files.readRevisionOf(row.file_id) &&
-      ((choice.header_row !== null &&
-        choice.header_row !== mapping.header_row) ||
-        (choice.separator !== null && choice.separator !== mapping.separator))
+      picksAnother(row, mapping)
     );
   };
 
@@ -2002,7 +2010,7 @@ export function memoryWorld(
       }
     }
 
-    const filing = await stillFiling(tenant);
+    const filing = await stillFiling(tenant, undefined, row.id);
 
     if (stored.row !== row) {
       return { outcome: "already_running" };
@@ -2017,6 +2025,13 @@ export function memoryWorld(
     }
 
     stored.firstFinishedAt ??= row.finished_at;
+    const lost = earlierLosses(stored.leftOut, Math.max(0, ...outcomes.keys()));
+    stored.earlierLosses.push(...lost);
+
+    for (const { field_key: field } of lost) {
+      stored.leftOut.delete(field);
+    }
+
     stored.resumeFirst = chunk;
     stored.resumePartRows = row.partly_saved_count;
     stored.resumeShift =
@@ -2923,6 +2938,13 @@ export function memoryWorld(
           lost_fields: [...stored.leftOut.values()].flatMap((left) =>
             left.reason_code === "right_ended" ? [left.field_key] : [],
           ),
+          lost_before:
+            lease.chunk_key === stored.resumeFirst
+              ? stored.earlierLosses.map((left) => ({
+                  field: left.field_key,
+                  first_row: left.first_row,
+                }))
+              : [],
           required_fields: requiredIn(plan.content),
           rows: planned.flatMap<Json>((staged) => {
             if (
@@ -3007,6 +3029,7 @@ export function memoryWorld(
         (!isLost || !NOTHING_WRITTEN.has(each.outcome))
       ) {
         outcomes.set(each.row_number, each);
+        stored.recordedIn.set(each.row_number, lease.chunk_key);
       }
     }
 
@@ -3058,7 +3081,11 @@ export function memoryWorld(
     }
 
     const chunkRows = [...plan.rows.values()].filter(
-      ({ position }) => position > from && position <= from + size,
+      ({ position, content }) =>
+        position > from &&
+        position <= from + size &&
+        (stored.resumeFirst === undefined ||
+          stored.recordedIn.get(content.ordinal) === lease.chunk_key),
     );
 
     const inChunk = (wanted: RowOutcome["outcome"]) =>
@@ -3390,7 +3417,9 @@ export function memoryWorld(
         : isDeepStrictEqual(asRead(known.columns ?? []), asRead(columns)));
 
     if (isSame) {
-      return answer("existing", stored);
+      return !isChoice && picksAnother(row, known)
+        ? change(stored, operation, "header_confirmed", { file_choice: null })
+        : answer("existing", stored);
     }
 
     const current = stored.plans.get(row.plan_revision ?? 0);
@@ -3731,9 +3760,15 @@ export function memoryWorld(
                 !!(plan && hasCorrections(plan)),
             }
           : null,
-        left_out_fields: [...stored.leftOut.values()].map((left) => ({
-          ...left,
-        })),
+        left_out_fields: [
+          ...[...stored.leftOut.values()].filter(
+            ({ first_row: at }) => at === null,
+          ),
+          ...stored.earlierLosses,
+          ...[...stored.leftOut.values()].filter(
+            ({ first_row: at }) => at !== null,
+          ),
+        ].map((left) => ({ last_row: null, ...left })),
         ...(row.status === "needs_attention" && {
           resume_fields: plan ? mappedFieldsIn(plan.content) : [],
         }),
@@ -3973,8 +4008,10 @@ export function memoryWorld(
         decisions: [],
         reviews: [],
         outcomes: new Map(),
+        recordedIn: new Map(),
         duplicates: new Map(),
         leftOut: new Map(),
+        earlierLosses: [],
         omittedRows: new Set(),
       };
 

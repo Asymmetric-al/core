@@ -856,6 +856,77 @@ export function describeDrafts(
       saved(await pressConfirm(s, reviewed.id));
     });
 
+    it.each([
+      ["row of names", { headerRow: 3 }],
+      ["separator", { separator: ";" }],
+    ])(
+      "goes back to what was checked when its row of names is confirmed again after another picked %s",
+      async (_what, other) => {
+        const checked = await toReview(s, `${FILE}\nDee,,dee@example.org,,`);
+
+        const fixed = saved(
+          await s.commands.editRows(s.caller(), {
+            ...target(checked),
+            planRevision: 1,
+            action: "fix",
+            row: 7,
+            column: 2,
+            seen: "",
+            value: "Moss",
+          }),
+        );
+
+        const reviewed = await checkRows(s, target(fixed));
+        const picked = saved(await pickRow(s, reviewed, other));
+        const before = await doneIn(s, reviewed.id);
+        const back = await confirmHeader(s, picked);
+
+        expect(back).toMatchObject({
+          outcome: "recorded",
+          import: {
+            status: "ready_to_review",
+            revision: picked.revision + 1,
+            plan: reviewed.plan,
+          },
+        });
+        await expect(shown(s, reviewed.id)).resolves.toMatchObject({
+          readingChanged: false,
+          confirm: "Add 4 people",
+          cannotConfirm: undefined,
+          prepared: {
+            mapping: { headerRow: 2, separator: ",", confirmed: true },
+          },
+        });
+        const after = await doneIn(s, reviewed.id);
+        expect(after).toHaveLength(before.length + 1);
+
+        const settled = saved(back);
+        await expect(confirmHeader(s, settled)).resolves.toEqual({
+          outcome: "existing",
+          import: settled,
+        });
+        saved(await pressConfirm(s, reviewed.id));
+      },
+    );
+
+    it("keeps no other pick for later when the row of names is confirmed again before the columns", async () => {
+      const mapped = await toColumns(s);
+      const picked = saved(await pickRow(s, mapped, { headerRow: 3 }));
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(saved(await confirmHeader(s, picked))),
+          columns: MATCHES,
+        }),
+      );
+
+      const { id } = await checkRows(s, target(confirmed));
+      await expect(shown(s, id)).resolves.toMatchObject({
+        readingChanged: false,
+        confirm: "Add 3 people",
+      });
+    });
+
     it("tells a person who may only start imports whom to ask", async () => {
       const reviewed = await toReview(s);
       saved(await pickRow(s, reviewed, { headerRow: 3 }));
