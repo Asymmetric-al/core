@@ -779,7 +779,7 @@ describe("the migration file rules over a migrations directory", () => {
 
   it("checks static DDL in a migration block and has its own cut-off", () => {
     const sql = `do $ddl$ begin if true then alter table parties add home_address jsonb; end if; end $ddl$;`;
-    expect(contacts(sql, "20270357474060")).toEqual([]);
+    expect(contacts(sql, "20270357366733")).toEqual([]);
     expect(contacts(sql)).toHaveLength(1);
   });
 

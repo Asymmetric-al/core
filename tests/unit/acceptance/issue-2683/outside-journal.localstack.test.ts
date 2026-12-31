@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -6,8 +7,12 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 import { signedAddress } from "../../../../scripts/ops/stored-file-copy/signed-address.mts";
-import { createS3Store } from "../../../../scripts/ops/stored-file-copy/store.mts";
+import {
+  createS3Store,
+  loopbackEndpoint,
+} from "../../../../scripts/ops/stored-file-copy/store.mts";
 import { endClean } from "../issue-2681/wp8a-p2r1a-harness";
 import { rowsOf, skippableGift } from "../issue-2685/al813-skip-harness";
 import type { Gift } from "../issue-2685/al813-skip-harness";
@@ -39,20 +44,31 @@ describe.skipIf(!READY)(
     const db = new Client({ connectionString: DATABASE });
     const store = createS3Store({ ...settings, bucket: BUCKET });
     let gift: Gift;
+    let ownsBucket = false;
 
     async function bucket(method: "PUT" | "DELETE") {
       const answer = await fetch(
         signedAddress(settings, { method, path: BUCKET }),
-        { method },
+        { method, redirect: "error" },
       );
 
       expect(answer.ok, await answer.text()).toBe(true);
     }
 
-    const forget = () =>
-      db.query(
-        "TRUNCATE private.outside_journal_kinds, private.outside_journal_records",
+    async function requireDisposable() {
+      const marker = await db.query<{ kind: string }>(
+        "SELECT kind FROM platform.environment",
       );
+
+      assert.deepEqual(marker.rows, [{ kind: "disposable" }]);
+    }
+
+    async function forget() {
+      await requireDisposable();
+      await db.query(
+        "TRUNCATE private.outside_journal_kinds, private.outside_journal_records, private.outside_journal_sources",
+      );
+    }
 
     async function journal(command: string, ...options: string[]) {
       const child = spawn(
@@ -101,13 +117,40 @@ describe.skipIf(!READY)(
     }
 
     beforeAll(async () => {
-      await bucket("PUT");
+      assert.ok(isLoopbackDatabaseUrl(DATABASE));
+      loopbackEndpoint("STORED_FILES_IT_S3_URL", settings.endpoint);
       await db.connect();
+
+      try {
+        await requireDisposable();
+        await bucket("PUT");
+        ownsBucket = true;
+      } catch (error) {
+        await db.end();
+        throw error;
+      }
+
       await forget();
       gift = await committed(() => skippableGift(db));
     }, LONG);
 
+    async function cleanDatabase() {
+      try {
+        await db.query("ROLLBACK");
+        await forget();
+      } catch (error) {
+        await db.end();
+        throw error;
+      }
+
+      await endClean(db);
+    }
+
     afterAll(async () => {
+      if (!ownsBucket) {
+        return;
+      }
+
       try {
         for (const key of (await store.list("")).keys()) {
           await store.remove(key);
@@ -115,12 +158,7 @@ describe.skipIf(!READY)(
 
         await bucket("DELETE");
       } finally {
-        try {
-          await db.query("ROLLBACK");
-          await forget();
-        } finally {
-          await endClean(db);
-        }
+        await cleanDatabase();
       }
     }, LONG);
 

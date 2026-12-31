@@ -68,7 +68,7 @@ describe.skipIf(!ADMIN_URL)("AL-513 eligibility when filing", () => {
       await db.query("set local role tenant_guard");
       await db.query("select tenant_guard.enter($1)", [tenant]);
 
-      const found = await db.query(
+      const found = await db.query<{ pairs: unknown }>(
         "select jsonb_agg(q) as pairs from private.crm_duplicate_pairs($1,10) q",
         [tenant],
       );
@@ -113,14 +113,15 @@ describe.skipIf(!ADMIN_URL)("AL-513 eligibility when filing", () => {
       await db.query("set local role tenant_guard");
       await db.query("select * from private.file_crm_duplicate_pairs($1,$2)", [
         tenant,
-        JSON.stringify(found.rows[0].pairs),
+        JSON.stringify(found.rows[0]?.pairs),
       ]);
       await db.query("reset role");
 
-      const inserted = expect.objectContaining({ confidence: "possible" });
-      const expected = change === "unchanged" ? [inserted] : before;
+      const after = await candidates(db, tenant);
 
-      await expect(candidates(db, tenant)).resolves.toEqual(expected);
+      expect(
+        change === "unchanged" ? after.map((row) => row.confidence) : after,
+      ).toEqual(change === "unchanged" ? ["possible"] : before);
     }),
   );
 });

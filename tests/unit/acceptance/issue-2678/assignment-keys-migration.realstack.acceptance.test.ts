@@ -319,7 +319,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
 
       expect(
         failures.filter(redirectPolicyAddedLater),
-        "20270357475000 adds the tenant guard policy on donor redirects",
+        "20270357366735 adds the tenant guard policy on donor redirects",
       ).toHaveLength(1);
 
       const later = (f: {

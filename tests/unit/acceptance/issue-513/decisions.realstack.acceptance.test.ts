@@ -47,7 +47,12 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
 
       const records = () =>
         db
-          .query(
+          .query<{
+            donors: unknown;
+            parties: unknown;
+            gifts: unknown;
+            pledges: unknown;
+          }>(
             `select (select jsonb_agg(d order by id) from public.donors d where tenant_id=$1) as donors,
       (select jsonb_agg(p order by id) from public.parties p where tenant_id=$1) as parties,
       (select jsonb_agg(g order by id) from public.donations g where tenant_id=$1) as gifts,
@@ -254,8 +259,12 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
       await expect(scan(db, id)).resolves.toEqual(filed(0, 1));
       const rows = await candidates(db, tenant);
       expect(rows).toHaveLength(2);
-      expect(rows.map((row) => [row.a, row.b].sort())).toEqual(
-        expect.arrayContaining([[a, b].sort(), [survivor, b].sort()]),
+
+      const sortPair = (pair: [string, string]) =>
+        pair.toSorted((left, right) => left.localeCompare(right));
+
+      expect(rows.map((row) => sortPair([row.a, row.b]))).toEqual(
+        expect.arrayContaining([sortPair([a, b]), sortPair([survivor, b])]),
       );
     }));
 

@@ -676,6 +676,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       expires_at: "2026-02-16T10:00:00Z",
       purged_at: null,
     }),
+    "private.outside_journal_sources": ({ marker }) => ({
+      conversation_id: `${marker}-before-handover`,
+      intake_id: null,
+    }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.field_support_participant_ends": () => ({
       ends_at: "2026-02-01T00:00:00Z",
