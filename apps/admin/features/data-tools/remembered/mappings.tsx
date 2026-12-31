@@ -129,7 +129,6 @@ export function Mappings({ hidden }: { hidden: boolean }) {
       );
       setWanted({ ...wanted, revision: revision + 1 });
       summary.current?.focus();
-      setGone(undefined);
       setEdit(undefined);
     } else {
       flushSync(() => setEdit(undefined));

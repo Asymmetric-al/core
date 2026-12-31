@@ -331,6 +331,8 @@ const isHeld = (name: string) => {
   return held.disabled || held.getAttribute("aria-disabled") === "true";
 };
 
+const focused = () => document.querySelector(":focus:not(:disabled)");
+
 const goTo = async (
   step: "Columns" | "File" | "Review and import" | "Values",
 ) => {
@@ -713,7 +715,7 @@ describe("#2565 the list of values", () => {
     await open(TO_MATCH);
     const second = slowly("GET values");
     await press("Next values");
-    expect(document.activeElement).toBe(button("Next values"));
+    expect(focused()).toBe(button("Next values"));
     expect(button("Previous values")).not.toBeNull();
     const before = listsRead();
     await press("Next values");
@@ -721,17 +723,17 @@ describe("#2565 the list of values", () => {
 
     await second();
     expect(shownFor("WK")).toBe("Choose an option");
-    expect(document.activeElement).toBe(button("Next values"));
+    expect(focused()).toBe(button("Next values"));
     expect(isHeld("Next values")).toBe(true);
     await expect(heard()).resolves.toBe("1 value shown. Page 2.");
 
     const first = slowly("GET values");
     await press("Previous values");
-    expect(document.activeElement).toBe(button("Previous values"));
+    expect(focused()).toBe(button("Previous values"));
 
     await first();
     expect(shownFor("MTH")).toBe("Choose an option");
-    expect(document.activeElement).toBe(button("Previous values"));
+    expect(focused()).toBe(button("Previous values"));
     expect(isHeld("Previous values")).toBe(true);
     expect(isHeld("Next values")).toBe(false);
     await expect(heard()).resolves.toBe("3 values shown. Page 1.");
@@ -742,16 +744,18 @@ describe("#2565 the list of values", () => {
     answerNext("GET values", lost);
     await press("Next values");
     expect(alertText()).toContain(NOT_LOADED);
-    expect(document.activeElement).toBe(button("Next values"));
+    expect(focused()).toBe(button("Next values"));
 
     await press("Previous values");
     expect(alertText()).toBe("");
     expect(shownFor("MTH")).toBe("Choose an option");
-    expect(document.activeElement).toBe(button("Previous values"));
+    expect(focused()).toBe(button("Previous values"));
   });
 
   it("reads out what a search found", async () => {
     await open(TO_MATCH);
+    await press("Next values");
+    await expect(heard()).resolves.toBe("1 value shown. Page 2.");
     await search("Q");
     await expect(heard()).resolves.toBe("1 value shown.");
     await search("Nothing like this");
@@ -1643,6 +1647,7 @@ describe("#2566 Values when it can't be opened", () => {
     expect(heading()).toBe(REVIEW);
     expect(alertText()).toContain(VALUES_WAIT);
     expect(alertText()).toContain("Switch Hide values off");
+    expect(alertText()).not.toContain(VALUES_HIDDEN);
     expect(document.body.textContent).not.toContain("MTH");
     expect(button(TO_VALUES)).toBeNull();
     expect(isHeld(CONFIRM)).toBe(true);
@@ -1842,6 +1847,22 @@ describe("#2565 a column that this person may not see any more", () => {
     expect(shownFor("MTH")).toBe("Choose an option");
     expect(alertText()).toBe("");
   });
+
+  it.each(["import_not_found", "sign_in_needed"] as const)(
+    "shows nothing any more once a choice is refused with %s",
+    async (code) => {
+      await open(TO_MATCH);
+      always.set("GET", lost);
+      answerNext("PATCH values", () => refuse(code));
+      await match("MTH", "Monthly");
+
+      expect(document.body.textContent).not.toContain("MTH");
+
+      await pass(5000);
+      expect(alertText()).toContain("We couldn't load this import.");
+      expect(document.body.textContent).not.toContain("MTH");
+    },
+  );
 });
 
 describe("#2566 what we do with a column while it is saved", () => {
@@ -2069,7 +2090,13 @@ describe("#2566 what we do with a column while it is saved", () => {
     expect(isHeld(CONFIRM)).toBe(true);
     expect(describedBy(button(CONFIRM))).toContain(REVIEW_WAITS);
 
+    const again = slowly("POST mode");
     await press(SAVE_MINE);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(isChosen(GIVING, "Ignore")).toBe(true);
+
+    await again();
+    await pass();
     expect(sentModes().slice(1)).toEqual([
       [8, 2, "ignore"],
       [9, 3, "ignore"],
@@ -2336,6 +2363,32 @@ describe("#2575 the step that is open while the import changes", () => {
     expect(alertText()).toBe("");
     expect(heading()).toBe(REVIEW);
   });
+
+  it.each<[string, Partial<ImportAnswer>]>([
+    ["with rows to fix", {}],
+    [
+      "before the next check",
+      {
+        plan: null,
+        columnModes: [],
+        prepared: { ...PREPARED, hasValueChoices: true },
+      },
+    ],
+  ])(
+    "is still Values %s when a colleague matched the rest",
+    async (_, before) => {
+      await open({ ...TO_MATCH, ...before });
+      expect(heading()).toBe(VALUES);
+      view = { ...READY, revision: 8 };
+      await press("Next values");
+      await press("Try again");
+      expect(heading()).toBe(VALUES);
+      expect(shownFor("WK")).toBe("Choose an option");
+
+      await goTo("Review and import");
+      expect(heading()).toBe(REVIEW);
+    },
+  );
 
   it("is Values after a new check that finds rows to fix", async () => {
     await open(TO_MATCH);
@@ -2758,6 +2811,7 @@ describe("#2566 discarding a draft", () => {
 
       await press("Keep draft");
       expect(question()).toBeNull();
+      expect(button("Discard draft")).toBeNull();
       expect(document.activeElement).toBe(stepHeading());
       expect(sent("POST discard")).toEqual([]);
     });

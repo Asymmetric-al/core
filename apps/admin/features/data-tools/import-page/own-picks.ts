@@ -158,11 +158,7 @@ export function useOwnPicks(
   };
 
   const known = fitting.filter(
-    (own) =>
-      !isSent(own) &&
-      !unsaved.includes(own) &&
-      columnOf(view, own) !== undefined &&
-      own.base?.shown !== ownState(own).shown,
+    (own) => !unsaved.includes(own) && own.base?.shown !== ownState(own).shown,
   );
 
   if (known.length > 0) {

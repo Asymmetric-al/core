@@ -29,7 +29,6 @@ import type {
   SentChoices,
 } from "./kept-step";
 import type { OwnPicks } from "./own-picks";
-import { isSignedOut } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { useImportChange } from "./use-import-change";
@@ -535,7 +534,7 @@ export function useChoiceSaves({
       if (isUnknownOutcome(error)) {
         save.lost?.(expectedRevision);
         runDetached(refresh());
-      } else if (!isSignedOut(error)) {
+      } else {
         save.setAside?.();
       }
     }

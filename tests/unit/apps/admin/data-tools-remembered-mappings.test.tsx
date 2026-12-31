@@ -140,7 +140,18 @@ describe("#2565 an open form for a remembered mapping", () => {
     mappings: [],
   };
 
-  const OTHER = "00000000-0000-4000-8000-000000000023";
+  const OTHERS: MappingsAnswer = {
+    ...LISTED,
+    total: 21,
+    mappings: [
+      {
+        ...row,
+        name: "Another list",
+        edit: { ...target, mappingId: "00000000-0000-4000-8000-000000000023" },
+      },
+    ],
+  };
+
   const GONE = "We can't find “Autumn contacts” any more.";
   const RENAME = "Rename Autumn contacts";
   const DELETE = "Delete Autumn contacts";
@@ -229,9 +240,13 @@ describe("#2565 an open form for a remembered mapping", () => {
   it("keeps its text and the focus when the list can't be read, and says so beside the list", async () => {
     await press(DELETE);
     type("Autumn", "Enter the mapping name");
-    listed = () => refuse("temporarily_unavailable");
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    listed = async () => await promise;
     await comeBack();
+    expect(field("Enter the mapping name").value).toBe("Autumn");
 
+    resolve(refuse("temporarily_unavailable"));
+    await pass();
     expect(alertText()).toContain(NOT_NOW);
     expect(field("Enter the mapping name").value).toBe("Autumn");
     expect(document.activeElement).toBe(field("Enter the mapping name"));
@@ -247,18 +262,7 @@ describe("#2565 an open form for a remembered mapping", () => {
   it("stays when the list shows other mappings here", async () => {
     await press(RENAME);
     type("Spring contacts");
-    listed = () =>
-      Response.json({
-        ...LISTED,
-        total: 21,
-        mappings: [
-          {
-            ...row,
-            name: "Another list",
-            edit: { ...target, mappingId: OTHER },
-          },
-        ],
-      });
+    listed = () => Response.json(OTHERS);
     await comeBack();
 
     expect(field().value).toBe("Spring contacts");
@@ -268,6 +272,20 @@ describe("#2565 an open form for a remembered mapping", () => {
     await press("Cancel");
     expect(isOpen()).toBeNull();
     expect(summary()).toBeDefined();
+  });
+
+  it("stays when a search doesn't find the mapping any more", async () => {
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Autumn" },
+    });
+    await press("Search");
+    await press(RENAME);
+    type("Spring contacts");
+    listed = () => Response.json({ ...NOTHING, any: true });
+    await comeBack();
+
+    expect(field().value).toBe("Spring contacts");
+    expect(alertText()).toBe("");
   });
 
   it("closes, says that the mapping is gone and moves the focus when the person comes back", async () => {
@@ -292,6 +310,31 @@ describe("#2565 an open form for a remembered mapping", () => {
     expect(alertText()).toContain(GONE);
     expect(screen.queryByText("No remembered mappings yet.")).not.toBeNull();
     expect(summary()).toBeDefined();
+  });
+
+  it.each(["Rename Another list", "Search", "Go to next page"])(
+    "says so beside a list of other mappings until the person presses %s",
+    async (next) => {
+      await press(RENAME);
+      listed = () => Response.json(OTHERS);
+      saved = () => refuse("mapping_not_found");
+      await press("Save name");
+      expect(isOpen()).toBeNull();
+      expect(alertText()).toContain(GONE);
+
+      await press(next);
+      expect(alertText()).toBe("");
+    },
+  );
+
+  it("shows no name any more when saving finds that the session has ended", async () => {
+    await press(RENAME);
+    listed = () => refuse("sign_in_needed");
+    saved = () => refuse("sign_in_needed");
+    await press("Save name");
+
+    expect(alertText()).toContain(OUTCOMES.sign_in_needed.reason);
+    expect(document.body.textContent).not.toContain(row.name);
   });
 
   it("shows no name any more after the session has ended", async () => {
