@@ -627,6 +627,14 @@ waits. Actual median elapsed time from workflow creation was 22:07. Two more
 jobs per group can increase contention, and other required workflows can
 still finish later. Compare both wait and execution time after merge.
 
+#### The CRM journeys move to the shortest mail job (31 December 2026)
+
+Run 53003567586 tested the CRM lists, relationships and duplicates for the
+first time. Its mail steps took 13:14 for `b-1`, 25:59 for `b-2`, 17:25 for
+`b-3` and 9:40 for `b-4`. `auth-crm-lists` (6:37) and `auth-crm-reads` (1:29)
+move from `b-2` to `b-4`, which runs with the same settings. By those times
+`b-2` needs about 18 minutes and `b-4` about 18.
+
 ### 12. The slow program database jobs are split into four shards (AL-3450)
 
 #### First split, 25 December 2026

@@ -6,7 +6,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { filesFrom } from "../issue-1133/field-files";
+import { filesFrom, newestFirst } from "../issue-1133/field-files";
 import { migration } from "../issue-2675/harness";
 import {
   ADMIN_URL,
@@ -25,6 +25,7 @@ import {
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
 import { auditsOf, member } from "../issue-2147/starting-guide-harness";
+import { filesFrom as booksFilesFrom } from "../issue-3702/books-files";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   LIBRARY_CALLS,
@@ -54,7 +55,10 @@ const MIGRATIONS = path.resolve(
 const MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
-  ...filesFrom("20270357366789_al1153_support_publication.sql").toReversed(),
+  ...newestFirst(
+    booksFilesFrom("20270357366794_al1091_refunds.sql"),
+    filesFrom("20270357366789_al1153_support_publication.sql"),
+  ),
   "20270357366768_al1184_expense_program.sql",
   path.basename(migration("_al2983_finance_approvals")),
   path.basename(migration("_al1137_people_and_access")),

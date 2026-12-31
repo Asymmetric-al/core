@@ -161,6 +161,7 @@ export const terms: DonorTerms = {
       towardMissionaries: false,
       words: "Wells in the north",
       wordsState: "shown",
+      wordsKeptBack: false,
       waiting: [],
       decisions: [],
     },

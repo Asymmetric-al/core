@@ -17,3 +17,6 @@ export const filesFrom = (first: FieldFile): readonly string[] =>
 
 export const undoing = (files: readonly string[]) =>
   files.toReversed().map((name) => `rollback_${name}`);
+
+export const newestFirst = (...lists: readonly (readonly string[])[]) =>
+  [...new Set(lists.flat())].toSorted().toReversed();
