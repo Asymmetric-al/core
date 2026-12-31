@@ -49,8 +49,9 @@ export function isDocumentCreate(method: string, pathname: string) {
   return (
     path === TEMPLATE ||
     path === "/pages" ||
+    path === "/forms" ||
     path === "/navigation" ||
-    /^\/(pages|navigation)\/[^/]+\/duplicate$/.test(path)
+    /^\/(pages|navigation|forms)\/[^/]+\/duplicate$/.test(path)
   );
 }
 
@@ -94,7 +95,7 @@ export function createRequests() {
       form.message = message;
 
       return Response.json(
-        path === "/navigation"
+        path === "/navigation" || path === "/forms"
           ? { error: message, errors: [] }
           : { error: message, message },
         { status: 503 },

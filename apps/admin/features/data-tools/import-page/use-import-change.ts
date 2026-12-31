@@ -14,12 +14,16 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
 
-const FIELD_REFUSALS: ReadonlySet<string | undefined> = new Set([
+const CHANGES_THE_PAGE: ReadonlySet<string | undefined> = new Set([
+  "column_always_used",
+  "column_cannot_replace",
   "field_not_editable",
   "nothing_editable",
+  "replace_not_held",
   "required_field_not_editable",
   "restriction_required",
   "restriction_repeated",
+  "check_out_of_date",
 ]);
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
@@ -31,6 +35,7 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
     readonly sheet?: number;
   };
   readonly requiresRun?: boolean;
+  readonly isForColumn?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -46,10 +51,13 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onRunRefused,
 }: {
   importId?: string;
-  onSaved?: (saved: Answer) => Promise<void> | void;
+  onSaved?: (
+    saved: Answer,
+    asked: ImportChange<Answer>,
+  ) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
-  onRowAccess?: (current: boolean) => void;
+  onRowAccess?: (current: boolean, error?: Error | null) => void;
   onRunRefused?: () => void;
 }) {
   const known = useRef<{
@@ -72,25 +80,23 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
-    onError: async (error, { requiresRun }) => {
+    onError: async (error, { isForColumn, requiresRun }) => {
       const partlySaved = (known.current?.ids.length ?? 0) > 1;
 
       if (!isUnknownOutcome(error)) {
         known.current = null;
       }
 
-      if (
-        requiresRun &&
-        refusalOf(error)?.code === "access_refused" &&
-        onRunRefused
-      ) {
+      const isDenied = refusalOf(error)?.code === "access_refused";
+
+      if (requiresRun && isDenied && onRunRefused) {
         onRunRefused();
 
         return;
       }
 
-      if (isWithdrawn(error) && onRowAccess) {
-        onRowAccess(false);
+      if (isWithdrawn(error) && onRowAccess && !(isForColumn && isDenied)) {
+        onRowAccess(false, error);
 
         return;
       }
@@ -101,16 +107,16 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         known.current?.request.resume ||
         isWithdrawn(error) ||
         isOutOfDate(error) ||
-        FIELD_REFUSALS.has(refusalOf(error)?.code)
+        CHANGES_THE_PAGE.has(refusalOf(error)?.code)
       ) {
         await onOutOfDate?.();
       } else {
         onFailed?.();
       }
     },
-    onSuccess: async (saved) => {
+    onSuccess: async (saved, asked) => {
       known.current = null;
-      await onSaved?.(saved);
+      await onSaved?.(saved, asked);
     },
   });
 }

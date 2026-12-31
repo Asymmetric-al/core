@@ -1,10 +1,12 @@
 import {
   POSTED_CHANGE_ACTIONS,
+  onlinePaymentText,
   postedChangesViewSchema,
   postedDecisionResult,
   postedExecutionResult,
 } from "@asym/api/admin/contribution-operations/types";
 import type {
+  ContributionSourceSurface,
   PostedChangeAction,
   PostedChangesView,
   PostedChangeView,
@@ -43,6 +45,11 @@ import { z } from "zod";
 
 import { GiftApprovalRule, asksSecondApprover } from "./gift-approval-rule";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import {
+  PostedChangeEffectNotice,
+  usePostedChangeEffect,
+} from "./posted-change-effect";
+import type { PostedChangeProposal } from "./posted-change-effect";
 import { PostedGiftChangeHistory } from "./posted-gift-change-history";
 import { runDetached } from "../_lib/route-guards";
 
@@ -85,18 +92,12 @@ function isPostedChangeError(
   return cause instanceof PostedChangeRequestError && cause.kind === kind;
 }
 
-type PostedChangeProposal =
-  | { amountCents: number }
-  | { fundId: string; lineId: string | undefined }
-  | { designation: string; lineId: string | undefined }
-  | { anonymous: boolean }
-  | { importedVoid?: true };
-
 interface PostedDecisionRequestBody {
   requestId: string;
   decision: "approve" | "reject";
   reason: string;
   confirmed: boolean;
+  reviewedVersion?: string;
 }
 
 interface PostedChangeCreateBody {
@@ -107,6 +108,7 @@ interface PostedChangeCreateBody {
   reason: string;
   confirmed: boolean;
   revision?: number;
+  reviewedVersion?: string;
   execute?: true;
 }
 
@@ -291,7 +293,9 @@ async function send(body: PostedChangeRequestBody, method: "POST" | "PATCH") {
     if (method === "PATCH") {
       throw new PostedChangeRequestError(
         "decision_conflict",
-        "The request changed. Review its current decision.",
+        errorText?.trim()
+          ? errorText
+          : "The request changed. Review its current decision.",
       );
     }
 
@@ -329,6 +333,8 @@ function ReasonFields({
   setConfirmed,
   reasonLabel,
   confirmLabel,
+  confirmDescribedBy,
+  confirmDisabled,
   disabled,
 }: {
   reason: string;
@@ -337,6 +343,8 @@ function ReasonFields({
   setConfirmed: (v: boolean) => void;
   reasonLabel: string;
   confirmLabel: string;
+  confirmDescribedBy: string;
+  confirmDisabled: boolean;
   disabled: boolean;
 }) {
   const id = useId();
@@ -356,7 +364,8 @@ function ReasonFields({
       <Field orientation="horizontal">
         <Checkbox
           id={`${id}-confirm`}
-          disabled={disabled}
+          disabled={disabled || confirmDisabled}
+          aria-describedby={confirmDescribedBy}
           checked={confirmed}
           onCheckedChange={setConfirmed}
         />
@@ -433,25 +442,30 @@ function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   }
 }
 
+const REFUSAL_BASIS = "refusal";
+const REFUSAL_NOTE = "If you refuse, nothing changes for the donor.";
+
 function ChangeRow({
   request,
   gift,
+  sourceSurface,
   onSaved,
 }: {
   request: PostedChangeView;
   gift: PostedChangesView;
+  sourceSurface: ContributionSourceSurface | undefined;
   onSaved: () => void;
 }) {
+  const effectId = useId();
   const [reason, setReason] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedBasis, setConfirmedBasis] = useState<string | null>(null);
   const sending = useRef(false);
 
   const decide = useMutation({
-    mutationFn: (decision: "approve" | "reject") =>
-      send({ requestId: request.id, decision, reason, confirmed }, "PATCH"),
+    mutationFn: (body: PostedDecisionRequestBody) => send(body, "PATCH"),
     onSuccess: onSaved,
     onError: (error) => {
-      if (isPostedChangeError(error, "decision_conflict")) {
+      if (!isPostedChangeError(error, "indeterminate")) {
         onSaved();
       }
     },
@@ -460,31 +474,70 @@ function ChangeRow({
     },
   });
 
+  const proposed = proposalLabel(request, gift);
+  const status = postedDecisionResult.safeParse(decide.data);
+  const shown = status.success ? status.data.status : request.status;
+
+  const pendingLabel =
+    decide.variables?.decision === "approve"
+      ? "Approving request…"
+      : "Refusing request…";
+
+  const closed = closedGiftReason(gift) !== null;
+  const outdated = closed || request.giftChanged === true;
+  const deciding = shown === "pending" && request.canDecide;
+
+  const effect = usePostedChangeEffect(
+    deciding && !outdated
+      ? {
+          giftId: gift.giftId,
+          revision: gift.revision,
+          requestId: request.id,
+        }
+      : null,
+  );
+
+  const onlyRefusal = outdated || effect.state === "refused";
+  const shownEffect = effect.state === "ready" ? effect.version : null;
+  const basis = onlyRefusal ? REFUSAL_BASIS : shownEffect;
+  const confirmed = confirmedBasis !== null && confirmedBasis === basis;
+
+  if (confirmedBasis !== null && !confirmed) {
+    setConfirmedBasis(null);
+  }
+
   const submitDecision = (decision: "approve" | "reject") => {
     if (sending.current) {
       return;
     }
 
     sending.current = true;
-    decide.mutate(decision);
+    decide.mutate(
+      {
+        requestId: request.id,
+        decision,
+        reason,
+        confirmed: true,
+        ...(decision === "approve" &&
+          shownEffect !== null && { reviewedVersion: shownEffect }),
+      },
+      {
+        onError: (error) => {
+          if (!isPostedChangeError(error, "indeterminate")) {
+            setConfirmedBasis(null);
+            effect.renew();
+          }
+        },
+      },
+    );
   };
 
-  const proposed = proposalLabel(request, gift);
-  const status = postedDecisionResult.safeParse(decide.data);
-  const shown = status.success ? status.data.status : request.status;
-
-  const pendingLabel =
-    decide.variables === "approve" ? "Approving request…" : "Refusing request…";
-
-  const closed = closedGiftReason(gift) !== null;
-
-  const decisions =
-    closed || request.giftChanged
-      ? (["reject"] as const)
-      : (["approve", "reject"] as const);
+  const decisions = onlyRefusal
+    ? (["reject"] as const)
+    : (["approve", "reject"] as const);
 
   return (
-    <li className="flex flex-col gap-2 rounded-md border p-3">
+    <li className="flex flex-col gap-2 rounded-md border p-3 @max-2xs/gift-sheet:px-1">
       <p className="font-medium">
         {titles[request.action]}
         {proposed && <> · {proposed}</>}
@@ -506,15 +559,29 @@ function ChangeRow({
       {shown === "pending" && request.giftChanged && !closed && (
         <p role="status">{staleRequestNotice(request)}</p>
       )}
-      {shown === "pending" && request.canDecide && (
+      {deciding && (
         <>
+          <PostedChangeEffectNotice
+            id={effectId}
+            answer={effect}
+            title="What the donor will see if you approve"
+            note={REFUSAL_NOTE}
+            refusedNote={REFUSAL_NOTE}
+            idleText={outdated ? REFUSAL_NOTE : undefined}
+            sourceSurface={sourceSurface}
+            onRetry={onSaved}
+          />
           <ReasonFields
             reason={reason}
             setReason={setReason}
             confirmed={confirmed}
-            setConfirmed={setConfirmed}
+            setConfirmed={(checked) =>
+              setConfirmedBasis(checked ? basis : null)
+            }
             reasonLabel="Decision reason"
             confirmLabel="Confirm this decision"
+            confirmDescribedBy={effectId}
+            confirmDisabled={basis === null}
             disabled={decide.isPending}
           />
           <div className="flex flex-wrap gap-2">
@@ -523,7 +590,7 @@ function ChangeRow({
                 d === "approve" ? "Approve request" : "Refuse request";
 
               const label =
-                decide.isPending && decide.variables === d
+                decide.isPending && decide.variables.decision === d
                   ? pendingLabel
                   : idleDecisionLabel;
 
@@ -531,6 +598,7 @@ function ChangeRow({
                 <Button
                   key={d}
                   type="button"
+                  size="multiline"
                   variant={d === "approve" ? "default" : "outline"}
                   disabled={
                     !confirmed || !validReason(reason) || decide.isPending
@@ -555,9 +623,11 @@ function ChangeRow({
 
 function RequestForm({
   gift,
+  sourceSurface,
   refreshRequests,
 }: {
   gift: PostedChangesView;
+  sourceSurface: ContributionSourceSurface | undefined;
   refreshRequests: () => Promise<void>;
 }) {
   const id = useId();
@@ -578,6 +648,7 @@ function RequestForm({
     checked: boolean;
     revision: number | undefined;
     direct?: boolean;
+    effect?: string;
   }>({ checked: false, revision: undefined });
 
   const [lineId, setLineId] = useState("");
@@ -604,8 +675,17 @@ function RequestForm({
     gift.directActions.includes(action) &&
     !asksSecondApprover(gift, action, amountCents);
 
+  const payment = action === "amount_correction" ? gift.onlinePayment : null;
+  const paymentText = payment ? onlinePaymentText(payment) : null;
+
   const amountProblem = numeric
-    ? amountInputProblem(value, gift.currency, amountCents)
+    ? (amountInputProblem(value, gift.currency, amountCents) ??
+      (payment &&
+      paymentText &&
+      amountCents !== null &&
+      amountCents > payment.maximumCents
+        ? paymentText.refusal
+        : null))
     : null;
 
   let amountDescription: string | undefined;
@@ -614,6 +694,10 @@ function RequestForm({
     amountDescription = amountProblem
       ? `${id}-value-error`
       : `${id}-value-preview`;
+
+    if (paymentText && amountProblem !== paymentText.refusal) {
+      amountDescription += ` ${id}-payment`;
+    }
   }
 
   const proposal = buildPostedChangeProposal(
@@ -644,10 +728,19 @@ function RequestForm({
     ? make.variables
     : null;
 
+  const effect = usePostedChangeEffect(
+    valid && !retryBody
+      ? { giftId: gift.giftId, revision: gift.revision, action, proposal }
+      : null,
+  );
+
+  const shownEffect = effect.state === "ready" ? effect.version : undefined;
+
   const confirmed =
     confirmation.checked &&
     confirmation.revision === gift.revision &&
-    confirmation.direct === direct;
+    confirmation.direct === direct &&
+    (retryBody !== null || confirmation.effect === shownEffect);
 
   if (confirmation.checked && !confirmed) {
     setConfirmation({ checked: false, revision: undefined });
@@ -684,6 +777,10 @@ function RequestForm({
         nextBody.revision = confirmation.revision;
       }
 
+      if (confirmation.effect !== undefined) {
+        nextBody.reviewedVersion = confirmation.effect;
+      }
+
       if (direct) {
         nextBody.execute = true;
       }
@@ -703,6 +800,11 @@ function RequestForm({
         setValue("");
         setLineId("");
         setConfirmation({ checked: false, revision: undefined });
+      },
+      onError: (error) => {
+        if (isPostedChangeError(error, "request_conflict")) {
+          effect.renew();
+        }
       },
       onSettled: () => {
         sending.current = false;
@@ -778,6 +880,7 @@ function RequestForm({
         <Field>
           <FieldLabel htmlFor={id}>Proposed change</FieldLabel>
           <Select
+            wrapLabels
             disabled={make.isPending}
             value={action}
             items={Object.fromEntries(choices)}
@@ -815,6 +918,7 @@ function RequestForm({
             {action === "fund_correction" ||
             action === "anonymity_correction" ? (
               <Select
+                wrapLabels
                 disabled={make.isPending}
                 value={value || null}
                 items={Object.fromEntries(
@@ -855,6 +959,11 @@ function RequestForm({
                 onChange={(e) => edit(() => setValue(e.target.value))}
               />
             )}
+            {paymentText && amountProblem !== paymentText.refusal && (
+              <FieldDescription id={`${id}-payment`}>
+                {paymentText.notice}
+              </FieldDescription>
+            )}
             {numeric && !amountProblem && (
               <FieldDescription id={`${id}-value-preview`} aria-live="polite">
                 {amountCents === null
@@ -874,6 +983,7 @@ function RequestForm({
           <Field>
             <FieldLabel htmlFor={`${id}-line`}>Allocation</FieldLabel>
             <Select
+              wrapLabels
               disabled={make.isPending}
               value={lineId || null}
               onValueChange={(v) => edit(() => setLineId(v ?? ""))}
@@ -891,10 +1001,33 @@ function RequestForm({
             </Select>
           </Field>
         )}
+        {!retryBody && (
+          <PostedChangeEffectNotice
+            id={`${id}-effect`}
+            answer={effect}
+            title={
+              displayDirect
+                ? "What the donor will see"
+                : "What the donor will see if this is approved"
+            }
+            note={
+              displayDirect
+                ? undefined
+                : "Nothing changes for the donor until then."
+            }
+            idleText="Complete the change to check what the donor will see."
+            sourceSurface={sourceSurface}
+            onRetry={() => {
+              runDetached(refreshRequests());
+            }}
+          />
+        )}
         <ReasonFields
           reason={reason}
           reasonLabel={reasonLabel}
           confirmLabel={confirmLabel}
+          confirmDescribedBy={`${id}-effect`}
+          confirmDisabled={!retryBody && shownEffect === undefined}
           disabled={make.isPending}
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
@@ -902,7 +1035,12 @@ function RequestForm({
             if (!retryBody) {
               setConfirmation(
                 checked
-                  ? { checked: true, revision: gift.revision, direct }
+                  ? {
+                      checked: true,
+                      revision: gift.revision,
+                      direct,
+                      effect: shownEffect,
+                    }
                   : { checked: false, revision: undefined },
               );
             }
@@ -910,6 +1048,7 @@ function RequestForm({
         />
         <Button
           type="submit"
+          size="multiline"
           disabled={
             make.isPending ||
             (!retryBody && (!valid || !confirmed || !validReason(reason)))
@@ -931,9 +1070,11 @@ function RequestForm({
 export function PostedGiftApprovalPanel({
   donationId,
   postedOnly = false,
+  sourceSurface,
 }: {
   donationId: string;
   postedOnly?: boolean;
+  sourceSurface?: ContributionSourceSurface;
 }) {
   const scope = useDocumentScope();
   const heading = useId();
@@ -1039,6 +1180,7 @@ export function PostedGiftApprovalPanel({
                   key={r.id}
                   request={r}
                   gift={gift}
+                  sourceSurface={sourceSurface}
                   onSaved={() => {
                     runDetached(refreshGift());
                   }}
@@ -1053,6 +1195,7 @@ export function PostedGiftApprovalPanel({
               <RequestForm
                 key={gift.giftId}
                 gift={gift}
+                sourceSurface={sourceSurface}
                 refreshRequests={refreshGift}
               />
             )}

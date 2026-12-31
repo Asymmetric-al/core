@@ -1,13 +1,16 @@
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
-import { ValidationError } from "payload";
+import { APIError, ValidationError } from "payload";
 import { z } from "zod";
 
+import { isJsonBodyArray, isJsonBodyRecord } from "../../lib/value-guards";
 import {
   isWebStudioUnavailable,
   webStudioUnavailableResponse,
 } from "./auth/web-studio-refusal";
 import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
+import { PAGE_FAMILIES, omittedSections } from "./page-family";
+import type { PageFamily } from "./page-family";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import {
   actorCreate,
@@ -15,8 +18,13 @@ import {
   actorFindOne,
   requireEditingActor,
 } from "./ports/actor-port";
-import { findPageStarter } from "./starters";
 import {
+  availableStarterFamilies,
+  findPageStarter,
+  startingTemplateByRequest,
+} from "./starters";
+import {
+  TEMPLATE_UNAVAILABLE,
   openCoreSession,
   readFund,
   readMissionary,
@@ -25,7 +33,7 @@ import { createWithReceipt } from "./tenancy/save-receipt";
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
 import { normalizeWebAddressSegment as slugifySegment } from "./web-address";
 
-import type { JsonBodyValue } from "../../lib/value-guards";
+import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 import type {
   CmsRichTextValue,
   PageCreateFields,
@@ -33,7 +41,16 @@ import type {
 import type { Endpoint, PayloadRequest } from "payload";
 
 const bodySchema = z.object({
+  layout: z.never().optional(),
   starterKey: z.string().min(1),
+  family: z.enum(PAGE_FAMILIES).optional(),
+  articleDate: z.string().nullish(),
+  source: z
+    .object({
+      id: z.string().regex(CANONICAL_UUID),
+      updatedAt: z.iso.datetime({ offset: true }),
+    })
+    .optional(),
   site: z.string().regex(CANONICAL_UUID).optional(),
   title: z.string().min(1).optional(),
   slug: z.string().min(1).optional(),
@@ -122,10 +139,10 @@ type Target =
 
 async function resolveTarget(
   req: PayloadRequest,
-  family: "standard" | "missionary" | "project",
+  family: PageFamily,
   parsed: ParsedBody,
 ): Promise<Target> {
-  if (family === "standard") {
+  if (family === "standard" || family === "article") {
     if (!parsed.title || !parsed.slug) {
       return {
         ok: false,
@@ -168,6 +185,13 @@ async function resolveTarget(
       response: isWebStudioUnavailable(req)
         ? webStudioUnavailableResponse()
         : jsonResponse({ error: NO_SESSION_MESSAGE }, 403),
+    };
+  }
+
+  if (!(await availableStarterFamilies(req.payload)).includes(family)) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: TEMPLATE_UNAVAILABLE }, 409),
     };
   }
 
@@ -294,6 +318,115 @@ function refusalResponse(cause: unknown): Response | null {
   return null;
 }
 
+async function saveDraft(req: PayloadRequest, data: JsonBodyObject) {
+  try {
+    const doc = await actorCreate(req, {
+      collection: "pages",
+      data,
+      draft: true,
+    });
+
+    return jsonResponse({ id: doc.id, collectionSlug: "pages" });
+  } catch (error) {
+    const response = refusalResponse(error);
+
+    if (response) {
+      return response;
+    }
+
+    throw error;
+  }
+}
+
+async function copyDraft(
+  req: PayloadRequest,
+  parsed: ParsedBody,
+  site: string,
+  family: PageFamily,
+) {
+  const slug = slugifySegment(parsed.slug ?? "");
+
+  if (
+    !parsed.source ||
+    !slug ||
+    (family !== "standard" && family !== "article")
+  ) {
+    return jsonResponse({ error: "Choose a new address for the copy." }, 400);
+  }
+
+  const original = await actorFindOne(req, {
+    collection: "pages",
+    draft: true,
+    where: {
+      and: [{ id: { equals: parsed.source.id } }, { site: { equals: site } }],
+    },
+  });
+
+  if (!original) {
+    return jsonResponse({ error: "This document is unavailable." }, 404);
+  }
+
+  if (
+    original.family !== (family === "article" ? "standard" : "article") ||
+    original.slug === slug
+  ) {
+    return jsonResponse(
+      { error: "Use a different address and the other kind of document." },
+      400,
+    );
+  }
+
+  if (parsed.source.updatedAt !== original.updatedAt) {
+    return jsonResponse(
+      {
+        error:
+          "The original changed. Close this window and review the latest save.",
+      },
+      409,
+    );
+  }
+
+  const omitted = new Set(
+    omittedSections(original.layout, family).map(({ index }) => index),
+  );
+
+  const layout = isJsonBodyArray(original.layout)
+    ? original.layout.flatMap((block, index) => {
+        if (omitted.has(index) || !isJsonBodyRecord(block)) {
+          return [];
+        }
+
+        const { id: _id, ...section } = block;
+
+        if (
+          section.blockType === "gallery" &&
+          isJsonBodyArray(section.images)
+        ) {
+          const images = section.images.map((row) =>
+            isJsonBodyRecord(row) ? { media: row.media } : row,
+          );
+
+          return [{ ...section, images }];
+        }
+
+        return [section];
+      })
+    : [];
+
+  return await saveDraft(req, {
+    site,
+    family,
+    slug,
+    articleDate: parsed.articleDate,
+    title: original.title,
+    summary: original.summary,
+    seoDescription: original.seoDescription,
+    layout,
+    content: original.content,
+    legacyContentFallback: original.legacyContentFallback,
+  });
+}
+
 async function createFromTemplate(
   req: PayloadRequest,
   parsed: ParsedBody,
@@ -313,10 +446,21 @@ async function createFromTemplate(
     return jsonResponse({ error: "Starter not found" }, 404);
   }
 
+  if (parsed.family !== undefined && parsed.family !== starter.family) {
+    return jsonResponse(
+      { error: "Choose a template for this kind of document." },
+      400,
+    );
+  }
+
   const site = await chooseSite(req, parsed.site);
 
   if (!site.ok) {
     return site.response;
+  }
+
+  if (parsed.source) {
+    return await copyDraft(req, parsed, site.site, starter.family);
   }
 
   const target = await resolveTarget(req, starter.family, parsed);
@@ -329,29 +473,22 @@ async function createFromTemplate(
     site: site.site,
     family: starter.family,
     summary: starter.summary || null,
+    articleDate: parsed.articleDate,
     ...target.fields,
     templateKey: starter.key,
+    templateVersion: starter.version,
+    templateDigest: starter.digest,
     layout: starter.layout(),
     content: createDefaultRichTextValue(),
     legacyContentFallback: true,
   };
 
+  startingTemplateByRequest.set(req, starter);
+
   try {
-    const doc = await actorCreate(req, {
-      collection: "pages",
-      data,
-      draft: true,
-    });
-
-    return jsonResponse({ id: doc.id, collectionSlug: "pages" });
-  } catch (error) {
-    const response = refusalResponse(error);
-
-    if (response) {
-      return response;
-    }
-
-    throw error;
+    return await saveDraft(req, data);
+  } finally {
+    startingTemplateByRequest.delete(req);
   }
 }
 
@@ -373,8 +510,16 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
       return jsonResponse({ error: "Invalid request body" }, 400);
     }
 
-    return await createWithReceipt(req, parsed, () =>
-      createFromTemplate(req, parsed),
-    );
+    try {
+      return await createWithReceipt(req, parsed, () =>
+        createFromTemplate(req, parsed),
+      );
+    } catch (error) {
+      if (error instanceof APIError && error.message === TEMPLATE_UNAVAILABLE) {
+        return jsonResponse({ error: TEMPLATE_UNAVAILABLE }, error.status);
+      }
+
+      throw error;
+    }
   },
 };

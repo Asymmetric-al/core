@@ -1,3 +1,5 @@
+import { formPreview, MISSING_FORM } from "@asym/lib/cms/public-form";
+import { idOf } from "../tenancy/reference-id";
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { resolvePublicCmsCtaHref } from "@asym/lib/cms/public-page";
 
@@ -9,6 +11,7 @@ import {
   isString,
 } from "../../../lib/value-guards";
 
+import { calendarDay } from "../page-family";
 import { proseProblem } from "../page-prose";
 import { projectCards, repeaterProblem } from "../page-repeaters";
 import { sectionProblem, unsupportedSection } from "../section-rules";
@@ -19,6 +22,9 @@ const HEX_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type WebStudioPreviewDocument = Pick<PublicCmsPage, "content"> & {
+  articleDate?: JsonBodyValue;
+  tenant?: JsonBodyValue;
+  site?: JsonBodyValue | { readonly id: string };
   family?: JsonBodyValue;
   fundId?: JsonBodyValue;
   id?: JsonBodyValue;
@@ -43,6 +49,8 @@ type SerializedPublicMedia = {
 };
 
 type PublicPageContext = {
+  tenant: JsonBodyValue;
+  site: string | null;
   pageType: string | null;
   missionaryId: string | null;
   fundId: string | null;
@@ -52,6 +60,10 @@ function resolveCtaPageType(family: JsonBodyValue): string | null {
   const familyKey = isString(family) ? family : "";
 
   switch (familyKey) {
+    case "article": {
+      return "article";
+    }
+
     case "standard": {
       return "standard";
     }
@@ -173,6 +185,27 @@ function serializePublicBlock(
   }
 
   switch (blockType) {
+    case "form": {
+      const { form } = value;
+
+      if (
+        isJsonBodyRecord(form) &&
+        isString(pageContext.tenant) &&
+        form.tenant === pageContext.tenant &&
+        pageContext.site &&
+        idOf(form.site) === pageContext.site &&
+        form.locale === "en"
+      ) {
+        const checked = formPreview.safeParse(form);
+
+        if (checked.success) {
+          return { ...base, ...checked.data };
+        }
+      }
+
+      return { ...base, previewProblem: MISSING_FORM };
+    }
+
     case "hero": {
       const primaryCtaLabel = readOptionalString(value.primaryCtaLabel);
 
@@ -221,6 +254,17 @@ function serializePublicBlock(
         ...base,
         heading: readOptionalString(value.heading),
         body: value.body,
+      };
+    }
+
+    case "gallery": {
+      return {
+        ...base,
+        images: isJsonBodyArray(value.images)
+          ? value.images.map((row) =>
+              isJsonBodyRecord(row) ? serializePublicMedia(row.media) : null,
+            )
+          : [],
       };
     }
 
@@ -314,11 +358,17 @@ export function serializePublishedPageLike(
 
   return {
     id,
+    articleDate:
+      pageType === "article"
+        ? calendarDay.safeParse(doc.articleDate).data
+        : undefined,
     title: isString(doc.title) ? doc.title : "",
     slug: isString(doc.slug) ? doc.slug : "",
     summary: isString(doc.summary) ? doc.summary : null,
     content: doc.content,
     layout: serializePublicLayout(doc.layout, {
+      site: idOf(doc.site),
+      tenant: doc.tenant,
       pageType,
       missionaryId,
       fundId,

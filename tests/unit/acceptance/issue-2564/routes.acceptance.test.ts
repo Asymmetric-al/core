@@ -233,22 +233,25 @@ describe("#2564 the routes of an Excel file", () => {
 
     saved(await nameSheetRow(s, await currentImport(s, ready.id), 2, 1));
     expect.soft(await headings()).toEqual(["Email", "Column 2", "First name"]);
-    await expect
-      .soft(
-        s.commands.confirmColumns(s.caller(), {
-          ...target(await currentImport(s, ready.id)),
-          columns: [
-            { column: 1, field: "email", chosen: true },
-            { column: 2, ...LEAVE_OUT },
-            { column: 3, field: "first_name", chosen: true },
-          ],
-        }),
-      )
-      .resolves.toMatchObject({
-        outcome: "refused",
-        code: "restriction_required",
-        present: { columns: [2] },
-      });
+
+    for (const command of ["confirmColumns", "saveColumns"] as const) {
+      await expect
+        .soft(
+          s.commands[command](s.caller(), {
+            ...target(await currentImport(s, ready.id)),
+            columns: [
+              { column: 1, field: "email", chosen: true },
+              { column: 2, ...LEAVE_OUT },
+              { column: 3, field: "first_name", chosen: true },
+            ],
+          }),
+        )
+        .resolves.toMatchObject({
+          outcome: "refused",
+          code: "restriction_required",
+          present: { columns: [2] },
+        });
+    }
 
     saved(await readSheet(s, await currentImport(s, ready.id), 3));
     expect.soft((await previewSheet(3)).rows[1]).toEqual({

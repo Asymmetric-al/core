@@ -15,6 +15,7 @@ import {
   giveImportRights,
   removeImportRights,
 } from "../issue-2543/import-rights";
+import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
@@ -28,11 +29,13 @@ export const RECORDS = [
   "imports",
   "uploads",
   "import_steps",
+  "import_activity",
   "mapping_versions",
   "plan_revisions",
   "staged_rows",
   "plan_decisions",
   "held_rows",
+  "held_reviews",
   "row_outcomes",
   "row_duplicates",
   "left_out_fields",
@@ -109,6 +112,27 @@ export async function addMember(
   }
 
   return { user, tenant, assignment: idSchema.parse(rows[0]).id };
+}
+
+export async function linkRecord(
+  db: Client,
+  tenant: string,
+  user: string,
+  level: string,
+) {
+  const party = randomUUID();
+
+  await db.query(
+    `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
+     values ($1, $2, 'Own record', 'Friend', $3, 'manual')`,
+    [party, tenant, level],
+  );
+
+  await db.query(
+    `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+     values ($1, $2, $3, 'account_claim')`,
+    [tenant, user, party],
+  );
 }
 
 export async function callAs(
@@ -277,12 +301,34 @@ const holdsSchema = z.array(
   }),
 );
 
+const reviewsSchema = z.array(
+  z.object({
+    plan_revision: z.number(),
+    row_number: z.number(),
+    operation_id: z.string(),
+    import_revision: z.number(),
+    decision: z.string(),
+    outcome: z.string(),
+    actor_id: z.string(),
+    reviewed_at: z.date().transform((moment) => moment.toISOString()),
+  }),
+);
+
 const duplicatesSchema = z.array(
   z.object({
     row_number: z.number(),
     duplicate_id: z.string().nullable(),
     duplicate_kind: z.string().nullable(),
     other_record_id: z.string().nullable(),
+  }),
+);
+
+const activitySchema = z.array(
+  z.object({
+    sequence: z.number(),
+    activity: z.string(),
+    operation_id: z.string(),
+    actor_id: z.string(),
   }),
 );
 
@@ -298,6 +344,7 @@ const outcomesSchema = z.array(
     ]),
     reason_code: z.string().nullable(),
     added_record_id: z.string().nullable(),
+    left_out_fields: z.array(z.string()).nullable(),
   }),
 );
 
@@ -338,6 +385,17 @@ export async function agePlan(db: Client, importId: string, hours: number) {
     await db.query(
       `update ${imports} set plan_started_at = plan_started_at - make_interval(hours => $2) where id = $1`,
       [importId, hours],
+    );
+  });
+}
+
+export async function finishAt(db: Client, importId: string, moment: Date) {
+  const imports = "public.imports_migration_imports";
+
+  await withoutTriggers(db, [imports], async () => {
+    await db.query(
+      `update ${imports} set finished_at = $2 where id = $1 and finished_at is not null`,
+      [importId, moment.toISOString()],
     );
   });
 }
@@ -412,6 +470,33 @@ export async function realWorld(
     return answer;
   };
 
+  const enlist = async (tenant: string) => {
+    const member = await addMember(db, tenant, { admin: true });
+
+    const { rows } = await db.query(
+      "select user_id, id from public.profiles where user_id = $1",
+      [member.user],
+    );
+
+    for (const { user_id: user, id } of profileSchema.parse(rows)) {
+      people.set(user, id);
+    }
+
+    return member;
+  };
+
+  const inTransaction = async (task: () => Promise<void>) => {
+    if (commits) {
+      await db.query("begin");
+    }
+
+    await task();
+
+    if (commits) {
+      await db.query("commit");
+    }
+  };
+
   const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
@@ -434,15 +519,38 @@ export async function realWorld(
           commits ? work.rpc(name, args) : asServiceWithin(db, name, args),
         ),
     },
+    needsOf: async (importId) => {
+      const { rows } = await onConnection(() =>
+        db.query(
+          "select n.item ->> 'key' as key from public.imports_migration_imports i, jsonb_array_elements(i.acting_needs) n (item) where i.id = $1",
+          [importId],
+        ),
+      );
+
+      return needSchema
+        .array()
+        .parse(rows)
+        .map(({ key }) => key);
+    },
     outcomes: async (importId) => {
       const { rows } = await db.query(
-        `select row_number, outcome, reason_code, added_record_id
+        `select row_number, outcome, reason_code, added_record_id, left_out_fields
            from public.imports_migration_row_outcomes
           where import_id = $1 order by row_number`,
         [importId],
       );
 
       return outcomesSchema.parse(rows);
+    },
+    activity: async (importId) => {
+      const { rows } = await db.query(
+        `select sequence, activity, operation_id, actor_id
+           from public.imports_migration_import_activity
+          where import_id = $1 order by sequence`,
+        [importId],
+      );
+
+      return activitySchema.parse(rows);
     },
     staffOf,
     receiving: async ({ tenantId, importId, fileId, from }) => {
@@ -463,18 +571,25 @@ export async function realWorld(
     addColleague: async (tenant) =>
       assignmentOf(await addMember(db, tenant, { admin: true })),
     replaceStaff: async (tenant) => {
-      const member = await addMember(db, tenant, { admin: true });
+      staff.set(tenant, await enlist(tenant));
+    },
+    addStaff: async (tenant, name) => {
+      const member = await enlist(tenant);
 
-      const { rows } = await db.query(
-        "select user_id, id from public.profiles where user_id = $1",
-        [member.user],
+      await db.query(
+        `update public.profiles
+            set display_name = $2, full_name = null, first_name = null, last_name = null
+          where user_id = $1`,
+        [member.user, name ?? "Protected Person"],
       );
 
-      for (const { user_id: user, id } of profileSchema.parse(rows)) {
-        people.set(user, id);
+      if (name === null) {
+        await linkRecord(db, tenant, member.user, "restricted");
       }
 
-      staff.set(tenant, member);
+      return () => {
+        staff.set(tenant, member);
+      };
     },
     limitAssignment: async (tenant, rights) => {
       await giveImportRights(db, staffOf(tenant).user, tenant, rights);
@@ -525,16 +640,35 @@ export async function realWorld(
         ]);
       });
     },
+    loseRows: async (importId) => {
+      const staged = "public.imports_migration_staged_rows";
+
+      await withoutTriggers(db, [staged], async () => {
+        await db.query(`delete from ${staged} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
+    heldReviews: async (importId) => {
+      const { rows } = await db.query(
+        `select plan_revision, row_number, operation_id, import_revision,
+                decision, outcome, actor_id, reviewed_at
+           from public.imports_migration_held_reviews
+          where import_id = $1 order by reviewed_at`,
+        [importId],
+      );
+
+      return reviewsSchema.parse(rows);
+    },
+    finishAt: async (importId, moment) => {
+      await inTransaction(async () => {
+        await finishAt(db, importId, moment);
+      });
+    },
     agePlan: async (importId, hours) => {
-      if (commits) {
-        await db.query("begin");
-      }
-
-      await agePlan(db, importId, hours);
-
-      if (commits) {
-        await db.query("commit");
-      }
+      await inTransaction(async () => {
+        await agePlan(db, importId, hours);
+      });
     },
     storedPlan: async (importId, revision) => {
       const { rows } = await db.query<{ content: string }>(
@@ -575,6 +709,12 @@ export async function realWorld(
 const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
 const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
+const REMEMBERED = [
+  "public.imports_migration_remembered_activity",
+  "public.imports_migration_remembered_versions",
+  "public.imports_migration_remembered_mappings",
+];
+
 const NAMESPACES = "public.imports_migration_source_namespaces";
 
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
@@ -589,6 +729,7 @@ export async function committedRows(db: Client) {
     ...SWEEP_RECORDS,
     ...FIRST_IMPORTER,
     ...WORKFLOWS,
+    ...REMEMBERED,
     NAMESPACES,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
@@ -613,6 +754,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
     ...REVIEW_RECORDS,
     ...SWEEP_RECORDS,
+    ...REMEMBERED,
     ...RECORDS.toReversed(),
     NAMESPACES,
     ...FIRST_IMPORTER,

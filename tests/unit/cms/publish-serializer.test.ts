@@ -28,6 +28,94 @@ const WORKER_REF = "66666666-6666-4666-8666-666666666666";
 const FUND_REF = "77777777-7777-4777-8777-777777777777";
 
 describe("AL-2680 publish serializer", () => {
+  it("releases a dated article as an article, including its gallery, and refuses an undated or misplaced story", () => {
+    const options = {
+      mediaAltById: new Map([[MEDIA_FEATURE, "River"]]),
+      sitePagePaths: new Map<string, string>(),
+    };
+
+    const article = {
+      family: "article",
+      title: "Visit",
+      slug: "visit",
+      articleDate: "2024-02-29",
+      createdAt: "2026-02-20T00:00:00Z",
+      layout: [
+        {
+          blockType: "gallery",
+          images: [{ media: MEDIA_FEATURE }, { media: MEDIA_FEATURE }],
+        },
+      ],
+    };
+
+    expect(serializePageForPublish(article, options)).toMatchObject({
+      subjectKind: "article",
+      mediaAssetIds: [MEDIA_FEATURE],
+      body: {
+        family: "article",
+        title: "Visit",
+        articleDate: "2024-02-29",
+        blocks: [
+          {
+            blockType: "gallery",
+            images: [
+              { mediaId: MEDIA_FEATURE, mediaAlt: "River" },
+              { mediaId: MEDIA_FEATURE, mediaAlt: "River" },
+            ],
+          },
+        ],
+      },
+    });
+    expect(serializePublishedPageLike(article)).toMatchObject({
+      pageType: "article",
+      articleDate: "2024-02-29",
+      layout: [
+        { blockType: "gallery", images: [MEDIA_FEATURE, MEDIA_FEATURE] },
+      ],
+    });
+
+    for (const articleDate of ["", null, undefined]) {
+      expect(() =>
+        serializePageForPublish({ ...article, articleDate }, options),
+      ).toThrow("Choose a date before you publish this article.");
+    }
+
+    expect(() =>
+      serializePageForPublish(
+        { ...article, articleDate: "2026-02-31" },
+        options,
+      ),
+    ).toThrow("This date doesn't exist. Choose another one.");
+
+    expect(() =>
+      serializePageForPublish({ ...article, slug: "home" }, options),
+    ).toThrow(/home/i);
+    expect(() =>
+      serializePageForPublish(
+        { ...article, layout: [{ blockType: "hero", headline: "Why" }] },
+        options,
+      ),
+    ).toThrow(/Hero/);
+    expect(() =>
+      serializePageForPublish({ ...article, family: "unknown" }, options),
+    ).toThrow(/kind/i);
+  });
+
+  it.each([
+    { blockType: "form" },
+    { blockType: "form", form: PAGE_HOME, schemaVersion: 99 },
+  ])(
+    "refuses a form even when the placement is incomplete or unrecognized",
+    (block) => {
+      expect(() =>
+        serializePageForPublish(
+          { title: "Contact", slug: "contact", layout: [block] },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        ),
+      ).toThrow("This page has a form that can't receive messages yet.");
+    },
+  );
+
   it("never imports isomorphic-dompurify, jsdom, or html/sanitize", () => {
     const source = readFileSync(
       "apps/admin/src/cms/publish-serializer.ts",

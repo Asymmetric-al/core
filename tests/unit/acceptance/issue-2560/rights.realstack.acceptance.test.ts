@@ -438,7 +438,7 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     }
   });
 
-  it("counts names separately without email and compares names for a shared address", async () => {
+  it("counts names separately without email and one person for each address", async () => {
     const world = await makeWorld();
     await turnOn(world);
     const s = stage(world);
@@ -471,7 +471,7 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
         p_left_out_fields: [],
       }),
     ).resolves.toMatchObject({
-      data: { people: { new: 5, updates: 0, not_writable: 0 } },
+      data: { people: { new: 4, updates: 0, not_writable: 0 } },
     });
   });
 

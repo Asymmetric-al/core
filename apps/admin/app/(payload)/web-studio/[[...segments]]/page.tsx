@@ -4,11 +4,14 @@ import {
   generatePageMetadata,
 } from "@payloadcms/next/views";
 import { connection } from "next/server";
+import { getPayload } from "payload";
 
 import { importMap } from "../importMap";
 
 import type { Metadata } from "next";
 
+import { availableStarterFamilies } from "@/src/cms/starters";
+import { StudioStarterFamilies } from "@/src/cms-ui/web-studio/flows/studio-templates";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
 
@@ -46,9 +49,33 @@ const Page = async ({ params, searchParams }: Args) => {
     ["/web-studio", ...path.map(encodeURIComponent)].join("/"),
   );
 
+  const showStarters = [
+    "",
+    "templates",
+    "pages/new-from-template",
+    "collections/pages/create",
+  ].includes(path.join("/"));
+
+  const view = await renderRootPage({
+    config,
+    importMap,
+    params,
+    searchParams,
+  });
+
   return (
     <WebStudioPageScope scope={access.scope}>
-      {await renderRootPage({ config, importMap, params, searchParams })}
+      {showStarters ? (
+        <StudioStarterFamilies
+          families={await availableStarterFamilies(
+            await getPayload({ config, importMap }),
+          )}
+        >
+          {view}
+        </StudioStarterFamilies>
+      ) : (
+        view
+      )}
     </WebStudioPageScope>
   );
 };

@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2580: import_last_rename reads the last change of name of the entered organization's import from its activity record, with the guard's rights, and names the person through import_person_name, so a protected person has no name there. It grants access to no other row."
+  ],
+  "entries": [
+    "tenant_guard.import_last_rename(public.imports_migration_imports) EXECUTE"
+  ]
+}

@@ -8,7 +8,7 @@ import { asServiceWithin } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import { PEOPLE_FIELDS, stage, toReview, turnOn } from "../issue-2557/harness";
 import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
-import { callAs, realWorld } from "../issue-2557/real-world";
+import { callAs, realWorld, withoutTriggers } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
 
 export const AUDIT = "public.crm_audit_events";
@@ -95,6 +95,29 @@ export const peopleCount = (count: number) => ({
   receipts: count,
 });
 
+export async function removePeople(db: Client, tenant: string) {
+  const guarded = [AUDIT, AUDIT_VALUES, RECEIPTS];
+
+  await db.query("begin");
+  await withoutTriggers(db, guarded, async () => {
+    await db.query("set local session_replication_role = replica");
+
+    for (const table of [
+      ...guarded,
+      "public.crm_shared_mailboxes",
+      "private.crm_donor_giving",
+      "private.donor_email_provenance",
+      DONORS,
+      PARTIES,
+    ]) {
+      await db.query(`delete from ${table} where tenant_id = $1`, [tenant]);
+    }
+
+    await db.query("set local session_replication_role = origin");
+  });
+  await db.query("commit");
+}
+
 export async function tenantTables(db: Client) {
   const { rows } = await db.query(
     `select c.oid::regclass::text as name
@@ -166,44 +189,74 @@ export async function stagedValues(db: Client, importId: string) {
     .parse(rows);
 }
 
-export async function runningImport(db: Client, count: number) {
-  const world = await realWorld(db);
-  await turnOn(world);
-  const { id } = await confirmedImport(world, peopleFile(count), 1);
-
-  return { world, id, rows: await stagedValues(db, id) };
-}
-
-export async function claimedImport(
-  db: Client,
+export const claimRequest = async (
   world: RealWorld,
-  count: number,
-) {
-  await turnOn(world);
-  const { id } = await confirmedImport(world, peopleFile(count), 1);
+  tenant: string,
+  request: string,
+  size = 100,
+) => ({
+  request,
+  token: z.object({ fencing_token: z.number() }).parse(
+    dataOf(
+      await world.work.rpc("claim_workflow_chunk", {
+        ...claimArgs(tenant, request),
+        p_lease_seconds: 600,
+        p_chunk_size: size,
+      }),
+    ),
+  ).fencing_token,
+});
 
+export const claimImport = async (
+  world: RealWorld,
+  id: string,
+  { batch = 1, size = 100 } = {},
+) => {
   const request = (await world.work.requests()).find(
-    ({ subject_id: subject, subject_type: type }) =>
-      type === "import" && subject === id,
+    ({ subject_id: subject, subject_type: type, context }) =>
+      type === "import" && subject === id && context.chunk === batch,
   );
 
   if (request === undefined) {
     throw new Error("The import has no request");
   }
 
-  const claimed = await world.work.rpc("claim_workflow_chunk", {
-    ...claimArgs(world.A, request.id),
-    p_chunk_size: 100,
+  return await claimRequest(world, world.A, request.id, size);
+};
+
+export type Held = Awaited<ReturnType<typeof claimRequest>>;
+
+export const handOut = async (world: RealWorld, { request, token }: Held) => {
+  const answer = await world.work.rpc("read_import_chunk", {
+    p_dispatch_request_id: request,
+    p_fencing_token: token,
   });
+
+  z.object({ outcome: z.literal("found") }).parse(dataOf(answer));
+};
+
+export async function claimedImport(
+  db: Client,
+  world: RealWorld,
+  count: number,
+  size = Math.max(count, 100),
+) {
+  await turnOn(world);
+  const { id } = await confirmedImport(world, peopleFile(count), 1);
 
   return {
     world,
     id,
     rows: await stagedValues(db, id),
-    request: request.id,
-    token: z.object({ fencing_token: z.number() }).parse(dataOf(claimed))
-      .fencing_token,
+    ...(await claimImport(world, id, { size })),
   };
+}
+
+export async function runningImport(db: Client, count: number) {
+  const running = await claimedImport(db, await realWorld(db), count);
+  await handOut(running.world, running);
+
+  return running;
 }
 
 const PHONE_FILE = [
@@ -246,13 +299,17 @@ export async function runningImportWithPhones(db: Client) {
     throw new Error(confirmed.code);
   }
 
-  return { world, id, rows: await stagedValues(db, id) };
+  const held = await claimImport(world, id);
+  await handOut(world, held);
+
+  return { world, id, rows: await stagedValues(db, id), ...held };
 }
 
 export async function changeStored(
   db: Client,
   sql: string,
   values: readonly unknown[],
+  count = 1,
 ) {
   await db.query("set local session_replication_role = replica");
 
@@ -263,7 +320,7 @@ export async function changeStored(
   const { rowCount } = await db.query(sql, [...values]);
   await db.query("set local session_replication_role = origin");
 
-  if (rowCount !== 1) {
+  if (rowCount !== count) {
     throw new Error(`${rowCount} rows changed`);
   }
 }
@@ -272,35 +329,40 @@ export type Running = Awaited<ReturnType<typeof runningImport>>;
 
 interface Asked {
   readonly importId?: string;
+  readonly plan?: number;
+  readonly request?: string | null;
+  readonly token?: number;
   readonly row?: number;
   readonly profile?: string | null;
-  readonly tenant?: string | null;
   readonly values?: Json;
   readonly separateFrom?: readonly string[] | null;
 }
 
 export const createImported = async (
   db: Client,
-  { world, id, rows }: Running,
+  { world, id, rows, ...held }: Running,
   asked: Asked = {},
 ) => {
   const row = asked.row ?? rows[0]?.row ?? 0;
-  const staged = rows.find((held) => held.row === row)?.values ?? [];
+  const staged = rows.find((each) => each.row === row)?.values ?? [];
 
   const {
     importId = id,
-    profile,
-    tenant,
+    plan = 1,
+    request = held.request,
+    token = held.token,
+    profile = world.personOf(world.A),
     values = staged,
     separateFrom = [],
   } = asked;
 
-  return await asServiceWithin(db, "create_imported_person", {
-    p_expected_tenant_id: tenant === undefined ? world.A : tenant,
+  return await asServiceWithin(db, "write_imported_person", {
+    p_dispatch_request_id: request,
+    p_fencing_token: token,
     p_import_id: importId,
+    p_plan_revision: plan,
     p_row_number: row,
-    p_acting_profile_id:
-      profile === undefined ? world.personOf(world.A) : profile,
+    p_acting_profile_id: profile,
     p_values: values === null ? null : JSON.stringify(values),
     p_separate_from: separateFrom === null ? null : [...separateFrom],
   });
@@ -308,15 +370,15 @@ export const createImported = async (
 
 export async function createAllImported(
   db: Client,
-  { world, id, rows }: Running,
+  { world, id, rows, request, token }: Running,
 ) {
   await db.query("savepoint chunk");
   await db.query("set local role service_role");
 
   const { rows: answers } = await db.query(
-    `select public.create_imported_person($1, $2, (r ->> 'row')::int, $3, r -> 'values', '{}') as answer
-       from jsonb_array_elements($4::jsonb) with ordinality as t (r, place) order by place`,
-    [world.A, id, world.personOf(world.A), JSON.stringify(rows)],
+    `select public.write_imported_person($1, $2, $3, 1, (r ->> 'row')::int, $4, r -> 'values', '{}') as answer
+       from jsonb_array_elements($5::jsonb) with ordinality as t (r, place) order by place`,
+    [request, token, id, world.personOf(world.A), JSON.stringify(rows)],
   );
 
   await db.query("reset role");

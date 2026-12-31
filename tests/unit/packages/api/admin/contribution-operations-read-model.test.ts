@@ -297,7 +297,6 @@ describe("contribution operations detail read model", () => {
       stagedGift: {
         id: "staged_1",
         status: "posted",
-        receiptStatus: "sent",
         crmPostStatus: "posted",
         reviewReason: null,
         twentyRecordId: "twenty_1",
@@ -326,7 +325,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.payment.stripe.chargeId).toBe("ch_123");
     expect(detail.refund.status).toBe("refunded");
     expect(detail.refund.amount).toBe(12_000);
-    expect(detail.receipt.status).toBe("sent");
+    expect(detail.receipt.status).toBe("unavailable");
     expect(detail.recurring.isRecurring).toBe(true);
     expect(detail.shared.crmPostStatus).toBe("posted");
     expect(detail).not.toHaveProperty("crm");
@@ -434,7 +433,6 @@ describe("contribution operations detail read model", () => {
       stagedGift: {
         id: "staged_1",
         status: "posted",
-        receiptStatus: "sent",
         crmPostStatus: "posted",
         reviewReason: null,
         twentyRecordId: null,
@@ -505,7 +503,7 @@ describe("contribution operations detail read model", () => {
         lineCount: 1,
       },
       paymentStatus: "completed",
-      receiptStatus: "sent",
+      receiptStatus: "unavailable",
       crmPostStatus: "posted",
       refundState: "none",
       refundedAmountCents: 0,
@@ -560,10 +558,8 @@ describe("contribution operations detail read model", () => {
     expect(detail.stagedGift).toBeNull();
     expect(detail.shared.amountCents).toBe(7500);
     expect(detail.shared.designationSummary.fundName).toBe("No fund");
-    // Receipt state stays a normal workflow state, not an error: without a
-    // staged gift the receipt has simply not been produced yet (#258).
-    expect(detail.receipt.status).toBe("pending");
-    expect(detail.shared.receiptStatus).toBe("pending");
+    expect(detail.receipt.status).toBe("unavailable");
+    expect(detail.shared.receiptStatus).toBe("unavailable");
     // Donor context renders for read-only gifts.
     expect(detail.donor).toMatchObject({ id: "donor_1", name: "Legacy Donor" });
 
@@ -1352,7 +1348,6 @@ describe("contribution operations detail read model", () => {
       stagedGift: {
         id: "staged_1",
         status: "posted",
-        receiptStatus: "sent",
         crmPostStatus: "posted",
         reviewReason: null,
         twentyRecordId: null,
@@ -1395,7 +1390,6 @@ describe("contribution operations detail read model", () => {
       stagedGift: {
         id: "staged_1",
         status: "posted",
-        receiptStatus: "sent",
         crmPostStatus: "posted",
         reviewReason: null,
         twentyRecordId: null,
@@ -1465,7 +1459,6 @@ describe("contribution operations detail read model", () => {
       stagedGift: {
         id: "staged_1",
         status: "pending_review",
-        receiptStatus: "pending",
         crmPostStatus: "queued",
         reviewReason: null,
         twentyRecordId: null,
@@ -1477,7 +1470,6 @@ describe("contribution operations detail read model", () => {
       stagedGift: {
         id: "staged_1",
         status: "posted",
-        receiptStatus: "sent",
         crmPostStatus: "posted",
         reviewReason: null,
         twentyRecordId: "twenty_1",

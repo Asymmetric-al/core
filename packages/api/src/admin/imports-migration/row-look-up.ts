@@ -4,7 +4,7 @@ import type { FoundWrite, ImportOwners } from "./import-owners";
 import {
   createProgress,
   didAll,
-  isAddition,
+  isWritten,
   isResult,
   matchedOutcome,
   reasonOf,
@@ -13,13 +13,13 @@ import {
   needsFillIn,
   ownPortWrites,
   partIdentity,
-  personAdditions,
+  personChanges,
   personIdentity,
   planIdentity,
 } from "./row-writes";
 import type { RowWrites } from "./row-writes";
 
-import { foundWrites } from "./write-gate";
+import { foundWrites, receiptFits, reviewedReplacements } from "./write-gate";
 
 type ChunkRow = ImportChunkRows["rows"][number];
 
@@ -127,7 +127,7 @@ function partsOf(
   }
 
   const writes = ownPortWrites(use, given, row.changes);
-  const additions = personAdditions(use, effects, row.changes, today);
+  const changes = personChanges(use, effects, row.changes, today);
 
   const mayHaveBinding =
     row.has_source_id &&
@@ -144,11 +144,11 @@ function partsOf(
       answers: 1,
       isNeeded: true,
     })),
-    ...(needsFillIn(additions, writes, mayHaveBinding)
+    ...(needsFillIn(changes, writes, mayHaveBinding)
       ? [
           {
             identity,
-            answers: additions.length,
+            answers: changes.additions.length + changes.replacements.length,
             isNeeded: true,
             checksBinding: mayHaveBinding,
           },
@@ -161,7 +161,7 @@ function partsOf(
 const savedEffect = ({ part, found }: Known) =>
   found.outcome === "written" &&
   ((part.checksBinding === true && found.bindingSaved === true) ||
-    found.did.some((did) => isResult(did) && isAddition(did)));
+    found.did.some((did) => isResult(did) && isWritten(did)));
 
 const uncertain = ({ part, found }: Known) =>
   found.outcome === "unknown" ||
@@ -173,10 +173,22 @@ const uncertain = ({ part, found }: Known) =>
 const isWhole = ({ part, found }: Known) =>
   found.outcome === "written" && found.did.length >= part.answers;
 
+const wasWrittenWithout = (
+  { lost_before: lost }: ImportChunkRows,
+  { ordinal, effects }: ChunkRow,
+) =>
+  lost?.some(
+    ({ field: missing, first_row: first }) =>
+      first <= ordinal && effects.some(({ field }) => field === missing),
+  ) === true;
+
 function foundOutcome(
-  { ordinal, planned }: ChunkRow,
+  chunk: ImportChunkRows,
+  row: ChunkRow,
   known: readonly Known[],
 ): RowOutcome | undefined {
+  const { ordinal, planned } = row;
+
   if (
     known.some(
       ({ part, found }) => part.isNeeded && found.outcome !== "written",
@@ -204,9 +216,11 @@ function foundOutcome(
       ? {
           row: ordinal,
           addedRecordId: person.personId,
-          reasonCode: known.every(isWhole)
-            ? reasonOf(progress)
-            : "row_unfinished",
+          leftOut: person.leftOut,
+          reasonCode:
+            known.every(isWhole) && !wasWrittenWithout(chunk, row)
+              ? reasonOf(progress)
+              : "row_unfinished",
         }
       : undefined;
   }
@@ -273,12 +287,20 @@ export async function lookUpRows(
     const addedId = added?.outcome === "written" ? added.personId : undefined;
     const person = row.planned === "new" ? addedId : row.record_id;
 
+    const reviewed = reviewedReplacements(
+      chunk,
+      row,
+      planIdentity(importId, chunk.plan_revision, row.ordinal),
+    );
+
     const known = parts.flatMap((part) => {
       const found = answerOf.get(part.identity);
 
       if (
         found === undefined ||
-        (found.outcome === "written" && found.personId !== person)
+        (found.outcome === "written" &&
+          (found.personId !== person ||
+            !receiptFits(found, part.identity, reviewed)))
       ) {
         return [{ part, found: { outcome: "unknown" as const } }];
       }
@@ -301,7 +323,7 @@ export async function lookUpRows(
       continue;
     }
 
-    const outcome = foundOutcome(row, known);
+    const outcome = foundOutcome(chunk, row, known);
 
     if (outcome === undefined) {
       partRows += 1;

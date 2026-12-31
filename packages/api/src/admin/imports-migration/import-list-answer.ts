@@ -51,8 +51,24 @@ export const wantedIn = (address: URLSearchParams): ListWanted =>
     ),
   );
 
+export const renamedAnswer = z
+  .object({ by: z.string(), when: z.string() })
+  .nullable()
+  .optional();
+
 const count = z.int().nonnegative();
 const option = z.object({ value: z.string(), label: z.string() });
+
+export const discardAnswer = z
+  .object({
+    state: z.enum(["due", "expired", "manual"]),
+    when: z.string(),
+    relative: z.string().nullable(),
+    rows: count.nullable(),
+  })
+  .nullable();
+
+export type DiscardNotice = z.output<typeof discardAnswer>;
 
 export const listAnswer = z.object({
   any: z.boolean(),
@@ -66,6 +82,8 @@ export const listAnswer = z.object({
       kind: z.object({ code: z.enum(LISTED_KINDS), label: z.string() }),
       status: z.object({ code: z.string(), label: z.string() }),
       startedBy: z.string(),
+      discard: discardAnswer.optional(),
+      renamed: renamedAnswer,
       when: z.string(),
       rows: count.nullable(),
       outcomes: z.array(

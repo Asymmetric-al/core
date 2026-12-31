@@ -25,6 +25,9 @@ import {
   menuLengthProblem,
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
+import { FORM_PUBLICATION_REFUSAL } from "./form-placement";
+import { articleRefusals, isPageFamily } from "./page-family";
+import type { PageFamily } from "./page-family";
 import { pageProseRefusals } from "./page-prose";
 import { projectCards, repeaterPublishProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
@@ -516,6 +519,10 @@ function serializeBlock(
     throw new Error(unsupportedSection(""));
   }
 
+  if (block.blockType === "form") {
+    throw new Error(FORM_PUBLICATION_REFUSAL);
+  }
+
   const problem =
     sectionProblem(block, index) ?? repeaterPublishProblem(block, index);
 
@@ -600,6 +607,26 @@ function serializeBlock(
         heading,
         body,
       };
+    }
+
+    case "gallery": {
+      if (!isJsonBodyArray(block.images) || !block.images.length) {
+        throw new Error("Choose at least one picture for the gallery.");
+      }
+
+      const images = block.images.map((row) => {
+        const mediaId = isJsonBodyRecord(row) ? normalizeUuid(row.media) : null;
+
+        if (!mediaId) {
+          throw new Error("Choose each gallery picture from your media.");
+        }
+
+        ctx.mediaIds.add(mediaId);
+
+        return { mediaId, mediaAlt: ctx.mediaAltById.get(mediaId) ?? "" };
+      });
+
+      return { blockType: "gallery", images };
     }
 
     case "media-feature": {
@@ -801,7 +828,7 @@ export function readLinkAddresses(value: JsonBodyValue, field = ""): string[] {
 export type SerializedPagePublish = {
   slug: string;
   path: string;
-  subjectKind: "standard" | "missionary" | "project";
+  subjectKind: PageFamily;
   ministryAssignmentId: string | null;
   fundId: string | null;
   body: JsonBodyObject & { content: JsonBodyObject | null };
@@ -848,10 +875,19 @@ export function serializePageForPublish(
     throw new Error("Page title is required.");
   }
 
-  const family =
-    doc.family === "missionary" || doc.family === "project"
-      ? doc.family
-      : "standard";
+  const family = doc.family === undefined ? "standard" : doc.family;
+
+  if (!isPageFamily(family)) {
+    throw new Error("Unknown page kind.");
+  }
+
+  if (family === "article") {
+    const [issue] = articleRefusals(doc, true);
+
+    if (issue) {
+      throw new Error(issue.message);
+    }
+  }
 
   const ministryAssignmentId =
     family === "missionary" ? normalizeUuid(doc.missionaryId) : null;
@@ -921,6 +957,7 @@ export function serializePageForPublish(
       schemaVersion: 1,
       family,
       title,
+      ...(family === "article" && { articleDate: doc.articleDate }),
       slug,
       path,
       summary: optionalText(doc.summary),

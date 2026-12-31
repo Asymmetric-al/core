@@ -56,7 +56,11 @@ export const givenRulesSchema = z.strictObject({
 
 export type GivenRules = z.output<typeof givenRulesSchema>;
 
-export interface SentRules extends Omit<GivenRules, "override"> {
+export interface SentRules extends Omit<
+  GivenRules,
+  "blankTokens" | "override"
+> {
+  readonly blankTokens?: readonly string[] | undefined;
   readonly override?: { readonly reason: string } | undefined;
 }
 
