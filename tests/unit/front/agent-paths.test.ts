@@ -52,7 +52,7 @@ describe("AL-2898: the paths for agents on an organization's own address", () =>
     lookups.splice(0);
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
-    vi.stubEnv("CMS_BASE_URL", "https://admin.asymmetric.al");
+    vi.stubEnv("AGENT_CONNECTIONS_ISSUER", "https://admin.asymmetric.al");
     vi.stubGlobal(
       "fetch",
       async (input: RequestInfo | URL, init?: RequestInit) => {
