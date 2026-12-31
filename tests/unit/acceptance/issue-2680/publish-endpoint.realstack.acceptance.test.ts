@@ -1075,6 +1075,243 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           )
         ).rows;
 
+      it("waits for a committing publish after the draft changes and returns its receipt", async () => {
+        const { page, seen, autosave } = await autosavedPage();
+
+        const body = {
+          siteId: SITE_A,
+          requestKey: randomUUID(),
+          expected: { pageReleaseId: null, navigationReleaseId: null },
+          page: {
+            docId: page.id,
+            versionId: seen.versionId,
+            versionUpdatedAt: seen.updatedAt,
+          },
+          reach: "listed",
+        };
+
+        let returned = false;
+
+        const waitForWriter = async (reader: boolean) => {
+          await vi.waitFor(
+            async () => {
+              const waiting = await s.admin.query(
+                `select 1 from pg_locks w
+               where not w.granted and pg_backend_pid() = any(pg_blocking_pids(w.pid))
+                 and (not $1::boolean or exists (
+                   select 1 from pg_locks r where not r.granted and r.locktype = 'advisory'
+                     and w.pid = any(pg_blocking_pids(r.pid))))`,
+                [reader],
+              );
+
+              expect(returned || waiting.rows.length > 0).toBe(true);
+            },
+            { timeout: 10_000 },
+          );
+        };
+
+        await s.admin.query("begin");
+
+        beforeFulfil = async () => {
+          await s.admin.query(
+            "select id from public.publish_intents where tenant_id=$1 and request_key=$2 for update",
+            [A, body.requestKey],
+          );
+        };
+
+        const first = callPublish(body);
+        let repeat: Promise<Response>;
+
+        try {
+          await waitForWriter(false);
+          await autosave("New wording during publication");
+          repeat = callPublish(body).finally(() => {
+            returned = true;
+          });
+          await waitForWriter(true);
+        } finally {
+          await s.admin.query("commit");
+        }
+
+        const original = await first;
+        expect(original.status).toBe(200);
+        const answer = await repeat;
+        expect(answer.status).toBe(200);
+        await expect(answer.json()).resolves.toEqual({
+          ...readRow(await original.json()),
+          alreadyFulfilled: true,
+        });
+        await expect(releasesOf(page.id)).resolves.toHaveLength(1);
+      });
+
+      it("keeps one result for ten concurrent requests, a changed save and a deleted draft", async () => {
+        const { page, seen, autosave } = await autosavedPage();
+        const requestKey = randomUUID();
+
+        const body = {
+          siteId: SITE_A,
+          requestKey,
+          expected: { pageReleaseId: null, navigationReleaseId: null },
+          page: {
+            docId: page.id,
+            versionId: seen.versionId,
+            versionUpdatedAt: seen.updatedAt,
+          },
+          reach: "listed",
+        };
+
+        const replies = await Promise.all(
+          Array.from({ length: 10 }, () => callPublish(body)),
+        );
+
+        const answers = await Promise.all(
+          replies.map(async (r) => readRow(await r.json())),
+        );
+
+        expect(
+          replies.map((r) => r.status),
+          JSON.stringify(answers),
+        ).toEqual(Array.from({ length: 10 }, () => 200));
+        const original = answers.find((r) => r.alreadyFulfilled === false);
+        expect(original).toBeDefined();
+        expect(
+          answers.filter((r) => r.alreadyFulfilled === false),
+        ).toHaveLength(1);
+        const replay = { ...original, alreadyFulfilled: true };
+        expect(answers.filter((r) => r.alreadyFulfilled === true)).toEqual(
+          Array.from({ length: 9 }, () => replay),
+        );
+        await autosave("New wording");
+        await expect((await callPublish(body)).json()).resolves.toEqual(replay);
+        const conflict = await callPublish({ ...body, reach: "link_only" });
+        expect(conflict.status).toBe(409);
+        await expect(conflict.json()).resolves.toMatchObject({
+          code: "request_key_used",
+        });
+        await s.admin.query("delete from cms.pages where id=$1", [page.id]);
+        await expect((await callPublish(body)).json()).resolves.toEqual(replay);
+
+        const totals = await s.admin.query(
+          `select count(*)::int as intents, count(r.id)::int as releases, max(h.head_revision)::int as revision,
+           (select count(*)::int from public.audit_logs where tenant_id=$1 and details->>'intent_id'=$3) as audits,
+           (select count(*)::int from public.media_uses where release_id=$4) as uses
+           from public.publish_intents i left join public.site_releases r on i.id=r.intent_id
+           left join public.site_release_heads h on h.release_id=r.id where i.tenant_id=$1 and i.page_doc_id=$2`,
+          [A, page.id, original?.intentId, original?.pageReleaseId],
+        );
+
+        expect(totals.rows).toEqual([
+          { intents: 1, releases: 1, revision: 1, audits: 1, uses: 0 },
+        ]);
+      });
+
+      it("returns one withdrawal for ten requests and leaves a later release alone", async () => {
+        const { webStudioWithdrawEndpoint } =
+          await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+        const { page, seen } = await autosavedPage();
+        const original = await publishPage(page.id, seen);
+        expect(original.status).toBe(200);
+        const release = readText(original.body.pageReleaseId);
+
+        const withdraw = async () => {
+          const request = await publishRequest(
+            new Request(
+              "https://admin.example.org/web-studio/api/web-studio/withdraw",
+              {
+                method: "POST",
+                headers: {
+                  cookie: "sb-test-user=pub-a",
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                  siteId: SITE_A,
+                  docKind: "page",
+                  docId: page.id,
+                  locale: "en",
+                  reason: "Season ended",
+                  expectedReleaseId: release,
+                }),
+              },
+            ),
+          );
+
+          const reply = await webStudioWithdrawEndpoint.handler(request);
+          expect(reply.status).toBe(200);
+
+          return readRow(await reply.json());
+        };
+
+        const replies = await Promise.all(Array.from({ length: 10 }, withdraw));
+
+        const originals = replies.filter(
+          (reply) => reply.alreadyWithdrawn === undefined,
+        );
+
+        expect(originals).toHaveLength(1);
+        expect(originals[0]).toMatchObject({
+          withdrawnReleaseId: release,
+          status: "withdrawn",
+          headRevision: 2,
+        });
+        const replay = { ...originals[0], alreadyWithdrawn: true };
+        expect(
+          replies.filter((reply) => reply.alreadyWithdrawn === true),
+        ).toEqual(Array.from({ length: 9 }, () => replay));
+        const successor = await publishPage(page.id, seen);
+        expect(successor.status).toBe(200);
+        await expect(withdraw()).resolves.toEqual(replay);
+
+        const totals = await s.admin.query(
+          `select h.head_revision::int as revision, h.release_id as current,
+            (select count(*)::int from public.publish_intents where tenant_id=$1 and page_doc_id=$2) intents,
+            (select count(*)::int from public.site_releases where tenant_id=$1 and doc_id=$2) releases,
+            (select count(*)::int from public.media_uses where release_id in ($3,h.release_id)) uses,
+            (select count(*)::int from public.audit_logs where tenant_id=$1 and action='site_release.withdrawn'
+               and details->>'withdrawn_release_id'=$3::uuid::text) withdrawals
+           from public.site_release_heads h where tenant_id=$1 and doc_id=$2`,
+          [A, page.id, release],
+        );
+
+        expect(totals.rows).toEqual([
+          {
+            revision: 3,
+            current: successor.body.pageReleaseId,
+            intents: 2,
+            releases: 2,
+            uses: 0,
+            withdrawals: 1,
+          },
+        ]);
+      });
+
+      it("conflicting confirmations have one winner, even if both opened before fulfilment", async () => {
+        const { page, seen } = await autosavedPage();
+
+        const send = () =>
+          callPublish({
+            siteId: SITE_A,
+            requestKey: randomUUID(),
+            expected: { pageReleaseId: null, navigationReleaseId: null },
+            page: {
+              docId: page.id,
+              versionId: seen.versionId,
+              versionUpdatedAt: seen.updatedAt,
+            },
+            reach: "listed",
+          });
+
+        const replies = await Promise.all([send(), send()]);
+        expect(replies.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([
+          200, 409,
+        ]);
+        const refused = replies.find((r) => r.status === 409);
+        await expect(refused?.json()).resolves.toMatchObject({
+          code: "live_release_changed",
+        });
+        await expect(releasesOf(page.id)).resolves.toHaveLength(1);
+      });
+
       const readHeads = async (docId: number | string) => {
         const { webStudioHeadsEndpoint } =
           await import("../../../../apps/admin/src/cms/publish-endpoints");

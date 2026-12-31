@@ -14,7 +14,7 @@ import {
   phase30Files,
   repositorySources,
 } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 
 const NAME = "20270357366524_al2569_matching.sql";
 const HELD = "20270357363180_al2570_held_rows.sql";
@@ -273,7 +273,7 @@ describe("#2569 migration and CI", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2569/matching.realstack.acceptance.test.ts",
     ]);
   });
