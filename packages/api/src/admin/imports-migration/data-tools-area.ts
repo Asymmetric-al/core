@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
-import { DATA_TOOLS_KEYS, keysOfLevel } from "./data-tools-levels";
+import { DATA_TOOLS_KEYS } from "./data-tools-levels";
 import type { DataToolsKey } from "./data-tools-levels";
 import { DATA_TOOLS_WORDS } from "./data-tools-words";
 import type { SwitchAnswer } from "./switch-state";
@@ -143,7 +143,7 @@ export function createDataToolsArea(ports: DataToolsPorts) {
     ): Promise<boolean> {
       if (
         decision.state !== "open" ||
-        !keysOfLevel("admin").every((key) => decision.held.includes(key))
+        !DATA_TOOLS_KEYS.every((key) => decision.held.includes(key))
       ) {
         return false;
       }

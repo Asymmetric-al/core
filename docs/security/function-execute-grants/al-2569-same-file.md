@@ -1,4 +1,4 @@
-## AL-2569 repeated people and shared addresses within a file
+## AL-2569 same file: repeated people and shared addresses
 
 | Function                                                                                                                | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
@@ -36,3 +36,11 @@
 | `tenant_guard.set_address_roles(uuid, text, uuid, integer, text[], integer, boolean)`                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.stage_import_plan_rows(uuid, uuid, bigint, integer, jsonb)`                                               | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.unfiled_import_rows(public.imports_migration_imports)`                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
+
+Migration `20270357469970_al2569_same_file.sql` links the rows of one file that name the same person, and gives an email address that several of them use one holder.
+
+`decide_import_address_holder` is the one new command, with a wrapper in `public`. It records which row keeps the address and needs `imports.prepare`. It follows the lane of `decide_import_review_rows`: only the server calls it, with the person it has signed in.
+
+`private.analyze_import_rows_once` is the one new function that runs with the rights of `postgres`. It takes no argument and returns nothing. It analyses the staging table once, while that table has no statistics yet, because `tenant_guard` may not do so. Only `tenant_guard` can execute it.
+
+The other new functions are steps of the check inside the database: `import_address_key`, `address_people`, `import_duplicate_pairs`, `import_peer_records`, `import_row_own_group`, `import_row_wants_address`, `keep_address_holders`, `link_address_slice`, `relate_address_rows`, `relate_source_rows` and `set_address_roles`. Only `tenant_guard` can execute them. `private.crm_first_name_agrees` was there before and `tenant_guard` can now execute it. All others are replaced with their signatures, owners and grants unchanged.
