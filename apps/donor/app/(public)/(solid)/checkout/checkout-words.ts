@@ -105,6 +105,10 @@ export const CHECKOUT_WORDS = {
     "The description of what this gift is for has changed, so this attempt took no payment. Read the new description under “What your gift is for”, then choose Give to continue.",
   termsGone:
     "The description of what this gift is for has changed, so this attempt took no payment. This page can't show the new description. Choose Give to continue.",
+  feeChangedToo:
+    "The card processing fee has changed too. Look at the new total.",
+  feeGoneToo:
+    "This ministry also no longer asks donors to pay the card processing fee. Look at the new total.",
   feeChanged:
     "The card processing fee has changed, so this attempt took no payment. Look at the new total, then choose Give to continue.",
   feeGone:

@@ -205,7 +205,7 @@ type Outcome = {
   refusal?: GivingRefusal;
   forGift?: string;
   otherGiftNotice?: CheckoutNotice;
-  termsRefused?: boolean;
+  termsRefused?: { paidRateBps: number | null };
 };
 
 type EarlierGift = {
@@ -306,16 +306,34 @@ const withUnconfirmed = (
 function termsNotice(
   terms: readonly FundTerms[],
   reading: RecipientReading,
+  feeToo: string | null,
   unconfirmed: CheckoutNotice | undefined,
 ): string {
   if (reading) {
     return withUnconfirmed(CHECKOUT_WORDS.termsRefused, unconfirmed);
   }
 
-  return withUnconfirmed(
-    terms.length > 0 ? CHECKOUT_WORDS.termsChanged : CHECKOUT_WORDS.termsGone,
-    unconfirmed,
-  );
+  const text =
+    terms.length > 0 ? CHECKOUT_WORDS.termsChanged : CHECKOUT_WORDS.termsGone;
+
+  return withUnconfirmed(feeToo ? `${text} ${feeToo}` : text, unconfirmed);
+}
+
+function feeChangeWords(
+  amountCents: number,
+  paidRateBps: number | null,
+  offeredRateBps: number | null,
+): string | null {
+  if (
+    paidRateBps === null ||
+    feeCents(amountCents, paidRateBps) === feeCents(amountCents, offeredRateBps)
+  ) {
+    return null;
+  }
+
+  return offeredRateBps === null
+    ? CHECKOUT_WORDS.feeGoneToo
+    : CHECKOUT_WORDS.feeChangedToo;
 }
 
 const feeOutcome = (
@@ -1142,6 +1160,7 @@ function GiveForm(props: {
   coverFees: boolean;
   anonymous: boolean;
   cardRateBps: number | null;
+  offeredRateBps: number | null;
   onFeeChanged: (offered: OfferedFee | null) => void;
   onFreshFee: (offered: OfferedFee | null) => void;
   mode: "guest" | "signed_in";
@@ -1314,7 +1333,7 @@ function GiveForm(props: {
         : {
             notice: { tone: "info", text: CHECKOUT_WORDS.termsRefused },
             final: false,
-            termsRefused: true,
+            termsRefused: { paidRateBps: props.cardRateBps },
             otherGiftNotice: unconfirmedNotice(shared, key),
           },
     );
@@ -1635,7 +1654,7 @@ function GiveForm(props: {
     }
   }, [alertOutcome, focusNotice]);
 
-  const termsRefused = alertOutcome?.termsRefused === true;
+  const termsRefused = alertOutcome?.termsRefused !== undefined;
   useEffect(() => {
     if (termsRefused && props.recipientReading !== "reading") {
       keepInView(alertRef.current);
@@ -2571,6 +2590,13 @@ function GiveForm(props: {
     noticeText = termsNotice(
       props.fundTerms,
       props.recipientReading,
+      earlier?.feeCents === undefined
+        ? feeChangeWords(
+            props.amountCents,
+            shown.termsRefused.paidRateBps,
+            props.offeredRateBps,
+          )
+        : null,
       shown.otherGiftNotice,
     );
   }
@@ -3960,6 +3986,7 @@ function CheckoutGift(
               coverFees={coverFees}
               anonymous={anonymous}
               cardRateBps={cardRateBps}
+              offeredRateBps={offered?.rateBps ?? null}
               onFeeChanged={cardFee.change}
               onFreshFee={cardFee.renew}
               mode={mode}

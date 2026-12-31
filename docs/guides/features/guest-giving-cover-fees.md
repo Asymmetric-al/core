@@ -78,8 +78,10 @@ request exist. The page then shows the new total and the donor decides again.
 
 When the page reads its configuration again, because the words for a gift changed
 or an earlier payment was canceled, it takes over the present setting too. The
-fee stays added or left out as it stood. A payment that is still open keeps the
-amount it was made for.
+fee stays added or left out as it stood. If the page offered no fee until then,
+the box starts empty, whatever the link or the donor said before. When the words
+and the donor's fee both changed, the notice names both. A payment that is still
+open keeps the amount it was made for.
 
 Before each confirmation the page compares the amount of the payment, as the
 server or Stripe gives it, with the total on the button. If they differ, it

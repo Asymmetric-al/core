@@ -2327,7 +2327,12 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
 
       const openFor = async (
         target: typeof toMissionary | typeof toFund,
-        { monthly = false, signedIn = false, useDefault = false } = {},
+        {
+          monthly = false,
+          signedIn = false,
+          useDefault = false,
+          asksForFee = false,
+        } = {},
       ) => {
         const client = props(
           signedIn
@@ -2342,7 +2347,9 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
               ...client.link,
               target,
               monthly,
-              coverFees: useDefault ? null : client.link.coverFees,
+              coverFees: useDefault
+                ? null
+                : asksForFee || client.link.coverFees,
             }}
           />,
         );
@@ -2601,12 +2608,16 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         },
       );
 
-      const changesWithTheFee = (choice: string, monthly: boolean) => {
+      const changesWithTheFee = (
+        choice: string,
+        monthly: boolean,
+        rateBps = 220,
+      ) => {
         donateAnswers = [
           changedNow([NEW_STATEMENT], "Field Team North"),
           created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
         ];
-        withTerms([NEW_STATEMENT], "Field Team North", choice, 220);
+        withTerms([NEW_STATEMENT], "Field Team North", choice, rateBps);
       };
 
       const giveAt = async (total: string, monthly: boolean) => {
@@ -2698,6 +2709,88 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         expect(sent()).toHaveLength(2);
         expect(sent()[1]).toMatchObject({ coverFees: false });
         expect(stripe.confirms).toHaveLength(1);
+      });
+
+      it.each([
+        ["changed", "optional_opt_out", 220, CHECKOUT_WORDS.feeChangedToo],
+        ["gone", "off", 290, CHECKOUT_WORDS.feeGoneToo],
+      ])(
+        "says with the new words that the fee is %s for a donor who pays it (AL-705)",
+        async (_what, choice, rateBps, sentence) => {
+          withTerms([STATEMENT], "Field Team North");
+          await openFor(toMissionary, { useDefault: true });
+          changesWithTheFee(choice, false, rateBps);
+          await giveAt("$26.06", false);
+          const notice = await changedNotice();
+          await waitFor(() =>
+            expect(notice.textContent).toBe(
+              `${CHECKOUT_WORDS.termsChanged} ${sentence}`,
+            ),
+          );
+        },
+      );
+
+      it.each([
+        ["took the fee off", true, 220, "$25.00"],
+        ["pays a fee that stays the same to the cent", false, 291, "$26.06"],
+      ])(
+        "says nothing about the fee to a donor who %s (AL-705)",
+        async (_who, pressed, rateBps, total) => {
+          withTerms([STATEMENT], "Field Team North");
+          await openFor(toMissionary, { useDefault: true });
+
+          if (pressed) {
+            fireEvent.click(coverBox());
+          }
+
+          changesWithTheFee("optional_opt_out", false, rateBps);
+          await giveAt(total, false);
+          const notice = await changedNotice();
+          await screen.findByText(TEAM);
+          await screen.findByRole("button", { name: `Give ${total}` });
+          expect(notice.textContent).toBe(CHECKOUT_WORDS.termsChanged);
+        },
+      );
+
+      it("starts a fee that arrives later unticked, also for a link that asked for it (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North", "off");
+        await openFor(toMissionary, { asksForFee: true });
+        const challengeArrives = nextChallenge();
+        changesWithTheFee("optional_opt_out", false);
+        await giveAt("$25.00", false);
+        const notice = await changedNotice();
+        await screen.findByText(TEAM);
+        expect(coverBox().getAttribute("aria-checked")).toBe("false");
+        expect(notice.textContent).toBe(CHECKOUT_WORDS.termsChanged);
+        await challengeArrives();
+        await giveAt("$25.00", false);
+        await screen.findByText("Your gift was received.");
+        expect(sent()[1]).toMatchObject({ coverFees: false });
+      });
+
+      it("starts a fee that comes back unticked for a donor who had paid it (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North");
+        await openFor(toMissionary, { useDefault: true });
+        fireEvent.click(coverBox());
+        fireEvent.click(coverBox());
+        const secondChallenge = nextChallenge();
+        changesWithTheFee("off", false);
+        await giveAt("$26.06", false);
+        await changedNotice();
+        await screen.findByText(TEAM);
+        await secondChallenge();
+        const thirdChallenge = nextChallenge();
+        donateAnswers = [
+          changedNow([STATEMENT], "Field Team North"),
+          created(),
+        ];
+        await giveAt("$25.00", false);
+        await screen.findByRole("checkbox", { name: /card processing fee$/ });
+        expect(coverBox().getAttribute("aria-checked")).toBe("false");
+        await thirdChallenge();
+        await giveAt("$25.00", false);
+        await screen.findByText("Your gift was received.");
+        expect(sent().at(-1)).toMatchObject({ coverFees: false });
       });
 
       it("accepts a confirmed clearing on the first read after reopening the guest checkout", async () => {
