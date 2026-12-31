@@ -17,9 +17,12 @@ import type { DecidedColumn, OfferedField } from "./column-decisions";
 import { ColumnRules } from "./column-rules";
 import { IdProblems } from "./id-report";
 import type { GivenRules } from "./import-api";
-import type { Decision } from "./kept-step";
+import type { Decision, OwnColumn } from "./kept-step";
 import { Choice, Notice } from "./parts";
 import type { Prepared } from "./step-props";
+import { NotSaved } from "./unsaved-notice";
+
+type Unsaved = Pick<OwnColumn, "refused">;
 
 const PROPOSED = "proposed";
 const PICKED = "field";
@@ -197,8 +200,11 @@ function Card({
   missing,
   missingId,
   needed,
+  unsaved,
+  saved,
   onDecide,
   onRules,
+  onWritten,
 }: {
   id: string;
   decided: DecidedColumn;
@@ -208,8 +214,15 @@ function Card({
   missing: boolean;
   missingId: string;
   needed: boolean;
+  unsaved: Unsaved | undefined;
+  saved: string;
   onDecide: (column: number, decision: Decision) => void;
-  onRules: (column: number, rules: GivenRules, typed?: string) => void;
+  onRules: (
+    column: number,
+    rules: GivenRules | undefined,
+    typed?: string,
+  ) => void;
+  onWritten: (column: number) => void;
 }) {
   const { column, name, decision, field, label, lostField, ruled } = decided;
   const isLeftOut = decision?.way === "leave";
@@ -220,6 +233,7 @@ function Card({
     ...(column.doubt === undefined ? [] : [`${id}-doubt`]),
     ...(isLeftOut || problems.length === 0 ? [] : [`${id}-ids`]),
     ...(missing ? [missingId] : []),
+    ...(unsaved === undefined ? [] : [`${id}-unsaved`]),
   ];
 
   return (
@@ -298,7 +312,21 @@ function Card({
           hidden={hidden}
           needed={needed}
           typed={decided.typed}
-          onChange={(given, token) => onRules(column.column, given, token)}
+          onChange={(given, token) =>
+            onRules(
+              column.column,
+              given === decided.rules ? undefined : given,
+              token,
+            )
+          }
+          onWritten={() => onWritten(column.column)}
+        />
+      )}
+      {unsaved === undefined ? null : (
+        <NotSaved
+          id={`${id}-unsaved`}
+          refused={unsaved.refused}
+          saved={saved}
         />
       )}
       {isLeftOut ? null : <IdProblems id={`${id}-ids`} problems={problems} />}
@@ -318,8 +346,11 @@ export const ColumnCard = memo(Card, (before, after) => {
     before.missing === after.missing &&
     before.missingId === after.missingId &&
     before.needed === after.needed &&
+    before.unsaved === after.unsaved &&
+    before.saved === after.saved &&
     before.onDecide === after.onDecide &&
     before.onRules === after.onRules &&
+    before.onWritten === after.onWritten &&
     a.column === b.column &&
     a.decision === b.decision &&
     a.typed === b.typed &&

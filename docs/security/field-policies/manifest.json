@@ -13130,6 +13130,98 @@
         "export": "---"
       }
     },
+    "imports_migration_import_activity": {
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "environment": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "import_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "sequence": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "operation_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "activity": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "actor_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "recorded_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "retention_class": {
+        "type": "imports_migration_retention_class",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
     "imports_migration_import_steps": {
       "tenant_id": {
         "type": "uuid",
@@ -13214,6 +13306,16 @@
       "retention_class": {
         "type": "imports_migration_retention_class",
         "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "last_row": {
+        "type": "integer",
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",
@@ -13345,6 +13447,16 @@
       },
       "file_id": {
         "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "file_choice": {
+        "type": "jsonb",
         "nullable": true,
         "category": "internal",
         "mission_control": "---",
@@ -13725,6 +13837,56 @@
       },
       "acting_assignment_id": {
         "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "resumed_by": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "resume_first_chunk": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "resume_partly_saved_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "saved_before_resume": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "resume_chunk_shift": {
+        "type": "integer",
         "nullable": true,
         "category": "internal",
         "mission_control": "---",
@@ -14786,6 +14948,26 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "left_out_fields": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "chunk_key": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_staged_rows": {
@@ -15012,6 +15194,16 @@
       "omitted_at_confirmation": {
         "type": "boolean",
         "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "left_out_fields": {
+        "type": "jsonb",
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",
@@ -15829,6 +16021,16 @@
       },
       "retention_class": {
         "type": "imports_migration_retention_class",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "run_revision": {
+        "type": "integer",
         "nullable": false,
         "category": "internal",
         "mission_control": "---",

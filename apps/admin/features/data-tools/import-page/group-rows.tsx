@@ -232,7 +232,7 @@ export function GroupRows({
   refresh: () => Promise<void>;
 
   isRefreshed: boolean;
-  onRowAccess: (current: boolean) => void;
+  onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const section = useRef<HTMLElement>(null);
   const { typed, search, setTyped } = useSearch();
@@ -305,11 +305,13 @@ export function GroupRows({
     !pages.isPlaceholderData &&
     (group !== "needs_decision" || !filtered || whole.isSuccess);
 
+  const refusal = pages.error ?? whole.error;
+
   useLayoutEffect(() => {
     if (withdrawn || current) {
-      onRowAccess(!withdrawn);
+      onRowAccess(!withdrawn, refusal);
     }
-  }, [current, onRowAccess, withdrawn]);
+  }, [current, onRowAccess, refusal, withdrawn]);
 
   const rows = withdrawn
     ? []

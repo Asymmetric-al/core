@@ -352,14 +352,15 @@ export function idReport(
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
 
   return columns.flatMap((stored) => {
-    const { column, header, field, proposed } = stored;
-    const matched = confirmed ? field : proposed;
+    const { column, header, field, proposed, reason } = stored;
+    const isDecided = confirmed || field !== null || reason !== undefined;
+    const matched = isDecided ? field : proposed;
 
     const kind = matched === null ? undefined : kinds.get(matched);
 
     const holdsIds =
       kind === "source_id" ||
-      (!confirmed && matched === null && namesIdColumn(header));
+      (!isDecided && matched === null && namesIdColumn(header));
 
     const postal = kind === "postal_code";
     const found = findingsOf(stored);

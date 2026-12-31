@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
@@ -17,7 +18,7 @@ import {
   memoryFiles,
 } from "../issue-2558/memory-files";
 import { FOLLOWED_IMPORT } from "./harness";
-import type { World } from "./harness";
+import type { StoredActivity, World } from "./harness";
 import {
   columnUse,
   countsOf,
@@ -40,14 +41,16 @@ import type { Plan, PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 import {
   firstRowWith,
   isWritable,
+  earlierLosses,
   leftOutAtConfirm,
   requiredIn,
+  mappedFieldsIn,
   sameFieldsAtConfirm,
   sourceFieldsIn,
   strippedChanges,
   strippedRow,
 } from "../issue-2560/memory-rights";
-import type { LeftOutField } from "../issue-2560/memory-rights";
+import type { EarlierLoss, LeftOutField } from "../issue-2560/memory-rights";
 
 const text = z.string();
 const whole = z.number().int();
@@ -70,6 +73,10 @@ const heldSchema = z.object({
         reason_code: text.nullable(),
         added_record_id: text.nullable(),
         saved_with_kept: z.boolean().optional(),
+        left_out_fields: z
+          .array(text)
+          .nullish()
+          .transform((fields) => fields ?? null),
       }),
     )
     .default([]),
@@ -406,6 +413,21 @@ interface Row extends PlannedImport {
   readonly partly_saved_count: number;
   readonly look_up_requested: boolean;
   readonly part_saved: boolean;
+  readonly saved_before_resume: boolean;
+  readonly file_choice: {
+    readonly file_id: string | null;
+    readonly read_revision: number | null;
+    readonly separator: string | null;
+    readonly header_row: number | null;
+  } | null;
+}
+
+interface StoredStep {
+  readonly step: string;
+  readonly actor: string;
+  readonly at: string;
+  readonly revision: number;
+  readonly operation: string;
 }
 
 const savedPart = (stored: Stored) =>
@@ -414,6 +436,11 @@ const savedPart = (stored: Stored) =>
       outcome === "not_filled_in" &&
       (reason === "restriction_partly_saved" || reason === "row_unfinished"),
   );
+
+const READING_IS_CHANGED = {
+  outcome: "check_out_of_date",
+  reading_changed: true,
+};
 
 const summaryOf = (stored: Stored) => {
   const { row } = stored;
@@ -467,15 +494,24 @@ const summaryOf = (stored: Stored) => {
 };
 
 interface Stored extends Reviewed {
+  resumeFirst?: number;
+  resumePartRows?: number;
+  resumeShift?: number;
+  readonly activity: StoredActivity[];
   failedStartToken?: number;
   filingGivenUp?: boolean;
   filingStopped?: "authority_lost";
   row: Row;
   confirmedRevision?: number;
+  checker?: string;
+  readonly startedBy: string;
+  readonly history: StoredStep[];
   readonly mappings: { [key: string]: Json }[];
   readonly outcomes: Map<number, RowOutcome>;
+  readonly recordedIn: Map<number, number>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
   leftOut: Map<string, LeftOutField>;
+  readonly earlierLosses: EarlierLoss[];
   omittedRows: ReadonlySet<number>;
 }
 
@@ -547,6 +583,39 @@ const unfiledOf = ({ row, plans, outcomes, duplicates }: Stored) =>
     },
   );
 
+const sentChoices = z.object({
+  choices: z.literal(true).optional(),
+  fileChoice: z.literal(true).optional(),
+  resetEdits: z.literal(true).optional(),
+  newSource: text.optional(),
+  columns: z.array(z.json()).default([]),
+});
+
+const asSent = (value: Json): Json => {
+  const body = JSON.stringify(value);
+
+  return z.json().parse(JSON.parse(body));
+};
+
+const asRead = (columns: Json): Json =>
+  z
+    .array(z.record(z.string(), z.json()))
+    .parse(columns)
+    .map(
+      ({
+        field: _,
+        chosen: __,
+        reason: ___,
+        rules: ____,
+        fromAddressService: _____,
+        examples: ______,
+        found: _______,
+        ...column
+      }) => column,
+    );
+
+const GRACE = "Grace Field";
+
 const newMember = () => ({
   assignmentId: randomUUID(),
   userId: randomUUID(),
@@ -588,6 +657,7 @@ export function memoryWorld(
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
   const namespaces = new Map<string, Arguments & { readonly id: string }>();
+  const resumptions = new Map<string, { actorId: string; revision: number }>();
   const confirmations = new Set<string>();
   const firstImporter = new Set<string>();
   const turns: Stored[] = [];
@@ -624,6 +694,24 @@ export function memoryWorld(
     ]),
   );
 
+  const names = new Map<string, string | null>(
+    [...staff.values()].map(({ userId }) => [userId, GRACE]),
+  );
+
+  const userOf = (tenant: string) => staff.get(tenant)?.userId ?? "";
+
+  const enlist = (tenant: string, name: string | null) => {
+    const colleague = newMember();
+    const personId = randomUUID();
+    names.set(colleague.userId, name);
+    members.set(colleague.assignmentId, { tenant, userId: colleague.userId });
+
+    return () => {
+      staff.set(tenant, colleague);
+      people.set(tenant, personId);
+    };
+  };
+
   const limited = new Map<string, readonly DataToolsKey[]>();
 
   const heldBy = (assignment: string): Held => {
@@ -649,13 +737,35 @@ export function memoryWorld(
     );
   };
 
-  const change = (stored: Stored, operation: string, changes: Partial<Row>) => {
+  const recordStep = (
+    stored: Stored,
+    operation: string,
+    step: string,
+    actor = userOf(stored.row.tenant_id),
+  ) => {
+    steps.set(operation, stored.row.id);
+    stored.history.push({
+      step,
+      actor,
+      at: new Date().toISOString(),
+      revision: stored.row.revision,
+      operation,
+    });
+  };
+
+  const change = (
+    stored: Stored,
+    operation: string,
+    step: string,
+    changes: Partial<Row>,
+    actor?: string,
+  ) => {
     stored.row = {
       ...stored.row,
       ...changes,
       revision: stored.row.revision + 1,
     };
-    steps.set(operation, stored.row.id);
+    recordStep(stored, operation, step, actor);
 
     return answer("recorded", stored);
   };
@@ -679,7 +789,11 @@ export function memoryWorld(
   const isBusy = (tenant: string) =>
     runningImport(tenant) !== undefined || firstImporter.has(tenant);
 
-  const stillFiling = async (tenant: string, id?: string) => {
+  const isCurrent = (stored: Stored, request: RequestRow) =>
+    stored.resumeFirst === undefined ||
+    whole.parse(request.context.chunk) >= stored.resumeFirst;
+
+  const stillFiling = async (tenant: string, id?: string, besides?: string) => {
     const requests = await workflows.requests();
 
     return requests.some((request) => {
@@ -688,12 +802,14 @@ export function memoryWorld(
       return (
         stored !== undefined &&
         (id === undefined || stored.row.id === id) &&
+        stored.row.id !== besides &&
         ENDED.has(stored.row.status) &&
         stored.row.importing_stopped !== "authority_lost" &&
         !stored.filingGivenUp &&
         request.tenant_id === tenant &&
         request.subject_type === "import" &&
         request.context.planRevision === stored.row.plan_revision &&
+        isCurrent(stored, request) &&
         request.status !== "dead_letter" &&
         request.lease_expires_at !== null &&
         unfiledOf(stored).length > 0
@@ -701,7 +817,8 @@ export function memoryWorld(
     });
   };
 
-  const hasOpenRequest = async (importId: string, besides?: string) => {
+  const hasOpenRequest = async (stored: Stored, besides?: string) => {
+    const importId = stored.row.id;
     const requests = await workflows.requests();
     const leases = await workflows.leases();
 
@@ -721,6 +838,7 @@ export function memoryWorld(
         each.id !== besides &&
         each.subject_id === importId &&
         each.subject_type === "import" &&
+        isCurrent(stored, each) &&
         (["pending", "processing", "failed"].includes(each.status) ||
           (each.status === "dispatched" && each.lease_expires_at !== null)),
     );
@@ -741,12 +859,14 @@ export function memoryWorld(
     return leases.find(({ chunk_size: size }) => size !== null)?.chunk_size;
   };
 
-  const isBeingWritten = async (importId: string) => {
-    const leases = await leasesOf(importId);
+  const isBeingWritten = async (stored: Stored) => {
+    const leases = await leasesOf(stored.row.id);
 
     return leases.some(
-      ({ status, lease_expires_at: ends }) =>
-        status === "leased" && Date.parse(ends ?? "") > Date.now(),
+      ({ status, lease_expires_at: ends, chunk_key: chunk }) =>
+        chunk >= (stored.resumeFirst ?? 1) &&
+        status === "leased" &&
+        Date.parse(ends ?? "") > Date.now(),
     );
   };
 
@@ -790,7 +910,7 @@ export function memoryWorld(
         job: "import",
         kind: running.kind,
         started_at: running.started_at,
-        started_by: "Grace Field",
+        started_by: GRACE,
       };
     }
 
@@ -808,15 +928,16 @@ export function memoryWorld(
   const requestNext = async (
     tenant: string,
   ): Promise<RequestRow | undefined> => {
-    const next = oldestWaiting(tenant)?.row;
+    const waiting = oldestWaiting(tenant);
 
-    if (next === undefined || runningImport(tenant) !== undefined) {
+    if (waiting === undefined || runningImport(tenant) !== undefined) {
       return undefined;
     }
 
     const requests = await workflows.requests();
 
-    const isAsked = await hasOpenRequest(next.id);
+    const next = waiting.row;
+    const isAsked = await hasOpenRequest(waiting);
 
     if (isAsked) {
       return undefined;
@@ -847,12 +968,16 @@ export function memoryWorld(
   ): Promise<RequestRow | undefined> => {
     const { row } = stored;
 
-    if (await hasOpenRequest(row.id)) {
+    if (await hasOpenRequest(stored)) {
       return undefined;
     }
 
     const size = (await chunkSizeOf(row.id)) ?? 1;
-    const chunk = Math.max(Math.ceil(row.handed_out_to / size), 1);
+
+    const chunk =
+      Math.max(Math.ceil(row.handed_out_to / size), 1) +
+      (stored.resumeShift ?? 0);
+
     stored.row = { ...row, look_up_requested: true };
 
     return await workflows.create({
@@ -883,7 +1008,7 @@ export function memoryWorld(
         outcome === "kept" ? saved : !NOTHING_WRITTEN.has(outcome),
     );
 
-    if (hasWritten || partSaved) {
+    if (hasWritten || partSaved || row.saved_before_resume) {
       return "needs_attention";
     }
 
@@ -902,7 +1027,8 @@ export function memoryWorld(
     handedOutTo = stored.row.handed_out_to,
     { unsureRows = 0, partRows = 0 } = {},
   ) => {
-    const partSaved = partRows > 0 || savedPart(stored);
+    const openParts = stored.resumePartRows ?? partRows;
+    const partSaved = openParts > 0 || savedPart(stored);
 
     stored.row = {
       ...stored.row,
@@ -911,7 +1037,7 @@ export function memoryWorld(
       importing_stopped: code,
       handed_out_to: handedOutTo,
       no_result_count: unsureRows,
-      partly_saved_count: partRows,
+      partly_saved_count: openParts,
       finished_at: new Date().toISOString(),
       revision: stored.row.revision + 1,
     };
@@ -990,7 +1116,7 @@ export function memoryWorld(
       return undefined;
     }
 
-    const isWritten = row.handed_out_to > 0 && (await isBeingWritten(row.id));
+    const isWritten = row.handed_out_to > 0 && (await isBeingWritten(stored));
 
     if (!isWritten && !(await hasUnknownRows(stored))) {
       return await endImport(stored, code);
@@ -1018,8 +1144,8 @@ export function memoryWorld(
 
     if (
       !RUNNING.has(row.status) ||
-      (await hasOpenRequest(row.id)) ||
-      (await isBeingWritten(row.id))
+      (await hasOpenRequest(stored)) ||
+      (await isBeingWritten(stored))
     ) {
       return undefined;
     }
@@ -1077,6 +1203,7 @@ export function memoryWorld(
     );
 
     if (
+      !isCurrent(stored, call) ||
       call.status === "processing" ||
       (call.status !== "dead_letter" &&
         (!isNewest || own?.status === "completed")) ||
@@ -1084,7 +1211,7 @@ export function memoryWorld(
         row.status !== "waiting_to_start" &&
         !(ENDED.has(row.status) && call.status === "dead_letter")) ||
       isAtWork ||
-      (await hasOpenRequest(row.id, call.id))
+      (await hasOpenRequest(stored, call.id))
     ) {
       return false;
     }
@@ -1141,6 +1268,26 @@ export function memoryWorld(
     return true;
   };
 
+  const picksAnother = (
+    { file_id: file, file_choice: pick }: Row,
+    mapping: { [key: string]: Json },
+  ): boolean =>
+    pick !== null &&
+    pick.file_id === file &&
+    pick.read_revision === files.readRevisionOf(file) &&
+    ((pick.header_row !== null && pick.header_row !== mapping.header_row) ||
+      (pick.separator !== null && pick.separator !== mapping.separator));
+
+  const isReadingChanged = ({ row, mappings }: Stored): boolean => {
+    const mapping = mappings[(row.mapping_version ?? 0) - 1];
+
+    return (
+      row.confirmed_at === null &&
+      mapping?.confirmed === true &&
+      picksAnother(row, mapping)
+    );
+  };
+
   const request = async (
     tenant: string,
     args: Arguments,
@@ -1168,8 +1315,13 @@ export function memoryWorld(
       return { outcome: "changed_elsewhere" };
     }
 
+    if (isReadingChanged(stored)) {
+      return READING_IS_CHANGED;
+    }
+
     const actorId = people.get(tenant) ?? "";
     const revision = Math.max(row.last_plan_revision, ...plans.keys()) + 1;
+    stored.checker = userOf(tenant);
 
     stored.row = {
       ...row,
@@ -1381,12 +1533,18 @@ export function memoryWorld(
         text.parse(args.p_action),
       );
 
-      change(stored, operation, {
-        ...countsOf(plan),
-        ...(dirty && {
-          edited_plan_revision: whole.parse(args.p_plan_revision),
-        }),
-      });
+      change(
+        stored,
+        operation,
+        "rows_decided",
+        {
+          ...countsOf(plan),
+          ...(dirty && {
+            edited_plan_revision: whole.parse(args.p_plan_revision),
+          }),
+        },
+        user,
+      );
 
       const { revision, id } = stored.row;
       editReceipts.set(operation, {
@@ -1411,9 +1569,145 @@ export function memoryWorld(
       return saved("existing", 0);
     }
 
-    change(stored, operation, countsOf(plan));
+    change(stored, operation, "rows_decided", countsOf(plan), user);
 
     return saved("recorded", decided);
+  };
+
+  const resume = async (
+    tenant: string,
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Promise<Json> => {
+    const { row, outcomes } = stored;
+    const actorId = people.get(tenant) ?? "";
+    const previous = resumptions.get(operation);
+
+    if (steps.has(operation)) {
+      return steps.get(operation) === row.id &&
+        previous?.actorId === actorId &&
+        previous?.revision === args.p_expected_revision
+        ? { outcome: "existing", import: { ...stored.row }, request: null }
+        : { outcome: "changed_elsewhere" };
+    }
+
+    if (row.status === "importing") {
+      return { outcome: "already_running" };
+    }
+
+    if (
+      row.status !== "needs_attention" ||
+      row.importing_stopped === null ||
+      row.plan_revision === null ||
+      row.finished_at === null
+    ) {
+      return { outcome: "already_ended" };
+    }
+
+    if (row.revision !== args.p_expected_revision) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    const plan = stored.plans.get(row.plan_revision);
+
+    const pending = [...(plan?.rows.values() ?? [])]
+      .filter(
+        (staged) => isToWrite(staged) && !outcomes.has(staged.content.ordinal),
+      )
+      .sort((a, b) => a.position - b.position);
+
+    const [first] = pending;
+
+    if (plan?.rows.size !== row.row_count || first === undefined) {
+      return { outcome: "rows_no_longer_kept" };
+    }
+
+    const size = await chunkSizeOf(row.id);
+    const attempts = await workflows.requests();
+
+    let chunk = 2;
+
+    for (const attempt of attempts) {
+      if (
+        attempt.subject_type === "import" &&
+        attempt.subject_id === row.id &&
+        attempt.context.planRevision === row.plan_revision
+      ) {
+        chunk = Math.max(chunk, whole.parse(attempt.context.chunk) + 2);
+      }
+    }
+
+    const filing = await stillFiling(tenant, undefined, row.id);
+
+    if (stored.row !== row) {
+      return { outcome: "already_running" };
+    }
+
+    if (isBusy(tenant) || oldestWaiting(tenant) !== undefined || filing) {
+      return { outcome: "other_import_running" };
+    }
+
+    if (!sameFieldsAtConfirm(stored.leftOut, args.p_left_out_fields)) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    const lost = earlierLosses(stored.leftOut, Math.max(0, ...outcomes.keys()));
+    stored.earlierLosses.push(...lost);
+
+    for (const { field_key: field } of lost) {
+      stored.leftOut.delete(field);
+    }
+
+    stored.resumeFirst = chunk;
+    stored.resumePartRows = row.partly_saved_count;
+    stored.resumeShift =
+      chunk - Math.ceil(first.position / (size ?? first.position));
+    stored.filingGivenUp = false;
+    delete stored.filingStopped;
+    resumptions.set(operation, { actorId, revision: row.revision });
+    change(
+      stored,
+      operation,
+      "import_resumed",
+      {
+        status: "importing",
+        finished_at: null,
+        importing_stopped: null,
+        acting_profile_id: actorId,
+        acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
+        look_up_requested: false,
+        no_result_count: 0,
+        partly_saved_count: 0,
+        part_saved: false,
+        saved_before_resume:
+          row.saved_before_resume ||
+          row.part_saved ||
+          row.written_count + row.filled_in_count + row.kept_saved_count > 0 ||
+          savedPart(stored),
+      },
+      actorId,
+    );
+    const context = { planRevision: row.plan_revision, chunk, actorId };
+
+    const added = await workflows.create({
+      tenantId: tenant,
+      productArea: "imports-migration",
+      workflowName: "workflows/chunk.requested",
+      subject: { type: "import", id: row.id },
+      idempotencyKey: `workflow-chunk/import/${row.id}/${row.plan_revision}/${chunk}/${operation}`,
+      context,
+    });
+
+    if (!added) {
+      throw new Error("The resume request was not recorded");
+    }
+
+    return {
+      outcome: "recorded",
+      import: { ...stored.row },
+      request: { id: added.id, import_id: row.id, context },
+    };
   };
 
   const confirm = async (
@@ -1461,6 +1755,10 @@ export function memoryWorld(
 
     if (row.revision !== args.p_expected_revision) {
       return { outcome: "changed_elsewhere" };
+    }
+
+    if (isReadingChanged(stored)) {
+      return READING_IS_CHANGED;
     }
 
     if (isOutOfDate(row)) {
@@ -1521,7 +1819,7 @@ export function memoryWorld(
     stored.omittedRows = new Set(omitted);
     confirmations.add(operation);
     stored.confirmedRevision = row.revision;
-    change(stored, operation, {
+    change(stored, operation, "import_confirmed", {
       status: waits ? "waiting_to_start" : "importing",
       started_at: waits ? null : new Date().toISOString(),
       confirmed_at: new Date().toISOString(),
@@ -1600,6 +1898,7 @@ export function memoryWorld(
     const { row } = stored;
 
     if (
+      !isCurrent(stored, call) ||
       call.context.actorId !== row.acting_profile_id ||
       (row.status === "waiting_to_start" &&
         (needsLease || call.status === "dead_letter"))
@@ -1753,14 +2052,20 @@ export function memoryWorld(
       };
     }
 
-    change(stored, row.checking_operation_id ?? "", {
-      ...countsOf(plan),
-      ...NO_CHECK,
-      status: "ready_to_review",
-      plan_revision: revision,
-      reviewed_plan_revision: revision,
-      plan_started_at: row.checking_started_at,
-    });
+    change(
+      stored,
+      row.checking_operation_id ?? "",
+      "plan_built",
+      {
+        ...countsOf(plan),
+        ...NO_CHECK,
+        status: "ready_to_review",
+        plan_revision: revision,
+        reviewed_plan_revision: revision,
+        plan_started_at: row.checking_started_at,
+      },
+      stored.checker,
+    );
 
     return {
       data: { outcome: "finished", tenant_id: tenant, row_count: plan.count },
@@ -2041,7 +2346,7 @@ export function memoryWorld(
     }
 
     const size = lease.chunk_size ?? 0;
-    const from = (lease.chunk_key - 1) * size;
+    const from = (lease.chunk_key - 1 - (stored.resumeShift ?? 0)) * size;
 
     const plan = plans.get(row.plan_revision ?? 0);
 
@@ -2182,6 +2487,7 @@ export function memoryWorld(
         from < (row.row_count ?? 0) &&
         row.handed_out_to < from + size
       ) {
+        delete stored.resumePartRows;
         stored.row = { ...stored.row, handed_out_to: from + size };
       }
 
@@ -2192,6 +2498,8 @@ export function memoryWorld(
           row_count: row.row_count,
           is_stopping: isStopping,
           is_filing: ENDED.has(stored.row.status),
+          row_offset: from,
+          resuming: stored.resumeFirst !== undefined,
           is_replay: row.handed_out_to >= from + size,
           plan_revision: row.plan_revision,
           confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,
@@ -2200,6 +2508,13 @@ export function memoryWorld(
           lost_fields: [...stored.leftOut.values()].flatMap((left) =>
             left.reason_code === "right_ended" ? [left.field_key] : [],
           ),
+          lost_before:
+            lease.chunk_key === stored.resumeFirst
+              ? stored.earlierLosses.map((left) => ({
+                  field: left.field_key,
+                  first_row: left.first_row,
+                }))
+              : [],
           required_fields: requiredIn(plan.content),
           rows: planned.flatMap<Json>((staged) => {
             if (
@@ -2246,7 +2561,13 @@ export function memoryWorld(
     }
 
     if (
-      !RUNNING.has(stored.row.status) ||
+      (!RUNNING.has(stored.row.status) &&
+        (stored.row.finished_at === null || held.p_outcomes.length > 0)) ||
+      held.p_outcomes.some(
+        ({ outcome: happened, left_out_fields: leftOut }) =>
+          leftOut !== null &&
+          (happened !== "added" || leftOut.join(",") !== "email"),
+      ) ||
       !held.p_outcomes.every(
         ({
           row_number: wanted,
@@ -2270,6 +2591,7 @@ export function memoryWorld(
     }
 
     const isLost = stored.row.importing_stopped === "authority_lost";
+    const before = outcomes.size;
 
     for (const each of held.p_outcomes) {
       if (
@@ -2277,6 +2599,7 @@ export function memoryWorld(
         (!isLost || !NOTHING_WRITTEN.has(each.outcome))
       ) {
         outcomes.set(each.row_number, each);
+        stored.recordedIn.set(each.row_number, lease.chunk_key);
       }
     }
 
@@ -2312,24 +2635,46 @@ export function memoryWorld(
 
     const ended = isDone ? "done" : "needs_attention";
 
-    stored.row = {
-      ...stored.row,
-      ...counts,
-      revision: stored.row.revision + 1,
-      status: isFinished ? ended : stored.row.status,
-      finished_at: isFinished ? new Date().toISOString() : null,
-      importing_stopped: isFinished ? null : stored.row.importing_stopped,
-    };
+    if (outcomes.size > before) {
+      stored.row = {
+        ...stored.row,
+        ...counts,
+        revision: stored.row.revision + 1,
+        status: isFinished ? ended : stored.row.status,
+        finished_at: isFinished ? new Date().toISOString() : null,
+        importing_stopped: isFinished ? null : stored.row.importing_stopped,
+      };
 
-    if (isFinished) {
-      await requestNext(tenant);
+      if (isFinished) {
+        await requestNext(tenant);
+      }
     }
+
+    const chunkRows = [...plan.rows.values()].filter(
+      ({ position, content }) =>
+        position > from &&
+        position <= from + size &&
+        (stored.resumeFirst === undefined ||
+          stored.recordedIn.get(content.ordinal) === lease.chunk_key),
+    );
+
+    const inChunk = (wanted: RowOutcome["outcome"]) =>
+      chunkRows.filter(
+        ({ content }) => outcomes.get(content.ordinal)?.outcome === wanted,
+      ).length;
 
     return {
       data: {
         outcome: "recorded",
         tenant_id: tenant,
         status: stored.row.status,
+        chunk_counts: {
+          added: inChunk("added"),
+          not_added: inChunk("not_added"),
+          filled_in: inChunk("filled_in"),
+          not_filled_in: inChunk("not_filled_in"),
+          kept: inChunk("kept"),
+        },
         written_count: counts.written_count,
         not_written_count: counts.not_written_count,
       },
@@ -2364,7 +2709,7 @@ export function memoryWorld(
       return { outcome: "changed_elsewhere" };
     }
 
-    if (isCancel && row.handed_out_to > 0) {
+    if (isCancel && (row.handed_out_to > 0 || row.saved_before_resume)) {
       return { outcome: "has_started_saving" };
     }
 
@@ -2372,7 +2717,11 @@ export function memoryWorld(
       ? await endImport(stored, code)
       : await askToStop(stored, code);
 
-    steps.set(operation, row.id);
+    recordStep(
+      stored,
+      operation,
+      isCancel ? "import_cancelled" : "import_stop_asked",
+    );
 
     return {
       outcome: "recorded",
@@ -2388,12 +2737,95 @@ export function memoryWorld(
     };
   };
 
+  const lastRenameOf = ({ activity }: Stored) => {
+    const last = activity.at(-1);
+
+    return last === undefined
+      ? null
+      : {
+          version: last.sequence,
+          renamed_at: "2027-05-01T02:00:00Z",
+          renamed_by_name: names.get(last.actor_id) ?? null,
+        };
+  };
+
+  const rename = (
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+    actor: string,
+  ): Json | undefined => {
+    const { activity } = stored;
+    const name = text.parse(args.p_name);
+
+    const known = [...imports.values()]
+      .flatMap((entry) => entry.activity.map((renamed) => ({ entry, renamed })))
+      .find(({ renamed }) => renamed.operation_id === operation);
+
+    if (
+      known !== undefined &&
+      (known.entry !== stored ||
+        known.renamed.actor_id !== actor ||
+        (known.renamed === activity.at(-1) && stored.row.name !== name))
+    ) {
+      return undefined;
+    }
+
+    if (
+      (known?.renamed.sequence ?? args.p_expected_name_version) !==
+      activity.length
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (known !== undefined || stored.row.name === name) {
+      return answer("existing", stored);
+    }
+
+    stored.row = { ...stored.row, name };
+    activity.push({
+      sequence: activity.length + 1,
+      activity: "renamed",
+      operation_id: operation,
+      actor_id: actor,
+    });
+
+    return answer("recorded", stored);
+  };
+
+  const registered = (
+    tenant: string,
+    wanted: Record<"installation" | "mode" | "source_system", Json>,
+  ) => {
+    const known = [...namespaces.values()].find(
+      (each) =>
+        each.tenant_id === tenant &&
+        each.source_system === wanted.source_system &&
+        each.installation === wanted.installation &&
+        each.mode === wanted.mode,
+    );
+
+    const namespace = known ?? {
+      id: randomUUID(),
+      tenant_id: tenant,
+      environment: "preview",
+      ...wanted,
+    };
+
+    namespaces.set(namespace.id, namespace);
+
+    return {
+      outcome: known === undefined ? "registered" : "existing",
+      namespace,
+    };
+  };
+
   const edit = (
     name: string,
     args: Arguments,
     stored: Stored,
     operation: string,
-  ): Json => {
+  ): Json | undefined => {
     const { row, mappings } = stored;
 
     if (
@@ -2408,7 +2840,7 @@ export function memoryWorld(
       stored.lastEdit = [];
       stored.excluded.clear();
 
-      return change(stored, operation, {
+      return change(stored, operation, "file_recorded", {
         ...planGone(row),
         ...NO_CHECK,
         status: row.status === "draft" ? "checking_file" : row.status,
@@ -2420,7 +2852,35 @@ export function memoryWorld(
       });
     }
 
-    const source = text.nullable().parse(args.p_source_namespace_id ?? null);
+    const sent = sentChoices.safeParse(args.p_columns).data;
+
+    if (sent?.fileChoice) {
+      const choice = {
+        file_id: row.file_id,
+        read_revision: files.readRevisionOf(row.file_id),
+        separator: text.nullable().parse(args.p_separator ?? null),
+        header_row: whole.nullable().parse(args.p_header_row ?? null),
+      };
+
+      return isDeepStrictEqual(choice, row.file_choice)
+        ? answer("existing", stored)
+        : change(stored, operation, "file_choice_saved", {
+            file_choice: choice,
+          });
+    }
+
+    const added =
+      sent?.newSource === undefined
+        ? undefined
+        : registered(row.tenant_id, {
+            source_system: sent.newSource,
+            installation: "main",
+            mode: "live",
+          });
+
+    const source =
+      added?.namespace.id ??
+      text.nullable().parse(args.p_source_namespace_id ?? null);
 
     if (
       source !== null &&
@@ -2435,9 +2895,41 @@ export function memoryWorld(
       throw new Error("A mapping has a separator or a sheet");
     }
 
-    const reset = z
-      .object({ resetEdits: z.literal(true), columns: z.array(z.json()) })
-      .safeParse(args.p_columns);
+    const isConfirmed = args.p_confirmed === true;
+    const isChoice = isConfirmed || sent?.choices === true;
+    const known = mappings[(row.mapping_version ?? 0) - 1];
+
+    const columns = asSent(
+      withAuthor(
+        sent?.columns ?? args.p_columns ?? null,
+        people.get(row.tenant_id) ?? "",
+      ),
+    );
+
+    const unconfirmedNamespace = sent?.choices
+      ? (source ?? row.source_namespace_id)
+      : null;
+
+    const namespaceId = isConfirmed ? source : unconfirmedNamespace;
+
+    const isSame =
+      known !== undefined &&
+      !sent?.resetEdits &&
+      known.header_row === args.p_header_row &&
+      known.separator === (args.p_separator ?? null) &&
+      known.text_encoding === (args.p_text_encoding ?? null) &&
+      known.sheet === (sheet?.ordinal ?? null) &&
+      (isChoice
+        ? isDeepStrictEqual(known.columns, columns) &&
+          row.source_namespace_id === namespaceId &&
+          (known.confirmed === true || !isConfirmed)
+        : isDeepStrictEqual(asRead(known.columns ?? []), asRead(columns)));
+
+    if (isSame) {
+      return !isChoice && picksAnother(row, known)
+        ? change(stored, operation, "header_confirmed", { file_choice: null })
+        : answer("existing", stored);
+    }
 
     const current = stored.plans.get(row.plan_revision ?? 0);
 
@@ -2445,9 +2937,13 @@ export function memoryWorld(
       (stored.edits.length ||
         stored.excluded.size ||
         (current && hasCorrections(current))) &&
-      !reset.success
+      !sent?.resetEdits
     ) {
-      return { outcome: "changed_elsewhere" };
+      if (added?.outcome === "registered") {
+        namespaces.delete(added.namespace.id);
+      }
+
+      return undefined;
     }
 
     stored.edits = [];
@@ -2461,14 +2957,9 @@ export function memoryWorld(
       text_encoding: args.p_text_encoding ?? null,
       sheet: sheet?.ordinal ?? null,
       sheet_name: sheet?.name ?? null,
-      columns: withAuthor(
-        reset.success ? reset.data.columns : (args.p_columns ?? null),
-        people.get(row.tenant_id) ?? "",
-      ),
-      confirmed: args.p_confirmed ?? null,
+      columns,
+      confirmed: isConfirmed,
     });
-
-    const namespaceId = args.p_confirmed === true ? source : null;
 
     const reviewedSheetName = (record: Stored): string | null => {
       const plan = record.plans.get(record.row.reviewed_plan_revision ?? 0);
@@ -2494,17 +2985,85 @@ export function memoryWorld(
         ? row.reviewed_plan_revision
         : null;
 
-    return change(stored, operation, {
-      ...planGone(row),
-      ...NO_CHECK,
-      mapping_version: mappings.length,
-      source_namespace_id: namespaceId,
-      reviewed_plan_revision: nextReviewed,
-      ...(reset.success && {
-        edits_set_aside_revision: row.reviewed_plan_revision,
-      }),
-      ...(nextReviewed === null && { replaced_counts: null }),
-    });
+    const unconfirmedStep = sent?.choices
+      ? "columns_saved"
+      : "header_confirmed";
+
+    return change(
+      stored,
+      operation,
+      isConfirmed ? "columns_confirmed" : unconfirmedStep,
+      {
+        ...planGone(row),
+        ...NO_CHECK,
+        ...(!isChoice && { file_choice: null }),
+        mapping_version: mappings.length,
+        source_namespace_id: namespaceId,
+        reviewed_plan_revision: nextReviewed,
+        ...(sent?.resetEdits && {
+          edits_set_aside_revision: row.reviewed_plan_revision,
+        }),
+        ...(nextReviewed === null && { replaced_counts: null }),
+      },
+    );
+  };
+
+  const historyOf = (stored: Stored, viewer: string): Json => {
+    const { row } = stored;
+
+    const kindOf = ({ step, operation }: StoredStep) => {
+      if (
+        step === "file_recorded" &&
+        files.isReadAgain(row.file_id, operation)
+      ) {
+        return "file_read_again";
+      }
+
+      const action = editReceipts.get(operation)?.action;
+
+      return step === "rows_decided" &&
+        action !== undefined &&
+        !action.startsWith("exclude")
+        ? "rows_corrected"
+        : step;
+    };
+
+    const done = stored.history.map((each) => ({
+      ...each,
+      kind: kindOf(each),
+    }));
+
+    if (row.checking_started_at !== null) {
+      done.push({
+        step: "check_asked",
+        kind: "check_asked",
+        actor: stored.checker ?? "",
+        at: row.checking_started_at,
+        revision: row.revision,
+        operation: "",
+      });
+    }
+
+    const merged: ((typeof done)[number] & { firstAt: string })[] = [];
+
+    for (const each of done) {
+      const last = merged.at(-1);
+
+      if (last?.kind === each.kind && last.actor === each.actor) {
+        merged[merged.length - 1] = { ...each, firstAt: last.firstAt };
+      } else {
+        merged.push({ ...each, firstAt: each.at });
+      }
+    }
+
+    return merged.map(({ kind, actor, at, firstAt, revision }) => ({
+      kind,
+      name: names.get(actor) ?? null,
+      yours: actor === viewer,
+      first_at: firstAt,
+      last_at: at,
+      revision,
+    }));
   };
 
   const shownStatus = async ({ row }: Stored) => {
@@ -2544,13 +3103,15 @@ export function memoryWorld(
         outcome: "found",
         import: { ...row },
         ...summaryOf(stored),
-        started_by_name: "Grace Field",
+        started_by_name: names.get(stored.startedBy) ?? null,
+        history: historyOf(stored, userOf(row.tenant_id)),
+        last_rename: lastRenameOf(stored),
         shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
-        stopped_for:
-          row.importing_stopped === "authority_lost" ? "Grace Field" : null,
+        stopped_for: row.importing_stopped === "authority_lost" ? GRACE : null,
         people: isCounted && plan !== undefined ? peopleIn(plan) : null,
         waits_for: waitsFor(stored),
+        reading_changed: isReadingChanged(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mapping
           ? {
@@ -2561,9 +3122,18 @@ export function memoryWorld(
                 !!(plan && hasCorrections(plan)),
             }
           : null,
-        left_out_fields: [...stored.leftOut.values()].map((left) => ({
-          ...left,
-        })),
+        left_out_fields: [
+          ...[...stored.leftOut.values()].filter(
+            ({ first_row: at }) => at === null,
+          ),
+          ...stored.earlierLosses,
+          ...[...stored.leftOut.values()].filter(
+            ({ first_row: at }) => at !== null,
+          ),
+        ].map((left) => ({ last_row: null, ...left })),
+        ...(row.status === "needs_attention" && {
+          resume_fields: plan ? mappedFieldsIn(plan.content) : [],
+        }),
       };
     }
 
@@ -2631,7 +3201,8 @@ export function memoryWorld(
           kind: entry.row.kind,
           name: entry.row.name,
           status: entry.row.status,
-          started_by_name: null,
+          started_by_name: names.get(entry.startedBy) ?? null,
+          last_rename: lastRenameOf(entry),
           created_at: "2026-11-04T03:42:00Z",
           row_count: entry.row.row_count,
           ...summaryOf(entry),
@@ -2684,7 +3255,12 @@ export function memoryWorld(
           partly_saved_count: 0,
           look_up_requested: false,
           part_saved: false,
+          saved_before_resume: false,
+          file_choice: null,
         },
+        startedBy: userOf(tenant),
+        history: [],
+        activity: [],
         mappings: [],
         plans: new Map(),
         edits: [],
@@ -2693,12 +3269,15 @@ export function memoryWorld(
         excluded: new Set(),
         decisions: [],
         outcomes: new Map(),
+        recordedIn: new Map(),
         duplicates: new Map(),
         leftOut: new Map(),
+        earlierLosses: [],
         omittedRows: new Set(),
       };
 
       imports.set(`${tenant}/${operation}`, stored);
+      recordStep(stored, operation, "draft_started");
 
       return answer("recorded", stored);
     }
@@ -2724,6 +3303,9 @@ export function memoryWorld(
         user: staff.get(tenant)?.userId ?? "",
         assignment: staff.get(tenant)?.assignmentId ?? "",
       },
+      recordLetters: () => {
+        change(stored, randomUUID(), "letters_confirmed", {});
+      },
       recordFile: (file: Arguments) => {
         const chosenSheet = text
           .nullable()
@@ -2748,6 +3330,10 @@ export function memoryWorld(
           stored,
           text.parse(file.p_operation_id),
         );
+
+        if (savedFile === undefined) {
+          throw new Error("The file is not recorded");
+        }
 
         if (
           chosenSheet !== null &&
@@ -2801,8 +3387,16 @@ export function memoryWorld(
       return undefined;
     }
 
+    if (name === "rename_data_import") {
+      return rename(args, stored, operation, staff.get(tenant)?.userId ?? "");
+    }
+
     if (isUploadCommand(name)) {
       return await files.human(name, args, fileCall);
+    }
+
+    if (name === "resume_data_import") {
+      return await resume(tenant, args, stored, operation);
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {
@@ -2942,26 +3536,7 @@ export function memoryWorld(
       mode: args.p_mode ?? null,
     };
 
-    const known = own.find(
-      (each) =>
-        each.source_system === wanted.source_system &&
-        each.installation === wanted.installation &&
-        each.mode === wanted.mode,
-    );
-
-    const namespace = known ?? {
-      id: randomUUID(),
-      tenant_id: tenant,
-      environment: "preview",
-      ...wanted,
-    };
-
-    namespaces.set(namespace.id, namespace);
-
-    return {
-      outcome: known === undefined ? "registered" : "existing",
-      namespace,
-    };
+    return registered(tenant, wanted);
   };
 
   return {
@@ -2974,6 +3549,12 @@ export function memoryWorld(
           : ((await work(name, given(args))) ??
             (await workflows.rpc(name, args))),
     },
+    activity: async (importId) =>
+      await Promise.resolve(
+        [...imports.values()]
+          .filter(({ row }) => row.id === importId)
+          .flatMap(({ activity }) => activity.map((entry) => ({ ...entry }))),
+      ),
     outcomes: async (importId) =>
       await Promise.resolve(
         [...imports.values()]
@@ -3016,15 +3597,12 @@ export function memoryWorld(
       return await Promise.resolve(colleague);
     },
     replaceStaff: async (tenant) => {
-      const colleague = newMember();
-      staff.set(tenant, colleague);
-      people.set(tenant, randomUUID());
-      members.set(colleague.assignmentId, {
-        tenant,
-        userId: colleague.userId,
-      });
+      const sitDown = enlist(tenant, GRACE);
+      sitDown();
       await Promise.resolve();
     },
+    addStaff: async (tenant, name) =>
+      await Promise.resolve(enlist(tenant, name)),
     endAssignment: async (tenant) => {
       members.delete(staff.get(tenant)?.assignmentId ?? "");
       await Promise.resolve();
@@ -3075,8 +3653,19 @@ export function memoryWorld(
           .parse([
             files.recorded(),
             ...[...imports.values()].map(
-              ({ row, mappings, plans, decisions, outcomes, duplicates }) => [
+              ({
+                row,
+                history,
+                activity,
+                mappings,
+                plans,
+                decisions,
+                outcomes,
+                duplicates,
+              }) => [
                 { ...row },
+                history.map((step) => ({ ...step })),
+                activity.map((entry) => ({ ...entry })),
                 mappings,
                 [...plans.values()].map(({ content, rows, held }) => [
                   content,

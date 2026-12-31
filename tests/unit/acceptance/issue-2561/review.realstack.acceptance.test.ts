@@ -915,6 +915,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_operation_id: randomUUID(),
         p_import_id: id,
         p_expected_revision: revision,
+        p_expected_name_version: 0,
+        p_name: "Spring letter",
         p_plan_revision: 1,
         p_may_wait: true,
         p_wish: "cancel",
@@ -975,8 +977,10 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "record_data_import_columns",
       "record_data_import_file",
       "record_data_import_upload_part",
+      "rename_data_import",
       "request_data_import_file_read",
       "request_data_import_plan",
+      "resume_data_import",
       "stage_data_import_rows",
       "start_data_import",
       "start_data_import_upload",
@@ -1114,6 +1118,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         records: [
           {
             record_id: recordIdOf("Mailbox2x"),
+            left_out_fields: null,
             reason_code: "shared_mailbox",
             refused_choice: null,
             address_from_service: false,

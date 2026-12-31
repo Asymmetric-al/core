@@ -30,6 +30,7 @@ export interface Refused {
   readonly outcome: "refused";
   readonly code: OutcomeCode;
   readonly rowLimit?: number;
+  readonly advice?: { readonly happened: string; readonly nextStep: string };
 }
 
 export const refuse = (code: OutcomeCode): Refused => ({

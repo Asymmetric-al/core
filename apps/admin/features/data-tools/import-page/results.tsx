@@ -13,7 +13,7 @@ import { useId, useState } from "react";
 
 import { Counts } from "./counts";
 import { isEnded } from "./ended-banner";
-import { EndImport } from "./end-import";
+import { RunAction } from "./end-import";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
@@ -207,15 +207,12 @@ export function Results({
           <TryAgain query={{ refetch: readImportAgain }} />
         </div>
       ) : null}
-      {end === null ? null : (
-        <EndImport
-          key={end.wish}
-          importId={view.id}
-          end={end}
-          busy={busy}
-          change={change}
-        />
-      )}
+      <RunAction
+        key={end?.wish ?? "resume"}
+        view={view}
+        busy={busy}
+        change={change}
+      />
       {words === undefined || (ended && done === 0) ? null : (
         <div className="flex flex-col gap-2">
           <Progress

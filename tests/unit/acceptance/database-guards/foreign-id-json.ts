@@ -176,6 +176,7 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
+  "resume_data_import.left_out_fields": importFields,
   "confirm_data_import.omitted_rows": {
     namesNoRow:
       "Line numbers within the current plan. They cannot name another import or tenant.",

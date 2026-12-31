@@ -83,7 +83,13 @@ const draft = (
       status: { code: "draft", label: "Draft" },
       groups: [],
       plan: null,
-      prepared: { file, mapping: null, fields: [], lockedFields: [] },
+      prepared: {
+        file,
+        mapping: null,
+        picked: null,
+        fields: [],
+        lockedFields: [],
+      },
       ...changes,
     },
   );

@@ -3,7 +3,7 @@
 import { pageVideo, prose } from "../../../fixtures/existing-page-text";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { isObjectValue } from "../../../../packages/ui/lib/guards";
 
@@ -49,6 +49,8 @@ function richText(text: string) {
   };
 }
 
+const galleryImage = { id: "garden", alt: "School garden" };
+
 /** One filled block of every registered type, keyed by type. */
 const EXAMPLE_BLOCKS = {
   hero: {
@@ -72,6 +74,7 @@ const EXAMPLE_BLOCKS = {
     media: { alt: "Feature image" },
     mediaCaption: "Feature caption",
   },
+  gallery: { blockType: "gallery", images: [galleryImage, galleryImage] },
   "call-to-action": {
     blockType: "call-to-action",
     headline: "Call headline",
@@ -113,8 +116,10 @@ const EXAMPLE_BLOCKS = {
   },
 } as const;
 
+const { gallery, ...textBlocks } = EXAMPLE_BLOCKS;
+
 /** Text that proves each block rendered its own content. */
-const EXPECTED_TEXT: Record<keyof typeof EXAMPLE_BLOCKS, string[]> = {
+const EXPECTED_TEXT: Record<keyof typeof textBlocks, string[]> = {
   hero: ["Since 1990", "Hero headline", "Hero subheading", "Give now"],
   "rich-text": ["Rich text heading", "Rich text body"],
   "media-feature": ["Feature title", "Feature body", "Feature caption"],
@@ -251,7 +256,7 @@ describe("public block registry", () => {
     expect(new Set(PUBLIC_BLOCK_TYPES).size).toBe(PUBLIC_BLOCK_TYPES.length);
   });
 
-  it.each(Object.values(EXAMPLE_BLOCKS).map((block) => block.blockType))(
+  it.each(Object.values(textBlocks).map((block) => block.blockType))(
     "renders a %s block through the registry",
     (type) => {
       render(
@@ -268,6 +273,24 @@ describe("public block registry", () => {
       }
     },
   );
+
+  it("renders a gallery with both occurrences of a repeated picture and no key warning", () => {
+    using errors = vi.spyOn(console, "error");
+
+    render(
+      <>
+        {renderPublicBlocks([gallery], {
+          keyPrefix: "page",
+          surface,
+        })}
+      </>,
+    );
+
+    expect(screen.getAllByRole("img", { name: "School garden" })).toHaveLength(
+      2,
+    );
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+  });
 
   it("uses a list, nested headings and safe links in cards", () => {
     render(

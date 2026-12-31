@@ -9,11 +9,12 @@ import {
   LIST_WORDS,
   LISTED_KIND_WORDS,
   momentIn,
+  renamedOf,
   resultOf,
   statusLabel,
 } from "./import-list-words";
 import { createImportQueries } from "./import-queries";
-import { answered } from "./import-records";
+import { answered, renameSchema } from "./import-records";
 import { STATUS_WORDS } from "./import-words";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -38,6 +39,7 @@ const listedSchema = z.object({
       name: z.string(),
       status: z.string(),
       started_by_name: z.string().nullable(),
+      last_rename: renameSchema,
       created_at: z.string(),
       row_count: count.nullable(),
       outcomes: z.record(z.string(), count).nullable(),
@@ -58,6 +60,7 @@ const rowOf = (
   kind: { code: row.kind, label: LISTED_KIND_WORDS[row.kind] },
   status: { code: row.status, label: statusLabel(row.status) },
   startedBy: row.started_by_name ?? LIST_WORDS.noStarterName,
+  renamed: renamedOf(row.last_rename, timeZone),
   when: momentIn(row.created_at, timeZone),
   rows: row.row_count,
   ...resultOf(row, timeZone),

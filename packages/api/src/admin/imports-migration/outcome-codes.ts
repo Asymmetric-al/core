@@ -4,7 +4,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
-import { SIGNED_OUT } from "./data-tools-words";
+import { SIGNED_OUT, SUSPENDED_IMPORT } from "./data-tools-words";
 
 export interface Outcome {
   readonly status: number;
@@ -61,6 +61,11 @@ export const OUTCOMES = {
     reason: "The review date has to be a later day than today.",
     nextStep: "Choose a day after today.",
   },
+  name_needed: {
+    status: 400,
+    reason: "A name is needed.",
+    nextStep: "Write a name for this import.",
+  },
   changed_elsewhere: {
     status: 409,
     reason: "Something here changed after you opened this page.",
@@ -101,6 +106,11 @@ export const OUTCOMES = {
     status: 409,
     reason: "Import reversal is switched off for this ministry.",
     nextStep: "Switch import reversal on first.",
+  },
+  organization_suspended: {
+    status: 403,
+    reason: SUSPENDED_IMPORT,
+    nextStep: "Check the import when your ministry has access again.",
   },
   authority_lost: {
     status: 403,
@@ -391,6 +401,16 @@ export const OUTCOMES = {
     reason: "Another import is running for your ministry.",
     nextStep: "Try again when it has finished.",
   },
+  already_running: {
+    status: 409,
+    reason: "Someone has already continued this import.",
+    nextStep: "Refresh the page to follow its progress.",
+  },
+  rows_no_longer_kept: {
+    status: 409,
+    reason: "The rows left in this import are no longer available.",
+    nextStep: "Start a new import with the rows that are still missing.",
+  },
   import_ended: {
     status: 409,
     reason: "This import is already over.",
@@ -449,12 +469,24 @@ export const FRESH_PROOF_REQUIRED =
 
 const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
 
+const changedSchema = z.object({ happened: z.string(), nextStep: z.string() });
+
 export function refusal(
   code: OutcomeCode,
   present?: SafeOutcome["present"],
   rowLimit?: number,
 ): ApiHttpError {
-  const { status, reason, nextStep } = OUTCOMES[code];
+  const { status, ...said } = OUTCOMES[code];
+
+  const changed =
+    code === "changed_elsewhere" ||
+    code === "check_out_of_date" ||
+    code === "access_refused"
+      ? changedSchema.safeParse(present).data
+      : undefined;
+
+  const reason = changed?.happened ?? said.reason;
+  const nextStep = changed?.nextStep ?? said.nextStep;
 
   return new ApiHttpError(
     status,

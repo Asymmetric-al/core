@@ -352,6 +352,7 @@ const batch = async (count: number, address = "aa@BB@file") => {
               changes: null,
               refused_choice: null,
               refused_fields: null,
+              left_out_fields: null,
               decision: null,
               decision_id: null,
               decided_by_viewer: null,

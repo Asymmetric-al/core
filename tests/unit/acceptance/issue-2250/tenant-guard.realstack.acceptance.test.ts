@@ -124,6 +124,11 @@ const GRANTEES = `(select coalesce(string_agg(distinct case when a.grantee = 0 t
 
 const GUARD_REACH = readGuardReach();
 
+const RUN_BY_THEIR_OWNER_ONLY = new Set([
+  "public.create_imported_person",
+  "tenant_guard.create_imported_person",
+]);
+
 /**
  * Catalog checks, one block each: "title" line, SQL returning one column `v`,
  * then "=> expected v". Blocks are separated by a blank line.
@@ -412,7 +417,16 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     for (const fn of fns) {
       let expected: string[];
 
-      if (fn.f.startsWith("tenant_guard.") && fn.owner === "tenant_guard")
+      if (RUN_BY_THEIR_OWNER_ONLY.has(fn.f)) {
+        expected = [
+          fn.f.startsWith("tenant_guard.")
+            ? "tenant_guard definer sp=true acl=true -"
+            : "postgres invoker sp=true acl=true -",
+        ];
+      } else if (
+        fn.f.startsWith("tenant_guard.") &&
+        fn.owner === "tenant_guard"
+      )
       // An entry point: one lane, never both, never PUBLIC or anon.
       {
         expected = ["authenticated", "service_role"].map(
