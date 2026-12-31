@@ -787,7 +787,7 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
   v_capability := CASE p_action
-    WHEN 'import_rows_downloaded' THEN 'imports.commit'
+    WHEN 'import_rows_downloaded' THEN 'imports.prepare'
     WHEN 'crm_export_created' THEN 'admin.reports.view'
     WHEN 'support_report_exported' THEN 'admin.dashboard.access'
     WHEN 'receipt_file_downloaded' THEN 'admin.gifts.manage'
