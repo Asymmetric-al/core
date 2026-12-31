@@ -625,6 +625,10 @@ const usualAnswer = (address: string, body: string): Response => {
     return Response.json({ separator: ",", rows: [] });
   }
 
+  if (address === "GET reversal") {
+    return refuse("access_refused");
+  }
+
   if (address.startsWith("GET")) {
     return Response.json(view);
   }
