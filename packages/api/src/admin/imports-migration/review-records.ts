@@ -16,6 +16,7 @@ const matchSchema = z.object({
   record_id: z.guid().nullable(),
   multiple: z.boolean().optional(),
   refused_choice: z.enum(ROW_CHOICES).nullable(),
+  left_out_fields: z.tuple([z.literal("email")]).nullable(),
   address_from_service: z.boolean(),
 });
 
@@ -85,6 +86,13 @@ const reviewRecordsSchema = z.object({
 export type ReviewRecord = z.output<
   typeof reviewRecordsSchema
 >["records"][number];
+
+const resumeMatchesSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  match_ids: z.array(z.guid()),
+  left_out_fields: z.array(z.string()),
+});
 
 const duplicatesSchema = z.object({
   outcome: z.literal("found"),
@@ -181,6 +189,19 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_outcome: wanted.outcome ?? null,
             p_after_row: wanted.afterRow,
             p_limit: wanted.limit,
+          }),
+        ),
+      ),
+
+    readResumeMatches: async (importId: string, planRevision: number) =>
+      own(
+        answered(
+          resumeMatchesSchema,
+          await review.readRecords({
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+            p_group: null,
+            p_outcome: "awaiting_resume",
           }),
         ),
       ),

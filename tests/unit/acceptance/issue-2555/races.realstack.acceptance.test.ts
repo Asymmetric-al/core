@@ -13,7 +13,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
-import { asService } from "../issue-2547/database-world";
+import { asService, asServiceWithin } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import {
   MATCHES,
@@ -25,7 +25,7 @@ import {
   toReview,
   turnOn,
 } from "../issue-2557/harness";
-import { peopleFile } from "../issue-2557/job-scenarios";
+import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
 import {
   addBatch,
   callAs,
@@ -210,6 +210,130 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
 
     return answer;
   };
+
+  const atRetention = async () => {
+    const world = await setup();
+    const s = await confirmedImport(world, peopleFile(101), 1);
+    await s.start();
+    const event = s.box.events.shift();
+
+    if (!event) {
+      throw new Error("Missing the first import batch");
+    }
+
+    await s.run(event);
+
+    const stopped = saved(
+      await s.commands.end(s.caller(), {
+        operationId: randomUUID(),
+        importId: s.id,
+        wish: "stop",
+      }),
+    );
+
+    expect(stopped).toMatchObject({
+      status: "needs_attention",
+      written: 100,
+    });
+    await age(db, s.id, 30);
+    await setting(world, "run_staging", "deleting");
+    const { deletion } = await sweepOf(world);
+    const args = deletion(s.id);
+    const request = target(stopped);
+
+    return { world, s, args, request, stopped };
+  };
+
+  it("refuses staff resume when just part of the staging rows were swept", async () => {
+    await withReports(async () => {
+      const { s, args, request } = await atRetention();
+      await asService(db, "delete_import_sweep_artifact", {
+        ...args,
+        p_piece: 40,
+      });
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+      ).resolves.toBe(61);
+      await expect(
+        s.commands.resume(s.caller(), request),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "rows_no_longer_kept",
+      });
+      await expect(s.view()).resolves.toMatchObject({
+        status: { code: "needs_attention" },
+      });
+    });
+  });
+
+  it("keeps the rows when staff resume wins the race at day 30", async () => {
+    await withReports(async () => {
+      const { s, args, world, request, stopped } = await atRetention();
+      await other.query("begin");
+
+      const resumed = await callAs(
+        other,
+        world.staffOf(world.A),
+        "resume_data_import",
+        {
+          p_tenant_id: world.A,
+          p_operation_id: request.operationId,
+          p_import_id: s.id,
+          p_expected_revision: stopped.revision,
+          p_left_out_fields: [],
+        },
+      );
+
+      try {
+        expect(resumed).toMatchObject({ data: { outcome: "recorded" } });
+
+        const deleting = asService(db, "delete_import_sweep_artifact", args);
+
+        await expect(waits(deleting)).resolves.toBe("waits");
+        await other.query("commit");
+        await expect(deleting).resolves.toMatchObject({
+          data: { outcome: "kept" },
+        });
+      } finally {
+        await other.query("rollback");
+      }
+
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+      ).resolves.toBe(101);
+    });
+  });
+
+  it("refuses staff resume when deletion wins the race at day 30", async () => {
+    await withReports(async () => {
+      const { s, args, request } = await atRetention();
+      await other.query("begin");
+
+      const deleted = await asServiceWithin(
+        other,
+        "delete_import_sweep_artifact",
+        args,
+      );
+
+      try {
+        expect(deleted).toMatchObject({ data: { outcome: "deleted" } });
+        const resuming = s.commands.resume(s.caller(), request);
+        await expect(waits(resuming)).resolves.toBe("waits");
+        await other.query("commit");
+        await expect(resuming).resolves.toMatchObject({
+          outcome: "refused",
+          code: "rows_no_longer_kept",
+        });
+        await expect(s.view()).resolves.not.toHaveProperty("resume.remaining");
+      } finally {
+        await other.query("rollback");
+      }
+
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+      ).resolves.toBe(0);
+    });
+  });
 
   it("keeps a draft that is confirmed while the sweep comes for it", async () => {
     await withReports(async () => {

@@ -6,6 +6,7 @@ import { assertCrmTenantAccess } from "../../../crm/auth/access";
 import type { ActorContext } from "../../../crm/types";
 import { staffRefusalError } from "../../../identity/staff-refusal";
 import { ApiHttpError } from "../../../shared/api-http-error";
+import type { ImportWrite } from "../../imports-migration/import-owners";
 
 const text = z.string().optional();
 
@@ -106,7 +107,7 @@ export interface CreateCrmPersonOptions {
 
 export interface CreateImportedPersonOptions {
   readonly client: RpcClient;
-  readonly tenantId: string;
+  readonly fence: ImportWrite["fence"];
   readonly actingProfileId: string;
   readonly importId: string;
   readonly row: number;
@@ -187,7 +188,7 @@ export async function createCrmPerson({
 
 export async function createImportedPerson({
   client,
-  tenantId,
+  fence,
   actingProfileId,
   importId,
   row,
@@ -203,10 +204,12 @@ export async function createImportedPerson({
   return readAnswer(
     importAnswerSchema,
     await client.rpc(
-      "create_imported_person",
-      rpcArgs("create_imported_person", {
-        p_expected_tenant_id: tenantId,
+      "write_imported_person",
+      rpcArgs("write_imported_person", {
+        p_dispatch_request_id: fence.dispatchRequestId,
+        p_fencing_token: fence.fencingToken,
         p_import_id: importId,
+        p_plan_revision: fence.planRevision,
         p_row_number: row,
         p_acting_profile_id: actingProfileId,
         p_values: parsed.data,

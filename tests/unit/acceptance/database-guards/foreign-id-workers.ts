@@ -615,6 +615,7 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "public.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "public.record_import_storage_hold(uuid, bigint, uuid, text)",
       "public.stage_import_chunk(uuid, bigint, bigint, bigint, jsonb, boolean)",
+      "public.write_imported_person(uuid, bigint, uuid, integer, integer, uuid, jsonb, uuid[])",
       "tenant_guard.apply_import_chunk(uuid, uuid, bigint)",
       "tenant_guard.claim_import_chunk(uuid, text, uuid)",
       "tenant_guard.claim_import_purge(uuid, uuid)",
@@ -623,6 +624,7 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "tenant_guard.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "tenant_guard.record_import_storage_hold(uuid, uuid, bigint, uuid, text)",
       "tenant_guard.stage_import_chunk(uuid, uuid, bigint, bigint, bigint, jsonb, boolean)",
+      "tenant_guard.write_imported_person(uuid, uuid, bigint, uuid, integer, integer, uuid, jsonb, uuid[])",
     ],
   ],
   [
@@ -1336,10 +1338,6 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
       namesNoRow: "Stripe refund status payload",
       value: { status: "succeeded" },
     },
-    "create_imported_person.values": {
-      namesNoRow: "Imported contact field values for a new CRM person",
-      value: [{ field: "first_name", value: "Sweep" }],
-    },
     "decide_import_review_rows.rows": {
       namesNoRow: "Row review choices for the anchored import",
       value: [],
@@ -1588,6 +1586,10 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
     "upsert_eve_engineering_finding.safe_evidence": {
       namesNoRow: "Redacted monitor finding evidence stored verbatim",
       value: { repository: "Asymmetric-al/core" },
+    },
+    "write_imported_person.values": {
+      namesNoRow: "Imported contact field values for a new CRM person",
+      value: [{ field: "first_name", value: "Sweep" }],
     },
   }),
 );

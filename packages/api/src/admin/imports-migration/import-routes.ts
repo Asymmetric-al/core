@@ -123,6 +123,26 @@ export const columns = withImportsOperation(
     }),
 );
 
+export const saveColumns = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().saveColumns({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const saveFileChoice = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().saveFileChoice({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const plan = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().plan({
@@ -190,6 +210,25 @@ export const confirm = withImportsOperation(
     await handlers().confirm({
       subject: accessSubject(auth),
       assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const resume = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().resume({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const rename = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().rename({
+      subject: accessSubject(auth),
       request,
       client: sessionClient,
     }),

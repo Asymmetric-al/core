@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import * as pg from "pg";
 import {
   afterAll,
@@ -13,6 +15,7 @@ import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { LEDGER } from "../issue-2547/database-world";
+import { claimArgs, dataOf, deliver, LEASE_LOST } from "../issue-2547/harness";
 import {
   checkRows,
   MATCHES,
@@ -25,7 +28,13 @@ import {
   turnOn,
   pressConfirm,
 } from "../issue-2557/harness";
-import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
+import {
+  confirmedImport,
+  failingOnce,
+  nextEvent,
+  peopleFile,
+  recordArgs,
+} from "../issue-2557/job-scenarios";
 import { codeOf, realWorld } from "../issue-2557/real-world";
 import { fileOf, knownPeople } from "../issue-2561/people";
 import { REVIEWED_RULES } from "./artifact-tables";
@@ -229,6 +238,223 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
   });
 
   describe("deleting", () => {
+    it("refuses to guess a historical chunk after its positions expire", async () => {
+      const { world, sweeps } = await setup();
+      const s = await confirmedImport(world, peopleFile(3), 1);
+      await s.start();
+      const event = nextEvent(s);
+      const request = z.string().parse(event.data.dispatchRequestId);
+
+      const claimed = await world.work.rpc("claim_workflow_chunk", {
+        ...claimArgs(world.A, request),
+        p_chunk_size: 2,
+      });
+
+      const { fencing_token: token } = z
+        .object({ fencing_token: z.number() })
+        .parse(dataOf(claimed));
+
+      await db.query(
+        `insert into ${T("row_outcomes")} (tenant_id, environment, import_id, row_number,
+                                         outcome, added_record_id, reason_code, retention_class)
+         select tenant_id, environment, import_id, row_number,
+                case when position = 1 then 'not_added' else 'added' end,
+                case when position <> 1 then gen_random_uuid() end,
+                case when position = 1 then 'owner_refused' end, 'run_evidence'
+           from ${T("staged_rows")} where import_id = $1`,
+        [s.id],
+      );
+      await db.query(
+        `update ${T("imports")} set status = 'needs_attention', written_count = 2,
+                not_written_count = 1, finished_at = clock_timestamp() where id = $1`,
+        [s.id],
+      );
+
+      const read = async () =>
+        await world.work.rpc(
+          "record_import_outcomes",
+          recordArgs(request, token, []),
+        );
+
+      await expect(read()).resolves.toMatchObject({
+        data: { chunk_counts: { added: 1, not_added: 1 } },
+      });
+      await age(db, s.id, 31);
+      await sweeps.startDeleting("run_staging");
+      await sweeps.sweep();
+      await expect(stagingOf(s.id)).resolves.toBe(0);
+      await expect(read()).resolves.toMatchObject({
+        code: "55000",
+        message: "imports: incomplete chunk evidence",
+      });
+      await world.work.expireLeases();
+      await expect(s.run(event)).rejects.toThrow("unexpected_failure");
+      expect(s.asked).toEqual([]);
+      const leases = await world.work.leases();
+
+      expect(
+        leases.find((lease) => lease.dispatch_request_id === request),
+      ).toMatchObject({
+        status: "leased",
+        result: null,
+      });
+    });
+
+    it("requires the current fence and live authority even after full cleanup", async () => {
+      const { world, sweeps } = await setup();
+      const s = await confirmedImport(world, peopleFile(3), 1);
+      await s.start();
+      const event = nextEvent(s);
+      const request = z.string().parse(event.data.dispatchRequestId);
+
+      const broken = failingOnce(
+        world.work,
+        "complete_workflow_chunk",
+        "before",
+      );
+
+      await expect(deliver(broken, s.job, s.box, event)).rejects.toThrow(
+        "complete_workflow_chunk_failed",
+      );
+      await age(db, s.id, 31);
+      await sweeps.startDeleting("run_staging");
+      await sweeps.sweep();
+      await expect(stagingOf(s.id)).resolves.toBe(0);
+      await world.work.expireLeases();
+
+      const claimed = await world.work.rpc(
+        "claim_workflow_chunk",
+        claimArgs(world.A, request),
+      );
+
+      const { fencing_token: token } = z
+        .object({ fencing_token: z.number() })
+        .parse(dataOf(claimed));
+
+      const read = async (fence: number) =>
+        await world.work.rpc(
+          "record_import_outcomes",
+          recordArgs(request, fence, []),
+        );
+
+      await expect(read(token - 1)).resolves.toEqual(LEASE_LOST);
+      await expect(read(token)).resolves.toMatchObject({
+        data: { chunk_counts: { added: 3, not_added: 0 } },
+      });
+      await world.endAssignment(world.A);
+      await expect(read(token)).resolves.toEqual({
+        data: { outcome: "ended" },
+      });
+      await expect(world.outcomes(s.id)).resolves.toHaveLength(3);
+      expect(s.asked).toHaveLength(3);
+    });
+
+    it.each([
+      { cleanup: "partial", rows: 3, preceding: 0, added: 3, refused: 0 },
+      { cleanup: "full", rows: 3, preceding: 0, added: 3, refused: 0 },
+      { cleanup: "full", rows: 205, preceding: 2, added: 4, refused: 1 },
+    ])(
+      "recovers the lost completion of $rows rows after $cleanup staging cleanup",
+      async ({ cleanup, rows, preceding, added, refused }) => {
+        const { world, sweeps } = await setup();
+        const s = await confirmedImport(world, peopleFile(rows), 1);
+        s.answers.next = ({ origin }) =>
+          origin.row === 205
+            ? { outcome: "refused", code: "owner_refused" }
+            : undefined;
+        await s.start();
+
+        for (let chunk = 0; chunk < preceding; chunk += 1) {
+          await expect(s.run(nextEvent(s))).resolves.toMatchObject({
+            outcome: "completed",
+            result: { added: 100, notAdded: 0 },
+          });
+        }
+
+        const event = nextEvent(s);
+
+        const broken = failingOnce(
+          world.work,
+          "complete_workflow_chunk",
+          "before",
+        );
+
+        await expect(deliver(broken, s.job, s.box, event)).rejects.toThrow(
+          "complete_workflow_chunk_failed",
+        );
+
+        const savedRows = await world.outcomes(s.id);
+        expect(savedRows).toHaveLength(rows);
+
+        const summary = {
+          status: { code: refused === 0 ? "done" : "needs_attention" },
+          outcomes: { written: rows - refused, notWritten: refused },
+        };
+
+        await expect(s.view()).resolves.toMatchObject(summary);
+
+        await age(db, s.id, 31);
+        await sweeps.startDeleting("run_staging");
+
+        await (cleanup === "partial"
+          ? stopHalfway(world, sweeps)
+          : sweeps.sweep());
+
+        const left = cleanup === "partial" ? 1 : 0;
+
+        await expect(
+          countOf(db, T("staged_rows"), "import_id = $1", [s.id]),
+        ).resolves.toBe(left);
+        await expect(
+          countOf(db, T("plan_revisions"), "import_id = $1", [s.id]),
+        ).resolves.toBe(left);
+        await world.work.expireLeases();
+
+        const completion = {
+          outcome: "completed",
+          result: { added, notAdded: refused },
+          next: "none",
+        };
+
+        await expect(s.run(event)).resolves.toEqual({
+          ...completion,
+          replayed: false,
+        });
+        await expect(s.run(event)).resolves.toEqual({
+          ...completion,
+          replayed: true,
+        });
+        await expect(s.view()).resolves.toMatchObject(summary);
+        await expect(world.outcomes(s.id)).resolves.toEqual(savedRows);
+        expect(s.asked).toHaveLength(rows);
+
+        const thisImport = z.object({ importId: z.literal(s.id) });
+
+        expect(
+          s.telemetry
+            .lines()
+            .filter(
+              ([name, facts]) =>
+                name === "[imports-migration] progress_recorded" &&
+                thisImport.safeParse(facts).success,
+            ),
+        ).toMatchObject([
+          ...Array.from({ length: preceding }, () => [
+            "[imports-migration] progress_recorded",
+            { rowCount: 100, changedCount: 100 },
+          ]),
+          [
+            "[imports-migration] progress_recorded",
+            {
+              rowCount: added + refused,
+              changedCount: added,
+              stage: summary.status.code,
+            },
+          ],
+        ]);
+      },
+    );
+
     it("deletes the rows of a finished import once, logs it once and keeps the evidence", async () => {
       const { world, sweeps } = await setup();
       const s = await finishedImport(world);
@@ -421,6 +647,47 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
         "no_longer_due",
       ]);
     });
+
+    it.each([
+      ["another name", []],
+      ["a second name 16 days after the first", ["Winter letter"]],
+    ])(
+      "says that a draft is no longer due once somebody gives it %s",
+      async (_name, earlier) => {
+        const { world, sweeps } = await setup();
+        const s = stage(world);
+        const { id } = await toColumns(s, peopleFile(2), 1);
+        s.permissions.grantLevel(world.personOf(world.A), "manage", {
+          tenantId: world.A,
+        });
+
+        const rename = async (name: string, expectedVersion: number) => {
+          await expect(
+            s.commands.rename(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              expectedVersion,
+              name,
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+        };
+
+        for (const [version, name] of earlier.entries()) {
+          await rename(name, version);
+        }
+
+        await age(db, id, 16);
+        await sweeps.sweep();
+        await rename("Spring letter", earlier.length);
+        await sweeps.nextDay();
+        await sweeps.sweep();
+
+        await expect(answersOf(db, id)).resolves.toEqual([
+          "would_delete",
+          "no_longer_due",
+        ]);
+      },
+    );
   });
 
   describe("what is still needed stays, however old", () => {

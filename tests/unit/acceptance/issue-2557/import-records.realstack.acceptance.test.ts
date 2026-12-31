@@ -17,7 +17,6 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { comma, d17Profile, sourceOf } from "../issue-2083/fixtures";
 import { giveImportRights } from "../issue-2543/import-rights";
-import { linkRecord } from "../issue-2562/list-real-world";
 import { readPhase30Contract } from "../issue-2546/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { change } from "../issue-2552/harness";
@@ -30,6 +29,7 @@ import {
   codeOf,
   committedRows,
   FOLLOWED_IMPORT,
+  linkRecord,
   realWorld,
   RECORDS,
   removeWorld,
@@ -470,9 +470,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", callable: 0, exposed: 0, functions: 48 },
-      { holder: "authenticated", callable: 44, exposed: 20, functions: 48 },
-      { holder: "service_role", callable: 0, exposed: 0, functions: 48 },
+      { holder: "anon", callable: 0, exposed: 0, functions: 52 },
+      { holder: "authenticated", callable: 48, exposed: 22, functions: 52 },
+      { holder: "service_role", callable: 0, exposed: 0, functions: 52 },
     ]);
   });
 
@@ -890,6 +890,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
          (tenant_id, environment, import_id, field_key, reason_code, retention_class)
        values ($1, 'preview', $2, 'employer', 'confirmer_cannot_edit', 'run_evidence')`,
       [world.A, id],
+    );
+    await db.query(
+      `insert into public.imports_migration_import_activity
+         (tenant_id, environment, import_id, sequence, operation_id, activity, actor_id, retention_class)
+       values ($1, 'preview', $2, 1, $3, 'renamed', $3, 'run_evidence')`,
+      [world.A, id, randomUUID()],
     );
 
     for (const table of RECORDS.filter((name) => name !== UPLOADS)) {

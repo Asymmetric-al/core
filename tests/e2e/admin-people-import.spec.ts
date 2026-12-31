@@ -699,6 +699,70 @@ test("reviews a repeated source ID and a decided New row on a phone", async ({
   expect(imports().failures).toEqual([]);
 });
 
+function sharedMailboxes(servedImport: ServedImports) {
+  knownPeople(servedImport);
+  servedImport.answers.validate = ({ separateFrom = [] }) => ({
+    outcome: "accepted",
+    changes: [],
+    ...(separateFrom.length > 0 && { leftOut: ["email"] }),
+  });
+}
+
+test("explains the shared email before changing either earlier decision to Add", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  sharedMailboxes(imports());
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(["Mailbox", "Mailbox"]));
+  await confirmEach(page);
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+
+  const cases = [
+    [2, "Leave out", /^Left out/],
+    [3, "Use the person in Asym", /^No change/],
+  ] as const;
+
+  for (const [row, name] of cases) {
+    const group = page.getByRole("group", {
+      name: `Your decision: Row ${row}`,
+    });
+
+    await press(page, group.getByRole("button", { name }));
+    await expect(heading(page, `Row ${row}`)).toHaveCount(0);
+  }
+
+  const warning =
+    "If you add this person as new, the email address stays with the person who has it now.";
+
+  for (const [row, name, label] of cases) {
+    await press(page, page.getByRole("link", { name: label }));
+    await expect(page.getByText(`Decision: ${name}`)).toBeVisible();
+    await expect(page.getByText(warning)).toBeVisible();
+    await expect(page.getByText(/This person is added without it/)).toHaveCount(
+      0,
+    );
+
+    const add = page
+      .getByRole("group", { name: `Change this decision: Row ${row}` })
+      .getByRole("button", { name: "Add as a new person" });
+
+    await expect(add).toHaveAccessibleDescription(warning);
+    await press(page, add);
+    await expect(heading(page, `Row ${row}`)).toHaveCount(0);
+  }
+
+  await press(page, page.getByRole("link", { name: /^New/ }));
+  await expect(page.getByText("Decision: Add as a new person")).toHaveCount(2);
+  await expect(page.getByText(warning)).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "The email address stays with the person who has it now. This person is added without it.",
+    ),
+  ).toHaveCount(2);
+  await check(page);
+});
+
 test("reviews with values hidden, beside a person nobody may open, and after a colleague's new check", async ({
   page,
 }) => {
@@ -1198,6 +1262,45 @@ for (const width of [1280, 320]) {
   });
 }
 
+test("a colleague can go on with a stopped import using the keyboard", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "people.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finishPart();
+  await press(page, button(page, "Stop after this batch"));
+  await expect(counted(page, "Added")).toHaveText("100");
+  const address = page.url();
+  const first = imports().caller().subject.personId;
+  await imports().asColleague();
+  expect(imports().caller().subject.personId).not.toBe(first);
+  await page.reload();
+
+  const resume = page.getByRole("button", {
+    name: "Go on with this import",
+    description: "50 rows left. You’ll import them under your name.",
+  });
+
+  await expect(resume).toBeVisible();
+  await picture(page, "staff-resume");
+  await press(page, resume);
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await imports().finish();
+  await expect(counted(page, "Added")).toHaveText("150");
+  await expect(resume).toHaveCount(0);
+  await expect(page).toHaveURL(address);
+  expect(imports().people.size).toBe(150);
+  expect(imports().asked.filter((name) => name === "POST resume")).toHaveLength(
+    1,
+  );
+  expect(imports().failures).toEqual([]);
+  await check(page);
+});
+
 test("says who lost the right to import, and keeps what was saved", async ({
   page,
 }) => {
@@ -1212,7 +1315,7 @@ test("says who lost the right to import, and keeps what was saved", async ({
 
   await expect(
     page.getByText(
-      /^Stopped: .+ no longer has permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
+      /^This import stopped because .+ no longer had permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
     ),
   ).toBeVisible();
   await expect(counted(page, "Added")).toHaveText("100");
@@ -1745,6 +1848,7 @@ async function checkEachLook(page: Page, name: string) {
     await page.evaluate((isDark) => {
       document.documentElement.classList.toggle("dark", isDark);
     }, colorScheme === "dark");
+    await waitForMotionToEnd(page.locator("html"));
 
     for (const width of [1280, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
@@ -2369,3 +2473,237 @@ test("follows an import after a change of access and expands a long file name", 
   await expect(button(page, "Add 3 people")).toBeVisible();
   await expect(page.getByText("Your request was sent.")).toHaveCount(0);
 });
+
+const FIRST_PERSON = "Grace Field";
+const SECOND_PERSON = "Maria Lopez";
+
+const useAs = (page: Page, field: string) =>
+  page.getByRole("radio", { name: `Use as ${field}`, exact: true });
+
+const saysSaved = (page: Page) =>
+  page.getByRole("status").filter({ hasText: "Your choices are saved." });
+
+const doneBy = (page: Page) =>
+  page.getByRole("list", { name: "Who did what", exact: true });
+
+const askedFor = (name: ServedImports["asked"][number]) =>
+  imports().asked.filter((asked) => asked === name).length;
+
+async function fromTop(page: Page, name: string) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  await shot(page, name);
+}
+
+for (const width of [1280, 768, 390]) {
+  test(`keeps a refused separator after another read at ${width} px`, async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const own = imports();
+    await own.seatAt(page, FIRST_PERSON);
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      "First name,Last name,Email\nAna,Reyes,ana@example.org",
+    );
+
+    const context = await browser.newContext({
+      viewport: { width, height: 800 },
+    });
+
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+
+    const tab = (visit: Page) =>
+      visit.getByRole("radio", { name: "Tab", exact: true });
+
+    await expect(tab(second)).toBeVisible();
+    const mine = page.getByRole("radio", { name: "Semicolon", exact: true });
+    const letGo = own.holdNext("PATCH header-row");
+
+    try {
+      await pressRadio(page, mine);
+      await expect.poll(() => askedFor("PATCH header-row")).toBe(1);
+      await tab(second).click();
+      await expect(saysSaved(second)).toBeVisible();
+      const read = button(second, "Read the file with this separator");
+      await read.click();
+      await expect(read).toHaveCount(0);
+      await expect(tab(second)).toBeChecked();
+    } finally {
+      letGo();
+      await context.close();
+    }
+
+    const earlier = page.getByRole("region", {
+      name: "Your earlier file choice",
+    });
+
+    await expect(earlier).toContainText("Semicolon");
+    await expect(tab(page)).toBeChecked();
+    await expect(mine).not.toBeChecked();
+    await check(page);
+    await fromTop(page, `2566-earlier-file-${width}`);
+    await press(page, button(page, "Use my file choice again"));
+    await expect(saysSaved(page)).toBeVisible();
+    await expect(mine).toBeChecked();
+    await expect(earlier).toHaveCount(0);
+    await page.reload();
+    await expect(mine).toBeChecked();
+  });
+
+  test(`keeps the choices of two people on one draft at ${width} px`, async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const own = imports();
+    await own.seatAt(page, FIRST_PERSON);
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(page, "people.csv", FILE);
+    await pressRadio(
+      page,
+      page.getByRole("radio", { name: "Row 2", exact: true }),
+    );
+    await expect(saysSaved(page)).toBeVisible();
+
+    const context = await browser.newContext({
+      viewport: { width, height: 800 },
+    });
+
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+    await expect(
+      second.getByRole("radio", { name: "Row 2", exact: true }),
+    ).toBeChecked();
+    await press(second, button(second, "Use this row"));
+    await expect(heading(second, "Confirm your columns")).toBeFocused();
+    await page.reload();
+    await expect(heading(page, "Confirm your columns")).toBeVisible();
+
+    const letGo = own.holdNext("PATCH columns");
+    await pressRadio(page, useAs(page, "First name"));
+    await expect.poll(() => askedFor("PATCH columns")).toBe(1);
+    await pressRadio(second, useAs(second, "Last name"));
+    await expect(saysSaved(second)).toBeVisible();
+    letGo();
+
+    await expect(
+      page.getByText(/^Maria Lopez changed this at \d{2}:\d{2}\.$/),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("alert")
+        .getByText("Your choices are still here, but they aren't saved."),
+    ).toBeVisible();
+    await expect(useAs(page, "First name")).toBeChecked();
+    await expect(useAs(page, "Last name")).toBeChecked();
+    await expect(useAs(second, "First name")).not.toBeChecked();
+    await expect(saysSaved(page)).toHaveCount(0);
+    await check(page);
+    await fromTop(page, `2566-late-${width}`);
+
+    await press(page, button(page, "Save my choices"));
+    await expect(saysSaved(page)).toBeVisible();
+    await expect(button(page, "Save my choices")).toHaveCount(0);
+    await expect(useAs(second, "First name")).toBeChecked();
+
+    await pressRadio(second, useAs(second, "Email"));
+    await expect(saysSaved(second)).toBeVisible();
+    await page.reload();
+
+    for (const field of ["First name", "Last name", "Email"]) {
+      await expect(useAs(page, field)).toBeChecked();
+    }
+
+    await leaveOutWithKeyboard(page, "Shoe size");
+    await expect(saysSaved(page)).toBeVisible();
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(button(page, "Add 3 people")).toBeVisible();
+    await expect(doneBy(page).getByRole("listitem")).toHaveCount(3);
+    await expect(doneBy(page)).toContainText(
+      `${FIRST_PERSON}: Checked the rows`,
+    );
+    await press(page, button(page, "Earlier steps"));
+    await expect(
+      page.getByRole("list", { name: "Earlier steps", exact: true }),
+    ).toContainText(`${SECOND_PERSON}: Confirmed the header row`);
+    await check(page);
+    await fromTop(page, `2566-steps-${width}`);
+
+    await second.reload();
+    await step(second, "File").getByRole("button").click();
+    await pressRadio(
+      second,
+      second.getByRole("radio", { name: "Row 1", exact: true }),
+    );
+    await expect(saysSaved(second)).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText(
+        "The row of names or the separator was changed after this check.",
+      ),
+    ).toBeVisible();
+    await expect(button(page, "Finish the File step")).toBeVisible();
+    await expect(button(page, "Add 3 people")).toHaveCount(0);
+    await check(page);
+    await fromTop(page, `2566-reading-${width}`);
+    await press(page, button(page, "Go back to what was checked"));
+    await expect(button(page, "Add 3 people")).toBeVisible();
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(button(page, "Finish the File step")).toHaveCount(0);
+
+    await second.reload();
+    await expect(button(second, "Add 3 people")).toBeVisible();
+    const checks = askedFor("POST plan");
+    await step(second, "Columns").getByRole("button").click();
+    await expect(heading(second, "Confirm your columns")).toBeFocused();
+    await press(second, button(second, "Check the rows"));
+    await expect(button(second, "Add 3 people")).toBeVisible();
+    expect(askedFor("POST plan")).toBe(checks);
+    await expect(second.getByText(/^Asym built this review again/)).toHaveCount(
+      0,
+    );
+
+    await step(second, "Columns").getByRole("button").click();
+    await expect(heading(second, "Confirm your columns")).toBeFocused();
+    await leaveOutWithKeyboard(second, "Email");
+    await expect(saysSaved(second)).toBeVisible();
+    await press(second, button(second, "Check the rows"));
+
+    const why = "Asym built this review again because the columns changed.";
+    await expect(second.getByText(why, { exact: true })).toBeVisible();
+    await expect(button(second, "Add 3 people")).toBeVisible();
+    await check(second);
+    await fromTop(second, `2566-again-${width}`);
+
+    await press(page, button(page, "Add 3 people"));
+    await expect(
+      page.getByText(/^Maria Lopez changed this at \d{2}:\d{2}\.$/),
+    ).toBeVisible();
+    await expect(page.getByText(why, { exact: true })).toBeVisible();
+    await expect(button(page, "Add 3 people")).toBeVisible();
+    await check(page);
+    await fromTop(page, `2566-late-confirm-${width}`);
+    expect(own.people.size).toBe(0);
+    expect(own.failures).toEqual([]);
+    await context.close();
+  });
+}
