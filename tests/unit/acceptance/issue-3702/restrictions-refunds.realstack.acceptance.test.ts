@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { copyOfDatabase } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
-import { release } from "../issue-1041/accounting-release-harness";
+import {
+  callReleases,
+  release,
+} from "../issue-1041/accounting-release-harness";
 import {
   bookedFor,
   booksWithAnOpening,
@@ -11,18 +14,20 @@ import {
   giftOn,
   refundBooks,
   refundFailed,
+  refundGraph,
   refundReview,
   refunded,
   releaseRefunds,
   releasingRefunds,
   stateOf,
   waitsFor,
+  withItsDigests,
 } from "../issue-1091/refunds-harness";
 import {
   FIRST_OPEN,
   confirmCorrections,
 } from "../issue-1090/correction-policy-harness";
-import { readRows } from "../issue-2681/postgres-result";
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -39,7 +44,9 @@ import { RESTRICTED } from "./donor-terms-harness";
 import {
   NO_WORDS_TO_A_FUND,
   NO_WORDS_TO_MISSIONARIES,
+  commitOf,
   decided,
+  graphFrom,
   missionBooks,
 } from "./missionary-gifts-harness";
 import { BANK, RESTRICTED_NET_ASSETS, carried, kept } from "./openings-harness";
@@ -96,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
       return { org, gift, wells: { fund: org.fund, key: NO_WORDS_TO_A_FUND } };
     };
 
-    const aWell = async (org: Books) =>
+    const aWell = async (org: Books, fund = org.fund, cents = 8000) =>
       await posted(db, org, {
         entry_date: month(0),
         entry_kind: "ordinary",
@@ -109,10 +116,66 @@ describe.skipIf(!ADMIN_URL)(
             bank: await accountFor(db, org, "bank"),
             expense: await accountFor(db, org, "expense"),
           },
-          org.fund,
-          8000,
+          fund,
+          cents,
         ),
       });
+
+    const storedShortfalls = async (releaseId: string) => {
+      await role(db, null);
+
+      const { rows } = await db.query(
+        "SELECT review_content::jsonb -> 'shortfalls' AS shortfalls FROM private.accounting_releases WHERE id = $1",
+        [releaseId],
+      );
+
+      return readRow(rows[0]).shortfalls;
+    };
+
+    const pageShortfalls = async (org: Books, releaseId: string) => {
+      const { data, error } = await callReleases(
+        db,
+        org.finance,
+        "read_accounting_release",
+        {
+          p_tenant_id: org.tenant,
+          p_legal_entity_id: org.entity,
+          p_release_id: releaseId,
+        },
+      );
+
+      expect(error).toBeNull();
+
+      return readRow(data).shortfalls;
+    };
+
+    const twoRestrictionsInOneFund = async () => {
+      const { org, program, ada } = await missionBooks(db);
+      await confirmCorrections(db, org, FIRST_OPEN);
+
+      const missionaryGift = await giftOn(db, org, dayIn(-1, 5), [
+        { amount: 5000, missionary: ada },
+      ]);
+
+      const fundGift = await giftOn(db, org, dayIn(-1, 6), [
+        { amount: 7000, fund: program },
+      ]);
+
+      for (const key of [NO_WORDS_TO_MISSIONARIES, NO_WORDS_TO_A_FUND]) {
+        await decided(db, org, program, key, ENDS_WITH_ITS_PURPOSE);
+      }
+
+      await released(db, org, {}, month(-1));
+
+      return {
+        org,
+        program,
+        missionaryGift,
+        fundGift,
+        towardMissionaries: { fund: program, key: NO_WORDS_TO_MISSIONARIES },
+        toFund: { fund: program, key: NO_WORDS_TO_A_FUND },
+      };
+    };
 
     const keysOf = async (gift: string) => {
       await role(db, null);
@@ -287,6 +350,247 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(held).toStrictEqual([5000, 0]);
       }));
+
+    describe("shortfalls per restriction in a shared Fund", () => {
+      it("flags a 40.00 shortfall on one restriction even while another in the same Fund holds 50.00", () =>
+        inTx(db, async () => {
+          const { org, program, fundGift, towardMissionaries, toFund } =
+            await twoRestrictionsInOneFund();
+
+          const cost = await aWell(org, program, 7000);
+          await releasedFrom(db, org, toFund, [{ entry: cost, cents: 7000 }]);
+          await refunded(db, org, fundGift, 4000, dayIn(-1, 10));
+
+          const review = await refundReview(db, org);
+          expect(review.shortfalls).toHaveLength(1);
+          expect(review.shortfalls).toMatchObject([
+            { fund_id: program, amount: 4000 },
+          ]);
+
+          const releaseId = await releaseRefunds(db, org);
+          await expect(storedShortfalls(releaseId)).resolves.toStrictEqual([
+            { fund_id: program, amount: 4000 },
+          ]);
+
+          const read = await pageShortfalls(org, releaseId);
+          expect(read).toHaveLength(1);
+          expect(read).toMatchObject([{ fund_id: program, amount: 4000 }]);
+
+          await expect(
+            heldIn(db, org, towardMissionaries),
+          ).resolves.toMatchObject({ held: 5000 });
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: -4000,
+          });
+        }));
+
+      it("sums two restrictions of one Fund that both go below zero in one release into one row", () =>
+        inTx(db, async () => {
+          const {
+            org,
+            program,
+            missionaryGift,
+            fundGift,
+            towardMissionaries,
+            toFund,
+          } = await twoRestrictionsInOneFund();
+
+          const cost = await aWell(org, program, 12_000);
+          await releasedFrom(db, org, towardMissionaries, [
+            { entry: cost, cents: 5000 },
+          ]);
+          await releasedFrom(db, org, toFund, [{ entry: cost, cents: 7000 }]);
+          await refunded(db, org, missionaryGift, 2500, dayIn(-1, 10));
+          await refunded(db, org, fundGift, 4000, dayIn(-1, 11));
+
+          const review = await refundReview(db, org);
+          expect(review.shortfalls).toHaveLength(1);
+          expect(review.shortfalls).toMatchObject([
+            { fund_id: program, amount: 6500 },
+          ]);
+
+          const releaseId = await releaseRefunds(db, org);
+          await expect(storedShortfalls(releaseId)).resolves.toStrictEqual([
+            { fund_id: program, amount: 6500 },
+          ]);
+
+          const read = await pageShortfalls(org, releaseId);
+          expect(read).toHaveLength(1);
+          expect(read).toMatchObject([{ fund_id: program, amount: 6500 }]);
+
+          await expect(
+            heldIn(db, org, towardMissionaries),
+          ).resolves.toMatchObject({ held: -2500 });
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: -4000,
+          });
+        }));
+
+      it("leaves out a restriction that was already short when a later release does not touch it", () =>
+        inTx(db, async () => {
+          const {
+            org,
+            program,
+            missionaryGift,
+            fundGift,
+            towardMissionaries,
+            toFund,
+          } = await twoRestrictionsInOneFund();
+
+          const firstCost = await aWell(org, program, 7000);
+          await releasedFrom(db, org, toFund, [
+            { entry: firstCost, cents: 7000 },
+          ]);
+          await refunded(db, org, fundGift, 4000, dayIn(-1, 10));
+          await releaseRefunds(db, org);
+
+          await refunded(db, org, missionaryGift, 2000, dayIn(-1, 12));
+          await expect(refundReview(db, org)).resolves.toMatchObject({
+            shortfalls: [],
+          });
+          const secondRelease = await releaseRefunds(db, org);
+          await expect(storedShortfalls(secondRelease)).resolves.toStrictEqual(
+            [],
+          );
+          await expect(
+            pageShortfalls(org, secondRelease),
+          ).resolves.toStrictEqual([]);
+
+          const secondCost = await aWell(org, program, 3000);
+          await releasedFrom(db, org, towardMissionaries, [
+            { entry: secondCost, cents: 3000 },
+          ]);
+          await refunded(db, org, missionaryGift, 1500, dayIn(-1, 14));
+
+          const thirdReview = await refundReview(db, org);
+          expect(thirdReview.shortfalls).toHaveLength(1);
+          expect(thirdReview.shortfalls).toMatchObject([
+            { fund_id: program, amount: 1500 },
+          ]);
+
+          const thirdRelease = await releaseRefunds(db, org);
+          await expect(storedShortfalls(thirdRelease)).resolves.toStrictEqual([
+            { fund_id: program, amount: 1500 },
+          ]);
+          await expect(
+            pageShortfalls(org, thirdRelease),
+          ).resolves.toMatchObject([{ fund_id: program, amount: 1500 }]);
+
+          await expect(
+            heldIn(db, org, towardMissionaries),
+          ).resolves.toMatchObject({ held: -1500 });
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: -4000,
+          });
+        }));
+
+      it("clears the shortfall when a later release returns the refund, and nets a refund with its return in one release", () =>
+        inTx(db, async () => {
+          const { org, program, fundGift, towardMissionaries, toFund } =
+            await twoRestrictionsInOneFund();
+
+          const cost = await aWell(org, program, 7000);
+          await releasedFrom(db, org, toFund, [{ entry: cost, cents: 7000 }]);
+
+          const firstId = await refunded(
+            db,
+            org,
+            fundGift,
+            4000,
+            dayIn(-1, 10),
+          );
+
+          const outRelease = await releaseRefunds(db, org);
+          await expect(storedShortfalls(outRelease)).resolves.toStrictEqual([
+            { fund_id: program, amount: 4000 },
+          ]);
+
+          await refundFailed(db, org, fundGift, 4000, dayIn(-1, 15), firstId);
+          await expect(refundReview(db, org)).resolves.toMatchObject({
+            shortfalls: [],
+          });
+          const returnRelease = await releaseRefunds(db, org);
+          await expect(storedShortfalls(returnRelease)).resolves.toStrictEqual(
+            [],
+          );
+          await expect(
+            pageShortfalls(org, returnRelease),
+          ).resolves.toStrictEqual([]);
+          await expect(
+            heldIn(db, org, towardMissionaries),
+          ).resolves.toMatchObject({ held: 5000 });
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: 0,
+          });
+
+          const topUp = await giftOn(db, org, dayIn(-1, 16), [
+            { amount: 2000, fund: program },
+          ]);
+
+          await released(db, org, {}, month(-1));
+          const secondId = await refunded(db, org, topUp, 2000, dayIn(-1, 17));
+          await releaseRefunds(db, org);
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: 0,
+          });
+
+          await refundFailed(db, org, topUp, 2000, dayIn(-1, 18), secondId);
+          await refunded(db, org, fundGift, 2000, dayIn(-1, 19));
+          await expect(refundReview(db, org)).resolves.toMatchObject({
+            shortfalls: [],
+          });
+          const sameRelease = await releaseRefunds(db, org);
+          await expect(storedShortfalls(sameRelease)).resolves.toStrictEqual(
+            [],
+          );
+          await expect(heldIn(db, org, toFund)).resolves.toMatchObject({
+            held: 0,
+          });
+        }));
+
+      it("refuses a stored release whose recorded shortfall was altered at commit", () =>
+        inTx(db, async () => {
+          const { org, program, fundGift, toFund } =
+            await twoRestrictionsInOneFund();
+
+          const cost = await aWell(org, program, 7000);
+          await releasedFrom(db, org, toFund, [{ entry: cost, cents: 7000 }]);
+          await refunded(db, org, fundGift, 4000, dayIn(-1, 10));
+
+          const graph = await refundGraph(db, org);
+          const [planned] = graph["private.accounting_releases"];
+          const text = readText(planned?.review_content);
+          expect(text).toContain(
+            `"shortfalls": [{"amount": 4000, "fund_id": "${program}"}]`,
+          );
+
+          const cleared = graphFrom(
+            JSON.stringify(graph).replaceAll(
+              String.raw`\"shortfalls\": [{\"amount\": 4000, \"fund_id\": \"${program}\"}]`,
+              String.raw`\"shortfalls\": []`,
+            ),
+          );
+
+          await db.query("SAVEPOINT cleared");
+          await expect(commitOf(db, withItsDigests(cleared))).resolves.toBe(
+            "accounting_release_incomplete",
+          );
+          await db.query("ROLLBACK TO SAVEPOINT cleared");
+
+          const lower = graphFrom(
+            JSON.stringify(graph).replaceAll(
+              String.raw`\"shortfalls\": [{\"amount\": 4000, \"fund_id\": \"${program}\"}]`,
+              String.raw`\"shortfalls\": [{\"amount\": 3999, \"fund_id\": \"${program}\"}]`,
+            ),
+          );
+
+          await db.query("SAVEPOINT lower");
+          await expect(commitOf(db, withItsDigests(lower))).resolves.toBe(
+            "accounting_release_incomplete",
+          );
+          await db.query("ROLLBACK TO SAVEPOINT lower");
+        }));
+    });
 
     it("lets a refund wait when its gift is in the opening under a restriction nobody named, and books the others", () =>
       inTx(db, async () => {

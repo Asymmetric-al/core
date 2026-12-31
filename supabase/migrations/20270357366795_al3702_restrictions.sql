@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: The function REVOKEs clear default PUBLIC grants on new functions, or restate the exclusions of functions this file replaces, whose callers are granted again in the same transaction. decide_accounting_donor_terms is dropped and created again in the same transaction with two more arguments that have defaults, so a call with the names it had still works. The check on private.accounting_entries.origin is replaced by a wider one in the same transaction. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-3702
+-- EXPAND-EXCEPTION: The function REVOKEs clear default PUBLIC grants on new functions, or restate the exclusions of functions this file replaces, whose callers are granted again in the same transaction. decide_accounting_donor_terms is dropped and created again in the same transaction with two more arguments that have defaults, so a call with the names it had still works. private.accounting_restricted_balances(uuid, uuid, bigint, uuid[]) is replaced in the same transaction by private.accounting_restriction_shortfalls(uuid, uuid, bigint, jsonb, boolean), whose only callers are private functions updated in the same transaction. The check on private.accounting_entries.origin is replaced by a wider one in the same transaction. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-3702
 -- LOCK-REVIEWED: issue=AL-3702 The columns, checks and indexes go on private.accounting_entry_lines and private.accounting_entries while both are empty: the same transaction refuses to go on when it finds an entry. private.accounting_terms_decisions has one row for each decision of a person, so its check reads a few rows. No entity can have books in Asym yet, so nobody waits for the locks.
 -- AL-3702 (native fund accounting, tasks 7.1 and 7.2, first part): what each donor
 -- restriction still holds, how it ends, and the entry that releases it.
@@ -53,7 +53,11 @@
 -- of its gift, read from the eligibility that the gift's own intent froze. A gift in the
 -- opening is held under one of the opening's restrictions and nothing says which, so its
 -- refund waits (opening_restriction_unknown) and the others of the release post. For that
--- this file replaces private.accounting_refund_candidate(...) of AL-1091.
+-- this file replaces private.accounting_refund_candidate(...) and
+-- private.accounting_refund_release_complete(...) of AL-1091, and replaces
+-- private.accounting_restricted_balances(...) with private.accounting_restriction_shortfalls(...)
+-- so both review and commit check flag shortfalls per restriction key instead of summing
+-- across unrelated restrictions in the same Fund.
 -- private.native_books_can_start still answers no, so no organization reaches this.
 --
 -- Locks. A release takes the locks of an entry by hand in their agreed order and no new
@@ -431,6 +435,61 @@ GRANT EXECUTE ON FUNCTION private.native_restriction_balances(UUID, UUID, BIGINT
 
 COMMENT ON FUNCTION private.native_restriction_balances(UUID, UUID, BIGINT, UUID, TEXT, JSONB) IS
   'What each donor restriction holds after each day that changed it, worked out from the posted lines, and the lowest it holds on that day or later. when_spent counts a release on the day of the expense it names instead of its own day, which tells whether the money was there when it was spent. p_pending adds lines that are not posted yet (AL-3702).';
+
+CREATE FUNCTION private.accounting_restriction_shortfalls(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_native_preparation BIGINT,
+  p_changes JSONB,
+  p_already_posted BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH lowered AS (
+    SELECT c.fund_id, c.restriction_key, pg_catalog.sum(c.net)::BIGINT AS change
+      FROM pg_catalog.jsonb_to_recordset(COALESCE(p_changes, '[]'::JSONB)) AS c(
+             fund_id UUID, restriction_key TEXT, net BIGINT)
+     WHERE c.restriction_key IS NOT NULL
+     GROUP BY c.fund_id, c.restriction_key
+    HAVING pg_catalog.sum(c.net) < 0
+  ), after_release AS (
+    SELECT l.fund_id, l.restriction_key,
+           COALESCE((
+             SELECT pg_catalog.sum(COALESCE(e_line.credit_amount, -e_line.debit_amount))
+               FROM private.accounting_entry_lines AS e_line
+               JOIN private.accounting_entries AS e
+                 ON e.tenant_id = e_line.tenant_id AND e.id = e_line.entry_id
+              WHERE e_line.tenant_id = p_tenant_id
+                AND e_line.fund_id = l.fund_id
+                AND e_line.restriction_key IS NOT NULL
+                AND e_line.restriction_key = l.restriction_key
+                AND e.legal_entity_id = p_legal_entity_id
+                AND e.native_preparation = p_native_preparation), 0)::BIGINT
+           + CASE WHEN p_already_posted THEN 0 ELSE l.change END AS balance
+      FROM lowered AS l
+  ), per_fund AS (
+    SELECT a.fund_id, pg_catalog.sum(-a.balance)::BIGINT AS amount
+      FROM after_release AS a
+     WHERE a.balance < 0
+     GROUP BY a.fund_id
+  )
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object('fund_id', f.fund_id, 'amount', f.amount)
+           ORDER BY f.fund_id), '[]'::JSONB)
+    FROM per_fund AS f;
+$$;
+ALTER FUNCTION private.accounting_restriction_shortfalls(UUID, UUID, BIGINT, JSONB, BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_restriction_shortfalls(UUID, UUID, BIGINT, JSONB, BOOLEAN)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_restriction_shortfalls(UUID, UUID, BIGINT, JSONB, BOOLEAN)
+  TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_restriction_shortfalls(UUID, UUID, BIGINT, JSONB, BOOLEAN) IS
+  'For every Fund and restriction key that a release lowers, what that restriction stands at afterwards; if below zero, the whole negative amount counts, summed per Fund. Untouched restrictions neither add to nor hide a shortfall. Used by both private.accounting_refund_candidate (p_already_posted = FALSE) and private.accounting_refund_release_complete (p_already_posted = TRUE) (AL-1091, AL-3702).';
 
 CREATE FUNCTION private.native_release_evidence(
   p_tenant_id UUID,
@@ -2837,6 +2896,15 @@ BEGIN
       SELECT v_unposted || pg_catalog.jsonb_agg(
                p.part || pg_catalog.jsonb_build_object(
                  'posted_gift_id', v_item #> '{shown,posted_gift_id}',
+                 'restriction_key', CASE WHEN p.part ->> 'donor_restriction' = 'with_donor_restrictions' THEN (
+                   SELECT a.answer ->> 'terms_key'
+                     FROM private.accounting_posting_intents AS g
+                    CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+                            g.intent_content::JSONB #> '{eligibility,lines}') AS a(answer)
+                    WHERE g.tenant_id = p_tenant_id
+                      AND g.id = (v_item ->> 'gift_intent_id')::UUID
+                      AND a.answer ->> 'posted_gift_line_id' = p.part ->> 'posted_gift_line_id')
+                 END,
                  'net', CASE WHEN v_item #>> '{shown,event}' = 'refund' THEN -1 ELSE 1 END
                           * (p.part ->> 'amount')::BIGINT))
         INTO v_unposted
@@ -2931,24 +2999,8 @@ BEGIN
     INTO recorded
     FROM pg_catalog.jsonb_array_elements(v_sides) WITH ORDINALITY AS s(line, place);
 
-  SELECT COALESCE(pg_catalog.jsonb_agg(
-           pg_catalog.jsonb_build_object('fund_id', c.fund_id, 'amount', -(b.balance + c.change))
-           ORDER BY c.fund_id), '[]'::JSONB)
-    INTO shortfalls
-    FROM (
-      SELECT u.fund_id, pg_catalog.sum(u.net)::BIGINT AS change
-        FROM pg_catalog.jsonb_to_recordset(v_unposted) AS u(
-               fund_id UUID, donor_restriction TEXT, net BIGINT)
-       WHERE u.donor_restriction = 'with_donor_restrictions'
-       GROUP BY 1
-      HAVING pg_catalog.sum(u.net) < 0
-    ) AS c
-    JOIN private.accounting_restricted_balances(
-           p_tenant_id, p_legal_entity_id, native_preparation, ARRAY(
-             SELECT DISTINCT n.fund_id
-               FROM pg_catalog.jsonb_to_recordset(v_unposted) AS n(fund_id UUID))) AS b
-      ON b.fund_id = c.fund_id
-   WHERE b.balance + c.change < 0;
+  shortfalls := private.accounting_restriction_shortfalls(
+    p_tenant_id, p_legal_entity_id, native_preparation, v_unposted, FALSE);
 
   IF intents = '[]'::JSONB OR blocks <> '[]'::JSONB THEN
     RETURN;
@@ -3014,6 +3066,127 @@ REVOKE ALL ON FUNCTION private.accounting_refund_candidate(UUID, UUID, tenant_gu
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.accounting_refund_candidate(UUID, UUID, tenant_guard.command_context, DATE, UUID, JSONB, BOOLEAN, TEXT)
   TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.accounting_refund_release_complete(p_release private.accounting_releases)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH review AS (
+    SELECT (p_release).review_content::JSONB AS content,
+           private.accounting_release_lines((p_release).tenant_id, (p_release).id) AS lines
+  ), booked AS (
+    SELECT g.ordinal, g.posted_gift_id AS gift, i.*, i.intent_content::JSONB AS text
+      FROM private.accounting_release_gifts AS g
+      JOIN private.accounting_posting_intents AS i
+        ON i.tenant_id = g.tenant_id AND i.id = g.posting_intent_id
+     WHERE g.tenant_id = (p_release).tenant_id
+       AND g.release_id = (p_release).id
+  ), changes AS (
+    SELECT COALESCE(pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object(
+               'fund_id', l.fund_id,
+               'restriction_key', l.restriction_key,
+               'net', COALESCE(l.credit_amount, -l.debit_amount))), '[]'::JSONB) AS lines
+      FROM booked AS b
+      JOIN private.accounting_entries AS e
+        ON e.tenant_id = b.tenant_id
+       AND e.posting_intent_id = b.id
+       AND e.legal_entity_id = (p_release).legal_entity_id
+       AND e.native_preparation = (p_release).native_preparation
+      JOIN private.accounting_entry_lines AS l
+        ON l.tenant_id = e.tenant_id AND l.entry_id = e.id
+     WHERE l.restriction_key IS NOT NULL
+  )
+  SELECT (
+    (SELECT pg_catalog.count(*) = (p_release).gift_count
+            AND pg_catalog.max(b.ordinal) = (p_release).gift_count
+            AND pg_catalog.sum(b.amount) = (p_release).amount
+            AND pg_catalog.bool_and((
+              b.source_event <> 'gift_posted'
+              AND (b.legal_entity_id, b.currency, b.posted_gift_id, b.admitted_at,
+                   b.source_family, b.policy_version)
+                = ((p_release).legal_entity_id, (p_release).currency, b.gift,
+                   (p_release).released_at, (p_release).source_family, (p_release).policy_version)
+              AND pg_catalog.date_trunc('month', b.accounting_date::TIMESTAMP)::DATE
+                = (p_release).period_start
+              AND b.text -> 'correction_rules' = r.content -> 'correction_rules'
+              AND b.text #> '{dates,month_state}' = r.content #> '{period,state}') IS TRUE)
+            AND pg_catalog.jsonb_agg(
+              pg_catalog.jsonb_build_object(
+                'refund_id', b.source_fact_id,
+                'event', b.source_event,
+                'posted_gift_id', b.posted_gift_id,
+                'revision', b.source_revision,
+                'amount', b.amount,
+                'accounting_date', b.accounting_date,
+                'intent_sha256', b.intent_sha256,
+                'effect_sha256', b.effect_sha256)
+              ORDER BY b.ordinal) = r.content -> 'refunds'
+       FROM booked AS b)
+    AND r.content -> 'lines' = (
+      SELECT pg_catalog.jsonb_agg(s.line OPERATOR(pg_catalog.-) 'gifts' ORDER BY s.place)
+        FROM pg_catalog.jsonb_array_elements(r.lines) WITH ORDINALITY AS s(line, place))
+    AND r.content -> 'accounts' = (
+      SELECT pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'role', a.account_role, 'account_id', a.account_id,
+                 'number', a.number, 'name', a.name)
+               ORDER BY a.account_role COLLATE "C")
+        FROM private.accounting_accounts AS a
+       WHERE a.tenant_id = (p_release).tenant_id
+         AND a.legal_entity_id = (p_release).legal_entity_id
+         AND a.native_preparation = (p_release).native_preparation
+         AND a.retired_at IS NULL
+         AND r.lines @> pg_catalog.jsonb_build_array(
+           pg_catalog.jsonb_build_object('role', a.account_role)))
+    AND r.content @> pg_catalog.jsonb_build_object(
+      'review_version', 2,
+      'holds', 'refunds',
+      'tenant_id', (p_release).tenant_id,
+      'legal_entity_id', (p_release).legal_entity_id,
+      'destination', pg_catalog.jsonb_build_object(
+        'kind', (p_release).destination, 'native_preparation', (p_release).native_preparation),
+      'policy', pg_catalog.jsonb_build_object('version', (p_release).policy_version),
+      'mapping', pg_catalog.jsonb_build_object('version', (p_release).mapping_version),
+      'period', pg_catalog.jsonb_build_object('start', (p_release).period_start),
+      'currency', (p_release).currency,
+      'totals', pg_catalog.jsonb_build_object(
+        'refunds', (p_release).gift_count,
+        'amount', (p_release).amount,
+        'refunded', (
+          SELECT COALESCE(pg_catalog.sum(b.amount), 0) FROM booked AS b
+           WHERE b.source_event = 'refund'),
+        'returned', (
+          SELECT COALESCE(pg_catalog.sum(b.amount), 0) FROM booked AS b
+           WHERE b.source_event = 'refund_returned')))
+    AND r.content -> 'shortfalls' = private.accounting_restriction_shortfalls(
+          (p_release).tenant_id, (p_release).legal_entity_id,
+          (p_release).native_preparation, (SELECT c.lines FROM changes AS c), TRUE)
+    AND NOT EXISTS (
+      SELECT 1
+        FROM booked AS b
+       CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+               NULLIF(b.text -> 'terms', 'null'::JSONB)) AS a(answer)
+        LEFT JOIN private.accounting_gift_line_terms(b.tenant_id, b.posted_gift_id) AS t
+          ON t.posted_gift_line_id = (a.answer ->> 'posted_gift_line_id')::UUID
+       WHERE a.answer ->> 'terms_key' IS DISTINCT FROM t.terms_key
+          OR a.answer ->> 'terms_version' IS DISTINCT FROM t.terms_version::TEXT)
+    AND (SELECT a.content FROM private.accounting_evidence_artifacts AS a
+          WHERE a.tenant_id = (p_release).tenant_id AND a.release_id = (p_release).id)
+        = private.accounting_release_evidence((p_release).tenant_id, (p_release).id)
+  ) IS TRUE
+    FROM review AS r;
+$$;
+ALTER FUNCTION private.accounting_refund_release_complete(private.accounting_releases) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_refund_release_complete(private.accounting_releases)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_refund_release_complete(private.accounting_releases)
+  TO postgres;
+
+DROP FUNCTION private.accounting_restricted_balances(UUID, UUID, BIGINT, UUID[]);
 
 CREATE FUNCTION private.accounting_entry_restrictions_complete()
 RETURNS TRIGGER

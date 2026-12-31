@@ -96,10 +96,12 @@
 --    refund is intent_version 3, its effect builder_version 3 and its coverage
 --    builder_version 2: a gift line can be covered by several lines, each with its part.
 --    The texts of a gift don't change, nor does native_entry.v4.
--- 10. A restricted gift whose money a Fund already used is still refunded. When that leaves
---    the Fund with less than nothing in restricted money, the review says how much and the
---    stored text of the release keeps it.
---    private.accounting_restricted_balances(...) answers the same question for a close.
+-- 10. A restricted gift whose money a Fund already used is still refunded. Before donor
+--    restrictions have keys, private.accounting_restricted_balances(...) measures restricted
+--    money per Fund so the review says how much is short and the stored text of the release
+--    keeps it. 20270357366795_al3702_restrictions.sql replaces it with per-restriction
+--    shortfalls (private.accounting_restriction_shortfalls(...)) and per-restriction balances
+--    for the close.
 --
 -- 11. A removed missionary without a Fund of the books was in "Funds for your missionaries"
 --    only for a gift since the opening. private.accounting_mapping_waiting(...) now counts a
