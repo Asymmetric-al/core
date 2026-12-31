@@ -623,6 +623,36 @@ describe("#2566 a save after its answer was lost", () => {
     expect(asksToStay()).toBe(false);
     expect(new Set(saves().map(({ operationId }) => operationId)).size).toBe(1);
   });
+
+  it("is not called saved when a colleague saved after it before the repeat got through", async () => {
+    await open();
+    answerNext("PATCH columns", (usual) => {
+      usual();
+      expect(view.revision).toBe(4);
+      leftOut(2);
+
+      return lost(usual);
+    });
+    await choose("Mail", "Use as Email");
+    await pass(4000);
+
+    expect(sentIn()).toEqual([
+      [3, [2]],
+      [3, [2]],
+    ]);
+    expect(view.revision).toBe(5);
+    expect(status()).not.toContain(SAVED);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+
+    await press("Save my choices");
+    const operations = saves().map(({ operationId }) => operationId);
+
+    expect(sentIn().at(-1)).toEqual([5, [2]]);
+    expect(operations.at(-1)).not.toBe(operations[0]);
+    expect(view.prepared?.mapping?.columns[1]?.field).toBe("email");
+    expect(status()).toContain(SAVED);
+  });
 });
 
 describe("#2566 the error of a save", () => {

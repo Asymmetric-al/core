@@ -18,7 +18,11 @@ import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { useImportChange } from "./use-import-change";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import {
+  isUnknownOutcome,
+  UNKNOWN_CHANGE,
+  UnknownOutcomeError,
+} from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const ABOUT_THE_CHOICE: ReadonlySet<string | undefined> = new Set([
@@ -373,7 +377,13 @@ export function useChoiceSaves({
         },
       });
 
-      revision = Math.min(answer.revision, expectedRevision + 1);
+      const isRepeatAfterAColleague = answer.revision > expectedRevision + 1;
+
+      if (isRepeatAfterAColleague) {
+        throw new UnknownOutcomeError(UNKNOWN_CHANGE);
+      }
+
+      revision = answer.revision;
       own.current = revision;
       latest.current = answer.revision;
       save.saved(revision);
