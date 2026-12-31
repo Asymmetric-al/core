@@ -421,6 +421,7 @@ export const MissionarySupportLine = z.object({
   skipped_dates: z.array(z.iso.date()).optional(),
   invoice_status: invoiceStatus.nullable(),
   uncollected: z.boolean().optional(),
+  end_date: z.iso.date().nullish(),
 });
 
 export type MissionarySupportRow = z.infer<typeof MissionarySupportLine>;

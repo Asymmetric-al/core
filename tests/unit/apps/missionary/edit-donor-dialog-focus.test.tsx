@@ -216,7 +216,7 @@ test("sends only the changed field, never the address it did not touch (audit 3 
   expect(value).toEqual({ phone: "+1-416-555-0199" });
 });
 
-test("offers inputs only for the fields the manifest lets a missionary edit: no type, status, title, notes or address parts (audit C1 F1, D-16)", async () => {
+test("keeps kind, organization, spouse and other read-only fields out of the partner editor (audit C1 F1, D-16)", async () => {
   await openDialog(donor);
 
   for (const label of [
@@ -226,8 +226,6 @@ test("offers inputs only for the fields the manifest lets a missionary edit: no 
     "Work phone",
     "Website",
     "Display Location (e.g. Denver, CO)",
-    "Organization",
-    "Spouse",
     "Birthday",
     "Anniversary",
   ]) {
@@ -236,6 +234,8 @@ test("offers inputs only for the fields the manifest lets a missionary edit: no 
 
   for (const label of [
     "Type",
+    "Organization",
+    "Spouse",
     "Status",
     "Title / Role",
     "Internal notes",

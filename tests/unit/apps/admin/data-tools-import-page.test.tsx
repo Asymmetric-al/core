@@ -766,46 +766,69 @@ describe("#2557 the rows of the file", () => {
     expect(screen.queryByRole("button", { name: "Use this row" })).toBeNull();
   });
 
-  it("keeps the page and the way back when a closed column can't be told apart", async () => {
-    shows(WITH_FILE);
-    replies.set("GET file", () =>
-      answer(
-        asked.at(-1)?.body.query.separator === ";"
-          ? {
-              separator: ";",
-              withheld: true,
-              rows: [{ row: 1, cells: null, count: 1 }],
-            }
-          : {
-              separator: ",",
-              rows: [{ row: 1, cells: ["First name", ""], count: 2 }],
-            },
-      ),
-    );
-    await open();
-    await choose("Semicolon");
+  it.each([false, true])(
+    "keeps the warning and the way back when a closed column can't be told apart (values hidden %s)",
+    async (hidden) => {
+      shows({ ...WITH_FILE, hidden });
+      replies.set("GET file", () =>
+        answer(
+          asked.at(-1)?.body.query.separator === ";"
+            ? {
+                separator: ";",
+                withheld: true,
+                rows: [{ row: 1, cells: null, count: 1 }],
+              }
+            : {
+                separator: ",",
+                rows: [
+                  {
+                    row: 1,
+                    cells: hidden ? null : ["First name", ""],
+                    count: 2,
+                  },
+                ],
+              },
+        ),
+      );
+      await open(hidden);
+      const comma = screen.getByRole("radio", { name: "Comma" });
+      const semicolon = screen.getByRole("radio", { name: "Semicolon" });
 
-    expect(
-      screen.getByText("This file has a column you can't see."),
-    ).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "Choose another file" }),
-    ).toBeDefined();
-    expect(screen.queryByText("Your access to these rows changed.")).toBeNull();
-    expect(
-      screen.queryByRole("button", {
-        name: "Read the file with this separator",
-      }),
-    ).toBeNull();
-    expect(document.body.textContent).not.toContain("Values hidden");
+      comma.focus();
+      fireEvent.keyDown(comma, { key: "ArrowRight" });
+      await pass();
 
-    await choose("Comma");
+      expect(document.activeElement).toBe(semicolon);
 
-    expect(
-      screen.queryByText("This file has a column you can't see."),
-    ).toBeNull();
-    expect(screen.getByRole("radio", { name: "Row 1" })).toBeDefined();
-  });
+      expect(
+        screen
+          .getByText("This file has a column you can't see.")
+          .closest('[role="alert"]'),
+      ).not.toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Choose another file" }),
+      ).toBeDefined();
+      expect(
+        screen.queryByText("Your access to these rows changed."),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", {
+          name: "Read the file with this separator",
+        }),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain("Values hidden");
+
+      fireEvent.keyDown(semicolon, { key: "ArrowLeft" });
+      await pass();
+
+      expect(document.activeElement).toBe(comma);
+
+      expect(
+        screen.queryByText("This file has a column you can't see."),
+      ).toBeNull();
+      expect(screen.getByRole("radio", { name: "Row 1" })).toBeDefined();
+    },
+  );
 
   it("can be read again after a failure, with the chosen separator", async () => {
     shows(WITH_FILE);

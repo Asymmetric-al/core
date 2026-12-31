@@ -57,6 +57,7 @@ const reportWaitingFailure = vi.fn<() => void>();
 const run = vi.fn<typeof runChunkEvent<string>>();
 
 const scanFunction = createDispatchRecoveryScan({
+  trimCredentials: async () => 0,
   requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient,
   scan: async () => ledger,

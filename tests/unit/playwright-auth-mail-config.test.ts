@@ -180,6 +180,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
       "AL-2678 r2b1, the worker record, from develop with pull request 2833",
     ],
     ["**/auth-members-invitations.spec.ts", "an earlier journey"],
+    ["**/auth-agents-settings.spec.ts", "AL-2898, program connections"],
     ["**/auth-sites-settings.spec.ts", "an earlier journey"],
     ["**/auth-operator-area.spec.ts", "AL-2675 WP2c part 2a, this journey"],
     ["**/auth-session-cookie.spec.ts", "AL-2671 N6 pull request 1"],

@@ -71,7 +71,7 @@ function createFakeClient(
         return strict.from("missionaries");
       }
 
-      if (name === "missionary_named_partners") {
+      if (name === "missionary_supporter_names") {
         return answer(
           name,
           (tables.donors ?? []).filter((row) => row.named_to_worker === true),
@@ -80,7 +80,7 @@ function createFakeClient(
 
       if (
         name === "missionary_posted_gift_history" ||
-        name === "missionary_recent_gifts"
+        name === "missionary_supporter_recent_gifts"
       ) {
         return answer(name, []);
       }
@@ -137,7 +137,7 @@ function createFakeClient(
       return Response.json({ tasks: [], next: null });
     }
 
-    if (url.pathname.endsWith("/rpc/missionary_monthly_support")) {
+    if (url.pathname.endsWith("/rpc/missionary_supporter_monthly")) {
       return Response.json(NO_MONTHLY_SUPPORT);
     }
 

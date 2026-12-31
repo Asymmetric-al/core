@@ -245,7 +245,7 @@ describe("empty roster results", () => {
       expect(emptyState()).toEqual({
         title: "No partners match your search",
         description:
-          "Search looks at names, emails, locations and organizations.",
+          "Search looks at names, legal names, emails and locations.",
       }),
     );
     expect(screen.getByRole("button", { name: "Clear search" })).toBeTruthy();

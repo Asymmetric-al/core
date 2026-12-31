@@ -178,6 +178,10 @@ const OVERRIDES = {
   contribution_operation_audit_events: {
     source_surface: "'api'",
   },
+  crm_relationship_types: {
+    from_party_kinds: "array['person']",
+    to_party_kinds: "array['person']",
+  },
   donor_merge_candidates: { confidence: "'possible'", status: "'open'" },
   donations: { intake_format: "'legacy_header'" },
   email_send_logs: {

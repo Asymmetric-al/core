@@ -8,6 +8,9 @@ import { setPartnerUpdateAccess } from "./donor-mutation-client";
 
 import type { DonorMutationResult } from "./donor-mutation-client";
 import type { Donor } from "./donor-types";
+import type { UpdateRemovalMessage } from "@asym/database/hooks";
+
+const UNNAMED = "This partner";
 
 const NOT_SAVED = "This couldn’t be saved. Please try again.";
 
@@ -30,7 +33,7 @@ export function usePartnerUpdateAccess({
   beginChange: (
     donorId: string,
     removed: boolean,
-  ) => ((answer: DonorMutationResult) => Promise<boolean>) | null;
+  ) => ((answer: DonorMutationResult) => Promise<UpdateRemovalMessage>) | null;
   onNotSetUp: () => void;
 }): PartnerUpdateAccess {
   const partnerId = partner && !partner.is_anonymous ? partner.id : null;
@@ -46,13 +49,13 @@ export function usePartnerUpdateAccess({
 
   const save = async (donorId: string, removed: boolean) => {
     if (inFlight.current) {
-      return false;
+      return null;
     }
 
     const finish = beginChange(donorId, removed);
 
     if (!finish) {
-      return false;
+      return null;
     }
 
     inFlight.current = true;
@@ -72,10 +75,14 @@ export function usePartnerUpdateAccess({
       setAskedFor((current) => (current === donorId ? null : current));
     }
 
-    const announce = await finish(outcome);
+    const message = await finish(outcome);
 
-    if (outcome.ok || !announce) {
-      return announce;
+    if (message === "none") {
+      return null;
+    }
+
+    if (outcome.ok) {
+      return message === "named" ? (partner?.name ?? UNNAMED) : UNNAMED;
     }
 
     if (isWorkerRecordNotSetUpError(outcome)) {
@@ -86,7 +93,7 @@ export function usePartnerUpdateAccess({
       toast.error(NOT_SAVED);
     }
 
-    return false;
+    return null;
   };
 
   return {
@@ -107,15 +114,17 @@ export function usePartnerUpdateAccess({
       }
     },
     remove: async () => {
-      if (partnerId && (await save(partnerId, true))) {
-        toast.success(
-          `${partner?.name} is removed from your partners-only updates`,
-        );
+      const who = partnerId && (await save(partnerId, true));
+
+      if (who) {
+        toast.success(`${who} is removed from your partners-only updates`);
       }
     },
     letBackIn: async () => {
-      if (partnerId && (await save(partnerId, false))) {
-        toast.success(`${partner?.name} is no longer removed`);
+      const who = partnerId && (await save(partnerId, false));
+
+      if (who) {
+        toast.success(`${who} is no longer removed`);
       }
     },
   };

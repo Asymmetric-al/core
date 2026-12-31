@@ -222,8 +222,6 @@ const fullPatch = (name: string) => ({
   preferred_contact: "email",
   location: "",
   website: "",
-  organization: "",
-  spouse: "",
   birthday: "",
   anniversary: "",
 });
@@ -882,7 +880,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         readRows(
           (
             await db.query(
-              "select name, email, tags, notes, spouse, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
+              "select name, email, tags, notes, spouse, location, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
               [donor],
             )
           ).rows,
@@ -892,7 +890,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["R", "dR", "Donor Rook", "rook@example.test"],
         ["E", "dE", "Donor Elm", "elm@example.test"],
       ])(
-        "%s: PATCH with a full body, PATCH with a spouse and POST an activity answer 404 and change nothing (the full body carries no e-mail, fix round F17)",
+        "%s: PATCH with a full body, PATCH with a location and POST an activity answer 404 and change nothing (the full body carries no e-mail, fix round F17)",
         async (_who, key, name, email) => {
           as("C", "missionary");
           const donorId = readResponseText(id, key);
@@ -910,7 +908,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ),
             await patchDonor(
               request("PATCH", `/api/missionary/donors/${donorId}`, {
-                spouse: "Overwritten",
+                location: "Overwritten",
               }),
               { params: Promise.resolve({ donorId }) },
             ),
@@ -949,7 +947,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await answer(
           await patchDonor(
             request("PATCH", `/api/missionary/donors/${donorId}`, {
-              spouse: "Sam Sage",
+              location: "Toronto",
             }),
             { params: Promise.resolve({ donorId }) },
           ),
@@ -967,7 +965,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
         await expect(row(donorId)).resolves.toMatchObject({
           name: "Donor Sage",
-          spouse: "Sam Sage",
+          location: "Toronto",
           activities: 2,
         });
       });

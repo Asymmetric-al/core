@@ -689,7 +689,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       updated_at: null,
       donor_name: "Drew Donor",
       donor_avatar_url: `/api/media/${ASSET_A}`,
-      donor_total_given: 1000,
+      donor_has_given: true,
       donor_named_to_worker: true,
     });
 

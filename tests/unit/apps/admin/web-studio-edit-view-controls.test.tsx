@@ -244,6 +244,18 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
     ).toEqual([]);
   });
 
+  it("never says another editor is active on a page that was never saved", () => {
+    Object.assign(fixture.info, {
+      id: undefined,
+      data: { _status: "draft", tenant: 7 },
+      documentIsLocked: true,
+    });
+    fixture.modified = true;
+    editor();
+    expect(screen.queryAllByText("Locked")).toEqual([]);
+    expect(screen.getAllByText("Unsaved changes").length).toBeGreaterThan(0);
+  });
+
   it("says Locked when another person holds the lock", () => {
     Object.assign(fixture.info, {
       documentIsLocked: true,

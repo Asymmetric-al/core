@@ -522,8 +522,8 @@ describe.skipIf(!ADMIN_URL)(
         [],
         true,
       ],
-      missionary_own_follower_requests: () => [
-        "SELECT * FROM public.missionary_own_follower_requests()",
+      missionary_supporter_requests: () => [
+        "SELECT * FROM public.missionary_supporter_requests()",
         [],
         true,
       ],

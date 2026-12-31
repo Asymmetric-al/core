@@ -133,6 +133,10 @@
       "types": "./document-storage.ts",
       "default": "./document-storage.ts"
     },
+    "./interrupted-read": {
+      "types": "./interrupted-read.ts",
+      "default": "./interrupted-read.ts"
+    },
     "./load-failure": {
       "types": "./load-failure.ts",
       "default": "./load-failure.ts"

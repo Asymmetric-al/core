@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-const PARTNER_TYPE_VALUES = ["Individual", "Organization", "Church"] as const;
+const PARTNER_TYPE_VALUES = [
+  "Person",
+  "Church",
+  "Organization",
+  "Individual",
+] as const;
 
 const PARTNER_FREQUENCY_VALUES = [
   "Monthly",
@@ -30,7 +35,7 @@ export function expectedGivingLabel(frequency: string): string {
 export const partnerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters"),
   phone: z.string(),
-  type: z.enum(PARTNER_TYPE_VALUES),
+  type: z.enum(PARTNER_TYPE_VALUES, "Choose who this partner is"),
   frequency: z.enum(
     PARTNER_FREQUENCY_VALUES,
     "Choose how often you expect this partner to give",
@@ -40,7 +45,8 @@ export const partnerSchema = z.object({
 
 export type PartnerFormValues = z.infer<typeof partnerSchema>;
 
-type PartnerFormDraft = Omit<PartnerFormValues, "frequency"> & {
+type PartnerFormDraft = Omit<PartnerFormValues, "frequency" | "type"> & {
+  type: PartnerFormValues["type"] | null;
   frequency: PartnerFormValues["frequency"] | null;
 };
 
@@ -56,7 +62,7 @@ export function createInitialPartnerFormValues(): PartnerFormDraft {
   return {
     name: "",
     phone: "",
-    type: "Individual",
+    type: null,
     frequency: null,
     location: "",
   };
