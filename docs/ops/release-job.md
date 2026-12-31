@@ -102,13 +102,13 @@ COMMIT;
 **The release 11 cutover is complete. Do not repeat the global sign-out. Keep using the host comparison and read-back in step 2.**
 
 1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
-2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes the three production hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
+2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes the three production hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, and the `donor_account_zone` of the entry or no zone if it names none, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
 
    ```sql
-   SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;
+   SELECT surface, host, account_zone FROM private.core_surface_hosts ORDER BY surface;
    ```
 
-   Require exactly one row for each of `donor_account`, `staff` and `missionary`, each equal to the file's `production` entry. A missing or mismatched pair fails the check.
+   Require exactly one row for each of `donor_account`, `staff` and `missionary`, each equal to the file's `production` entry. `account_zone` is empty unless that entry names `donor_account_zone`; then the `donor_account` row holds it. A missing or mismatched pair fails the check.
 
 3. **Immediately after the build containing #2927 has been promoted on all three apps**, the release owner performs the global sign-out. This revokes pre-release sessions, including those issued while the old cookie behavior was still serving traffic.
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
@@ -2083,6 +2083,22 @@ before the migration with the first release's apps.
 
 ### Rollback order for CRM notes and search
 
+For a rollback through this whole group, first take the newer versions out
+of service. Follow each migration’s recovery checks. Stop if a check refuses
+the rollback. Only reverse changes in effect. Use the following order.
+
+- Imports changes after named givers, in descending order, starting with
+  `20270357366714`, `20270357366713`, `20270357366712`,
+  `20270357366711`, `20270357366710`, `20270357366709`.
+- Named givers (`20270357366694`), after the app that uses its readers
+  stops serving. Always reverse it before partner updates (`20270357366576`)
+  or task search (`20270357366405`). Its rollback restores both sets of
+  functions.
+- Staff recovery and dispatch, then earlier Imports changes, in order
+  `20270357366680`, `20270357366679`, `20270357366678`,
+  `20270357366677`, `20270357366663`, `20270357366639`,
+  `20270357366638`.
+
 Roll back search without accents (`20270357366401`) last. Before it, roll back
 each of these that is in effect, in this order:
 
@@ -2834,18 +2850,30 @@ remaining migrations, gates and head recording. Until WP11, ordinary QA
 previews and the `core-development` deployments use the production release's
 database, so links they mail open on the production names.
 
+**The donor account zone.** An environment's entry may also name
+`donor_account_zone`: the zone below which each organization's donor account has
+its own address, the same value as `DONOR_ACCOUNT_ZONE` on the donor project. The
+step writes it to `account_zone` of the `donor_account` row, reads it back and
+checks it like a host. Without the key the step writes no zone, and donor links
+open on the `donor_account` host. The value is a DNS name of at most 189
+characters that ends in `.asymmetric.al` or `.asymmetrical.org`, because the
+donor app serves no other zone. It may be the `donor_account` host itself; it
+may not be another host, or a parent of one. Add it only after the
+addresses answer ([environments, 5.10](environments.md#510-donor-account-addresses-donor_account_zone)).
+
 **What the release does.**
 
 1. Before it reads the database, `migrate` refuses an environment whose key
    is missing or whose entry is invalid. Only preview accepts the explicit
    no-host disposition. A host map must contain exactly the three required
-   surfaces, each with a valid host.
+   surfaces, each with a valid host, and at most the donor account zone beside
+   them.
 2. For a release with a host map, preflight skips the table so a release
    that stopped between `db push` and the write can run again.
 3. For a release with a host map, right after `supabase db push` and before the CMS role passwords, one
    transaction (`lock_timeout` 5 seconds) inserts the three rows or updates
-   each row whose host differs; then a separate read requires the table to
-   exist and hold exactly the file's three pairs. An absent table or any
+   each row whose host or zone differs; then a separate read requires the table to
+   exist and hold exactly the file's three pairs and its zone, or no zone. An absent table or any
    other row, missing row or host stops the step: `release-database` fails
    and `release-deploy`, which needs it, does not start. The write is
    idempotent: after fixing the cause, dispatch **Release** anew from branch
@@ -4388,6 +4416,37 @@ the application first, then run its own rollback, then this one. A later repair
 that replaces `public.mail_delivery_sweep` or one of its three lists must keep the
 turns, or one organization's bulk holds back everyone's mail again.
 
+### When check-in cleanup is inconclusive (AL-2141)
+
+Pair `check-in-cleanup` with `public.delete_expired_check_in_drafts()` from
+`20270357366716`. Retire the job before removing that function. Each deletion
+is final. Checking a returned count cannot undo an unbounded deletion.
+
+At 04:30 UTC the job runs once across all organizations, even when new writing
+is off. Each call deletes up to 100 expired rows in total. It takes drafts and
+empty revisions first, then uses the remaining places for superseded operation
+IDs, including those of active writers. Each queue takes the oldest unlocked
+rows first, using their own deadlines. A count below 100 ends the run. Even a
+zero can leave locked rows for the next run. Expired text is already unreadable.
+
+After ten full calls the run reports `deleted: 1000` and
+`inconclusive: "page_limit_reached"` and logs a warning. More rows may remain.
+Check both queues after the next run. A sustained backlog of drafts can leave
+no room for receipts. Escalate repeated warnings or overdue rows to the
+service owner for a capacity review. An invalid count, refusal or lost reply
+fails the run without automatic retries. Only confirmed deletions count, even
+if a call committed before its reply was lost. Check the job and database
+versions before retrying. Each run starts with the remaining expired rows.
+Keep writing and identities out of diagnostics.
+
+This job leaves writing disabled. Before applying the separate
+[90-day policy](../security/function-execute-grants/al-2141-private-check-in.md#how-long-a-check-in-is-kept),
+verify a successful scheduled run and measure capacity for both queues at the
+expected autosave volume. Prove that restore preserves original deadlines,
+later clears, expiry and revoked access. Keep restored reads and jobs closed
+until reconciliation succeeds. Removing the period alone still permits
+authorized reads and clears of unexpired text.
+
 ### When a Giving contract check fails (AL-695)
 
 `giving-contract-check` tells accounting, for each Legal Entity, that Giving's
@@ -5222,7 +5281,7 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. It expects the chosen SHA on all three projects. For a skipped app, [check the recorded live build separately](deploy-checklist.md#4-post-deploy-monitoring-within-30-minutes). Then run `bun run verify:deployment-discipline` and confirm production deployments are still staged. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. For the first release after release 13, expect 15 functions and three SDK failure handlers. Check all ten schedules, including those whose work is switched off.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. With the AL-2141 daily job, expect 16 functions and three SDK failure handlers. Check all eleven schedules, including those whose work is switched off.
 
       | Trigger                          | Functions                                                                                                                            |
       | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -5232,6 +5291,7 @@ below follow those decisions.
       | Hourly at minute 43              | `settlement-schedule`                                                                                                                |
       | Every six hours on the hour      | `website-recheck`                                                                                                                    |
       | Daily at 04:00 UTC               | `media-purge`                                                                                                                        |
+      | Daily at 04:30 UTC               | [`check-in-cleanup`](#when-check-in-cleanup-is-inconclusive-al-2141)                                                                 |
       | Events only                      | `workflow-smoke`, `inbound-email-processing`, `member-invitation-dispatch`, `receipt-resend-dispatch`, `workflow-chunk-continuation` |
 
       Check the SDK failure handlers for `inbound-email-processing`, `member-invitation-dispatch` and `receipt-resend-dispatch`. The settlement schedule returns at once unless `SETTLEMENT_EVIDENCE_ENABLED` is `true`. See [When a Giving contract check fails](#when-a-giving-contract-check-fails-al-695) for the hourly check. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
@@ -5348,7 +5408,7 @@ below follow those decisions.
      in the repository and `release-preview`. Keep the environment for rehearsals. Each
      `preview-rebuild` reset of `btewedpsxwsjczvmegby` has no undo.
 
-9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production; the presence of the two Vercel keys does not establish registration. Before release, compare the projected usage with the active plan's limit. The ten schedules in step 7 start `144 + 5 × 48 + 2 × 24 + 4 + 1 = 437` runs a day, or 13,110 in 30 days and 13,547 in 31. Allow for steps, retries and events when comparing executions. On Free, the 50,000-execution monthly cap recorded in D-141 can stop every function, including event-driven ones.
+9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production. The presence of the two Vercel keys does not establish registration. Before release, compare the projected usage with the active plan's limit. The eleven schedules in step 7, item 8, start `144 + 5 × 48 + 2 × 24 + 4 + 2 = 438` runs a day, or 13,140 in 30 days and 13,578 in 31. Allow for steps, retries and events when comparing executions. On Free, the 50,000-execution monthly cap recorded in D-141 can stop every function, including event-driven ones.
 
 **Turning the whole job off.** Disable the workflow
 (`gh workflow disable release.yml`), set `production: true` again in each

@@ -17,6 +17,8 @@
     "./session-document": "./session-document.tsx",
     "./staff-bearer-session": "./staff-bearer-session.ts",
     "./core-names": "./core-names.ts",
+    "./donor-account-zone": "./donor-account-zone.ts",
+    "./donor-account-name": "./donor-account-name.ts",
     "./organization-name": "./organization-name.ts",
     "./agent-paths": "./agent-paths.ts",
     "./staff-session": "./staff-session.ts",

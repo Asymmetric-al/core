@@ -917,6 +917,7 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
   "public.web_studio_release_standing(uuid,uuid[])":
@@ -1180,7 +1181,7 @@ const SERVES_NO_WORKER_NAME = {
     "ids and delivery states",
   "tenant_guard.request_receipt_resends(uuid,text,jsonb,text,text,jsonb,jsonb,jsonb)":
     "ids, counts and delivery states",
-  "tenant_guard.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[],text[],text[],jsonb,jsonb,timestamp with time zone)":
+  "tenant_guard.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[],text[],text[],jsonb,jsonb,timestamp with time zone,uuid,text,uuid,uuid)":
     "ids, the page path and the resolved reach",
   "tenant_guard.resolve_gift_hold(uuid,uuid,text)":
     "ids and a recheck of the giver's name",

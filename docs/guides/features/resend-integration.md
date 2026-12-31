@@ -118,19 +118,24 @@ Sign-in links and their notices go through the same gateway, by
 sender. Each message is one `email_send_logs` record of its own purpose:
 `auth_recovery`, `auth_registration`, `auth_invitation`,
 `auth_address_change_current`, `auth_address_change_new`,
-`auth_account_claim` and `auth_monthly_gift_proof` use source kind
-`auth_request`. The account-claim link adds the organization's giving history
+`auth_account_claim`, `auth_monthly_gift_proof` and `auth_account_address` use
+source kind `auth_request`. The account-claim link adds the organization's giving history
 to the account. The monthly gift proof link lets a donor show that a monthly
 gift matched only by its email address is their own (AL-3339). Its mail names
 the login and the issued link, and opens only while that proof is still open.
-No screen sends it yet. An invitation names the stored invitation as its source. Recovery, registration and the two
+No screen sends it yet. The account address mail
+(`packages/api/src/auth/account-address-request.ts`) carries no link to redeem,
+only the address of the person's donor account at that organization. A person
+asks for it on the shared donor address, and each organization where they have
+a donor account sends its own. Its source is that donor membership. An
+invitation names the stored invitation as its source. Recovery, registration and the two
 address-change links name their respective issued links. A refusal before
 an address-change link is issued names the requesting membership. Each call
 keeps its own nonce in the provider key, so two intentional mailings of one
 invitation remain separate. The notice to the former address,
 `auth_address_changed`, uses the applied change as both its source and the
 stored part of its key. Recovery, registration, the account claim, the
-monthly gift proof, the current address of a change and the notice name the
+monthly gift proof, the account address, the current address of a change and the notice name the
 login. An invitation names the inviting staff member,
 and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line

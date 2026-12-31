@@ -6,6 +6,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { migration } from "../issue-2675/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -52,7 +53,8 @@ const MIGRATIONS = path.resolve(
 const MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
-  "20270357366653_al1137_people_and_access.sql",
+  path.basename(migration("_al2983_finance_approvals")),
+  path.basename(migration("_al1137_people_and_access")),
   "20270357352670_al1063_accounting_release.sql",
   "20270357348000_al3702_accounting_periods.sql",
 ];
@@ -943,6 +945,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           save(db, org.curator, randomUUID(), resource("Writing home"), 0),
         ).resolves.toMatchObject({ data: { outcome: "applied" } });
+
+        for (const later of LATER_MIGRATIONS.toReversed()) {
+          await db.query(insideOneTransaction(later));
+        }
       });
     });
 

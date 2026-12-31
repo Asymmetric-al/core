@@ -8,6 +8,8 @@ import {
   publicPageFirstSegment,
 } from "@asym/lib/cms/public-page";
 
+import { ACCOUNT_ADDRESS_PATH } from "./account-address";
+
 export const DONOR_ROUTED_FIRST_SEGMENTS = [
   ".well-known",
   "api",
@@ -34,6 +36,7 @@ export const DONOR_CODE_ROUTE_PATHS = [
   "/donor-dashboard/settings",
   "/donor-dashboard/wallet",
   "/forgot-password",
+  ACCOUNT_ADDRESS_PATH,
   "/forgot-password/callback",
   "/forgot-password/reset",
   "/help/about",

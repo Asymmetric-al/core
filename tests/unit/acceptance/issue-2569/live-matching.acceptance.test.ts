@@ -11,7 +11,7 @@ import {
 } from "../../../../packages/api/src/admin/crm/import-people";
 import { LIVE_IMPORT_OWNERS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 
 const NAME = "20270357366527_al2569_live_matching.sql";
 const QUESTIONS = "20270357366528_al2569_import_questions.sql";
@@ -194,7 +194,7 @@ describe("#2569 the live matching owner", () => {
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [
+    expectProgramSuites([
       "tests/unit/acceptance/issue-2569/live-matching.realstack.acceptance.test.ts",
     ]);
   });

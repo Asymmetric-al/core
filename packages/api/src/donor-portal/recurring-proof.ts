@@ -1,6 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import {
+  accountTenantIdOf,
+  readAccountTenantState,
+} from "@asym/auth/request-headers";
+import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
@@ -10,6 +14,7 @@ import { z } from "zod";
 
 import { monthlyGiftProofMail, readAuthSender } from "../auth/auth-mail";
 import type { AuthMail, AuthSender } from "../auth/auth-mail";
+import { issuanceLeaseKey, issuanceLimitKeys } from "../auth/issuance-keys";
 import { linkOrigin } from "../auth/link-request";
 import {
   CORE_LINK_GENERATION,
@@ -17,7 +22,7 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "../auth/link-seal";
-import { signInAccountKey, signInClientAddress } from "../auth/sign-in-answers";
+import { signInClientAddress } from "../auth/sign-in-answers";
 import { endUnsentLink, mailNotSent } from "../auth/unsent-link";
 import type { IssuedLink } from "../auth/unsent-link";
 import type { MailOutcome } from "../email/gateway";
@@ -56,13 +61,13 @@ export interface ProofDependencies {
     purpose: typeof PURPOSE;
     email: string;
   }) => Promise<{ allowed: boolean }>;
-  takeLease: (email: string) => Promise<string | null>;
+  takeLease: (key: string) => Promise<string | null>;
   extendLease: (
-    email: string,
+    key: string,
     lease: string,
     seconds: number,
   ) => Promise<boolean>;
-  releaseLease: (email: string, lease: string) => Promise<void>;
+  releaseLease: (key: string, lease: string) => Promise<void>;
   issue: typeof issueRecurringProofLink;
   deliver: (
     request: AuthMailRequest,
@@ -79,6 +84,7 @@ export interface ProofAsk {
   userId: string;
   email: string;
   address: string;
+  addressTenantId: string | null;
   basePath: string;
   start: () => Promise<boolean>;
 }
@@ -189,7 +195,11 @@ export async function sendMonthlyGiftProof(
     return "no-sender";
   }
 
-  if (!(await deps.takeIssuance(signInAccountKey(ask.email), ask.address))) {
+  if (
+    !(await deps.takeIssuance(
+      ...issuanceLimitKeys(ask.addressTenantId, ask.email, ask.address),
+    ))
+  ) {
     return "limited";
   }
 
@@ -203,7 +213,8 @@ export async function sendMonthlyGiftProof(
     return "suppressed";
   }
 
-  const lease = await deps.takeLease(ask.email);
+  const leaseKey = issuanceLeaseKey("donor_account", ask.tenantId, ask.email);
+  const lease = await deps.takeLease(leaseKey);
 
   if (!lease) {
     return "leased";
@@ -211,11 +222,11 @@ export async function sendMonthlyGiftProof(
 
   try {
     return await issueAndSend(ask, sender, deps, () =>
-      deps.extendLease(ask.email, lease, SEND_LEASE_SECONDS),
+      deps.extendLease(leaseKey, lease, SEND_LEASE_SECONDS),
     );
   } finally {
     try {
-      await deps.releaseLease(ask.email, lease);
+      await deps.releaseLease(leaseKey, lease);
     } catch {
       console.error(`[auth] ${MONTHLY_GIFT_PROOF_KIND}_lease_not_released`);
     }
@@ -268,6 +279,9 @@ export function monthlyGiftProofRoute(
         userId: auth.userId,
         email,
         address,
+        addressTenantId: accountTenantIdOf(
+          readAccountTenantState(request.headers),
+        ),
         basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
         async start() {
           const { data, error } = await sessionClient.rpc(

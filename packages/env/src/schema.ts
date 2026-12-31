@@ -285,6 +285,13 @@ export const env = createEnv({
     ),
     /** Server-only donor origin for CMS preview links (fallback after `NEXT_PUBLIC_DONOR_URL`). */
     DONOR_APP_URL: z.url().optional(),
+    DONOR_ACCOUNT_ZONE: z
+      .string()
+      .regex(
+        /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]{1,5})?$/,
+        "DONOR_ACCOUNT_ZONE must be one bare lower-case host, such as donor.asymmetric.al or account.localhost:3000.",
+      )
+      .optional(),
     APP_VERSION: z.string().optional(),
     GIT_REF: z.string().optional(),
     GIT_SHA: z.string().optional(),
@@ -464,6 +471,7 @@ export const env = createEnv({
     PAYLOAD_DATABASE_SSL_CA: process.env.PAYLOAD_DATABASE_SSL_CA,
     PAYLOAD_DATABASE_POOL_MAX: process.env.PAYLOAD_DATABASE_POOL_MAX,
     DONOR_APP_URL: process.env.DONOR_APP_URL,
+    DONOR_ACCOUNT_ZONE: process.env.DONOR_ACCOUNT_ZONE,
     APP_VERSION: process.env.APP_VERSION,
     GIT_REF: process.env.GIT_REF,
     GIT_SHA: process.env.GIT_SHA,

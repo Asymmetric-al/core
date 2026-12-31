@@ -8,6 +8,7 @@ import { Client } from "pg";
 import type { Client as Database } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { migration } from "../issue-2675/harness";
 import {
   supportPeopleAnswerSchema,
   supportPersonSavedSchema,
@@ -99,7 +100,9 @@ const MIGRATIONS = path.resolve(
   "../../../../supabase/migrations",
 );
 
-const MIGRATION = "20270357366653_al1137_people_and_access.sql";
+const MIGRATION = path.basename(migration("_al1137_people_and_access"));
+
+const FINANCE_APPROVALS = path.basename(migration("_al2983_finance_approvals"));
 
 const OWN_READ = "SELECT public.read_own_support_accounts($1) AS r";
 
@@ -2537,6 +2540,8 @@ describe.skipIf(!ADMIN_URL)(
           return rows[0]?.rights ?? [];
         };
 
+        const financeRights = await rightsOf(org.finance.assignment);
+        await db.query(insideOneTransaction(`rollback_${FINANCE_APPROVALS}`));
         await db.query("SAVEPOINT filled");
         await save(db, org.finance, adding(org.x, who.worker));
         await role(db, null);
@@ -2570,6 +2575,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows).toEqual([]);
         await db.query(insideOneTransaction(MIGRATION));
         await expect(catalogOf(db)).resolves.toEqual(catalog);
+        await db.query(insideOneTransaction(FINANCE_APPROVALS));
+        await expect(rightsOf(org.finance.assignment)).resolves.toEqual(
+          financeRights,
+        );
         await expect(rightsOf(who.assignment)).resolves.toEqual([
           "field_accounts.view_own",
           "partners.add",

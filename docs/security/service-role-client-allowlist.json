@@ -79,7 +79,7 @@
         19
       ],
       "path_ref": "P4-guest-intake",
-      "reason": "The guest intake route admitted under coordinator ruling W8-R17 (28 November 2026): it answers 503 giving_unavailable before the client is made while GUEST_GIVING_ENABLED is off, and its client calls exactly public.take_intake_attempt and public.begin_line_gift for a guest, and public.signed_in_gift_for_fund and public.signed_in_gift_for_worker for a signed-in gift on Core (AL-2671 N5 part 2 PR 2), whose config and guest_way steps the config route reaches through this same client, with public.signed_in_giver_starts_unnamed for where the signed-in giver's anonymity box starts (AL-2671 FR-36), and it reads or writes no table; the first send and the client secret go through the money schedule's own client (W8-R40).",
+      "reason": "The guest intake route (W8-R17, 28 November 2026) returns 503 giving_unavailable before creating the client when GUEST_GIVING_ENABLED is off. The route never reads or writes a table through this client. The client calls public.take_intake_attempt to limit attempts, public.begin_line_gift and public.begin_recurring_gift for guest gifts, and public.signed_in_gift_for_fund, public.signed_in_gift_for_worker, public.signed_in_recurring_gift_for_fund and public.signed_in_recurring_gift_for_worker for signed-in gifts. Checkout uses public.signed_in_giver_starts_unnamed for the initial anonymity choice, public.checkout_shown_terms and public.recurring_restart_terms for gift terms, and public.checkout_payment_state to check whether Core recorded the payment, scoped to the organization on an account address. The money schedule uses its own client for the first send and client secret (W8-R40).",
       "follow_up": "WP8a Part 2b"
     },
     {
@@ -296,8 +296,17 @@
       "lines": [
         16
       ],
-      "path_ref": "Workflow service-role hub (9 workflow_admin_wrapper callers)",
-      "reason": "Defines requireWorkflowAdminClient for background Inngest functions that run without a user JWT. Hands the service-role client exclusively to nine tracked workflow_admin_wrapper callers: dispatch-recovery-scan.ts, giving-contract-check.ts, import-schedule.ts, inbound-email-processing.ts, mail-schedule.ts, money-schedule.ts, receipt-file-schedule.ts, settlement-schedule.ts and website-recheck.ts. Legacy P3 (donation-saga-recovery.ts), P5 (stripe-event-processing.ts) and workflow-smoke.ts no longer call it.",
+      "path_ref": "Workflow service-role hub (10 workflow_admin_wrapper callers)",
+      "reason": "Defines requireWorkflowAdminClient for background Inngest functions that run without a user JWT. The ten tracked workflow_admin_wrapper callers are check-in-cleanup.ts, dispatch-recovery-scan.ts, giving-contract-check.ts, import-schedule.ts, inbound-email-processing.ts, mail-schedule.ts, money-schedule.ts, receipt-file-schedule.ts, settlement-schedule.ts and website-recheck.ts. Legacy P3 (donation-saga-recovery.ts), P5 (stripe-event-processing.ts) and workflow-smoke.ts no longer call it.",
+      "follow_up": "#2261"
+    },
+    {
+      "file": "packages/api/src/workflows/functions/check-in-cleanup.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [72],
+      "path_ref": "AL-2141 check-in cleanup",
+      "reason": "AC28-C33-05, AC28-C49-09 and AC28-Q26-03. D-2671-Q13 of 27 December 2026 bounds the first run required by D-2671-Q12. See the receipt selection review of 31 December 2026 in docs/security/function-execute-grants/al-2141-private-check-in.md. One input-free daily run, concurrency one, no retries. One workflow client site calls only public.delete_expired_check_in_drafts() without arguments. Deletion is final across all organizations. In 20270357366716 each of up to ten sequential calls removes at most 100 expired rows total, drafts and empty revisions first by kept_until, then superseded operation IDs by expires_at. Each queue takes the oldest unlocked rows due at statement start. Stop on a short count. A locked row may remain. Ten full batches signal an inconclusive result. Emit only confirmed count, generic status or a safe database code. Any change to the budget, schedule, selection, authority or output needs review. No direct table access or activation authority.",
       "follow_up": "#2261"
     },
     {

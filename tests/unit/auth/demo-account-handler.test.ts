@@ -55,6 +55,38 @@ describe("api/auth/demo-account", () => {
     });
   }, 20_000);
 
+  it("offers and performs no demo sign-in on an organization's own donor address", async () => {
+    process.env.DONOR_ACCOUNT_ZONE = "account.localhost:3000";
+
+    const { GET, POST } =
+      await import("../../../packages/api/src/auth/demo-account");
+
+    const fetched = vi.spyOn(globalThis, "fetch");
+    const url = "http://hope.account.localhost:3000/api/auth/demo-account";
+
+    const headers = {
+      host: "hope.account.localhost:3000",
+      "x-asym-account-tenant": T,
+      "content-type": "application/json",
+    };
+
+    for (const response of [
+      await GET(new Request(url, { headers })),
+      await POST(
+        new Request(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ role: "donor" }),
+        }),
+      ),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(response.headers.get("set-cookie")).toBeNull();
+    }
+
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it("returns ok true and sets auth cookie on successful POST", async () => {
     const { POST } =
       await import("../../../packages/api/src/auth/demo-account");

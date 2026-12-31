@@ -5,7 +5,11 @@ import {
   organizationNameRefusalResponse,
   requestHost,
 } from "@asym/auth/organization-name";
-import { requestOrigin } from "@asym/auth/request-headers";
+import {
+  accountTenantIdOf,
+  readAccountTenantState,
+  requestOrigin,
+} from "@asym/auth/request-headers";
 import {
   appBasePath,
   isServeUnderPathsEnabled,
@@ -173,6 +177,16 @@ function trustedPost(request: Request, form: URLSearchParams): boolean {
   return !!sent && !!kept && sameText(sent, kept);
 }
 
+function onAddressOf(
+  request: Request,
+  link: { tenantId: string; host: string },
+): boolean {
+  return (
+    link.host === requestHost(request).toLowerCase() ||
+    link.tenantId === accountTenantIdOf(readAccountTenantState(request.headers))
+  );
+}
+
 type SignedOutAnswer = (response: NextResponse) => NextResponse;
 
 async function switchAccount(
@@ -258,7 +272,7 @@ export async function postToDoorway(
 
     if (
       !origin ||
-      origin.host !== requestHost(request).toLowerCase() ||
+      !onAddressOf(request, origin) ||
       origin.surface !== surface
     ) {
       return refused();

@@ -97,9 +97,10 @@ evidence. Publication of this record does not complete those qualification tasks
   separate roles. The tenant administrator keeps both.
 - `contributions.use_provider_actions` is not named by that ruling and stays
   with the tenant administrator.
-- This records accepted intent, not implementation. The code bundles still give
-  the finance sub-role preparation only; the change is tracked in
-  [AL-2983](https://github.com/Asymmetric-al/core/issues/2983).
+- [AL-2983](https://github.com/Asymmetric-al/core/issues/2983) implements
+  these defaults in the `staff_finance` bundle and its SQL counterpart,
+  `authz.assignment_capabilities`. The organization's approval policy still
+  determines when a second person must decide.
 
 ### 2026-12-23: The seven Data Tools keys (AL-2548)
 

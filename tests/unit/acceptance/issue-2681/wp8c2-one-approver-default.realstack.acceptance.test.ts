@@ -298,11 +298,14 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
         inTx(db, async () => {
           const { A } = await seedTwoTenants(db);
           const approver = await staff(db, A, "admin");
-          const preparer = await staff(db, A, "finance");
+          const finance = await staff(db, A, "finance");
+          const preparer = await staff(db, A, "development");
           await savePolicy(A.tenant, saved);
 
           await expect(databaseAsks(approver)).resolves.toEqual(approverAsks);
           await expect(typescriptAsks(approver)).resolves.toEqual(approverAsks);
+          await expect(databaseAsks(finance)).resolves.toEqual(approverAsks);
+          await expect(typescriptAsks(finance)).resolves.toEqual(approverAsks);
           await expect(databaseAsks(preparer)).resolves.toEqual(preparerAsks);
           await expect(typescriptAsks(preparer)).resolves.toEqual(preparerAsks);
         }));
@@ -366,7 +369,7 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
 
     const approver = await staff(db, A, "admin");
     const other = await staff(db, A, "admin");
-    const preparer = await staff(db, A, "finance");
+    const preparer = await staff(db, A, "development");
     const gift = await postedGift(A, approver);
 
     return { A, B, approver, other, preparer, gift };
@@ -529,7 +532,7 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
     ["no saved policy", null],
     ["one approver", { mode: "one_approver" }],
   ] as const)(
-    "sends finance staff without the approval capability to a request under %s",
+    "allows development staff to request but not execute a correction under %s",
     (_name, saved) =>
       inTx(db, async () => {
         const f = await fixture();
@@ -542,12 +545,8 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
           "anonymity_correction",
         ]);
         await expect(directActions(f, f.preparer)).resolves.toEqual([]);
-        expect(answer(await precheck(f, f.preparer)).status).toBe(
-          "approval_required",
-        );
-        expect(answer(await correct(f, f.preparer)).status).toBe(
-          "approval_required",
-        );
+        expect((await precheck(f, f.preparer)).code).toBe("42501");
+        expect((await correct(f, f.preparer)).code).toBe("42501");
         expect((await writes(f)).applied).toBe(0);
 
         const request = answer(

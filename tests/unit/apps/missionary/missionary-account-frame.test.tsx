@@ -93,6 +93,7 @@ beforeEach(() => {
       if (
         [
           "GET /api/auth/session?profile=1",
+          "GET /api/missionary/check-in/entry",
           "GET /api/missionary/starting-guide/entry",
           "GET /api/missionary/support",
           "GET /api/follower-requests?status=pending",

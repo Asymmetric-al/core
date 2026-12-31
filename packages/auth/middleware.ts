@@ -567,7 +567,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     name: VerifiedNameFacts = {},
     parseAddress = parseTenantAddress,
   ) {
-    const { nameTenantId } = name;
+    const { nameTenantId, accountTenantId } = name;
     const addressPathname = request.nextUrl.pathname;
 
     if (isPolicyReportAddress(request)) {
@@ -978,7 +978,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       if (
         options.suspendedDonorRedirectTo &&
         donorEntry &&
-        (await isSuspendedTenantDonor(supabase))
+        (await isSuspendedTenantDonor(supabase, accountTenantId))
       ) {
         return options.suspendedDonorRedirectTo;
       }
@@ -986,7 +986,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       if (
         options.unassignedDonorRedirectTo &&
         donorEntry &&
-        (await isUnassignedGiver(supabase))
+        (await isUnassignedGiver(supabase, accountTenantId))
       ) {
         return options.unassignedDonorRedirectTo;
       }
@@ -1009,7 +1009,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         ? await resolveUserRole(
             userRoleLookup(
               { userId: user.id, supabase, request, roleClass },
-              nameTenantId,
+              nameTenantId ?? accountTenantId,
             ),
           )
         : null;
@@ -1037,7 +1037,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             ? await resolveUserRole(
                 userRoleLookup(
                   { userId: user.id, supabase, request, roleClass },
-                  nameTenantId,
+                  nameTenantId ?? accountTenantId,
                 ),
               )
             : null;
@@ -1353,7 +1353,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         ? await resolveUserRole(
             userRoleLookup(
               { userId: user.id, supabase, request, roleClass },
-              nameTenantId,
+              nameTenantId ?? accountTenantId,
             ),
           )
         : null;

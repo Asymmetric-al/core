@@ -10,6 +10,8 @@ import type {
 } from "@asym/database/types";
 import { z } from "zod";
 
+import { ApiHttpError } from "../shared/http-errors";
+
 export class ProtectedLinksUnavailableError extends Error {
   constructor() {
     super("Core's protected links are unavailable.");
@@ -99,6 +101,14 @@ async function answerOf<FnName extends RpcFunctionName>(
   }
 
   return parsed.data;
+}
+
+export async function readDonorAccountLabel(
+  tenantId: string,
+): Promise<string | null> {
+  return text(
+    await callLinks("donor_account_label", { p_tenant_id: tenantId }),
+  );
 }
 
 export async function issueProtectedLink(link: {
@@ -204,7 +214,11 @@ export async function readTenantName(tenantId: string): Promise<string | null> {
     .eq("id", tenantId)
     .maybeSingle();
 
-  return error ? null : data?.name.trim() || null;
+  if (error) {
+    throw new ApiHttpError(500, error.message, undefined, error.code);
+  }
+
+  return data?.name.trim() || null;
 }
 
 const loginResetSchema = z.discriminatedUnion("state", [
@@ -941,6 +955,60 @@ export async function readSoleRecoveryAssignment(
   }
 
   return { membershipId, tenantId };
+}
+
+export async function readOrganizationAccount(
+  tenantId: string,
+  email: string,
+): Promise<string | null> {
+  return canonicalId(
+    await callLinks("organization_account_membership", {
+      p_tenant_id: tenantId,
+      p_email: email,
+    }),
+  );
+}
+
+export async function readOrganizationAccountSite(
+  tenantId: string,
+): Promise<string | null> {
+  return canonicalId(
+    await callLinks("organization_account_site", { p_tenant_id: tenantId }),
+  );
+}
+
+const donorAccountPlaces = z.array(
+  z
+    .object({
+      tenant_id: z.guid(),
+      membership_id: z.guid(),
+      user_id: z.guid(),
+      email: z.string().min(1),
+      host: z.string().min(1),
+    })
+    .transform((row) => ({
+      tenantId: row.tenant_id,
+      membershipId: row.membership_id,
+      userId: row.user_id,
+      email: row.email,
+      host: row.host,
+    })),
+);
+
+export type DonorAccountPlace = z.infer<typeof donorAccountPlaces>[number];
+
+export async function readDonorAccountAddresses(
+  email: string,
+): Promise<DonorAccountPlace[]> {
+  const parsed = donorAccountPlaces.safeParse(
+    await callLinks("donor_account_addresses", { p_email: email }),
+  );
+
+  if (!parsed.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return parsed.data;
 }
 
 export async function readProtectedLinkOrigin(selector: string): Promise<{

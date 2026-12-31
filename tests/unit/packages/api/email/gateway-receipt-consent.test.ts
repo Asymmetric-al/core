@@ -111,6 +111,7 @@ const STOPPED_BY_DO_NOT_EMAIL: Record<MailPurpose, boolean> = {
   auth_address_changed: false,
   auth_account_claim: false,
   auth_monthly_gift_proof: false,
+  auth_account_address: false,
 };
 
 const isMailPurpose = (value: string): value is MailPurpose =>

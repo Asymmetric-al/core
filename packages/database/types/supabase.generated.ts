@@ -14842,6 +14842,8 @@ export type Database = {
           referenced_fund_ids: string[];
           referenced_page_paths: string[];
           referenced_worker_ids: string[];
+          request_fingerprint: string | null;
+          request_key: string | null;
           requested_by: string;
           requested_reach: string | null;
           resolved_reach: string;
@@ -14875,6 +14877,8 @@ export type Database = {
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
+          request_fingerprint?: string | null;
+          request_key?: string | null;
           requested_by: string;
           requested_reach?: string | null;
           resolved_reach: string;
@@ -14907,6 +14911,8 @@ export type Database = {
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
+          request_fingerprint?: string | null;
+          request_key?: string | null;
           requested_by?: string;
           requested_reach?: string | null;
           resolved_reach?: string;
@@ -20538,6 +20544,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
       };
+      caller_has_donor_history_at: {
+        Args: { p_tenant_id: string };
+        Returns: boolean;
+      };
       caller_is_platform_operator: {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
@@ -20696,6 +20706,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      check_ins_offered: { Args: { p_tenant_id: string }; Returns: boolean };
       check_posted_gifts_contract: {
         Args: { p_legal_entity_id: string | null };
         Returns: Json;
@@ -22018,6 +22029,10 @@ export type Database = {
         };
         Returns: number;
       };
+      delete_expired_check_in_drafts: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
       delete_import_sweep_artifact: {
         Args: {
           p_artifact_id: string | null;
@@ -22079,6 +22094,17 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      donor_account_addresses: {
+        Args: { p_email: string | null };
+        Returns: {
+          email: string;
+          host: string;
+          membership_id: string;
+          tenant_id: string;
+          user_id: string;
+        }[];
+      };
+      donor_account_label: { Args: { p_tenant_id: string }; Returns: string };
       donor_annual_activity: {
         Args: { p_year: number | null };
         Returns: {
@@ -24546,6 +24572,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      organization_account_membership: {
+        Args: { p_email: string | null; p_tenant_id: string };
+        Returns: string;
+      };
+      organization_account_site: {
+        Args: { p_tenant_id: string };
+        Returns: string;
+      };
       organization_fund_fixed_codes: {
         Args: { p_tenant_id: string };
         Returns: string[];
@@ -25191,6 +25225,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_check_in_draft: { Args: { p_tenant_id: string }; Returns: Json };
       read_contribution_approval_policy: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
@@ -25586,6 +25621,16 @@ export type Database = {
           updates: Json;
           worker_id: string;
         }[];
+      };
+      read_site_publish_result: {
+        Args: {
+          p_request_fingerprint?: string | null;
+          p_request_key: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+          p_withdrawal?: boolean | null;
+        };
+        Returns: Json;
       };
       read_tenant_domain_onboarding: {
         Args: { p_tenant_id: string };
@@ -26180,6 +26225,7 @@ export type Database = {
               p_donor_id: string | null;
               p_expected_updated_at: string | null;
               p_reason: string | null;
+              p_source_surface: string | null;
               p_staged_gift_id: string | null;
               p_tenant_id: string;
             };
@@ -26187,6 +26233,7 @@ export type Database = {
           }
         | {
             Args: {
+              p_confirmed: boolean | null;
               p_donor_id: string | null;
               p_expected_updated_at: string | null;
               p_reason: string | null;
@@ -26353,6 +26400,8 @@ export type Database = {
       };
       request_site_publish: {
         Args: {
+          p_expected_navigation_release_id?: string | null;
+          p_expected_page_release_id?: string | null;
           p_fund_id: string | null;
           p_locale: string | null;
           p_ministry_assignment_id: string | null;
@@ -26371,6 +26420,8 @@ export type Database = {
           p_reach: string | null;
           p_referenced_fund_ids: string[] | null;
           p_referenced_worker_ids: string[] | null;
+          p_request_fingerprint?: string | null;
+          p_request_key?: string | null;
           p_site_id: string | null;
           p_subject_kind: string | null;
           p_tenant_id: string;
@@ -26399,6 +26450,14 @@ export type Database = {
       resolve_command_assignment: {
         Args: { p_tenant_id: string };
         Returns: Json;
+      };
+      resolve_donor_account_name: {
+        Args: { p_label: string | null };
+        Returns: {
+          current_label: string;
+          display_name: string;
+          tenant_id: string;
+        }[];
       };
       resolve_eve_shared_context_conflict: {
         Args: { p_resolution: Json | null };
@@ -26635,6 +26694,15 @@ export type Database = {
       };
       run_local_giving_reconciliation: {
         Args: { p_after?: string | null };
+        Returns: Json;
+      };
+      save_check_in_draft: {
+        Args: {
+          p_body: string | null;
+          p_expected_revision: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       save_crm_tenant_table_default: {
