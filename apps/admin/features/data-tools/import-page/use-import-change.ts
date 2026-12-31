@@ -56,7 +56,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   ) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
-  onRowAccess?: (current: boolean) => void;
+  onRowAccess?: (current: boolean, error?: Error | null) => void;
   onRunRefused?: () => void;
 }) {
   const known = useRef<{
@@ -97,7 +97,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
       }
 
       if (isWithdrawn(error) && onRowAccess) {
-        onRowAccess(false);
+        onRowAccess(false, error);
 
         return;
       }

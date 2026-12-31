@@ -158,6 +158,7 @@ export function ReviewStep({
   replaced,
   checkedAgain,
   counted,
+  unsaved,
   decisions,
   correction,
   refresh,
@@ -177,6 +178,7 @@ export function ReviewStep({
   replaced: boolean;
   checkedAgain: boolean;
   counted: boolean;
+  unsaved: string | undefined;
   decisions: Decisions;
   correction: CorrectionDraft;
   refresh: () => Promise<void>;
@@ -192,6 +194,7 @@ export function ReviewStep({
 }) {
   const ends = useId();
   const note = useId();
+  const held = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
   const mayOpen = current && view.prepared !== null;
@@ -228,6 +231,7 @@ export function ReviewStep({
   const waits = busy || decisions.busy || !counted || !current;
 
   const besideConfirm = [
+    ...(unsaved === undefined ? [] : [held]),
     ...(view.confirmNote === null ? [] : [note]),
     ...(view.accessEnds === null ? [] : [ends]),
   ];
@@ -273,6 +277,11 @@ export function ReviewStep({
           readImportAgain={readImportAgain}
         />
       ) : null}
+      {view.confirm === null || unsaved === undefined || behind ? null : (
+        <p id={held} className="text-sm">
+          {unsaved}
+        </p>
+      )}
       {view.confirm === null || view.confirmNote === null || behind ? null : (
         <p id={note} className="text-sm">
           {view.confirmNote}
@@ -289,7 +298,7 @@ export function ReviewStep({
             onSubmit={(event) => {
               event.preventDefault();
 
-              if (!waits) {
+              if (!waits && unsaved === undefined) {
                 change({
                   requiresRun: true,
                   same: `confirm/${plan.revision}/${view.revision}`,
@@ -309,6 +318,7 @@ export function ReviewStep({
           >
             <SubmitButton
               busy={waits}
+              waits={unsaved !== undefined}
               busyText={
                 sending?.startsWith("confirm/")
                   ? REVIEW_WORDS.starting

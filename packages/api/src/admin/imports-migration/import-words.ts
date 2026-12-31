@@ -525,6 +525,10 @@ export const STEP_WORDS = {
   columnsFirst: "First confirm your columns.",
   confirmed: "This import is confirmed.",
   noPrepare: "You don't have permission to change this.",
+  fileUnsaved: "Your choices on the File step aren't saved yet.",
+  columnsUnsaved: "Your choices on the Columns step aren't saved yet.",
+  toFile: "Go to the File step",
+  toColumns: "Go to the Columns step",
 } as const;
 
 export const VALUE_WORDS = {
@@ -758,6 +762,7 @@ export const COLUMN_WORDS = {
   searchField: "Search the fields",
   noFields: "There is no field in Asym that you can edit.",
   lostField: "You can't edit the field that was chosen for this column.",
+  lostFieldShort: "a field you can't edit",
   whyLeaveOut: "Why do you leave it out?",
   whyLeaveThem: "Why do you leave them out?",
   leaveSeveral: "Leave out several columns",
@@ -798,6 +803,9 @@ export const COLUMN_WORDS = {
   notSavedNextStep:
     "Your choices are still here, but they aren't saved. Save them now or show the saved choices.",
   notSavedYet: "Not saved yet.",
+  signedOutBefore: "You were signed out before we saved this.",
+  maybeLost: "Your last choice may not be saved.",
+  lookAgain: "Look at the saved choices and choose again if yours is missing.",
   saving: "Saving your choices…",
   allSaved: "Your choices are saved.",
   startAgain: "The file or its row of names changed. Choose again.",
@@ -857,6 +865,7 @@ export const REVIEW_WORDS = {
   back: "Go back",
   whatChanged: "What changed since the last check",
   newCheck: "This import hasn't started. Your rows need a new check first.",
+  saveFirst: "Save them there before you start this import.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
@@ -884,6 +893,8 @@ export const CORRECTION_WORDS = {
   checkAccess: "Refresh to check your access.",
   startFromFile:
     "Start again from the original file. I understand that saving these settings will set aside all saved fixes and put excluded rows back for review.",
+  tickToSave:
+    "To save your choices, tick the box to start again from the original file.",
   fixSaved: "Fix saved. Check the rows again when you finish.",
   fixUndone: "Last fix taken back.",
   putBack: "Row put back.",
