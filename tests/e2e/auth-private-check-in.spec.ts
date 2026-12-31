@@ -6,6 +6,7 @@ import type { Browser, Page } from "@playwright/test";
 
 import { authMailPorts } from "../../scripts/e2e/auth-mail-ports.mjs";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import { waitForMotionToEnd } from "./helpers/overlay";
 import {
   createPerson,
   deletePerson,
@@ -117,6 +118,7 @@ async function look(page: Page, name: string) {
       );
 
       expect(sideways).toBeLessThanOrEqual(0);
+      await waitForMotionToEnd(page.locator("#workspace-content"));
 
       const { violations } = await new AxeBuilder({ page })
         .include("#workspace-content")
