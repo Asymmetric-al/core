@@ -904,6 +904,25 @@ describe("#2566 a value choice that is not saved", () => {
     expect(status()).toContain(SAVED);
   });
 
+  it("can be saved over a colleague's choice only when that one is shown", async () => {
+    await open(TO_MATCH);
+    theyMatched(2, "yearly");
+    const newest = slowly("GET values");
+    await match("MTH", "Quarterly");
+    expect(alertText()).toContain(TOO_LATE);
+    expect(isHeld(SAVE_MINE)).toBe(true);
+    expect(isHeld(SHOW_SAVED)).toBe(false);
+
+    await newest();
+    expect(describedBy(box("MTH"))).toContain("Saved choice: Yearly.");
+    await press(SAVE_MINE);
+    expect(sentValues()).toEqual([
+      [7, 2, "quarterly"],
+      [8, 2, "quarterly"],
+    ]);
+    expect(status()).toContain(SAVED);
+  });
+
   it("shows the saved choice again when the person asks for it", async () => {
     await open(TO_MATCH);
     theyChanged();

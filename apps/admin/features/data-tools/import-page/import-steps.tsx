@@ -23,7 +23,7 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -786,6 +786,11 @@ function OpenImport({
   const decided = decidedIn(view, columns);
   const resetsEdits = kept.resetsEdits;
 
+  const readsValues =
+    useIsFetching({
+      queryKey: [...importKey(view.id, view.hidden), "values"],
+    }) > 0;
+
   const hasUnsaved =
     place === "columns"
       ? columns?.hasDraft === true
@@ -994,7 +999,7 @@ function OpenImport({
         }
         picks={picks.named.filter(({ step: on }) => on === chosenOn)}
         hasUnsaved={isHeld}
-        busy={change.isPending || reading}
+        busy={change.isPending || reading || readsValues}
         onSave={() => {
           const save = async () => {
             if (choiceError !== null && !isOutOfDate(choiceError)) {
