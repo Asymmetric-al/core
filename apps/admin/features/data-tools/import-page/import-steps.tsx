@@ -1240,7 +1240,9 @@ function OpenImport({
               runDetached(refresh());
             }}
             onRefused={(error) => {
-              if (refusalOf(error)?.code === "changed_elsewhere") {
+              const code = refusalOf(error)?.code;
+
+              if (code === "changed_elsewhere" || code === "import_not_found") {
                 runDetached(refresh());
               }
             }}
