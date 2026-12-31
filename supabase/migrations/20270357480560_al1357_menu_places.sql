@@ -39,10 +39,8 @@ AS $placements$
              UNION ALL
              SELECT pg_catalog.jsonb_path_query(nav.body, '$.items[*].items[*]')
            ) AS links
-          WHERE links.link->>'pageId' = p_page_doc_id::text OR (
-                  NOT links.link ? 'pageId' AND nav.body->>'schemaVersion' IS DISTINCT FROM '2'
-                  AND page.path <> '/' AND links.link->>'href' = page.path
-                )
+          WHERE (links.link ? 'pageId' OR page.path <> '/')
+            AND (SELECT leads_to.page_id FROM private.menu_link_page(nav, links.link) AS leads_to) = p_page_doc_id
        ) AS links
      ) AS target
      CROSS JOIN LATERAL (

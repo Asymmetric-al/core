@@ -33,10 +33,8 @@ AS $placements$
            UNION ALL
            SELECT pg_catalog.jsonb_path_query(nav.body, '$.items[*].items[*]')
          ) AS links
-          WHERE (link->>'pageId' = p_page_doc_id::text OR (
-                   NOT link ? 'pageId' AND nav.body->>'schemaVersion' IS DISTINCT FROM '2'
-                   AND page.path <> '/' AND link->>'href' = page.path
-                 ))
+          WHERE (link ? 'pageId' OR page.path <> '/')
+            AND (SELECT leads_to.page_id FROM private.menu_link_page(nav, link) AS leads_to) = p_page_doc_id
             AND private.public_menu_link(nav, link) IS NOT NULL
        )
   )
