@@ -45,10 +45,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regclass('private.support_inbox_cover') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366798.
+-- Version: 20270357366804.
 --
 -- Grants: docs/security/function-execute-grants/al-1668-support-cover.md.
--- Down: rollback_20270357366798_al1668_support_cover.sql.
+-- Down: rollback_20270357366804_al1668_support_cover.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

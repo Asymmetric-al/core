@@ -1,4 +1,4 @@
--- Down for 20270357366798_al1668_support_cover.sql (AL-1668). Run it as the migrating role, after
+-- Down for 20270357366804_al1668_support_cover.sql (AL-1668). Run it as the migrating role, after
 -- every application that shows who covers an inbox is rolled back.
 --
 -- It refuses (55000) while one inbox has somebody who covers it: an administrator decided that, and
@@ -15,7 +15,7 @@
 -- scanned but the new table. Each wait ends after five seconds (55P03) and changes nothing: run the
 -- file again.
 --
--- 20270357366798 can run again after this file.
+-- 20270357366804 can run again after this file.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

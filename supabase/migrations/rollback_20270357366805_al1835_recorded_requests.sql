@@ -1,4 +1,4 @@
--- Down for 20270357366799_al1835_recorded_requests.sql and 20270357366800 (AL-1835). Run it as the
+-- Down for 20270357366805_al1835_recorded_requests.sql and 20270357366806 (AL-1835). Run it as the
 -- migrating role, after every application that records requests or adds inboxes is rolled back.
 --
 -- It refuses (55000) while one recorded request, one inbox without an address, or one request handed
@@ -15,9 +15,9 @@
 -- for the older rules. Each wait ends after five seconds (55P03) and changes nothing: run the file
 -- again.
 --
--- Undo 20270357366801 first: the search of the Unassigned view reads request_callback.
+-- Undo 20270357366807 first: the search of the Unassigned view reads request_callback.
 --
--- 20270357366799 and 20270357366800 can run again after this file.
+-- 20270357366805 and 20270357366806 can run again after this file.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

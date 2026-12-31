@@ -30,7 +30,7 @@
 --
 -- Locks, until COMMIT: ACCESS EXCLUSIVE on public.support_inboxes, public.support_conversations and
 -- private.sealed_care_intakes, SHARE ROW EXCLUSIVE on public.support_messages and
--- public.support_inbound_routes. Nothing is scanned: 20270357366800 validates the new checks. Each
+-- public.support_inbound_routes. Nothing is scanned: 20270357366806 validates the new checks. Each
 -- wait is at most five seconds.
 --
 -- The running release can't read an inbox without an address or a conversation without an email. It
@@ -46,10 +46,10 @@
 --    WHERE attrelid = 'public.support_conversations'::regclass AND attname = 'request_received_on'
 --      AND NOT attisdropped) AS committed;
 -- Check ends
--- Version: 20270357366799.
+-- Version: 20270357366805.
 --
 -- Grants: docs/security/function-execute-grants/al-1835-recorded-requests.md.
--- Down: rollback_20270357366799_al1835_recorded_requests.sql.
+-- Down: rollback_20270357366805_al1835_recorded_requests.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

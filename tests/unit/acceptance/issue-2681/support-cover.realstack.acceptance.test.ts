@@ -24,17 +24,17 @@ import { RESTRICTED, supportDesks, UNNAMED } from "./support-desk-harness";
 import type { Desk, Person } from "./support-desk-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 
-const FORWARD = "supabase/migrations/20270357366798_al1668_support_cover.sql";
+const FORWARD = "supabase/migrations/20270357366804_al1668_support_cover.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366798_al1668_support_cover.sql";
+  "supabase/migrations/rollback_20270357366804_al1668_support_cover.sql";
 
 const LATER_ROLLBACK =
-  "supabase/migrations/rollback_20270357366799_al1835_recorded_requests.sql";
+  "supabase/migrations/rollback_20270357366805_al1835_recorded_requests.sql";
 
 const LATER_MIGRATIONS = [
-  "supabase/migrations/20270357366799_al1835_recorded_requests.sql",
-  "supabase/migrations/20270357366800_al1835_validate_request_checks.sql",
+  "supabase/migrations/20270357366805_al1835_recorded_requests.sql",
+  "supabase/migrations/20270357366806_al1835_validate_request_checks.sql",
 ];
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>

@@ -19,13 +19,13 @@ import type { RequestInput } from "./support-request-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 
 const FORWARD =
-  "supabase/migrations/20270357366799_al1835_recorded_requests.sql";
+  "supabase/migrations/20270357366805_al1835_recorded_requests.sql";
 
 const VALIDATE =
-  "supabase/migrations/20270357366800_al1835_validate_request_checks.sql";
+  "supabase/migrations/20270357366806_al1835_validate_request_checks.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366799_al1835_recorded_requests.sql";
+  "supabase/migrations/rollback_20270357366805_al1835_recorded_requests.sql";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),

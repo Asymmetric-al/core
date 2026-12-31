@@ -10,7 +10,7 @@
 --   - p_status, p_inbox_id: only that status or inbox. Null means any.
 --   - p_label_slugs: at least one of these labels. Null means any.
 --   - p_term: found in the subject, the address, the name and, for a recorded request,
---     how to reach the person (request_callback, from 20270357366799), read as one line,
+--     how to reach the person (request_callback, from 20270357366805), read as one line,
 --     with the search rule of authz.search_term (no accents, no wildcards). A blank subject
 --     is searched as it is shown, "(no subject)". Null means any.
 --   - p_after_updated_at and p_after_id: the last conversation of the page before. They do
@@ -39,7 +39,7 @@
 -- SELECT pg_catalog.to_regprocedure('public.unassigned_support_conversations(uuid,text,text,text[],text,timestamptz,text,integer)') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its ledger row is
--- missing", with this check and version 20270357366801.
+-- missing", with this check and version 20270357366807.
 --
 -- Down: the rollback_ file of the same name.
 

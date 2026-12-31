@@ -1,6 +1,6 @@
 # Who can answer, who covers an inbox, and who has a conversation
 
-Built by AL-1668 (`20270357366798`), for REQ26-D06-R02 and the first part of
+Built by AL-1668 (`20270357366804`), for REQ26-D06-R02 and the first part of
 REQ26-D06-R09. The rest of D6 (turns, limits, rules per inbox) is not built.
 
 ## Who can answer
