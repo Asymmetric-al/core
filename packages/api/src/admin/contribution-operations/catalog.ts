@@ -1,3 +1,4 @@
+import { isReceiptRecordMissing } from "../contribution-shared/receipt-delivery-state";
 import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
 import {
   isSharedReceiptSuppressed,
@@ -275,6 +276,13 @@ export function receiptStatusForAction(
     return "withheld";
   }
 
+  if (
+    shared.receiptStatus === "unavailable" &&
+    (!delivery || isReceiptRecordMissing(delivery))
+  ) {
+    return "no_receipt_record";
+  }
+
   return isSharedReceiptSuppressed(shared, delivery)
     ? "suppressed"
     : shared.receiptStatus;
@@ -410,6 +418,13 @@ export function getContributionReceiptSendBlock(input: {
     return {
       blockedReason: "Receipts cannot be sent for gifts in the older format.",
       nextStep: "Check the gift's receipt history before contacting the donor.",
+    };
+  }
+
+  if (input.receiptStatus === "no_receipt_record") {
+    return {
+      blockedReason: "The receipt record for this gift is unavailable.",
+      nextStep: "Ask a receipt manager to review the gift.",
     };
   }
 

@@ -1,6 +1,9 @@
 import { reportAccessDiagnostic } from "./access-diagnostics";
 import { isDonorAccountZoneSet } from "./donor-account-zone";
-import { resolveActiveAssignment } from "./principal/assignment";
+import {
+  readActiveAssignments,
+  resolveActiveAssignment,
+} from "./principal/assignment";
 import {
   createRpcAssignmentReader,
   createRpcSuspendedDonorAssignmentReader,
@@ -99,6 +102,36 @@ export async function isUnassignedGiver(
   } catch {
     return false;
   }
+}
+
+export async function readDonorAccountTenants(
+  userId: string,
+  supabase: SupabaseUserRoleReader,
+) {
+  const [active, suspended] = await Promise.all([
+    readActiveAssignments(userId, createRpcAssignmentReader(supabase)),
+    readActiveAssignments(
+      userId,
+      createRpcSuspendedDonorAssignmentReader(supabase),
+    ),
+  ]);
+
+  if (!active.ok || !suspended.ok) {
+    return null;
+  }
+
+  const tenants = new Set(
+    [...active.assignments, ...suspended.assignments].flatMap((row) =>
+      row.membershipRole === "donor" ? [row.tenantId] : [],
+    ),
+  );
+
+  return {
+    tenants,
+    hasOtherRole: active.assignments.some(
+      (row) => row.membershipRole !== "donor",
+    ),
+  };
 }
 
 export async function isSuspendedTenantDonor(

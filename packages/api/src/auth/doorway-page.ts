@@ -1,7 +1,15 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 
 import { parseRoleClass, ROLE_CLASS_HEADER } from "@asym/auth/request-headers";
 import { withAppBasePath } from "@asym/database/app-base-path";
+
+const shownName = new AsyncLocalStorage<string | null>();
+
+export const underDoorwayName = <T>(
+  name: string | null,
+  answer: () => Promise<T>,
+): Promise<T> => shownName.run(name, answer);
 
 export const DOORWAY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Cache-Control": "private, no-store, no-transform, max-age=0",
@@ -17,9 +25,9 @@ export function doorwayPolicy(nonce: string): string {
 
 export const VERIFIER_FRAGMENT = /^#v1\.([A-Za-z0-9_-]{43})$/;
 
-const BOOTSTRAP = `(function(){var m=/^#v1\\.([A-Za-z0-9_-]{43})$/.exec(location.hash);history.replaceState(null,"",location.pathname+location.search);var f=document.getElementById("verifier");if(m&&f){f.value=m[1];}})();`;
+const BOOTSTRAP = `(function(){var m=/^#v1\\.([A-Za-z0-9_-]{43})$/.exec(location.hash);history.replaceState(null,"",location.pathname+location.search);var f=document.getElementById("verifier");if(m&&f){f.value=m[1];}var b=document.querySelector("form");if(b){var s=b.querySelector("button");b.addEventListener("submit",function(){s.disabled=true;});addEventListener("pageshow",function(){s.disabled=false;});}})();`;
 
-const STYLE = `:root{color-scheme:light dark;--background:oklch(0.985 0.002 265);--foreground:oklch(0.145 0.015 265);--muted-foreground:oklch(0.45 0.008 265);--border:oklch(0.915 0.003 265);--input:oklch(0.915 0.003 265);--ring:oklch(0.205 0.015 265);--primary:oklch(0.205 0.015 265);--primary-foreground:oklch(0.985 0.002 265);--destructive:oklch(0.55 0.2 25);--radius:1rem}@media (prefers-color-scheme:dark){:root{--background:oklch(0.145 0.015 265);--foreground:oklch(0.94 0.002 265);--muted-foreground:oklch(0.6 0.005 265);--border:oklch(0.28 0.008 265);--input:oklch(0.28 0.008 265);--ring:oklch(0.94 0.002 265);--primary:oklch(0.94 0.002 265);--primary-foreground:oklch(0.205 0.015 265);--destructive:oklch(0.55 0.2 25);--radius:1rem}}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--background);color:var(--foreground);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}main{width:100%;max-width:400px;border:1px solid var(--border);border-radius:var(--radius);padding:24px;display:flex;flex-direction:column;gap:16px}h1{margin:0;font-size:20px;font-weight:600}p{margin:0;color:var(--muted-foreground)}form{display:flex;flex-direction:column;gap:12px}label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:500}input[type=password],input[type=text]{font:inherit;padding:8px 12px;border:1px solid var(--muted-foreground);border-radius:calc(var(--radius) - 4px);background:var(--background);color:var(--foreground)}input[aria-invalid=true]{border-color:var(--destructive)}button{font:inherit;font-weight:500;padding:10px 16px;border:0;border-radius:calc(var(--radius) - 4px);background:var(--primary);color:var(--primary-foreground);cursor:pointer}:focus-visible{outline:2px solid var(--ring);outline-offset:2px}.error{color:var(--foreground);border-left:3px solid var(--destructive);padding-left:8px;font-size:14px}a{color:var(--foreground)}`;
+const STYLE = `:root{color-scheme:light dark;--background:oklch(0.985 0.002 265);--foreground:oklch(0.145 0.015 265);--muted-foreground:oklch(0.45 0.008 265);--border:oklch(0.915 0.003 265);--input:oklch(0.915 0.003 265);--ring:oklch(0.205 0.015 265);--primary:oklch(0.205 0.015 265);--primary-foreground:oklch(0.985 0.002 265);--destructive:oklch(0.55 0.2 25);--radius:1rem}@media (prefers-color-scheme:dark){:root{--background:oklch(0.145 0.015 265);--foreground:oklch(0.94 0.002 265);--muted-foreground:oklch(0.6 0.005 265);--border:oklch(0.28 0.008 265);--input:oklch(0.28 0.008 265);--ring:oklch(0.94 0.002 265);--primary:oklch(0.94 0.002 265);--primary-foreground:oklch(0.205 0.015 265);--destructive:oklch(0.55 0.2 25);--radius:1rem}}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--background);color:var(--foreground);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}main{width:100%;max-width:400px;border:1px solid var(--border);border-radius:var(--radius);padding:24px;display:flex;flex-direction:column;gap:16px}h1{margin:0;font-size:20px;font-weight:600}.organization{font-size:14px;font-weight:500}p{margin:0;color:var(--muted-foreground)}form{display:flex;flex-direction:column;gap:12px}label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:500}input[type=password],input[type=text]{font:inherit;padding:8px 12px;border:1px solid var(--muted-foreground);border-radius:calc(var(--radius) - 4px);background:var(--background);color:var(--foreground)}input[aria-invalid=true]{border-color:var(--destructive)}button{font:inherit;font-weight:500;padding:10px 16px;border:0;border-radius:calc(var(--radius) - 4px);background:var(--primary);color:var(--primary-foreground);cursor:pointer}:focus-visible{outline:2px solid var(--ring);outline-offset:2px}.error{color:var(--foreground);border-left:3px solid var(--destructive);padding-left:8px;font-size:14px}a{color:var(--foreground)}`;
 
 const PASSWORD_HINT_ID = "doorway-password-hint";
 const ERROR_ID = "doorway-error";
@@ -82,8 +90,15 @@ function formHtml(form: DoorwayForm): string {
   return `<form method="post" action="${escape(form.action)}">${fields.join("")}<button type="submit">${escape(form.button)}</button></form>`;
 }
 
-export function renderDoorway(view: DoorwayView, nonce: string): string {
+export function renderDoorway(
+  view: DoorwayView,
+  nonce: string,
+  organization: string | null = null,
+): string {
+  const title = organization ? `${view.title} | ${organization}` : view.title;
+
   const body = [
+    organization ? `<p class="organization">${escape(organization)}</p>` : "",
     `<h1>${escape(view.title)}</h1>`,
     `<p>${escape(view.message)}</p>`,
     view.form ? formHtml(view.form) : "",
@@ -96,7 +111,7 @@ export function renderDoorway(view: DoorwayView, nonce: string): string {
     ? `<script nonce="${nonce}">${BOOTSTRAP}</script>`
     : "";
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>${escape(view.title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>${escape(title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`;
 }
 
 export function doorwayResponse(
@@ -117,10 +132,13 @@ export function doorwayResponse(
 
   headers.set("Content-Type", "text/html; charset=utf-8");
 
-  return new Response(renderDoorway(view, nonce), {
-    status: init.status ?? 200,
-    headers,
-  });
+  return new Response(
+    renderDoorway(view, nonce, shownName.getStore() ?? null),
+    {
+      status: init.status ?? 200,
+      headers,
+    },
+  );
 }
 
 export function doorwayRedirect(
@@ -247,6 +265,17 @@ export const unavailableView = (recoveryPath: string): DoorwayView => ({
   title: "We can’t open this link right now",
   message: "Your link may still work. Try again in a few minutes.",
   link: { href: recoveryPath, label: "Ask for a new link" },
+});
+
+export const busyView: DoorwayView = {
+  title: "Many people are signing in from here right now",
+  message: "Wait a minute, then open the link in your email again.",
+};
+
+export const unfinishedView = (recoveryPath: string): DoorwayView => ({
+  title: "We couldn’t finish signing you in",
+  message: "Ask for a new email.",
+  link: { href: recoveryPath, label: "Ask for a new email" },
 });
 
 export const doorwayUnavailable = (recoveryPath: string) =>

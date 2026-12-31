@@ -14,6 +14,7 @@ export const BEGIN_AGENT_COMMAND =
 export const TAKE_REQUEST = "tenant_guard.take_agent_request(uuid,bytea,text)";
 
 export const AGENT_ENTRIES = [
+  "tenant_guard.agent_can_view_accounting(uuid,bytea,text)",
   "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)",
   TAKE_REQUEST,

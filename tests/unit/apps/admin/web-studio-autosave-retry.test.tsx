@@ -41,7 +41,7 @@ beforeEach(() => {
 
 afterEach(closeStudio);
 
-const stale = (more?: { acknowledgedAt: string }) =>
+const stale = (more?: { acknowledgedAt: string; collection?: string }) =>
   failed(409, {
     errors: [
       {
@@ -571,6 +571,54 @@ describe("FR-88: when a retry is sent", () => {
     expect(state().autosave[1]).not.toContain("may have gone through");
     expect(field("title").value).toBe("Two");
   });
+
+  it.each([
+    { collection: "navigation", name: "label", word: "menu" },
+    { collection: "forms", name: "title", word: "form" },
+  ] as const)(
+    "names the $word somebody else saved after a confirmed save",
+    async ({ collection, name, word }) => {
+      await openStudioEditor({ collection });
+      network.answers.push(
+        disconnected,
+        stale({ acknowledgedAt: "2026-12-01T08:01:00.000Z", collection }),
+      );
+      type(name, "One");
+
+      for (const _press of ["first", "second"]) {
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        await pass(1000);
+      }
+
+      expect(network.saves).toHaveLength(2);
+      expect(shownAlerts().map((alert) => alert.textContent)).toEqual([
+        expect.stringContaining(
+          `After that, somebody else saved this ${word}.`,
+        ),
+      ]);
+    },
+  );
+
+  it.each([
+    { collection: "navigation", name: "label" },
+    { collection: "forms", name: "title" },
+  ] as const)(
+    "keeps a new document in $collection open and puts the keyboard on Try again when no answer came",
+    async ({ collection, name }) => {
+      await openStudioEditor({ collection, isNew: true });
+      network.otherwise = disconnected;
+      type(name, "One");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await pass(30_000);
+      expect(shownAlerts().map((alert) => alert.textContent)).toEqual([
+        expect.stringContaining("We couldn't confirm that this was created."),
+      ]);
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Try again" }),
+      );
+      expect(field(name).value).toBe("One");
+    },
+  );
 
   it("counts the tries for newer words from the start once the earlier save is confirmed", async () => {
     await openStudioEditor();

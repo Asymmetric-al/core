@@ -92,6 +92,7 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
+  id: "sender",
 };
 
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
@@ -396,11 +397,13 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
         userId: USER,
         email: "new@example.test",
         tokenHash: HASH,
+        verificationType: "signup",
       })
       .mockResolvedValueOnce({
         userId: USER,
         email: "unconfirmed@example.test",
         tokenHash: HASH,
+        verificationType: "signup",
       })
       .mockResolvedValueOnce(null);
     h.suppressed.mockImplementation(
@@ -499,6 +502,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       userId: USER,
       email: "new@example.test",
       tokenHash: HASH,
+      verificationType: "signup",
     });
     await ask({
       email: "new@example.test",
@@ -545,6 +549,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       userId: USER,
       email: "new@example.test",
       tokenHash: HASH,
+      verificationType: "signup",
     });
     await ask({ email: "new@example.test" });
     await settle();
@@ -569,7 +574,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       recipient: { kind: "login", id: USER, email: "new@example.test" },
     });
     expect(JSON.stringify(request)).not.toContain(issued.selector);
-    expect(mail.subject).toBe("Finish creating your account");
+    expect(mail.subject).toBe("Finish creating your account with Give Hope");
     const url = /open this link: (\S+)/.exec(mail.text)?.[1];
     assert.isDefined(url);
     expect(mail.html).toContain(`href="${url}"`);
@@ -611,6 +616,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
         userId: USER,
         email: "new@example.test",
         tokenHash: HASH,
+        verificationType: "signup",
       });
       await ask({ email: "new@example.test" });
       await settle();
@@ -625,13 +631,17 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     [
       "can't be read",
       () => Response.json({ message: "down" }, { status: 503 }),
+      ["[auth] organization_name_not_read"],
     ],
-    ["is blank", () => Response.json([{ name: " " }])],
-    ["is not there", () => Response.json([])],
+    ["is blank", () => Response.json([{ name: " " }]), []],
+    ["is not there", () => Response.json([]), []],
   ])(
     "makes no link and sends nothing when the organization's name %s, and still answers as sent",
-    async (_what, name) => {
-      h.sender.mockResolvedValue({ ...SENDER, fromName: null });
+    async (_what, name, cause) => {
+      h.sender.mockResolvedValue({
+        ...SENDER,
+        fromName: null,
+      });
       h.name.mockImplementation(name);
       const response = await ask({ email: "new@example.test" });
       await expect(response.json()).resolves.toEqual(REGISTRATION_SENT);
@@ -639,8 +649,8 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       expect(h.token).not.toHaveBeenCalled();
       expect(h.issue).not.toHaveBeenCalled();
       expect(h.send).not.toHaveBeenCalled();
-      expect(h.release).toHaveBeenCalledWith("new@example.test", LEASE);
-      expect(logs).toEqual(["[auth] registration_link_unavailable"]);
+      expect(h.release).toHaveBeenCalledTimes(h.lease.mock.calls.length);
+      expect(logs).toEqual([...cause, "[auth] registration_link_unavailable"]);
     },
   );
 
@@ -677,6 +687,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       userId: USER,
       email: "new@example.test",
       tokenHash: HASH,
+      verificationType: "signup",
     });
     await ask({ email: "new@example.test" });
     await settle();
@@ -697,6 +708,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
         userId: USER,
         email: "new@example.test",
         tokenHash: HASH,
+        verificationType: "signup",
       });
       h.admit.mockImplementation(
         async (_anchor, _surface, _kind, email) => email === "new@example.test",

@@ -6,18 +6,20 @@ import { isString } from "../../../apps/admin/lib/value-guards";
 import type { Field } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 async function loadCollections() {
-  const [sites, pages, navigation, media, links] = await Promise.all([
+  const [sites, pages, navigation, media, links, forms] = await Promise.all([
     import("../../../apps/admin/src/cms/collections/site-presentations"),
     import("../../../apps/admin/src/cms/collections/pages"),
     import("../../../apps/admin/src/cms/collections/navigation"),
     import("../../../apps/admin/src/cms/collections/media"),
     import("../../../apps/admin/src/cms/collections/principal-links"),
+    import("../../../apps/admin/src/cms/collections/forms"),
   ]);
 
   return {
     "site-presentations": sites.SitePresentations,
     pages: pages.Pages,
     navigation: navigation.Navigation,
+    forms: forms.Forms,
     media: media.Media,
     "principal-links": links.PrincipalLinks,
   };
@@ -41,12 +43,13 @@ function named(fields: Field[]) {
   return byName;
 }
 
-describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype collections with five, plan 6.2)", () => {
-  it("defines exactly the five target collections", () => {
+describe("CMS collection contracts", () => {
+  it("defines exactly the six target collections", () => {
     expect(Object.values(collections).map((config) => config.slug)).toEqual([
       "site-presentations",
       "pages",
       "navigation",
+      "forms",
       "media",
       "principal-links",
     ]);
@@ -99,6 +102,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     for (const slug of [
       "site-presentations",
       "navigation",
+      "forms",
       "media",
       "principal-links",
     ] satisfies (keyof typeof collections)[]) {
@@ -106,11 +110,12 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     }
   });
 
-  it("records authorship on the four tenant collections and not on principal-links", () => {
+  it("records authorship on the five tenant collections and not on principal-links", () => {
     for (const slug of [
       "site-presentations",
       "pages",
       "navigation",
+      "forms",
       "media",
     ] satisfies (keyof typeof collections)[]) {
       expect(collections[slug].authorship, slug).toBe(true);
@@ -119,11 +124,12 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     expect(collections["principal-links"].authorship).toBe(false);
   });
 
-  it("gives the four tenant collections a required, indexed tenant text field and principal-links none", () => {
+  it("gives the five tenant collections a required, indexed tenant text field and principal-links none", () => {
     for (const slug of [
       "site-presentations",
       "pages",
       "navigation",
+      "forms",
       "media",
     ] satisfies (keyof typeof collections)[]) {
       expect(named(collections[slug].fields).get("tenant"), slug).toMatchObject(
@@ -255,6 +261,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     for (const slug of [
       "pages",
       "navigation",
+      "forms",
       "site-presentations",
       "principal-links",
     ] satisfies (keyof typeof collections)[]) {
@@ -268,6 +275,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     for (const slug of [
       "media",
       "navigation",
+      "forms",
       "site-presentations",
       "principal-links",
     ] satisfies (keyof typeof collections)[]) {
@@ -277,10 +285,11 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     expect(collections.pages.admin?.enableRichTextLink).toBeUndefined();
   });
 
-  it("registers native Mission Control list and edit views for pages, navigation and media", () => {
+  it("registers native Mission Control list and edit views for pages, forms, navigation and media", () => {
     for (const slug of [
       "pages",
       "navigation",
+      "forms",
       "media",
     ] satisfies (keyof typeof collections)[]) {
       const views = collections[slug].admin?.components?.views;

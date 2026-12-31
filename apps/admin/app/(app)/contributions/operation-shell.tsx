@@ -84,6 +84,7 @@ import {
 } from "./receipt-delivery-model";
 import {
   OperationDonorField,
+  OperationDonorLinkEffect,
   OperationDonorLinkSummary,
 } from "./operation-donor-picker";
 import {
@@ -1021,6 +1022,7 @@ function OperationConfirmationField({
   setValues,
   onTouched,
   submitting,
+  donorEffectId,
 }: {
   operation: OperationDefinition;
   confirmError: string | null;
@@ -1030,7 +1032,10 @@ function OperationConfirmationField({
   setValues: React.Dispatch<React.SetStateAction<OperationFieldValues>>;
   onTouched: () => void;
   submitting: boolean;
+  donorEffectId: string;
 }) {
+  const linksDonor = operation.actionType === "donor_relink";
+
   return (
     operation.requiresConfirmation && (
       <Field data-invalid={Boolean(confirmError)} orientation="horizontal">
@@ -1038,8 +1043,15 @@ function OperationConfirmationField({
             span-rendered checkbox. */}
         <Checkbox
           id={confirmId}
-          disabled={submitting}
-          aria-describedby={confirmError ? `${confirmId}-error` : undefined}
+          disabled={submitting || (linksDonor && !values.donor)}
+          aria-describedby={
+            [
+              linksDonor ? donorEffectId : null,
+              confirmError ? `${confirmId}-error` : null,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           aria-invalid={Boolean(confirmError)}
           checked={values.confirmed}
           onCheckedChange={(checked) => {
@@ -1171,7 +1183,7 @@ function OperationFormActions({
   return (
     <div
       data-slot="operation-form-actions"
-      className="sticky -bottom-6 z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t bg-background px-6 pt-4 pb-6 sm:flex-row sm:items-center sm:justify-between"
+      className="sticky -bottom-6 z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t bg-background px-6 pt-4 pb-6 sm:flex-row sm:items-center sm:justify-between @max-[12rem]/operation:static"
     >
       <p
         aria-live="polite"
@@ -2195,6 +2207,7 @@ function useContributionOperationSession({
     open,
     onClose,
     operation,
+    sourceSurface,
     detailLoading,
     blocked,
     blockedReason,
@@ -2264,6 +2277,8 @@ function ContributionOperationDialog({
 }: {
   session: NonNullable<ReturnType<typeof useContributionOperationSession>>;
 }) {
+  const donorEffectId = useId();
+
   const {
     open,
     onClose,
@@ -2298,6 +2313,7 @@ function ContributionOperationDialog({
     markConfirmTouched,
     donorError,
     donorFieldId,
+    sourceSurface,
     markDonorTouched,
     requirementHint,
     hasBackgroundConflict,
@@ -2366,13 +2382,10 @@ function ContributionOperationDialog({
       >
         {/* One block for the whole dialog, so the header can stay pinned
             while the form below it scrolls. */}
-        <div className="flex min-w-0 flex-col gap-4">
-          {/* Pinned to the top of the scrolling dialog: revealing a focused
-              field on a phone never pushes the title, the gift's donor and
-              date, or the close button out of view. */}
+        <div className="@container/operation flex min-w-0 flex-col gap-4">
           <div
             data-slot={OPERATION_DIALOG_HEADER_SLOT}
-            className="sticky -top-6 z-20 -mx-6 -mt-6 flex items-start gap-2 border-b bg-background px-6 pt-6 pb-4"
+            className="sticky -top-6 z-20 -mx-6 -mt-6 flex items-start gap-2 border-b bg-background px-6 pt-6 pb-4 @max-[12rem]/operation:static @max-[12rem]/operation:wrap-anywhere"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <DialogTitle>{copy.title}</DialogTitle>
@@ -2438,7 +2451,7 @@ function ContributionOperationDialog({
             // stacks on phones, so it needs more room. The dialog re-reveals
             // the focused field after focus moves and on every resize.
             <form
-              className="flex min-w-0 flex-col gap-5 [&>:not([data-slot=operation-form-actions])_*]:scroll-mb-48 sm:[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-28"
+              className="flex min-w-0 flex-col gap-5 @max-[12rem]/operation:wrap-anywhere [&>:not([data-slot=operation-form-actions])_*]:scroll-mt-40 [&>:not([data-slot=operation-form-actions])_*]:scroll-mb-48 sm:[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-28"
               onSubmit={(event) => {
                 event.preventDefault();
 
@@ -2485,6 +2498,14 @@ function ContributionOperationDialog({
                   operation={operation}
                   detail={detail}
                   donor={values.donor}
+                />
+
+                <OperationDonorLinkEffect
+                  id={donorEffectId}
+                  operation={operation}
+                  detail={detail}
+                  donor={values.donor}
+                  sourceSurface={sourceSurface}
                 />
 
                 {operation.actionType === "donor_relink" &&
@@ -2540,6 +2561,7 @@ function ContributionOperationDialog({
                   setValues={setValues}
                   onTouched={markConfirmTouched}
                   submitting={phase.name === "submitting"}
+                  donorEffectId={donorEffectId}
                 />
 
                 <OperationDraftErrors

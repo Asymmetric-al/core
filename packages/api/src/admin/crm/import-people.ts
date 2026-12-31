@@ -298,13 +298,15 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
                 ({ values, record, separateFrom, emailMatch }, position) => ({
                   row_number: position,
                   record_id: record?.id ?? null,
+                  ...(record !== undefined && {
+                    record_revision: record.revision,
+                  }),
                   ...(separateFrom !== undefined && {
                     separate_from: [...separateFrom],
                   }),
                   ...(emailMatch && {
                     email_candidates: [...emailMatch.ids],
                     marked: emailMatch.marked,
-                    record_revision: record?.revision ?? null,
                   }),
                   given: values.map(({ field: key, value, country, date }) => ({
                     field: key,

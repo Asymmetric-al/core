@@ -81,6 +81,29 @@ export function diffCrmColumnVisibility(
   return changed;
 }
 
+export function applyCrmColumnToggle(
+  current: ColumnVisibility,
+  next: ColumnVisibility,
+  defaults: ColumnVisibility,
+) {
+  const effective = { ...defaults, ...current };
+  const entries = new Map(Object.entries(current));
+
+  for (const id of new Set([...Object.keys(next), ...Object.keys(effective)])) {
+    const value = isVisible(next, id);
+
+    if (value !== isVisible(effective, id)) {
+      if (value === isVisible(defaults, id)) {
+        entries.delete(id);
+      } else {
+        entries.set(id, value);
+      }
+    }
+  }
+
+  return Object.fromEntries(entries);
+}
+
 /** A tier with the kept columns (sorted or filtered) switched back on. */
 function withKeptColumns(
   tier: ColumnVisibility,
@@ -198,6 +221,8 @@ export function useCrmGridLayout<TData extends object>({
   tiers,
   keepVisible,
   fillMinimums,
+  overrides: controlledOverrides,
+  onOverridesChange,
 }: {
   columns: DataGridColumnDef<TData>[];
   fillColumnId: string;
@@ -206,10 +231,17 @@ export function useCrmGridLayout<TData extends object>({
   keepVisible?: readonly string[];
   /** Per tier: the fill column's minimum (module-level constant). */
   fillMinimums?: readonly (number | undefined)[];
+  overrides?: ColumnVisibility;
+  onOverridesChange?: (next: ColumnVisibility) => void;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState<number | null>(null);
-  const [overrides, setOverrides] = useState<ColumnVisibility>({});
+
+  const [internalOverrides, setInternalOverrides] = useState<ColumnVisibility>(
+    {},
+  );
+
+  const overrides = controlledOverrides ?? internalOverrides;
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -251,17 +283,23 @@ export function useCrmGridLayout<TData extends object>({
 
   const onColumnVisibilityChange = useCallback(
     (updater: ColumnVisibilityUpdater) => {
-      setOverrides((current) => {
+      const apply = (current: ColumnVisibility) => {
         const effective = { ...defaults, ...current };
 
         const next = isColumnVisibilityUpdaterFn(updater)
           ? updater(effective)
           : updater;
 
-        return diffCrmColumnVisibility(next, defaults);
-      });
+        return applyCrmColumnToggle(current, next, defaults);
+      };
+
+      if (onOverridesChange) {
+        onOverridesChange(apply(overrides));
+      } else {
+        setInternalOverrides(apply);
+      }
     },
-    [defaults],
+    [defaults, onOverridesChange, overrides],
   );
 
   return {

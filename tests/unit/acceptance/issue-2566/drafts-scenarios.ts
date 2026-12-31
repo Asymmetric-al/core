@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
 import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import type { PeopleField } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { READING_CHANGED } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -21,6 +22,7 @@ import {
   saved,
   stage,
   start,
+  startCheck,
   target,
   toColumns,
   toReview,
@@ -115,6 +117,43 @@ const mappingOf = async (s: Stage, importId: string) =>
 const doneIn = async (s: Stage, importId: string) =>
   (await shown(s, importId)).history.map(({ who, did }) => [who, did]);
 
+export const workedOn = async (
+  s: Stage,
+  { maria, tom }: { readonly maria: () => void; readonly tom: () => void },
+) => {
+  const first = await toReview(s, `${FILE}\nDee,,dee@example.org,,`);
+  tom();
+  const semicolon = saved(await readWith(s, first, ";"));
+  const comma = saved(await readWith(s, semicolon, ","));
+  maria();
+
+  const confirmed = saved(
+    await s.commands.confirmColumns(s.caller(), {
+      ...target(saved(await confirmHeader(s, comma))),
+      columns: MATCHES,
+    }),
+  );
+
+  const checked = await checkRows(s, target(confirmed));
+  tom();
+
+  const corrected = saved(
+    await s.commands.editRows(s.caller(), {
+      ...target(checked),
+      planRevision: checked.plan?.revision ?? 0,
+      action: "fix",
+      row: 7,
+      column: 2,
+      seen: "",
+      value: "Moss",
+    }),
+  );
+
+  await startCheck(s, target(corrected));
+
+  return first.id;
+};
+
 export function describeDrafts(
   title: string,
   makeWorld: () => Promise<World> | World,
@@ -131,6 +170,135 @@ export function describeDrafts(
       s = stage(world);
       tom = await s.seat(TOM);
       maria = await s.seat(MARIA);
+    });
+
+    it("leaves only the dated summary after staff discard, even on a retry", async () => {
+      const ready = await toReview(s);
+      const request = target(ready);
+      const discard = async () => await s.commands.discard(s.caller(), request);
+
+      await expect(shown(s, ready.id)).resolves.toMatchObject({
+        mayDiscard: true,
+      });
+      await expect(
+        s.commands.discard(s.caller(), { ...request, expectedRevision: 1 }),
+      ).resolves.toMatchObject(refused("changed_elsewhere"));
+      await expect(discard()).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(discard()).resolves.toMatchObject({ outcome: "existing" });
+
+      const view = await shown(s, ready.id);
+
+      expect(view).toMatchObject({
+        mayDiscard: false,
+        revision: ready.revision + 1,
+        status: { code: "discarded" },
+        rename: null,
+        discard: {
+          state: "manual",
+          rows: ready.plan?.rows,
+        },
+      });
+      expect(view.discard?.when).toBeTruthy();
+      expect(view.prepared).toBeUndefined();
+      expect(view.plan).toBeUndefined();
+      expect(view.confirm).toBeUndefined();
+      expect(view.history[0]).toMatchObject({
+        who: MARIA,
+        did: "Discarded the draft",
+        when: view.discard?.when,
+      });
+      await expect(
+        createImportsList(s.ports).read(
+          s.caller(),
+          wantedIn(new URLSearchParams()),
+        ),
+      ).resolves.toMatchObject({
+        imports: [
+          { id: ready.id, discard: view.discard, rows: ready.plan?.rows },
+        ],
+      });
+
+      const { client, subject } = s.caller();
+
+      await expect(
+        createImportRecords(client, subject.tenantId).readPlan(ready.id, 1),
+      ).resolves.toMatchObject(refused("import_not_found"));
+      tom();
+      await expect(discard()).resolves.toMatchObject(
+        refused("request_refused"),
+      );
+    });
+
+    it("tells the same history after the draft is discarded", async () => {
+      const id = await workedOn(s, { maria, tom });
+      const { history: before } = await shown(s, id);
+
+      expect(before.map(({ who, did }) => [who, did])).toEqual([
+        [TOM, "Asked for a check of the rows"],
+        [TOM, "Corrected cells"],
+        [MARIA, "Checked the rows"],
+        [MARIA, "Confirmed the columns"],
+        [MARIA, "Confirmed the header row"],
+        [TOM, "Had the file read in another way"],
+        [MARIA, "Checked the rows"],
+        [MARIA, "Confirmed the columns"],
+        [MARIA, "Confirmed the header row"],
+        [MARIA, "Chose a file"],
+        [MARIA, "Created this import"],
+      ]);
+
+      maria();
+      saved(
+        await s.commands.discard(s.caller(), target(await readImport(s, id))),
+      );
+
+      const [discarded, ...rest] = (await shown(s, id)).history;
+
+      expect(discarded).toMatchObject({
+        who: MARIA,
+        did: "Discarded the draft",
+      });
+      expect(rest).toEqual(before);
+    });
+
+    it("tells a colleague who is still sending a file that the draft was changed", async () => {
+      const draft = await start(s);
+      tom();
+
+      const sending = await s.commands.startUpload(s.caller(), {
+        ...target(draft),
+        fileName: "people.csv",
+        fileType: "csv",
+        sizeBytes: 100,
+      });
+
+      if (sending.outcome === "refused") {
+        throw new Error(sending.code);
+      }
+
+      maria();
+      saved(
+        await s.commands.discard(
+          s.caller(),
+          target(await readImport(s, draft.id)),
+        ),
+      );
+      tom();
+
+      await expect(
+        s.commands.nextPart(s.caller(), {
+          importId: draft.id,
+          uploadId: sending.upload.id,
+        }),
+      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(
+        s.commands.startUpload(s.caller(), {
+          ...target(await readImport(s, draft.id)),
+          fileName: "people.csv",
+          fileType: "csv",
+          sizeBytes: 100,
+        }),
+      ).resolves.toEqual(refused("changed_elsewhere"));
     });
 
     it("keeps the starter, rename and column choices distinct when two people share a draft", async () => {

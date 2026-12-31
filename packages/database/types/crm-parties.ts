@@ -57,6 +57,57 @@ export const partyInstantSchema = z.iso
       !/[+-](?:1[6-9]|2[0-3]):[0-5]\d$/u.test(value),
   );
 
+const cursorToken = z.base64url().min(1).max(2048);
+
+const cursorValues = {
+  name: partyTextSchema,
+  hasLogin: z.boolean(),
+  isWorker: z.boolean(),
+  kind: partyKindSchema,
+  lifecycleStatus: partyLifecycleSchema,
+  createdAt: partyInstantSchema,
+  lastTouchAt: partyInstantSchema,
+};
+
+export const partyCursorSchema = z
+  .strictObject({
+    direction: partySortSchema.shape.dir,
+    id: z.guid(),
+    field: partySortSchema.shape.field,
+    scope: partyScopeSchema,
+    value: z.union([z.string(), z.boolean()]).nullable(),
+  })
+  .refine(
+    (cursor) => cursorValues[cursor.field].safeParse(cursor.value).success,
+  );
+
+export function readPartyCursor(
+  after: string | null,
+  scope: PartyScope,
+  sort: PartySort,
+) {
+  if (!after || !cursorToken.safeParse(after).success) {
+    return null;
+  }
+
+  try {
+    const binary = atob(after.replaceAll("-", "+").replaceAll("_", "/"));
+    const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+
+    const cursor = partyCursorSchema.parse(
+      JSON.parse(new TextDecoder().decode(bytes)),
+    );
+
+    return cursor.scope === scope &&
+      cursor.field === sort.field &&
+      cursor.direction === sort.dir
+      ? cursor
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 const inclusion = z.enum(["in", "notIn"]);
 
 function uniqueValues(values: readonly unknown[]) {
@@ -183,35 +234,41 @@ export const partyFacetsSchema = z.strictObject({
 
 export type PartyFacets = z.infer<typeof partyFacetsSchema>;
 
-export interface PartyListRow {
-  id: string;
-  donorId: string | null;
-  displayName: string;
-  kind: z.infer<typeof partyKindSchema>;
-  orgType: z.infer<typeof partyOrgTypeSchema> | null;
-  lifecycleStatus: z.infer<typeof partyLifecycleSchema>;
-  tags: string[] | null;
-  email: string | null;
-  phone: string | null;
-  location: string | null;
-  hasLogin: boolean;
-  isWorker: boolean;
-  workerId: string | null;
-  householdPartyId: string | null;
-  householdName: string | null;
-  memberCount: number | null;
-  contactCount: number | null;
-  lastTouchAt: string;
-  createdAt: string;
-  nextTaskSummary: null;
-}
+const text = z.string().nullable();
 
-export interface PartyListResponse {
-  rows: PartyListRow[];
-  hasMore: boolean;
-  nextCursor: string | null;
-  limit: number;
-}
+export const partyPageSchema = z.strictObject({
+  rows: z.array(
+    z.strictObject({
+      id: z.string(),
+      donorId: text,
+      displayName: partyTextSchema,
+      kind: partyKindSchema,
+      orgType: partyOrgTypeSchema.nullable(),
+      lifecycleStatus: partyLifecycleSchema,
+      tags: z.array(z.string()).nullable(),
+      email: text,
+      phone: text,
+      location: text,
+      hasLogin: z.boolean(),
+      isWorker: z.boolean(),
+      workerId: text,
+      householdPartyId: text,
+      householdName: text,
+      memberCount: z.number().int().nonnegative().nullable(),
+      contactCount: z.number().int().nonnegative().nullable(),
+      lastTouchAt: z.string(),
+      createdAt: z.string(),
+      nextTaskSummary: z.null(),
+    }),
+  ),
+  hasMore: z.boolean(),
+  nextCursor: text,
+  limit: z.number().int().positive(),
+});
+
+export type PartyListResponse = z.infer<typeof partyPageSchema>;
+
+export type PartyListRow = PartyListResponse["rows"][number];
 
 export const partyViewTableSchema = z.enum([
   "crm.records",
@@ -223,21 +280,39 @@ export const partyViewTableSchema = z.enum([
 
 export type PartyViewTableId = z.infer<typeof partyViewTableSchema>;
 
-export type PartyView = {
-  id: string;
-  name: string;
-  updatedAt: string;
-  isSystem: boolean;
-  systemKey: string | null;
-  position: number | null;
-} & (
-  | { definition: PartyDefinition; visibility: "private"; viewType: "table" }
-  | { definition: null; code: "view_unusable"; error: string }
-);
+const partyViewHeader = z.object({
+  id: z.guid(),
+  name: z.string(),
+  updatedAt: z.iso.datetime({ offset: true }),
+  isSystem: z.boolean(),
+  systemKey: z.string().nullable(),
+  position: z.int().nullable(),
+});
 
-export interface PartyViewsResponse {
-  tableId: PartyViewTableId;
-  views: PartyView[];
-  defaultViewId: string;
-  canManageTenantDefaults: boolean;
-}
+export const partyViewSchema = z.union([
+  partyViewHeader.extend({
+    definition: partyDefinitionSchema.refine(
+      (definition) => definition.viewType === "table",
+    ),
+    visibility: z.literal("private"),
+    viewType: z.literal("table"),
+  }),
+  partyViewHeader.extend({
+    definition: z.null(),
+    code: z.literal("view_unusable"),
+    error: z.string(),
+  }),
+]);
+
+export type PartyView = z.infer<typeof partyViewSchema>;
+
+export const partyViewsResponseSchema = z.object({
+  tableId: partyViewTableSchema,
+  views: z.array(partyViewSchema),
+  defaultViewId: z.guid(),
+  userDefaultViewId: z.guid().nullable(),
+  tenantDefaultViewId: z.guid().nullable(),
+  canManageTenantDefaults: z.boolean(),
+});
+
+export type PartyViewsResponse = z.infer<typeof partyViewsResponseSchema>;

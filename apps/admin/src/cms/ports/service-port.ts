@@ -637,6 +637,14 @@ const NEWEST_SAVE = {
         ) as v on true
        where p.id = ${id}`,
   },
+  forms: {
+    lock: (id: string) =>
+      sql`select id from cms.forms where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from updated_at) * 1000)::float8 as saved_at
+        from cms.forms
+       where id = ${id}`,
+  },
   navigation: {
     lock: (id: string) =>
       sql`select id from cms.navigation where id = ${id} for no key update`,
@@ -668,6 +676,35 @@ async function saveTransaction(req: PayloadRequest): Promise<WriteSession> {
   }
 
   return session;
+}
+
+export async function lockWebsiteForm(
+  req: PayloadRequest,
+  id: string,
+  tenant: string,
+  site: string,
+  placing: boolean,
+) {
+  const { db } = await saveTransaction(req);
+
+  const { rows } = await db.execute(sql`
+    select purpose_locked as locked from cms.forms
+      where id=${id} and tenant=${tenant} and site_id=${site} and locale='en'
+      for no key update`);
+
+  const state = rows[0];
+
+  if (!state) {
+    return null;
+  }
+
+  if (placing && state.locked !== true) {
+    await db.execute(
+      sql`update cms.forms set purpose_locked=true where id=${id} and tenant=${tenant} and site_id=${site}`,
+    );
+  }
+
+  return { locked: state.locked === true };
 }
 
 export type SaveCommand = {

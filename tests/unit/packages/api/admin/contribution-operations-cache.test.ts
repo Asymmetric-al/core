@@ -152,7 +152,6 @@ function giftDetail(tenantId: string) {
     stagedGift: {
       id: STAGED_GIFT_ID,
       status: "posted",
-      receiptStatus: "sent",
       crmPostStatus: null,
       reviewReason: null,
       twentyRecordId: null,

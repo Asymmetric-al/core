@@ -96,6 +96,7 @@ const SENDER = {
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
+  id: "sender",
 };
 
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
@@ -240,6 +241,14 @@ beforeEach(() => {
         }
       }
 
+      if (
+        senderRequest.url.startsWith(
+          "https://sender.example.test/rest/v1/tenants?",
+        )
+      ) {
+        return Response.json({ message: "Unavailable" }, { status: 500 });
+      }
+
       unexpected.push(senderRequest.url);
       throw new Error("Unexpected sender request");
     },
@@ -313,12 +322,14 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         userId: USER,
         email: "known@example.test",
         tokenHash: HASH,
+        verificationType: "recovery",
       })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         userId: USER,
         email: "unconfirmed@example.test",
         tokenHash: HASH,
+        verificationType: "recovery",
       });
     const answers = [];
 
@@ -360,6 +371,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "known@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     await ask("Known@Example.test");
     await settle();
@@ -389,7 +401,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       recipient: { kind: "login", id: USER, email: "known@example.test" },
     });
     expect(JSON.stringify(request)).not.toContain(issued.selector);
-    expect(mail.subject).toBe("Reset your password");
+    expect(mail.subject).toBe("Reset your password for Give Hope");
     const url = /https:\/\/[^\s"<]+/.exec(mail.text)?.[0];
     assert.isDefined(url);
     const parsed = new URL(url);
@@ -444,6 +456,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "known@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     await submit(
       new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
@@ -498,6 +511,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "both@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
 
     const answers = new Set<string>();
@@ -536,6 +550,35 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     }
 
     expect(answers.size).toBe(1);
+  });
+
+  it("mails in neutral words when the organization's name cannot be read, except at an organization's own address, which then sends nothing", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.sender.mockResolvedValue({ ...SENDER, fromName: null });
+    h.held.mockResolvedValue(MEMBERSHIP);
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "known@example.test",
+      tokenHash: HASH,
+      verificationType: "recovery",
+    });
+
+    for (const role of ["staff", "missionary", "donor"]) {
+      h.deliver.mockClear();
+      await ask("known@example.test", { "x-asym-role-class": role });
+      await settle();
+      const [sent] = h.deliver.mock.calls;
+      assert.isDefined(sent, role);
+      expect(sent[1].subject).toBe("Reset your password");
+      expect(sent[1].text).toContain("your account with your organization.");
+    }
+
+    h.deliver.mockClear();
+    h.issue.mockClear();
+    await askAt(TENANT);
+    await settle();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
   });
 
   it("asks at an organization's address for nobody's sole membership, and on the shared address for nobody's account at an organization", async () => {
@@ -590,6 +633,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "known@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     h.lease.mockImplementation(async (key: string) => {
       if (taken.has(key)) {
@@ -613,6 +657,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "known@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     h.consent.mockRejectedValueOnce(
       new Error("consent for known@example.test"),
@@ -653,6 +698,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "member@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     const admitted = await ask("member@example.test");
     await settle();
@@ -666,6 +712,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "known@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     await ask("known@example.test");
     await settle();
@@ -702,6 +749,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       userId: USER,
       email: "known@example.test",
       tokenHash: HASH,
+      verificationType: "recovery",
     });
     await ask("known@example.test");
     await settle();
@@ -782,6 +830,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         userId: USER,
         email: "known@example.test",
         tokenHash: HASH,
+        verificationType: "recovery",
       });
     });
 

@@ -12,8 +12,8 @@ import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { monthlyGiftProofMail, readAuthSender } from "../auth/auth-mail";
-import type { AuthMail, AuthSender } from "../auth/auth-mail";
+import { monthlyGiftProofMail } from "../auth/auth-mail";
+import type { AuthMail } from "../auth/auth-mail";
 import { issuanceLeaseKey, issuanceLimitKeys } from "../auth/issuance-keys";
 import { linkOrigin } from "../auth/link-request";
 import {
@@ -22,6 +22,8 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "../auth/link-seal";
+import { readNamedSender } from "../auth/organization-name";
+import type { NamedSender } from "../auth/organization-name";
 import { signInClientAddress } from "../auth/sign-in-answers";
 import { endUnsentLink, mailNotSent } from "../auth/unsent-link";
 import type { IssuedLink } from "../auth/unsent-link";
@@ -54,7 +56,7 @@ export const PROOF_REQUESTED = {
 const requestedSchema = z.object({ requested: z.boolean() });
 
 export interface ProofDependencies {
-  readSender: (tenantId: string) => Promise<AuthSender | null>;
+  readSender: (tenantId: string) => Promise<NamedSender | null>;
   takeIssuance: (key: string, address: string) => Promise<boolean>;
   consent: (input: {
     tenantId: string;
@@ -105,7 +107,7 @@ const normalized = (email: string) => email.trim().toLowerCase();
 
 async function issueAndSend(
   ask: ProofAsk,
-  sender: AuthSender,
+  organization: string,
   deps: ProofDependencies,
   holdForSend: () => Promise<boolean>,
 ): Promise<ProofOutcome> {
@@ -160,7 +162,7 @@ async function issueAndSend(
         requestId: randomUUID(),
         recipient: { kind: "login", id: ask.userId, email: issued.email },
       },
-      monthlyGiftProofMail(sender.fromName, url),
+      monthlyGiftProofMail(organization, url),
       { selector },
       () => {
         providerCalled = true;
@@ -191,9 +193,11 @@ export async function sendMonthlyGiftProof(
 ): Promise<ProofOutcome> {
   const sender = await deps.readSender(ask.tenantId);
 
-  if (!sender) {
+  if (!sender?.organization) {
     return "no-sender";
   }
+
+  const { organization } = sender;
 
   if (
     !(await deps.takeIssuance(
@@ -221,7 +225,7 @@ export async function sendMonthlyGiftProof(
   }
 
   try {
-    return await issueAndSend(ask, sender, deps, () =>
+    return await issueAndSend(ask, organization, deps, () =>
       deps.extendLease(leaseKey, lease, SEND_LEASE_SECONDS),
     );
   } finally {
@@ -234,7 +238,7 @@ export async function sendMonthlyGiftProof(
 }
 
 const liveDependencies: ProofDependencies = {
-  readSender: readAuthSender,
+  readSender: readNamedSender,
   takeIssuance: takeLinkIssuance,
   consent: authMailConsent,
   takeLease: takeLinkIssuanceLease,

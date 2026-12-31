@@ -118,6 +118,18 @@ evidence. Publication of this record does not complete those qualification tasks
 - `field_accounts.manage_people` (the finance sub-role) records who takes part
   and gives or withdraws that access.
 
+### 2026-12-26: Setting up expenses (AL-1184)
+
+- `expenses.manage_program` (the finance sub-role) opens a Legal Entity's
+  optional Expense Program and is needed for every change to it.
+- `expenses.activate_program`, `expenses.assign_reviewer` and
+  `expenses.cancel_program` (the finance sub-role) are authorized separately,
+  as the Phase 21 decision log asks: turning the program on or replacing its
+  setup, choosing its reviewer, and turning it off or dropping a start that is
+  still to come. One command saves the setup and checks each right it needs.
+- `expenses.review` (the finance sub-role) makes a person eligible as the
+  reviewer. It opens nothing by itself, because no decision exists yet.
+
 ## Related contracts
 
 - [Amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permission-role-scoped-projection-foundation.md)

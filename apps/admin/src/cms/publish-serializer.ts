@@ -25,6 +25,7 @@ import {
   menuLengthProblem,
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
+import { FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { articleRefusals, isPageFamily } from "./page-family";
 import type { PageFamily } from "./page-family";
 import { pageProseRefusals } from "./page-prose";
@@ -516,6 +517,10 @@ function serializeBlock(
 ): JsonBodyObject {
   if (!isJsonBodyRecord(block)) {
     throw new Error(unsupportedSection(""));
+  }
+
+  if (block.blockType === "form") {
+    throw new Error(FORM_PUBLICATION_REFUSAL);
   }
 
   const problem =

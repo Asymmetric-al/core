@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { newPublicForm } from "@asym/lib/cms/public-form";
 import { pageVideo } from "../../../fixtures/existing-page-text";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
@@ -292,6 +293,12 @@ function media(alt: string) {
  * fails the coverage test below by name.
  */
 const FILLED_BLOCKS = {
+  form: {
+    block: { blockType: "form", form: null },
+    expectText: [
+      "This form is missing. Choose another form or remove this section.",
+    ],
+  },
   hero: {
     block: {
       blockType: "hero",
@@ -457,6 +464,43 @@ async function renderPreview(
 }
 
 describe("Web Studio private preview page", () => {
+  it("previews only a valid form belonging to this website and organization", async () => {
+    const own = {
+      id: USER,
+      site: ROW,
+      tenant: TA,
+      locale: "en",
+      title: "Welcome",
+      definition: newPublicForm("general_inquiry"),
+    };
+
+    fixture.findByID.mockResolvedValue({
+      id: "page-1",
+      title: "Contact",
+      site: { id: ROW },
+      tenant: TA,
+      _status: "draft",
+      layout: [
+        own,
+        { ...own, site: LIVE_PAGE, title: "Private website" },
+        { ...own, tenant: USER, title: "Private tenant" },
+        {
+          ...own,
+          definition: { ...own.definition, version: 0 },
+          title: "Old form",
+        },
+      ].map((form) => ({ blockType: "form", form })),
+    });
+
+    await renderPreview();
+    expect(screen.getAllByRole("form")).toHaveLength(1);
+    expect(screen.getByRole("form", { name: "Welcome" })).toBeTruthy();
+    expect(screen.getAllByText(/This form is missing/)).toHaveLength(3);
+    expect(
+      screen.queryByText(/Private website|Private tenant|Old form/),
+    ).toBeNull();
+  });
+
   it("sets a draft preview title and explains saved private content", async () => {
     await renderPreview();
     expect(previewPage).toHaveProperty("metadata.title", "Draft preview");
@@ -861,7 +905,7 @@ describe("Web Studio private preview page", () => {
     // Every editor block type has a registry entry, and the registry declares
     // nothing the editor cannot author.
 
-    expect([...PUBLIC_BLOCK_TYPES].sort()).toEqual(
+    expect([...PUBLIC_BLOCK_TYPES, "form"].sort()).toEqual(
       [...editorBlockTypes].sort(),
     );
 

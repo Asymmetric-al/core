@@ -16,7 +16,8 @@ const words = {
 
 const input = z.strictObject({ legalEntityId: z.string(), month: z.string() });
 const closed = { open: false, because: "A person decides this." } as const;
-const open = { open: true, tier: 1 } as const;
+const shown = { answer: z.object({ count: z.number() }), leftOut: null };
+const open = { open: true, tier: 1, ...shown } as const;
 
 export const entries = [
   defineEntry({ ...words, kind: "read", input, serverFills: ["legalEntityId"], agents: open }),

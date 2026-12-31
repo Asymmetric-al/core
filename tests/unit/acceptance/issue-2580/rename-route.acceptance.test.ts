@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { POST as discardImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
 import { POST as checkRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { POST as renameImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
 import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
@@ -128,6 +129,99 @@ describe("#2580 the route that renames an import", () => {
       async (_url, request) =>
         await answerRpc(s.world.backend, { staffOf: tenantId }, request),
     );
+  });
+
+  it("uses one warning on the draft and list and never starts a job on discard", async () => {
+    give("manage");
+    const clock = held.access;
+
+    if (!clock) {
+      throw new Error("The route needs the test clock");
+    }
+
+    const created = new Date("2027-04-24T09:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: created });
+
+    try {
+      const { id, revision } = await start(s);
+
+      const setClock = (now: string) => {
+        held = { ...held, access: { ...clock, now: () => new Date(now) } };
+      };
+
+      setClock("2027-05-01T08:59:59.999Z");
+      expect((await view(id)).discard).toBeNull();
+      expect((await listed()).imports[0]?.discard).toBeNull();
+      setClock("2027-05-01T09:00:00Z");
+
+      const warning = {
+        state: "due",
+        relative: "in 7 days",
+        when: "8 May 2027, 16:00 Indochina Time",
+        rows: null,
+      };
+
+      await expect(view(id)).resolves.toMatchObject({
+        discard: warning,
+        mayDiscard: true,
+      });
+      await expect(listed()).resolves.toMatchObject({
+        imports: [{ id, discard: warning }],
+      });
+
+      const operationId = randomUUID();
+
+      const discard = async () =>
+        await ask(
+          discardImport,
+          post(`imports/${id}/discard`, {
+            operationId,
+            expectedRevision: revision,
+          }),
+        );
+
+      hidden = true;
+      expect((await view(id)).mayDiscard).toBe(false);
+      expect((await discard()).status).toBe(403);
+      hidden = false;
+      expect((await discard()).status).toBe(200);
+      expect((await discard()).status).toBe(200);
+      const closed = await view(id);
+
+      expect(closed).toMatchObject({
+        mayDiscard: false,
+        discard: { state: "manual" },
+        rename: null,
+      });
+      await expect(listed()).resolves.toMatchObject({
+        imports: [{ id, discard: closed.discard }],
+      });
+      expect(later).toEqual([]);
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses a discard after the person loses Prepare", async () => {
+    const grant = give("manage");
+    const { id, revision } = await start(s);
+    grant.revoke();
+    give("view");
+    await expect(view(id)).resolves.toMatchObject({ mayDiscard: false });
+
+    const response = await ask(
+      discardImport,
+      post(`imports/${id}/discard`, {
+        operationId: randomUUID(),
+        expectedRevision: revision,
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    await expect(view(id)).resolves.toMatchObject({
+      status: { code: "draft" },
+    });
   });
 
   it("saves the name, and shows who gave it on the import and in the list", async () => {

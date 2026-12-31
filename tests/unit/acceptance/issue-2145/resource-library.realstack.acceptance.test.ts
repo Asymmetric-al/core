@@ -53,6 +53,7 @@ const MIGRATIONS = path.resolve(
 const MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
+  "20270357366768_al1184_expense_program.sql",
   path.basename(migration("_al2983_finance_approvals")),
   path.basename(migration("_al1137_people_and_access")),
   "20270357352670_al1063_accounting_release.sql",

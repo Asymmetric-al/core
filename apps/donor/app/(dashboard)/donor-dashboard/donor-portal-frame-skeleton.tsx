@@ -1,7 +1,7 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
 /** The main area's placeholder inside the frame. */
-function DonorPortalContentSkeleton() {
+export function DonorPortalContentSkeleton() {
   return (
     <div role="status" aria-busy="true" aria-label="Loading your portal">
       <Skeleton className="h-8 w-64" />

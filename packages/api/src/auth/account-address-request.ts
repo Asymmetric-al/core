@@ -14,7 +14,7 @@ import {
 } from "@asym/database/app-base-path";
 import { after } from "next/server";
 
-import { accountAddressMail, readAuthSender } from "./auth-mail";
+import { accountAddressMail } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import {
   addressMailLeaseKey,
@@ -23,7 +23,7 @@ import {
 } from "./issuance-keys";
 import { linkOrigin, readMailAsk, underSendLease } from "./link-request";
 import type { LinkMail, MailAskAnswers } from "./link-request";
-import { organizationNameFor } from "./organization-name";
+import { readNamedSender } from "./organization-name";
 import { noStoreJson } from "./sign-in-answers";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import {
@@ -61,17 +61,17 @@ async function mailPlace(
   holdMailbox: () => Promise<boolean>,
 ): Promise<string> {
   const { tenantId, membershipId, userId, email, host } = place;
-  const sender = await readAuthSender(tenantId);
+  const sender = await readNamedSender(tenantId);
 
   if (!sender) {
     return "no-sender";
   }
 
-  const name = await organizationNameFor(sender.fromName, tenantId);
-
-  if (!name) {
+  if (!sender.organization) {
     return "no-name";
   }
+
+  const { organization } = sender;
 
   const consent = await dispatch.authMailConsent({
     tenantId,
@@ -104,7 +104,10 @@ async function mailPlace(
           requestId: randomUUID(),
           recipient: { kind: "login", id: userId, email },
         },
-        accountAddressMail(name, `${linkOrigin(host)}${basePath}/login`),
+        accountAddressMail(
+          organization,
+          `${linkOrigin(host)}${basePath}/login`,
+        ),
         { membershipId },
       );
 

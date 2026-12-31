@@ -437,6 +437,7 @@ jobs:
           tests/e2e/auth-agents-settings.spec.ts
           tests/e2e/auth-approval-policy-settings.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
+          tests/e2e/auth-crm-lists.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-resource-library.spec.ts
           tests/e2e/auth-starting-guide.spec.ts
@@ -485,6 +486,7 @@ jobs:
           tests/e2e/auth-accounting-doorway.spec.ts
           tests/e2e/auth-bank-evidence.spec.ts
           tests/e2e/auth-donor-account-addresses.spec.ts
+          tests/e2e/auth-donor-email-sign-in.spec.ts
           tests/e2e/auth-field-accounts-doorway.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-sealed-care.spec.ts

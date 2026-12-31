@@ -496,9 +496,9 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
           )
         ).rows;
 
-      await age(db, record.id, 15);
       await sweeps.startDeleting("import_draft", "run_staging");
       const hold = holdOf(await holds.placeOn(record.id));
+      await age(db, record.id, 15);
       await sweeps.sweep();
 
       const held = await uploadRow(fileId);
@@ -514,23 +514,25 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
         { sheet_name: "Members 😀 2027" },
       ]);
 
-      await expect(answersOf(db, record.id)).resolves.toEqual([
-        "would_delete",
-        "held",
-      ]);
+      await expect(answersOf(db, record.id)).resolves.toEqual(["held"]);
       await expect(logOf(db, record.id)).resolves.toEqual([]);
       await holds.release(hold.id);
       await sweeps.nextDay();
       await sweeps.sweep();
       await expect(uploadRow(fileId)).resolves.toMatchObject({
         origin_import_id: record.id,
-        import_id: null,
+        import_id: record.id,
         sheets: null,
         header_reads: null,
         header_counts: null,
       });
       await expect(names()).resolves.toEqual([]);
       await expect(logOf(db, record.id)).resolves.toHaveLength(1);
+      await expect(logOf(db, fileId)).resolves.toEqual([]);
+      await expect(answersOf(db, fileId)).resolves.toEqual([
+        "held",
+        "to_delete",
+      ]);
     });
   });
 

@@ -11,8 +11,10 @@ import type { ReactNode } from "react";
 import type { ChoiceStep } from "./choice-saves";
 import { refusalOf } from "./import-api";
 import type { Advice } from "./kept-step";
+import type { NamedPick } from "./own-picks";
 import { Notice } from "./parts";
 import { isSignedOut } from "./polling";
+import type { ClosedSteps } from "./unsaved-choices";
 
 function whatHappened(
   error: Error | null,
@@ -33,6 +35,7 @@ export function UnsavedNotice({
   error,
   changedMeanwhile,
   apart = null,
+  picks,
   hasUnsaved,
   busy,
   onSave,
@@ -41,6 +44,7 @@ export function UnsavedNotice({
   error: Error | null;
   changedMeanwhile: boolean;
   apart?: ReactNode;
+  picks: readonly NamedPick[];
   hasUnsaved: boolean;
   busy: boolean;
   onSave: () => void;
@@ -67,6 +71,18 @@ export function UnsavedNotice({
 
   return (
     <Notice title={happened} nextStep={nextStep}>
+      {isKept && picks.length > 0 ? (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          {picks.map(({ key, name, choice, saved }) => (
+            <li key={key} className="wrap-anywhere">
+              <p>
+                <bdi>{name}</bdi>: <bdi>{choice}</bdi>
+              </p>
+              {saved === undefined ? null : <p>{saved}</p>}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {isKept ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <Button
@@ -103,6 +119,8 @@ const ELSEWHERE = {
     unsaved: STEP_WORDS.columnsUnsaved,
     goThere: STEP_WORDS.toColumns,
   },
+  values: { unsaved: STEP_WORDS.valuesUnsaved, goThere: STEP_WORDS.toValues },
+  review: { unsaved: STEP_WORDS.reviewUnsaved, goThere: STEP_WORDS.toReview },
 } as const satisfies Record<ChoiceStep, Record<string, string>>;
 
 export const unsavedOn = (steps: readonly ChoiceStep[]): string =>
@@ -110,17 +128,30 @@ export const unsavedOn = (steps: readonly ChoiceStep[]): string =>
 
 export function UnsavedElsewhere({
   steps,
-  nextStep,
+  closed,
+  saveFirst,
   onGo,
   onShowSaved,
 }: {
   steps: readonly ChoiceStep[];
-  nextStep?: string | undefined;
+  closed: ClosedSteps;
+  saveFirst?: string | undefined;
   onGo: (step: ChoiceStep) => void;
   onShowSaved?: (() => void) | undefined;
 }) {
   const announce = useStatusAnnouncer();
   const title = unsavedOn(steps);
+  const open = steps.filter((step) => closed[step] === undefined);
+
+  const nextStep =
+    [
+      ...new Set([
+        open.length > 0 ? saveFirst : undefined,
+        ...steps.map((step) => closed[step]),
+      ]),
+    ]
+      .filter((each) => each !== undefined)
+      .join(" ") || undefined;
 
   useEffect(() => {
     if (title !== "") {
@@ -136,7 +167,7 @@ export function UnsavedElsewhere({
   return (
     <Notice title={title} nextStep={nextStep}>
       <div className="mt-2 flex flex-wrap gap-2">
-        {steps.map((step) => (
+        {open.map((step) => (
           <Button
             key={step}
             type="button"
@@ -165,10 +196,12 @@ export function UnsavedElsewhere({
 }
 
 export function SavedStatus({
+  id,
   isSaving,
   hasSaved,
   isHeld,
 }: {
+  id?: string;
   isSaving: boolean;
   hasSaved: boolean;
   isHeld: boolean;
@@ -177,7 +210,7 @@ export function SavedStatus({
   const told = isSaving ? COLUMN_WORDS.saving : saved;
 
   return (
-    <p role="status" className="min-h-5 text-sm text-muted-foreground">
+    <p id={id} role="status" className="min-h-5 text-sm text-muted-foreground">
       {isHeld ? COLUMN_WORDS.notSavedYet : told}
     </p>
   );

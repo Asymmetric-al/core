@@ -90,7 +90,7 @@ const adminUsersDisplaySchema = z.object({
 });
 
 const crmRowsSchema = z.object({
-  rows: z.array(z.object({ id: z.string() })),
+  rows: z.array(z.object({ id: z.string(), donorId: z.string().nullable() })),
 });
 
 const missionariesSchema = z.object({
@@ -225,7 +225,7 @@ test.beforeAll(async () => {
       "/web-studio",
       "/web-studio/pages/new-from-template",
       "/api/admin/users",
-      "/api/admin/crm/records",
+      "/api/admin/crm/parties",
       "/api/admin/missionaries",
       "/api/admin/funds",
     ],
@@ -253,7 +253,7 @@ test.beforeAll(async () => {
     await warmUpRoutes(ADMIN_ORIGIN, [
       "/login",
       `/${DEMO}/crm`,
-      "/api/admin/crm/records",
+      "/api/admin/crm/parties",
     ]);
   }
 });
@@ -388,7 +388,7 @@ test.describe("Mission Control", () => {
       await expect(page.getByText(otherAdmin)).toHaveCount(0);
 
       // The CRM list, through the own-API wrapper.
-      const crm = await nextRead(page, /^\/api\/admin\/crm\/records$/, () =>
+      const crm = await nextRead(page, /^\/api\/admin\/crm\/parties$/, () =>
         page.goto(`/${tenant}/crm`),
       );
 
@@ -402,7 +402,17 @@ test.describe("Mission Control", () => {
 
       expect(donors.length).toBeGreaterThan(0);
       const crmRows = crmRowsSchema.parse(crm.json).rows;
-      expect(sorted(crmRows.map((r) => r.id))).toEqual(donors);
+      expect(
+        sorted(crmRows.flatMap((r) => (r.donorId ? [r.donorId] : []))),
+      ).toEqual(donors);
+
+      const parties = await ownerIds(
+        stack,
+        "select id::text from public.parties where tenant_id = $1",
+        [tenant],
+      );
+
+      expect(sorted(crmRows.map((r) => r.id))).toEqual(parties);
 
       const elsewhere = await ownerIds(
         stack,
@@ -411,7 +421,7 @@ test.describe("Mission Control", () => {
       );
 
       for (const id of crmRows) {
-        expect(elsewhere).not.toContain(id.id);
+        expect(elsewhere).not.toContain(id.donorId);
       }
     }
   });
@@ -617,7 +627,7 @@ test.describe("the missionary workspace", () => {
     expect(ownIds).not.toContain(suiteFixtures.partnerInDemo);
 
     // The same session in Mission Control acts under the staff row.
-    const crm = await nextRead(page, /^\/api\/admin\/crm\/records$/, () =>
+    const crm = await nextRead(page, /^\/api\/admin\/crm\/parties$/, () =>
       page.goto(`${ADMIN_ORIGIN}/${DEMO}/crm`),
     );
 
@@ -629,7 +639,9 @@ test.describe("the missionary workspace", () => {
       [DEMO],
     );
 
-    const crmIds = crmRowsSchema.parse(crm.json).rows.map((r) => r.id);
+    const crmIds = crmRowsSchema
+      .parse(crm.json)
+      .rows.flatMap((r) => (r.donorId ? [r.donorId] : []));
 
     expect(sorted(crmIds)).toEqual(all);
     expect(crmIds).toContain(suiteFixtures.partnerInDemo);

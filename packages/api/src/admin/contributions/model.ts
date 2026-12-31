@@ -177,7 +177,6 @@ type RawStagedGift = {
   id: string;
   status: string | null;
   review_reason: string | null;
-  receipt_status: string | null;
   crm_post_status: string | null;
   gift_date?: string | null;
 } | null;
@@ -438,7 +437,7 @@ export function buildContributionGridRow({
     campaignId: donation.campaign_id,
     receiptStatus,
     receiptSent,
-    receiptSentAt: receiptSent ? donation.completed_at : null,
+    receiptSentAt: null,
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus: normalizeStagedGiftStatus(stagedGift?.status),
     stagedGiftReviewReason: openReviewReason(shared, stagedGift?.review_reason),

@@ -15,7 +15,11 @@ const ANSWERS: Record<Exclude<Asked, "idle">, string> = {
     "We couldn’t take your request. Reload this page and try again in a few minutes.",
 };
 
-export function ClaimRequest() {
+export function ClaimRequest({
+  organization,
+}: {
+  organization: string | null;
+}) {
   const [asked, setAsked] = useState<Asked>("idle");
 
   async function ask() {
@@ -37,9 +41,9 @@ export function ClaimRequest() {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
-        If this organization can match your account’s email address to its
-        giving records, we’ll send a one-time link there. Open it in this
-        browser within one hour while signed in to this account.
+        If {organization ?? "this organization"} can match your account’s email
+        address to its giving records, we’ll send a one-time link there. Open it
+        in this browser within one hour while signed in to this account.
       </p>
       <div>
         <Button
@@ -63,8 +67,9 @@ export function ClaimRequest() {
         )}
       </div>
       <p className="text-sm text-muted-foreground">
-        No email? Ask the organization to check the email on your record. They
-        can also tell you if your giving is under another address.
+        No email? Ask {organization ?? "the organization"} to check the email on
+        your record. They can also tell you if your giving is under another
+        address.
       </p>
     </div>
   );

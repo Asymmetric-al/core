@@ -40,7 +40,7 @@ const inDataTools = (file: string) =>
     .some((part) => part.replace(/^\(\.{1,3}\)+/, "") === "data-tools") ===
   true;
 
-function renders(text: string, file: string, name: string): boolean {
+export function renders(text: string, file: string, name: string): boolean {
   let found = false;
 
   const visit = (node: ts.Node) => {
