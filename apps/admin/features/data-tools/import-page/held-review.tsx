@@ -126,9 +126,9 @@ function Decision({ held, className }: { held: HeldRow; className?: string }) {
             disabled={reviewing?.waits || (!checked && full)}
             onCheckedChange={(on) => reviewing?.choose({ row, previewId }, on)}
           />
-          <FieldLabel className="max-w-52 min-w-0 wrap-anywhere" htmlFor={id}>
-            {bringInChoice(row)}
-          </FieldLabel>
+          <div className="max-w-52 min-w-0 wrap-anywhere">
+            <FieldLabel htmlFor={id}>{bringInChoice(row)}</FieldLabel>
+          </div>
         </div>
       ) : null}
       {blocked ? (
