@@ -253,6 +253,8 @@ CREATE TABLE public.imports_migration_reversal_outcomes (
 );
 CREATE INDEX imports_migration_reversal_outcomes_chunk_idx
   ON public.imports_migration_reversal_outcomes (tenant_id, environment, import_id, reversal_id, generation, chunk);
+CREATE UNIQUE INDEX imports_migration_reversal_outcomes_receipt_idx
+  ON public.imports_migration_reversal_outcomes (tenant_id, environment, receipt_id) WHERE receipt_id IS NOT NULL;
 
 CREATE TABLE public.imports_migration_reversal_steps (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -905,9 +907,10 @@ GRANT EXECUTE ON FUNCTION tenant_guard.reversal_keys(public.imports_migration_im
 
 -- The corrections with these keys, each from all its effects. Repeated writes on one field are read
 -- newest first and only as far as nobody else wrote in between, so that the value put back is the one
--- that stood before this import's unbroken last writes. No answer of this function holds a value.
+-- that stood before this import's unbroken last writes. No answer of this function holds a value, and
+-- "earlier" only says at which row and ordinal the values of a correction are stored.
 CREATE FUNCTION tenant_guard.reversal_units(p_attempt public.imports_migration_import_reversals, p_records uuid[], p_targets text[])
- RETURNS TABLE (place bigint, row_number integer, ordinal smallint, covered integer, before_state text, broken boolean, unit jsonb)
+ RETURNS TABLE (place bigint, row_number integer, ordinal smallint, covered integer, before_state text, broken boolean, unit jsonb, earlier jsonb)
  LANGUAGE plpgsql
  STABLE
  SET search_path TO ''
@@ -963,14 +966,18 @@ BEGIN
            pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
              'item_id', e.item_id, 'write_id', e.write_id, 'before', pg_catalog.jsonb_build_object(
                'state', e.before_state, 'write_id', e.before_write_id)) ORDER BY e.newest DESC)
-             FILTER (WHERE e.kind = 'address_ended') AS ended
+             FILTER (WHERE e.kind = 'address_ended') AS ended,
+           pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(e.row_number, e.ordinal) ORDER BY e.newest DESC)
+             FILTER (WHERE e.kind = 'address_ended') AS ended_at
       FROM effects AS e
      GROUP BY e.place
   ), units AS (
     SELECT g.place, g.covered, g.ended, l.row_number, l.ordinal, l.kind, l.record_id, l.field_key, l.parent_id,
            l.restores, coalesce(a.item_id, l.item_id) AS item_id, coalesce(a.write_id, l.write_id) AS write_id,
            r.before_state, r.before_write_id, m.write_id AS main_write, m.before_state AS main_state,
-           m.before_write_id AS main_before,
+           m.before_write_id AS main_before, g.ended_at,
+           CASE WHEN r.place IS NOT NULL THEN pg_catalog.jsonb_build_array(r.row_number, r.ordinal) END AS before_at,
+           CASE WHEN m.place IS NOT NULL THEN pg_catalog.jsonb_build_array(m.row_number, m.ordinal) END AS main_at,
            l.kind = 'tags_changed' AND g.reach < g.covered AS tags_changed,
            g.without_earlier > 0
              OR (l.kind IN ('contact_added', 'contact_made_main', 'address_added', 'address_ended')
@@ -1008,7 +1015,9 @@ BEGIN
              WHEN u.kind = 'restriction_added' THEN 'never_removed'
              WHEN u.kind = 'evidence_kept' THEN 'evidence_kept'
              WHEN u.tags_changed THEN 'tags_changed'
-             WHEN h.foreign_member THEN 'member_remains' END))
+             WHEN h.foreign_member THEN 'member_remains' END)),
+         pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+           'before', CASE WHEN NOT u.tags_changed THEN u.before_at END, 'main', u.main_at, 'ended', u.ended_at))
     FROM units AS u
     LEFT JOIN LATERAL (
       SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
