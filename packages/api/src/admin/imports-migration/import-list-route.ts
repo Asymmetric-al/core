@@ -16,16 +16,19 @@ export const list = withImportsOperation(
 
     const wanted = wantedIn(request.nextUrl.searchParams);
 
+    const hidden = await hidesValues(request, subject);
+
     const answer = await createImportsList(ports).read(
       { subject, client: sessionClient },
       wanted,
+      hidden,
     );
 
     if ("outcome" in answer) {
       throw refusal(answer.code);
     }
 
-    const shown: ListAnswer = (await hidesValues(request, subject))
+    const shown: ListAnswer = hidden
       ? {
           ...answer,
           imports: answer.imports.map((each) => ({

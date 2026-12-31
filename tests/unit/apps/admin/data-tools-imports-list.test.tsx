@@ -302,6 +302,32 @@ describe("the Imports list page", () => {
     },
   );
 
+  it.each([false, true])(
+    "says what a waiting import waits for, also on a narrow screen (%s)",
+    async (isNarrow) => {
+      const waiting = "Waiting to start, after an import reversal.";
+
+      narrow(isNarrow);
+      reply = () =>
+        Response.json({
+          ...LIST,
+          total: 2,
+          imports: [
+            {
+              ...ROW,
+              status: { code: "waiting_to_start", label: "Waiting to start" },
+              waiting,
+            },
+            { ...ROW, id: PERSON, waiting: null },
+          ],
+        });
+      await open();
+
+      expect(screen.getAllByText(waiting)).toHaveLength(1);
+      expect(screen.getAllByText("Waiting to start")).toHaveLength(1);
+    },
+  );
+
   it("shows a status it doesn't know instead of failing", async () => {
     reply = () =>
       Response.json({

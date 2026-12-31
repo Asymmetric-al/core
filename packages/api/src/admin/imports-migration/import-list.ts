@@ -15,8 +15,13 @@ import {
   statusLabel,
 } from "./import-list-words";
 import { createImportQueries } from "./import-queries";
-import { answered, discardFields, renameSchema } from "./import-records";
-import { STATUS_WORDS } from "./import-words";
+import {
+  answered,
+  discardFields,
+  renameSchema,
+  waitsForSchema,
+} from "./import-records";
+import { STATUS_WORDS, waitingFor } from "./import-words";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
@@ -42,6 +47,7 @@ const listedSchema = z.object({
       started_by_name: z.string().nullable(),
       ...discardFields,
       last_rename: renameSchema,
+      waits_for: waitsForSchema.nullish(),
       created_at: z.string(),
       row_count: count.nullable(),
       outcomes: z.record(z.string(), count).nullable(),
@@ -57,11 +63,18 @@ const rowOf = (
   row: Listed["imports"][number],
   timeZone: string,
   now: Date,
+  hidden: boolean,
 ): ListAnswer["imports"][number] => ({
   id: row.id,
   name: row.name,
   kind: { code: row.kind, label: LISTED_KIND_WORDS[row.kind] },
   status: { code: row.status, label: statusLabel(row.status) },
+  waiting:
+    row.waits_for &&
+    waitingFor(
+      hidden ? { ...row.waits_for, started_by: null } : row.waits_for,
+      timeZone,
+    ),
   startedBy: row.started_by_name ?? LIST_WORDS.noStarterName,
   discard: discardOf(row, timeZone, now),
   renamed: renamedOf(row.last_rename, timeZone),
@@ -94,6 +107,7 @@ export function createImportsList(ports: ImportCommandPorts = {}) {
     async read(
       caller: ImportCaller,
       wanted: ListWanted,
+      hidden = false,
     ): Promise<ListAnswer | Refused> {
       const { subject, client } = caller;
       const decision = await decide(subject, { key: "imports.view" });
@@ -145,7 +159,9 @@ export function createImportsList(ports: ImportCommandPorts = {}) {
         total: found.total,
         page: found.page,
         pageSize: wanted.size,
-        imports: found.imports.map((row) => rowOf(row, found.time_zone, now)),
+        imports: found.imports.map((row) =>
+          rowOf(row, found.time_zone, now, hidden),
+        ),
         filters: filtersOf(found, wanted),
         offered: offered.map((each) => ({ ...each })),
       };

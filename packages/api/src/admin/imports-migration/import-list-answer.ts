@@ -81,6 +81,7 @@ export const listAnswer = z.object({
       name: z.string().nullable(),
       kind: z.object({ code: z.enum(LISTED_KINDS), label: z.string() }),
       status: z.object({ code: z.string(), label: z.string() }),
+      waiting: z.string().nullable().optional(),
       startedBy: z.string(),
       discard: discardAnswer.optional(),
       renamed: renamedAnswer,

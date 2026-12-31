@@ -97,6 +97,8 @@ describe("#2571 the words", () => {
       switchPause:
         "Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       afterAnother: "Waiting to start, after another import.",
+      afterReversal: "Waiting to start, after an import reversal.",
+      afterReview: "Waiting for another job to finish.",
       rightsUnreadable:
         "We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       soon: "This import starts by itself when its turn comes.",
