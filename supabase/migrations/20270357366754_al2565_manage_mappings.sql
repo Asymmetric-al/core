@@ -2,7 +2,7 @@
 -- Adding the activity table and changing the guard briefly lock the mapping table.
 -- Recovery. A second run stops at CREATE TABLE public.imports_migration_remembered_activity (42P07).
 -- Check: SELECT pg_catalog.to_regclass('public.imports_migration_remembered_activity') IS NOT NULL;
--- Down: rollback_20270357469600_al2565_manage_mappings.sql before the first change.
+-- Down: rollback_20270357366754_al2565_manage_mappings.sql before the first change.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

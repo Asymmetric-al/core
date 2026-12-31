@@ -8,7 +8,7 @@
 -- Recovery. A second run stops at ADD COLUMN resumed_by (42701) and rolls back.
 -- The following read-only check is true after commit:
 --   SELECT pg_catalog.to_regprocedure('public.resume_data_import(uuid,uuid,uuid,integer,jsonb)') IS NOT NULL;
--- Down: rollback_20270357469100_al2576_resume.sql before the first resume.
+-- Down: rollback_20270357366749_al2576_resume.sql before the first resume.
 
 
 BEGIN;
