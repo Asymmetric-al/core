@@ -764,6 +764,7 @@ const runtimeEnv: { reason: string; names: string[] }[] = [
       "SETTLEMENT_EVIDENCE_ENABLED",
       "CRM_DUPLICATE_SCAN_ENABLED",
       "STRIPE_*",
+      "SUPPORT_REPLY_SENDING_ENABLED",
       "TURNSTILE_SECRET_KEY",
       "UNSCANNED_FILE_UPLOADS_ENABLED",
       "VERCEL_AUTOMATION_BYPASS_SECRET",

@@ -15,6 +15,7 @@ import { runMailPart } from "../../../../../packages/api/src/email/mail-part";
 import {
   mailSchedule,
   mailScheduleHandler,
+  runMailParts,
 } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
 import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
@@ -890,6 +891,18 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       listed: 0,
     });
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("AL-1743: takes up support replies also when the receipts stop with an error, and reports that error", async () => {
+    const supportReplies = vi.fn(async () => ({ listed: 1 }));
+
+    await expect(
+      runMailParts({
+        receipts: () => Promise.reject(new Error("The receipts stopped")),
+        supportReplies,
+      }),
+    ).rejects.toThrow("The receipts stopped");
+    expect(supportReplies).toHaveBeenCalledOnce();
   });
 
   it("its default run asks the sweep for a bounded list with the workflow's admin client and calls nothing when the list is empty", async () => {

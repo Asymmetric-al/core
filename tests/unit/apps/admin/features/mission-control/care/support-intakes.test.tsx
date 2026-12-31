@@ -624,7 +624,9 @@ describe("one conversation from Support", () => {
     const unsent = within(region)
       .getAllByRole("listitem")
       .map((item) =>
-        item.textContent.includes("Nothing shows that this reply"),
+        item.textContent.includes(
+          "Nothing shows that this reply reached the sender. It may not have been sent, or it may have come back.",
+        ),
       );
 
     expect(unsent).toEqual([false, false, true]);

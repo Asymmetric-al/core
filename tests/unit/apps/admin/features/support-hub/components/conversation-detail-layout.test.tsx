@@ -94,6 +94,7 @@ function mountDetail(layout: "sheet" | "inline") {
   };
 
   client.setQueryData(keys.messages(conversation.id), [message]);
+  client.setQueryData(keys.replyDesk(conversation.id), { enabled: false });
   client.setQueryData(keys.cannedResponses, []);
   client.setQueryData(keys.macros, []);
   client.setQueryData(keys.labels, []);

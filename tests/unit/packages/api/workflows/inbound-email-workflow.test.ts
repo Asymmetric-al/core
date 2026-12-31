@@ -118,6 +118,7 @@ interface InboundClientMockOptions {
 }
 
 type InboundWrite = Partial<InboundEmailRow> & {
+  reply_to_addresses?: string[] | null;
   body_retrieval_error?: string | null;
   attachment_retrieval_error?: string | null;
 };
@@ -134,6 +135,7 @@ const inboundCommand = z.looseObject({
   p_message_id_header: z.string().nullish(),
   p_in_reply_to_header: z.string().nullish(),
   p_references_headers: z.array(z.string()).nullish(),
+  p_reply_to: z.array(z.string()).nullish(),
   p_count: z.number().nullish(),
   p_error: z.string().nullish(),
   p_conversation_id: z.string().optional(),
@@ -227,15 +229,28 @@ function createInboundClientMock(
       }
 
       if (
-        fn === "inbound_email_record_dispatch_body" &&
+        (fn === "inbound_email_record_dispatch_body" ||
+          fn === "inbound_email_record_dispatch_reply_body") &&
         args.p_dispatch_request_id !== CLAIM_ID
       ) {
         throw new Error("Missing current dispatch on body write");
       }
 
+      if (fn === "inbound_email_record_reply_to") {
+        if (matches) {
+          updates.push({ values: { reply_to_addresses: args.p_reply_to } });
+        }
+
+        return Promise.resolve({
+          data: null,
+          error: options.updateError ?? null,
+        });
+      }
+
       if (
         fn === "inbound_email_record_body" ||
-        fn === "inbound_email_record_dispatch_body"
+        fn === "inbound_email_record_dispatch_body" ||
+        fn === "inbound_email_record_dispatch_reply_body"
       ) {
         if (matches) {
           const status = args.p_status?.replace(
@@ -280,7 +295,8 @@ function createInboundClientMock(
 
         return Promise.resolve({
           data:
-            fn === "inbound_email_record_dispatch_body"
+            fn === "inbound_email_record_dispatch_body" ||
+            fn === "inbound_email_record_dispatch_reply_body"
               ? { outcome: matches ? "recorded" : "missing" }
               : null,
           error: options.updateError ?? null,
@@ -1817,7 +1833,13 @@ describe("inbound email workflow adapter (#294)", () => {
   it("retries a qualified body status only when an older writer rejects it", async () => {
     const mock = createInboundClientMock(inboundRow());
     const error = { code: "22023", message: "Invalid body retrieval status." };
-    mock.rpc.mockResolvedValueOnce({ data: null, error });
+
+    const refuseFirstBody = (refusal: typeof error) =>
+      mock.rpc
+        .mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({ data: null, error: refusal });
+
+    refuseFirstBody(error);
 
     const retrieve = () =>
       retrieveInboundBody(
@@ -1837,18 +1859,23 @@ describe("inbound email workflow adapter (#294)", () => {
       );
 
     await expect(retrieve()).resolves.toMatchObject({ status: "available" });
-    expect(mock.rpc.mock.calls.map(([, args]) => args?.p_status)).toEqual([
-      "automatic:available",
-      "available",
+    expect(
+      mock.rpc.mock.calls.map(([fn, args]) => [fn, args?.p_status]),
+    ).toEqual([
+      ["inbound_email_record_reply_to", undefined],
+      ["inbound_email_record_body", "automatic:available"],
+      ["inbound_email_record_body", "available"],
     ]);
     mock.rpc.mockClear();
-    const other = { ...error, message: "Invalid input." };
-    mock.rpc.mockResolvedValueOnce({ data: null, error: other });
+    refuseFirstBody({ ...error, message: "Invalid input." });
     await expect(retrieve()).rejects.toThrow("inbound_body_persist_failed");
-    expect(mock.rpc).toHaveBeenCalledOnce();
+    expect(mock.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "inbound_email_record_reply_to",
+      "inbound_email_record_body",
+    ]);
   });
 
-  it("retries a qualified status through inbound_email_record_dispatch_body and honors superseded", async () => {
+  it("retries a qualified status through inbound_email_record_dispatch_reply_body and honors superseded", async () => {
     const mock = createInboundClientMock(inboundRow());
     const error = { code: "22023", message: "Invalid body retrieval status." };
 
@@ -1877,8 +1904,12 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(
       mock.rpc.mock.calls.map(([fn, args]) => [fn, args?.p_status]),
     ).toEqual([
-      ["inbound_email_record_dispatch_body", "automatic:available"],
-      ["inbound_email_record_dispatch_body", "available"],
+      ["inbound_email_record_dispatch_reply_body", "automatic:available"],
+      ["inbound_email_record_dispatch_reply_body", "available"],
+    ]);
+    expect(mock.rpc.mock.calls.map(([, args]) => args?.p_reply_to)).toEqual([
+      [],
+      [],
     ]);
 
     mock.rpc.mockClear();
@@ -1889,6 +1920,50 @@ describe("inbound email workflow adapter (#294)", () => {
     await expect(
       retrieveInboundBody(mock.client, provider, run),
     ).resolves.toMatchObject({ status: "superseded" });
+  });
+
+  it("keeps the dispatch check when the database cannot save Reply-To with the body yet", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    mock.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "PGRST202", message: "Missing overload" },
+    });
+    mock.rpc.mockResolvedValueOnce({
+      data: { outcome: "superseded" },
+      error: null,
+    });
+    await expect(
+      retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "fixture",
+          fetchReceivedEmail: async () => ({
+            success: true,
+            data: { text: "Hello", reply_to: ["sender@example.test"] },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        {
+          tenantId: TENANT_ID,
+          inboundEmailRowId: ROW_ID,
+          dispatchRequestId: CLAIM_ID,
+        },
+      ),
+    ).resolves.toMatchObject({ status: "superseded" });
+    expect(
+      mock.rpc.mock.calls.map(([fn, args]) => [
+        fn,
+        args?.p_dispatch_request_id,
+        args?.p_reply_to,
+      ]),
+    ).toEqual([
+      [
+        "inbound_email_record_dispatch_reply_body",
+        CLAIM_ID,
+        ["sender@example.test"],
+      ],
+      ["inbound_email_record_dispatch_body", CLAIM_ID, undefined],
+    ]);
   });
 
   it("retrieves the body and marks the placeholder available", async () => {
@@ -1913,12 +1988,156 @@ describe("inbound email workflow adapter (#294)", () => {
     });
 
     expect(result.status).toBe("available");
-    expect(mock.updates[0]?.values).toMatchObject({
+    expect(mock.updates.at(-1)?.values).toMatchObject({
       parsed_text: "Hello support",
       body_retrieval_status: "available",
       body_retrieval_attempts: 1,
       message_id_header: "<m1@example.com>",
     });
+  });
+
+  it.each([
+    [
+      "the address the sender wants answers at",
+      { reply_to: ["Jane <jane@home.example>"], headers: null },
+      ["Jane <jane@home.example>"],
+    ],
+    [
+      "every address it names, so that nobody guesses one",
+      { reply_to: ["a@home.example", "b@home.example"], headers: null },
+      ["a@home.example", "b@home.example"],
+    ],
+    [
+      "the header when the provider lists none",
+      { reply_to: null, headers: { "Reply-To": "jane@home.example" } },
+      ["jane@home.example"],
+    ],
+    [
+      "the address beside an empty entry",
+      { reply_to: ["jane@home.example", " "], headers: null },
+      ["jane@home.example"],
+    ],
+    [
+      "every header, so that nobody guesses one",
+      {
+        reply_to: null,
+        headers: [
+          { name: "Reply-To", value: "a@home.example" },
+          { name: "reply-to", value: "b@home.example" },
+        ],
+      },
+      ["a@home.example", "b@home.example"],
+    ],
+    [
+      "every spelling of the header",
+      {
+        reply_to: [],
+        headers: { "Reply-To": "a@home.example", "reply-to": "b@home.example" },
+      },
+      ["a@home.example", "b@home.example"],
+    ],
+    ["that it names none", { reply_to: null, headers: {} }, []],
+  ])("keeps %s before the body counts as read", async (_, answer, kept) => {
+    const mock = createInboundClientMock(inboundRow());
+
+    await retrieveInboundBody(
+      mock.client,
+      {
+        apiKey: "re_test",
+        fetchReceivedEmail: vi.fn().mockResolvedValue({
+          success: true,
+          data: { text: "Hello support", ...answer },
+        }),
+        fetchAttachments: vi.fn(),
+      },
+      { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+    );
+
+    expect(mock.updates.map(({ values }) => values)).toEqual([
+      { reply_to_addresses: kept },
+      expect.objectContaining({ body_retrieval_status: "available" }),
+    ]);
+  });
+
+  it.each([
+    ["says nothing about it", {}],
+    [
+      "lists an entry that is not text",
+      { reply_to: ["jane@home.example", { address: "a@home.example" }] },
+    ],
+    [
+      "lists nothing and sends headers that cannot be read",
+      { reply_to: null, headers: { "Reply-To": ["a@home.example"] } },
+    ],
+  ])(
+    "leaves the reply address unknown when the provider %s",
+    async (_, answer) => {
+      const mock = createInboundClientMock(inboundRow());
+
+      await retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "re_test",
+          fetchReceivedEmail: vi.fn().mockResolvedValue({
+            success: true,
+            data: { text: "Hello", ...answer },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      );
+
+      expect(mock.updates).toHaveLength(1);
+      expect(mock.updates[0]?.values).not.toHaveProperty("reply_to_addresses");
+    },
+  );
+
+  it("tries the body again when the reply address could not be kept", async () => {
+    const mock = createInboundClientMock(inboundRow(), {
+      updateError: { message: "private database detail" },
+    });
+
+    await expect(
+      retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "re_test",
+          fetchReceivedEmail: vi.fn().mockResolvedValue({
+            success: true,
+            data: { text: "Hello", reply_to: ["jane@home.example"] },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      ),
+    ).rejects.toThrow(/^inbound_reply_to_persist_failed$/);
+    expect(mock.rpc).toHaveBeenCalledOnce();
+  });
+
+  it("still reads the mail when the database cannot keep a reply address yet", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    const error = { code: "PGRST202", message: "private database detail" };
+
+    mock.rpc.mockResolvedValueOnce({ data: null, error });
+
+    await expect(
+      retrieveInboundBody(
+        mock.client,
+        {
+          apiKey: "re_test",
+          fetchReceivedEmail: vi.fn().mockResolvedValue({
+            success: true,
+            data: { text: "Hello", reply_to: ["jane@home.example"] },
+          }),
+          fetchAttachments: vi.fn(),
+        },
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      ),
+    ).resolves.toMatchObject({ status: "available" });
+    expect(mock.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "inbound_email_record_reply_to",
+      "inbound_email_record_body",
+    ]);
   });
 
   it("records the attempt and throws when the provider returns an empty body", async () => {
@@ -1942,11 +2161,13 @@ describe("inbound email workflow adapter (#294)", () => {
       /inbound_body_retrieval_failed: provider returned empty body/,
     );
 
-    expect(mock.updates[0]?.values).toMatchObject({
-      body_retrieval_attempts: 1,
-      body_retrieval_error: "provider returned empty body",
-    });
-    expect(mock.updates[0]?.values).not.toHaveProperty("body_retrieval_status");
+    expect(mock.updates.map(({ values }) => values)).toEqual([
+      { reply_to_addresses: [] },
+      {
+        body_retrieval_attempts: 1,
+        body_retrieval_error: "provider returned empty body",
+      },
+    ]);
   });
 
   it("saves reply headers while retrying a message with no text", async () => {
@@ -1995,6 +2216,8 @@ describe("inbound email workflow adapter (#294)", () => {
     const mock = createInboundClientMock(inboundRow(), {
       updateError: { message: "private database detail" },
     });
+
+    mock.rpc.mockResolvedValueOnce({ data: null, error: null });
 
     const provider = {
       apiKey: "re_test",

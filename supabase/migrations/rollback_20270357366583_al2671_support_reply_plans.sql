@@ -1,6 +1,14 @@
 -- AL-2671. Restore the Support handover commands and remove reply evidence.
+-- Run it after the down file of 20270357366781, which reads that evidence.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $$
+BEGIN
+  IF pg_catalog.to_regprocedure('private.support_reply_target(uuid, text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'al2671: roll back 20270357366781 first' USING ERRCODE = '55000';
+  END IF;
+END $$;
 
 DO $patch$
 DECLARE

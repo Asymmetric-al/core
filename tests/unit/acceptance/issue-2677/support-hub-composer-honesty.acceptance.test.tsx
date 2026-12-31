@@ -66,6 +66,9 @@ describe("AL-2677 WP4b PR 2: honest reply composer", () => {
     client.setQueryData(supportHubQueryKeys.agents, [agent]);
     client.setQueryData(supportHubQueryKeys.cannedResponses, []);
     client.setQueryData(supportHubQueryKeys.macros, []);
+    client.setQueryData(supportHubQueryKeys.replyDesk(conversation.id), {
+      enabled: false,
+    });
     const unexpected: string[] = [];
     onTestFinished(() => {
       if (unexpected.length > 0) {

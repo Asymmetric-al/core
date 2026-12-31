@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  AGENT,
+  AGENT_RECORD,
+  CONVERSATION,
+  CONVERSATION_RECORD,
+} from "./support-composer-records";
 import { test, expect } from "./test";
 
 import type { Locator, Page, Route } from "@playwright/test";
@@ -18,53 +24,7 @@ const VIEWPORTS = [
   { label: "375", width: 375, height: 812 },
 ] as const;
 
-const CONVERSATION = "conversation-composer";
-const AGENT = "agent-avery";
-
-const AGENT_RECORD = {
-  id: AGENT,
-  name: "Avery Admin",
-  email: "avery@example.test",
-  avatarUrl: null,
-  title: "Donor care",
-};
-
 const SIGNATURE = "\n\n--\nAvery Admin\nDonor care\navery@example.test";
-
-const STAMP = "2026-11-10T15:00:00.000Z";
-
-// As support-composer-main.tsx seeds it, in the route handler's shape.
-const CONVERSATION_RECORD = {
-  id: CONVERSATION,
-  tenantId: "00000000-0000-0000-0000-000000000001",
-  inboxId: "inbox-care",
-  subject: "Receipt for my March gift",
-  status: "open",
-  priority: "normal",
-  channel: "email",
-  assignee: null,
-  team: null,
-  externalContactEmail: "grace@example.test",
-  externalContactName: "Grace Park",
-  contact: null,
-  labels: [],
-  unreadCount: 0,
-  messageCount: 1,
-  firstMessageAt: STAMP,
-  lastMessageAt: STAMP,
-  lastCustomerMessageAt: STAMP,
-  lastMessageDirection: "inbound",
-  firstRespondedAt: null,
-  firstResponseDueAt: null,
-  nextResponseDueAt: null,
-  resolvedAt: null,
-  snoozedUntil: null,
-  escalatedAt: null,
-  boardOrder: 1,
-  slaPolicyId: null,
-  createdAt: STAMP,
-  updatedAt: STAMP,
-};
 
 const sendBody = z.record(z.string(), z.json()).nullable();
 
@@ -142,6 +102,12 @@ class ComposerApi {
     if (request.method() === "GET") {
       if (path.endsWith("/agents")) {
         await route.fulfill({ json: { agents: [AGENT_RECORD] } });
+
+        return;
+      }
+
+      if (path.endsWith("/email-reply")) {
+        await route.fulfill({ json: { enabled: false } });
 
         return;
       }

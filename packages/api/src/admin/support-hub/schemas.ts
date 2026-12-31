@@ -100,6 +100,33 @@ export const sendReplySchema = z.object({
   payload: sendReplyPayloadSchema,
 });
 
+export const MAX_REPLY_REQUEST_BYTES = 500_000;
+
+const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
+
+const replyAddressSchema = z.string().min(1).max(320);
+
+const replyDraftRef = {
+  draftId: z.guid(),
+  revision: z.int().nonnegative(),
+};
+
+export const saveReplyDraftSchema = z.object({
+  ...replyDraftRef,
+  answersMessageId: idSchema.nullable(),
+  messagesSeen: z.int().nonnegative(),
+  fingerprint: sha256Schema,
+  to: replyAddressSchema.nullable(),
+  body: z.json(),
+  withSignature: z.boolean(),
+});
+
+export const sendPreparedReplySchema = z.object({
+  ...replyDraftRef,
+  digest: sha256Schema,
+  to: replyAddressSchema,
+});
+
 export const saveLabelSchema = z.object({
   id: idSchema.optional(),
   name: z.string().min(1),

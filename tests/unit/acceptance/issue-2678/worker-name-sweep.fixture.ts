@@ -391,6 +391,15 @@ export function commentSql(o: OrgIds) {
   );
 }
 
+export function supportAgentSql(org: Org, o: OrgIds) {
+  return LEVELS.map((level) => {
+    const user = q(o.workers[level].user);
+    const { loginDisplay } = workerNames(org, level);
+
+    return `insert into public.support_agents (tenant_id, id, user_id, name, email, avatar_url) values (${q(o.tenant)}, 'agent-' || ${user}, ${user}, ${q(loginDisplay)}, ${q(`${loginDisplay}@example.test`)}, ${q(`https://example.test/${loginDisplay}.png`)})`;
+  });
+}
+
 export const CORRECTIONS = [
   "designation_correction",
   "fund_correction",

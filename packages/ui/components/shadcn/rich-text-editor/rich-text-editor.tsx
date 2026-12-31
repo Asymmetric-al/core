@@ -8,6 +8,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { isText } from "../../../lib/guards";
 import { EditorContext, useOptionalEditorContext } from "./editor-context";
 import { createDefaultExtensions } from "./extensions";
+import type { RichTextFormatting } from "./extensions";
 import { parseContent } from "./helpers";
 import { LinkBubbleMenu } from "./link-bubble-menu";
 
@@ -20,6 +21,7 @@ export interface RichTextEditorProps {
   "aria-label"?: string;
   /** Ids of text describing the editable textbox, forwarded like `aria-label`. */
   "aria-describedby"?: string;
+  "aria-required"?: boolean;
   /** Stored value — JSON string or legacy plain text / HTML. */
   value: string;
   /** Called with a JSON string whenever the content changes. */
@@ -46,6 +48,7 @@ export interface RichTextEditorProps {
    * stable / memoized list to avoid recreating the editor on every render.
    */
   extraExtensions?: Extensions;
+  formatting?: RichTextFormatting;
   children: React.ReactNode;
 }
 
@@ -53,6 +56,7 @@ export function EditorRoot({
   ref,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
+  "aria-required": ariaRequired,
   value,
   onChange,
   disabled,
@@ -63,14 +67,15 @@ export function EditorRoot({
   variant = "default",
   proseInvert = true,
   extraExtensions,
+  formatting,
   children,
 }: RichTextEditorProps & { ref?: React.Ref<HTMLDivElement> }) {
   const extensions = React.useMemo(
     () => [
-      ...createDefaultExtensions({ placeholder }),
+      ...createDefaultExtensions({ formatting, placeholder }),
       ...(extraExtensions ?? []),
     ],
-    [placeholder, extraExtensions],
+    [formatting, placeholder, extraExtensions],
   );
 
   const lastSyncedValueRef = React.useRef(value);
@@ -87,6 +92,10 @@ export function EditorRoot({
 
   if (ariaDescribedBy) {
     editorAttributes.set("aria-describedby", ariaDescribedBy);
+  }
+
+  if (ariaRequired) {
+    editorAttributes.set("aria-required", "true");
   }
 
   if (placeholder) {

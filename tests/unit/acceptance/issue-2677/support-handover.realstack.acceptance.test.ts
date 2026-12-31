@@ -68,6 +68,7 @@ const ROLLBACK =
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
+const REPLIES = "20270357366781_al1743_support_reply.sql";
 
 const DISPATCH_MIGRATIONS = [
   "20270357366679_al3339_inbound_dispatch_order.sql",
@@ -87,6 +88,7 @@ async function reapplyDispatch(db: Client) {
 }
 
 async function rollBackLaterMigrations(db: Client) {
+  await db.query(migrationBody(`supabase/migrations/rollback_${REPLIES}`));
   await db.query(migrationBody(`supabase/migrations/rollback_${CASE_FILES}`));
   await db.query(laterWorkflowReaders.back);
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`));
@@ -2682,7 +2684,13 @@ describe.skipIf(!ADMIN_URL)(
     it("dispatch handover: the current worker can finish file counts without reopening Support", () =>
       tx(async (tenant) => {
         const { intake } = await handedOver(tenant);
-        const mail = { answers: OUR_REPLY, subject: "?" };
+
+        const mail = {
+          answers: OUR_REPLY,
+          subject: "?",
+          replyTo: ["private@example.test"],
+        };
+
         const inbound = await receive(db, tenant, mail);
         const request = await startDispatch(db, tenant, inbound);
         const target = [tenant, inbound, request];
@@ -2692,6 +2700,18 @@ describe.skipIf(!ADMIN_URL)(
           r: { status: "available", updated: true },
         });
         await expect(messages(intake)).resolves.toHaveLength(4);
+
+        const addresses = await db.query(
+          `SELECT i.reply_to_addresses, m.original #> '{mail,reply_to_addresses}' AS sealed
+             FROM public.email_inbound_messages AS i
+             JOIN private.sealed_care_intake_messages AS m ON m.inbound_email_id = i.id
+            WHERE i.id = $1 AND m.intake_id = $2`,
+          [inbound, intake],
+        );
+
+        expect(addresses.rows).toEqual([
+          { reply_to_addresses: null, sealed: mail.replyTo },
+        ]);
         await expect(
           work(db, "inbound_email_dispatch_state", target),
         ).resolves.toMatchObject({
@@ -2761,9 +2781,25 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const back = migrationBody(ROLLBACK);
+
+      const laterBack = migrationBody(
+        `supabase/migrations/rollback_${REPLIES}`,
+      );
+
       await tx(async (tenant) => {
         await handedOver(tenant);
-        await expect(db.query(back)).rejects.toMatchObject({ code: "55000" });
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await db.query("savepoint later_applied");
+        await expect(db.query(back)).rejects.toMatchObject({
+          code: "55000",
+          message: "al2899: roll back 20270357366781 first",
+        });
+        await db.query("rollback to savepoint later_applied");
+        await db.query(laterBack);
+        await expect(db.query(back)).rejects.toMatchObject({
+          code: "55000",
+          message: "Withdrawn mail cannot be returned to ordinary routing",
+        });
       });
 
       await db.query("begin");
@@ -2794,6 +2830,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
         await db.query(laterWorkflowReaders.forward);
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
+        await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");

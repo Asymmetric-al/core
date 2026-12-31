@@ -71,6 +71,9 @@ function serveComposer(
   write: (path: string, init: RequestInit) => Promise<Response>,
 ) {
   getQueryClient().setQueryData(keys.agents, agents);
+  getQueryClient().setQueryData(keys.replyDesk("conversation-1"), {
+    enabled: false,
+  });
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const method = init.method ?? "GET";
 
@@ -82,6 +85,13 @@ function serveComposer(
 
     if (method === "GET" && path === "/api/admin/support/agents") {
       return Response.json({ agents });
+    }
+
+    if (
+      method === "GET" &&
+      path === "/api/admin/support/conversations/conversation-1/email-reply"
+    ) {
+      return Response.json({ enabled: false });
     }
 
     if (
