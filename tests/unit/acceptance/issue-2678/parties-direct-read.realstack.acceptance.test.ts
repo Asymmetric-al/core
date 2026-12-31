@@ -206,7 +206,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("no other policy, no view signed-in people may read and, but for the staff Relationships page, no function that runs with their rights reads public.parties, so nothing else goes empty with it", async () => {
+    it("only staff readers use public.parties directly, with party lists and merge visibility gated by staff assignment, admin.crm.manage and the selected organization", async () => {
       const readers = await db.query(`
         select 'policy' as kind, p.polrelid::regclass::text || ' ' || p.polname as name
           from pg_policy p
@@ -226,9 +226,12 @@ describe.skipIf(!ADMIN_URL)(
          where n.nspname not in ('pg_catalog', 'information_schema')
            and not f.prosecdef
            and has_function_privilege('authenticated', f.oid, 'EXECUTE')
-           and concat_ws(' ', f.prosrc, pg_get_function_sqlbody(f.oid)) ~ '\\mparties\\M'`);
+           and concat_ws(' ', f.prosrc, pg_get_function_sqlbody(f.oid)) ~ '\\mparties\\M'
+         order by name`);
 
       expect(readers.rows).toEqual([
+        { kind: "function", name: "authz.staff_named_merges(uuid)" },
+        { kind: "function", name: "crm_party_rows(uuid,text,boolean)" },
         {
           kind: "function",
           name: "crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)",

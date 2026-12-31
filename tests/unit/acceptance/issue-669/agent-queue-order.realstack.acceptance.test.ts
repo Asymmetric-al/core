@@ -106,6 +106,8 @@ const ORGANIZATION_ALONE = {
     "the replay after a restore, for the database's owner alone; takes the organization before every other shared row",
   "private.set_tenant_deductibility_default(uuid,text)":
     "takes the organization's queue through private.lock_tenant",
+  "public.crm_duplicate_scans_due(integer)":
+    "only the scan rows are locked for update, to rotate the next offer",
   "public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)":
     "a backfill for the service key alone; no queue yet",
 };

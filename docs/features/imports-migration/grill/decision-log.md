@@ -1,5 +1,7 @@
 # Phase 30 — Imports & Migration Tools: discovery working record
 
+> **Update of 28 December 2026 (#513).** The confidence words below describe the discovery baseline. Phase 4 widened `donor_merge_candidates.confidence` to `high`, `possible` and `low`. High requires the same name and a shared mailbox with no prior decision separating the pair.
+
 Slug `imports-migration` · primary surface Mission Control Data Tools.
 
 **Specification published.** Discovery ended with Q21 on 2026-11-04. The founder selected `/to-spec` and confirmed the testing seams the same day; the specification is `docs/prds/sitestacker-parity/phase-30-imports-migration.md` with `openspec/changes/add-imports-migration/`, published as AL-2543. Implementation tickets still require `/to-ticket`.

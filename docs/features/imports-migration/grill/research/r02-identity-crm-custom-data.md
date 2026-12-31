@@ -1,5 +1,7 @@
 # R02 — Identity, CRM, relationships, custom data, sensitivity and permissions Phase 30 must reuse
 
+> **Update of 28 December 2026 (#513).** The confidence words below describe the discovery baseline. Phase 4 widened `donor_merge_candidates.confidence` to `high`, `possible` and `low`. High requires the same name and a shared mailbox with no prior decision separating the pair.
+
 Research track for the Phase 30 (Imports & Migration Tools, `imports-migration`) founder grill.
 Repo: worktree `t3-73d54b3d` at develop `629cb71dc`. Read-only research; access date 2026-10-31.
 

@@ -226,6 +226,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.search_matches(text, text, text)",
       "authz.search_term(text)",
       "authz.staff_party_name(text, text, text)",
+      "authz.staff_party_phone(text, text, text)",
       "public.worker_public_display_name(text, text, text)",
     ],
   ],
