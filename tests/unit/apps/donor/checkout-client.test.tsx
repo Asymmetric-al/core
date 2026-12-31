@@ -2327,7 +2327,12 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
 
       const openFor = async (
         target: typeof toMissionary | typeof toFund,
-        { monthly = false, signedIn = false, useDefault = false } = {},
+        {
+          monthly = false,
+          signedIn = false,
+          useDefault = false,
+          asksForFee = false,
+        } = {},
       ) => {
         const client = props(
           signedIn
@@ -2342,7 +2347,9 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
               ...client.link,
               target,
               monthly,
-              coverFees: useDefault ? null : client.link.coverFees,
+              coverFees: useDefault
+                ? null
+                : asksForFee || client.link.coverFees,
             }}
           />,
         );
@@ -2601,12 +2608,16 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         },
       );
 
-      const changesWithTheFee = (choice: string, monthly: boolean) => {
+      const changesWithTheFee = (
+        choice: string,
+        monthly: boolean,
+        rateBps = 220,
+      ) => {
         donateAnswers = [
           changedNow([NEW_STATEMENT], "Field Team North"),
           created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
         ];
-        withTerms([NEW_STATEMENT], "Field Team North", choice, 220);
+        withTerms([NEW_STATEMENT], "Field Team North", choice, rateBps);
       };
 
       const giveAt = async (total: string, monthly: boolean) => {
@@ -2698,6 +2709,211 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         expect(sent()).toHaveLength(2);
         expect(sent()[1]).toMatchObject({ coverFees: false });
         expect(stripe.confirms).toHaveLength(1);
+      });
+
+      it.each([
+        ["changed", "optional_opt_out", 220, CHECKOUT_WORDS.feeChangedToo],
+        ["gone", "off", 290, CHECKOUT_WORDS.feeGoneToo],
+      ])(
+        "says with the new words that the fee is %s for a donor who pays it (AL-705)",
+        async (_what, choice, rateBps, sentence) => {
+          withTerms([STATEMENT], "Field Team North");
+          await openFor(toMissionary, { useDefault: true });
+          changesWithTheFee(choice, false, rateBps);
+          await giveAt("$26.06", false);
+          const notice = await changedNotice();
+          await waitFor(() =>
+            expect(notice.textContent).toBe(
+              `${CHECKOUT_WORDS.termsChanged} ${sentence}`,
+            ),
+          );
+        },
+      );
+
+      it.each([
+        ["took the fee off", true, 220, "$25.00"],
+        ["pays a fee that stays the same to the cent", false, 291, "$26.06"],
+      ])(
+        "says nothing about the fee to a donor who %s (AL-705)",
+        async (_who, pressed, rateBps, total) => {
+          withTerms([STATEMENT], "Field Team North");
+          await openFor(toMissionary, { useDefault: true });
+
+          if (pressed) {
+            fireEvent.click(coverBox());
+          }
+
+          changesWithTheFee("optional_opt_out", false, rateBps);
+          await giveAt(total, false);
+          const notice = await changedNotice();
+          await screen.findByText(TEAM);
+          await screen.findByRole("button", { name: `Give ${total}` });
+          expect(notice.textContent).toBe(CHECKOUT_WORDS.termsChanged);
+        },
+      );
+
+      it.each([
+        ["couldn't be read", undefined],
+        ["has a rate the page can't use", feeSetting("optional_opt_out", 0)],
+      ])(
+        "doesn't say that the ministry stopped asking when the setting %s (AL-705)",
+        async (_what, cardFee) => {
+          withTerms([STATEMENT], "Field Team North");
+          await openFor(toMissionary, { useDefault: true });
+          changesWithTheFee("optional_opt_out", false);
+          const { body } = configAnswer;
+          configAnswer = {
+            ...configAnswer,
+            body: { ...z.looseObject({}).parse(body), cardFee },
+          };
+          await giveAt("$26.06", false);
+          const notice = await changedNotice();
+          await screen.findByRole("button", { name: "Give $25.00" });
+          await waitFor(() =>
+            expect(notice.textContent).toBe(
+              `${CHECKOUT_WORDS.termsChanged} ${CHECKOUT_WORDS.feeNotAdded}`,
+            ),
+          );
+        },
+      );
+
+      it.each([
+        ["added", "$25.00", "$25.87", ` ${CHECKOUT_WORDS.feeChangedToo}`],
+        ["took off", "$26.06", "$25.00", ""],
+      ])(
+        "goes by the total just before the new answer for a donor who %s the fee while it was missing (AL-705)",
+        async (what, first, after, sentence) => {
+          withTerms([STATEMENT], "Field Team North");
+          await openFor(toMissionary, { useDefault: true });
+
+          if (what === "added") {
+            fireEvent.click(coverBox());
+          }
+
+          donateAnswers = [changedNow([NEW_STATEMENT], "Field Team North")];
+          configAnswer = { status: 500, body: {} };
+          await giveAt(first, false);
+          await screen.findByText(CHECKOUT_WORDS.recipientUnread);
+          await waitFor(() =>
+            expect(coverBox().hasAttribute("data-disabled")).toBe(false),
+          );
+          fireEvent.click(coverBox());
+          withTerms(
+            [NEW_STATEMENT],
+            "Field Team North",
+            "optional_opt_out",
+            220,
+          );
+          fireEvent.click(
+            screen.getByRole("button", {
+              name: CHECKOUT_WORDS.readRecipientAgain,
+            }),
+          );
+          const notice = await changedNotice();
+          await screen.findByRole("button", { name: `Give ${after}` });
+          expect(notice.textContent).toBe(
+            `${CHECKOUT_WORDS.termsChanged}${sentence}`,
+          );
+        },
+      );
+
+      it("goes by the total just before the new answer for a donor who takes the fee off while the page reads (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North");
+        await openFor(toMissionary, { useDefault: true });
+        changesWithTheFee("optional_opt_out", false);
+        let configAnswers!: () => void;
+
+        configGate = new Promise<void>((resolve) => {
+          configAnswers = resolve;
+        });
+        await giveAt("$26.06", false);
+        await screen.findByText(CHECKOUT_WORDS.readingRecipient);
+        await waitFor(() =>
+          expect(coverBox().hasAttribute("data-disabled")).toBe(false),
+        );
+        fireEvent.click(coverBox());
+        await screen.findByRole("button", { name: "Give $25.00" });
+        await act(async () => configAnswers());
+        const notice = await changedNotice();
+        await screen.findByText(TEAM);
+        expect(notice.textContent).toBe(CHECKOUT_WORDS.termsChanged);
+      });
+
+      it("still says that the fee changed after the donor takes it off (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North");
+        await openFor(toMissionary, { useDefault: true });
+        changesWithTheFee("optional_opt_out", false);
+        await giveAt("$26.06", false);
+        const notice = await changedNotice();
+        await screen.findByRole("button", { name: "Give $25.87" });
+        fireEvent.click(coverBox());
+        await screen.findByRole("button", { name: "Give $25.00" });
+        expect(notice.textContent).toBe(
+          `${CHECKOUT_WORDS.termsChanged} ${CHECKOUT_WORDS.feeChangedToo}`,
+        );
+      });
+
+      it("says nothing about the fee when an earlier gift keeps its total (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North");
+        donateAnswers = [{ status: 502, body: {} }];
+        const first = await openFor(toMissionary, { useDefault: true });
+        await giveAt("$26.06", false);
+        await screen.findByText(CHECKOUT_WORDS.unconfirmed);
+        first.unmount();
+        window.sessionStorage.clear();
+        newPage();
+        withTerms([STATEMENT], "Field Team North", "optional_opt_out", 220);
+        await openFor(toMissionary, { useDefault: true });
+        await giveAt("$25.87", false);
+        await screen.findByText(CHECKOUT_WORDS.earlierFee, { exact: false });
+        changesWithTheFee("optional_opt_out", false, 400);
+        await giveAt("$26.06", false);
+        const notice = await changedNotice();
+        await screen.findByText(TEAM);
+        await screen.findByRole("button", { name: "Give $26.06" });
+        expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
+        expect(notice.textContent).not.toContain("card processing fee");
+      });
+
+      it("starts a fee that arrives later unticked, also for a link that asked for it (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North", "off");
+        await openFor(toMissionary, { asksForFee: true });
+        const challengeArrives = nextChallenge();
+        changesWithTheFee("optional_opt_out", false);
+        await giveAt("$25.00", false);
+        const notice = await changedNotice();
+        await screen.findByText(TEAM);
+        expect(coverBox().getAttribute("aria-checked")).toBe("false");
+        expect(notice.textContent).toBe(CHECKOUT_WORDS.termsChanged);
+        await challengeArrives();
+        await giveAt("$25.00", false);
+        await screen.findByText("Your gift was received.");
+        expect(sent()[1]).toMatchObject({ coverFees: false });
+      });
+
+      it("starts a fee that comes back unticked for a donor who had paid it (AL-705)", async () => {
+        withTerms([STATEMENT], "Field Team North");
+        await openFor(toMissionary, { useDefault: true });
+        fireEvent.click(coverBox());
+        fireEvent.click(coverBox());
+        const secondChallenge = nextChallenge();
+        changesWithTheFee("off", false);
+        await giveAt("$26.06", false);
+        await changedNotice();
+        await screen.findByText(TEAM);
+        await secondChallenge();
+        const thirdChallenge = nextChallenge();
+        donateAnswers = [
+          changedNow([STATEMENT], "Field Team North"),
+          created(),
+        ];
+        await giveAt("$25.00", false);
+        await screen.findByRole("checkbox", { name: /card processing fee$/ });
+        expect(coverBox().getAttribute("aria-checked")).toBe("false");
+        await thirdChallenge();
+        await giveAt("$25.00", false);
+        await screen.findByText("Your gift was received.");
+        expect(sent().at(-1)).toMatchObject({ coverFees: false });
       });
 
       it("accepts a confirmed clearing on the first read after reopening the guest checkout", async () => {
@@ -6786,14 +7002,20 @@ describe("AL-705: the organization decides whether donors pay the card processin
       describe("a newer rate read while the earlier payment is still open", () => {
         beforeEach(setupCheckoutSessionSignal);
 
-        const readAgainAt220 = async (status: string) => {
+        const readAgainAt220 = async (
+          status: string,
+          now: ReturnType<typeof feeSetting> | null = feeSetting(
+            "optional_opt_out",
+            220,
+          ),
+        ) => {
           decided(feeSetting("optional_opt_out"));
           stripe.outcomes = ["lost"];
           donateAnswers = [paid(10_330, monthly), paid(10_256, monthly)];
           await openAccount();
           await giveNow(`Give $103.30${often}`);
           await screen.findByText(/We lost the connection/);
-          decided(feeSetting("optional_opt_out", 220));
+          decided(now);
           stripe.intents.set(SECRET, { status });
           await giveNow(`Give $103.30${often}`);
         };
@@ -6809,6 +7031,47 @@ describe("AL-705: the organization decides whether donors pay the card processin
           expect(stripe.confirms).toHaveLength(1);
           expect(sent()).toHaveLength(1);
         });
+
+        it.each([
+          [
+            "the fee changed",
+            feeSetting("optional_opt_out", 220),
+            "$102.56",
+            CHECKOUT_WORDS.feeChangedToo,
+          ],
+          [
+            "the ministry stopped asking for it",
+            feeSetting("off"),
+            "$100.00",
+            CHECKOUT_WORDS.feeGoneToo,
+          ],
+          [
+            "the setting couldn't be read",
+            null,
+            "$100.00",
+            CHECKOUT_WORDS.feeNotAdded,
+          ],
+          ["the fee stayed", feeSetting("optional_opt_out"), "$103.30", null],
+        ])(
+          "says with a canceled payment what became of the total: %s",
+          async (_what, now, total, sentence) => {
+            await readAgainAt220("canceled", now);
+
+            const notice = await screen.findByText(
+              CHECKOUT_WORDS.paymentCancelled,
+              { exact: false },
+            );
+
+            await screen.findByRole("button", {
+              name: `Give ${total}${often}`,
+            });
+            expect(notice.textContent).toBe(
+              [CHECKOUT_WORDS.paymentCancelled, sentence]
+                .filter(Boolean)
+                .join(" "),
+            );
+          },
+        );
 
         it("confirms that payment at the amount it was made for", async () => {
           await readAgainAt220("requires_action");
@@ -6900,6 +7163,29 @@ describe("AL-705: the organization decides whether donors pay the card processin
             await expectSamePayment(lost, original);
           },
         );
+
+        it("says that the total changed when the payment of an earlier gift turns out canceled", async () => {
+          await loseConfirmation("optional_opt_out", null, "$103.30", 10_330);
+          decided(feeSetting("optional_opt_out", 220));
+          await openGift();
+          await giveNow(`Give $102.56${often}`);
+          await screen.findByText(CHECKOUT_WORDS.earlierFee, { exact: false });
+          stripe.outcomes = ["lost"];
+          donateAnswers = [paid(10_330, monthly)];
+          completedKeys.clear();
+          stripe.intents.set(SECRET, { status: "canceled" });
+          await giveNow(`Give $103.30${often}`);
+
+          const notice = await screen.findByText(
+            CHECKOUT_WORDS.paymentCancelled,
+            { exact: false },
+          );
+
+          await screen.findByRole("button", { name: `Give $102.56${often}` });
+          expect(notice.textContent).toBe(
+            `${CHECKOUT_WORDS.paymentCancelled} ${CHECKOUT_WORDS.feeChangedToo}`,
+          );
+        });
 
         const changeKey = (key: string, change: string) => {
           const { localStorage } = window;

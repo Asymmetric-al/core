@@ -257,7 +257,7 @@ describe("the words for what the donor will see", () => {
         receipt: "replaced",
         amount: { from: 10_100, to: 10_100 },
         shown: {
-          from: onePurpose("General Fund"),
+          from: split([["General Fund", 10_000]], "General Fund", 100),
           to: split(
             [
               ["General Fund", 6000],
@@ -270,7 +270,7 @@ describe("the words for what the donor will see", () => {
       },
       [
         "This gift shows “2 purposes” instead of “General Fund”.",
-        "It lists General Fund ($60.00), Clean Water ($40.00), and Processing costs ($1.00).",
+        "It lists General Fund ($60.00), Clean Water ($40.00), and Processing fee ($1.00).",
       ],
       NEW_RECEIPT,
     ],
