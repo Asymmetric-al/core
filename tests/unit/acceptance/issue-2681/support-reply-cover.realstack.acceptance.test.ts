@@ -244,6 +244,47 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("lets its writer stop being an agent only after the reply is taken, and then sends nothing", async () => {
+        const { conversation, message } = await receive(desk);
+        const request = await reviewed(desk.first, conversation);
+
+        await holding(async (holder, pid) => {
+          await holder.query(
+            "SELECT id FROM public.support_messages WHERE id = $1 FOR UPDATE",
+            [message],
+          );
+
+          const switchedOff = Promise.withResolvers<undefined>();
+
+          const sending = sendPreparedReply(
+            {
+              ...desk.first.ports,
+              deliver: async (record) => {
+                await switchedOff.promise;
+                await desk.first.ports.deliver(record);
+              },
+            },
+            conversation,
+            request,
+          );
+
+          const taking = await blockedBy(pid);
+          const switching = switchWriter(false);
+          await blockedBy(taking);
+          await holder.query("ROLLBACK");
+          await switching;
+          switchedOff.resolve(undefined);
+          const { id } = await sending;
+          await expect(stateOf(id)).resolves.toBe("not_sent");
+        });
+
+        await expect(logOf(desk.tenant)).resolves.toMatchObject({
+          status: "not_sent",
+          error_code: "author_inactive",
+        });
+        expect(calls).toStrictEqual([]);
+      });
+
       it("ends a waiting reply when its writer stops being an agent, and never brings it back", async () => {
         const { conversation, message, request } = await queued(desk);
         await switchWriter(false);
