@@ -1,6 +1,7 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
 import { videoUrls } from "@asym/database/cms-video";
+import { formatArticleDate } from "@asym/lib/cms/public-page";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
@@ -252,7 +253,10 @@ export default async function WebStudioAuthenticatedPreviewPage({
   ]);
 
   const preview = { ...page, layout };
-  const label = getWebStudioPreviewCollectionLabel(collection);
+
+  const label = page.isArticle
+    ? "Article"
+    : getWebStudioPreviewCollectionLabel(collection);
 
   return (
     <WebStudioPageScope scope={access.scope}>
@@ -264,6 +268,14 @@ export default async function WebStudioAuthenticatedPreviewPage({
         <header className="border-border border-b bg-card px-4 py-4 sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
+              {preview.articleDate ? (
+                <time
+                  className="text-sm text-muted-foreground"
+                  dateTime={preview.articleDate}
+                >
+                  {formatArticleDate(preview.articleDate)}
+                </time>
+              ) : null}
               <h1 className="text-2xl font-semibold tracking-tight">
                 {preview.title}
               </h1>
