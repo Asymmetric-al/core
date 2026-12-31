@@ -324,6 +324,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
 
       expect(rows).toEqual(
         [
+          "private.analyze_import_effects_once",
           "tenant_guard.delete_sweep_piece",
           "tenant_guard.list_sweep_artifacts",
           "tenant_guard.prepare_import_reversal",
@@ -389,7 +390,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
     it.each([
       `update ${EFFECTS} set stays = stays`,
       `delete from ${EFFECTS}`,
-      `truncate ${EFFECTS}, ${EARLIER}`,
+      `truncate ${EFFECTS}, ${EARLIER}, ${T("reversal_items")}, ${T("reversal_outcomes")}`,
       `update ${EARLIER} set before_state = before_state`,
       `truncate ${EARLIER}`,
     ])("refuse: %s", async (sql) => {
