@@ -48,6 +48,10 @@ interface Choice extends Value {
   readonly noteId: string;
   readonly alsoId: string | undefined;
   readonly saved: string | undefined;
+  readonly spellingKey: string;
+  readonly loadMoreSpellings: (
+    offset: number,
+  ) => Promise<readonly string[] | null>;
   readonly select: (optionId: string | null, option: string) => void;
 }
 
@@ -115,20 +119,88 @@ function Pick({ value }: { value: Choice }) {
 
 const SHOWN_SPELLINGS = 5;
 
+interface SpellingState {
+  readonly key: string;
+  readonly expanded: boolean;
+  readonly extra: readonly string[];
+  readonly loading: boolean;
+  readonly failed: boolean;
+}
+
+const initialSpellingState = (key: string): SpellingState => ({
+  key,
+  expanded: false,
+  extra: [],
+  loading: false,
+  failed: false,
+});
+
 function Source({
-  value: { alsoId, otherSpellings, source, spellings },
+  value: {
+    alsoId,
+    loadMoreSpellings,
+    otherSpellings,
+    source,
+    spellingKey,
+    spellings,
+  },
 }: {
   value: Choice;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const expandable = spellings.length > SHOWN_SPELLINGS;
-  const hiddenCount = spellings.length - SHOWN_SPELLINGS;
+  const [state, setState] = useState<SpellingState>(() =>
+    initialSpellingState(spellingKey),
+  );
+
+  const current =
+    state.key === spellingKey ? state : initialSpellingState(spellingKey);
+
+  const loaded = [...spellings, ...current.extra];
+  const expandable = loaded.length > SHOWN_SPELLINGS;
+  const expanded = current.expanded && expandable;
 
   const shown =
-    expanded || !expandable ? spellings : spellings.slice(0, SHOWN_SPELLINGS);
+    !expandable || expanded ? loaded : loaded.slice(0, SHOWN_SPELLINGS);
 
-  const shownOthers = expanded || !expandable ? otherSpellings : shown.length;
+  const shownOthers = !expandable || expanded ? otherSpellings : shown.length;
+  const remainingCollapsed = Math.max(0, otherSpellings - SHOWN_SPELLINGS);
+  const remainingServer = Math.max(0, otherSpellings - loaded.length);
   const { before, names } = alsoWrittenAs(shown, shownOthers);
+
+  const loadMore = async () => {
+    setState({ ...current, expanded: true, loading: true, failed: false });
+
+    try {
+      const next = await loadMoreSpellings(loaded.length);
+
+      if (next === null) {
+        setState((previous) =>
+          previous.key === spellingKey
+            ? { ...previous, loading: false }
+            : previous,
+        );
+
+        return;
+      }
+
+      setState((previous) =>
+        previous.key === spellingKey
+          ? {
+              ...previous,
+              expanded: true,
+              extra: [...previous.extra, ...next],
+              loading: false,
+              failed: false,
+            }
+          : previous,
+      );
+    } catch {
+      setState((previous) =>
+        previous.key === spellingKey
+          ? { ...previous, loading: false, failed: true }
+          : previous,
+      );
+    }
+  };
 
   return (
     <div className="min-w-0">
@@ -152,23 +224,52 @@ function Source({
               ),
             )}
           </p>
-          {expandable ? (
+          {expandable && !expanded ? (
             <Button
               type="button"
               variant="link"
               size="inline"
-              aria-expanded={expanded}
-              aria-label={
-                expanded
-                  ? showFewerSpellingsFor(source)
-                  : showMoreSpellingsFor(source, hiddenCount)
-              }
+              aria-expanded={false}
+              aria-label={showMoreSpellingsFor(source, remainingCollapsed)}
               onClick={() => {
-                setExpanded((open) => !open);
+                setState({ ...current, expanded: true, failed: false });
               }}
             >
-              {expanded ? showFewerSpellings : showMoreSpellings(hiddenCount)}
+              {showMoreSpellings(remainingCollapsed)}
             </Button>
+          ) : null}
+          {(!expandable || expanded) && remainingServer > 0 ? (
+            <Button
+              type="button"
+              variant="link"
+              size="inline"
+              disabled={current.loading}
+              aria-label={showMoreSpellingsFor(source, remainingServer)}
+              onClick={() => {
+                loadMore().catch(() => undefined);
+              }}
+            >
+              {showMoreSpellings(remainingServer)}
+            </Button>
+          ) : null}
+          {expanded ? (
+            <Button
+              type="button"
+              variant="link"
+              size="inline"
+              aria-expanded={true}
+              aria-label={showFewerSpellingsFor(source)}
+              onClick={() => {
+                setState({ ...current, expanded: false, failed: false });
+              }}
+            >
+              {showFewerSpellings}
+            </Button>
+          ) : null}
+          {current.failed ? (
+            <span role="status" className="text-xs text-destructive">
+              {VALUE_WORDS.failed}
+            </span>
           ) : null}
         </div>
       )}
@@ -316,6 +417,43 @@ function ColumnValues({
       ? choices.find(({ value }) => value === matchKey(optionId))?.label
       : undefined;
 
+  const loadMoreSpellings = async (targetRow: number, offset: number) => {
+    try {
+      const page = await readValues(
+        view.id,
+        column,
+        targetRow - 1,
+        search,
+        new AbortController().signal,
+        offset,
+      );
+
+      if (page.revision !== view.revision) {
+        reload();
+
+        return null;
+      }
+
+      const matched = page.values.find((entry) => entry.row === targetRow);
+
+      if (matched === undefined || matched.spellings.length === 0) {
+        reload();
+
+        return null;
+      }
+
+      return matched.spellings;
+    } catch (error_) {
+      if (error_ instanceof Error && isWithdrawn(error_)) {
+        reload();
+
+        return null;
+      }
+
+      throw error_;
+    }
+  };
+
   const rows = list?.values.map((item): Choice => {
     const kept = mine?.get(item.row);
     const picked = kept && { decided: true, optionId: kept.optionId };
@@ -328,11 +466,17 @@ function ColumnValues({
       choices,
       busy,
       noteId: `${id}-${item.row}`,
-      alsoId: item.spellings.length > 0 ? `${id}-${item.row}-also` : undefined,
+      alsoId:
+        item.spellings.length > 0 || item.otherSpellings > 0
+          ? `${id}-${item.row}-also`
+          : undefined,
       saved:
         isHeld && kept !== undefined && kept.savedIn === undefined
           ? savedChoiceIs(saved === undefined ? [] : [saved])
           : undefined,
+      spellingKey: `${list.revision}/${search}/${item.row}`,
+      loadMoreSpellings: async (offset) =>
+        await loadMoreSpellings(item.row, offset),
       select: (optionId, option) => {
         onPicked(
           own.pick(

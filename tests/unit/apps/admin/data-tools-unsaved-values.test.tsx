@@ -593,6 +593,9 @@ const readList = (search_: string | null, query: URLSearchParams): Response => {
   }
 
   const wanted = decodeURIComponent(search_ ?? "");
+  const spellingAfter = Number(query.get("spellingAfter") ?? 0);
+  const single = spellingAfter > 0;
+  const limit = single ? 1 : PAGE;
 
   const left = list.values.filter(
     ({ row, source }) =>
@@ -602,8 +605,14 @@ const readList = (search_: string | null, query: URLSearchParams): Response => {
   return Response.json({
     ...list,
     revision: view.revision,
-    values: left.slice(0, PAGE),
-    nextAfterRow: left.length > PAGE ? (left[PAGE - 1]?.row ?? null) : null,
+    values: left.slice(0, limit).map((item) => ({
+      ...item,
+      spellings: single
+        ? item.spellings.slice(spellingAfter, spellingAfter + 100)
+        : item.spellings.slice(0, 100),
+    })),
+    nextAfterRow:
+      !single && left.length > PAGE ? (left[PAGE - 1]?.row ?? null) : null,
   });
 };
 
@@ -862,6 +871,48 @@ describe("#2565 the list of values", () => {
     expect(describedBy(box("1.5"))).toBe(
       "Also written as “15”, “.15”, “1-5”, “(15)”, and “1_5”",
     );
+  });
+
+  it("loads spellings beyond the first hundred from the server", async () => {
+    const allSpellings = [
+      ...Array.from(
+        { length: 100 },
+        (_value, index) => `15${"!".repeat(index + 1)}`,
+      ),
+      "15",
+    ];
+
+    lists = new Map([
+      ...LISTS,
+      [
+        3,
+        {
+          ...FREQUENCY,
+          values: [
+            {
+              ...value(2, "1.5"),
+              rows: 102,
+              spellings: allSpellings,
+              otherSpellings: 101,
+            },
+          ],
+        },
+      ],
+    ]);
+    await open(TO_MATCH);
+
+    expect(screen.queryByText("“15”")).toBeNull();
+    await press("Show 96 more for 1.5");
+    expect(describedBy(box("1.5"))).toContain("and 1 more");
+    expect(screen.queryByText("“15”")).toBeNull();
+
+    await press("Show 1 more for 1.5");
+    expect(describedBy(box("1.5"))).toContain("“15”");
+    expect(describedBy(box("1.5"))).not.toContain("and 1 more");
+    expect(screen.getByText("“15”")).not.toBeNull();
+
+    await press("Show fewer for 1.5");
+    expect(screen.queryByText("“15”")).toBeNull();
   });
 
   it("takes a choice after a cell was corrected", async () => {

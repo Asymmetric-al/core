@@ -195,7 +195,13 @@ function grouped(reviewed: Reviewed, column: number) {
 
 export function optionPage(reviewed: Reviewed, args: Arguments): Json {
   const search = z.string().nullish().parse(args.p_search)?.toLowerCase();
+  const trimmedSearch = search?.trim();
   const after = z.number().parse(args.p_after_row);
+
+  const spellingAfter = Math.max(
+    0,
+    z.number().nullish().parse(args.p_spelling_after) ?? 0,
+  );
 
   return {
     outcome: "found",
@@ -219,7 +225,12 @@ export function optionPage(reviewed: Reviewed, args: Arguments): Json {
 
         const ordered = search
           ? [
-              ...all.filter((value) => value.toLowerCase().includes(search)),
+              ...all.filter((value) => value.toLowerCase() === trimmedSearch),
+              ...all.filter(
+                (value) =>
+                  value.toLowerCase() !== trimmedSearch &&
+                  value.toLowerCase().includes(search),
+              ),
               ...all.filter((value) => !value.toLowerCase().includes(search)),
             ]
           : all;
@@ -232,7 +243,7 @@ export function optionPage(reviewed: Reviewed, args: Arguments): Json {
           decided,
           optionId,
           other_spellings: spellings.size,
-          spellings: ordered.slice(0, 100),
+          spellings: ordered.slice(spellingAfter, spellingAfter + 100),
         };
       }),
   };

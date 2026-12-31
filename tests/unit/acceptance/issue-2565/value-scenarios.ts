@@ -127,16 +127,26 @@ export function valueScenarios(openWorld: () => Promise<World>) {
   const choose = async (...given: Parameters<typeof choosing>) =>
     saved(await choosing(...given));
 
-  const readingValues = async (record: Import, column = 3, search?: string) =>
-    await s.queries.readValues(
-      s.caller(),
-      search === undefined
-        ? { importId: record.id, column }
-        : { importId: record.id, column, search },
-    );
+  const readingValues = async (
+    record: Import,
+    column = 3,
+    search?: string,
+    extra: Readonly<Record<string, Json>> = {},
+  ) =>
+    await s.queries.readValues(s.caller(), {
+      importId: record.id,
+      column,
+      ...(search !== undefined && { search }),
+      ...extra,
+    });
 
-  const valuesOf = async (record: Import, column = 3, search?: string) => {
-    const found = await readingValues(record, column, search);
+  const valuesOf = async (
+    record: Import,
+    column = 3,
+    search?: string,
+    extra?: Readonly<Record<string, Json>>,
+  ) => {
+    const found = await readingValues(record, column, search, extra);
 
     if (found.outcome === "refused") {
       throw new Error(found.code);
@@ -447,6 +457,52 @@ export function valueScenarios(openWorld: () => Promise<World>) {
       decided: true,
       optionId: "freq_m",
     });
+  });
+
+  it("pages spellings past one hundred and puts exact search matches first", async () => {
+    const many = [
+      "a,Ana,1.5,A",
+      ...Array.from(
+        { length: 100 },
+        (_value, index) => `b${index},Ben,15${"!".repeat(index + 1)},A`,
+      ),
+      "c,Cy,15,A",
+    ];
+
+    const reviewed = await check(
+      await confirm(await columnsOf(s, fileOf(...many))),
+    );
+
+    const firstPage = await valuesOf(reviewed);
+    expect(firstPage).toHaveLength(1);
+    expect(firstPage[0]).toMatchObject({
+      row: 2,
+      source: "1.5",
+      rows: 102,
+      otherSpellings: 101,
+    });
+    expect(firstPage[0]?.spellings).toHaveLength(100);
+    expect(firstPage[0]?.spellings).not.toContain("15");
+
+    const nextSpellings = await valuesOf(reviewed, 3, undefined, {
+      afterRow: 1,
+      spellingAfter: 100,
+    });
+
+    expect(nextSpellings).toHaveLength(1);
+    expect(nextSpellings[0]?.spellings).toEqual(["15"]);
+
+    const exact = await valuesOf(reviewed, 3, "15");
+    expect(exact).toHaveLength(1);
+    expect(exact[0]?.spellings[0]).toBe("15");
+
+    const partialNext = await valuesOf(reviewed, 3, "1", {
+      afterRow: 1,
+      spellingAfter: 100,
+    });
+
+    expect(partialNext).toHaveLength(1);
+    expect(partialNext[0]?.spellings).toEqual(["15"]);
   });
 
   it("brings the matches of every earlier import to the next file, also when one of them was matched by hand", async () => {

@@ -26008,6 +26008,7 @@ export type Database = {
           p_limit: number | null;
           p_membership_id: string | null;
           p_search: string | null;
+          p_spelling_after?: number | null;
         };
         Returns: Json;
       };

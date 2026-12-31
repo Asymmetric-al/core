@@ -204,11 +204,16 @@ export async function readValues(
   afterRow: number,
   search: string,
   signal: AbortSignal,
+  spellingAfter = 0,
 ) {
   const query = new URLSearchParams({
     column: String(column),
     afterRow: String(afterRow),
   });
+
+  if (spellingAfter > 0) {
+    query.set("spellingAfter", String(spellingAfter));
+  }
 
   return await read(
     `${importRoute(importId)}/values?${query}`,
