@@ -1669,6 +1669,74 @@ export function describeMatching(
         ]);
       });
 
+      it("tells only a viewer who may see everybody that fits who keeps the address", async () => {
+        const found = opened();
+        const { s, known } = found;
+        const mary = known.add("Mary", "home@example.org");
+        const content = fileOf("John,Reyes,home@example.org,");
+        const first = await review(s, content);
+        await decide(s, first.id, 2, "add_as_new");
+        await runImport(found, first.id);
+        const { id } = await review(s, content);
+        const { sight } = s.answers;
+
+        const inReview = async () => {
+          const page = await s.queries.readRows(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          return page;
+        };
+
+        const open = await inReview();
+        expect(open).toMatchObject({
+          rows: [{ row: 2, notice: IF_ADDED }],
+          reasons: [
+            {
+              code: "shared_mailbox",
+              nextStep:
+                "Decide if this person is already in Asym. If you add someone as new, any email address already in Asym stays with its current holder.",
+            },
+          ],
+        });
+
+        const hideMary = () => {
+          s.answers.sight = (person, viewer) =>
+            person === mary
+              ? { sight: "hidden" }
+              : (sight?.(person, viewer) ?? { sight: "hidden" });
+        };
+
+        hideMary();
+        const partly = await inReview();
+        expect(partly.rows).toMatchObject([{ row: 2, notice: undefined }]);
+        expect(partly.reasons).toEqual(open.reasons);
+
+        s.answers.sight = sight;
+        await decide(s, id, 2, "add_as_new");
+        await runImport(found, id);
+
+        await expect(results(s, id)).resolves.toMatchObject([
+          {
+            row: 2,
+            notes: [
+              "Added without the email address, which belongs to somebody already in Asym.",
+            ],
+          },
+        ]);
+
+        hideMary();
+        await expect(results(s, id)).resolves.toMatchObject([
+          { row: 2, notes: ["Added without the email address."] },
+        ]);
+      });
+
       it("finds a person who shares an address again, and asks a member", async () => {
         const found = opened();
         const { s, known } = found;

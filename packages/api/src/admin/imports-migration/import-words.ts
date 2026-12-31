@@ -299,6 +299,7 @@ export const EMAIL_LEFT_OUT_WORDS = {
     "The email address stays with the person who has it now. This person is added without it.",
   inResults:
     "Added without the email address, which belongs to somebody already in Asym.",
+  inResultsAlone: "Added without the email address.",
 } as const;
 
 export const stepWithoutEmail = (nextStep: string) =>
@@ -1420,10 +1421,25 @@ export const rowsNotWritten = (count: number): string =>
     ? "1 row won't be written, because you can't edit a field it needs."
     : `${whole(count)} rows won't be written, because you can't edit a field they need.`;
 
-export const wasNotWritten = (field: string, firstRow?: number): string =>
-  firstRow === undefined
-    ? `Not written: ${field}. The person who confirmed this import can't edit it.`
-    : `Not written from row ${whole(firstRow)} on: ${field}. The person importing these rows couldn't edit this field.`;
+export const wasNotWritten = (field: string): string =>
+  `Not written: ${field}. The person who confirmed this import can't edit it.`;
+
+export function lostWhileWriting(
+  field: string,
+  firstRow: number,
+  lastRow?: number | null,
+): string {
+  if (lastRow === firstRow) {
+    return `Not written in row ${whole(firstRow)}: ${field}. The person importing this row couldn't edit this field.`;
+  }
+
+  const rows =
+    lastRow === null || lastRow === undefined
+      ? `from row ${whole(firstRow)} on`
+      : `from row ${whole(firstRow)} to row ${whole(lastRow)}`;
+
+  return `Not written ${rows}: ${field}. The person importing these rows couldn't edit this field.`;
+}
 
 export const columnSentence = (
   names: readonly string[],
@@ -1483,6 +1499,11 @@ export const aboutFields = (fields: readonly string[]): string =>
 export const cannotResumeWithout = (fields: readonly string[]): Advice => ({
   happened: `You can't edit ${inWords.format(fields)}, so you can't go on with this import.`,
   nextStep: "Ask someone who can.",
+});
+
+export const cannotResumeReplacing = (fields: readonly string[]): Advice => ({
+  happened: `You can't go on with this import, because we can no longer replace values in ${fields.length === 0 ? "one of its fields" : inWords.format(fields)}.`,
+  nextStep: "Start a new import with the rows that are left.",
 });
 
 export const cannotConfirmWithout = (fields: readonly string[]): Advice => ({

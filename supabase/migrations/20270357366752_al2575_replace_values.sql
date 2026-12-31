@@ -661,8 +661,9 @@ BEGIN
   END IF;
 
   -- Keep the first waiting dispatch alive. The next attempt checks the same
-  -- assignment, file, plan age and heavy-job slot before it can start.
-  IF v_suspended AND p_needs_lease IS FALSE AND (
+  -- assignment, file, plan age and heavy-job slot before it can start. A filing
+  -- waits too, whether the suspension came before its batch or inside it.
+  IF v_suspended AND (
        import.status = 'waiting_to_start' OR
        (import.finished_at IS NOT NULL AND
         tenant_guard.import_still_files_duplicates(p_tenant_id, import.id))) THEN
@@ -687,8 +688,8 @@ BEGIN
   IF v_proved IS NOT TRUE THEN
     outcome := 'authority_lost';
 
-    -- Keep the existing no-write result for every leased caller. The reason
-    -- stored for staff distinguishes a suspension from a revoked assignment.
+    -- No caller writes another row. The reason stored for staff
+    -- distinguishes a suspension from a revoked assignment.
     PERFORM tenant_guard.ask_import_to_stop(import,
       CASE WHEN v_suspended THEN 'organization_suspended' ELSE outcome END);
 
@@ -701,7 +702,7 @@ BEGIN
 
     -- The stop itself may leave a possible duplicate on a row already saved.
     -- Keep this dispatch open to file it when the ministry returns.
-    IF v_suspended AND p_needs_lease IS FALSE AND import.finished_at IS NOT NULL
+    IF v_suspended AND import.finished_at IS NOT NULL
        AND tenant_guard.import_still_files_duplicates(p_tenant_id, import.id) THEN
       outcome := 'paused';
     END IF;
@@ -986,7 +987,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending
@@ -1003,7 +1007,20 @@ BEGIN
              SELECT c.item ->> 'field' AS field, pg_catalog.min(c.place) AS first_place
                FROM pg_catalog.jsonb_array_elements(v_import.mapped_fields) WITH ORDINALITY AS c(item, place)
               WHERE c.item ->> 'field' IS NOT NULL
-              GROUP BY c.item ->> 'field') AS keys))
+              GROUP BY c.item ->> 'field') AS keys),
+         -- The fields whose values this import replaces, with the kind that Review saw.
+         'resume_replaces', (
+         SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                  'key', used.item -> 'key', 'kind', used.item -> 'kind') ORDER BY used.place), '[]'::jsonb)
+           FROM public.imports_migration_plan_revisions AS p
+          CROSS JOIN LATERAL (SELECT p.content::jsonb -> 'use' AS use) AS c
+          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(c.use -> 'fields')
+                       WITH ORDINALITY AS used (item, place)
+          WHERE p.tenant_id = v_import.tenant_id
+            AND p.environment = v_import.environment
+            AND p.import_id = v_import.id
+            AND p.revision = v_import.plan_revision
+            AND c.use -> 'replace' ? (used.item ->> 'key')))
        ELSE '{}'::jsonb END
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END)
@@ -1075,7 +1092,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -1516,7 +1544,14 @@ BEGIN
      OR EXISTS (SELECT FROM public.imports_migration_imports AS i
                  WHERE i.tenant_id = v_ctx.tenant_id AND i.environment = v_import.environment
                    AND i.status = 'waiting_to_start')
-     OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id) THEN
+     -- This import may go on while it files its own possible duplicates. Its first batch files the rest.
+     OR EXISTS (SELECT FROM public.workflow_dispatch_requests AS r
+                 WHERE r.tenant_id = v_ctx.tenant_id AND r.workflow_name = 'workflows/chunk.requested'
+                   AND r.subject_type = 'import' AND r.subject_id <> v_import.id::text
+                   AND r.status <> 'dead_letter' AND r.lease_expires_at IS NOT NULL
+                   AND CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                            THEN tenant_guard.import_still_files_duplicates(v_ctx.tenant_id, r.subject_id::uuid)
+                            ELSE false END) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
@@ -1578,10 +1613,16 @@ BEGIN
     'planRevision', v_import.plan_revision, 'chunk', v_chunk, 'actorId', v_profile);
 
   INSERT INTO public.imports_migration_import_steps (
-    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class, last_row
   ) VALUES (
     v_import.tenant_id, v_import.environment, v_import.id, v_import.revision + 1, p_operation_id,
-    'import_resumed', v_ctx.actor_id, 'run_evidence'
+    'import_resumed', v_ctx.actor_id, 'run_evidence',
+    coalesce((SELECT o.row_number
+                FROM public.imports_migration_row_outcomes AS o
+               WHERE o.tenant_id = v_import.tenant_id AND o.environment = v_import.environment
+                 AND o.import_id = v_import.id
+               ORDER BY o.row_number DESC
+               LIMIT 1), 0)
   );
 
   UPDATE public.imports_migration_imports AS i
@@ -1681,6 +1722,7 @@ DECLARE
   v_is_stopping boolean;
   v_replay boolean;
   v_content jsonb;
+  v_run integer;
   v_left_out text[];
   v_restrictions jsonb;
 BEGIN
@@ -1732,12 +1774,14 @@ BEGIN
     RAISE EXCEPTION 'imports: the plan is missing' USING ERRCODE = 'P0002';
   END IF;
 
+  v_run := tenant_guard.import_run_revision(v_import);
   v_left_out := ARRAY(
     SELECT l.field_key
       FROM public.imports_migration_left_out_fields AS l
      WHERE l.tenant_id = v_import.tenant_id
        AND l.environment = v_import.environment
        AND l.import_id = v_import.id
+       AND (l.reason_code = 'confirmer_cannot_edit' OR l.run_revision = v_run)
      ORDER BY l.recorded_at, l.field_key);
 
   v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
@@ -1761,7 +1805,20 @@ BEGIN
        WHERE l.tenant_id = v_import.tenant_id
          AND l.environment = v_import.environment
          AND l.import_id = v_import.id
-         AND l.reason_code = 'right_ended'),
+         AND l.reason_code = 'right_ended'
+         AND l.run_revision = v_run),
+    -- Only the first batch after a resume can hold a person whom an earlier run had already
+    -- written without one of these fields, and whose answer it had lost.
+    'lost_before', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'field', l.field_key, 'first_row', l.first_row) ORDER BY l.run_revision, l.field_key), '[]'::jsonb)
+        FROM public.imports_migration_left_out_fields AS l
+       WHERE v_lease.chunk_key + v_import.resume_chunk_shift = v_import.resume_first_chunk
+         AND l.tenant_id = v_import.tenant_id
+         AND l.environment = v_import.environment
+         AND l.import_id = v_import.id
+         AND l.reason_code = 'right_ended'
+         AND l.run_revision < v_run),
     'required_fields', v_content -> 'requiredFields',
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
@@ -2009,12 +2066,14 @@ BEGIN
       SELECT FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version)
+         AND e.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version)
       OR EXISTS (
         SELECT FROM public.imports_migration_plan_revisions AS p
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
-           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'));
+           AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
+           AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
+           AND p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+           AND p.content::jsonb ->> 'hasEdits' = 'true'));
 
   IF p_source_namespace_id IS NOT NULL AND NOT EXISTS (
     SELECT FROM public.imports_migration_source_namespaces AS n
@@ -2159,10 +2218,42 @@ BEGIN
                       JOIN public.imports_migration_remembered_mappings AS r
                         ON (r.tenant_id, r.environment, r.id) = (v.tenant_id, v.environment, v.mapping_id)
                      WHERE (v.tenant_id, v.environment, v.import_id, v.mapping_version)
-                           = (m.tenant_id, m.environment, m.import_id, m.version)
+                           = (m.tenant_id, m.environment, m.import_id, coalesce((m.value_choice ->> 'base')::integer, m.version))
                        AND r.source_namespace_id = v_remember_source_id))
            END
   ) THEN
+    -- Whoever confirms this header row again has settled another pick for the same read of the
+    -- file. Left there, it would close Review and come back with the next confirmed columns.
+    IF v_name = 'header_confirmed' AND EXISTS (
+      SELECT
+        FROM public.imports_migration_uploads AS u
+       WHERE u.tenant_id = v_import.tenant_id
+         AND u.environment = v_import.environment
+         AND u.id = v_import.file_id
+         AND v_import.file_choice @> pg_catalog.jsonb_build_object(
+               'file_id', u.id, 'read_revision', u.read_revision)
+         AND ((v_import.file_choice ->> 'header_row')::integer <> p_header_row
+              OR v_import.file_choice ->> 'separator' <> p_separator)) THEN
+      UPDATE public.imports_migration_imports AS i
+         SET file_choice = NULL,
+             revision = i.revision + 1,
+             updated_at = pg_catalog.clock_timestamp()
+       WHERE i.tenant_id = v_import.tenant_id
+         AND i.environment = v_import.environment
+         AND i.id = v_import.id
+      RETURNING i.* INTO v_import;
+
+      INSERT INTO public.imports_migration_import_steps (
+        tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+      )
+      VALUES (
+        v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
+        v_name, v_ctx.actor_id, 'run_evidence'
+      );
+
+      RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+    END IF;
+
     RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
   END IF;
 

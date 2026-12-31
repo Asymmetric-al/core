@@ -283,6 +283,18 @@ export async function streamFileRows(
           remaining -= 1;
         }
       }
+
+      const added = await records.readRows({
+        importId,
+        planRevision,
+        group,
+        afterRow,
+        limit: 1,
+      });
+
+      if (added.outcome === "refused" || added.rows.length > 0) {
+        throw new Error("changed_elsewhere");
+      }
     }
   }
 

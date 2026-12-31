@@ -3,6 +3,7 @@
 -- Only the guarded sweep can remove staging or a file. Custody fails closed until connected.
 -- Lock order: sweep dispatch, lease and run before imports in key order. Staff commands take
 -- the ministry and current assignment before their import. The import precedes its uploads.
+-- A discard takes the ministry's Legal holds after its import, as the sweep does.
 -- ALTER TABLE takes ACCESS EXCLUSIVE while checking the two tables. Each wait is bounded.
 -- Rule 11 returns the affected retention classes to report-only for a fresh review.
 -- EXPAND-EXCEPTION: extend the import status and step checks, allow a missing actor only on automatic expiry, and restrict EXECUTE on the new helpers. issue=AL-2566
@@ -56,9 +57,28 @@ SELECT 'imports_migration_imports', 'discarded_at', s.surface, false, false, fal
        'internal'::public.field_sensitivity_category
   FROM pg_catalog.unnest(ARRAY['mission_control','donor','missionary','public','export']) AS s (surface);
 
+-- The rows, their corrections and the file of a discarded draft are deleted, and it keeps no
+-- open check. So a step says itself which change it was and who had asked for a check.
 ALTER TABLE public.imports_migration_import_steps
   ALTER COLUMN actor_id DROP NOT NULL,
-  ADD CONSTRAINT imports_migration_import_steps_auto_actor CHECK ((step = 'draft_expired') = (actor_id IS NULL));
+  ADD COLUMN history_kind text,
+  ADD COLUMN check_asked_by uuid,
+  ADD COLUMN check_asked_at timestamptz,
+  ADD CONSTRAINT imports_migration_import_steps_auto_actor CHECK ((step = 'draft_expired') = (actor_id IS NULL)),
+  ADD CONSTRAINT imports_migration_import_steps_history_kind_check
+    CHECK (CASE history_kind WHEN 'file_read_again' THEN step = 'file_recorded'
+                             WHEN 'rows_corrected' THEN step = 'rows_decided'
+                             ELSE history_kind IS NULL END),
+  ADD CONSTRAINT imports_migration_import_steps_check_asked_check
+    CHECK ((check_asked_by IS NULL) = (check_asked_at IS NULL)
+           AND (check_asked_at IS NULL OR step IN ('draft_discarded', 'draft_expired')));
+
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'imports_migration_import_steps', f.field_key, s.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM pg_catalog.unnest(ARRAY['history_kind','check_asked_by','check_asked_at']) AS f (field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control','donor','missionary','public','export']) AS s (surface);
 
 ALTER TABLE public.imports_migration_import_steps
   DROP CONSTRAINT imports_migration_import_steps_step_check,
@@ -67,6 +87,37 @@ ALTER TABLE public.imports_migration_import_steps
                     'columns_saved', 'columns_confirmed', 'plan_built',
                     'rows_decided', 'import_confirmed', 'import_cancelled', 'import_stop_asked', 'import_resumed',
                     'draft_discarded', 'draft_expired'));
+
+CREATE FUNCTION private.name_import_step()
+RETURNS trigger LANGUAGE plpgsql SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.step = 'rows_decided' AND EXISTS (
+    SELECT FROM public.imports_migration_plan_edits AS e
+     WHERE e.tenant_id = NEW.tenant_id AND e.environment = NEW.environment AND e.import_id = NEW.import_id
+       AND e.revision = NEW.revision AND e.edit_kind <> 'exclude') THEN
+    NEW.history_kind := 'rows_corrected';
+  -- Every file has an upload of its own. Reading it again only records a step.
+  ELSIF NEW.step = 'file_recorded' AND EXISTS (
+    SELECT FROM public.imports_migration_imports AS i
+      JOIN public.imports_migration_uploads AS u
+        ON u.tenant_id = i.tenant_id AND u.environment = i.environment AND u.id = i.file_id
+     WHERE i.tenant_id = NEW.tenant_id AND i.environment = NEW.environment AND i.id = NEW.import_id
+       AND u.operation_id <> NEW.operation_id) THEN
+    NEW.history_kind := 'file_read_again';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+ALTER FUNCTION private.name_import_step() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.name_import_step() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER imports_migration_import_steps_name_step
+  BEFORE INSERT ON public.imports_migration_import_steps
+  FOR EACH ROW WHEN (NEW.step IN ('file_recorded', 'rows_decided'))
+  EXECUTE FUNCTION private.name_import_step();
+ALTER TABLE public.imports_migration_import_steps
+  ENABLE ALWAYS TRIGGER imports_migration_import_steps_name_step;
 
 DROP TRIGGER imports_migration_imports_status_forward_only ON public.imports_migration_imports;
 CREATE TRIGGER imports_migration_imports_status_forward_only
@@ -426,10 +477,12 @@ BEGIN
   END IF;
 
   INSERT INTO public.imports_migration_import_steps
-    (tenant_id, environment, import_id, revision, operation_id, step, actor_id, recorded_at, retention_class)
+    (tenant_id, environment, import_id, revision, operation_id, step, actor_id, recorded_at,
+     check_asked_by, check_asked_at, retention_class)
   VALUES
     (i.tenant_id, i.environment, i.id, i.revision + 1, p_operation_id,
-     CASE WHEN p_actor_id IS NULL THEN 'draft_expired' ELSE 'draft_discarded' END, p_actor_id, v_at, 'run_evidence');
+     CASE WHEN p_actor_id IS NULL THEN 'draft_expired' ELSE 'draft_discarded' END, p_actor_id, v_at,
+     i.checking_actor_id, i.checking_started_at, 'run_evidence');
 
   UPDATE public.imports_migration_imports AS t
      SET status = 'discarded', revision = i.revision + 1, discarded_at = v_at, updated_at = v_at,
@@ -500,6 +553,13 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
+  -- A hold keeps the whole draft, for staff as for the daily report. Placing one waits here.
+  PERFORM tenant_guard.lock_legal_holds(v_ctx.tenant_id, false);
+
+  IF tenant_guard.artifact_is_held(v_ctx.tenant_id, 'imports', v_import.id) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'has_to_be_kept');
+  END IF;
+
   v_import := tenant_guard.end_import_draft(v_import, p_operation_id, v_ctx.actor_id);
   RETURN pg_catalog.jsonb_build_object('outcome', 'recorded',
     'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
@@ -542,8 +602,13 @@ BEGIN
      AND i.id = p_import_id
      FOR UPDATE OF i;
 
-  IF NOT FOUND OR import.status = 'discarded' THEN
+  IF NOT FOUND THEN
     outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  IF import.status = 'discarded' THEN
+    outcome := 'changed_elsewhere';
     RETURN;
   END IF;
 
@@ -792,27 +857,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_m
  SET search_path TO ''
 AS $function$
   WITH done AS (
-    SELECT s.revision, s.actor_id, s.recorded_at,
-           CASE
-             WHEN s.step = 'rows_decided' AND s.revision IN (
-               SELECT e.revision
-                 FROM public.imports_migration_plan_edits AS e
-                WHERE e.tenant_id = p_import.tenant_id
-                  AND e.environment = p_import.environment
-                  AND e.import_id = p_import.id
-                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
-             -- Every file has an upload of its own. Reading it again only records a step.
-             WHEN s.step = 'file_recorded' AND NOT EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = s.tenant_id
-                  AND u.environment = s.environment
-                  AND u.operation_id = s.operation_id) AND EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = p_import.tenant_id
-                  AND u.environment = p_import.environment
-                  AND u.id = p_import.file_id) THEN 'file_read_again'
-             ELSE s.step
-           END AS kind
+    SELECT s.revision, s.actor_id, s.recorded_at, coalesce(s.history_kind, s.step) AS kind
       FROM public.imports_migration_import_steps AS s
      WHERE s.tenant_id = p_import.tenant_id
        AND s.environment = p_import.environment
@@ -820,6 +865,14 @@ AS $function$
     UNION ALL
     SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
      WHERE p_import.checking_started_at IS NOT NULL
+    UNION ALL
+    -- A discarded draft keeps no open check. Its last step says who had asked for one.
+    SELECT s.revision - 1, s.check_asked_by, s.check_asked_at, 'check_asked'
+      FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = p_import.tenant_id
+       AND s.environment = p_import.environment
+       AND s.import_id = p_import.id
+       AND s.check_asked_at IS NOT NULL
   ), runs AS (
     SELECT d.*,
            pg_catalog.row_number() OVER (ORDER BY d.revision, d.recorded_at)
@@ -883,7 +936,10 @@ BEGIN
 
   RETURN tenant_guard.import_results(v_import) || tenant_guard.import_last_rename(v_import)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN v_import.discarded_at IS NULL THEN tenant_guard.draft_discard_due(v_import) END,
+      -- A draft that has to be kept shows no discard date.
+      'discard_at', CASE WHEN v_import.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(v_import.tenant_id, 'imports', v_import.id)
+                         THEN tenant_guard.draft_discard_due(v_import) END,
       'discarded_at', v_import.discarded_at,
       'expired', v_import.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending
@@ -953,7 +1009,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -1060,7 +1127,9 @@ BEGIN
                         'row_count', p.row_count) || tenant_guard.import_results(i)
                           || tenant_guard.import_last_rename(i)
     || pg_catalog.jsonb_build_object(
-      'discard_at', CASE WHEN i.discarded_at IS NULL THEN tenant_guard.draft_discard_due(i) END,
+      'discard_at', CASE WHEN i.discarded_at IS NULL
+                          AND NOT tenant_guard.artifact_is_held(i.tenant_id, 'imports', i.id)
+                         THEN tenant_guard.draft_discard_due(i) END,
       'discarded_at', i.discarded_at,
       'expired', i.discarded_at IS NOT NULL AND EXISTS (
         SELECT FROM public.imports_migration_import_steps AS ending

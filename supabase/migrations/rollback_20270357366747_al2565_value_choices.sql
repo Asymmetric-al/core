@@ -15,6 +15,59 @@ $$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
+CREATE OR REPLACE FUNCTION tenant_guard.stage_import_plan_rows(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_first_position integer, p_rows jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+
+  IF v_lease.chunk_key <> 1 THEN
+    RAISE EXCEPTION 'imports: only the first chunk stores the rows of a plan' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.imports_migration_staged_rows (
+    tenant_id, environment, import_id, plan_revision, row_number, position, planned, content,
+    file_source_id, content_key, household_key, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id, v_import.checking_revision,
+         (r.item #>> '{content,ordinal}')::integer, p_first_position + r.place::integer - 1,
+         CASE WHEN last.edit_kind = 'exclude' OR r.item #>> '{content,correction,excluded}' = 'true' THEN 'left_out'
+              WHEN r.item #>> '{content,disposition}' = 'proposed' THEN 'checking' ELSE 'needs_fixing' END,
+         CASE WHEN last.edit_kind = 'exclude' OR r.item #>> '{content,correction,excluded}' = 'true' THEN
+                (r.item -> 'content') || '{"disposition":"proposed","excluded":true}'::jsonb
+              ELSE r.item -> 'content' END, r.item ->> 'source_id', r.item ->> 'content_key',
+         r.item ->> 'household_key', 'run_staging'
+    FROM pg_catalog.jsonb_array_elements(p_rows) WITH ORDINALITY AS r (item, place)
+    LEFT JOIN LATERAL (
+      SELECT e.edit_kind FROM private.import_mapped_edits AS e
+       WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
+         AND e.import_id = v_import.id AND e.file_id = v_import.file_id AND e.column_number = 0
+         AND e.mapping_version = v_import.mapping_version
+         AND e.row_number = (r.item #>> '{content,ordinal}')::integer
+       ORDER BY e.revision DESC LIMIT 1
+    ) AS last ON true
+  ON CONFLICT (tenant_id, environment, import_id, plan_revision, row_number) DO NOTHING;
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'staged', 'tenant_id', v_import.tenant_id);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_plan_chunk(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -133,6 +186,7 @@ RESET ROLE;
 DROP FUNCTION tenant_guard.import_option_cells(public.imports_migration_imports, integer, integer);
 
 DROP FUNCTION tenant_guard.import_option_choices(public.imports_migration_imports);
+DROP FUNCTION tenant_guard.import_mapping_base(public.imports_migration_imports);
 
 CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
  RETURNS integer

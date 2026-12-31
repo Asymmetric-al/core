@@ -266,6 +266,23 @@ export function describeHeldReview(
       await expect(listHeld(s, s.id)).resolves.toStrictEqual(NOTHING_TO_REVIEW);
     });
 
+    it("stops a download when a held row is left out and the last page is full", async () => {
+      const { s } = await setting([
+        "Fresh",
+        "Held",
+        ...Array.from({ length: 1000 }, () => "Gone" as const),
+      ]);
+
+      const stream = await openDownload(s, s.id, [], "left_out");
+      await expect(leaveOutRow(s, s.id, 3)).resolves.toMatchObject(RECORDED);
+      await expect(new Response(stream).arrayBuffer()).rejects.toThrow(
+        "changed_elsewhere",
+      );
+      await expect(
+        reasonsIn(await openDownload(s, s.id, [], "left_out")),
+      ).resolves.toHaveLength(1001);
+    });
+
     it("refuses a person without Manage, and offers them nothing", async () => {
       const { s } = await setting();
       const before = await world.recorded();

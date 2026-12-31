@@ -56,6 +56,11 @@ export const OUTCOMES = {
     reason: "This import is already gone, so there is nothing left to hold.",
     nextStep: "Go back to the Imports list.",
   },
+  draft_must_be_kept: {
+    status: 409,
+    reason: "This draft has to be kept for now, so you can't discard it.",
+    nextStep: "Ask the person who manages access for your ministry.",
+  },
   hold_not_found: {
     status: 404,
     reason: "We couldn't find this legal hold.",

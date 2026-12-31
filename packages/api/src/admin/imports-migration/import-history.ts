@@ -90,6 +90,8 @@ export const HISTORY_WORDS = {
   earlier: "Earlier steps",
   seeTheirs: "Reload to see their changes.",
   seeYours: "Reload to see it.",
+  expired: "Asym discarded this draft after 14 days without changes.",
+  startNew: "Start a new import.",
 } as const;
 
 export const historySchema = z.array(
@@ -163,26 +165,46 @@ export function whyBuiltAgain(rows: readonly HistoryRow[]): string | undefined {
   return cause && REBUILT_WORDS[cause];
 }
 
+const KEEP_THE_REVISION: ReadonlySet<HistoryKind> = new Set([
+  "check_asked",
+  "held_rows_left_out",
+  "held_rows_brought_in",
+]);
+
 export function latestChangeIn(
   rows: readonly HistoryRow[],
   timeZone: string,
   now = new Date().toISOString(),
 ): LatestChange | undefined {
-  const last = newestFirst(rows).find(({ kind }) => kind !== "check_asked");
+  const last = newestFirst(rows).find(
+    ({ kind }) => !KEEP_THE_REVISION.has(kind),
+  );
 
   if (last === undefined) {
     return undefined;
   }
 
-  const { name, yours, last_at: changedAt, revision } = last;
-  const when = `changed this ${changedWhen(changedAt, timeZone, now)}.`;
+  const { kind, name, yours, last_at: changedAt, revision } = last;
+
+  if (kind === "draft_expired") {
+    return {
+      revision,
+      changedAt,
+      happened: HISTORY_WORDS.expired,
+      nextStep: HISTORY_WORDS.startNew,
+    };
+  }
+
+  const isDiscarded = kind === "draft_discarded";
+
+  const when = `${isDiscarded ? "discarded this draft" : "changed this"} ${changedWhen(changedAt, timeZone, now)}.`;
 
   if (yours) {
     return {
       revision,
       changedAt,
       happened: `You ${when}`,
-      nextStep: HISTORY_WORDS.seeYours,
+      nextStep: isDiscarded ? HISTORY_WORDS.startNew : HISTORY_WORDS.seeYours,
     };
   }
 
@@ -193,6 +215,6 @@ export function latestChangeIn(
       name === null
         ? `A colleague ${when} ${LIST_WORDS.noStarterName}.`
         : `${name} ${when}`,
-    nextStep: HISTORY_WORDS.seeTheirs,
+    nextStep: isDiscarded ? HISTORY_WORDS.startNew : HISTORY_WORDS.seeTheirs,
   };
 }

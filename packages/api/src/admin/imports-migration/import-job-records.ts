@@ -139,6 +139,9 @@ const chunkSchema = z.object({
   use: columnUseSchema,
   left_out_fields: z.array(z.string()),
   lost_fields: z.array(z.string()),
+  lost_before: z
+    .array(z.object({ field: z.string(), first_row: row }))
+    .optional(),
   required_fields: z.array(z.string()),
   rows: z.array(
     z.union([
@@ -270,6 +273,8 @@ const lostSchema = z.object({ outcome: z.literal("authority_lost") });
 
 const endedSchema = z.object({ outcome: z.literal("ended") });
 
+const pausedSchema = z.object({ outcome: z.literal("paused") });
+
 export type MatchedResult =
   | { readonly matched: "filled_in" | "not_filled_in" }
   | { readonly matched: "kept"; readonly savedWithKept: boolean };
@@ -382,6 +387,15 @@ const answeredOrEnded = <Answer extends { readonly tenant_id: string }>(
   reply.error === null && endedSchema.safeParse(reply.data).success
     ? "ended"
     : answered(schema, reply, tenantId);
+
+const answeredInBatch = <Answer extends { readonly tenant_id: string }>(
+  schema: z.ZodType<Answer>,
+  reply: Reply,
+  tenantId: string,
+): Answer | Unavailable | "ended" | "paused" =>
+  reply.error === null && pausedSchema.safeParse(reply.data).success
+    ? "paused"
+    : answeredOrEnded(schema, reply, tenantId);
 
 const isUnavailable = (
   answer: { readonly tenant_id: string } | Unavailable | "ended",
@@ -615,7 +629,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
 
   return {
     stop: async (code: "authority_lost" | "write_not_confirmed") =>
-      answeredOrEnded(
+      answeredInBatch(
         stoppedSchema,
         await client.rpc(
           "stop_claimed_import",
@@ -637,7 +651,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       readonly unsureRows: number;
       readonly partRows: number;
     }) =>
-      answeredOrEnded(
+      answeredInBatch(
         settledSchema,
         await client.rpc(
           "settle_import_stop",
@@ -653,7 +667,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       ),
 
     readRows: async () =>
-      answeredOrEnded(
+      answeredInBatch(
         rowsSchema,
         await client.rpc(
           "read_import_chunk",
@@ -666,7 +680,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       fields: readonly string[],
       outcomes: readonly RowOutcome[],
     ) =>
-      answeredOrEnded(
+      answeredInBatch(
         recordedSchema,
         await client.rpc(
           "record_import_lost_fields",
@@ -680,14 +694,14 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       ),
 
     readSources: async () =>
-      answeredOrEnded(
+      answeredInBatch(
         sourcesSchema,
         await readChunkSources(client, anchor),
         tenantId,
       ),
 
     readUnfiled: async () =>
-      answeredOrEnded(
+      answeredInBatch(
         unfiledSchema,
         await client.rpc(
           "read_import_unfiled_duplicates",
@@ -702,7 +716,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         readonly answer: DuplicateAnswer;
       }[],
     ) =>
-      answeredOrEnded(
+      answeredInBatch(
         doneSchema,
         await client.rpc(
           "record_import_duplicates",
@@ -722,7 +736,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       ),
 
     recordOutcomes: async (outcomes: readonly RowOutcome[]) =>
-      answeredOrEnded(
+      answeredInBatch(
         recordedSchema,
         await client.rpc(
           "record_import_outcomes",

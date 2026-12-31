@@ -23,7 +23,7 @@ import {
   rowsOf,
   uploadWorkbook,
 } from "../issue-2564/harness";
-import { idOf } from "../issue-2568/known-people";
+import { FIELDS, idOf, SINGLE_FIELDS } from "../issue-2568/known-people";
 import {
   columnsOf,
   fileOf,
@@ -1078,6 +1078,62 @@ export function describeReplace(
           status: "done",
         });
       });
+
+      it.each([
+        ["holds several values", "Employer", { cardinality: "multiple" }],
+        ["became a date", "Employer", { kind: "date" }],
+        ["is gone", "one of its fields", undefined],
+      ] as const)(
+        "doesn't go on when a replaced field %s, and says why",
+        async (_, named, changed) => {
+          const id = await twoReplaced();
+          await r.start(id);
+          await r.writeOneRow();
+          r.s.take(REPLACE);
+          await r.writeRowByRow();
+          r.giveReplace();
+
+          await expect(r.view(id)).resolves.toMatchObject({
+            resume: { remaining: 1 },
+          });
+
+          const catalog = [...FIELDS, ...SINGLE_FIELDS];
+
+          r.s.offer(
+            catalog.flatMap((field) => {
+              if (field.key !== "employer") {
+                return [field];
+              }
+
+              return changed === undefined ? [] : [{ ...field, ...changed }];
+            }),
+          );
+
+          const happened = `You can't go on with this import, because we can no longer replace values in ${named}.`;
+
+          const nextStep = "Start a new import with the rows that are left.";
+
+          const { resume, notice } = await r.view(id);
+          expect(resume).toBeUndefined();
+          expect(notice).toMatch(new RegExp(`${happened} ${nextStep}$`, "u"));
+
+          const requests = await requestsOf(id);
+          const request = target(await readImport(r.s, id));
+          await expect(
+            r.s.commands.resume(r.s.caller(), request),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "access_refused",
+            advice: { happened, nextStep },
+          });
+          await expect(requestsOf(id)).resolves.toEqual(requests);
+
+          r.s.offer(catalog);
+          await r.goOn(id);
+          await r.writeRowByRow();
+          expect(employers()).toEqual(["Northside", "Northside"]);
+        },
+      );
 
       it.each([
         ["Replace", ["employer"], [false, true]],

@@ -237,13 +237,19 @@ export const unclearFlags = (
   );
 };
 
-export const hasAddress = (
-  { fields }: ColumnUse,
-  values: readonly { readonly field: string; readonly value: string }[],
-): boolean => {
-  const keys = new Set(
-    fields.flatMap(({ key, kind }) => (isAddressKind(kind) ? [key] : [])),
-  );
+const hasValueOf =
+  (isWanted: (kind: PeopleFieldKind) => boolean) =>
+  (
+    { fields }: ColumnUse,
+    values: readonly { readonly field: string; readonly value: string }[],
+  ): boolean => {
+    const keys = new Set(
+      fields.flatMap(({ key, kind }) => (isWanted(kind) ? [key] : [])),
+    );
 
-  return values.some(({ field, value }) => keys.has(field) && typed(value));
-};
+    return values.some(({ field, value }) => keys.has(field) && typed(value));
+  };
+
+export const hasAddress = hasValueOf(isAddressKind);
+
+export const hasEmail = hasValueOf((kind) => kind === "email");

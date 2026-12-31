@@ -7,6 +7,31 @@ export interface LeftOutField {
   readonly first_row: number | null;
 }
 
+export interface EarlierLoss {
+  readonly field_key: string;
+  readonly reason_code: "right_ended";
+  readonly first_row: number;
+  readonly last_row: number;
+}
+
+export const earlierLosses = (
+  stored: ReadonlyMap<string, LeftOutField>,
+  lastRow: number,
+): readonly EarlierLoss[] =>
+  [...stored.values()].flatMap(
+    ({ field_key: field, reason_code: reason, first_row: first }) =>
+      reason === "right_ended" && first !== null
+        ? [
+            {
+              field_key: field,
+              reason_code: reason,
+              first_row: first,
+              last_row: lastRow,
+            },
+          ]
+        : [],
+  );
+
 const planSchema = z.object({
   requiredFields: z.array(z.string()),
   columnModes: z
@@ -19,6 +44,7 @@ const planSchema = z.object({
   }),
   use: z.object({
     fields: z.array(z.object({ key: z.string(), kind: z.string() })),
+    replace: z.array(z.string()).default([]),
   }),
 });
 
@@ -54,6 +80,14 @@ export const mappedFieldsIn = (content: string) => {
       ),
     ),
   ];
+};
+
+export const replacedFieldsIn = (content: string) => {
+  const { fields, replace } = contentOf(content).use;
+
+  return fields.flatMap(({ key, kind }) =>
+    replace.includes(key) ? [{ key, kind }] : [],
+  );
 };
 
 export const requiredIn = (content: string) =>

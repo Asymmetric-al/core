@@ -8809,10 +8809,14 @@ export type Database = {
       imports_migration_import_steps: {
         Row: {
           actor_id: string | null;
+          check_asked_at: string | null;
+          check_asked_by: string | null;
           column_mapping_version: number | null;
           column_mode_choice: Json | null;
           environment: string;
+          history_kind: string | null;
           import_id: string;
+          last_row: number | null;
           operation_id: string;
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8823,10 +8827,14 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           actor_id?: string | null;
+          check_asked_at?: string | null;
+          check_asked_by?: string | null;
           column_mapping_version?: number | null;
           column_mode_choice?: Json | null;
           environment: string;
+          history_kind?: string | null;
           import_id: string;
+          last_row?: number | null;
           operation_id: string;
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8836,10 +8844,14 @@ export type Database = {
         };
         Update: {
           actor_id?: string | null;
+          check_asked_at?: string | null;
+          check_asked_by?: string | null;
           column_mapping_version?: number | null;
           column_mode_choice?: Json | null;
           environment?: string;
+          history_kind?: string | null;
           import_id?: string;
+          last_row?: number | null;
           operation_id?: string;
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -9143,6 +9155,7 @@ export type Database = {
           reason_code: string;
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          run_revision: number;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -9154,6 +9167,7 @@ export type Database = {
           reason_code: string;
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          run_revision?: number;
           tenant_id: string;
         };
         Update: {
@@ -9164,6 +9178,7 @@ export type Database = {
           reason_code?: string;
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          run_revision?: number;
           tenant_id?: string;
         };
         Relationships: [

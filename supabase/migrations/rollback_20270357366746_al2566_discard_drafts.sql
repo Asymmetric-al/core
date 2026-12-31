@@ -857,7 +857,18 @@ BEGIN
     'left_out_fields', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row,
+                 -- The next resume ended the run that had lost this field.
+                 'last_row', CASE WHEN l.reason_code = 'right_ended' THEN (
+                   SELECT s.last_row
+                     FROM public.imports_migration_import_steps AS s
+                    WHERE s.tenant_id = l.tenant_id
+                      AND s.environment = l.environment
+                      AND s.import_id = l.import_id
+                      AND s.step = 'import_resumed'
+                      AND s.revision > l.run_revision
+                    ORDER BY s.revision
+                    LIMIT 1) END)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
        WHERE ('imports.prepare' = ANY(v_rights)
@@ -1526,8 +1537,17 @@ END) AND ((plan_revision IS NULL) OR (mapping_version IS NOT NULL)))),
     CHECK ((((plan_revision IS NOT NULL) OR (num_nonnulls(needs_decision_count, fill_in_count, no_change_count, kept_count, left_out_count, held_count, update_count) = 0)) AND ((update_count IS NULL) OR ((update_count >= fill_in_count) AND (update_count <= (fill_in_count + kept_count))))));
 
 DELETE FROM public.field_policies WHERE record_type = 'imports_migration_imports' AND field_key = 'discarded_at';
+DELETE FROM public.field_policies
+ WHERE record_type = 'imports_migration_import_steps' AND field_key IN ('history_kind', 'check_asked_by', 'check_asked_at');
 
+DROP TRIGGER imports_migration_import_steps_name_step ON public.imports_migration_import_steps;
+DROP FUNCTION private.name_import_step();
 ALTER TABLE public.imports_migration_import_steps
+  DROP CONSTRAINT imports_migration_import_steps_history_kind_check,
+  DROP CONSTRAINT imports_migration_import_steps_check_asked_check,
+  DROP COLUMN history_kind,
+  DROP COLUMN check_asked_by,
+  DROP COLUMN check_asked_at,
   DROP CONSTRAINT imports_migration_import_steps_auto_actor,
   ALTER COLUMN actor_id SET NOT NULL;
 

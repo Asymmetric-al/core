@@ -1,5 +1,6 @@
 -- AL-2565. Save the matches a person confirms for one source. Reuse requires
 -- both the same ordered headers and explicit confirmation of the offered version.
+-- What a cell held is kept only for a choice that has an option, up to 256 characters.
 -- Fresh tables only. The foreign keys briefly lock their referenced tables.
 -- Recovery. A second run stops at CREATE TABLE public.imports_migration_remembered_mappings (42P07). No existing data is rewritten.
 -- Check: SELECT pg_catalog.to_regclass('public.imports_migration_remembered_versions') IS NOT NULL;
@@ -30,8 +31,8 @@ CREATE UNIQUE INDEX imports_remembered_active ON public.imports_migration_rememb
   (tenant_id, environment, source_namespace_id, kind, header_digest)
   WHERE deleted_at IS NULL;
 
--- A confirmed use links the exact import revision to the version the person saw.
--- A subsequent Values edit adds one decision. Other drafts never change that chain.
+-- A confirmed use links the exact import revision to the version the person saw: the parent.
+-- A Values edit adds one decision. Whoever accepts a version gets every decision up to it.
 CREATE TABLE public.imports_migration_remembered_versions (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   environment text NOT NULL CHECK (environment IN ('preview','production')),
@@ -143,13 +144,17 @@ CREATE FUNCTION tenant_guard.remember_import_mapping(
 RETURNS boolean LANGUAGE plpgsql SET search_path = ''
 AS $$
 DECLARE
+  v_base integer;
   v_headers jsonb;
   v_digest bytea;
   v_fields jsonb;
+  v_known jsonb;
   v_id uuid;
   v_last integer;
   v_parent integer;
 BEGIN
+  v_base := tenant_guard.import_mapping_base(i);
+
   -- A spreadsheet may have saved matches but no person IDs. Its mapping source
   -- must never gain authority over identity matching.
   IF p_source IS NULL AND p_choice IS NOT NULL THEN
@@ -158,7 +163,7 @@ BEGIN
       JOIN public.imports_migration_remembered_mappings AS r
         ON r.tenant_id = v.tenant_id AND r.environment = v.environment AND r.id = v.mapping_id
      WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.import_id = i.id
-       AND v.mapping_version = i.mapping_version AND r.deleted_at IS NULL;
+       AND v.mapping_version = v_base AND r.deleted_at IS NULL;
   END IF;
 
   IF p_source IS NULL THEN
@@ -200,24 +205,65 @@ BEGIN
       'People import ' || pg_catalog.left(v_id::text, 8), 'run_evidence');
   END IF;
 
-  SELECT coalesce(pg_catalog.max(v.version), 0) INTO v_last
+  SELECT v.version, v.fields INTO v_last, v_known
     FROM public.imports_migration_remembered_versions AS v
-   WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.mapping_id = v_id;
+   WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.mapping_id = v_id
+   ORDER BY v.version DESC LIMIT 1;
+  v_last := coalesce(v_last, 0);
 
-  IF p_offer IS NOT NULL THEN
-    IF i.source_namespace_id IS DISTINCT FROM p_source
-       OR p_offer IS DISTINCT FROM pg_catalog.jsonb_build_object('id', v_id, 'version', v_last)
-       OR NOT EXISTS (
-         SELECT FROM public.imports_migration_remembered_versions AS v
-          WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.mapping_id = v_id
-            AND v.version = v_last AND v.fields = v_fields)
-    THEN RETURN false; END IF;
-    v_parent := v_last;
-  ELSIF p_choice IS NOT NULL THEN
-    SELECT v.version INTO v_parent FROM public.imports_migration_remembered_versions AS v
+  IF p_choice IS NOT NULL THEN
+    SELECT v.version, v.fields INTO v_parent, v_fields
+      FROM public.imports_migration_remembered_versions AS v
      WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.mapping_id = v_id
-       AND v.import_id = i.id AND v.mapping_version = i.mapping_version AND v.fields = v_fields;
-    IF NOT FOUND THEN RETURN true; END IF;
+       AND v.import_id = i.id AND v.mapping_version BETWEEN v_base AND i.mapping_version
+     ORDER BY v.version DESC LIMIT 1;
+    -- Longer than any code: that cell holds text, and text of a row is never kept here.
+    IF NOT FOUND OR pg_catalog.length(p_choice ->> 'source') > 256 THEN RETURN true; END IF;
+
+    -- A cell that is left out is no code either. All that is kept is that an earlier match ends.
+    IF p_choice ->> 'optionId' IS NULL THEN
+      IF NOT EXISTS (
+        SELECT FROM public.imports_migration_remembered_versions AS v
+         WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.mapping_id = v_id
+           AND v.value_choice -> 'column' = p_choice -> 'column'
+           AND v.value_choice -> 'field' = p_choice -> 'field'
+           AND v.value_choice -> 'group' = p_choice -> 'group'
+           AND v.value_choice ->> 'optionId' IS NOT NULL) THEN
+        RETURN true;
+      END IF;
+      p_choice := p_choice - 'source';
+    END IF;
+  ELSE
+    IF p_offer IS NOT NULL THEN
+      -- A column without a value, or with a field this person can't write, has no answer to compare.
+      IF i.source_namespace_id IS DISTINCT FROM p_source
+         OR p_offer IS DISTINCT FROM pg_catalog.jsonb_build_object('id', v_id, 'version', v_last)
+         OR EXISTS (
+           SELECT FROM pg_catalog.jsonb_array_elements(v_fields) WITH ORDINALITY AS c(field, place)
+            WHERE c.field <> 'null'::jsonb
+              AND c.field IS DISTINCT FROM v_known -> (c.place::integer - 1))
+      THEN RETURN false; END IF;
+      v_parent := v_last;
+    ELSE
+      -- Confirming the columns of the same file again gives up nothing that was taken over for it.
+      SELECT v.parent_version INTO v_parent
+        FROM public.imports_migration_remembered_versions AS v
+        JOIN public.imports_migration_uploads AS u
+          ON u.tenant_id = v.tenant_id AND u.environment = v.environment AND u.id = i.file_id
+       WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.mapping_id = v_id
+         AND v.import_id = i.id AND v.value_choice IS NULL AND v.recorded_at > u.finished_at
+       ORDER BY v.version DESC LIMIT 1;
+    END IF;
+
+    -- What this file or this person could not answer stays as it was, for the next file.
+    SELECT pg_catalog.jsonb_agg(
+             CASE WHEN c.item -> 'field' = 'null'::jsonb
+                       AND (c.item @> '{"empty": true}' OR c.item @> '{"reason": "cannot_edit"}')
+                       AND NOT v_fields @> pg_catalog.jsonb_build_array(v_known -> (c.place::integer - 1))
+                  THEN coalesce(v_known -> (c.place::integer - 1), 'null'::jsonb)
+                  ELSE c.item -> 'field' END ORDER BY c.place)
+      INTO v_fields
+      FROM pg_catalog.jsonb_array_elements(p_columns) WITH ORDINALITY AS c(item, place);
   END IF;
 
   INSERT INTO public.imports_migration_remembered_versions (
@@ -321,12 +367,14 @@ BEGIN
       SELECT FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version)
+         AND e.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version)
       OR EXISTS (
         SELECT FROM public.imports_migration_plan_revisions AS p
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
-           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'))
+           AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
+           AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
+           AND p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+           AND p.content::jsonb ->> 'hasEdits' = 'true'))
           FROM public.imports_migration_mapping_versions AS m
          WHERE m.tenant_id = v_import.tenant_id AND m.environment = v_import.environment
            AND m.import_id = v_import.id AND m.version = v_import.mapping_version),
@@ -550,12 +598,14 @@ BEGIN
       SELECT FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
-         AND e.mapping_version = v_import.mapping_version)
+         AND e.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version)
       OR EXISTS (
         SELECT FROM public.imports_migration_plan_revisions AS p
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
-           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'));
+           AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
+           AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
+           AND p.mapping_version BETWEEN (SELECT tenant_guard.import_mapping_base(v_import)) AND v_import.mapping_version
+           AND p.content::jsonb ->> 'hasEdits' = 'true'));
 
   IF p_source_namespace_id IS NOT NULL AND NOT EXISTS (
     SELECT FROM public.imports_migration_source_namespaces AS n
@@ -700,10 +750,42 @@ BEGIN
                       JOIN public.imports_migration_remembered_mappings AS r
                         ON (r.tenant_id, r.environment, r.id) = (v.tenant_id, v.environment, v.mapping_id)
                      WHERE (v.tenant_id, v.environment, v.import_id, v.mapping_version)
-                           = (m.tenant_id, m.environment, m.import_id, m.version)
+                           = (m.tenant_id, m.environment, m.import_id, coalesce((m.value_choice ->> 'base')::integer, m.version))
                        AND r.source_namespace_id = v_remember_source_id))
            END
   ) THEN
+    -- Whoever confirms this header row again has settled another pick for the same read of the
+    -- file. Left there, it would close Review and come back with the next confirmed columns.
+    IF v_name = 'header_confirmed' AND EXISTS (
+      SELECT
+        FROM public.imports_migration_uploads AS u
+       WHERE u.tenant_id = v_import.tenant_id
+         AND u.environment = v_import.environment
+         AND u.id = v_import.file_id
+         AND v_import.file_choice @> pg_catalog.jsonb_build_object(
+               'file_id', u.id, 'read_revision', u.read_revision)
+         AND ((v_import.file_choice ->> 'header_row')::integer <> p_header_row
+              OR v_import.file_choice ->> 'separator' <> p_separator)) THEN
+      UPDATE public.imports_migration_imports AS i
+         SET file_choice = NULL,
+             revision = i.revision + 1,
+             updated_at = pg_catalog.clock_timestamp()
+       WHERE i.tenant_id = v_import.tenant_id
+         AND i.environment = v_import.environment
+         AND i.id = v_import.id
+      RETURNING i.* INTO v_import;
+
+      INSERT INTO public.imports_migration_import_steps (
+        tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+      )
+      VALUES (
+        v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
+        v_name, v_ctx.actor_id, 'run_evidence'
+      );
+
+      RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
+    END IF;
+
     RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
   END IF;
 
@@ -855,17 +937,6 @@ IF v_import.confirmed_at IS NOT NULL OR v_import.status = 'discarded'
       'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
   END IF;
 
-  IF EXISTS (
-    SELECT FROM public.imports_migration_plan_revisions AS p
-     WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
-       AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
-       AND (p.content::jsonb ->> 'hasEdits' = 'true' OR EXISTS (
-          SELECT FROM public.imports_migration_plan_edits AS e
-           WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
-             AND e.import_id = p.import_id AND e.plan_revision = p.revision))) THEN
-    RAISE EXCEPTION 'review_existing_edits_first' USING ERRCODE = '22023';
-  END IF;
-
   INSERT INTO public.imports_migration_mapping_versions (
     tenant_id, environment, import_id, version, header_row, separator, text_encoding, columns,
     confirmed, sheet, sheet_name, retention_class, value_choice
@@ -915,36 +986,47 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_option_choices(i public.imports_m
  STABLE
  SET search_path TO ''
 AS $function$
--- Follow only the accepted version, even if a colleague has since edited
-  -- or removed the source mapping. Local choices take precedence.
-  WITH RECURSIVE inherited AS (
-    SELECT v.mapping_id, v.version, v.parent_version, v.value_choice
+  -- A draft that took over a remembered mapping gets everything matched for it up to that
+  -- version, from every import. Later edits by a colleague never reach it, and choices made in
+  -- the draft itself come first. Both stay with the column and the field they were made for.
+  WITH chosen AS (
+    SELECT m.*, u.finished_at
       FROM public.imports_migration_mapping_versions AS m
-      JOIN public.imports_migration_remembered_versions AS v
-        ON v.tenant_id = m.tenant_id AND v.environment = m.environment AND v.import_id = m.import_id
-       AND v.mapping_version = coalesce((m.value_choice ->> 'base')::integer, m.version)
+      JOIN public.imports_migration_uploads AS u
+        ON u.tenant_id = m.tenant_id AND u.environment = m.environment AND u.id = i.file_id
      WHERE m.tenant_id = i.tenant_id AND m.environment = i.environment AND m.import_id = i.id
-       AND m.version = i.mapping_version AND m.confirmed
-    UNION ALL
-    SELECT v.mapping_id, v.version, v.parent_version, v.value_choice
-      FROM inherited AS parent
-      JOIN public.imports_migration_remembered_versions AS v
-        ON v.tenant_id = i.tenant_id AND v.environment = i.environment
-       AND v.mapping_id = parent.mapping_id AND v.version = parent.parent_version
+       AND m.version = i.mapping_version
   ), choices AS (
-    SELECT false AS local_choice, v.version, v.value_choice FROM inherited AS v WHERE v.value_choice IS NOT NULL
+    SELECT false AS is_own, v.version, v.value_choice
+      FROM chosen AS m
+      JOIN public.imports_migration_remembered_versions AS own
+        ON own.tenant_id = m.tenant_id AND own.environment = m.environment AND own.import_id = m.import_id
+       AND own.mapping_version = coalesce((m.value_choice ->> 'base')::integer, m.version)
+      JOIN public.imports_migration_remembered_versions AS v
+        ON v.tenant_id = own.tenant_id AND v.environment = own.environment
+       AND v.mapping_id = own.mapping_id AND v.version <= own.parent_version
+     WHERE m.confirmed AND v.value_choice IS NOT NULL
     UNION ALL
     SELECT true, v.version, v.value_choice
-      FROM public.imports_migration_mapping_versions AS m
+      FROM chosen AS m
       JOIN public.imports_migration_mapping_versions AS v
         ON v.tenant_id = m.tenant_id AND v.environment = m.environment AND v.import_id = m.import_id
-       AND v.version BETWEEN (m.value_choice ->> 'base')::integer + 1 AND m.version
-     WHERE m.tenant_id = i.tenant_id AND m.environment = i.environment AND m.import_id = i.id
-       AND m.version = i.mapping_version AND v.value_choice IS NOT NULL
+       AND v.version <= m.version AND v.recorded_at > m.finished_at
+       AND (v.header_row, v.separator, v.text_encoding, v.sheet)
+           IS NOT DISTINCT FROM (m.header_row, m.separator, m.text_encoding, m.sheet)
+     WHERE v.value_choice IS NOT NULL
   )
-  SELECT DISTINCT ON (v.value_choice -> 'column', v.value_choice -> 'group') v.value_choice
-    FROM choices AS v
-   ORDER BY v.value_choice -> 'column', v.value_choice -> 'group', v.local_choice DESC, v.version DESC;
+  SELECT newest.value_choice
+    FROM (
+      SELECT DISTINCT ON (v.value_choice -> 'column', v.value_choice -> 'group') v.value_choice
+        FROM choices AS v
+        JOIN chosen AS m
+          ON m.columns @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+               'column', v.value_choice -> 'column', 'field', v.value_choice -> 'field'))
+       ORDER BY v.value_choice -> 'column', v.value_choice -> 'group', v.is_own DESC, v.version DESC
+    ) AS newest
+   -- Without its text, a remembered choice only says that an earlier match ended.
+   WHERE newest.value_choice ? 'source';
 $function$;
 
 COMMIT;

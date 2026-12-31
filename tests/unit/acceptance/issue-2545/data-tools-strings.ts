@@ -33,6 +33,7 @@ import {
   ARRIVED_BEFORE_CANCEL,
   askForRows,
   cannotConfirmWithout,
+  cannotResumeReplacing,
   cannotResumeWithout,
   chooseFields,
   columnsLeftOut,
@@ -40,6 +41,7 @@ import {
   LABEL_WORDS,
   LEFT_OUT_WORDS,
   lockedRequired,
+  lostWhileWriting,
   noColumnFor,
   sayWhyLeftOut,
   usedTwice,
@@ -190,12 +192,19 @@ const changesSeen = [
   { yours: false, name: "Maria Lopez" },
   { yours: false, name: null },
 ].flatMap((by) =>
-  [CHANGED_AT, "2027-05-04T03:42:00Z"].flatMap((now) => {
+  (
+    [
+      ["columns_saved", CHANGED_AT],
+      ["columns_saved", "2027-05-04T03:42:00Z"],
+      ["draft_discarded", CHANGED_AT],
+      ["draft_expired", CHANGED_AT],
+    ] as const
+  ).flatMap(([kind, now]) => {
     const change = latestChangeIn(
       [
         {
           ...by,
-          kind: "columns_saved",
+          kind,
           first_at: CHANGED_AT,
           last_at: CHANGED_AT,
           revision: 5,
@@ -317,6 +326,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     cannotConfirmWithout(["Last name"]),
     cannotResumeWithout(["No mail"]),
     cannotResumeWithout(["No mail", "Employer"]),
+    cannotResumeReplacing([]),
+    cannotResumeReplacing(["Employer", "Nickname"]),
     cannotConfirmWithout(["First name", "Last name"]),
     ...changesSeen,
   ].flatMap(({ happened, nextStep }) => [
@@ -367,7 +378,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     rowsNotWritten(1),
     rowsNotWritten(1200),
     wasNotWritten("Last name"),
-    wasNotWritten("Last name", 1200),
+    lostWhileWriting("Last name", 1200),
+    lostWhileWriting("Last name", 1200, 1200),
+    lostWhileWriting("Last name", 1200, 3400),
     rowName(1200),
     valuesIn(1),
     valuesIn(5),
