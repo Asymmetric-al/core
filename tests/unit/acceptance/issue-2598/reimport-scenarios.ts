@@ -223,6 +223,19 @@ export function describeReimport(
       );
     });
 
+    test("shows what the file changes, and says nothing about a person who is only restored", async () => {
+      const { id } = await again([{ ...ANA, employer: "North" }, BEN]);
+
+      const shown = [
+        { row: 2, changes: [{ label: "Employer", result: "North" }] },
+        { row: 3, changes: undefined },
+      ];
+
+      expect((await rowsIn(id, "needs_decision")).rows).toMatchObject(shown);
+      await decide(id, "use_match");
+      expect((await rowsIn(id, "fill_in")).rows).toMatchObject(shown);
+    });
+
     test("restores and adds nobody while the decision is open", async () => {
       const { ana, ben, id, record } = await again();
       const known = s.people.size;
@@ -395,7 +408,12 @@ export function describeReimport(
       expect(found.rows.map(({ row }) => row)).toEqual([2]);
       expect(found.notOpen).toMatchObject({ rows: 1 });
       expect(found.reasons).toMatchObject([
-        { code: ARCHIVED, rows: 1, choices: undefined },
+        {
+          code: ARCHIVED,
+          rows: 1,
+          nextStep: "Ask somebody who can open all of these people to decide.",
+          choices: [],
+        },
       ]);
       await expect(decide(id, "use_match")).resolves.toMatchObject(
         refused("changed_elsewhere"),

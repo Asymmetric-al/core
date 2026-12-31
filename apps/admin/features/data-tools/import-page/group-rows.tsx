@@ -450,16 +450,15 @@ export function GroupRows({
       {last?.said === undefined ? null : (
         <p className="text-sm font-medium">{last.said}</p>
       )}
-      {group === "needs_decision" ? (
-        <ReasonActions
-          reasons={reasons.filter(
-            ({ code }) => reason === null || code === reason,
-          )}
-          current={counted && source.isSuccess && !source.isFetching}
-          seenRevision={view.revision}
-          decisions={decisions}
-        />
-      ) : null}
+      <ReasonActions
+        group={group}
+        reasons={reasons.filter(
+          ({ code }) => reason === null || code === reason,
+        )}
+        current={counted && source.isSuccess && !source.isFetching}
+        seenRevision={view.revision}
+        decisions={decisions}
+      />
       <FilterBar
         search={
           hidden

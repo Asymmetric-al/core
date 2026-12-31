@@ -1083,6 +1083,10 @@ function togetherView(
   const made = choiceMadeIn(reasoned);
   const rows = rowsOf(records);
 
+  const others = offers
+    ? TOGETHER_CHOICES.filter((choice) => choice !== made)
+    : [];
+
   return [
     {
       code: DECIDED_TOGETHER,
@@ -1091,12 +1095,11 @@ function togetherView(
       rows,
       ...(made && { decided: choiceLabel(made, DECIDED_TOGETHER) }),
       address: serviceNote(DECIDED_TOGETHER, records),
-      choices: offers
-        ? TOGETHER_CHOICES.flatMap((choice) =>
-            choice === made
-              ? []
-              : [{ ...offered(choice, DECIDED_TOGETHER), rows }],
-          )
+      choices: mayDecide
+        ? others.map((choice) => ({
+            ...offered(choice, DECIDED_TOGETHER),
+            rows,
+          }))
         : undefined,
     },
   ];
@@ -1444,6 +1447,13 @@ function rowView(
   const planned =
     row.decision === "add_as_new" ? "new" : (row.match_planned ?? "new");
 
+  const changes =
+    seesCells && comparesMatch && !withheld
+      ? changesOf(row, sights, fields, locked, blocked.length > 0, hiddenFields)
+      : undefined;
+
+  const isOnlyRestored = isDecidedTogether(row) && changes?.length === 0;
+
   return {
     row: row.row,
     group: row.group,
@@ -1518,17 +1528,7 @@ function rowView(
     match: matchOf(row, sights),
     ...(matches && { matches }),
     fits: people > 1 ? peopleFit(people) : undefined,
-    changes:
-      seesCells && comparesMatch && !withheld
-        ? changesOf(
-            row,
-            sights,
-            fields,
-            locked,
-            blocked.length > 0,
-            hiddenFields,
-          )
-        : undefined,
+    changes: isOnlyRestored ? undefined : changes,
     decision:
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision, reason) }
