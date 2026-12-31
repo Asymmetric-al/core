@@ -1,5 +1,5 @@
 import { filesFrom as booksFilesFrom } from "../issue-3702/books-files";
-import { filesFrom } from "./field-files";
+import { filesFrom, newestFirst } from "./field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -87,14 +87,10 @@ const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 const NEXT_MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
-  ...[
-    ...new Set([
-      ...booksFilesFrom("20270357366794_al1091_refunds.sql"),
-      ...filesFrom("20270357366785_al1144_live_balance.sql"),
-    ]),
-  ]
-    .toSorted()
-    .toReversed(),
+  ...newestFirst(
+    booksFilesFrom("20270357366794_al1091_refunds.sql"),
+    filesFrom("20270357366785_al1144_live_balance.sql"),
+  ),
   "20270357366768_al1184_expense_program.sql",
   path.basename(migration("_al2983_finance_approvals")),
   "20270357366687_al1140_field_account_occurrences.sql",
