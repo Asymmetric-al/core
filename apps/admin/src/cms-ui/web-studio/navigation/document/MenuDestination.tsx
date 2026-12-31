@@ -109,11 +109,13 @@ function PageChoices({
             type="button"
             key={page.id}
             variant="ghost"
-            className="h-auto justify-start whitespace-normal text-left wrap-anywhere"
+            size="multiline"
             onClick={() => choose(page)}
           >
-            {page.title || "Untitled page"}{" "}
-            <span className="text-muted-foreground">{page.slug}</span>
+            <span className="grid w-full min-w-0 text-left text-pretty">
+              <span>{page.title || "Untitled page"}</span>{" "}
+              <span className="text-muted-foreground">{page.slug}</span>
+            </span>
           </Button>
         ))}
       </div>
