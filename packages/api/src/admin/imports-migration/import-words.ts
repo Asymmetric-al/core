@@ -457,6 +457,10 @@ export const STEP_WORDS = {
   columnsFirst: "First confirm your columns.",
   confirmed: "This import is confirmed.",
   noPrepare: "You don't have permission to change this.",
+  fileUnsaved: "Your choices on the File step aren't saved yet.",
+  columnsUnsaved: "Your choices on the Columns step aren't saved yet.",
+  toFile: "Go to the File step",
+  toColumns: "Go to the Columns step",
 } as const;
 
 export const FILE_WORDS = {

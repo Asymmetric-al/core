@@ -568,6 +568,7 @@ function useRowPick(view: ImportAnswer | undefined, onPick: () => void) {
       );
     },
     showSaved: () => {
+      onPick();
       setOwn(undefined);
     },
   };

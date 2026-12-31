@@ -1,12 +1,14 @@
 import {
   COLUMN_WORDS,
   PAGE_WORDS,
+  STEP_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
+import type { ChoiceStep } from "./choice-saves";
 import { refusalOf } from "./import-api";
 import type { Advice } from "./kept-step";
 import { Notice } from "./parts";
@@ -86,6 +88,56 @@ export function UnsavedNotice({
         </div>
       ) : null}
       {apart}
+    </Notice>
+  );
+}
+
+const ELSEWHERE = {
+  file: { unsaved: STEP_WORDS.fileUnsaved, goThere: STEP_WORDS.toFile },
+  columns: {
+    unsaved: STEP_WORDS.columnsUnsaved,
+    goThere: STEP_WORDS.toColumns,
+  },
+} as const satisfies Record<ChoiceStep, Record<string, string>>;
+
+export function UnsavedElsewhere({
+  steps,
+  onGo,
+}: {
+  steps: readonly ChoiceStep[];
+  onGo: (step: ChoiceStep) => void;
+}) {
+  const announce = useStatusAnnouncer();
+  const title = steps.map((step) => ELSEWHERE[step].unsaved).join(" ");
+
+  useEffect(() => {
+    if (title !== "") {
+      announce("");
+      announce(title);
+    }
+  }, [announce, title]);
+
+  if (steps.length === 0) {
+    return null;
+  }
+
+  return (
+    <Notice title={title} nextStep={undefined}>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {steps.map((step) => (
+          <Button
+            key={step}
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={() => {
+              onGo(step);
+            }}
+          >
+            {ELSEWHERE[step].goThere}
+          </Button>
+        ))}
+      </div>
     </Notice>
   );
 }
