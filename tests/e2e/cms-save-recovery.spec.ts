@@ -243,7 +243,7 @@ async function offlineEdit(page: Page, kind: Kind, cdp: CDPSession) {
   ).toHaveText("Not saved");
   await expect(field).toBeFocused();
   await expect(
-    page.locator("[data-web-studio-save-announcer] [role=status]"),
+    page.locator("[data-web-studio-save-announcer]").getByRole("status"),
   ).toHaveText(failureMessage(kind));
   await stay(page, cdp, "reload", field, value);
   await stay(page, cdp, "close", field, value);
@@ -274,7 +274,10 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   ).not.toHaveText("Saving");
   const before = await receipts(db, id);
 
-  const status = page.locator("[data-web-studio-save-announcer] [role=status]");
+  const status = page
+    .locator("[data-web-studio-save-announcer]")
+    .getByRole("status");
+
   await expect(status).toHaveAttribute("aria-live", "polite");
 
   const heard = await status.evaluateHandle((region) => {

@@ -478,9 +478,9 @@ export async function pairedMenuJourney(
       await expect(show).toBeFocused();
       const field = page.getByRole("textbox", { name: /^Title/ });
 
-      const spoken = page.locator(
-        "[data-web-studio-save-announcer] [role=status]",
-      );
+      const spoken = page
+        .locator("[data-web-studio-save-announcer]")
+        .getByRole("status");
 
       const writes: number[] = [];
 

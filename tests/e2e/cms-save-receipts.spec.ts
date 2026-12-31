@@ -374,7 +374,11 @@ async function exerciseEditor(
   await loseAnswer(page, db, id, `pages/versions/${before}`, false, restore);
   await expect(page).toHaveURL(address);
   await expect(title).toHaveValue(/^Receipt /);
-  const status = page.locator("[data-web-studio-save-announcer] [role=status]");
+
+  const status = page
+    .locator("[data-web-studio-save-announcer]")
+    .getByRole("status");
+
   const restored = await stored(db, id);
   await expect(
     page.locator('[data-lexical-editor="true"]').first(),

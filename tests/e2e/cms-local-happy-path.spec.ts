@@ -1195,9 +1195,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await field.fill(typed);
     await expect(editorBadge(page)).toHaveText("Not saved");
 
-    const spoken = page.locator(
-      "[data-web-studio-save-announcer] [role=status]",
-    );
+    const spoken = page
+      .locator("[data-web-studio-save-announcer]")
+      .getByRole("status");
 
     await expect(spoken).toHaveText(
       "Your latest changes are not saved. We'll keep trying.",
