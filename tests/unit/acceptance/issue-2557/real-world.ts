@@ -204,19 +204,21 @@ export async function callAs(
 
 export type Step = (client: Client) => Promise<Answer>;
 
-export async function inOrder(
+export async function inOrder<One, Other>(
   {
     first,
     second,
     watcher,
+    end = "commit",
   }: {
     readonly first: Client;
     readonly second: Client;
     readonly watcher: Client;
+    readonly end?: "commit" | "rollback";
   },
-  one: Step,
-  other: Step,
-): Promise<readonly [Answer, Answer]> {
+  one: (client: Client) => Promise<One>,
+  other: (client: Client) => Promise<Other>,
+): Promise<readonly [One, Other]> {
   const { rows } = await second.query("select pg_backend_pid() as pid");
   const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
 
@@ -236,7 +238,7 @@ export async function inOrder(
     })
     .toBeGreaterThan(0);
 
-  await first.query("commit");
+  await first.query(end);
   const late = await waiting;
   await second.query("commit");
 
