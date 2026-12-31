@@ -6,6 +6,7 @@
   "exports": {
     ".": "./index.ts",
     "./database-url": "./src/database-url.mjs",
+    "./donor-login-address": "./src/donor-login-address.ts",
     "./front-origin": "./src/front-origin.ts",
     "./operations-names": "./src/operations-names.ts",
     "./target-env": "./src/target-env.ts",

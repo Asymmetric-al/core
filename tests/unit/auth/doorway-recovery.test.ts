@@ -127,12 +127,15 @@ type Call = { method: string; url: string; body: string; auth: string };
 function provider(
   options: {
     saveRefusal?: string;
+    who?: typeof USER;
+    mailbox?: string;
     userOutageOn?: number;
     logoutFails?: boolean;
     signInFails?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
+  const who = options.who ?? USER;
   let userReads = 0;
   stubIdentityRequests(
     {
@@ -205,6 +208,12 @@ function provider(
         });
       }
 
+      if (url.endsWith("/rest/v1/rpc/own_login_mailbox")) {
+        return options.mailbox === undefined
+          ? Response.json({ message: "down" }, { status: 503 })
+          : Response.json(options.mailbox);
+      }
+
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {
         userReads += 1;
 
@@ -212,7 +221,7 @@ function provider(
           return Response.json({ message: "down" }, { status: 503 });
         }
 
-        return Response.json(USER);
+        return Response.json(who);
       }
 
       if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
@@ -223,7 +232,7 @@ function provider(
           );
         }
 
-        return Response.json(USER);
+        return Response.json(who);
       }
 
       if (
@@ -248,7 +257,7 @@ function provider(
               expires_in: 3600,
               expires_at: now() + 3600,
               refresh_token: "fresh",
-              user: USER,
+              user: who,
             });
       }
 
@@ -901,4 +910,62 @@ describe("AL-2671 N4 2b (issue 2877 item 22): a verified session survives a fail
     expect(response.status).toBe(410);
     expect(h.confirm).not.toHaveBeenCalled();
   });
+});
+
+describe("the password of a donor with a separate login, after a recovery link (AL-2671)", () => {
+  const MAILBOX = "donor@example.test";
+
+  const LOGIN = {
+    ...USER,
+    email: `${"6".repeat(32)}@donor-login.invalid`,
+  };
+
+  it.each(["the link's own session", "a recovery session already held"])(
+    "signs in again at the login's address and clears the mailbox's tries, from %s",
+    async (from) => {
+      const calls = provider({ who: LOGIN, mailbox: MAILBOX });
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedFor(landing));
+      h.redeem.mockResolvedValue(session());
+
+      if (from === "a recovery session already held") {
+        holdSession("recovery");
+      }
+
+      const response = await recoveryProducer.act(
+        context(landing),
+        form("a long new phrase"),
+      );
+
+      expect(response.status).toBe(303);
+      expect(h.clear).toHaveBeenCalledExactlyOnceWith(MAILBOX);
+
+      const again = calls.find((call) => call.url.includes("/token?"));
+      expect(again?.body).toContain(LOGIN.email);
+    },
+  );
+
+  it.each(["the link's own session", "a recovery session already held"])(
+    "saves nothing and keeps the landing while the mailbox cannot be read, from %s",
+    async (from) => {
+      const calls = provider({ who: LOGIN });
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedFor(landing));
+      h.redeem.mockResolvedValue(session());
+
+      if (from === "a recovery session already held") {
+        holdSession("recovery");
+      }
+
+      const response = await recoveryProducer.act(
+        context(landing),
+        form("a long new phrase"),
+      );
+
+      expect(response.status).toBe(503);
+      expect(landingCleared(response)).toBe(false);
+      expect(calls.some(({ method }) => method === "PUT")).toBe(false);
+      expect(h.confirm).not.toHaveBeenCalled();
+    },
+  );
 });

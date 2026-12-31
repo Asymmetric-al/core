@@ -180,7 +180,16 @@ export function runPsql({
   }
 
   if (result.status !== 0) {
-    const detail = redact(result.stderr).trim().split("\n").slice(-3).join(" ");
+    const lines = redact(result.stderr).trim().split("\n");
+
+    const cause = lines.findIndex((line) =>
+      /\b(?:ERROR|FATAL|PANIC):/.test(line),
+    );
+
+    const detail = lines
+      .filter((_, index) => index === cause || index >= lines.length - 3)
+      .join(" ");
+
     throw new Error(`${label}: psql exited ${result.status}. ${detail}`.trim());
   }
 

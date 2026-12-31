@@ -62,6 +62,21 @@ const h = vi.hoisted(() => ({
       typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
     >(),
   issue: vi.fn<typeof issueProtectedLink>(),
+  address:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").readLoginAddress
+    >(),
+  reserve:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").reserveDonorLogin
+    >(),
+  membership:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").readOrganizationAccount
+    >(),
+  site: vi.fn<
+    typeof import("../../../packages/api/src/identity/protected-links").readOrganizationAccountSite
+  >(),
   admit: vi.fn(),
   take: vi.fn(),
   consent:
@@ -173,6 +188,10 @@ describe.each([
         takeLinkIssuanceLease: h.lease,
         releaseLinkIssuanceLease: h.release,
         extendLinkIssuanceLease: h.extend,
+        readLoginAddress: h.address,
+        reserveDonorLogin: h.reserve,
+        readOrganizationAccount: h.membership,
+        readOrganizationAccountSite: h.site,
       },
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
@@ -519,6 +538,123 @@ describe.each([
       expect(h.entry).not.toHaveBeenCalled();
     },
   );
+
+  describe("a donor account's own login (AL-2671)", () => {
+    const MAILBOX = "person@example.test";
+    const LOGIN = `${"8".repeat(32)}@donor-login.invalid`;
+
+    const PLACES = [
+      ["the shared address", {}],
+      [
+        "the organization's address",
+        {
+          host: "hope.donor.asymmetric.al",
+          headers: { "x-asym-account-tenant": TENANT_A },
+        },
+      ],
+    ] as const;
+
+    const WAYS = [
+      ["recovery", recovery, "/api/auth/recovery"],
+      ["registration", registration, "/api/auth/registration"],
+    ] as const;
+
+    const CASES = WAYS.flatMap(([kind, route, path]) =>
+      PLACES.map(([place, options]) => ({ kind, route, path, place, options })),
+    );
+
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+      h.entry.mockResolvedValue({ siteId: SITE_A, tenantId: TENANT_A });
+      h.membership.mockResolvedValue(MEMBERSHIP_B);
+      h.site.mockResolvedValue(SITE_A);
+      h.address.mockResolvedValue(LOGIN);
+      h.reserve.mockResolvedValue(LOGIN);
+      h.token.mockResolvedValue({
+        userId: USER,
+        email: LOGIN,
+        tokenHash: HASH,
+        verificationType: "recovery",
+      });
+    });
+
+    it.each(CASES)(
+      "$kind on $place asks the provider for that login and mails the mailbox asked for",
+      async ({ kind, route, path, options }) => {
+        await ask(route, { path, ...options });
+        await settle();
+        expect(h.token.mock.calls.map(([, email]) => email)).toEqual([LOGIN]);
+        expect(h.address.mock.calls).toEqual(
+          kind === "recovery" ? [[TENANT_A, MAILBOX]] : [],
+        );
+        expect(h.reserve.mock.calls).toEqual(
+          kind === "registration" ? [[{ site: SITE_A }, MAILBOX]] : [],
+        );
+        expect(h.issue).toHaveBeenCalledWith(
+          expect.objectContaining({
+            recipientEmail: MAILBOX,
+            recipientUserId: USER,
+          }),
+        );
+        expect(h.deliver.mock.calls.map(([asked]) => asked.recipient)).toEqual([
+          { kind: "login", id: USER, email: MAILBOX },
+        ]);
+      },
+    );
+
+    it.each(CASES)(
+      "$kind on $place mails nothing while the login cannot be read",
+      async ({ route, path, options }) => {
+        h.address.mockRejectedValue(new ExpectedOutageError("down"));
+        h.reserve.mockRejectedValue(new ExpectedOutageError("down"));
+        await ask(route, { path, ...options });
+        await settle();
+        expect(h.token).not.toHaveBeenCalled();
+        expect(h.deliver).not.toHaveBeenCalled();
+      },
+    );
+
+    it("registers no separate login where none can be reserved: on the organization's address nothing is mailed, on the shared one it goes on as before", async () => {
+      h.reserve.mockResolvedValue(null);
+      await ask(registration, {
+        path: "/api/auth/registration",
+        ...PLACES[1][1],
+      });
+      await settle();
+      expect(h.token).not.toHaveBeenCalled();
+      expect(h.deliver).not.toHaveBeenCalled();
+
+      await ask(registration, { path: "/api/auth/registration" });
+      await settle();
+      expect(h.token.mock.calls.map(([, email]) => email)).toEqual([MAILBOX]);
+    });
+
+    it("leaves staff recovery at the address asked for", async () => {
+      h.entry.mockResolvedValue(null);
+      h.sole.mockResolvedValue({
+        membershipId: MEMBERSHIP_B,
+        tenantId: TENANT_B,
+      });
+      await ask(recovery, { host: "app.asymmetric.al", role: "staff" });
+      await settle();
+      expect(h.token.mock.calls.map(([, email]) => email)).toEqual([MAILBOX]);
+      expect(h.address).not.toHaveBeenCalled();
+    });
+
+    it("asks for no login of its own while no zone is set", async () => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", undefined);
+      await ask(recovery);
+      await ask(registration, { path: "/api/auth/registration" });
+      await settle();
+      expect(h.token.mock.calls.map(([, email]) => email)).toEqual([
+        MAILBOX,
+        MAILBOX,
+      ]);
+      expect(h.address).not.toHaveBeenCalled();
+      expect(h.reserve).not.toHaveBeenCalled();
+    });
+  });
 
   it("issues with Core's link generation, never a name generation", () => {
     expect(CORE_LINK_GENERATION).toBe(0);

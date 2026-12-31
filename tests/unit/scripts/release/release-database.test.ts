@@ -213,6 +213,7 @@ type FakeDatabase = {
   coreSurfaceHostsTable: boolean;
   coreSurfaceHosts: SurfaceHostRow[];
   hostWriteLost: boolean;
+  donorLogins: number | null;
   rescreenWithdrawn: unknown;
   rescreenFails: string | undefined;
 };
@@ -237,6 +238,7 @@ function fakeDatabase(state: Partial<FakeDatabase>) {
       { surface: "staff", host: "admin.asymmetric.al" },
     ],
     hostWriteLost: false,
+    donorLogins: null,
     healthFunction: true,
     environment: "disposable",
     supabase: [...source.supabase],
@@ -440,6 +442,15 @@ function fakeDatabase(state: Partial<FakeDatabase>) {
         if (!db.coreSurfaceHostsTable) {
           throw new Error(
             'write the Core surface hosts: psql exited 3. ERROR:  relation "private.core_surface_hosts" does not exist',
+          );
+        }
+
+        if (
+          (db.donorLogins ?? 0) > 0 &&
+          sql?.includes("FROM private.donor_logins")
+        ) {
+          throw new Error(
+            `write the Core surface hosts: psql exited 3. psql:<stdin>:20: ERROR:  donor_logins_bound ${db.donorLogins} CONTEXT:  PL/pgSQL function inline_code_block line 12 at RAISE`,
           );
         }
 
@@ -4468,6 +4479,64 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
         /account zone taken out: links issued below donor\.asymmetric\.al stop working/,
       ),
     );
+  });
+
+  it.each([
+    [1, "1 donor account has a login of its own, and its donor"],
+    [12, "12 donor accounts have a login of their own, and their donors"],
+  ])(
+    "keeps the donor account zone while %i donor accounts have a login of their own, and writes nothing",
+    (donorLogins, words) => {
+      const moved = ZONED_PAIRS.map((pair) =>
+        pair.surface === "staff"
+          ? { ...pair, host: "old-admin.asymmetric.al" }
+          : pair,
+      );
+
+      const result = migrateHosts({
+        surfaceHosts: HOSTS,
+        state: { donorLogins, coreSurfaceHosts: moved },
+      });
+
+      expect(result.stopped?.message).toContain(
+        `This release would take the donor account zone ${ACCOUNT_ZONE} away, but ${words} could not sign in without it. Nothing was written to private.core_surface_hosts.`,
+      );
+      expect(result.stopped?.message).toContain("donor_account_zone");
+      expect(result.stopped?.message).not.toMatch(
+        /Could not write|may or may not be live|donor_logins_bound/,
+      );
+      expect(result.rows).toEqual(moved);
+    },
+  );
+
+  it("changes one donor account zone for another, or writes the first one, with donor logins there, and takes a zone out while none is bound", () => {
+    for (const [file, donorLogins, before, after] of [
+      [
+        {
+          production: {
+            ...HOSTS.production,
+            donor_account_zone: "account.asymmetric.al",
+          },
+        },
+        3,
+        ZONED_PAIRS,
+        "account.asymmetric.al",
+      ],
+      [WITH_ZONE, 3, PAIRS, ACCOUNT_ZONE],
+      [HOSTS, 3, PAIRS, null],
+      [HOSTS, 0, ZONED_PAIRS, null],
+    ] as const) {
+      const result = migrateHosts({
+        surfaceHosts: file,
+        state: { donorLogins, coreSurfaceHosts: [...before] },
+      });
+
+      expect(result.stopped).toBeNull();
+      expect(
+        result.rows.find(({ surface }) => surface === "donor_account")
+          ?.account_zone ?? null,
+      ).toBe(after);
+    }
   });
 
   it("stops when the donor account zone does not read back as the file has it", () => {

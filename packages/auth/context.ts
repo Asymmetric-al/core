@@ -31,6 +31,8 @@ import {
 } from "./e2e-auth";
 import type { E2EAuthSession } from "./e2e-auth";
 import { isText } from "./guards";
+import { loginMailbox } from "./login-mailbox";
+import type { LoginMailboxClient } from "./login-mailbox";
 import {
   OrganizationNamesReadError,
   readOrganizationNames,
@@ -172,6 +174,7 @@ export interface AuthSession {
   readonly suspendedDonorAssignments?: AssignmentReader;
   readonly readOrganizationNames: () => Promise<ReadonlyMap<string, string>>;
   readonly readStaffSession?: () => Promise<StaffSessionState>;
+  readonly readOwnMailbox?: () => ReturnType<LoginMailboxClient["rpc"]>;
 }
 
 type SessionClientOptions = ReturnType<typeof sessionCookieClient>["options"];
@@ -228,6 +231,7 @@ export function authSessionOf(client: SupabaseClient<Database>): AuthSession {
     suspendedDonorAssignments: createRpcSuspendedDonorAssignmentReader(client),
     readOrganizationNames: async () => await readOrganizationNames(client),
     readStaffSession: async () => await readStaffSession(client, null),
+    readOwnMailbox: () => client.rpc("own_login_mailbox"),
   };
 }
 
@@ -865,7 +869,13 @@ async function readAuthContext(
     return await unauthenticated();
   }
 
-  const email = isText(user.email) ? user.email : null;
+  const email = await loginMailbox(
+    {
+      rpc: async () =>
+        (await session.readOwnMailbox?.()) ?? { data: null, error: null },
+    },
+    user,
+  );
 
   const denied = (
     profileId: string | null,

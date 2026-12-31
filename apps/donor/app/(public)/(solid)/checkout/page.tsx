@@ -7,6 +7,7 @@ import {
   websiteHomeName,
 } from "@asym/api/auth/website-hand-off";
 import { isCoreName } from "@asym/auth/core-names";
+import { loginMailbox } from "@asym/auth/login-mailbox";
 import { bindSignedInDocument } from "@asym/auth/session-document";
 import { createClient } from "@asym/database/supabase/server";
 import { clientEnv } from "@asym/env";
@@ -68,8 +69,10 @@ async function readSession(): Promise<SessionRead> {
       error,
     } = await supabase.auth.getUser();
 
-    if (user?.email && user.id) {
-      return { state: "signed_in", email: user.email, userId: user.id };
+    const email = user ? await loginMailbox(supabase, user) : null;
+
+    if (user?.id && email) {
+      return { state: "signed_in", email, userId: user.id };
     }
 
     return serviceFailed(error) ? { state: "unavailable" } : SIGNED_OUT;

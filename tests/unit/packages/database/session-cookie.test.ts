@@ -231,6 +231,34 @@ describe("AL-2671 N6 PR 1, invariant 2: the session cookie's name and Secure fol
     });
   });
 
+  it("names the session's mark without the product on an organization's own donor address, and there alone", () => {
+    const zone = { DONOR_ACCOUNT_ZONE: "donor.asymmetric.al" };
+
+    const markAt = (origin: string, env: Record<string, string>) =>
+      policyFor(origin, env).signalName;
+
+    expect(markAt("https://hope.donor.asymmetric.al", zone)).toBe(
+      "__Host-session-mark",
+    );
+    expect(markAt("https://HOPE.donor.asymmetric.al.", zone)).toBe(
+      "__Host-session-mark",
+    );
+    expect(
+      markAt("http://hope.donor.localhost:3000", {
+        DONOR_ACCOUNT_ZONE: "donor.localhost:3000",
+      }),
+    ).toBe("session-mark");
+
+    for (const [origin, env] of [
+      ["https://donor.asymmetric.al", zone],
+      ["https://admin.asymmetric.al", zone],
+      ["https://hopedonor.asymmetric.al", zone],
+      ["https://hope.donor.asymmetric.al", {}],
+    ] as const) {
+      expect(markAt(origin, env)).toBe("__Host-asym-session");
+    }
+  });
+
   it("lowercases the host in ASCII and drops the port before it decides", () => {
     const at = (host: string) =>
       sessionCookiePolicy(

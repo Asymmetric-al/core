@@ -1,9 +1,10 @@
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { z } from "zod";
 
 import { RESEND_LIMITS } from "../constants";
 import { extractResendErrorDetails } from "./errors";
 import { createResendClientInstance } from "./sdk";
-import { buildTags, formatAddress } from "./send";
+import { buildTags, formatAddress, NO_MAIL_AT_ADDRESS } from "./send";
 
 import type { EmailRecipient } from "../types";
 import type { EmailApiOptions, ErrorResponse } from "resend";
@@ -270,6 +271,14 @@ export async function sendPreparedEmail(
   email: PreparedEmail,
   idempotencyKey: string,
 ): Promise<PreparedSendAnswer> {
+  if ([email.to, email.replyTo ?? ""].some(isDonorLoginAddress)) {
+    return {
+      answer: "refused",
+      code: "validation_error",
+      message: NO_MAIL_AT_ADDRESS,
+    };
+  }
+
   const signal = AbortSignal.timeout(RESEND_LIMITS.requestTimeoutMs);
   const providerKey = apiKey.trim();
 
