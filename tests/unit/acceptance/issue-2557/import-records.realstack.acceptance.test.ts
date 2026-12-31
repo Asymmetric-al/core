@@ -920,11 +920,23 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
        values ($1, 'preview', $2, 1, $3, 'renamed', $3, 'run_evidence')`,
       [world.A, id, randomUUID()],
     );
+    await db.query(
+      `insert into public.imports_migration_import_effects
+         (tenant_id, environment, import_id, row_number, ordinal, kind, part, stays, record_id, field_key, write_id, written_in, written_by, retention_class)
+       values ($1, 'preview', $2, 3, 1, 'field_replaced', 'fill_in', false, $3, 'last_name', $3, 'import', $3, 'run_evidence')`,
+      [world.A, id, randomUUID()],
+    );
+    await db.query(
+      `insert into public.imports_migration_reversal_prior_values
+         (tenant_id, environment, import_id, row_number, ordinal, before_state, value_type, before_value, before_write_id, retention_class)
+       values ($1, 'preview', $2, 3, 1, 'value', 'text', '"Meyer"', $3, 'reversal_prior_values')`,
+      [world.A, id, randomUUID()],
+    );
 
     for (const table of RECORDS.filter((name) => name !== UPLOADS)) {
       const { rows } = await db.query(
         `select string_agg(quote_ident(attname), ', ') filter (where attname <> 'retention_class') as columns
-           from pg_attribute where attrelid = $1::regclass and attnum > 0 and not attisdropped`,
+           from pg_attribute where attrelid = $1::regclass and attnum > 0 and not attisdropped and attidentity = ''`,
         [table],
       );
 

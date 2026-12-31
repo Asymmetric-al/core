@@ -8913,6 +8913,85 @@ export type Database = {
           },
         ];
       };
+      imports_migration_import_effects: {
+        Row: {
+          environment: string;
+          field_key: string | null;
+          import_id: string;
+          item_id: string | null;
+          kind: string;
+          ordinal: number;
+          parent_id: string | null;
+          part: string;
+          record_id: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          stays: boolean;
+          tenant_id: string;
+          write_id: string | null;
+          write_order: number;
+          written_by: string;
+          written_in: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          field_key?: string | null;
+          import_id: string;
+          item_id?: string | null;
+          kind: string;
+          ordinal: number;
+          parent_id?: string | null;
+          part: string;
+          record_id: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          stays: boolean;
+          tenant_id: string;
+          write_id?: string | null;
+          write_order?: never;
+          written_by: string;
+          written_in: string;
+        };
+        Update: {
+          environment?: string;
+          field_key?: string | null;
+          import_id?: string;
+          item_id?: string | null;
+          kind?: string;
+          ordinal?: number;
+          parent_id?: string | null;
+          part?: string;
+          record_id?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number?: number;
+          stays?: boolean;
+          tenant_id?: string;
+          write_id?: string | null;
+          write_order?: never;
+          written_by?: string;
+          written_in?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_import_effe_tenant_id_environment_import_fkey";
+            columns: ["tenant_id", "environment", "import_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_imports";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_import_effects_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_import_steps: {
         Row: {
           actor_id: string | null;
@@ -9979,6 +10058,73 @@ export type Database = {
           },
         ];
       };
+      imports_migration_reversal_prior_values: {
+        Row: {
+          before_state: string;
+          before_value: string | null;
+          before_write_id: string | null;
+          environment: string;
+          import_id: string;
+          ordinal: number;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+          value_type: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          before_state: string;
+          before_value?: string | null;
+          before_write_id?: string | null;
+          environment: string;
+          import_id: string;
+          ordinal: number;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+          value_type?: string | null;
+        };
+        Update: {
+          before_state?: string;
+          before_value?: string | null;
+          before_write_id?: string | null;
+          environment?: string;
+          import_id?: string;
+          ordinal?: number;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number?: number;
+          tenant_id?: string;
+          value_type?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_reversal_pr_tenant_id_environment_import_fkey";
+            columns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "row_number",
+              "ordinal",
+            ];
+            isOneToOne: true;
+            referencedRelation: "imports_migration_import_effects";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "row_number",
+              "ordinal",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_reversal_prior_values_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_review_counts: {
         Row: {
           environment: string;
@@ -10093,6 +10239,7 @@ export type Database = {
       imports_migration_row_outcomes: {
         Row: {
           added_record_id: string | null;
+          captured_effects: number | null;
           changed_record_id: string | null;
           chunk_key: number | null;
           environment: string;
@@ -10109,6 +10256,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           added_record_id?: string | null;
+          captured_effects?: number | null;
           changed_record_id?: string | null;
           chunk_key?: number | null;
           environment: string;
@@ -10124,6 +10272,7 @@ export type Database = {
         };
         Update: {
           added_record_id?: string | null;
+          captured_effects?: number | null;
           changed_record_id?: string | null;
           chunk_key?: number | null;
           environment?: string;

@@ -40,6 +40,8 @@ export const RECORDS = [
   "row_outcomes",
   "row_duplicates",
   "left_out_fields",
+  "import_effects",
+  "reversal_prior_values",
 ].map((name) => `public.imports_migration_${name}`);
 
 const REVIEW_RECORDS = [

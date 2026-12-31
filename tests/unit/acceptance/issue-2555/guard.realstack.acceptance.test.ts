@@ -180,10 +180,19 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       await expect(sweeps.run(upload)).resolves.toMatchObject({
         next: "dispatched",
       });
+      const [corrections] = sweeps.eventsOf(world.A);
+
+      if (!corrections) {
+        throw new Error("Missing correction values page");
+      }
+
+      await expect(sweeps.run(corrections)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing correction values page");
+        throw new Error("Missing earlier values page");
       }
 
       await expect(sweeps.run(last)).rejects.toThrow(/./);
@@ -261,15 +270,28 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       await expect(sweeps.run(upload)).resolves.toMatchObject({
         next: "dispatched",
       });
+      const [corrections] = sweeps.eventsOf(world.A);
+
+      if (!corrections) {
+        throw new Error("Missing correction values page");
+      }
+
+      await expect(sweeps.run(corrections)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing correction values page");
+        throw new Error("Missing earlier values page");
       }
 
       await sweeps.run(last);
 
       expect(sweeps.calls).toEqual([
+        "claim_workflow_chunk",
+        "report_import_sweep_page",
+        "complete_workflow_chunk",
+        "record_workflow_dispatch_outcome",
         "claim_workflow_chunk",
         "report_import_sweep_page",
         "complete_workflow_chunk",
@@ -300,7 +322,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       );
       const outcomes = await sweeps.sweep();
 
-      expect(outcomes).toHaveLength(5);
+      expect(outcomes).toHaveLength(6);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         { state: "finished", seen_count: 122 },
       ]);
@@ -480,6 +502,18 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       );
     };
 
+    const withEarlierValue = async (id: string) => {
+      await db.query(
+        `with effect as (
+           insert into ${T("import_effects")} (tenant_id,environment,import_id,row_number,ordinal,kind,part,stays,record_id,field_key,write_id,written_in,written_by,retention_class)
+           select tenant_id,environment,id,2,1,'field_replaced','fill_in',false,gen_random_uuid(),'last_name',gen_random_uuid(),'import',gen_random_uuid(),'run_evidence'
+             from ${T("imports")} where id=$1 returning *
+         ) insert into ${T("reversal_prior_values")}
+           select tenant_id,environment,import_id,row_number,ordinal,'value','text','"Reyes"',gen_random_uuid(),'reversal_prior_values' from effect`,
+        [id],
+      );
+    };
+
     const draftWithEverything = async () => {
       const { world, sweeps } = await setup();
       const { id } = await toReview(stage(world), peopleFile(2), 1);
@@ -528,6 +562,16 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
           const { world } = await setup();
           const { id } = await finishedImport(world);
           await withEdit(id);
+
+          return { tenantId: world.A, id };
+        },
+      ],
+      [
+        "reversal_prior_values",
+        async () => {
+          const { world } = await setup();
+          const { id } = await finishedImport(world);
+          await withEarlierValue(id);
 
           return { tenantId: world.A, id };
         },
