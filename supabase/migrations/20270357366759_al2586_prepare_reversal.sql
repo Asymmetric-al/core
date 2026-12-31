@@ -12,7 +12,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION tenant_guard.reversal_target (42723) and changes
 -- nothing. This check is true after commit:
 -- SELECT to_regclass('public.imports_migration_import_reversals') IS NOT NULL;
--- Down: rollback_20270357470300_al2586_prepare_reversal.sql, only before the first attempt.
+-- Down: rollback_20270357366759_al2586_prepare_reversal.sql, only before the first attempt.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

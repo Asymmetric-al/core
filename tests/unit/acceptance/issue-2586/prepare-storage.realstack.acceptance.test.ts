@@ -78,7 +78,7 @@ interface Sample {
 }
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const MIGRATION = "20270357470300_al2586_prepare_reversal.sql";
+const MIGRATION = "20270357366759_al2586_prepare_reversal.sql";
 
 const NAMES =
   "imports_migration_(import_reversals|reversal_items|reversal_outcomes|reversal_steps|job_turns)";

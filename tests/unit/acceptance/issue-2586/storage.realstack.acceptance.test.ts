@@ -87,7 +87,7 @@ import {
 } from "./stored-effects";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const MIGRATION = "20270357366763_al2586_import_effects.sql";
+const MIGRATION = "20270357366758_al2586_import_effects.sql";
 const EFFECTS = T("import_effects");
 const EARLIER = T("reversal_prior_values");
 const OUTCOMES = T("row_outcomes");

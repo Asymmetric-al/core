@@ -40,7 +40,7 @@
 | `tenant_guard.seal_reversal(public.imports_migration_import_reversals, text)`                                                         | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `tenant_guard.store_reversal_step(public.imports_migration_import_reversals, text, text, uuid, text, uuid, integer)`                  | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
-Migration `20270357470300_al2586_prepare_reversal.sql` adds all of these functions and replaces none.
+Migration `20270357366759_al2586_prepare_reversal.sql` adds all of these functions and replaces none.
 
 Only the server can call the eight wrappers, because they name people and records. A signed-in person cannot call any of them. `prepare_import_reversal`, `read_import_reversals` and `read_reversal_items` take the organization from the assignment. They check the live assignment and its rights: Prepare needs `imports.reverse`, the list needs `imports.prepare` or `imports.reverse`, and the summary also accepts `imports.view`. The five functions of the job take the organization from the dispatch request and compare it with the expected one.
 

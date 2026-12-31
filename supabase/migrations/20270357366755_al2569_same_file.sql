@@ -8,7 +8,7 @@
 -- Recovery. A second run stops at ADD COLUMN address_key (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.set_address_roles(uuid,text,uuid,integer,text[],integer,boolean)') IS NOT NULL;
--- Down: rollback_20270357366760_al2569_same_file.sql, only before the first stored address role.
+-- Down: rollback_20270357366755_al2569_same_file.sql, only before the first stored address role.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
