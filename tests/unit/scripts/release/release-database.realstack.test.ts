@@ -2,12 +2,14 @@
 // disposable Postgres: set RELEASE_IT_ADMIN_DATABASE_URL (see
 // support/test-database.ts). The WP1.1 SQL is replaced by a stub of the
 // contract the release code assumes.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 
-import { afterAll, assert, describe, expect, it, test } from "vitest";
+import { afterAll, assert, describe, expect, it, test, vi } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   readAppliedMigrations,
   readSupabaseLedger,
@@ -725,6 +727,27 @@ describe.skipIf(!adminDatabaseUrl)(
       /ALTER TABLE private\.core_surface_hosts\n {2}ADD COLUMN account_zone[\s\S]*?;/,
     );
 
+    const DONOR_LOGINS_SQL = extract(
+      migration("20270357366795_al2671_donor_logins.sql"),
+      /CREATE TABLE private\.donor_logins \([\s\S]*?\n\);/,
+    );
+
+    const DONOR_LOGIN_TRIGGER_SQL = [
+      extract(
+        migration("20270357366796_al2671_donor_login_release.sql"),
+        /CREATE OR REPLACE FUNCTION private\.keep_donor_login_address\(\)[\s\S]*?\n\$\$;/,
+      ),
+      extract(
+        migration("20270357366795_al2671_donor_logins.sql"),
+        /CREATE TRIGGER keep_donor_login_address[\s\S]*?;/,
+      ),
+    ].join("\n");
+
+    const TENANT = "00000000-0000-4000-8000-0000000000a1";
+    const LOGIN = "00000000-0000-4000-8000-0000000000d1";
+    const RESERVED = `${"a".repeat(32)}@donor-login.invalid`;
+    const CREATE_LOGIN = `INSERT INTO auth.users (id, email) VALUES ('${LOGIN}', '${RESERVED}');`;
+
     const GUARD_SQL = extract(
       migration("20270127010000_wp3c_invitation_dispatch_activate.sql"),
       /CREATE OR REPLACE FUNCTION private\.check_member_invitation_accept_host\(\)[\s\S]*?\$\$;/,
@@ -835,6 +858,225 @@ describe.skipIf(!adminDatabaseUrl)(
       expect(rows(db.url)).toBe(WRITTEN);
       write(HOSTS);
       expect(zone()).toBe("donor_account=-,missionary=-,staff=-");
+    });
+
+    function reservedLogin(label: string) {
+      const db = hostDatabase(label);
+      psql(
+        db.url,
+        `CREATE SCHEMA IF NOT EXISTS auth;
+         CREATE SCHEMA IF NOT EXISTS authz;
+         CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
+         ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email text,
+           ADD COLUMN IF NOT EXISTS email_change text;
+         CREATE TABLE IF NOT EXISTS public.tenants (id uuid PRIMARY KEY);
+         CREATE TABLE public.account_links (user_id uuid, tenant_id uuid);
+         CREATE TABLE authz.memberships (user_id uuid, tenant_id uuid, role text, is_active boolean);
+         CREATE FUNCTION public.normalize_email(value text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower(value)';
+         CREATE FUNCTION private.is_platform_operator(value uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
+         ${DONOR_LOGINS_SQL}
+         ${DONOR_LOGIN_TRIGGER_SQL}
+         INSERT INTO public.tenants (id) VALUES ('${TENANT}');
+         INSERT INTO private.donor_logins (tenant_id, mailbox, login_address)
+         VALUES ('${TENANT}', 'giver@example.test', '${RESERVED}');`,
+      );
+
+      const write = (
+        zone: string | null,
+        run: typeof runPsql = runPsql,
+      ): void => {
+        writeCoreSurfaceHosts({
+          settings: settingsOf(db.url),
+          hosts: HOSTS.map((pair) =>
+            zone !== null && pair.surface === "donor_account"
+              ? { ...pair, accountZone: zone }
+              : pair,
+          ),
+          run,
+          log: () => {},
+        });
+      };
+
+      write("account.asymmetric.al");
+
+      return {
+        url: db.url,
+        write,
+        zone: () =>
+          psql(
+            db.url,
+            "SELECT coalesce(account_zone, '-') || ' ' || xmin FROM private.core_surface_hosts WHERE surface = 'donor_account';",
+          ),
+        bound: () =>
+          psql(
+            db.url,
+            "SELECT count(*) FROM private.donor_logins WHERE user_id IS NOT NULL;",
+          ),
+      };
+    }
+
+    const waitUntil = (condition: string) => `DO $$ BEGIN
+      FOR i IN 1..400 LOOP
+        IF ${condition} THEN RETURN; END IF;
+        PERFORM pg_sleep(0.05);
+      END LOOP;
+      RAISE EXCEPTION 'the other side never came';
+    END $$;`;
+
+    const SOMEONE_WAITS_FOR_ME = `EXISTS (SELECT 1 FROM pg_locks AS l
+      WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`;
+
+    const RELEASE_HAS_WRITTEN = `EXISTS (SELECT 1 FROM pg_locks AS l
+      WHERE l.locktype = 'advisory' AND l.objid = 2671 AND l.granted
+        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()))`;
+
+    function secondConnection(url: string, sql: string) {
+      const { connection, env } = psqlConnection(url);
+
+      const child = spawn(
+        "psql",
+        [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+        { env, stdio: ["pipe", "ignore", "pipe"] },
+      );
+
+      let output = "";
+      child.stderr.setEncoding("utf-8").on("data", (part: string) => {
+        output += part;
+      });
+      child.stdin.end(sql);
+      const closed = once(child, "close");
+
+      return {
+        said: (text: string) =>
+          vi.waitFor(
+            () => {
+              expect(output).toContain(text);
+            },
+            { timeout: 20_000 },
+          ),
+        end: async () => {
+          await closed;
+
+          return output;
+        },
+      };
+    }
+
+    it("keeps the donor account zone while a donor login is bound, and takes it out when none is", () => {
+      const db = reservedLogin("hosts_donor_logins");
+      psql(db.url, CREATE_LOGIN);
+      expect(db.bound()).toBe("1");
+      const before = db.zone();
+      expect(before).toMatch(/^account\.asymmetric\.al /);
+      expect(() => {
+        db.write(null);
+      }).toThrow(
+        /^This release would take the donor account zone account\.asymmetric\.al away, but 1 donor account has a login of its own/,
+      );
+      expect(db.zone()).toBe(before);
+      db.write("give.asymmetric.al");
+      expect(db.zone()).toMatch(/^give\.asymmetric\.al /);
+      psql(db.url, "UPDATE private.donor_logins SET user_id = NULL;");
+      db.write(null);
+      expect(db.zone()).toMatch(/^- /);
+    });
+
+    it("waits for a first donor login that is being created, and then keeps the zone", async () => {
+      const db = reservedLogin("hosts_login_first");
+      const before = db.zone();
+
+      const signIn = secondConnection(
+        db.url,
+        `BEGIN;
+         ${CREATE_LOGIN}
+         DO $$ BEGIN RAISE NOTICE 'login created'; END $$;
+         ${waitUntil(SOMEONE_WAITS_FOR_ME)}
+         COMMIT;`,
+      );
+
+      await signIn.said("login created");
+      expect(() => {
+        db.write(null);
+      }).toThrow(/but 1 donor account has a login of its own/);
+      await expect(signIn.end()).resolves.not.toContain("ERROR");
+      expect(db.zone()).toBe(before);
+      expect(db.bound()).toBe("1");
+    });
+
+    it("writes nothing and names the lock timeout when a first donor login stays open too long", async () => {
+      const db = reservedLogin("hosts_login_open");
+      const before = db.zone();
+
+      const signIn = secondConnection(
+        db.url,
+        `BEGIN;
+         ${CREATE_LOGIN}
+         DO $$ BEGIN RAISE NOTICE 'login created'; END $$;
+         ${waitUntil(SOMEONE_WAITS_FOR_ME)}
+         ${waitUntil(`NOT ${SOMEONE_WAITS_FOR_ME}`)}
+         COMMIT;`,
+      );
+
+      await signIn.said("login created");
+      expect(() => {
+        db.write(null);
+      }).toThrow(
+        /^Could not write the Core surface hosts: .*ERROR: {2}canceling statement due to lock timeout/,
+      );
+      await expect(signIn.end()).resolves.not.toContain("ERROR");
+      expect(db.zone()).toBe(before);
+      expect(db.bound()).toBe("1");
+    });
+
+    it("holds up a change of the zone by hand as well while a first donor login is being created", async () => {
+      const db = reservedLogin("hosts_zone_by_hand");
+
+      const signIn = secondConnection(
+        db.url,
+        `BEGIN;
+         ${CREATE_LOGIN}
+         DO $$ BEGIN RAISE NOTICE 'login created'; END $$;
+         ${waitUntil(SOMEONE_WAITS_FOR_ME)}
+         COMMIT;`,
+      );
+
+      await signIn.said("login created");
+      psql(
+        db.url,
+        "UPDATE private.core_surface_hosts SET account_zone = 'give.asymmetric.al' WHERE surface = 'donor_account';",
+      );
+      await expect(signIn.end()).resolves.not.toContain("ERROR");
+      expect(db.bound()).toBe("1");
+    });
+
+    it("makes a first donor login wait while it takes the zone away, and that login is then refused", async () => {
+      const db = reservedLogin("hosts_release_first");
+
+      const signIn = secondConnection(
+        db.url,
+        `DO $$ BEGIN RAISE NOTICE 'ready to sign in'; END $$;
+         ${waitUntil(RELEASE_HAS_WRITTEN)}
+         ${CREATE_LOGIN}`,
+      );
+
+      await signIn.said("ready to sign in");
+
+      db.write(null, (options: { databaseUrl: string; sql: string }) =>
+        runPsql({
+          ...options,
+          sql: options.sql.replace(
+            /COMMIT;$/,
+            () =>
+              `SELECT pg_advisory_xact_lock(2671);\n${waitUntil(SOMEONE_WAITS_FOR_ME)}\nCOMMIT;`,
+          ),
+        }),
+      );
+      await expect(signIn.end()).resolves.toMatch(
+        /ERROR: {2}donor_login_needs_an_account_zone/,
+      );
+      expect(db.zone()).toMatch(/^- /);
+      expect(db.bound()).toBe("0");
+      expect(psql(db.url, "SELECT count(*) FROM auth.users;")).toBe("0");
     });
 
     it("stops when the table does not exist, and writes all three pairs or none", () => {

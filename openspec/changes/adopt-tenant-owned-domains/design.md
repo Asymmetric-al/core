@@ -576,6 +576,5 @@ name two or more labels below a Core name, which no environment served before,
 answers `503` in the donor app unless the environment's own settings name it.
 
 This amendment settles the address only. The owner decided on the same day that
-each organization's donor account also has its own login. That follows as an
-amendment of its own; until then the shared native credential of `ADR-0214`
-still applies, and nothing here confirms it.
+each organization's donor account also has its own login; the amendment of
+28 December 2026 to `ADR-0214` records that.

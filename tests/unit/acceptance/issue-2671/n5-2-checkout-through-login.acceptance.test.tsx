@@ -13,12 +13,14 @@ import { stubOpenGuestGiving } from "../../helpers/guest-giving-env";
 
 type CheckoutState = {
   user: { id: string; email: string } | null;
+  mailbox: string | null;
   userReads: number;
   calls: string[];
 };
 
 const state: CheckoutState = {
   user: null,
+  mailbox: null,
   userReads: 0,
   calls: [],
 };
@@ -42,6 +44,12 @@ function checkoutTransport() {
       }
 
       return Response.json(state.user);
+    }
+
+    if (url.pathname === "/rest/v1/rpc/own_login_mailbox") {
+      expect(request.headers.get("authorization")).toMatch(/^Bearer offline\./);
+
+      return Response.json(state.mailbox);
     }
 
     expect(request.headers.get("authorization")).toBe("Bearer test-anon-key");
@@ -359,3 +367,41 @@ describe.each([
     );
   },
 );
+
+describe("a donor whose login is separate at each organization, at checkout (AL-2671)", () => {
+  beforeEach(() => {
+    stubOpenGuestGiving();
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", `https://${CORE}`);
+    state.user = {
+      id: "user-dana",
+      email: `${"a1".repeat(16)}@donor-login.invalid`,
+    };
+    checkoutTransport();
+  });
+
+  afterEach(() => {
+    state.user = null;
+    state.mailbox = null;
+    vi.unstubAllEnvs();
+  });
+
+  it("gives as the mailbox, never as the generated address", async () => {
+    state.mailbox = "dana@example.test";
+    const signedIn = await page(CORE, { fund_id: FUND, amount: "25.00" });
+
+    expect(readElement(signedIn.props.children).props).toMatchObject({
+      signedInEmail: "dana@example.test",
+      signedInUserId: "user-dana",
+    });
+  });
+
+  it("shows no address while the mailbox cannot be read", async () => {
+    const checkout = await page(CORE, { fund_id: FUND, amount: "25.00" });
+
+    expect(checkout.type).toBe(CheckoutPageClient);
+    expect(checkout.props).toMatchObject({
+      signedInEmail: null,
+      signedInUserId: null,
+    });
+  });
+});

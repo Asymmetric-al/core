@@ -382,8 +382,7 @@ export async function proxy(request: NextRequest) {
     resolved.pathname === SITE_NOT_FOUND_ROUTE ||
     isUnroutedReservedPath(resolved.pathname) ||
     (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname)) ||
-    (resolved.pathname === ACCOUNT_ADDRESS_PATH &&
-      (account.kind === "named" || !isDonorAccountZoneSet()))
+    (resolved.pathname === ACCOUNT_ADDRESS_PATH && !isDonorAccountZoneSet())
   ) {
     return applicationNotFound(request, resolved, onPaths);
   }

@@ -6,7 +6,10 @@ import {
   continuesDocumentSession,
   readDocumentSession,
 } from "@asym/database/document-scope";
-import { readBrowserSessionSignal } from "@asym/database/document-session";
+import {
+  isOwnAddressDocument,
+  readBrowserSessionSignal,
+} from "@asym/database/document-session";
 import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
@@ -77,7 +80,10 @@ export function registerSessionChangeCleanup(cleanup: () => void) {
 }
 
 export function runSessionChangeCleanups() {
-  markSharedBrowserSessionChange();
+  if (!isOwnAddressDocument()) {
+    markSharedBrowserSessionChange();
+  }
+
   clearScopedBrowserStorage({ reloadClaims: "crossing" });
 
   const snapshot = [...sessionChangeCleanup];

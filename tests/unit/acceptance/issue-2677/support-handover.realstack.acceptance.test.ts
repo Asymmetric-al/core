@@ -88,9 +88,9 @@ async function reapplyDispatch(db: Client) {
 }
 
 async function rollBackLaterMigrations(db: Client) {
+  await db.query(laterWorkflowReaders.back);
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLIES}`));
   await db.query(migrationBody(`supabase/migrations/rollback_${CASE_FILES}`));
-  await db.query(laterWorkflowReaders.back);
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`));
 }
 
@@ -2828,9 +2828,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
         await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
-        await db.query(laterWorkflowReaders.forward);
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
+        await db.query(laterWorkflowReaders.forward);
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");

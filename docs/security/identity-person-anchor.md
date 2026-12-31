@@ -7,6 +7,47 @@
 > The sections on the anchor and the seams are history. The finding on
 > `profiles.tenant_id` at the end is still referenced.
 
+## What a donor login is
+
+`public.account_links` connects a login to a Party. For a donor account opened
+while a donor account zone is configured, that login is a **donor login**: one
+native login for one organization and one email address
+([ADR-0214](../adr/0214-path2-tenant-isolation-with-shared-native-credential.md)).
+
+- The auth server knows a generated address, `<32 hex>@donor-login.invalid`,
+  that receives no mail. The donor's email address, the mailbox, is in
+  `private.donor_logins`, once per organization. No role holds a grant on it.
+- The database binds a donor login to its organization and to the donor role.
+  It never gets a staff or missionary membership, and its generated address
+  never changes.
+- A person with a staff or missionary login and a donor account has two logins.
+  Neither gives access to the other, and no page and no answer says that they
+  belong together. Two donor logins with the same mailbox are two logins too.
+- Inside the database `private.person_logins` connects them, only to protect the
+  person and to keep people out of their own case, claim or access. A move or the
+  same confirmed mailbox connects two logins, and an address change keeps the
+  connection. When a staff login leaves an address that a donor account still
+  uses, that address connects nobody new, because the organization can give it to
+  someone else. A rule of that kind asks it instead of reading `account_links` for
+  one login. A test lists the functions that may read one login only, in
+  `tests/unit/acceptance/issue-2671/one-login-readers.ts`. They serve the caller's
+  own account, write or move the link, start from a record, or ask whether a login
+  exists. A rule that keeps a name back, or keeps people out of their own case,
+  claim or access, doesn't belong in that list.
+- Code reads a signed-in person's email address through `loginMailbox`
+  (`packages/auth/login-mailbox.ts`), and SQL through
+  `private.login_confirmed_email` or `private.login_current_email`. When the
+  mailbox cannot be read the request fails.
+- Deleting a donor login at the auth server deletes its row and with it the
+  mailbox.
+
+Whoever reads a mailbox can sign in at every organization that writes to it. A
+donor login separates the accounts, not the mailbox. Donor accounts opened before
+the zone keep the login that several organizations may share until they are
+moved.
+
+## History: the person anchor
+
 Owner: #2256 (#506 slice c). Migration:
 `supabase/migrations/20261025110000_person_anchor.sql`.
 Rollback: `supabase/migrations/rollback_20261025110000_person_anchor.sql`.
@@ -246,6 +287,12 @@ below record the set as #2256 froze it, not current authorization:
     can read (only tenant administrators qualify through a restricted note),
     and `public.staff_donor_activities`, for the authors of the notes it
     returns.
+  - `transfer_donor_rights` (`private`; AL-2671, `20270357366797`): `SECURITY
+    DEFINER` step of the operator's move of a donor account to a login of its
+    own; only its owner may execute it. It copies a donor's names, telephone
+    and picture from one profile to an empty one, both found by `id`, and
+    never reads `profiles.tenant_id` (checked by the same lexical probe in
+    `issue-2256`).
   - `donor_own_donations`, `update_donor_portal_profile`, and
     `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the

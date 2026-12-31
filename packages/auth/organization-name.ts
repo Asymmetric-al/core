@@ -113,7 +113,7 @@ export function isAnonymousDonorPath(
 }
 
 const SESSION_COOKIE_NAME =
-  /^(?:__Host-)?(?:asym-session|sb-[^=;]*-auth-token)(?:-code-verifier)?(?:\.\d+)?$/;
+  /^(?:__Host-)?(?:asym-session|session-mark|sb-[^=;]*-auth-token)(?:-code-verifier)?(?:\.\d+)?$/;
 
 export function isSessionCookie(name: string): boolean {
   return SESSION_COOKIE_NAME.test(name.trim());

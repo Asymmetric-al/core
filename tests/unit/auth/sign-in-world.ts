@@ -30,6 +30,15 @@ interface Login {
 
 type DonorRecord = "already linked" | "none";
 
+const GENERATED = "@donor-login.invalid";
+
+interface DonorLogin {
+  tenant: string;
+  mailbox: string;
+  address: string;
+  user: string | null;
+}
+
 interface Row {
   tenant: string;
   email: string;
@@ -72,6 +81,12 @@ export function createSignInWorld() {
     logins: new Map<string, Login>(),
     members: new Set<string>(),
     staff: new Set<string>(),
+    donorLogins: new Array<DonorLogin>(),
+    closed: new Set<string>(),
+    generatedFor: new Array<string>(),
+    checkedFor: new Array<string>(),
+    cleared: new Array<string>(),
+    amr: "password",
     operators: new Set<string>(),
     suspendedAt: new Set<string>(),
     rows: new Array<Row>(),
@@ -103,6 +118,39 @@ export function createSignInWorld() {
 
       return login;
     },
+    addDonorLogin(
+      tenant: string,
+      mailbox: string,
+      options: Partial<Login> = {},
+    ): Login {
+      const address = `${randomUUID().replaceAll("-", "")}${GENERATED}`;
+      const login = world.addLogin(address, options);
+      world.donorLogins.push({ tenant, mailbox, address, user: login.id });
+
+      return login;
+    },
+    loginAt(tenant: string, mailbox: string): Login | undefined {
+      const own = world.donorLogins.find(
+        (login) =>
+          login.tenant === tenant &&
+          login.mailbox === mailbox.toLowerCase() &&
+          login.user !== null,
+      );
+
+      if (own) {
+        return world.logins.get(own.address);
+      }
+
+      return world.members.has(`${tenant}|${mailbox}`)
+        ? world.logins.get(mailbox)
+        : undefined;
+    },
+    mailboxOf(login: Login): string {
+      return (
+        world.donorLogins.find(({ user }) => user === login.id)?.mailbox ??
+        login.email
+      );
+    },
     row(): Row {
       const row = world.rows.at(-1);
 
@@ -120,7 +168,13 @@ export function createSignInWorld() {
     return {
       access_token: [
         part({ alg: "HS256", typ: "JWT" }),
-        part({ sub: login.id, session_id: id, exp: now() + 3600 }),
+        part({
+          sub: login.id,
+          email: login.email,
+          session_id: id,
+          exp: now() + 3600,
+          amr: [{ method: world.amr, timestamp: now() }],
+        }),
         "sig",
       ].join("."),
       refresh_token: `refresh-${id}`,
@@ -135,10 +189,12 @@ export function createSignInWorld() {
     const payload = z
       .object({ sub: text })
       .safeParse(
-        JSON.parse(
-          Buffer.from(token.split(".")[1] ?? "", "base64url").toString() ||
-            "{}",
-        ),
+        token.split(".").length === 3
+          ? JSON.parse(
+              Buffer.from(token.split(".")[1] ?? "", "base64url").toString() ||
+                "{}",
+            )
+          : {},
       );
 
     return [...world.logins.values()].find(
@@ -186,6 +242,48 @@ export function createSignInWorld() {
     return { status: "redeemed", email: row.email };
   }
 
+  function servesOrganization(tenant: string, login: Login): boolean {
+    const own = world.donorLogins.find(({ user }) => user === login.id);
+
+    if (own) {
+      return own.tenant === tenant;
+    }
+
+    return !world.donorLogins.some(
+      ({ tenant: at, mailbox, user }) =>
+        at === tenant && mailbox === login.email && user !== null,
+    );
+  }
+
+  function reserve(tenant: string, mailbox: string) {
+    if (world.operators.has(mailbox) || world.closed.has(tenant)) {
+      return [];
+    }
+
+    const known = world.loginAt(tenant, mailbox);
+
+    if (known) {
+      return [{ login_address: known.email, user_id: known.id }];
+    }
+
+    let own = world.donorLogins.find(
+      (login) => login.tenant === tenant && login.mailbox === mailbox,
+    );
+
+    if (!own) {
+      own = {
+        tenant,
+        mailbox,
+        address: `${randomUUID().replaceAll("-", "")}${GENERATED}`,
+        user: null,
+      };
+
+      world.donorLogins.push(own);
+    }
+
+    return [{ login_address: own.address, user_id: own.user }];
+  }
+
   const landed = (body: z.infer<typeof args>) =>
     world.rows.find(
       (row) =>
@@ -195,8 +293,54 @@ export function createSignInWorld() {
         row.landing === body.p_landing_digest,
     );
 
-  function database(name: string, body: z.infer<typeof args>) {
+  function database(
+    name: string,
+    body: z.infer<typeof args>,
+    caller: Login | undefined,
+  ) {
     switch (name) {
+      case "reserve_donor_login": {
+        const mailbox = text.parse(body.p_mailbox).toLowerCase();
+
+        const link = world.rows.find(
+          ({ selector, email, status }) =>
+            selector === body.p_link_selector &&
+            email === mailbox &&
+            status === "redeemed",
+        );
+
+        return link && body.p_site_id === null
+          ? reserve(link.tenant, mailbox)
+          : [];
+      }
+
+      case "login_address_at": {
+        return (
+          world.loginAt(
+            text.parse(body.p_tenant_id),
+            text.parse(body.p_mailbox),
+          )?.email ?? `${randomUUID().replaceAll("-", "")}${GENERATED}`
+        );
+      }
+
+      case "login_recovery_unused": {
+        return true;
+      }
+
+      case "advance_login_link_epoch": {
+        return null;
+      }
+
+      case "clear_sign_in_account": {
+        world.cleared.push(text.parse(body.p_account));
+
+        return null;
+      }
+
+      case "own_login_mailbox": {
+        return caller ? world.mailboxOf(caller) : null;
+      }
+
       case "mail_read_tenant_sender": {
         const tenant = text.parse(body.p_tenant_id);
         const sender = world.names.get(tenant);
@@ -286,7 +430,8 @@ export function createSignInWorld() {
         if (
           !row ||
           !login?.confirmed ||
-          login.email !== row.email ||
+          world.mailboxOf(login) !== row.email ||
+          !servesOrganization(row.tenant, login) ||
           world.limited.has("bind")
         ) {
           return false;
@@ -467,10 +612,23 @@ export function createSignInWorld() {
   function provider(path: string, method: string, body: z.infer<typeof args>) {
     if (path === "/admin/generate_link") {
       const email = text.parse(body.email);
+      world.generatedFor.push(email);
       const known = world.logins.get(email);
+
+      const reserved = world.donorLogins.find(
+        ({ address, user }) => address === email && user === null,
+      );
+
+      if (!known && email.endsWith(GENERATED) && !reserved) {
+        return json({ error_code: "unexpected_failure" }, 500);
+      }
 
       const login =
         known ?? world.addLogin(email, { confirmed: false, password: null });
+
+      if (reserved) {
+        reserved.user = login.id;
+      }
 
       const token = `hash-${randomUUID()}`;
       world.tokens.set(token, email);
@@ -520,6 +678,7 @@ export function createSignInWorld() {
     }
 
     if (path.startsWith("/token")) {
+      world.checkedFor.push(text.parse(body.email));
       const login = world.logins.get(text.parse(body.email).toLowerCase());
 
       return login?.confirmed && login.password === body.password
@@ -554,13 +713,39 @@ export function createSignInWorld() {
       }
 
       const answered = world.answers.get(name);
-      const result = answered ? answered(body) : database(name, body);
+
+      const result = answered
+        ? answered(body)
+        : database(
+            name,
+            body,
+            loginOf(
+              (request.headers.get("authorization") ?? "").slice(
+                "Bearer ".length,
+              ),
+            ),
+          );
 
       if (taking === "lost") {
         return json({ message: "fixture outage" }, 500);
       }
 
       return result instanceof Response ? result : json(result);
+    }
+
+    if (url.pathname === "/rest/v1/profiles") {
+      const id = url.searchParams.get("user_id")?.slice("eq.".length) ?? null;
+
+      return json([
+        {
+          id: `profile-${id}`,
+          user_id: id,
+          first_name: "Ada",
+          last_name: "Lovelace",
+          display_name: null,
+          avatar_url: null,
+        },
+      ]);
     }
 
     if (url.pathname === "/rest/v1/tenants") {
@@ -577,6 +762,10 @@ export function createSignInWorld() {
         (request.headers.get("authorization") ?? "").slice("Bearer ".length),
       );
 
+      if (login && request.method === "PUT") {
+        login.password = text.parse(body.password);
+      }
+
       return login ? json(userOf(login)) : json({ code: "bad_jwt" }, 401);
     }
 
@@ -584,13 +773,11 @@ export function createSignInWorld() {
       const scope = url.searchParams.get("scope");
 
       if (scope === "local") {
-        world.ended.push(
-          loginOf(
-            (request.headers.get("authorization") ?? "").slice(
-              "Bearer ".length,
-            ),
-          )?.email ?? "",
+        const login = loginOf(
+          (request.headers.get("authorization") ?? "").slice("Bearer ".length),
         );
+
+        world.ended.push(login ? world.mailboxOf(login) : "");
       }
 
       return json(null);

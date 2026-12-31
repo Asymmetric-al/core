@@ -27,6 +27,10 @@ const LATER_MIGRATIONS = [
   "20270357366721_al2671_donor_account_links.sql",
   "20270357366783_al705_fee_choice.sql",
   "20270357366784_al695_missionary_words.sql",
+  "20270357366795_al2671_donor_logins.sql",
+  "20270357366796_al2671_donor_login_release.sql",
+  "20270357366797_al2671_donor_account_move.sql",
+  "20270357366798_al2671_validate_donor_moves.sql",
 ];
 
 const DAY = 86_400;

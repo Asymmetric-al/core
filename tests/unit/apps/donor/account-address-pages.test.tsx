@@ -3,6 +3,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { isValidElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import AccountAddressPage from "../../../../apps/donor/app/(auth)/forgot-password/address/page";
 import ForgotPasswordPage from "../../../../apps/donor/app/(auth)/forgot-password/page";
 import ResetPasswordPage from "../../../../apps/donor/app/(auth)/forgot-password/reset/page";
 import LoginPage from "../../../../apps/donor/app/(auth)/login/page";
@@ -99,6 +100,7 @@ describe("signing in on an organization's donor address", () => {
   it.each([
     ["/register", RegisterPage],
     ["/forgot-password", ForgotPasswordPage],
+    ["/forgot-password/address", AccountAddressPage],
   ] as const)("leads %s to the sign-in, with the task", async (_path, Page) => {
     const digestOf = async (next?: string) => {
       try {
@@ -119,6 +121,12 @@ describe("signing in on an organization's donor address", () => {
     await expect(digestOf("//elsewhere.test/")).resolves.toEqual([
       "NEXT_REDIRECT;replace;/login;307;",
     ]);
+  });
+
+  it("keeps the page that finds an account on the shared address", async () => {
+    portal.state.account = null;
+    const words = await wordsOf(() => AccountAddressPage(asking()));
+    expect(words).toContain("Find your donor account");
   });
 
   it("keeps the password mail on the shared address", async () => {

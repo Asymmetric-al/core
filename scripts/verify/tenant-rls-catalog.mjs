@@ -265,6 +265,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_task_sort_key(p_status text, p_task_id uuid, p_before_id uuid, p_after_id uuid)",
   "public.missionary_tenant_directory(p_limit integer, p_offset integer)",
   "public.organization_website_host()",
+  "public.own_login_mailbox()",
   "public.post_comments_for_reader(p_post_id uuid)",
   "public.posted_gift_anonymity_for_staff(p_posted_gift_ids uuid[])",
   "public.posted_gift_effective_lines_for_staff(p_donor_id uuid, p_fund_id uuid, p_missionary_id uuid, p_date_from date, p_date_to date)",

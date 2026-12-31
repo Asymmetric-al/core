@@ -40,7 +40,13 @@ export function migrationBody(file: string) {
   return m[1];
 }
 
+const DONOR_MOVES_NEWEST_FIRST = [
+  "20270357366798_al2671_validate_donor_moves.sql",
+  "20270357366797_al2671_donor_account_move.sql",
+];
+
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  ...DONOR_MOVES_NEWEST_FIRST,
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
   "20270357366751_al2579_held_expiry.sql",
@@ -77,6 +83,8 @@ const undoAndRedo = (newestFirst: readonly string[]) => ({
     .map((file) => migrationBody(`supabase/migrations/${file}`))
     .join("\n"),
 });
+
+export const donorMoves = undoAndRedo(DONOR_MOVES_NEWEST_FIRST);
 
 export const laterWorkflowReaders = undoAndRedo(
   LATER_WORKFLOW_READERS_NEWEST_FIRST,

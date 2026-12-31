@@ -66,6 +66,18 @@ const JOINERS_FORWARD =
 const JOINERS_ROLLBACK =
   "supabase/migrations/rollback_20270357366597_al620_name_joiners.sql";
 
+const LOGINS_FORWARD =
+  "supabase/migrations/20270357366797_al2671_donor_account_move.sql";
+
+const LOGINS_ROLLBACK =
+  "supabase/migrations/rollback_20270357366797_al2671_donor_account_move.sql";
+
+const LOGINS_VALID_FORWARD =
+  "supabase/migrations/20270357366798_al2671_validate_donor_moves.sql";
+
+const LOGINS_VALID_ROLLBACK =
+  "supabase/migrations/rollback_20270357366798_al2671_validate_donor_moves.sql";
+
 const PUBLISH_NAMES =
   "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";
 
@@ -1863,6 +1875,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(replaced.map((row) => row.definition)).not.toContain(null);
           expect(added.map((row) => row.definition)).not.toContain(null);
 
+          await db.query(migrationBody(LOGINS_VALID_ROLLBACK));
+          await db.query(migrationBody(LOGINS_ROLLBACK));
           await db.query(migrationBody(JOINERS_ROLLBACK));
           await db.query(migrationBody(WRITER_ROLLBACK));
           await db.query(migrationBody(LATER_ROLLBACK));
@@ -1906,6 +1920,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(LATER_FORWARD));
           await db.query(migrationBody(WRITER_FORWARD));
           await db.query(migrationBody(JOINERS_FORWARD));
+          await db.query(migrationBody(LOGINS_FORWARD));
+          await db.query(migrationBody(LOGINS_VALID_FORWARD));
           await expect(committed()).resolves.toBe(true);
           await expect(catalog(REPLACED)).resolves.toEqual(replaced);
           await expect(catalog(ADDED)).resolves.toEqual(added);

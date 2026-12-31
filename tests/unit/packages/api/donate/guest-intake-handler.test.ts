@@ -290,6 +290,18 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     for (const bad of [
       body({ paymentMethod: "ach" }),
       body({ paymentMethod: "wallet" }),
+      ...[
+        "@donor-login.invalid ",
+        "＠ｄｏｎｏｒ－ｌｏｇｉｎ．ｉｎｖａｌｉｄ",
+      ].map((domain) =>
+        body({
+          contact: {
+            email: `${"e".repeat(32)}${domain}`,
+            firstName: "Gail",
+            lastName: "Guest",
+          },
+        }),
+      ),
       body({ lines: [] }),
       body({ lines: [{ fundId: FUND, amountCents: 10.5 }] }),
       body({

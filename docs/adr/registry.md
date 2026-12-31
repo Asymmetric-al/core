@@ -109,7 +109,7 @@ and the [amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permis
 ## Accepted Phase 4 foundation records — AL-504
 
 - [0213-profile-claim-anchor-and-reserved-person-foundation.md](0213-profile-claim-anchor-and-reserved-person-foundation.md) records the profile claim anchor, separate historical proof/current access and reserved typed person migration target.
-- [0214-path2-tenant-isolation-with-shared-native-credential.md](0214-path2-tenant-isolation-with-shared-native-credential.md) records Path 2 isolation with a shared non-authorizing native credential.
+- [0214-path2-tenant-isolation-with-shared-native-credential.md](0214-path2-tenant-isolation-with-shared-native-credential.md) records Path 2 isolation with a separate, non-authorizing native login for each donor account.
 - [0215-guest-attribution-exact-claim-proof-and-current-access.md](0215-guest-attribution-exact-claim-proof-and-current-access.md) records quiet guest attribution, exact fresh claim proof and current source admission with native G01/provider gates outstanding.
 - [0216-non-destructive-source-governed-replayable-donor-merge.md](0216-non-destructive-source-governed-replayable-donor-merge.md) records source-approved mutable repairs, frozen history and governed replayable Undo.
 

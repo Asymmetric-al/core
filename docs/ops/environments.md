@@ -774,10 +774,147 @@ signed in only at an organization signs in again on the shared address. The DNS 
 certificate and the labels stay. The down file of the migration keeps the labels
 too, so an address never passes to another organization while its own exists.
 
+This way back ends with the first donor login of its own: see
+[5.11](#511-auth-server-settings-and-donor-logins).
+
 See Vercel's
 [wildcard domains with an external DNS provider](https://vercel.com/docs/domains/working-with-domains/add-a-domain#use-wildcard-domains-with-an-external-dns-provider)
 and Cloudflare's
 [hostname management](https://developers.cloudflare.com/turnstile/additional-configuration/hostname-management/).
+
+#### Move existing donor accounts
+
+Once the release with separate logins is the oldest rollback target, the zone
+is live and the organization has tested its own address, its administrator
+tells donors where to sign in, to request a link by email and to set a new
+password if needed. The platform operator then runs one organization at a
+time. The command sends no mail.
+
+Use the same database settings as the giving backfill, `BACKFILL_DATABASE_URL`
+and, for a hosted project, `BACKFILL_SUPABASE_PROJECT_REF`. Set
+`DONOR_ACCOUNT_ZONE` to the deployed zone. For apply, supply the matching
+`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SECRET_KEY` through the operator's
+secret store. Never pass a credential as an argument.
+
+Set `DONOR_ADDRESS` to the organization's current donor hostname, for example
+`example.give.example.org`. Verify it independently with the administrator.
+Use the hostname alone, without a scheme, path or trailing slash.
+
+For each `--apply`, including a return, set `OPERATOR` to the identifier of
+the person running the command and `REASON` to the reason for this run.
+Both values must be nonblank, at most 500 characters each and free of
+control characters. Leave out email addresses, donor names and secrets.
+The command prints counts only.
+
+```sh
+bun --no-env-file scripts/db/move-donor-accounts.mjs --tenant-id "$ORGANIZATION_ID"
+bun --no-env-file scripts/db/move-donor-accounts.mjs --tenant-id "$ORGANIZATION_ID" --address "$DONOR_ADDRESS" --apply --actor "$OPERATOR" --reason "$REASON"
+```
+
+The first command only previews counts. Review them before applying. Each
+account counts under its first hold reason. A donor with only this account
+keeps the same login. A donor at several organizations or with another role
+gets a separate login for this organization. Existing passwords stay with
+their original logins. The count `left` includes holds and unfinished moves.
+
+- For `zone_unset` or `no_address`, finish the donor address setup.
+  For `zone_differs` or `address_differs`, verify the deployed zone, the
+  organization ID and the current donor hostname before continuing.
+- For `open_gift`, let payment or setup finish. A gift with a declined card
+  can still be paid and closes by itself after seven days. Staff must link
+  received or refunded gifts that have no donor record. For `open_upload`,
+  `open_address_change` or `unfinished_link`, let the upload, change, claim,
+  proof or sign-in finish or expire. For `invited`, let the invitation to
+  this mailbox be accepted or expire, or have it withdrawn. It can come from
+  any organization.
+- For `no_mailbox`, have the donor verify the mailbox. For `another_login`,
+  check which login already holds the account or mailbox. A return is also held with
+  this reason once the account is connected with a further login of the same
+  person, because the return would lose that connection. That hold does not end by
+  itself: leave the account on its separate login. Never combine
+  logins on a mailbox match alone. A donor role can move without a donor
+  record. Staff can link the record later.
+- `worker_party` and `operator` stay in place. A worker who gives here
+  keeps one login for both activities. No staff action is needed. A platform
+  operator must use a different mailbox to give.
+- For `unfinished_move`, run the apply command again. It clears obsolete
+  reservations and leaves any login already created for an old mailbox
+  with that mailbox. A retry uses the person's current roles.
+- `previous_login_deleted` means the old shared login is gone. The account
+  keeps its separate login. Leave it in place and refer the hold to the
+  platform operator. A new login with the same mailbox cannot take its place.
+
+A nonzero exit means some work needs attention. `changed` counts accounts
+that failed a fresh check or met a lock or time limit. Other accounts can
+continue. After a provider refusal the command checks whether the account
+is still in place. Three consecutive refusals stop the run. For `stopped`,
+check the reported reason. Verify the project's Auth URL and key for
+`provider_differs`, the Auth service for `provider_refused` or
+`provider_unavailable`, database access for `database_refused`, and the
+`BACKFILL_` settings above for `settings_refused`.
+Preview again, then repeat the apply command. Check `completed` and `left`.
+
+To return accounts, keep the zone and address live and add `--back` to
+both commands. Use the reason for the return on the second command.
+Applying the return also clears reservations without a login.
+Comments, likes, prayers and fires follow the donor in both directions.
+Duplicate reactions become one. Gift records keep their original authors.
+A separate login stays open. Its password and any name, telephone or picture
+changes stay with it. Staff who give keep their staff role and assignments
+in CRM and stay eligible for new ones, also when they opened the donor account
+themselves with the same confirmed mailbox. Core cannot connect a donor account
+that was never moved with a staff login that never had the same confirmed mailbox. A changed mailbox returns as changed for a same-login
+move. For a separate login a mailbox mismatch holds the return until resolved.
+
+Each move and return leaves a separate audit record for the organization,
+even when only the sign-in address changes. It records the operator, reason,
+case, both login IDs and the donor record ID when linked. The original
+record stays after a return or deletion of the old shared login. Previews,
+failed transfers and retries that change nothing add no record.
+
+Return all moved accounts before rolling back the migrations, validation
+first. Rollback refuses while any account remains moved. It keeps the
+previous login and reservation details on bound logins for reuse.
+
+### 5.11 Auth server settings and donor logins
+
+A donor account may have a login of its own, with a generated address at the
+auth server that receives no mail (`20270357366795`). Core mails donors itself.
+No donor login depends on one of these settings being right.
+
+Confirming a change of sign-in address, on any app, ends the person's other
+sessions before the address changes. If the address is then declined, those
+sessions stay ended. The page says only that the address wasn't changed: the
+same words for every reason, so it doesn't reveal whether an address has a
+login. If the sessions can't be ended, nothing changes and the person can
+confirm again.
+
+| Setting at the auth server                          | Wanted                                                         | What it gives                                                           | Without it                                                                                                             |
+| --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Notices about a changed address, password or factor | Off                                                            | The auth server sends no mail of its own about a login.                 | A notice about a donor login goes to its generated address and reaches nobody. Core's own mails go on.                 |
+| Send Email hook                                     | One that drops every mail                                      | No mail leaves the auth server, whatever it is asked.                   | The auth server can send its own confirmation of an address change. For a donor login the database refuses the change. |
+| Own mail server                                     | None                                                           | Nothing: Core's mails go through Core's own mail service.               | The same.                                                                                                              |
+| Public sign-ups                                     | Off, once no running release registers through the public call | Only the server creates logins.                                         | A login made outside Core belongs to no organization and cannot take a donor login's address.                          |
+| Forwarded visitor addresses                         | On                                                             | Sign-in limits count each visitor.                                      | All visitors share one limit, and more of them are asked to wait.                                                      |
+| `rate_limit_verify`                                 | 300                                                            | Many people behind one internet address can sign in at once.            | Some of them are asked to wait.                                                                                        |
+| Social sign-in                                      | No provider                                                    | Nothing for donor logins: one social account belongs to one login only. | Donors sign in by email or password.                                                                                   |
+
+To go back (5.10) is possible as written there only before the first donor has
+a login of its own. Afterwards keep both settings, `donor_account_zone` and
+`DONOR_ACCOUNT_ZONE`: without them such a donor cannot sign in, because only the
+organization's own address finds that login. The release refuses to take the
+zone away while a donor login exists, says how many accounts have one and
+writes nothing; it cannot check the variable on the donor app. Changing one zone
+for another stays possible. From then on the oldest release to go back to is the
+one with separate logins, and a fault is repaired with a new release. Accounts
+that were moved to a login of their own can be moved back; accounts that were
+created with one cannot.
+
+Deleting a donor login at the auth server, or marking it deleted there, also
+deletes the donor's email address from `private.donor_logins`
+(`20270357366796`). Both are refused while the login still has an account link or
+an active membership: end those first. A donor's password at one organization does not
+work at another; the sign-in page there always offers a mail instead.
 
 ## 6. Deploy Flows
 
