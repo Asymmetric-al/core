@@ -1,4 +1,4 @@
--- AL-1835. Validates the three checks that 20270357366805 added NOT VALID for recorded requests.
+-- AL-1835. Validates the three checks that 20270357366796 added NOT VALID for recorded requests.
 -- Every row the older rules allowed, these allow, so validation finds none that fails. It reads
 -- each table under SHARE UPDATE EXCLUSIVE, which holds back no reader and no writer, and waits at
 -- most five seconds for each lock.
@@ -17,9 +17,9 @@
 --          AND c.conname = 'support_conversations_channel_chk'
 --          AND pg_catalog.strpos(pg_catalog.pg_get_constraintdef(c.oid), 'in_person') > 0));
 -- Check ends
--- Version: 20270357366806.
+-- Version: 20270357366797.
 --
--- Down: none needed; rollback_20270357366805_al1835_recorded_requests.sql takes the checks away.
+-- Down: none needed; rollback_20270357366796_al1835_recorded_requests.sql takes the checks away.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

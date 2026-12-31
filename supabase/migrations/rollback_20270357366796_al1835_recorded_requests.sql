@@ -1,4 +1,4 @@
--- Down for 20270357366805_al1835_recorded_requests.sql and 20270357366806 (AL-1835). Run it as the
+-- Down for 20270357366796_al1835_recorded_requests.sql and 20270357366797 (AL-1835). Run it as the
 -- migrating role, after every application that records requests or adds inboxes is rolled back.
 --
 -- It refuses (55000) while one recorded request, one inbox without an address, or one request handed
@@ -15,10 +15,10 @@
 -- for the older rules. Each wait ends after five seconds (55P03) and changes nothing: run the file
 -- again.
 --
--- Undo 20270357366807 first: the search of the Unassigned view reads request_callback. This file
+-- Undo 20270357366798 first: the search of the Unassigned view reads request_callback. This file
 -- refuses (55000) while that view's function is there.
 --
--- 20270357366805 and 20270357366806 can run again after this file.
+-- 20270357366796 and 20270357366797 can run again after this file.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -29,7 +29,7 @@ LOCK TABLE public.support_inboxes, public.support_conversations, public.support_
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('public.unassigned_support_conversations(uuid, text, text, text[], text, timestamptz, text, integer)') IS NOT NULL THEN
-    RAISE EXCEPTION 'al1835: roll back 20270357366807 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al1835: roll back 20270357366798 first' USING ERRCODE = '55000';
   END IF;
 
   IF EXISTS (SELECT FROM public.support_conversations WHERE channel <> 'email')

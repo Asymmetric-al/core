@@ -52,9 +52,9 @@ const CASE_FILES = "20270357366686_al2899_case_files.sql";
 
 const LATEST_SUPPORT = [
   "20270357366781_al1743_support_reply.sql",
-  "20270357366804_al1668_support_cover.sql",
-  "20270357366805_al1835_recorded_requests.sql",
-  "20270357366807_al1668_unassigned_conversations.sql",
+  "20270357366795_al1668_support_cover.sql",
+  "20270357366796_al1835_recorded_requests.sql",
+  "20270357366798_al1668_unassigned_conversations.sql",
 ];
 
 const TABLES = [

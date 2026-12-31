@@ -1,4 +1,4 @@
--- Rollback for 20270357366807_al1668_unassigned_conversations.sql
+-- Rollback for 20270357366798_al1668_unassigned_conversations.sql
 -- Go back to a release that does not read the Unassigned view from the database first: the
 -- release that does shows the view as unavailable without this function. No row changes.
 
