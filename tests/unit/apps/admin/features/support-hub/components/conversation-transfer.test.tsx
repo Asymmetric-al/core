@@ -1,24 +1,20 @@
 // @vitest-environment jsdom
-import type { SupportReplyDesk } from "@asym/api/admin/support-hub/answers";
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   renderHook,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 import { useSelectedSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation";
 import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
-import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
 import {
   forgetSupportWrites,
   useAddSupportPrivateNote,
@@ -26,14 +22,22 @@ import {
   useTransferSupportConversation,
 } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { focusManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-import type { SupportMessage } from "../../../../../../../apps/admin/features/support-hub/types";
+import {
+  ask,
+  base,
+  desk,
+  DRAFT,
+  gone,
+  keptInBrowser,
+  message,
+  mount,
+  other,
+  SECRET,
+  send,
+  transfers,
+} from "../conversation-transfer-fixture";
 import { supportConversation } from "../support-conversation";
 import { pendingSupportResponse, supportQueries } from "../support-fixture";
-
-const base = `/api/admin/support/conversations/${supportConversation.id}`;
-const SECRET = "Something only a carer should read";
-const DRAFT = "What I was about to answer";
-const other = { ...supportConversation, id: "conv-2", subject: "Another" };
 
 const detailRead = {
   queryKey: keys.conversation(supportConversation.id),
@@ -41,165 +45,6 @@ const detailRead = {
 };
 
 const denied = () => Response.json({ error: "Denied" }, { status: 403 });
-
-const message: SupportMessage = {
-  id: "message-1",
-  tenantId: supportConversation.tenantId,
-  conversationId: supportConversation.id,
-  type: "system",
-  direction: "inbound",
-  isPrivate: true,
-  deliveryState: "stored",
-  author: {
-    id: "fixture-agent",
-    role: "agent",
-    name: "Alex",
-    email: "staff@example.test",
-    avatarUrl: null,
-  },
-  body: { json: null, html: "", text: SECRET },
-  attachments: [],
-  emailHeaders: null,
-  outboundSendLogId: null,
-  inboundEmailId: null,
-  postedAt: supportConversation.lastMessageAt,
-  createdAt: supportConversation.createdAt,
-  updatedAt: supportConversation.updatedAt,
-};
-
-const destination = {
-  messageId: message.id,
-  messagesSeen: 1,
-  to: "sender@example.test",
-  from: "sender@example.test",
-  others: 0,
-  subject: "Re: Hello",
-  senderEmail: "help@example.test",
-  senderName: "Help",
-  fingerprint: "f".repeat(64),
-};
-
-const desk = {
-  enabled: true,
-  target: { ...destination, problem: null },
-  draft: {
-    id: "0b000000-0000-4000-8000-000000000001",
-    revision: 1,
-    answersMessageId: message.id,
-    messagesSeen: 1,
-    body: {
-      type: "doc",
-      content: [
-        { type: "paragraph", content: [{ type: "text", text: DRAFT }] },
-      ],
-    },
-    withSignature: false,
-    updatedAt: supportConversation.updatedAt,
-  },
-} satisfies SupportReplyDesk;
-
-const gone = () =>
-  Response.json(
-    {
-      error: "This conversation was transferred and is no longer in Support.",
-      code: "SUPPORT_CONVERSATION_TRANSFERRED",
-    },
-    { status: 410 },
-  );
-
-function mount(layout: "inline" | "sheet" = "inline") {
-  const { client, staffWrapper: Staff, fetchSupport } = supportQueries();
-  const onClose = vi.fn<() => void>();
-
-  client.setQueryData(keys.agents, []);
-  client.setQueryData(
-    keys.conversation(supportConversation.id),
-    supportConversation,
-  );
-  client.setQueryData(keys.conversations, {
-    conversations: [supportConversation, other],
-  });
-  client.setQueryData(keys.messages(supportConversation.id), [message]);
-  client.setQueryData(keys.replyDesk(supportConversation.id), desk);
-  client.setQueryData([...keys.reportsAll, "overview"], { total: 2 });
-  client.setQueryData(keys.cannedResponses, []);
-  client.setQueryData(keys.macros, []);
-  client.setQueryData(keys.labels, []);
-  client.setQueryData(keys.teams, []);
-  client.setQueryData(keys.inboxSettings, []);
-
-  const detail = (conversationId: string | null) =>
-    layout === "inline" && conversationId === null ? null : (
-      <ConversationDetail
-        conversationId={conversationId}
-        onClose={onClose}
-        layout={layout}
-      />
-    );
-
-  const { rerender } = render(detail(supportConversation.id), {
-    wrapper: ({ children }) => (
-      <Staff>
-        <SupportFailureRecoveryProvider>
-          {children}
-        </SupportFailureRecoveryProvider>
-      </Staff>
-    ),
-  });
-
-  return {
-    client,
-    fetchSupport,
-    onClose,
-    select: (id: string | null) => rerender(detail(id)),
-  };
-}
-
-async function ask() {
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-  fireEvent.click(
-    await screen.findByRole("menuitem", {
-      name: "Transfer to Member Care & Seal",
-    }),
-  );
-
-  return await screen.findByRole("alertdialog", {
-    name: "Transfer to Member Care & Seal?",
-  });
-}
-
-function send(dialog: HTMLElement) {
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Transfer & seal" }),
-  );
-}
-
-function keptInBrowser({ client }: Pick<ReturnType<typeof mount>, "client">) {
-  return JSON.stringify(
-    client
-      .getQueryCache()
-      .getAll()
-      .map(({ state }) => state.data),
-  );
-}
-
-function transfers(fetchSupport: ReturnType<typeof mount>["fetchSupport"]) {
-  return fetchSupport.mock.calls.filter(
-    ([path]) => path === `${base}/transfer`,
-  );
-}
-
-beforeEach(() => {
-  Object.defineProperty(Range.prototype, "getBoundingClientRect", {
-    configurable: true,
-    value: () => new DOMRect(),
-  });
-
-  Object.defineProperty(Range.prototype, "getClientRects", {
-    configurable: true,
-    value: () => document.createElement("span").getClientRects(),
-  });
-});
 
 async function startTransfer(layout: "inline" | "sheet" = "inline") {
   const view = mount(layout);
@@ -263,8 +108,6 @@ afterEach(() => {
   forgetSupportWrites();
   toast.dismiss();
   focusManager.setFocused(undefined);
-  Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
-  Reflect.deleteProperty(Range.prototype, "getClientRects");
   vi.restoreAllMocks();
 });
 
@@ -336,12 +179,7 @@ describe("Transfer to Member Care & Seal", () => {
       expect(document.body.textContent).not.toMatch(/care|seal/iu);
       expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
 
-      const kept = JSON.stringify(
-        client
-          .getQueryCache()
-          .getAll()
-          .map(({ state }) => state.data),
-      );
+      const kept = keptInBrowser({ client });
 
       expect(kept).not.toContain(SECRET);
       expect(kept).not.toContain(DRAFT);
@@ -354,68 +192,6 @@ describe("Transfer to Member Care & Seal", () => {
       ).toBeUndefined();
       fireEvent.click(screen.getByRole("button", { name: "Back to inbox" }));
       expect(onClose).toHaveBeenCalledOnce();
-    },
-  );
-
-  it.each([
-    ["Save draft", "PATCH"],
-    ["Send reply", "POST"],
-  ])(
-    "forgets everything when a colleague transferred it before %s",
-    async (action, refused) => {
-      const { client, fetchSupport } = mount();
-      const failed = vi.spyOn(toast, "error");
-      act(() => {
-        client.setQueryData(keys.agents, [message.author]);
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Reply" }));
-      await screen.findByText(DRAFT);
-      fetchSupport.mockImplementation(async (path, { method }) => {
-        if (path === `${base}/email-reply` && method === refused) {
-          return Response.json(
-            { error: "Not found." },
-            { status: 404, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
-          );
-        }
-
-        if (path === `${base}/email-reply` && method === "PATCH") {
-          return Response.json({
-            draft: { id: desk.draft.id, revision: 2, updatedAt: "now" },
-            review: {
-              ready: true,
-              digest: "a".repeat(64),
-              target: destination,
-              html: "<p>As it will look</p>",
-              hasFields: false,
-              changed: false,
-            },
-          });
-        }
-
-        return path === "/api/admin/support/conversations"
-          ? Response.json({ conversations: [other] })
-          : gone();
-      });
-      fireEvent.click(await screen.findByRole("button", { name: action }));
-      await screen.findByRole("heading", {
-        name: "This conversation was transferred",
-      });
-
-      const kept = [
-        document.body.textContent,
-        keptInBrowser({ client }),
-        JSON.stringify(
-          client
-            .getMutationCache()
-            .getAll()
-            .map(({ state }) => state),
-        ),
-      ].join("\n");
-
-      expect(kept).not.toContain(SECRET);
-      expect(kept).not.toContain(DRAFT);
-      expect(kept).not.toContain(desk.target.to);
-      expect(failed).not.toHaveBeenCalled();
     },
   );
 
@@ -590,38 +366,6 @@ describe("Transfer to Member Care & Seal", () => {
 });
 
 describe("a transfer whose answer was lost", () => {
-  it("takes the private reply away without sending it once Support says the conversation left", async () => {
-    const { client, fetchSupport } = mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
-    await screen.findByText(DRAFT);
-
-    fetchSupport.mockImplementation(async (path) => {
-      if (path === `${base}/transfer`) {
-        throw new TypeError("Failed to fetch");
-      }
-
-      return path === "/api/admin/support/conversations"
-        ? Response.json({ conversations: [other] })
-        : gone();
-    });
-    send(await ask());
-    await screen.findByRole("heading", {
-      name: "This conversation was transferred",
-    });
-
-    const kept = keptInBrowser({ client });
-
-    expect(kept).not.toContain(DRAFT);
-    expect(kept).not.toContain(desk.target.to);
-    expect(document.body.textContent).not.toContain(DRAFT);
-    expect(
-      fetchSupport.mock.calls.filter(
-        ([path, init]) =>
-          path === `${base}/email-reply` && init?.method === "POST",
-      ),
-    ).toStrictEqual([]);
-  });
-
   const input = { conversationId: supportConversation.id };
 
   function openConversation() {
@@ -760,23 +504,6 @@ describe("a transfer whose answer was lost", () => {
   });
 });
 
-describe("leaving a conversation", () => {
-  it.each(["inline", "sheet"] as const)(
-    "keeps neither its messages nor the private reply in the browser (%s)",
-    async (layout) => {
-      const view = mount(layout);
-      fireEvent.click(screen.getByRole("button", { name: "Reply" }));
-      await screen.findByText(DRAFT);
-      expect(keptInBrowser(view)).toContain(DRAFT);
-
-      view.select(null);
-
-      expect(keptInBrowser(view)).not.toContain(SECRET);
-      expect(keptInBrowser(view)).not.toContain(DRAFT);
-    },
-  );
-});
-
 describe("another window on a transferred conversation", () => {
   it.each(["inline", "sheet"] as const)(
     "waits for a fresh read before showing a recently closed conversation (%s)",
@@ -845,35 +572,6 @@ describe("another window on a transferred conversation", () => {
       });
     },
   );
-
-  it("forgets the reply box also while it is being read again", async () => {
-    const { client, fetchSupport } = mount();
-    const late = pendingSupportResponse();
-    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
-    await screen.findByText(DRAFT);
-
-    fetchSupport.mockImplementation(async (path) => {
-      if (path === "/api/admin/support/conversations") {
-        return Response.json({ conversations: [other] });
-      }
-
-      return path === `${base}/email-reply` ? await late.promise : gone();
-    });
-    focusManager.setFocused(false);
-    await act(async () => focusManager.setFocused(true));
-    await screen.findByRole("heading", {
-      name: "This conversation was transferred",
-    });
-
-    expect(fetchSupport.mock.calls.map(([path]) => path)).toContain(
-      `${base}/email-reply`,
-    );
-
-    const kept = keptInBrowser({ client });
-
-    expect(kept).not.toContain(DRAFT);
-    expect(kept).not.toContain(desk.target.to);
-  });
 
   it("keeps the notice in place while Support reads the rest again", async () => {
     const { client, fetchSupport } = mount();
