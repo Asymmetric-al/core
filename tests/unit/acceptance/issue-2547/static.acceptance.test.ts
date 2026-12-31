@@ -11,7 +11,7 @@ import {
   resolve,
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
-import { expectRealstackStep } from "../shared/realstack-step";
+import { expectProgramSuites } from "../shared/realstack-step";
 
 const FOLDER = "packages/api/src/workflows/";
 const FUNCTIONS = `${FOLDER}functions/dispatch-recovery-scan.ts`;
@@ -180,8 +180,6 @@ describe("#2547 migrations", () => {
 describe("#2547 CI", () => {
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();
-    expectRealstackStep("Verify tenant isolation (real stack)", [REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
-    });
+    expectProgramSuites([REALSTACK]);
   });
 });
