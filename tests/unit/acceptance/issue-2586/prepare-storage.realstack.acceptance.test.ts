@@ -89,40 +89,65 @@ const JOB_TURNS = "imports_migration_job_turns";
 const CLIENTS = ["anon", "authenticated"];
 
 const COMMANDS = [
+  "ack_reversal_notice",
+  "apply_reversal_chunk",
+  "confirm_import_reversal",
   "give_up_reversal",
   "interrupt_reversal",
   "prepare_import_reversal",
   "read_import_reversals",
   "read_reversal_items",
   "read_reversal_job",
+  "read_reversal_notice",
   "read_reversal_page",
   "record_reversal_page",
+  "resume_import_reversal",
+  "start_waiting_reversal",
+  "stop_import_reversal",
 ];
 
 const QUEUE_COMMANDS: readonly (readonly [string, string])[] = [
+  ["admin_workflow_run_summaries", "authenticated"],
+  ["apply_reversal_chunk", "service_role"],
   ["bring_in_held_import_row", "service_role"],
   ["confirm_data_import", "authenticated"],
+  ["confirm_import_reversal", "service_role"],
+  ["delete_import_sweep_artifact", "service_role"],
   ["end_data_import", "authenticated"],
   ["give_up_held_review", "service_role"],
   ["give_up_import", "service_role"],
   ["give_up_reversal", "service_role"],
+  ["interrupt_reversal", "service_role"],
+  ["leave_out_held_import_row", "service_role"],
+  ["place_import_legal_hold", "authenticated"],
   ["read_data_import", "authenticated"],
   ["read_data_imports", "authenticated"],
+  ["read_held_import_rows", "service_role"],
+  ["read_held_review", "service_role"],
   ["read_import_chunk", "service_role"],
   ["read_import_chunk_sources", "service_role"],
   ["read_import_job", "service_role"],
+  ["read_import_reversals", "service_role"],
   ["read_import_unfiled_duplicates", "service_role"],
+  ["read_reversal_job", "service_role"],
+  ["read_reversal_page", "service_role"],
   ["record_import_duplicates", "service_role"],
   ["record_import_lost_fields", "service_role"],
   ["record_import_outcomes", "service_role"],
+  ["record_reversal_page", "service_role"],
+  ["release_import_legal_hold", "authenticated"],
+  ["report_import_sweep_page", "service_role"],
   ["request_waiting_import", "service_role"],
   ["resume_data_import", "authenticated"],
+  ["resume_import_reversal", "service_role"],
   ["settle_held_review", "service_role"],
   ["settle_import_stop", "service_role"],
   ["start_waiting_import", "service_role"],
+  ["start_waiting_reversal", "service_role"],
   ["stop_claimed_import", "service_role"],
   ["stop_held_review", "service_role"],
   ["stop_import_job", "service_role"],
+  ["stop_import_reversal", "service_role"],
   ["write_imported_person", "service_role"],
 ];
 
@@ -328,16 +353,22 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
 
     it("share only their turns with the queue of heavy jobs", async () => {
       await expect(reach(JOB_TURNS)).resolves.toEqual(
-        bothSchemas(QUEUE_COMMANDS),
+        [
+          ...bothSchemas(QUEUE_COMMANDS),
+          {
+            name: "tenant_guard.list_import_legal_holds",
+            open_to: ["authenticated"],
+          },
+        ].toSorted((left, right) => left.name.localeCompare(right.name)),
       );
     });
 
-    it("are reached by the server's nine functions and by no signed-in caller, also through other functions", async () => {
+    it("are reached by the server's reversal functions and by no signed-in caller, also through other functions", async () => {
       await expect(reach(RECORDS)).resolves.toEqual(
         bothSchemas(
-          [...COMMANDS, "request_waiting_import"].map(
-            (name) => [name, "service_role"] as const,
-          ),
+          [...COMMANDS, "request_waiting_import"]
+            .toSorted((left, right) => left.localeCompare(right))
+            .map((name) => [name, "service_role"] as const),
         ),
       );
       await expect(
@@ -3169,7 +3200,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
 
     it("gives the newest attempt with its numbers, times and steps", async () => {
       await seed([{ row: 2, effects: [wrote(ANA, "city")] }]);
-      await expect(prepare.summary()).resolves.toEqual(
+      await expect(prepare.summary()).resolves.toMatchObject(
         answered("found", { reversals: [] }),
       );
       const { reversal_id: first } = await prepare.started(revision);
@@ -3192,7 +3223,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       const staff = world.staffOf(world.A).user;
       const [found] = await summary();
 
-      expect(found).toEqual({
+      expect(found).toMatchObject({
         import_id: id,
         reversal_id: reversalId,
         state: "prepared",

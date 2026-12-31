@@ -96,6 +96,7 @@ const IMPORTS = T("imports");
 const NAMES = "imports_migration_(import_effects|reversal_prior_values)";
 
 const SERVED = new Set([
+  "tenant_guard.confirm_import_reversal",
   "tenant_guard.prepare_import_reversal",
   "tenant_guard.read_reversal_items",
   "tenant_guard.record_reversal_page",
@@ -325,6 +326,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       expect(rows).toEqual(
         [
           "private.analyze_import_effects_once",
+          "tenant_guard.confirm_import_reversal",
           "tenant_guard.delete_sweep_piece",
           "tenant_guard.earlier_value",
           "tenant_guard.household_is_emptied",
@@ -1631,7 +1633,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       await sweeps.nextDay();
       await sweeps.sweep();
       await expect(findingsOf(db, id)).resolves.toMatchObject([
-        { artifact_class: SOURCE, answer: "would_delete", rule_version: 16 },
+        { artifact_class: SOURCE, answer: "would_delete", rule_version: 17 },
       ]);
       await expect(valuesLeft(id)).resolves.toBe(1);
       await expect(logOf(db, id)).resolves.toEqual([]);
@@ -1706,7 +1708,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       await expect(logOf(db, id)).resolves.toMatchObject([
         {
           artifact_retention_class: SOURCE,
-          rule_version: 16,
+          rule_version: 17,
           verification_result: "confirmed_absent",
         },
       ]);

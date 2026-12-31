@@ -20861,6 +20861,14 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      ack_reversal_notice: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
       acquire_workflow_work_claim: {
         Args: {
           p_claimed_by: string | null;
@@ -21396,6 +21404,14 @@ export type Database = {
           p_proposal: Json | null;
           p_reason: string | null;
           p_revision: number | null;
+        };
+        Returns: Json;
+      };
+      apply_reversal_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
@@ -22348,6 +22364,19 @@ export type Database = {
           p_action: string | null;
           p_batch_id: string | null;
           p_reason: string | null;
+        };
+        Returns: Json;
+      };
+      confirm_import_reversal: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_counts: Json | null;
+          p_expected_import_revision: number | null;
+          p_expected_version: number | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_operation_id: string | null;
+          p_reversal_id: string | null;
         };
         Returns: Json;
       };
@@ -26979,6 +27008,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_reversal_notice: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
       read_reversal_page: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -27974,6 +28011,18 @@ export type Database = {
           p_batch_id: string | null;
           p_phase: string | null;
           p_reason: string | null;
+        };
+        Returns: Json;
+      };
+      resume_import_reversal: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_expected_import_revision: number | null;
+          p_expected_version: number | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_operation_id: string | null;
+          p_reversal_id: string | null;
         };
         Returns: Json;
       };
@@ -29611,6 +29660,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_waiting_reversal: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_held_token?: number | null;
+        };
+        Returns: Json;
+      };
       starting_guide_invitation_hidden: {
         Args: { p_tenant_id: string };
         Returns: boolean;
@@ -29678,6 +29735,18 @@ export type Database = {
       };
       stop_import_plan: {
         Args: { p_code: string | null; p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
+      stop_import_reversal: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_expected_import_revision: number | null;
+          p_expected_version: number | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_operation_id: string | null;
+          p_reversal_id: string | null;
+        };
         Returns: Json;
       };
       submit_ministry_update: {
