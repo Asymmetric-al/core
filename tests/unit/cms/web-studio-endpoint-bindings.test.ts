@@ -73,7 +73,7 @@ function objectProperties(path: string, name: string) {
 }
 
 describe("Web Studio's mounted endpoints bind the real ports", () => {
-  it("builds the publish, withdraw, heads and page publication endpoints once, from ports that open the caller's own session and find through the actor", () => {
+  it("binds publishing and branch review to the signed-in editor's own access and page lookup", () => {
     expect(
       factoryBindings(PUBLISH_ENDPOINTS, "createPublishEndpoints"),
     ).toEqual([
@@ -83,6 +83,7 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
           "webStudioPublishResultEndpoint",
           "webStudioWithdrawEndpoint",
           "webStudioHeadsEndpoint",
+          "webStudioPageBranchEndpoint",
           "webStudioPagePublicationEndpoint",
         ],
         arguments: ["publishPorts"],

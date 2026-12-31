@@ -16,6 +16,7 @@ const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SEED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
 const OTHER_SITE = "5b53f899-8988-6455-fb3d-bb9fe896184c";
+const PARENT_PAGE = "21000000-0000-0000-0000-000000000010";
 const MISSIONARY = "20000000-0000-0000-0000-000000000001";
 const RESTRICTED_MISSIONARY = "20000000-0000-0000-0000-000000000002";
 const FUND = "21000000-0000-0000-0000-000000000001";
@@ -360,6 +361,21 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     },
   );
 
+  it("requires a single address part for a nested page", async () => {
+    const { status, create } = await respond({
+      body: {
+        starterKey: "standard",
+        site: SEED_SITE,
+        title: "Visiting",
+        slug: "about/visiting",
+        parentPage: PARENT_PAGE,
+      },
+    });
+
+    expect(status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("creates a pages draft with family, Site and starter through the actor port", async () => {
     const { status, body, create } = await respond({
       body: {
@@ -367,6 +383,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
         site: SEED_SITE,
         title: "About us",
         slug: "About Us",
+        parentPage: PARENT_PAGE,
       },
     });
 
@@ -386,6 +403,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
         templateKey: "standard",
         title: "About us",
         slug: "about-us",
+        parentPage: PARENT_PAGE,
         legacyContentFallback: true,
       },
     });

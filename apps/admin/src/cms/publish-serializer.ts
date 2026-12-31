@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   isReservedPublicPageSlug,
+  hasReservedPagePrefix,
   resolvePublicCmsCtaHref,
   sanitizePublicCmsHref,
 } from "@asym/lib/cms/public-page";
@@ -130,7 +131,10 @@ function freezeSourceMaps(maps: MutableSourceMaps): ReferenceSourceMap {
   return { workers, funds };
 }
 
-export function normalizeSitePagePath(rawSlug: JsonBodyValue): string {
+export function normalizeSitePagePath(
+  rawSlug: JsonBodyValue,
+  parentPath?: string,
+): string {
   if (!isString(rawSlug)) {
     throw new Error("Page slug is required.");
   }
@@ -143,15 +147,30 @@ export function normalizeSitePagePath(rawSlug: JsonBodyValue): string {
     throw new Error("Page slug contains unsupported characters.");
   }
 
-  if (rawSlug === "home") {
+  if (!parentPath && rawSlug === "home") {
     return "/";
   }
 
-  if (isReservedPublicPageSlug(rawSlug)) {
+  const slug = parentPath ? `${parentPath.slice(1)}/${rawSlug}` : rawSlug;
+  const parts = slug.split("/");
+
+  if (
+    (parentPath !== undefined && !parentPath.startsWith("/")) ||
+    parentPath === "/" ||
+    parts.length > 10 ||
+    slug.length > 200 ||
+    parts.some((part) => part.length > 80 || !SAFE_SLUG_RE.test(part))
+  ) {
+    throw new Error(
+      "Choose a shorter address with at most 10 parts and 200 characters.",
+    );
+  }
+
+  if (isReservedPublicPageSlug(slug) || hasReservedPagePrefix(slug)) {
     throw new Error(`Page slug "${rawSlug}" is reserved.`);
   }
 
-  return `/${rawSlug}`;
+  return `/${slug}`;
 }
 
 function normalizeOwnHosts(
@@ -267,6 +286,7 @@ function collectAddressRefs(
 }
 
 type SerializeContext = {
+  oldLinks?: ReadonlyMap<string, string>;
   subject: SitePageSubject & { pageType: string };
   mediaAltById: ReadonlyMap<string, string>;
   sitePagePaths: ReadonlyMap<string, string>;
@@ -280,6 +300,10 @@ type SerializeContext = {
   referencedPagePaths: Set<string>;
   sources: MutableSourceMaps;
 };
+
+function currentLink(ctx: SerializeContext, href: string | null) {
+  return href ? (ctx.oldLinks?.get(href) ?? href) : null;
+}
 
 const ALLOWED_LEXICAL_NODE_TYPES = new Set([
   "root",
@@ -391,7 +415,10 @@ function sanitizeLexicalNode(
         linkedPageId = pageId;
       }
     } else {
-      resolvedUrl = sanitizePublicCmsHref(fields.url ?? node.url);
+      resolvedUrl = currentLink(
+        ctx,
+        sanitizePublicCmsHref(fields.url ?? node.url),
+      );
     }
 
     if (!resolvedUrl) {
@@ -554,11 +581,14 @@ function serializeBlock(
 
       const blockName = `Hero block "${headline}"`;
 
-      const ctaHref = resolvePublicCmsCtaHref({
-        ...ctx.subject,
-        label: primaryCtaLabel,
-        rawHref: block.primaryCtaHref,
-      });
+      const ctaHref = currentLink(
+        ctx,
+        resolvePublicCmsCtaHref({
+          ...ctx.subject,
+          label: primaryCtaLabel,
+          rawHref: block.primaryCtaHref,
+        }),
+      );
 
       collectAddressRefs(
         ctaHref,
@@ -677,11 +707,14 @@ function serializeBlock(
         );
       }
 
-      const resolvedHref = resolvePublicCmsCtaHref({
-        ...ctx.subject,
-        label: buttonLabel,
-        rawHref: block.buttonHref,
-      });
+      const resolvedHref = currentLink(
+        ctx,
+        resolvePublicCmsCtaHref({
+          ...ctx.subject,
+          label: buttonLabel,
+          rawHref: block.buttonHref,
+        }),
+      );
 
       collectAddressRefs(
         resolvedHref,
@@ -715,9 +748,11 @@ function serializeBlock(
     case "cards": {
       const cards = projectCards(block, ctx.subject);
 
-      for (const item of cards.items) {
+      const items = cards.items.map((item) => {
+        const buttonHref = currentLink(ctx, item.buttonHref);
+
         collectAddressRefs(
-          item.buttonHref,
+          buttonHref,
           `Card "${item.title}"`,
           ctx.ownHosts,
           ctx.pageIdByPath,
@@ -728,9 +763,11 @@ function serializeBlock(
           ctx.sources,
           ctx.selfPath,
         );
-      }
 
-      return cards;
+        return { ...item, buttonHref };
+      });
+
+      return { ...cards, items };
     }
 
     case "faq": {
@@ -850,6 +887,8 @@ export type SerializedNavigationPublish = {
 export function serializePageForPublish(
   doc: JsonBodyObject,
   options: {
+    parentPath?: string;
+    oldLinks?: ReadonlyMap<string, string>;
     mediaAltById: ReadonlyMap<string, string>;
     sitePagePaths: ReadonlyMap<string, string>;
     sitePageSubjects?: ReadonlyMap<string, SitePageSubject>;
@@ -867,8 +906,8 @@ export function serializePageForPublish(
     throw new Error(`${location} — ${problem.message}`);
   }
 
-  const path = normalizeSitePagePath(doc.slug);
-  const slug = isString(doc.slug) ? doc.slug : "";
+  const path = normalizeSitePagePath(doc.slug, options.parentPath);
+  const slug = path.slice(1) || "home";
   const title = optionalText(doc.title);
 
   if (!title) {
@@ -916,6 +955,7 @@ export function serializePageForPublish(
   }
 
   const ctx: SerializeContext = {
+    oldLinks: options.oldLinks,
     subject: {
       pageType: family === "missionary" ? "missionary_giving" : family,
       missionaryId: ministryAssignmentId,

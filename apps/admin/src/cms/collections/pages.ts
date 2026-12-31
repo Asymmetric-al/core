@@ -1,6 +1,3 @@
-import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
-
-import { isString } from "../../../lib/value-guards";
 import {
   createLegacyRichTextField,
   createPageLayoutField,
@@ -29,6 +26,11 @@ import { checkFormPlacements } from "../tenancy/form-rules";
 import { pageProseRule } from "../page-prose";
 import { validateStartingTemplate } from "../starters";
 import { sectionRule } from "../section-rules";
+import {
+  pageTreeRule,
+  keepPageChildren,
+  onePagePlacement,
+} from "../tenancy/page-tree";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
@@ -38,7 +40,11 @@ export const Pages: CollectionConfig = tenantScoped(
     slug: "pages",
     authorship: true,
     hooks: {
-      beforeOperation: [refuseRestoreUnderLock, recordPageWriteMode],
+      beforeOperation: [
+        refuseRestoreUnderLock,
+        recordPageWriteMode,
+        onePagePlacement,
+      ],
       beforeValidate: [
         coerceRestoreAsDraft,
         ({ data, operation }) =>
@@ -48,6 +54,7 @@ export const Pages: CollectionConfig = tenantScoped(
             ? { ...data, articleDate: new Date().toISOString().slice(0, 10) }
             : data,
       ],
+      beforeDelete: [keepPageChildren],
     },
     admin: {
       defaultColumns: ["title", "slug", "family", "updatedAt"],
@@ -94,6 +101,14 @@ export const Pages: CollectionConfig = tenantScoped(
         name: "title",
         type: "text",
         required: true,
+      },
+      {
+        name: "parentPage",
+        type: "relationship",
+        relationTo: "pages",
+        index: true,
+        maxDepth: 0,
+        admin: { hidden: true },
       },
       {
         name: "slug",
@@ -193,17 +208,6 @@ export const Pages: CollectionConfig = tenantScoped(
     rules: [
       refusePublishedStatus,
       refuseLiveWrite,
-      ({ merged }) =>
-        isString(merged.slug) &&
-        merged.slug !== "home" &&
-        isReservedPublicPageSlug(merged.slug)
-          ? [
-              {
-                path: "slug",
-                message: "This address is reserved. Choose another page slug.",
-              },
-            ]
-          : [],
       sectionRule,
       checkFormPlacements,
       pageProseRule,
@@ -211,6 +215,7 @@ export const Pages: CollectionConfig = tenantScoped(
       pageKeepsSiteRule,
       validateStartingTemplate,
       pageFamilyRule,
+      pageTreeRule,
     ],
   },
 );
