@@ -1,4 +1,4 @@
--- Rollback of 20270357366796_al3702_opening_ends_by_date.sql. Operator use only; the migration
+-- Rollback of 20270357366802_al3702_opening_ends_by_date.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and
 -- after the application that asks what a last day does is rolled back. It refuses while an
 -- entry exists, because a release may rest on the day alone. What the lines of a package say

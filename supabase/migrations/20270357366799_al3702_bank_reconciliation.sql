@@ -123,7 +123,7 @@
 -- its first CREATE TABLE with SQLSTATE 42P07 (duplicate_table) and changes nothing.
 -- Whether the file has committed:
 -- SELECT to_regclass('private.bank_reconciliation_events') IS NOT NULL;
--- Down: rollback_20270357366793_al3702_bank_reconciliation.sql, which refuses while a
+-- Down: rollback_20270357366799_al3702_bank_reconciliation.sql, which refuses while a
 -- bank account is linked.
 
 BEGIN;

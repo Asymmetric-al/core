@@ -51,7 +51,7 @@ import { released } from "../issue-3702/posted-gifts-harness";
 
 export type Line = GivenLine & { fee?: true };
 
-export const REFUNDS_MIGRATION = "20270357366794_al1091_refunds.sql";
+export const REFUNDS_MIGRATION = "20270357366800_al1091_refunds.sql";
 
 export async function todayOf(db: Client, { entity }: { entity: string }) {
   await role(db, null);

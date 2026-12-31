@@ -1,4 +1,4 @@
--- Rollback of 20270357366795_al3702_restrictions.sql. Operator use only; the migration
+-- Rollback of 20270357366801_al3702_restrictions.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and
 -- after the application that shows donor restrictions is rolled back. It refuses while an
 -- entry, a review of a release or a decision on how a restriction ends exists. It restores

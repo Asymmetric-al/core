@@ -99,7 +99,7 @@
 -- 10. A restricted gift whose money a Fund already used is still refunded. Before donor
 --    restrictions have keys, private.accounting_restricted_balances(...) measures restricted
 --    money per Fund so the review says how much is short and the stored text of the release
---    keeps it. 20270357366795_al3702_restrictions.sql replaces it with per-restriction
+--    keeps it. 20270357366801_al3702_restrictions.sql replaces it with per-restriction
 --    shortfalls (private.accounting_restriction_shortfalls(...)) and per-restriction balances
 --    for the close.
 --
@@ -127,7 +127,7 @@
 -- ADD COLUMN source_fact_id with SQLSTATE 42701 (duplicate_column), or earlier with 23514
 -- when an admitted gift exists, and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.accounting_gift_standing(uuid,uuid,jsonb)') IS NOT NULL;
--- Down: rollback_20270357366794_al1091_refunds.sql, which refuses while an admitted gift
+-- Down: rollback_20270357366800_al1091_refunds.sql, which refuses while an admitted gift
 -- or an entry exists.
 
 BEGIN;
