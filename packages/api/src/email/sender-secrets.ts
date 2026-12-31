@@ -1,8 +1,10 @@
 import type { getAuthContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
 import {
   getFirstBlockingDeliverabilityWarning,
+  sendPreparedEmail,
   toTestSendBlockingErrorCode,
   validateResendApiKey,
 } from "@asym/email";
@@ -10,6 +12,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
+import { deliverFrozenMail } from "./frozen-mail";
+import type { FrozenMailDependencies, FrozenMailRecord } from "./frozen-mail";
+import { isFrozenMailOn } from "./frozen-mail-switch";
+import { suppressionAudit } from "./gateway-core";
 import type { ResendTestSendAnswer } from "./resend-answers";
 import { parseTenantEmailSettingsRow } from "./settings-store";
 import type { TenantEmailSettingsRow } from "./settings-store";
@@ -71,6 +77,25 @@ export async function readSystemTenantSender(
   }
 
   return data === null ? null : senderRowSchema.parse(data);
+}
+
+export function frozenMailDependencies(
+  client: AdminSupabaseClient,
+): FrozenMailDependencies {
+  return {
+    isEnabled: isFrozenMailOn,
+    readSender: readSystemTenantSender,
+    sendPreparedEmail,
+    audit: suppressionAudit(client),
+  };
+}
+
+export async function deliverFrozenMailNow(
+  record: FrozenMailRecord,
+): Promise<void> {
+  const client = hubClient();
+
+  await deliverFrozenMail(client, record, frozenMailDependencies(client));
 }
 
 export const storedTenantEmailKeys: StoredTenantEmailKeys = {

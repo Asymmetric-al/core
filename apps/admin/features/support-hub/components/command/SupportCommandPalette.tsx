@@ -267,7 +267,6 @@ export function SupportCommandPalette({
       runMacro.mutateAsync({
         conversationId: target.id,
         macroId: macro.id,
-        authorAgentId: currentAgentId,
       }),
       "Couldn’t run the macro. Try again.",
     );

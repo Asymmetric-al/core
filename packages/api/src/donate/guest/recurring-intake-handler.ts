@@ -341,7 +341,9 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         if (
           gift.fn === "begin_recurring_gift" ||
           body.restart ||
-          organization.account_organization !== undefined
+          organization.account_organization === null ||
+          (organization.account_organization !== undefined &&
+            reason === "monthly_account_required")
         ) {
           return monthlyAccountRequired();
         }
@@ -353,7 +355,10 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
           {
             ...gift.anchor,
             p_step: "guest_way",
-            p_request: { source_site: body.sourceSiteId ?? null },
+            p_request: {
+              source_site: body.sourceSiteId ?? null,
+              ...organization,
+            },
           },
         ).catch(() => ({ data: null, error: { message: "rpc_failed" } }));
 
@@ -388,7 +393,8 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
 
       if (
         organization.account_organization !== undefined &&
-        REFUSED_HERE.has(attempt.error?.message ?? "")
+        REFUSED_HERE.has(attempt.error?.message ?? "") &&
+        !isNoDonorAccount(attempt.error)
       ) {
         return monthlyAccountRequired();
       }

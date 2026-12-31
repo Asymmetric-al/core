@@ -13,6 +13,7 @@ import { Item, ItemContent, ItemTitle } from "@asym/ui/components/shadcn/item";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { DiscardDate } from "../components/discard-date";
 import { RenamedBy } from "../components/renamed-by";
 import { StatusBadge } from "../import-page/status-badge";
 import { IMPORTS_ADDRESS, SWITCH_ADDRESS } from "../tabs";
@@ -69,20 +70,34 @@ const DETAILS: readonly {
   {
     id: "rows",
     label: LIST_WORDS.rows,
-    show: ({ rows }) =>
-      rows === null ? LIST_WORDS.notCounted : inEnglish(rows),
+    show: ({ rows, status }) => {
+      if (rows !== null) {
+        return inEnglish(rows);
+      }
+
+      return status.code === "discarded"
+        ? LIST_WORDS.neverCounted
+        : LIST_WORDS.notCounted;
+    },
   },
   {
     id: "outcomes",
     label: LIST_WORDS.outcomes,
-    show: ({ outcomes }) => <Outcomes outcomes={outcomes} />,
+    show: ({ outcomes, status }) =>
+      status.code === "discarded" ? (
+        LIST_WORDS.noDeadline
+      ) : (
+        <Outcomes outcomes={outcomes} />
+      ),
   },
   {
     id: "reversalDeadline",
     label: LIST_WORDS.reversalDeadline,
-    show: ({ reversalDeadline, finishedAt }) =>
+    show: ({ reversalDeadline, finishedAt, status }) =>
       reversalDeadline ??
-      (finishedAt ? LIST_WORDS.noDeadline : LIST_WORDS.deadlineNotSet),
+      (finishedAt || status.code === "discarded"
+        ? LIST_WORDS.noDeadline
+        : LIST_WORDS.deadlineNotSet),
   },
 ];
 
@@ -93,6 +108,7 @@ const COLUMNS: ColumnDef<ListedImport>[] = [
     cell: ({ row }) => (
       <div className="flex min-w-40 flex-col gap-1 whitespace-normal">
         <ImportLink listed={row.original} />
+        <DiscardDate notice={row.original.discard} />
         <RenamedBy renamed={row.original.renamed} />
       </div>
     ),
@@ -122,6 +138,7 @@ function ImportCard({ listed }: { listed: ListedImport }) {
         <ItemTitle id={name} className="max-w-full">
           <ImportLink listed={listed} />
         </ItemTitle>
+        <DiscardDate notice={listed.discard} />
         <RenamedBy renamed={listed.renamed} />
         <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
           {DETAILS.map(({ id, label, show }) => (

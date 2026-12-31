@@ -63,9 +63,19 @@ export function SupportFailureBanner({
 }: {
   returnFocus?: () => void;
 } = {}) {
-  const { failure, clear } = useSupportFailureRecovery();
+  const { failure, clear, whenCleared } = useSupportFailureRecovery();
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
   const bannerRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useLayoutEffect(
+    () =>
+      whenCleared(() => {
+        if (bannerRef.current?.contains(document.activeElement)) {
+          returnFocus?.();
+        }
+      }),
+    [returnFocus, whenCleared],
+  );
 
   if (!failure) {
     return null;
@@ -82,11 +92,7 @@ export function SupportFailureBanner({
 
     const active = document.activeElement;
 
-    if (
-      !active ||
-      active === document.body ||
-      bannerRef.current?.contains(active)
-    ) {
+    if (!active || active === document.body) {
       returnFocus?.();
     }
   };

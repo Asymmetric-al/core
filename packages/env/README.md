@@ -68,13 +68,21 @@ company, and `sandbox` offers nothing else.
 least 32 characters. `ACCOUNTING_CREDENTIAL_KEY_PREVIOUS` is set only while that
 key rotates: credentials are read with it and never written with it.
 
+When the owner opens program connections, set `AGENT_CONNECTIONS_ISSUER`
+on the donor server to the admin app’s origin in the same environment.
+A wrong value never stops a build or a start: the address for programs just
+stays closed (404) until the value is one of Core’s admin origins, without a
+slash at the end.
+Keep `AGENT_CONNECTIONS_ENABLED` off on both projects until then.
+
 A boolean setting takes `true` or `false`, and an empty value reads as unset
 (`emptyStringAsUndefined`). Unset or empty, each of these reads as `false`
 (`optionalBoolean` in `src/schema.ts`):
 
 - `DEMO_ONLY_LOGIN`, `GUEST_GIVING_ENABLED`, `PUBLIC_RELEASES_ENABLED`,
   `SETTLEMENT_EVIDENCE_ENABLED`, `AGENT_CONNECTIONS_ENABLED`,
-  `UNSCANNED_FILE_UPLOADS_ENABLED`, `CRM_DUPLICATE_SCAN_ENABLED`,
+  `SUPPORT_REPLY_SENDING_ENABLED`, `UNSCANNED_FILE_UPLOADS_ENABLED`,
+  `CRM_DUPLICATE_SCAN_ENABLED`,
   `QUICKBOOKS_CONNECT_ENABLED`, `XERO_CONNECT_ENABLED`, `PDF_STUDIO_NATIVE_BUILDER_ENABLED`, `ALLOW_DEMO_ACCOUNTS`,
   `E2E_AUTH_BYPASS`;
 - `PAYOUTS_ENABLED`, `PAYOUTS_MANUAL_PROVIDER_ENABLED`,

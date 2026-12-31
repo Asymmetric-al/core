@@ -84,7 +84,8 @@ function startsOnRowControl(target: EventTarget | null) {
 }
 
 export interface DataGridPanelVirtualOptions {
-  /** Estimated row height in pixels; match the real row to avoid jumps. */
+  indexedRows?: boolean;
+  onFirstVisibleRowChange?: (index: number) => void;
   estimateSize?: number;
   /** Fixed scroll height for the grid body (sticky header scrolls inside). */
   height?: number | string;
@@ -297,6 +298,53 @@ function DataGridPanelMobileList<TData extends object>({
   cardLayout: DataGridPanelProps<TData>["cardLayout"];
 }) {
   const rows = table.getRowModel().rows;
+  const list = useRef<HTMLUListElement>(null);
+  const onFirstVisible = virtual?.onFirstVisibleRowChange;
+  useEffect(() => {
+    const container = list.current;
+
+    let observer: IntersectionObserver | undefined;
+
+    if (
+      container &&
+      rows.length &&
+      onFirstVisible &&
+      typeof IntersectionObserver !== "undefined"
+    ) {
+      const indices = new Map(
+        Array.from(container.children, (node, index) => [node, index] as const),
+      );
+
+      const visible = new Set<number>();
+
+      observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const index = indices.get(entry.target);
+
+          if (index === undefined) {
+            continue;
+          }
+
+          if (entry.isIntersecting) {
+            visible.add(index);
+          } else {
+            visible.delete(index);
+          }
+        }
+
+        if (visible.size) {
+          onFirstVisible(Math.min(...visible));
+        }
+      });
+
+      for (const node of indices.keys()) {
+        observer.observe(node);
+      }
+    }
+
+    return () => observer?.disconnect();
+  }, [onFirstVisible, rows]);
+
   const balancedCards = cards && cardLayout === "balanced";
   // A 3n + 1 result ends with two pairs rather than a stranded single card.
   const trailingPairCount = rows.length % 3 === 1 ? 4 : rows.length % 3;
@@ -312,6 +360,7 @@ function DataGridPanelMobileList<TData extends object>({
   return (
     <div className="@container/grid-cards flex flex-col gap-3 px-4">
       <ul
+        ref={list}
         aria-label={label}
         className={
           cards
@@ -397,6 +446,7 @@ export function DataGridPanel<TData extends object>({
   className,
 }: DataGridPanelProps<TData>) {
   const isMobile = useIsMobile();
+  const [target, setTarget] = useState<number>();
   const hydrated = useIsHydrated();
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -486,6 +536,14 @@ export function DataGridPanel<TData extends object>({
       >
         {virtual ? (
           <DataGridTableVirtual
+            scrollToRowIndex={target}
+            onFirstVisibleRowChange={virtual.onFirstVisibleRowChange}
+            onRowRevealed={(row) => {
+              row
+                .querySelector<HTMLElement>("[data-grid-row-primary]")
+                ?.focus({ preventScroll: true });
+              setTarget(undefined);
+            }}
             height={virtual.height}
             estimateSize={virtual.estimateSize}
             listKey={virtual.listKey}
@@ -516,6 +574,7 @@ export function DataGridPanel<TData extends object>({
       tableLayout={{
         headerBackground: true,
         headerSticky: Boolean(virtual),
+        indexedRows: virtual?.indexedRows,
         ...tableLayout,
       }}
     >
@@ -530,6 +589,10 @@ export function DataGridPanel<TData extends object>({
         }}
         onKeyDown={(event) => {
           handleDataGridRowKeyDown(event, {
+            indexed:
+              virtual?.indexedRows && !showMobileList
+                ? { count: recordCount, reveal: setTarget }
+                : undefined,
             onSelectAll: enableRowSelection
               ? () => table.toggleAllRowsSelected()
               : undefined,

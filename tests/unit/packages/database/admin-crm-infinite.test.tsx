@@ -1,162 +1,21 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import * as React from "react";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
-import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
+import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
+import type { PartyListQuery } from "../../../../packages/database/hooks/admin-crm-parties";
 import { useGridStaging } from "../../../../packages/database/hooks/use-grid-staging";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
-const RECORDS = [
-  { id: "rec-1", displayName: "Ada", lifecycleStatus: "active" },
-  { id: "rec-2", displayName: "Ben", lifecycleStatus: "lapsed" },
-  { id: "rec-3", displayName: "Cy", lifecycleStatus: "prospect" },
-  { id: "rec-4", displayName: "Di", lifecycleStatus: "lapsed" },
-];
-
-function readFetchUrl(input: RequestInfo | URL) {
-  if (input instanceof Request) {
-    return input.url;
-  }
-
-  if (input instanceof URL) {
-    return input.toString();
-  }
-
-  return input;
-}
-
-function recordsFetch() {
-  return vi.fn(async (input: RequestInfo | URL) => {
-    const url = new URL(
-      input instanceof Request ? input.url : input,
-      "http://localhost",
-    );
-
-    const statuses = url.searchParams.getAll("status");
-
-    const rows = statuses.length
-      ? RECORDS.filter((row) => statuses.includes(row.lifecycleStatus))
-      : RECORDS;
-
-    return {
-      ok: true,
-      json: async () => ({
-        configured: true,
-        missing: [],
-        mode: "local",
-        rows,
-        hasMore: false,
-        nextCursor: null,
-      }),
-    };
-  });
-}
-
-function pagedRecordsFetch(pages: { id: string; displayName?: string }[][]) {
-  return vi.fn(async (input: RequestInfo | URL) => {
-    const url = new URL(
-      input instanceof Request ? input.url : input,
-      "http://localhost",
-    );
-
-    const index = Number(url.searchParams.get("after") ?? 0);
-    const hasMore = index + 1 < pages.length;
-
-    return Response.json({
-      configured: true,
-      missing: [],
-      mode: "local",
-      rows: pages[index],
-      hasMore,
-      nextCursor: hasMore ? String(index + 1) : null,
-    });
-  });
-}
-
-function numberedIds(from: number, to: number) {
-  return Array.from({ length: to - from + 1 }, (_, index) =>
-    String(from + index),
-  );
-}
-
-type BoundaryState = { error: Error | null };
-
-class CaptureErrors extends React.Component<
-  { children: React.ReactNode; errors: Error[] },
-  BoundaryState
-> {
-  constructor(props: { children: React.ReactNode; errors: Error[] }) {
-    super(props);
-    this.state = { error: null };
-  }
-
-  static getDerivedStateFromError(error: Error): BoundaryState {
-    return { error };
-  }
-
-  componentDidCatch(error: Error) {
-    this.props.errors.push(error);
-  }
-
-  render() {
-    return this.state.error ? null : this.props.children;
-  }
-}
-
-function wrapperCapturing(errors: Error[]) {
-  return function Wrapper({ children }: { children: React.ReactNode }) {
-    return (
-      <QueryProvider>
-        <CaptureErrors errors={errors}>{children}</CaptureErrors>
-      </QueryProvider>
-    );
-  };
-}
-
-function rowIds(rows: { id: string }[]) {
-  return rows.map((row) => row.id);
-}
-
-async function expectRows(
-  read: () => { id: string }[],
-  errors: Error[],
-  ids: string[],
-) {
-  await waitFor(() => {
-    expect(errors.map((error) => error.message)).toEqual([]);
-    expect(rowIds(read())).toEqual(ids);
-  });
-}
-
-let consoleError: { mockRestore: () => void };
-
-beforeEach(() => {
-  getQueryClient().clear();
-  // React logs every error a boundary catches; the assertions read `errors`.
-  consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-});
+import { partyQuery, partyRow } from "./party-list-fixtures";
 
 afterEach(() => {
   cleanup();
-  consoleError.mockRestore();
   vi.unstubAllGlobals();
   getQueryClient().clear();
 });
-
-const ALL_IDS = ["rec-1", "rec-2", "rec-3", "rec-4"];
-const ACTIVE = [{ id: "lifecycleStatus", value: ["active"] }];
-const LAPSED = [{ id: "lifecycleStatus", value: ["lapsed"] }];
 
 describe("useGridStaging", () => {
   it("reuses the current collection and starts empty with a fresh ID on every fingerprint change", () => {
@@ -187,492 +46,409 @@ describe("useGridStaging", () => {
   });
 });
 
-describe("useAdminCrmRecordsInfiniteGrid", () => {
-  it("retries a suspended sort without replacing a registered collection ID", async () => {
-    vi.stubGlobal("fetch", recordsFetch());
+function page(id: string, nextCursor: string | null = null) {
+  return Response.json({
+    rows: [{ ...partyRow, id }],
+    limit: 50,
+    nextCursor,
+    hasMore: nextCursor !== null,
+  });
+}
 
-    const errors: Error[] = [];
+describe("CRM parties", () => {
+  it("cancels superseded reads and ignores a late answer, even when fetch ignores cancellation", async () => {
+    const early = Promise.withResolvers<Response>();
 
-    const { promise: pause, resolve: resume }: PromiseWithResolvers<void> =
-      Promise.withResolvers();
+    const request = vi.fn((url: string, options: RequestInit) =>
+      url.includes("q=first") && options.signal
+        ? early.promise
+        : Promise.resolve(page("second")),
+    );
 
-    const attempted = vi.fn<(id: string) => void>();
+    vi.stubGlobal("fetch", request);
+
+    const { result, rerender } = renderHook(
+      (search: string) => useCrmParties({ ...partyQuery, search }),
+      { wrapper: QueryProvider, initialProps: "first" },
+    );
+
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    rerender("second");
+    await waitFor(() => expect(result.current.rows[0]?.id).toBe("second"));
+    expect(request.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    await act(async () => {
+      early.resolve(page("first"));
+      await early.promise;
+    });
+    expect(result.current.rows.map((row) => row.id)).toEqual(["second"]);
+  });
+
+  it("sends the fixed route, cursor and literal search outside the untrusted filter", async () => {
+    const request = vi.fn(async (url: string) =>
+      page(
+        new URL(url, "http://localhost").searchParams.get("scope") ?? "missing",
+      ),
+    );
+
+    vi.stubGlobal("fetch", request);
+    const search = String.raw`Smith, Jr. (Bob) 100% \_'; --`;
 
     const { result } = renderHook(
-      () => {
-        const grid = useAdminCrmRecordsInfiniteGrid();
-
-        if (grid.sorting[0]?.id === "displayName") {
-          attempted(grid.sorting[0].id);
-          React.use(pause);
-        }
-
-        return grid;
-      },
-      { wrapper: wrapperCapturing(errors) },
+      () =>
+        useCrmParties({
+          ...partyQuery,
+          search,
+          after: "abc",
+          scope: "churches",
+          filters: { or: [{ field: "kind", op: "in", value: ["person"] }] },
+        }),
+      { wrapper: QueryProvider },
     );
 
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-    await act(async () => {
-      React.startTransition(() => {
-        result.current.onSortingChange([{ id: "displayName", desc: false }]);
-      });
-    });
-    expect(attempted).toHaveBeenCalledWith("displayName");
-    expect(result.current.sorting[0]?.id).not.toBe("displayName");
-    await act(async () => {
-      resume();
-      await pause;
-    });
+    await waitFor(() => expect(result.current.rows[0]?.id).toBe("churches"));
 
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-    expect(result.current.sorting[0]?.id).toBe("displayName");
+    const params = new URL(request.mock.calls[0]?.[0] ?? "", "http://localhost")
+      .searchParams;
+
+    expect(params.get("q")).toBe(search);
+    expect(params.get("after")).toBe("abc");
+    expect(params.get("filter")).toBe(
+      '{"or":[{"field":"kind","op":"in","value":["person"]}]}',
+    );
   });
 
-  it("preserves the raw ordered filters in the query key across equivalent updates", async () => {
-    vi.stubGlobal("fetch", recordsFetch());
+  it("changes the list key for a new search, order, filter, scope or window", async () => {
+    vi.stubGlobal("fetch", async () => page("done"));
 
-    const errors: Error[] = [];
+    const initialProps: PartyListQuery = partyQuery;
 
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-      reactStrictMode: true,
+    const { result, rerender } = renderHook(useCrmParties, {
+      wrapper: QueryProvider,
+      initialProps,
     });
 
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
+    const first = result.current.listKey;
 
-    const filters = [{ value: { z: 1, a: 2 }, id: "extra", label: "raw" }];
+    const queries: PartyListQuery[] = [
+      { ...partyQuery, search: "new" },
+      { ...partyQuery, scope: "churches" },
+      { ...partyQuery, after: "page" },
+      { ...partyQuery, sort: { field: "isWorker", dir: "desc" } },
+      {
+        ...partyQuery,
+        filters: { and: [{ field: "worker", op: "is", value: true }] },
+      },
+    ];
 
-    act(() => result.current.onFiltersChange(filters));
-
-    const entries = () =>
-      getQueryClient()
-        .getQueryCache()
-        .findAll({ queryKey: ["admin", "crm", "records", "infinite"] });
-
-    await waitFor(() => expect(entries()).toHaveLength(2));
-
-    const raw = entries().at(-1)?.queryKey;
-
-    expect(JSON.stringify(raw)).toBe(
-      '["admin","crm","records","infinite",{"filters":[{"value":{"z":1,"a":2},"id":"extra","label":"raw"}],"sorting":[{"id":"lastTouchAt","desc":true}]}]',
-    );
-
-    const permuted = [{ id: "extra", label: "raw", value: { a: 2, z: 1 } }];
-
-    vi.useFakeTimers();
-
-    try {
-      act(() => result.current.onFiltersChange(permuted));
-      act(() => {
-        vi.advanceTimersByTime(250);
-      });
-    } finally {
-      vi.useRealTimers();
+    for (const query of queries) {
+      rerender(query);
+      expect(result.current.listKey).not.toBe(first);
     }
 
-    expect(entries()).toHaveLength(2);
-    expect(entries().at(-1)?.queryKey).toBe(raw);
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-    expect(errors).toEqual([]);
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
   });
 
-  it("returns to every record when a column filter is cleared", async () => {
-    vi.stubGlobal("fetch", recordsFetch());
-    const errors: Error[] = [];
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-      // StrictMode must be the root: React replays effects only beneath it.
-      reactStrictMode: true,
-    });
-
-    const rows = () => result.current.rows;
-
-    await expectRows(rows, errors, ALL_IDS);
-    act(() => result.current.onFiltersChange(ACTIVE));
-    await expectRows(rows, errors, ["rec-1"]);
-    act(() => result.current.onFiltersChange([]));
-    await expectRows(rows, errors, ALL_IDS);
-    expect(errors).toEqual([]);
-  });
-
-  it("goes back to a filter it already showed", async () => {
-    vi.stubGlobal("fetch", recordsFetch());
-    const errors: Error[] = [];
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-      reactStrictMode: true,
-    });
-
-    const rows = () => result.current.rows;
-
-    await expectRows(rows, errors, ALL_IDS);
-    act(() => result.current.onFiltersChange(LAPSED));
-    await expectRows(rows, errors, ["rec-2", "rec-4"]);
-    act(() => result.current.onFiltersChange(ACTIVE));
-    await expectRows(rows, errors, ["rec-1"]);
-    act(() => result.current.onFiltersChange(LAPSED));
-    await expectRows(rows, errors, ["rec-2", "rec-4"]);
-    expect(errors).toEqual([]);
-  });
-
-  it("mounts again over cached records without inserting a row twice", async () => {
-    vi.stubGlobal("fetch", recordsFetch());
-    const errors: Error[] = [];
-
-    const first = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-      reactStrictMode: true,
-    });
-
-    await expectRows(() => first.result.current.rows, errors, ALL_IDS);
-    first.unmount();
-    await act(async () => {
-      await getQueryClient().invalidateQueries();
-    });
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-      reactStrictMode: true,
-    });
-
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-    expect(errors).toEqual([]);
-  });
-
-  it("keeps the first record past page nine and still reaches page ten", async () => {
-    const pages = Array.from({ length: 10 }, (_, page) =>
-      numberedIds(page * 50 + 1, page * 50 + 50).map((id) => ({ id })),
+  it("shows a party only once when the next page repeats it", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.includes("after=")
+        ? Response.json({
+            rows: [partyRow, { ...partyRow, id: "other" }],
+            hasMore: false,
+            nextCursor: null,
+            limit: 50,
+          })
+        : page(partyRow.id, "second"),
     );
 
-    vi.stubGlobal("fetch", pagedRecordsFetch(pages));
-
-    const errors: Error[] = [];
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
+    const { result } = renderHook(() => useCrmParties(partyQuery), {
+      wrapper: QueryProvider,
     });
 
-    const rows = () => result.current.rows;
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.rows.map((row) => row.id)).toEqual([
+      partyRow.id,
+      "other",
+    ]);
+    expect(result.current.cursorFor(0)).toBeNull();
+    expect(result.current.cursorFor(1)).toBe("second");
+  });
 
-    await expectRows(rows, errors, numberedIds(1, 50));
+  it.each(['{"rows":[', '{"rows":"wrong"}'])(
+    "keeps parser details out of the retry message for %s",
+    async (body) => {
+      const client = getQueryClient();
+      const original = client.getDefaultOptions();
+      client.setDefaultOptions({
+        ...original,
+        queries: { ...original.queries, retry: false },
+      });
+      onTestFinished(() => client.setDefaultOptions(original));
+      vi.stubGlobal("fetch", async () => new Response(body));
 
-    for (const last of [100, 150, 200, 250, 300, 350, 400, 450, 500]) {
-      expect(result.current.hasMore).toBe(true);
+      const { result } = renderHook(() => useCrmParties(partyQuery), {
+        wrapper: QueryProvider,
+      });
+
+      await waitFor(() => expect(result.current.tableError).toBeTruthy());
+      expect(result.current.tableError?.message).toBe(
+        "We couldn’t read the records. Try again.",
+      );
+      expect(result.current.tableError?.cause).toBeInstanceOf(Error);
+    },
+  );
+
+  it("stops before page 21 without evicting the first page and exposes the next window", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      const n = Number(
+        new URL(url, "http://localhost").searchParams.get("after"),
+      );
+
+      return page(String(n), String(n + 1));
+    });
+
+    const { result } = renderHook(() => useCrmParties(partyQuery), {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() => expect(result.current.rows[0]?.id).toBe("0"));
+
+    for (let n = 1; n <= 19; n += 1) {
       act(() => result.current.loadMore());
-      await expectRows(rows, errors, numberedIds(1, last));
+      await waitFor(() =>
+        expect(result.current.rows.at(-1)?.id).toBe(String(n)),
+      );
     }
 
     expect(result.current.hasMore).toBe(false);
-  });
-
-  it("never shows a finished, empty list while a new sort loads or arrives", async () => {
-    vi.stubGlobal("fetch", recordsFetch());
-
-    const errors: Error[] = [];
-    const renders: { isLoading: boolean; rows: number; sort?: string }[] = [];
-
-    const { result } = renderHook(
-      () => {
-        const grid = useAdminCrmRecordsInfiniteGrid();
-
-        renders.push({
-          isLoading: grid.isLoading,
-          rows: grid.rows.length,
-          sort: grid.sorting[0]?.id,
-        });
-
-        return grid;
-      },
-      { wrapper: wrapperCapturing(errors) },
-    );
-
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-    act(() =>
-      result.current.onSortingChange([{ id: "displayName", desc: false }]),
-    );
-    await waitFor(() =>
-      expect(
-        getQueryClient().isFetching({ queryKey: ["admin", "crm", "records"] }),
-      ).toBe(0),
-    );
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-
-    expect(renders.some((render) => render.sort === "displayName")).toBe(true);
-    expect(
-      renders.filter((render) => !render.isLoading && render.rows === 0),
-    ).toEqual([]);
-  });
-
-  it("shows a record once, as its first page has it, when it is on two pages", async () => {
-    vi.stubGlobal(
-      "fetch",
-      pagedRecordsFetch([
-        [{ id: "rec-1" }, { id: "rec-2", displayName: "First page" }],
-        [{ id: "rec-2", displayName: "Second page" }, { id: "rec-3" }],
-      ]),
-    );
-
-    const errors: Error[] = [];
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-    });
-
-    const rows = () => result.current.rows;
-
-    await expectRows(rows, errors, ["rec-1", "rec-2"]);
+    expect(result.current.nextWindow).toBe("20");
     act(() => result.current.loadMore());
-    await expectRows(rows, errors, ["rec-1", "rec-2", "rec-3"]);
-    expect(rows()[1]?.displayName).toBe("First page");
-    expect(errors).toEqual([]);
-  });
-
-  it("keeps the shown list's key until the new sort's rows arrive", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) =>
-        Response.json({
-          rows: input.includes("sort=name") ? [{ id: "by-name" }] : RECORDS,
-          hasMore: false,
-          nextCursor: null,
-        }),
-      ),
-    );
-
-    const errors: Error[] = [];
-    const listsByKey = new Map<string, Set<string>>();
-
-    const { result } = renderHook(
-      () => {
-        const grid = useAdminCrmRecordsInfiniteGrid();
-
-        if (grid.rows.length > 0) {
-          const lists = listsByKey.get(grid.listKey) ?? new Set();
-          lists.add(rowIds(grid.rows).join(","));
-          listsByKey.set(grid.listKey, lists);
-        }
-
-        return grid;
-      },
-      { wrapper: wrapperCapturing(errors) },
-    );
-
-    const rows = () => result.current.rows;
-
-    await expectRows(rows, errors, ALL_IDS);
-
-    const updatedAt = result.current.dataUpdatedAt;
-
-    expect(updatedAt).toBeGreaterThan(0);
-    act(() =>
-      result.current.onSortingChange([{ id: "displayName", desc: false }]),
-    );
-    expect(rowIds(rows())).toEqual(ALL_IDS);
-    await expectRows(rows, errors, ["by-name"]);
-    expect([...listsByKey.values()].map((lists) => [...lists])).toEqual([
-      [ALL_IDS.join(",")],
-      ["by-name"],
+    expect(result.current.isFetchingMore).toBe(false);
+    expect(result.current.rows).toHaveLength(20);
+    expect(result.current.rows[0]?.id).toBe("0");
+    expect(result.current.cursorFor(10)).toBe("10");
+    expect(result.current.pageStarts).toEqual([
+      null,
+      ...Array.from({ length: 19 }, (_, i) => String(i + 1)),
     ]);
   });
 
-  it("moves the answer time on a refresh with the same rows, not on a failed next page", async () => {
-    const client = getQueryClient();
-    const defaults = client.getDefaultOptions();
-
-    client.setDefaultOptions({
-      ...defaults,
-      queries: { ...defaults.queries, retry: false },
-    });
-    onTestFinished(() => client.setDefaultOptions(defaults));
-
-    let nextPage = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.includes("after=")) {
-          nextPage += 1;
-
-          return Response.json({ error: "Busy" }, { status: 503 });
-        }
-
-        return Response.json({
-          rows: RECORDS,
-          hasMore: true,
-          nextCursor: "next",
-        });
-      }),
-    );
-
-    const errors: Error[] = [];
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-    });
-
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-
-    const first = result.current.dataUpdatedAt;
-
-    act(() => result.current.loadMore());
-    await waitFor(() =>
-      expect(result.current.refreshError?.message).toBe("Busy"),
-    );
-    expect(nextPage).toBe(1);
-    expect(result.current.dataUpdatedAt).toBe(first);
-
-    await waitFor(() => expect(Date.now()).toBeGreaterThan(first));
-    await act(() => result.current.onRefresh());
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-    expect(result.current.dataUpdatedAt).toBeGreaterThan(first);
-  });
-
-  it("exposes isUpdating while a new filter settles over the previous records (ISM-05)", async () => {
-    const held = Promise.withResolvers<Response>();
-    onTestFinished(() =>
-      held.resolve(
-        Response.json({ rows: [], hasMore: false, nextCursor: null }),
-      ),
-    );
-
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = readFetchUrl(input);
-
-        if (url.includes("status=lapsed")) {
-          return (await held.promise).clone();
-        }
-
-        return Response.json({
-          rows: RECORDS,
-          hasMore: false,
-          nextCursor: null,
-        });
-      }),
-    );
-
-    const errors: Error[] = [];
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-    });
-
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-    expect(result.current.isUpdating).toBe(false);
-
-    act(() => result.current.onFiltersChange(LAPSED));
-
-    await waitFor(() => expect(result.current.isUpdating).toBe(true));
-    expect(result.current.rows).toHaveLength(ALL_IDS.length);
-  });
-
-  it("ignores loadMore while placeholder rows are shown (ISM-05)", async () => {
-    const held = Promise.withResolvers<Response>();
-    onTestFinished(() =>
-      held.resolve(
-        Response.json({ rows: [], hasMore: false, nextCursor: null }),
-      ),
-    );
-
-    const requests: string[] = [];
-
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = readFetchUrl(input);
-
-        requests.push(url);
-
-        if (url.includes("status=lapsed")) {
-          return (await held.promise).clone();
-        }
-
-        return Response.json({
-          rows: RECORDS,
-          hasMore: true,
-          nextCursor: "next",
-        });
-      }),
-    );
-
-    const errors: Error[] = [];
-
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
-    });
-
-    await expectRows(() => result.current.rows, errors, ALL_IDS);
-
-    const beforeCount = requests.filter((url) => url.includes("after=")).length;
-
-    act(() => result.current.onFiltersChange(LAPSED));
-    await waitFor(() => expect(result.current.isUpdating).toBe(true));
-
-    act(() => result.current.loadMore());
-    expect(requests.filter((url) => url.includes("after="))).toHaveLength(
-      beforeCount,
-    );
-  });
-
-  it("lets a refresh finish when the end of the list is reached meanwhile", async () => {
-    const refreshed = Promise.withResolvers<Response>();
-    const requests: { path: string; signal?: AbortSignal | null }[] = [];
-    let refreshing = false;
-
-    const page = (displayName: string) =>
-      Response.json({
-        rows: [{ id: "rec-1", displayName }],
-        hasMore: true,
-        nextCursor: "next",
+  it.each([
+    ["cut JSON", 200, "application/json", '{"rows":['],
+    ["HTML", 200, "text/html", "<!doctype html><h1>Bad gateway</h1>"],
+    ["409", 409, "application/json", '{"error":"Conflict"}'],
+  ])(
+    "reloads the window from its first page on Retry after %s on page 2",
+    async (_label, status, contentType, body) => {
+      const client = getQueryClient();
+      const original = client.getDefaultOptions();
+      client.setDefaultOptions({
+        ...original,
+        queries: { ...original.queries, retryDelay: 0 },
       });
+      onTestFinished(() => client.setDefaultOptions(original));
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (path: string, init?: RequestInit) => {
-        requests.push({ path, signal: init?.signal });
+      let failNext = true;
+      const seen: (string | null)[] = [];
 
-        if (path.includes("after=")) {
-          return Response.json({
-            rows: [{ id: "rec-2" }],
-            hasMore: false,
-            nextCursor: null,
+      vi.stubGlobal("fetch", async (url: string) => {
+        const after = new URL(url, "http://localhost").searchParams.get(
+          "after",
+        );
+
+        seen.push(after);
+
+        if (after === "page-2" && failNext) {
+          return new Response(body, {
+            status,
+            headers: { "content-type": contentType },
           });
         }
 
-        return refreshing ? await refreshed.promise : page("Before");
-      }),
+        return after === "page-2" ? page("two", null) : page("one", "page-2");
+      });
+
+      const { result } = renderHook(() => useCrmParties(partyQuery), {
+        wrapper: QueryProvider,
+      });
+
+      await waitFor(() => expect(result.current.rows[0]?.id).toBe("one"));
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.tableError).toBeTruthy());
+      expect(result.current.rows).toEqual([]);
+      expect(result.current.refreshError).toBeNull();
+
+      failNext = false;
+      const beforeRetry = seen.length;
+      act(() => result.current.onRetry());
+      await waitFor(() => expect(result.current.rows[0]?.id).toBe("one"));
+      expect(result.current.tableError).toBeNull();
+      expect(seen.slice(beforeRetry)).toEqual([null]);
+    },
+  );
+
+  it.each([
+    [
+      "wrong shape",
+      200,
+      '{"rows":[{"id":1}],"limit":50,"hasMore":true,"nextCursor":null}',
+    ],
+    ["500", 500, '{"error":"Failed to load CRM records."}'],
+  ])(
+    "keeps loaded rows and retries only page 2 after %s on page 2",
+    async (_label, status, body) => {
+      const client = getQueryClient();
+      const original = client.getDefaultOptions();
+      client.setDefaultOptions({
+        ...original,
+        queries: { ...original.queries, retryDelay: 0 },
+      });
+      onTestFinished(() => client.setDefaultOptions(original));
+
+      let failNext = true;
+      const seen: (string | null)[] = [];
+
+      vi.stubGlobal("fetch", async (url: string) => {
+        const after = new URL(url, "http://localhost").searchParams.get(
+          "after",
+        );
+
+        seen.push(after);
+
+        if (after === "page-2" && failNext) {
+          return new Response(body, {
+            status,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        return after === "page-2" ? page("two", null) : page("one", "page-2");
+      });
+
+      const { result } = renderHook(() => useCrmParties(partyQuery), {
+        wrapper: QueryProvider,
+      });
+
+      await waitFor(() => expect(result.current.rows[0]?.id).toBe("one"));
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.refreshError).toBeTruthy());
+      expect(result.current.tableError).toBeNull();
+      expect(result.current.rows.map((row) => row.id)).toEqual(["one"]);
+
+      failNext = false;
+      const beforeRetry = seen.length;
+      act(() => result.current.onRetry());
+      await waitFor(() =>
+        expect(result.current.rows.map((row) => row.id)).toEqual([
+          "one",
+          "two",
+        ]),
+      );
+      expect(result.current.refreshError).toBeNull();
+      expect(seen.slice(beforeRetry)).toEqual(["page-2"]);
+    },
+  );
+
+  it("retries only the failed earlier page without loading the next page", async () => {
+    const client = getQueryClient();
+    const original = client.getDefaultOptions();
+    client.setDefaultOptions({
+      ...original,
+      queries: { ...original.queries, retryDelay: 0 },
+    });
+    onTestFinished(() => client.setDefaultOptions(original));
+
+    let failEarlier = true;
+    const seen: (string | null)[] = [];
+
+    vi.stubGlobal("fetch", async (url: string) => {
+      const after = new URL(url, "http://localhost").searchParams.get("after");
+      seen.push(after);
+
+      if (after === "page-1") {
+        return failEarlier
+          ? Response.json({ error: "Unavailable" }, { status: 500 })
+          : page("one", "page-2");
+      }
+
+      if (after === "page-2") {
+        return page("two", "page-3");
+      }
+
+      return page("three", null);
+    });
+
+    const { result } = renderHook(
+      () => useCrmParties({ ...partyQuery, after: "page-2" }, ["page-1"]),
+      { wrapper: QueryProvider },
     );
 
-    const errors: Error[] = [];
+    await waitFor(() => expect(result.current.rows[0]?.id).toBe("two"));
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.hasEarlier).toBe(true);
 
-    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
-      wrapper: wrapperCapturing(errors),
+    act(() => result.current.loadEarlier());
+    await waitFor(() => expect(result.current.refreshError).toBeTruthy());
+    expect(result.current.tableError).toBeNull();
+    expect(result.current.rows.map((row) => row.id)).toEqual(["two"]);
+
+    failEarlier = false;
+    const beforeRetry = seen.length;
+    act(() => result.current.onRetry());
+    await waitFor(() =>
+      expect(result.current.rows.map((row) => row.id)).toEqual(["one", "two"]),
+    );
+    expect(result.current.refreshError).toBeNull();
+    expect(seen.slice(beforeRetry)).toEqual(["page-1"]);
+  });
+
+  it("reloads the window from the earlier page when a new row shifts its seam", async () => {
+    const names = Array.from(
+      { length: 100 },
+      (_, index) => `Row ${String(index + 1).padStart(3, "0")}`,
+    );
+
+    vi.stubGlobal("fetch", async (url: string) => {
+      const after = new URL(url, "http://localhost").searchParams.get("after");
+      const start = after ? names.indexOf(after) + 1 : 0;
+      const slice = names.slice(start, start + 50);
+      const hasMore = start + 50 < names.length;
+
+      return Response.json({
+        rows: slice.map((name) => ({
+          ...partyRow,
+          id: name,
+          displayName: name,
+        })),
+        limit: 50,
+        hasMore,
+        nextCursor: hasMore ? (slice.at(-1) ?? null) : null,
+      });
     });
 
-    const rows = () => result.current.rows;
+    const { result } = renderHook(
+      () => useCrmParties({ ...partyQuery, after: "Row 050" }, [null]),
+      { wrapper: QueryProvider },
+    );
 
-    await expectRows(rows, errors, ["rec-1"]);
-    refreshing = true;
+    await waitFor(() => expect(result.current.rows).toHaveLength(50));
+    expect(result.current.rows[0]?.id).toBe("Row 051");
 
-    let refresh = Promise.resolve();
+    names.splice(10, 0, "Row 010 new");
 
-    act(() => {
-      refresh = result.current.onRefresh();
-    });
-    await waitFor(() => expect(requests).toHaveLength(2));
+    act(() => result.current.loadEarlier());
+    await waitFor(() =>
+      expect(result.current.rows.map((row) => row.id)).toEqual(
+        names.slice(0, 100),
+      ),
+    );
+    expect(result.current.hasMore).toBe(true);
+
     act(() => result.current.loadMore());
-    expect(requests[1]?.signal?.aborted).toBe(false);
-    await act(async () => {
-      refreshed.resolve(page("After"));
-      await refresh;
-    });
-    await waitFor(() => expect(rows()[0]?.displayName).toBe("After"));
-    expect(requests).toHaveLength(2);
-
-    act(() => result.current.loadMore());
-    await expectRows(rows, errors, ["rec-1", "rec-2"]);
+    await waitFor(() =>
+      expect(result.current.rows.map((row) => row.id)).toEqual(names),
+    );
+    expect(new Set(result.current.rows.map((row) => row.id)).size).toBe(101);
   });
 });

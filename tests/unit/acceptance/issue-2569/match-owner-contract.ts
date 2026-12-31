@@ -51,6 +51,16 @@ export const idsIn = (found: PersonFound): readonly string[] => {
     : found.records.map(({ id }) => id);
 };
 
+export const asItIsNow = async (
+  owner: Pick<CrmPeopleOwner, "revisionsOf">,
+  tenantId: string,
+  id: string,
+) => {
+  const [revision] = await owner.revisionsOf({ tenantId, recordIds: [id] });
+
+  return { id, revision: revision ?? "gone" };
+};
+
 export function describeMatchOwnerContract(
   name: string,
   setup: () => Promise<MatchWorld>,
@@ -223,7 +233,7 @@ export function describeMatchOwnerContract(
             record:
               recordId === undefined
                 ? undefined
-                : { id: recordId, revision: "r" },
+                : await asItIsNow(world.owner, world.acting.tenantId, recordId),
             separateFrom,
           },
         ],

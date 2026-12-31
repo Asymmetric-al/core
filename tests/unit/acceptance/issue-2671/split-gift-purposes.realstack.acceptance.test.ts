@@ -3,23 +3,13 @@ import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-import { z } from "zod";
 
 import type { Database } from "@asym/database/types";
 
 import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
-import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
-import type {
-  DonorPortalDonationRow,
-  DonorPostedGiftLine,
-} from "../../../../packages/api/src/donor-portal/model";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
-import {
-  readInteger,
-  readRow,
-  readRowId,
-  readRows,
-} from "../issue-2681/postgres-result";
+import { giftPageOf, portalDonations } from "./donor-portal-gifts";
+import { readInteger, readRow, readRowId } from "../issue-2681/postgres-result";
 import { ledgerKit } from "../issue-2681/void-order-line-names-harness";
 import {
   asCaller,
@@ -31,22 +21,6 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
-
-const donationRow = z.custom<DonorPortalDonationRow>(
-  (value) => z.looseObject({ id: z.string() }).safeParse(value).success,
-);
-
-const postedLine = z.custom<DonorPostedGiftLine>(
-  (value) =>
-    z.looseObject({ posted_gift_id: z.string() }).safeParse(value).success,
-);
-
-const giftPage = z.array(
-  z.looseObject({
-    donation: donationRow.nullable(),
-    posted_lines: z.array(postedLine),
-  }),
-);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the split gift database",
@@ -66,69 +40,8 @@ describe.skipIf(!ADMIN_URL)(
 
     type Login = Awaited<ReturnType<typeof kit.login>>;
 
-    async function giftPageOf(who: Login) {
-      const page = await asCaller(
-        db,
-        who,
-        "select donation, posted_lines from public.donor_own_gift_page('',100)",
-      );
-
-      expect(page.ok, page.message).toBe(true);
-
-      return readRows(page.rows);
-    }
-
-    async function portalDonations(who: Login) {
-      const rows = giftPage.parse(await giftPageOf(who));
-
-      const { donations } = buildDonorPortalSnapshot({
-        profile: {
-          id: who.user,
-          email: null,
-          first_name: null,
-          last_name: null,
-          display_name: null,
-          full_name: null,
-          phone: null,
-          avatar_url: null,
-        },
-        donor: {
-          id: "donor",
-          tenant_id: who.tenant,
-          name: null,
-          email: null,
-          phone: null,
-          mobile: null,
-          preferred_contact: null,
-          avatar_url: null,
-          location: null,
-          status: null,
-          giving_preferences: null,
-          total_given: null,
-          first_gift_date: null,
-          last_gift_date: null,
-          last_gift_amount: null,
-          gift_count: null,
-          frequency: null,
-          joined_date: null,
-          receipt_email_frequency: null,
-          default_update_frequency: null,
-          preferred_language: null,
-          do_not_contact: null,
-          do_not_email: null,
-          has_active_pledge: null,
-        },
-        pledges: [],
-        feedPreferences: null,
-        donations: rows.flatMap((row) => row.donation ?? []),
-        postedGiftLines: rows.flatMap((row) => row.posted_lines),
-      });
-
-      return donations;
-    }
-
     async function portalGifts(who: Login) {
-      return (await portalDonations(who)).map((gift) => ({
+      return (await portalDonations(db, who)).map((gift) => ({
         id: gift.id,
         shownAs: gift.designation.name,
         cents: gift.amountCents,
@@ -482,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await kit.correct(admin, one.id, "imported_void", {});
 
-          await expect(portalDonations(owner)).resolves.toMatchObject([
+          await expect(portalDonations(db, owner)).resolves.toMatchObject([
             {
               id: one.id,
               status: "Voided",
@@ -537,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
           const read: [string, unknown[]][] = [];
 
           for (const [kind, who] of logins) {
-            const lines = (await giftPageOf(who)).map(
+            const lines = (await giftPageOf(db, who)).map(
               (row) => row.posted_lines,
             );
 

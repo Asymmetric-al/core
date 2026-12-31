@@ -232,6 +232,10 @@ function answer(path: string, init: RequestInit) {
       return Response.json({ messages: [] });
     }
 
+    if (match && path === `${base}/conversations/${match.id}/email-reply`) {
+      return Response.json({ enabled: false });
+    }
+
     if (match && path === `${base}/conversations/${match.id}`) {
       return fixture.pendingDetails.has(match.id)
         ? detailReply.promise

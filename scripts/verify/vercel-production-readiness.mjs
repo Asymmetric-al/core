@@ -17,6 +17,7 @@ import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { run } from "../lib/run-command.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
+const ADMIN_PRODUCTION_ORIGIN = "https://admin.asymmetric.al";
 
 const isNonEmpty = (value) => typeof value === "string" && value.length > 0;
 const hasPrefix = (prefix) => (value) => value.startsWith(prefix);
@@ -106,6 +107,12 @@ const stampKey = (key) =>
     (value) => Buffer.byteLength(value, "utf-8") >= 32,
   );
 
+const agentConnections = required(
+  "AGENT_CONNECTIONS_ENABLED",
+  "must be true or false",
+  isBooleanString,
+);
+
 const pathRequirements = {
   admin: [stampKey("FRONT_STAMP_KEY")],
   missionary: [stampKey("FRONT_STAMP_KEY")],
@@ -174,7 +181,7 @@ export const PROJECTS = [
     key: "admin",
     project: "admin",
     vercelConfigPath: "apps/admin/vercel.json",
-    healthUrl: "https://admin.asymmetric.al/api/health",
+    healthUrl: `${ADMIN_PRODUCTION_ORIGIN}/api/health`,
     requiredEnv: [
       ...COMMON_REQUIRED_ENV,
       required(
@@ -543,9 +550,24 @@ export function summarizeProjectReadiness({
   const resolvedEnvTypes = envTypes ?? {};
   const paths = pathMode(resolvedEnvValues) || requestedPaths;
 
-  const requirements = paths
-    ? [...project.requiredEnv, ...pathRequirements[project.key]]
-    : project.requiredEnv;
+  const requirements = [...project.requiredEnv];
+
+  if (paths) {
+    requirements.push(...pathRequirements[project.key]);
+  }
+
+  if (
+    project.key === "donor" &&
+    resolvedEnvValues.AGENT_CONNECTIONS_ENABLED === "true"
+  ) {
+    requirements.push(
+      required(
+        "AGENT_CONNECTIONS_ISSUER",
+        `must be exactly ${ADMIN_PRODUCTION_ORIGIN}, with no slash or space at the end`,
+        (value) => value === ADMIN_PRODUCTION_ORIGIN,
+      ),
+    );
+  }
 
   const missingEnv = unique([
     ...missingEnvKeys(resolvedEnvKeys, requirements),
@@ -558,7 +580,11 @@ export function summarizeProjectReadiness({
   ]);
 
   const invalidEnv = [
-    ...invalidEnvValues(resolvedEnvValues, requirements, resolvedEnvTypes),
+    ...invalidEnvValues(
+      resolvedEnvValues,
+      [...requirements, agentConnections],
+      resolvedEnvTypes,
+    ),
     ...turnstileTestingEnv(resolvedEnvValues),
   ];
 
@@ -566,7 +592,7 @@ export function summarizeProjectReadiness({
     resolvedEnvKeys,
     resolvedEnvValues,
     resolvedEnvTypes,
-    requirements,
+    [...requirements, agentConnections],
   );
 
   const deploymentForCommit = deployments.find(
@@ -618,24 +644,53 @@ export function summarizeProjectReadiness({
     healthReleaseMatches,
     pathMode: paths,
     configuredPaths: pathMode(resolvedEnvValues),
+    configuredAgentConnections: unreadableEnv.includes(agentConnections.key)
+      ? null
+      : resolvedEnvValues.AGENT_CONNECTIONS_ENABLED === "true",
     productionBranch: productionBranch ?? "",
     productionGitDeployments,
     vercelConfigPath: project.vercelConfigPath,
   };
 }
 
+function switchProblem(name, states) {
+  return states.every(([, isOn]) => isOn === states[0]?.[1])
+    ? []
+    : [
+        `${name} differs across projects: ${states
+          .map(([key, isOn]) => `${key} ${isOn ? "on" : "off"}`)
+          .join(", ")}`,
+      ];
+}
+
 export function crossProjectSwitchProblem(reports) {
-  const states = reports.map(
-    (report) => `${report.key} ${report.configuredPaths ? "on" : "off"}`,
+  const connections = reports.filter((report) =>
+    ["admin", "donor"].includes(report.key),
   );
 
-  const agree = reports.every(
-    (report) => report.configuredPaths === reports[0]?.configuredPaths,
-  );
+  const hidden = connections
+    .filter((report) => report.configuredAgentConnections === null)
+    .map((report) => report.key);
 
-  return agree
-    ? null
-    : `CORE_SERVE_UNDER_PATHS differs across projects: ${states.join(", ")}`;
+  const problems = [
+    ...switchProblem(
+      "CORE_SERVE_UNDER_PATHS",
+      reports.map((report) => [report.key, report.configuredPaths]),
+    ),
+    ...(hidden.length === 0
+      ? switchProblem(
+          "AGENT_CONNECTIONS_ENABLED",
+          connections.map((report) => [
+            report.key,
+            report.configuredAgentConnections,
+          ]),
+        )
+      : [
+          `AGENT_CONNECTIONS_ENABLED can't be read on ${hidden.join(" and ")}; it is no secret, so save it as plain text`,
+        ]),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
 }
 
 export function readinessExitCode(reports) {
@@ -778,17 +833,17 @@ export function formatReadinessReport({ commit, reports }) {
     lines.push("");
   }
 
-  const switchProblem = crossProjectSwitchProblem(reports);
+  const differing = crossProjectSwitchProblem(reports);
 
-  if (switchProblem) {
-    lines.push(`Switch: ${switchProblem}`, "");
+  if (differing) {
+    lines.push(`Switch: ${differing}`, "");
   }
 
   const blocked = [
     ...reports
       .filter((report) => !report.ready)
       .map((report) => report.project),
-    ...(switchProblem ? ["switch differs"] : []),
+    ...(differing ? ["switch differs"] : []),
   ];
 
   lines.push(

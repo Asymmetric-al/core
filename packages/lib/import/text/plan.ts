@@ -3,6 +3,7 @@ import {
   createBlankTest,
   createCellReading,
   createColumnsReader,
+  createOptionReader,
   createNumberTest,
   doubtOf,
   rulesInUse,
@@ -11,6 +12,7 @@ import type {
   ColumnFindings,
   ColumnRules,
   ColumnWait,
+  OptionColumn,
   IdentifierHeader,
 } from "../cells";
 import { deepFreeze } from "./deep-freeze";
@@ -111,7 +113,14 @@ function mapColumns(
   { target, columns }: Pick<ImportText, "target" | "columns">,
   mapping: ImportPlanMapping,
   longest: ReadonlyMap<number, number>,
+  optionColumns: readonly OptionColumn[] = [],
 ): Map<number, MappedColumn> | null {
+  const options = new Map<number, OptionColumn | undefined>();
+
+  for (const choice of optionColumns) {
+    options.set(choice.column, options.has(choice.column) ? undefined : choice);
+  }
+
   const fields = new Map(target.fields.map((field) => [field.key, field]));
   const mapped = new Map<number, MappedColumn>();
   const undecided = new Map(columns.map((column) => [column.ordinal, column]));
@@ -128,8 +137,14 @@ function mapColumns(
         return null;
       }
 
+      const choices = options.get(column);
+
       mapped.set(column, {
         field,
+        ...(field.kind === "option" &&
+          choices?.field === key && {
+            readOption: createOptionReader(choices),
+          }),
         longest: longest.get(column) ?? 0,
         isBlank: createBlankTest(rules?.blankTokens),
       });
@@ -288,6 +303,7 @@ export async function planInParts<Code extends string>(
     mapping,
     requiredFields,
     revisions,
+    optionColumns,
     includeFileCells = false,
   }: ImportStagedPlanReview,
 ): Promise<
@@ -333,7 +349,7 @@ export async function planInParts<Code extends string>(
     excludedRows: [],
   });
 
-  const mapped = mapColumns(summary, inputs.mapping, longest);
+  const mapped = mapColumns(summary, inputs.mapping, longest, optionColumns);
 
   const staged =
     mapped === null

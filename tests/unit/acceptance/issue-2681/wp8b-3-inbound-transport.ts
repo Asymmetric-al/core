@@ -88,13 +88,16 @@ export function dispatchTransport(
                 "mark_tenant_email_settings_inbound_proven",
                 "inbound_email_dispatch_state",
                 "inbound_email_record_dispatch_body",
+                "inbound_email_record_dispatch_reply_body",
                 "inbound_email_review_dispatch",
                 "inbound_email_route_dispatch",
                 "inbound_email_ensure_routing_review",
                 "inbound_email_record_body",
+                "inbound_email_record_reply_to",
                 "inbound_email_record_routing_failure",
                 "inbound_email_record_attachments",
                 "inbound_email_release_dispatch",
+                "inbound_email_answered_inbox",
                 "inbound_email_route_to_support_hub",
                 "inbound_email_link_support_message",
                 "record_tenant_email_provider_facts",
@@ -125,8 +128,10 @@ export function dispatchTransport(
           "email_inbound_messages",
           "tenants",
           "tenant_email_settings",
+          "support_conversations",
           "support_messages",
           "support_inboxes",
+          "support_inbound_routes",
         ].includes(table)
       ) {
         throw new Error(`Unexpected dispatch table ${pathname}`);

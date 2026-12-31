@@ -1,9 +1,11 @@
 import { readOrganizationName } from "@asym/api/auth/organization-name";
 import { readRegistrationSite } from "@asym/api/auth/website-hand-off";
 import { requireAnonymousVisitor } from "@asym/auth/auth-screen";
+import { readServerAccountTenantState } from "@asym/auth/tenant-server";
 import { serverEnv } from "@asym/env";
 import { RegisterScreen } from "@asym/ui/components/auth/RegisterScreen";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 import type { Metadata } from "next";
 
@@ -31,6 +33,10 @@ export default async function RegisterPage({
     appId: "donor",
     searchParams: await searchParams,
   });
+
+  if ((await readServerAccountTenantState()).kind === "valid") {
+    redirect(hrefWithNext("/login", nextPath));
+  }
 
   const closed = Object.is(serverEnv.DEMO_ONLY_LOGIN, true);
 

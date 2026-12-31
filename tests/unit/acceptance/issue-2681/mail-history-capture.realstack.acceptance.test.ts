@@ -44,6 +44,7 @@ const UNRECORDED = [
   "auth_registration",
   "auth_invitation",
   "auth_account_claim",
+  "auth_sign_in",
 ];
 
 const FROZEN_WITHOUT_HISTORY = [
@@ -54,8 +55,9 @@ const FROZEN_WITHOUT_HISTORY = [
 
 const HISTORY_NOT_DECIDED_YET = [
   ["newsletter", "newsletter_recipient", "membership"],
-  ["support_reply", "support_reply", "conversation"],
 ];
+
+const SUPPORT_REPLY = ["support_reply", "support_reply", "conversation"];
 
 const TO_A_LOGIN = [...ALERTS, ...ACCOUNT_ACCESS];
 
@@ -78,6 +80,7 @@ const RECIPIENT_KINDS = new Map([
   ["test_send", "typed"],
   ["auth_invitation", "typed"],
   ["auth_address_change_new", "typed"],
+  ["auth_sign_in", "typed"],
 ]);
 
 const DIGEST = "a".repeat(64);
@@ -285,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
         ...readText(readRow(rows[0]).definition).matchAll(/'([a-z_]+)'::text/g),
       ].map((match) => match[1]);
 
-      expect(allowed).toHaveLength(20);
+      expect(allowed).toHaveLength(21);
       expect(
         new Set([
           ...OFFICIAL,
@@ -293,6 +296,7 @@ describe.skipIf(!ADMIN_URL)(
           ...UNRECORDED,
           ...FROZEN_WITHOUT_HISTORY.map(([purpose]) => purpose),
           ...HISTORY_NOT_DECIDED_YET.map(([purpose]) => purpose),
+          SUPPORT_REPLY[0],
         ]),
       ).toEqual(new Set(allowed));
     });
@@ -492,6 +496,12 @@ describe.skipIf(!ADMIN_URL)(
         await expect(copyAs(kinds)).rejects.toThrow("case not found");
       },
     );
+
+    it("stores no reply that Support Hub did not take for sending", async () => {
+      await expect(copyAs(SUPPORT_REPLY)).rejects.toThrow(
+        "support_reply_not_found",
+      );
+    });
 
     it("records the outcome that is already known when the mail opens", async () => {
       await open(

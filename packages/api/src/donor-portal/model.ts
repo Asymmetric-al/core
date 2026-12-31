@@ -585,11 +585,7 @@ function donationPurposes(
   });
 }
 
-function postedPurposes(
-  lines: DonorPostedGiftLine[],
-  giftCents: number,
-): GiftPurposes {
-  const given = postedGivenLines(lines);
+function givenPurposes(given: GivenLines, giftCents: number): GiftPurposes {
   const line = linesWithMoney(given)[0]?.line;
 
   return giftPurposes(given, giftCents, {
@@ -597,6 +593,45 @@ function postedPurposes(
     missionary: lineMissionary(line),
     fund: lineFund(line),
   });
+}
+
+function postedPurposes(
+  lines: DonorPostedGiftLine[],
+  giftCents: number,
+): GiftPurposes {
+  return givenPurposes(postedGivenLines(lines), giftCents);
+}
+
+export type ShownGiftPurposes = {
+  label: string;
+  purposes: { name: string; amountCents: number | null }[];
+  feeCoverCents: number;
+};
+
+export function shownGiftPurposes(gift: {
+  lines: (DonorGiftLine & { given_amount_cents: number })[];
+  feeCoverCents: number;
+  amountCents: number;
+}): ShownGiftPurposes {
+  const shown = givenPurposes(
+    {
+      lines: gift.lines.map((line) => ({
+        line,
+        cents: line.given_amount_cents,
+      })),
+      feeCoverCents: gift.feeCoverCents,
+    },
+    gift.amountCents,
+  );
+
+  return {
+    label: shown.designation.name,
+    purposes: (shown.purposes ?? []).map(({ name, amountCents }) => ({
+      name,
+      amountCents,
+    })),
+    feeCoverCents: shown.feeCoverCents ?? 0,
+  };
 }
 
 function designationFromPledge(

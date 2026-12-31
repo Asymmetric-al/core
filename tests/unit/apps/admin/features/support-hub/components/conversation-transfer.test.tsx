@@ -5,7 +5,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   renderHook,
   screen,
   waitFor,
@@ -14,10 +13,8 @@ import {
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 import { useSelectedSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation";
 import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
-import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
 import {
   forgetSupportWrites,
   useAddSupportPrivateNote,
@@ -25,13 +22,22 @@ import {
   useTransferSupportConversation,
 } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { focusManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-import type { SupportMessage } from "../../../../../../../apps/admin/features/support-hub/types";
+import {
+  ask,
+  base,
+  desk,
+  DRAFT,
+  gone,
+  keptInBrowser,
+  message,
+  mount,
+  other,
+  SECRET,
+  send,
+  transfers,
+} from "../conversation-transfer-fixture";
 import { supportConversation } from "../support-conversation";
 import { pendingSupportResponse, supportQueries } from "../support-fixture";
-
-const base = `/api/admin/support/conversations/${supportConversation.id}`;
-const SECRET = "Something only a carer should read";
-const other = { ...supportConversation, id: "conv-2", subject: "Another" };
 
 const detailRead = {
   queryKey: keys.conversation(supportConversation.id),
@@ -39,112 +45,6 @@ const detailRead = {
 };
 
 const denied = () => Response.json({ error: "Denied" }, { status: 403 });
-
-const message: SupportMessage = {
-  id: "message-1",
-  tenantId: supportConversation.tenantId,
-  conversationId: supportConversation.id,
-  type: "system",
-  direction: "inbound",
-  isPrivate: true,
-  deliveryState: "stored",
-  author: {
-    id: "fixture-agent",
-    role: "agent",
-    name: "Alex",
-    email: "staff@example.test",
-    avatarUrl: null,
-  },
-  body: { json: null, html: "", text: SECRET },
-  attachments: [],
-  emailHeaders: null,
-  outboundSendLogId: null,
-  inboundEmailId: null,
-  postedAt: supportConversation.lastMessageAt,
-  createdAt: supportConversation.createdAt,
-  updatedAt: supportConversation.updatedAt,
-};
-
-const gone = () =>
-  Response.json(
-    {
-      error: "This conversation was transferred and is no longer in Support.",
-      code: "SUPPORT_CONVERSATION_TRANSFERRED",
-    },
-    { status: 410 },
-  );
-
-function mount(layout: "inline" | "sheet" = "inline") {
-  const { client, staffWrapper: Staff, fetchSupport } = supportQueries();
-  const onClose = vi.fn<() => void>();
-
-  client.setQueryData(keys.agents, []);
-  client.setQueryData(
-    keys.conversation(supportConversation.id),
-    supportConversation,
-  );
-  client.setQueryData(keys.conversations, {
-    conversations: [supportConversation, other],
-  });
-  client.setQueryData(keys.messages(supportConversation.id), [message]);
-  client.setQueryData([...keys.reportsAll, "overview"], { total: 2 });
-  client.setQueryData(keys.cannedResponses, []);
-  client.setQueryData(keys.macros, []);
-  client.setQueryData(keys.labels, []);
-  client.setQueryData(keys.teams, []);
-  client.setQueryData(keys.inboxSettings, []);
-
-  const detail = (conversationId: string | null) =>
-    layout === "inline" && conversationId === null ? null : (
-      <ConversationDetail
-        conversationId={conversationId}
-        onClose={onClose}
-        layout={layout}
-      />
-    );
-
-  const { rerender } = render(detail(supportConversation.id), {
-    wrapper: ({ children }) => (
-      <Staff>
-        <SupportFailureRecoveryProvider>
-          {children}
-        </SupportFailureRecoveryProvider>
-      </Staff>
-    ),
-  });
-
-  return {
-    client,
-    fetchSupport,
-    onClose,
-    select: (id: string | null) => rerender(detail(id)),
-  };
-}
-
-async function ask() {
-  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-  fireEvent.click(
-    await screen.findByRole("menuitem", {
-      name: "Transfer to Member Care & Seal",
-    }),
-  );
-
-  return await screen.findByRole("alertdialog", {
-    name: "Transfer to Member Care & Seal?",
-  });
-}
-
-function send(dialog: HTMLElement) {
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Transfer & seal" }),
-  );
-}
-
-function transfers(fetchSupport: ReturnType<typeof mount>["fetchSupport"]) {
-  return fetchSupport.mock.calls.filter(
-    ([path]) => path === `${base}/transfer`,
-  );
-}
 
 async function startTransfer(layout: "inline" | "sheet" = "inline") {
   const view = mount(layout);
@@ -278,14 +178,12 @@ describe("Transfer to Member Care & Seal", () => {
       );
       expect(document.body.textContent).not.toMatch(/care|seal/iu);
       expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
-      expect(
-        JSON.stringify(
-          client
-            .getQueryCache()
-            .getAll()
-            .map(({ state }) => state.data),
-        ),
-      ).not.toContain(SECRET);
+
+      const kept = keptInBrowser({ client });
+
+      expect(kept).not.toContain(SECRET);
+      expect(kept).not.toContain(DRAFT);
+      expect(kept).not.toContain(desk.target.to);
       expect(client.getQueryData(keys.conversations)).toEqual({
         conversations: [other],
       });

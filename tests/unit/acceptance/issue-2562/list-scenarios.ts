@@ -373,6 +373,7 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
           { name: "draft", status: "draft" },
           { name: "checking_file", status: "checking_file" },
           { name: "ready_to_review", status: "ready_to_review", rows: 1 },
+          { name: "discarded", status: "discarded" },
           { name: "waiting_to_start", status: "waiting_to_start", rows: 1 },
           { name: active, status: active, rows: 1 },
           { name: "done", status: "done", rows: 1, added: 1 },

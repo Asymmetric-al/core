@@ -257,13 +257,15 @@ test("protected content and an open draft disappear from screen and print until 
     .locator("main h1")
     .filter({ hasText: "Mission Control" });
 
-  const field = page.getByPlaceholder("Search pages…");
+  const field = page.getByPlaceholder("Search pages and records…");
   const draft = "Unfinished staff search";
 
   const [signal] = await Promise.all([
     page.waitForResponse((response) => isActivitySignal(response.request())),
     page
-      .getByRole("button", { name: "Search pages in Mission Control" })
+      .getByRole("button", {
+        name: "Search pages and records in Mission Control",
+      })
       .click(),
   ]);
 
@@ -334,13 +336,15 @@ const SESSION_EXPIRED = {
 };
 
 async function openDraft(page: Page) {
-  const field = page.getByPlaceholder("Search pages…");
+  const field = page.getByPlaceholder("Search pages and records…");
   const draft = "Unfinished staff search";
 
   const [signal] = await Promise.all([
     page.waitForResponse((response) => isActivitySignal(response.request())),
     page
-      .getByRole("button", { name: "Search pages in Mission Control" })
+      .getByRole("button", {
+        name: "Search pages and records in Mission Control",
+      })
       .click(),
   ]);
 
@@ -390,7 +394,7 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
       seen.push({
         media: matchMedia("print").matches ? "print" : "screen",
         shell: visible("main h1"),
-        draft: visible('input[placeholder="Search pages…"]'),
+        draft: visible('input[placeholder="Search pages and records…"]'),
       });
       event.preventDefault();
     });

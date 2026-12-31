@@ -1,8 +1,5 @@
 import { safeNextParam } from "@asym/auth/demo-login";
-import {
-  donorAccountOrigin,
-  isDonorAccountZoneSet,
-} from "@asym/auth/donor-account-zone";
+import { isDonorAccountZoneSet } from "@asym/auth/donor-account-zone";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -12,7 +9,6 @@ import {
   isPublicReleaseAdmissionOn,
 } from "@asym/auth/release-admission";
 import { readAccountTenantState } from "@asym/auth/request-headers";
-import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { rpcArgs } from "@asym/database/types";
 import { isPublicSiteScreen } from "@asym/lib/cms/public-page";
@@ -25,16 +21,17 @@ import {
 import { z } from "zod";
 
 import { isGuestGivingOpen } from "../donate/guest/giving-open";
-import {
-  readDonorAccountLabel,
-  readOrganizationAccountSite,
-} from "../identity/protected-links";
+import { readOrganizationAccountSite } from "../identity/protected-links";
+
+import { ownDonorOrigin } from "./donor-account-origin";
 import { doorwayResponse } from "./doorway-page";
 
 import {
   CANONICAL_UUID,
+  coreDonorOrigin,
   homeReturnUrl,
   publicPath,
+  readVerifiedWebsite,
   publicReturnUrl,
 } from "../cms/public/website-links";
 
@@ -179,7 +176,7 @@ function entryCookie(name: string, value: string, seconds: number): string {
 
 export const endEntryGift = () => entryCookie(ENTRY_GIFT_COOKIE, "", 0);
 
-function readCookieValue(request: Request, name: string): string | null {
+export function readCookieValue(request: Request, name: string): string | null {
   const found = (request.headers.get("cookie") ?? "")
     .split(";")
     .map((part) => part.trim())
@@ -240,27 +237,6 @@ function isForeignTo(request: Request, tenantId: string): boolean {
 const leavesSharedAddress = (request: Request) =>
   isDonorAccountZoneSet() &&
   readAccountTenantState(request.headers).kind === "absent";
-
-async function ownDonorOrigin(tenantId: string): Promise<string | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const timedOut = new Promise<null>((resolve) => {
-    timer = setTimeout(resolve, VERIFIED_NAME_TIMEOUT_MS, null);
-  });
-
-  try {
-    const label = await Promise.race([
-      readDonorAccountLabel(tenantId),
-      timedOut,
-    ]);
-
-    return label === null ? null : donorAccountOrigin(label);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 const tryAgainResponse = (href: string) =>
   doorwayResponse(
@@ -519,4 +495,32 @@ export async function handOffGET(request: Request): Promise<Response> {
     ),
     endEntryGift(),
   ]);
+}
+
+export async function readWebsiteAccount(host: string): Promise<{
+  siteId: string;
+  accountOrigin: string | null;
+} | null> {
+  const website = await readVerifiedWebsite(host);
+
+  if (!website) {
+    return null;
+  }
+
+  const { siteId, tenantId } = website;
+
+  try {
+    if (!isDonorAccountZoneSet()) {
+      return { siteId, accountOrigin: coreDonorOrigin() };
+    }
+
+    const accountOrigin =
+      tenantId && CANONICAL_UUID.test(tenantId)
+        ? await ownDonorOrigin(tenantId)
+        : null;
+
+    return { siteId, accountOrigin };
+  } catch {
+    return null;
+  }
 }

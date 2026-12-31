@@ -25,6 +25,7 @@ import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
 import { AuthShell } from "./auth-primitives";
 import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
+import { SESSION_END_NOTICE } from "./session-end-notice";
 
 import type { AppRole } from "@asym/auth/roles";
 import type { FetchJsonValue } from "@asym/lib/http/fetch-result";
@@ -45,12 +46,6 @@ export interface LoginScreenProps {
   accountNote?: React.ReactNode;
   endReason?: SessionEndReason | null;
 }
-
-const END_NOTICE: Record<SessionEndReason, string> = {
-  expired: "Your session ended for security. Sign in again to continue.",
-  signed_out:
-    "You signed out in this browser. Unsaved changes on open pages were not kept.",
-};
 
 function resolveDemoAvailability(payload: FetchJsonValue, role: AppRole) {
   if (!isJsonObject(payload)) {
@@ -212,7 +207,7 @@ export function LoginScreen({
   accountNote,
   endReason,
 }: LoginScreenProps) {
-  const notice = endReason ? END_NOTICE[endReason] : null;
+  const notice = endReason ? SESSION_END_NOTICE[endReason] : null;
   const router = useTenantRouter();
   const demoRole = getDemoRoleForApp(appId);
   const defaultPostLoginPath = getDefaultPostLoginPathForApp(appId);

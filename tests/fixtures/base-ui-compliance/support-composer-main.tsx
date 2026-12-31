@@ -11,6 +11,7 @@ import {
   QueryClientProvider,
 } from "../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
+import type { SupportReplyDesk } from "../../../packages/api/src/admin/support-hub/answers";
 import type {
   SupportAssignee,
   SupportConversation,
@@ -74,10 +75,37 @@ client.setQueryData(supportHubQueryKeys.agents, [agent]);
 
 client.setQueryData(supportHubQueryKeys.cannedResponses, []);
 
+const emailDesk: SupportReplyDesk = {
+  enabled: true,
+  target: {
+    messageId: "message-1",
+    messagesSeen: 1,
+    to: "office@example.test",
+    from: conversation.externalContactEmail,
+    others: 1,
+    subject: `Re: ${conversation.subject}`,
+    senderEmail: "care@mission.test",
+    senderName: "Mission Care",
+    fingerprint: "f".repeat(64),
+    problem: null,
+  },
+  draft: null,
+};
+
+const byEmail =
+  new URLSearchParams(globalThis.location.search).get("reply") === "email";
+
+client.setQueryData<SupportReplyDesk>(
+  supportHubQueryKeys.replyDesk(conversation.id),
+  byEmail ? emailDesk : { enabled: false },
+);
+
 client.setQueryData(
   supportHubQueryKeys.conversation(conversation.id),
   conversation,
 );
+
+client.setQueryData(supportHubQueryKeys.messages(conversation.id), []);
 
 const root = document.querySelector("#root");
 

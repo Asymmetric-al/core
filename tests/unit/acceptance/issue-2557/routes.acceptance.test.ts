@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
@@ -9,6 +10,7 @@ import {
   editRefusalAnswer,
   refusalAnswer,
   fileStartAnswer,
+  heldRowsAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
@@ -43,6 +45,10 @@ import {
 import { POST as checkRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { GET as readProblems } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/problems/route";
 import { POST as confirmImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
+import {
+  GET as readHeldRows,
+  POST as reviewHeldRow,
+} from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/held-rows/route";
 import { GET as readOutcomes } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
 import { POST as startImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/route";
@@ -52,6 +58,10 @@ import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { answerRpc, REGISTRY } from "../issue-2552/harness";
 import { drain } from "../issue-2547/harness";
 import { PERSON } from "../issue-2560/harness";
+import { knownPeople, NOW_VALUE, recordIdOf } from "../issue-2561/people";
+import type { KindName } from "../issue-2561/people";
+import { endReviewIn, finishedWithHeld } from "../issue-2579/expiry-scenarios";
+import { giveLevel, leaveOutRow } from "../issue-2579/held-review";
 import { FILE, MATCHES, stage, start, toReview, turnOn } from "./harness";
 import type { Stage } from "./harness";
 import { memoryWorld } from "./memory-world";
@@ -134,6 +144,18 @@ async function refusedWith(route: Route, request: NextRequest) {
 
   return { status: response.status, body };
 }
+
+const heldRows = (id: string, query = "planRevision=1") =>
+  get(`imports/${id}/held-rows?${query}`);
+
+const review = (id: string, row: number, changes: JsonObject = {}) =>
+  post(`imports/${id}/held-rows`, {
+    operationId: randomUUID(),
+    planRevision: 1,
+    row,
+    choice: "leave_out",
+    ...changes,
+  });
 
 const edit = (revision: number) => ({
   operationId: randomUUID(),
@@ -522,6 +544,7 @@ describe("#2557 import routes", () => {
   it("answers an unknown import, another ministry's and a broken address with the same 404", async () => {
     const foreign = await start({ ...s, caller: () => s.caller(s.world.B) });
     const before = await s.world.recorded();
+    giveLevel(s);
 
     const routes = (id: string): [string, Route, NextRequest][] => [
       ["import", readImport, get(`imports/${id}`)],
@@ -564,6 +587,8 @@ describe("#2557 import routes", () => {
       ["problems", readProblems, get(`imports/${id}/problems`)],
       ["confirm", confirmImport, confirmation(id)],
       ["outcomes", readOutcomes, get(`imports/${id}/outcomes?outcome=added`)],
+      ["held rows", readHeldRows, heldRows(id)],
+      ["review", reviewHeldRow, review(id, 3)],
     ];
 
     for (const id of [randomUUID(), foreign.id, "not-an-import"]) {
@@ -786,7 +811,11 @@ describe("#2557 import routes", () => {
     await expect(view(id)).resolves.toMatchObject({
       revision: first.revision,
       history: [
-        { who: "Maria Lopez", did: "Chose what the columns hold" },
+        {
+          who: "Maria Lopez",
+          did: "Chose what the columns hold",
+          revision: first.revision,
+        },
         { did: "Confirmed the header row" },
         { did: "Picked how to read the file" },
         { did: "Chose a file" },
@@ -1085,5 +1114,215 @@ describe("#2557 import routes", () => {
     }
 
     expect(written.lines()).not.toEqual([]);
+  });
+
+  describe("#2579 held rows", () => {
+    const withHeld = async (kinds?: readonly KindName[]) => {
+      const finished = await finishedWithHeld(s.world, kinds);
+      const people = knownPeople(finished);
+      s = finished;
+      held = live();
+
+      return { id: finished.id, people, manage: giveLevel(s) };
+    };
+
+    it("are listed for a person who may review them, and left out one at a time", async () => {
+      const { id } = await withHeld();
+      const { revision } = await view(id);
+
+      const listed = await answered(readHeldRows, heldRows(id), heldRowsAnswer);
+
+      expect(listed).toMatchObject({
+        rows: [
+          {
+            row: 3,
+            cells: [
+              { column: 1, label: "First name", value: "Held3x" },
+              { column: 2, label: "Last name", value: "Reyes" },
+              { column: 3, label: "Email" },
+            ],
+            person: { now: [{}, {}, { label: "Email", value: NOW_VALUE }] },
+          },
+          { row: 5 },
+        ],
+        nextAfterRow: null,
+      });
+      await expect(
+        answered(
+          readHeldRows,
+          heldRows(id, "planRevision=1&afterRow=3"),
+          heldRowsAnswer,
+        ),
+      ).resolves.toMatchObject({ rows: [{ row: 5 }] });
+
+      await expect(
+        answered(
+          reviewHeldRow,
+          review(id, 3, { tenantId: s.world.B, reviewedAt: "2020-01-01" }),
+          savedAnswer.strict(),
+        ),
+      ).resolves.toEqual({ importId: id, revision });
+      await expect(
+        answered(readHeldRows, heldRows(id), heldRowsAnswer),
+      ).resolves.toMatchObject({ rows: [{ row: 5 }] });
+      await expect(view(id)).resolves.toMatchObject({
+        reviewsHeld: true,
+        leftOutInReview: 1,
+      });
+    });
+
+    it("leave no trace in the answer to a person who sees none of the matches", async () => {
+      const without = await withHeld(["Fresh", "Gone"]);
+
+      const textOf = async (id: string) =>
+        await (await ask(readHeldRows, heldRows(id))).text();
+
+      const nothing = await textOf(without.id);
+      expect(nothing).toBe('{"rows":[],"nextAfterRow":null}');
+
+      const { id, people } = await withHeld();
+      people.hide("Held3x");
+      people.hide("Held5x", { sight: "alias", alias: "Protected 7" });
+
+      for (const isHidden of [false, true]) {
+        hidden = isHidden;
+        await expect(textOf(id)).resolves.toBe(nothing);
+      }
+
+      hidden = false;
+      const seen = await view(id);
+      people.show("Held3x");
+      people.show("Held5x");
+      await expect(view(id)).resolves.toEqual(seen);
+    });
+
+    it("are refused with a safe code and the next step", async () => {
+      const { id, people, manage } = await withHeld([
+        "Fresh",
+        "Held",
+        "Held",
+        "Held",
+      ]);
+
+      people.hide("Held4x");
+
+      const refused = async (request: NextRequest) =>
+        await refusedWith(reviewHeldRow, request);
+
+      for (const row of [2, 4, 99]) {
+        await expect(refused(review(id, row)), `row ${row}`).resolves.toEqual({
+          status: 404,
+          body: {
+            error: "We couldn't find this row.",
+            code: "held_row_not_found",
+            nextStep: "Reload this page to see the rows you can review.",
+          },
+        });
+      }
+
+      const operationId = randomUUID();
+      await answered(
+        reviewHeldRow,
+        review(id, 3, { operationId }),
+        savedAnswer,
+      );
+
+      for (const [route, request] of [
+        [readHeldRows, heldRows(id, "")],
+        [reviewHeldRow, review(id, 5, { operationId })],
+        [reviewHeldRow, review(id, 5, { operationId: "x" })],
+        [reviewHeldRow, review(id, 5, { choice: "bring_in" })],
+      ] as const) {
+        await expect(refusedWith(route, request)).resolves.toMatchObject({
+          status: 400,
+          body: { code: "request_refused" },
+        });
+      }
+
+      hidden = true;
+      await expect(
+        answered(readHeldRows, heldRows(id), heldRowsAnswer.strict()),
+      ).resolves.toEqual({ rows: [], nextAfterRow: null, valuesHidden: true });
+      await expect(refused(review(id, 5))).resolves.toEqual({
+        status: 409,
+        body: {
+          error: "You can't review rows while values are hidden.",
+          code: "review_hidden",
+          nextStep: "Switch Hide values off to review these rows.",
+        },
+      });
+      hidden = false;
+
+      await s.seat("Ada Moss");
+      giveLevel(s);
+      await expect(leaveOutRow(s, id, 5)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+      await expect(refused(review(id, 5))).resolves.toEqual({
+        status: 409,
+        body: {
+          error: "Somebody has already reviewed this row.",
+          code: "held_row_already_reviewed",
+          nextStep: "This page now shows the rows you can still review.",
+        },
+      });
+
+      people.show("Held4x");
+      await endReviewIn(s.world, id, -1000);
+      await expect(refused(review(id, 4))).resolves.toEqual({
+        status: 409,
+        body: {
+          error: "The time to review this row is over.",
+          code: "not_reviewed_in_time",
+          nextStep: "Rows that are still held will be left out.",
+        },
+      });
+
+      manage.revoke();
+
+      for (const [route, request] of [
+        [readHeldRows, heldRows(id)],
+        [reviewHeldRow, review(id, 4)],
+      ] as const) {
+        await expect(refusedWith(route, request)).resolves.toMatchObject({
+          status: 403,
+          body: { code: "access_refused" },
+        });
+      }
+    });
+
+    it("put no record, name or value into a log when the people can't be read", async () => {
+      const { id } = await withHeld();
+      const written = recordedTelemetry();
+      const record = recordIdOf("Held3x");
+
+      held = {
+        ...live(),
+        owners: {
+          ...s.owners,
+          sightOf: async () =>
+            await Promise.reject(new Error(`${record} Held3x ${NOW_VALUE}`)),
+        },
+      };
+
+      const answers = [
+        await refusedWith(readHeldRows, heldRows(id)),
+        await refusedWith(reviewHeldRow, review(id, 3)),
+      ];
+
+      expect(answers).toMatchObject(
+        answers.map(() => ({
+          status: 503,
+          body: { code: "temporarily_unavailable" },
+        })),
+      );
+      expect(written.lines()).not.toEqual([]);
+
+      const said = `${JSON.stringify(answers)}${written.written()}`;
+
+      for (const value of [record, "Held3x", NOW_VALUE, "held3x@"]) {
+        expect(said).not.toContain(value);
+      }
+    });
   });
 });

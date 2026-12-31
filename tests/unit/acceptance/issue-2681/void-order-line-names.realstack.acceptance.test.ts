@@ -52,12 +52,12 @@ describe.skipIf(!ADMIN_URL)(
       return world;
     };
 
-    const postedWithFee = async () => {
+    const postedWithFee = async (designated = 10_000) => {
       const world = await fresh();
 
       const stage = await kit.stage(world.A, world.admin, {
         lines: [
-          { amount: 10_000 },
+          { amount: designated },
           { amount: 1000, fund: await feeFund(db, world.A), fee: true },
         ],
       });
@@ -256,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads 50 and 5 after a refund of 55, and 75, 5 and 80 after a correction to 80, in every place", () =>
       inTx(db, async () => {
-        const { A, admin, stage, gift } = await postedWithFee();
+        const { A, admin, stage, gift } = await postedWithFee(12_500);
         const { user } = await kit.login(A, stage.giver.id);
 
         const read = () =>
@@ -273,6 +273,10 @@ describe.skipIf(!ADMIN_URL)(
           receiptTotal: designated + fee,
         });
 
+        await expect(read()).resolves.toEqual(same(12_500, 1000));
+        await kit.correct(admin, gift, "amount_correction", {
+          amountCents: 11_000,
+        });
         await expect(read()).resolves.toEqual(same(10_000, 1000));
         await kit.event(stage, "refund", "succeeded", 5500);
         await expect(read()).resolves.toEqual(same(5000, 500));
@@ -463,7 +467,7 @@ describe.skipIf(!ADMIN_URL)(
             db,
             admin,
             "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Reviewed correction',true) r",
-            [gift, revision, key, { amountCents: 8000 }],
+            [gift, revision, key, { amountCents: 5000 }],
           );
 
         await expect(correct()).resolves.toMatchObject({ ok: true });

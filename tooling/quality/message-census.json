@@ -36,7 +36,8 @@
     "RUN-038",
     "RUN-039",
     "RUN-040",
-    "RUN-041"
+    "RUN-041",
+    "RUN-042"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -370,7 +371,18 @@
       "closure": "open",
       "commit": null,
       "evidence": "specified",
-      "places": []
+      "places": [
+        {
+          "file": "packages/api/src/admin/support-hub/reply-mail-ports.ts",
+          "symbol": "replyMailPorts",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "supabase/migrations/20270357366781_al1743_support_reply.sql",
+          "symbol": "private.end_replies_before_handover",
+          "kinds": ["table-writer"]
+        }
+      ]
     },
     {
       "id": "RUN-021",
@@ -505,6 +517,11 @@
       "evidence": "specified",
       "places": [
         {
+          "file": "packages/api/src/email/frozen-mail-schedule.ts",
+          "symbol": "retryFrozenMail",
+          "kinds": ["gateway"]
+        },
+        {
           "file": "packages/api/src/email/frozen-mail.ts",
           "symbol": "deliverFrozenMail",
           "kinds": ["gateway"]
@@ -518,6 +535,16 @@
           "file": "packages/api/src/email/gateway-core.ts",
           "symbol": "deliverMail",
           "kinds": ["gateway", "provider"]
+        },
+        {
+          "file": "packages/api/src/email/sender-secrets.ts",
+          "symbol": "deliverFrozenMailNow",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/sender-secrets.ts",
+          "symbol": "frozenMailDependencies",
+          "kinds": ["provider"]
         }
       ]
     },
@@ -923,6 +950,27 @@
         {
           "file": "packages/api/src/auth/account-address-request.ts",
           "symbol": "mailPlace",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-042",
+      "place": "Mail with a link and a code that sign a person in at one organization's donor account address, on the person's own request.",
+      "owner": "Donor Portal",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/auth/sign-in-link-request.ts",
+          "symbol": "issueAndMail",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/sign-in-link-request.ts",
+          "symbol": "liveMail",
           "kinds": ["gateway"]
         }
       ]

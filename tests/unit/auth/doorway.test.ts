@@ -37,6 +37,7 @@ vi.hoisted(() => {
 
 const store = vi.hoisted(() => ({
   press: vi.fn<typeof links.pressProtectedLink>(),
+  signIn: vi.fn<typeof links.redeemSignIn>(),
   read: vi.fn<typeof links.readProtectedLanding>(),
   open: vi.fn<typeof links.openProtectedLanding>(),
   confirm: vi.fn(),
@@ -249,14 +250,28 @@ function expectProtectedHeaders(response: Response) {
 }
 
 beforeEach(() => {
-  stubIdentityRequests({
-    pressProtectedLink: store.press,
-    readProtectedLanding: store.read,
-    openProtectedLanding: store.open,
-    confirmProtectedLanding: store.confirm,
-    consumeProtectedLanding: store.consume,
-    readProtectedLinkOrigin: store.origin,
-  });
+  stubIdentityRequests(
+    {
+      pressProtectedLink: store.press,
+      redeemSignIn: store.signIn,
+      readProtectedLanding: store.read,
+      openProtectedLanding: store.open,
+      confirmProtectedLanding: store.confirm,
+      consumeProtectedLanding: store.consume,
+      readProtectedLinkOrigin: store.origin,
+    },
+    async (input, init) => {
+      const { pathname } = new URL(new Request(input, init).url);
+
+      if (pathname === "/rest/v1/rpc/mail_read_tenant_sender") {
+        return Response.json(null);
+      }
+
+      return pathname === "/rest/v1/tenants"
+        ? Response.json([{ name: "Hope Mission" }])
+        : new Response("{}", { status: 503 });
+    },
+  );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
@@ -308,7 +323,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(store.read).not.toHaveBeenCalled();
   });
 
-  it("keeps its bootstrap to four things: it reads the verifier from the fragment, rejects anything else, removes the fragment from history and puts the verifier in the form; it never submits, fetches or stores", async () => {
+  it("keeps its bootstrap to four things: it reads the verifier from the fragment, rejects anything else, removes the fragment from history and puts the verifier in the form, whose button works once for each showing of the page; it never submits, fetches or stores", async () => {
     const { selector } = newLinkSecrets();
     const html = await (await GET(request(selector), route(selector))).text();
     const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)?.[1];
@@ -316,8 +331,10 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(script).toContain("location.hash");
     expect(script).toContain("history.replaceState");
     expect(script).toContain('getElementById("verifier")');
+    expect(script).toMatch(/"submit",function\(\)\{s\.disabled=true;\}/);
+    expect(script).toMatch(/"pageshow",function\(\)\{s\.disabled=false;\}/);
     expect(script).not.toMatch(
-      /submit|fetch|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|cookie|location\.(assign|replace|href\s*=)|console|import\(/,
+      /\.(?:request)?submit\(|fetch|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|cookie|location\.(assign|replace|href\s*=)|console|import\(/,
     );
   });
 
@@ -889,6 +906,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     serving.role = "donor";
     serving.surface = "donor_account";
     store.press.mockResolvedValue({ status: "refused" });
+    store.signIn.mockResolvedValue({ status: "refused" });
 
     const shared = "donor.asymmetric.al";
     const now = "hope.donor.asymmetric.al";

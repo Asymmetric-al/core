@@ -151,6 +151,7 @@ const jsonArguments = {
     }),
   },
   "apply_posted_gift_item.proposal": { names: fundCorrection },
+  "apply_reviewed_gift_item.proposal": { names: fundCorrection },
   "change_imports_switch.gates": {
     namesNoRow: "Names of safety checks and of the switch each belongs to",
     value: [],
@@ -265,7 +266,9 @@ const jsonArguments = {
       status: "completed",
     }),
   },
+  "preview_posted_gift_change.proposal": { names: fundCorrection },
   "request_contribution_change.proposal": { names: fundCorrection },
+  "request_reviewed_gift_change.proposal": { names: fundCorrection },
   "request_gift_refund.lines": {
     names: (organization) => ({
       [idOf(organization, "public.posted_gift_lines")]: 1,
@@ -394,6 +397,24 @@ const jsonArguments = {
     value: { alt: "River crossing", credit: null, folder: null },
   },
   "submit_ministry_update.media": { names: uploadedImage },
+  "support_admit_reply.message": {
+    namesNoRow: "The finished text of the reply, stored on the new message",
+    value: {
+      document: { type: "doc" },
+      subject: "Sweep reply",
+      html: "<p>Sweep reply</p>",
+      text: "Sweep reply",
+    },
+  },
+  "support_admit_reply.frozen": {
+    namesNoRow:
+      "The sealed mail with its digests, compared with the row that the draft names",
+    value: {},
+  },
+  "support_save_reply_draft.body": {
+    namesNoRow: "The text of the draft, stored on the draft",
+    value: { type: "doc" },
+  },
   "support_send_reply.attachments": {
     namesNoRow: "File name, type, size and address, stored on the new message",
     value: [],

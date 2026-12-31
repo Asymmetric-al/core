@@ -50,6 +50,14 @@ export const SEND_FUNCTIONS: readonly SendFunction[] = [
     symbol: "deliverFrozenMail",
   },
   {
+    file: "packages/api/src/email/frozen-mail-schedule.ts",
+    symbol: "retryFrozenMail",
+  },
+  {
+    file: "packages/api/src/email/sender-secrets.ts",
+    symbol: "deliverFrozenMailNow",
+  },
+  {
     file: "packages/api/src/identity/auth-mail-store.ts",
     symbol: "deliverAuthMail",
   },
@@ -514,6 +522,22 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         symbol: "sendSupportReply",
       },
       {
+        file: "packages/api/src/admin/support-hub/reply-mail.ts",
+        symbol: "sendPreparedReply",
+      },
+      {
+        file: "packages/api/src/admin/support-hub/reply-mail-ports.ts",
+        symbol: "replyMailPorts",
+      },
+      {
+        file: "supabase/migrations/20270357366781_al1743_support_reply.sql",
+        symbol: "tenant_guard.support_admit_reply",
+      },
+      {
+        file: "supabase/migrations/20270357366781_al1743_support_reply.sql",
+        symbol: "private.end_replies_before_handover",
+      },
+      {
         file: "packages/api/src/admin/support-hub/adapter/supabase.ts",
         symbol: "commandMessageRowSchema",
       },
@@ -656,6 +680,18 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       {
         file: "packages/api/src/email/frozen-mail.ts",
         symbol: "deliverFrozenMail",
+      },
+      {
+        file: "packages/api/src/email/frozen-mail-schedule.ts",
+        symbol: "retryFrozenMail",
+      },
+      {
+        file: "packages/api/src/email/sender-secrets.ts",
+        symbol: "frozenMailDependencies",
+      },
+      {
+        file: "packages/api/src/email/sender-secrets.ts",
+        symbol: "deliverFrozenMailNow",
       },
     ],
     owner: "Email",
@@ -1022,6 +1058,32 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       state: "open",
       action:
         "Keep it on the mail gateway under auth_account_address and assign a stable catalog key in the second part of #874.",
+    },
+  },
+  {
+    id: "RUN-042",
+    place:
+      "Mail with a link and a code that sign a person in at one organization's donor account address, on the person's own request.",
+    anchors: [
+      {
+        file: "packages/api/src/auth/sign-in-link-request.ts",
+        symbol: "signInLinkRoute",
+      },
+      {
+        file: "packages/api/src/auth/sign-in-link-request.ts",
+        symbol: "liveMail",
+      },
+      {
+        file: "packages/api/src/auth/sign-in-link-request.ts",
+        symbol: "issueAndMail",
+      },
+    ],
+    owner: "Donor Portal",
+    disposition: "target_live_candidate",
+    closure: {
+      state: "open",
+      action:
+        "Keep it on the mail gateway under auth_sign_in and assign a stable catalog key in the second part of #874.",
     },
   },
 ];

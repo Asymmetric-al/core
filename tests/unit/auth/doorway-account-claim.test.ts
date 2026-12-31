@@ -35,6 +35,7 @@ vi.hoisted(() => {
 let sessionUser: { id: string; email: string } | null = null;
 let sessionDown = false;
 let othersDown = false;
+let claims: { status: string }[] | null = [];
 let pressed: string | null = null;
 
 const h = {
@@ -295,6 +296,18 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
 
     if (
       endpoint ===
+      "POST https://example.supabase.co/rest/v1/rpc/account_claim_status"
+    ) {
+      await expect(request.json()).resolves.toEqual({ p_tenant_id: TENANT });
+      expect(request.headers.get("x-asym-tenant")).toBe(TENANT);
+
+      return claims === null
+        ? Response.json({ message: "Unavailable" }, { status: 500 })
+        : Response.json(claims);
+    }
+
+    if (
+      endpoint ===
       "POST https://example.supabase.co/rest/v1/rpc/redeem_account_claim"
     ) {
       const name = "redeem_account_claim";
@@ -340,6 +353,7 @@ beforeEach(() => {
   sessionUser = USER;
   sessionDown = false;
   othersDown = false;
+  claims = [];
   pressed = null;
   h.open.mockResolvedValue(opening());
   h.confirm.mockImplementation(async () => {
@@ -557,6 +571,59 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
       "redeem_account_claim",
     ]);
     expect(h.advance).not.toHaveBeenCalled();
+  });
+
+  describe("when the giving history is on the account already, as after signing in by mail (FR-59)", () => {
+    const CONNECTED = {
+      title: "A record of your giving is already on your account",
+      message:
+        "You don’t need this link any more. If a gift is missing, contact the organization.",
+      link: { href: "/donor-dashboard", label: "Go to your giving" },
+    };
+
+    it("says so when the link is opened, asks for nothing and ends no other session", async () => {
+      claims = [{ status: "expired" }, { status: "verified" }];
+      await expect(producer().landing(context())).resolves.toEqual(CONNECTED);
+      expect(h.order).toEqual([]);
+    });
+
+    it("says so when the button is pressed after it was added elsewhere, and keeps no way back to the button", async () => {
+      claims = [{ status: "verified" }];
+      h.answer.mockReturnValue({ data: { status: "refused" }, error: null });
+      const response = await producer().act(context(), form({ step: "claim" }));
+      expect(response.status).toBe(200);
+      expect(clearsLanding(response)).toBe(true);
+      const html = await response.text();
+      expect(html).toContain(`<h1>${CONNECTED.title}</h1>`);
+      expect(html).toContain(
+        '<a href="/donor-dashboard">Go to your giving</a>',
+      );
+      expect(html).not.toContain("<form");
+      expect(h.confirm).not.toHaveBeenCalled();
+      expect(h.consume).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["another claim is still open or was refused", [{ status: "expired" }]],
+      ["it cannot be read", null],
+    ])("claims nothing of the kind when %s", async (_when, known) => {
+      claims = known;
+      const view = await producer().landing(context());
+      expect(view.form?.step).toBe("claim");
+      h.answer.mockReturnValue({ data: { status: "refused" }, error: null });
+      const response = await producer().act(context(), form({ step: "claim" }));
+      expect(response.status).toBe(410);
+    });
+
+    it("tells nobody but the account the link was sent to", async () => {
+      claims = [{ status: "verified" }];
+
+      for (const someone of [null, SOMEONE]) {
+        sessionUser = someone;
+        const view = await producer().landing(context());
+        expect(view.title).not.toBe(CONNECTED.title);
+      }
+    });
   });
 
   it("adds nothing while the login's other sessions can't be ended, and finishes on the next try (AL-2671)", async () => {

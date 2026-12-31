@@ -10,6 +10,7 @@ import { ArrowUpRight } from "lucide-react";
 import {
   CrmEmptyValue,
   CrmStatusBadge,
+  crmMembersLabel,
   formatCrmDate,
   formatCrmMoneyCents,
   toCrmLabel,
@@ -168,7 +169,7 @@ export function crmRelationshipMembersLabel(
     return null;
   }
 
-  return row.memberCount === 1 ? "1 member" : `${row.memberCount} members`;
+  return crmMembersLabel(row.memberCount);
 }
 
 export function crmRelationshipRecordHref(

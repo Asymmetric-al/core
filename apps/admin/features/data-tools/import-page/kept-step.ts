@@ -1,4 +1,7 @@
-import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
+import type {
+  ColumnMode,
+  LeftOutReason,
+} from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import { useCallback, useState } from "react";
 
@@ -8,7 +11,13 @@ import type { Prepared, PreparedFile } from "./step-props";
 
 export type Mapping = NonNullable<Prepared["mapping"]>;
 
-export type Place = "choose" | "file" | "columns" | "review" | "results";
+export type Place =
+  | "choose"
+  | "file"
+  | "columns"
+  | "values"
+  | "review"
+  | "results";
 
 export type Decision =
   | { readonly way: "proposed"; readonly field: string }
@@ -89,7 +98,32 @@ export interface OwnRow extends RowDraft, Kept {
   readonly sheet: PreparedFile["sheet"];
 }
 
+interface OfColumn extends Kept {
+  readonly column: number;
+  readonly fit: string;
+}
+
+export interface OwnValue extends OfColumn {
+  readonly about: "value";
+  readonly field: string;
+  readonly row: number;
+  readonly source: string;
+  readonly optionId: string | null;
+  readonly option: string;
+  readonly seenIn: number;
+}
+
+export interface OwnMode extends OfColumn {
+  readonly about: "mode";
+  readonly label: string;
+  readonly mode: ColumnMode;
+  readonly isAside?: boolean;
+}
+
+export type OwnPick = OwnMode | OwnValue;
+
 export interface SentChoices {
+  readonly pick?: OwnPick | undefined;
   readonly row?: OwnRow | undefined;
   readonly columns: ReadonlyMap<
     number,
@@ -99,7 +133,7 @@ export interface SentChoices {
   readonly address?: OwnAnswer<boolean> | undefined;
 }
 
-const fitOf = ({ fileId, headerRow, separator, sheet }: Mapping) =>
+export const fitOf = ({ fileId, headerRow, separator, sheet }: Mapping) =>
   JSON.stringify([fileId, headerRow, separator, sheet]);
 
 type MappedColumn = Mapping["columns"][number];
@@ -214,7 +248,7 @@ const heldAt = <Each extends Kept>(kept: Each | undefined, revision: number) =>
 const isUnsaved = (kept: Kept | undefined) =>
   kept !== undefined && kept.savedIn === undefined;
 
-const isAfter = (own: Kept, sent: Kept | undefined, revision: number) =>
+export const isAfter = (own: Kept, sent: Kept | undefined, revision: number) =>
   own.savedIn === undefined &&
   (own.baseIn > revision || (sent !== undefined && sent !== own));
 
@@ -351,17 +385,48 @@ function draftOver(
   };
 }
 
-const isReplaced = (
+export const isReplaced = (
   { base, baseIn }: Kept,
   now: SavedState,
   revision: number,
 ): boolean =>
   base !== undefined && revision >= baseIn && !isSameState(base, now);
 
-function furthestPlace(
-  { confirmed, plan, prepared }: ImportAnswer,
-  isChecking: boolean,
-): Place {
+export function optionColumns({ prepared, hidden, confirmed }: ImportAnswer) {
+  if (!prepared?.mapping || hidden || confirmed) {
+    return [];
+  }
+
+  const fields = new Set(
+    prepared.fields
+      .filter(({ kind }) => kind === "option")
+      .map(({ key }) => key),
+  );
+
+  return prepared.mapping.columns.filter(
+    ({ field }) => field !== null && fields.has(field),
+  );
+}
+
+export const canMatchValues = (view: ImportAnswer) =>
+  view.prepared?.mapping?.confirmed === true &&
+  (view.plan !== null ||
+    (view.prepared.hasValueChoices === true && view.check === null)) &&
+  optionColumns(view).length > 0;
+
+function furthestPlace(view: ImportAnswer, isChecking: boolean): Place {
+  const { confirmed, plan, prepared } = view;
+
+  if (
+    canMatchValues(view) &&
+    (plan === null ||
+      (plan.needsFixing > 0 &&
+        !prepared?.hasValueChoices &&
+        !prepared?.mapping?.hasEdits))
+  ) {
+    return "values";
+  }
+
   if (confirmed) {
     return "results";
   }
@@ -387,7 +452,13 @@ interface At {
   readonly place: Place;
   readonly revision: number;
   readonly picked?: boolean;
+  readonly leftIn?: number;
 }
+
+const isLeft = (
+  { leftIn = Number.POSITIVE_INFINITY }: At,
+  { revision }: ImportAnswer,
+) => leftIn <= revision;
 
 function waitingAmong(
   unsaved: readonly (Kept | undefined)[],
@@ -438,7 +509,6 @@ function savedRow({ mapping, picked }: Prepared, file: PreparedFile): RowDraft {
 function placeOf(
   view: ImportAnswer,
   at: At | undefined,
-  savedIn: number,
   keepsRow: boolean,
 ): Place {
   const furthest = furthestPlace(view, checkOf(view) !== null);
@@ -449,17 +519,31 @@ function placeOf(
     return furthest;
   }
 
-  const movesOn = at.revision < savedIn && savedIn <= view.revision;
+  if (at.place === "values" && !canMatchValues(view)) {
+    return furthest;
+  }
+
   const hasColumns = Boolean(prepared.mapping) && isReady(prepared);
 
   const stays =
     at.revision === view.revision ||
-    (!movesOn &&
+    (!isLeft(at, view) &&
       ((at.place === "columns" && hasColumns) ||
-        (at.place === "file" && keepsRow)));
+        (at.place === "file" && keepsRow) ||
+        (at.place === "review" && view.plan !== null) ||
+        at.place === "values"));
 
   return stays ? at.place : furthest;
 }
+
+const WORK_PLACES: ReadonlySet<Place> = new Set([
+  "columns",
+  "values",
+  "review",
+]);
+
+const isWorkedOn = (place: Place, { plan }: ImportAnswer): boolean =>
+  WORK_PLACES.has(place) && (place !== "review" || plan !== null);
 
 type Cell<Value> = ReturnType<typeof useState<Value>>;
 
@@ -998,7 +1082,6 @@ export type KeptColumns = NonNullable<
 
 export interface KeptState {
   readonly at: At | undefined;
-  readonly savedIn: number;
   readonly row: OwnRow | undefined;
   readonly earlierRow: OwnRow | undefined;
   readonly columns: KeptDraft | undefined;
@@ -1010,7 +1093,6 @@ export function useKeptStep(
   running: SentChoices | undefined,
 ) {
   const [at, setAt] = useState<At>();
-  const [savedIn, setSavedIn] = useState(0);
   const [resetIn, setResetIn] = useState<number>();
   const ownRow = useState<OwnRow>();
   const earlierRow = useState<OwnRow>();
@@ -1028,29 +1110,32 @@ export function useKeptStep(
     return null;
   }
 
-  const place = placeOf(view, at, savedIn, row?.isHeld === true);
+  const place = placeOf(view, at, row?.isHeld === true);
 
-  if (
-    place === "columns" &&
-    (at?.place !== "columns" || (at.revision < savedIn && savedIn <= revision))
-  ) {
+  const isPaused =
+    at?.place === "values" && (view.hidden || checkOf(view) !== null);
+
+  const isOther = at?.place !== place && !isPaused;
+
+  const hasMovedOn =
+    at !== undefined && WORK_PLACES.has(at.place) && isLeft(at, view);
+
+  if (isWorkedOn(place, view) && (isOther || hasMovedOn)) {
     setAt({ place, revision });
+  } else if (hasMovedOn) {
+    setAt(undefined);
   }
 
   if (earlier !== undefined && !isRestored) {
     setIsRestored(true);
     setAt(earlier.at);
-    setSavedIn(earlier.savedIn);
     ownRow[1](earlier.row);
     earlierRow[1](earlier.earlierRow);
     draft[1](earlier.columns);
   }
 
-  const ownSave: (after: number) => void = setSavedIn;
-
   const state: KeptState = {
     at,
-    savedIn,
     row: ownRow[0],
     earlierRow: earlierRow[0],
     columns: draft[0],
@@ -1061,11 +1146,24 @@ export function useKeptStep(
     place,
     isPicked:
       at?.picked === true && at.place === place && at.revision === revision,
+    hidesValues:
+      at?.place === "values" &&
+      view.hidden &&
+      optionColumns({ ...view, hidden: false }).length > 0,
     pick: (next: Place) => {
       setAt({ place: next, revision, picked: true });
       setResetIn(undefined);
     },
-    ownSave,
+    stay: (here: Place) => {
+      setAt({ place: here, revision });
+    },
+    leave: (places: readonly Place[], leftIn: number) => {
+      setAt((before) =>
+        before !== undefined && places.includes(before.place)
+          ? { ...before, leftIn }
+          : before,
+      );
+    },
     resetsEdits:
       view.prepared?.mapping?.hasEdits === true && resetIn === revision,
     chooseReset: (isChosen: boolean) => {

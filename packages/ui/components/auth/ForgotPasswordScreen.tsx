@@ -129,74 +129,87 @@ export function MailRequestScreen({
 
   return (
     <AuthShell>
-      <AuthCard>
-        <AuthCardHeader>
-          <AuthMark icon={sent ? <Mail /> : <KeyRound />} />
-          <AuthCardTitle
-            ref={headingRef}
-            tabIndex={sent ? -1 : undefined}
-            className="max-w-full self-center rounded-sm"
-          >
-            {sent ? "Check your email" : title}
-          </AuthCardTitle>
-          {sent ? null : <AuthCardDescription>{subtitle}</AuthCardDescription>}
-        </AuthCardHeader>
-        <AuthCardContent>
-          {sent ? (
-            <>
-              <AuthMessage tone="success">
-                <p>{sent.message}</p>
-                <p>{sentNote(sent.address)}</p>
-              </AuthMessage>
-              <AuthButton variant="secondary" onClick={() => setSent(null)}>
-                {againLabel}
-              </AuthButton>
-            </>
-          ) : (
-            <form
-              className="flex flex-col gap-4"
-              onSubmit={(event) => {
-                runDetached(handleSubmit(event));
-              }}
+      <div className="@container/mail-request">
+        <AuthCard>
+          <AuthCardHeader className="wrap-anywhere @max-2xs/mail-request:px-2">
+            <AuthMark icon={sent ? <Mail /> : <KeyRound />} />
+            <AuthCardTitle
+              ref={headingRef}
+              tabIndex={sent ? -1 : undefined}
+              className="max-w-full self-center outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
             >
-              <div className="flex flex-col gap-2">
-                <AuthLabel htmlFor={emailId}>Email</AuthLabel>
-                <AuthInput
-                  ref={inputRef}
-                  id={emailId}
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
-                  readOnly={isSubmitting}
-                  aria-describedby={error ? errorId : undefined}
-                  required
-                />
-              </div>
-
-              {error ? (
-                <AuthMessage id={errorId} tone="error">
-                  {error}
+              {sent ? "Check your email" : title}
+            </AuthCardTitle>
+            {sent ? null : (
+              <AuthCardDescription>{subtitle}</AuthCardDescription>
+            )}
+          </AuthCardHeader>
+          <AuthCardContent className="@max-2xs/mail-request:px-2">
+            {sent ? (
+              <>
+                <AuthMessage tone="success">
+                  <p>{sent.message}</p>
+                  <p>{sentNote(sent.address)}</p>
                 </AuthMessage>
-              ) : null}
+                <AuthButton
+                  size="multiline"
+                  variant="secondary"
+                  onClick={() => setSent(null)}
+                >
+                  {againLabel}
+                </AuthButton>
+              </>
+            ) : (
+              <form
+                className="flex flex-col gap-4"
+                onSubmit={(event) => {
+                  runDetached(handleSubmit(event));
+                }}
+              >
+                <div className="flex flex-col gap-2">
+                  <AuthLabel htmlFor={emailId}>Email</AuthLabel>
+                  <AuthInput
+                    ref={inputRef}
+                    id={emailId}
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="you@example.com"
+                    readOnly={isSubmitting}
+                    aria-describedby={error ? errorId : undefined}
+                    required
+                  />
+                </div>
 
-              <AuthButton ref={submitRef} type="submit" loading={isSubmitting}>
-                {submitLabel}
-              </AuthButton>
-            </form>
-          )}
+                {error ? (
+                  <AuthMessage id={errorId} tone="error">
+                    {error}
+                  </AuthMessage>
+                ) : null}
 
-          <p className="text-center text-sm text-muted-foreground">
-            <Link
-              href={loginHref}
-              className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              Back to sign in
-            </Link>
-          </p>
-        </AuthCardContent>
-      </AuthCard>
+                <AuthButton
+                  ref={submitRef}
+                  type="submit"
+                  size="multiline"
+                  loading={isSubmitting}
+                >
+                  {submitLabel}
+                </AuthButton>
+              </form>
+            )}
+
+            <p className="text-center text-sm text-muted-foreground">
+              <Link
+                href={loginHref}
+                className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                Back to sign in
+              </Link>
+            </p>
+          </AuthCardContent>
+        </AuthCard>
+      </div>
     </AuthShell>
   );
 }

@@ -258,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("the applied normaliser reserves no first segment TypeScript does not, but donate, give and missionaries (D-18: later migrations free donate, give and missionaries as one segment, so the normaliser as this migration applies it reserves exactly those three beyond TypeScript's names; AL-2671 FR-167: a later migration reserves choose-organization and operator, so this one does not; site-reads.realstack holds the current normaliser to TypeScript's names exactly)", async () => {
+    it("lists the names reserved at public admission, before the later route changes", async () => {
       const { rows } = await db.query<{ definition: string }>(
         "select pg_catalog.pg_get_functiondef('private.normalize_site_page_path(text)'::regprocedure) as definition",
       );
@@ -273,8 +273,12 @@ describe.skipIf(!ADMIN_URL)(
         readText(m[1]),
       );
 
+      const namedAtAdmission = TYPESCRIPT_RESERVED.filter(
+        (name) => name !== ".well-known",
+      );
+
       expect([...segments].sort()).toEqual(
-        [...TYPESCRIPT_RESERVED, ...FREED_LATER].sort(),
+        [...namedAtAdmission, ...FREED_LATER].sort(),
       );
     });
 

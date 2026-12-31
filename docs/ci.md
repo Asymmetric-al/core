@@ -1250,6 +1250,13 @@ The mail specs are divided by measured minutes, not by count. Give a new spec to
   preference ownership, worker names, and the governed export's anonymous
   donors and audit rows. In `local-supabase-auth-mail-b-2`, the CRM journey signs in to search records
   in each organization, read relationships, and create and read a note.
+  The CRM list journeys check all five scopes with staff sign-ins, shared
+  addresses, organization changes, access refusal and accessible controls.
+- _Support reply by email (AL-1743)._ In `local-supabase-auth-mail-b-3`, staff
+  with real logins answer an email that came in through the signed webhook and the
+  inbound job. The journey covers a send whose answers are lost, a newer message,
+  both kinds of refusal and the handover to Member Care. The mail service is a
+  stand-in on the runner. Only this run's Mission Control has the reply switch on.
 - _Platform operator second factor (WP2c):_ `node scripts/e2e/run-operator-mfa.mjs`
   tests TOTP enrolment and challenge against local Auth, the caller's operator
   check through PostgREST, and the operator CLI against the same database.

@@ -148,12 +148,14 @@ Patterns:
 - `route-helpers.ts` mirrors
   `packages/api/src/admin/member-care/route-helpers.ts`
   (`requireSupportHubAccess()`, `parseJson()`, `toApiErrorResponse()`).
-- A reply is only recorded today: `sendSupportReply` in
-  `mutations/conversations.ts` stores the message, and no mail goes out. The
-  command that mails it (#1743) opens the mail record first and stores the
+- While `SUPPORT_REPLY_SENDING_ENABLED` is not `true`, a reply is only recorded:
+  `sendSupportReply` in `mutations/conversations.ts` stores the message, and no
+  mail goes out. With it on, `sendSupportReply` refuses, so nobody takes a stored
+  reply for a sent one, and `reply-mail.ts` prepares the reply and sends it
+  (#1743). `support_admit_reply` opens the mail record first and stores the
   message with that record's ID in `support_messages.outbound_send_log_id`, in
   the same transaction. It never writes the ID back to a stored message, because
-  the communication history would then hold two rows for one reply. The rule is
+  the communication history would then hold two rows for one reply. The rules are
   in [`resend-integration.md`](../../guides/features/resend-integration.md).
 - `inbound-router.ts` is invoked from the Resend webhook route inside the
   `email.received` branch in `packages/api/src/email/webhooks/resend.ts`.

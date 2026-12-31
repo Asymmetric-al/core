@@ -260,6 +260,10 @@ export interface WaitingImportClient extends WorkflowLedgerClient {
     Command<"request_waiting_import">;
 }
 
+export interface HeldRowExpiryClient {
+  rpc: Command<"expire_held_import_rows">;
+}
+
 export interface ChunkRecoveryClient extends WorkflowLedgerClient {
   rpc: WorkflowLedgerClient["rpc"] & ChunkClaimClient["rpc"];
 }

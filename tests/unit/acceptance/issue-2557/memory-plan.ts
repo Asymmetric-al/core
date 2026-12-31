@@ -6,7 +6,8 @@ import { z } from "zod";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
 import type { LeftOutField } from "../issue-2560/memory-rights";
-import type { StoredHold } from "./harness";
+import { optionChoices, stillFits } from "./memory-values";
+import type { StoredHold, StoredReview } from "./harness";
 
 const text = z.string();
 const whole = z.number().int();
@@ -25,6 +26,7 @@ const contentSchema = z.looseObject({
   address_from_service: z.boolean().default(false),
   effects: fileCells.default([]),
   cells: fileCells.optional(),
+  option_groups: z.record(text, text).optional(),
   file_cells: fileCells.optional(),
   correction: z
     .object({
@@ -182,6 +184,13 @@ type Nullable<Fields, Value> = Record<keyof Fields, Value | null>;
 export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly edited_plan_revision?: number;
   readonly edits_set_aside_revision?: number | null;
+  readonly column_modes:
+    | {
+        readonly column: number;
+        readonly field: string;
+        readonly mode: string;
+      }[]
+    | null;
   readonly tenant_id: string;
   readonly file_id: string | null;
   readonly file_type: string | null;
@@ -189,6 +198,9 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly revision: number;
   readonly status: string;
   readonly confirmed_at: string | null;
+  readonly expired_count: number;
+  readonly reviewed_count: number;
+  readonly review_left_out_count: number;
   readonly reviewed_plan_revision: number | null;
   readonly last_plan_revision: number;
   readonly checking_revision: number | null;
@@ -201,7 +213,10 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly replaced_counts: JsonObject | null;
 }
 
-export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
+export const planGone = (
+  row: PlannedImport,
+  replaces?: Readonly<Record<string, number>>,
+): Partial<PlannedImport> =>
   row.plan_revision === null
     ? NO_PLAN
     : {
@@ -216,6 +231,7 @@ export const planGone = (row: PlannedImport): Partial<PlannedImport> =>
           kept: row.kept_count,
           left_out: row.left_out_count,
           held: row.held_count,
+          ...(replaces && { replaces }),
         },
       };
 
@@ -228,6 +244,7 @@ export interface Reviewed {
   readonly mappings: readonly JsonObject[];
   readonly plans: Map<number, Plan>;
   readonly decisions: Decision[];
+  readonly reviews: StoredReview[];
   readonly outcomes: ReadonlyMap<
     number,
     {
@@ -254,6 +271,7 @@ const NO_MATCH: Match = {
 const changeSchema = z.looseObject({
   kept: z.boolean(),
   field: text,
+  replaces: z.boolean().optional(),
   result: text.optional(),
 });
 
@@ -340,6 +358,45 @@ const addressIn = (
   return email?.normalize("NFKC").trim().toLowerCase();
 };
 
+const replaceSchema = z.object({ replace: z.array(text).default([]) });
+
+export const replacedIn = (plan: Pick<Plan, "content">) =>
+  replaceSchema.parse(columnUse(plan)).replace;
+
+const replacingIn = (
+  plan: Plan,
+  written: readonly StagedRow[],
+  isLeftOut: (key: string) => boolean,
+): { readonly replaces?: Readonly<Record<string, number>> } => {
+  const replaced = replacedIn(plan);
+
+  const peopleWith = (key: string) =>
+    new Set(
+      written.flatMap(({ planned, record_id: person, changes }) =>
+        planned !== "new" &&
+        changeSchema
+          .array()
+          .parse(changes ?? [])
+          .some(
+            ({ field, kept, replaces }) =>
+              field === key && !kept && replaces === true,
+          )
+          ? [person]
+          : [],
+      ),
+    ).size;
+
+  return replaced.length === 0
+    ? {}
+    : {
+        replaces: Object.fromEntries(
+          replaced.flatMap((key) =>
+            isLeftOut(key) ? [] : [[key, peopleWith(key)]],
+          ),
+        ),
+      };
+};
+
 export function peopleIn(
   plan: Plan,
   isWritable: (staged: StagedRow) => boolean = () => true,
@@ -358,6 +415,8 @@ export function peopleIn(
   const written = rows.filter(
     (staged) => staged.planned === "new" || writesToMatch(staged),
   );
+
+  const replacing = replacingIn(plan, written, isLeftOut);
 
   const people = written
     .toSorted((one, other) => one.content.ordinal - other.content.ordinal)
@@ -380,7 +439,7 @@ export function peopleIn(
   };
 
   if (sharedBy("source").length > 0) {
-    return { new: 0, updates: 0, source_conflict: true };
+    return { new: 0, updates: 0, source_conflict: true, ...replacing };
   }
 
   const additions = people.filter(({ person }) => person === undefined);
@@ -428,6 +487,7 @@ export function peopleIn(
     updates: new Set(
       people.flatMap(({ person }) => (person === undefined ? [] : [person])),
     ).size,
+    ...replacing,
   };
 }
 
@@ -519,10 +579,35 @@ export function decide(
   return found.length;
 }
 
-const groupOf = (
-  { outcomes }: Pick<Reviewed, "outcomes">,
-  { planned, content }: StagedRow,
-) => (outcomes.get(content.ordinal)?.outcome === "kept" ? "kept" : planned);
+const isExpired = (
+  { plans, row }: Pick<Reviewed, "plans" | "row">,
+  { content }: StagedRow,
+) =>
+  (plans.get(row.plan_revision ?? 0)?.held ?? []).some(
+    ({ row_number: number, state }) =>
+      number === content.ordinal && state === "expired",
+  );
+
+const isLeftOutInReview = (
+  { reviews, row }: Pick<Reviewed, "reviews" | "row">,
+  { content }: StagedRow,
+) =>
+  reviews.some(
+    ({ plan_revision: revision, row_number: number, outcome }) =>
+      revision === row.plan_revision &&
+      number === content.ordinal &&
+      outcome === "left_out",
+  );
+
+const groupOf = (reviewed: Reviewed, staged: StagedRow) => {
+  if (reviewed.outcomes.get(staged.content.ordinal)?.outcome === "kept") {
+    return "kept";
+  }
+
+  return isExpired(reviewed, staged) || isLeftOutInReview(reviewed, staged)
+    ? "left_out"
+    : staged.planned;
+};
 
 const endedAs = (
   { outcomes }: Pick<Reviewed, "outcomes">,
@@ -555,7 +640,7 @@ const cellEdit = z.object({
 
 type Edit = z.output<typeof cellEdit>;
 
-const visible = (staged: StagedRow, edits: readonly Edit[]) => {
+export const visible = (staged: StagedRow, edits: readonly Edit[]) => {
   const cells = cellsOf(staged).map((cell) => {
     const latest = edits.findLast(
       (edit) =>
@@ -768,6 +853,8 @@ export function rowsOf(
       return {
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
+        expired: isExpired(reviewed, staged),
+        left_out_in_review: isLeftOutInReview(reviewed, staged),
         ...visible(staged, reviewed.edits),
         found_in: search === undefined ? null : foundIn(staged),
         ...((staged.planned === "held" || staged.planned === "left_out") &&
@@ -813,7 +900,7 @@ export function recordsOf(
   if (args.p_outcome === "awaiting_resume") {
     const plan = plans.get(row.plan_revision);
 
-    if (!plan) {
+    if (!plan || plan.rows.size === 0) {
       return { outcome: "rows_no_longer_kept" };
     }
 
@@ -862,6 +949,8 @@ export function recordsOf(
       } = staged;
 
       const excluded = reviewed.excluded.has(number);
+      const expired = isExpired(reviewed, staged);
+      const leftOutInReview = isLeftOutInReview(reviewed, staged);
       const { address_from_service: address } = staged.content;
 
       const multiple = (staged.fitted_record_ids?.length ?? 0) > 1;
@@ -874,11 +963,15 @@ export function recordsOf(
         address,
         excluded,
         leftOut,
+        expired,
+        leftOutInReview,
       ]);
 
       records.set(key, {
         multiple,
         excluded,
+        expired,
+        left_out_in_review: leftOutInReview,
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
@@ -1079,13 +1172,14 @@ export const hasCorrections = (plan: Plan) =>
       (content.correction?.applied?.length ?? 0) > 0,
   );
 
-function sourceOf({ row, mappings, plans }: Reviewed): Json {
+function sourceOf(reviewed: Reviewed): Json {
+  const { row, mappings, plans } = reviewed;
   const previous = plans.get(row.reviewed_plan_revision ?? 0);
 
   const usePrevious =
     previous &&
     row.edits_set_aside_revision !== row.reviewed_plan_revision &&
-    (previous.mapping === row.mapping_version ||
+    (stillFits(reviewed, previous.mapping) ||
       madeFrom(previous.content).file_id !== row.file_id) &&
     hasCorrections(previous);
 
@@ -1096,7 +1190,9 @@ function sourceOf({ row, mappings, plans }: Reviewed): Json {
     file_id: row.file_id,
     file_type: row.file_type,
     decisions_from: row.reviewed_plan_revision,
+    option_choices: optionChoices(reviewed),
     mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
+    column_modes: row.column_modes,
   };
 }
 
@@ -1192,6 +1288,7 @@ export function planChunk(
                           source_id: staged.source_id,
                           household_rows: rowsInHousehold(plan, staged),
                           effects: staged.content.effects,
+                          matching: staged.content.matching ?? null,
                         },
                       ]
                     : [],

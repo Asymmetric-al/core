@@ -39,6 +39,8 @@ export const supportHubQueryKeys = {
   messagesAll: ["admin", "support", "messages"] as const,
   messages: (conversationId: string) =>
     ["admin", "support", "messages", conversationId] as const,
+  replyDesk: (conversationId: string) =>
+    ["admin", "support", "reply-desk", conversationId] as const,
   labels: ["admin", "support", "labels"] as const,
   macros: ["admin", "support", "macros"] as const,
   cannedResponses: ["admin", "support", "canned-responses"] as const,
