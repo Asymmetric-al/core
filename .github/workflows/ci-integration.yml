@@ -690,10 +690,10 @@ jobs:
           retention-days: 7
 
   # The three extended jobs run after smoke. Each owns its database and servers.
-  # CMS and Web Studio share one runner so the tenant suite uses the views
-  # the CMS suite compiled. The Data Tools journeys have a runner of their own
-  # because they take as long as the rest of test-e2e together. Production
-  # requires all three jobs through e2e-gate.
+  # On each runner of test-e2e-cms the CMS suite goes first, so the tenant
+  # suite finds Web Studio compiled. The Data Tools journeys have a job of
+  # their own because they take as long as the rest of test-e2e together.
+  # Production requires all three jobs through e2e-gate.
   test-e2e:
     needs: [test-e2e-smoke]
     if: >-
