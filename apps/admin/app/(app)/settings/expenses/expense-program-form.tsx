@@ -169,6 +169,7 @@ function ReviewerField({
           ref={ref}
           id={id}
           className="w-full"
+          aria-required="true"
           aria-invalid={problem !== undefined}
           aria-describedby={
             problem ? `${id}-problem ${id}-description` : `${id}-description`
@@ -370,6 +371,7 @@ export function ExpenseProgramForm({
           <Input
             ref={dayField}
             type="date"
+            required
             min={setup.today ?? undefined}
             value={draft.startsOn}
             onChange={(event) => {

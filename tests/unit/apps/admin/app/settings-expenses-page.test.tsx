@@ -364,6 +364,43 @@ describe("the four steps", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it.each<[string, ExpenseProgramSetup]>([
+    ["expenses are off", off],
+    ["expenses are on", on],
+    ["nobody can review", { ...off, reviewers: [] }],
+    ["they are not available yet", { ...off, canStart: false }],
+  ])(
+    "mark the reviewer and the day as required when %s",
+    async (_when, setup) => {
+      stored = answerOf(setup);
+      show();
+      await screen.findByRole("form", { name: "Set up expenses" });
+      expect(reviewer().getAttribute("aria-required")).toBe("true");
+      expect(day()).toHaveProperty("required", true);
+    },
+  );
+
+  it("answer an empty required day in their own words, not in the browser’s", async () => {
+    stored = answerOf({ ...off, reviewers: [] });
+    show();
+    await screen.findByText("Off.");
+    fireEvent.change(day(), { target: { value: "" } });
+    expect(day().validity.valueMissing).toBe(true);
+    fireEvent.click(button("Turn on"));
+
+    const list = (await screen.findByText("It wasn’t saved")).closest(
+      '[role="alert"]',
+    );
+
+    await waitFor(() => expect(document.activeElement).toBe(list));
+    expect(
+      screen.getByRole("link", { name: "Choose who reviews." }),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Enter the day." })).toBeTruthy();
+    expect(day().getAttribute("aria-invalid")).toBe("true");
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it("say Not available yet, before anything is typed, and send nothing", async () => {
     stored = answerOf({ ...off, canStart: false });
     show();
