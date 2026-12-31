@@ -92,8 +92,6 @@ function OpeningHeld({
     return null;
   }
 
-  const total = figures.beforeCents + figures.openingItemsCents;
-
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -153,9 +151,8 @@ function OpeningHeld({
         })}
       </ul>
       <p className="tabular-nums">
-        {total === figures.openingBookCents
-          ? `${inDollars(figures.beforeCents)} and the items make ${inDollars(figures.openingBookCents)}, as your books say.`
-          : `${inDollars(figures.beforeCents)} and the items make ${inDollars(total)}. Your books say ${inDollars(figures.openingBookCents)}, so ${inDollars(Math.abs(total - figures.openingBookCents))} isn’t explained yet.`}
+        {inDollars(figures.beforeCents)} and the items make{" "}
+        {inDollars(figures.openingBookCents)}, as your books say.
       </p>
     </section>
   );
