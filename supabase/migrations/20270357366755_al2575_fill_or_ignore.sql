@@ -31,7 +31,7 @@
 -- Recovery. A second run stops at ADD COLUMN column_modes (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.set_data_import_column_mode(uuid, uuid, uuid, integer, integer, integer, text)') IS NOT NULL;
--- Down: rollback_20270357469700_al2575_fill_or_ignore.sql, only before the first recorded choice.
+-- Down: rollback_20270357366755_al2575_fill_or_ignore.sql, only before the first recorded choice.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

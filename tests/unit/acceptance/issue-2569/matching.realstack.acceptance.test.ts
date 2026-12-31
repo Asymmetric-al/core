@@ -539,7 +539,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
     });
 
     const down = readFileSync(
-      "supabase/migrations/rollback_20270357469970_al2569_same_file.sql",
+      "supabase/migrations/rollback_20270357366760_al2569_same_file.sql",
       "utf-8",
     );
 

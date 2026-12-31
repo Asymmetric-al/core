@@ -313,7 +313,7 @@ describe.skipIf(!ADMIN_URL)("#2575 column modes on a real database", () => {
     const { call } = await planned();
 
     const rollback = migrationBody(
-      "supabase/migrations/rollback_20270357469700_al2575_fill_or_ignore.sql",
+      "supabase/migrations/rollback_20270357366755_al2575_fill_or_ignore.sql",
     );
 
     const check = rollback.slice(
