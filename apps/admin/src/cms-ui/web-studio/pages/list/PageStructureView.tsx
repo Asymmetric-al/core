@@ -832,12 +832,21 @@ export function PageStructureWorkspace() {
       }
 
       await siteOrders.refetch();
+      setLevelPages((current) =>
+        new Map(current).set(
+          parentId ?? "__root__",
+          Math.floor(nextOrder.indexOf(page.id) / LEVEL_PAGE_SIZE),
+        ),
+      );
       announceAction(
         direction === "up"
           ? `“${page.title}” moved up.`
           : `“${page.title}” moved down.`,
       );
-      restoreTriggerFocus(page.id);
+      setPendingFocus({
+        pageId: page.id,
+        expectedParent: page.parentPage?.trim().toLowerCase() ?? null,
+      });
     } finally {
       setReordering(false);
     }

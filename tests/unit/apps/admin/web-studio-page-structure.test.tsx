@@ -11,6 +11,7 @@ import {
 import NextLink from "next/link";
 import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   ConfigProvider,
@@ -837,6 +838,84 @@ describe("PageStructureWorkspace", () => {
     });
 
     await waitFor(() => expect(document.activeElement).toBe(zetaTrigger));
+  });
+
+  it("follows a page that its new order puts on the next hundred", async () => {
+    const siblings: SitePageSummary[] = Array.from(
+      { length: 101 },
+      (_, index) => ({
+        id: `p-${index + 1}`,
+        title: `Alpha ${String(index + 1).padStart(3, "0")}`,
+        slug: `alpha-${index + 1}`,
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    );
+
+    let order = siblings.map((page) => page.id);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({
+          sites: [
+            { id: "11111111-1111-4111-8111-111111111111", label: "Main" },
+          ],
+        });
+      }
+
+      if (url.includes("/pages?")) {
+        return Response.json({
+          docs: siblings,
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        return Response.json({
+          docs: order.map((page, position) => ({
+            id: `o-${page}`,
+            page,
+            position,
+          })),
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+        order = z
+          .object({ orderedPageIds: z.array(z.string()) })
+          .parse(JSON.parse(z.string().parse(init.body))).orderedPageIds;
+
+        return Response.json({ positions: {} });
+      }
+
+      return Response.json({ states: {}, visibility: {}, paths: {} });
+    });
+
+    await renderWorkspace(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Alpha 100" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Move down",
+      }),
+    );
+
+    await screen.findByText("Showing 101–101 of 101 pages");
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Actions for Alpha 100",
+      ),
+    );
   });
 });
 

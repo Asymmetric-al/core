@@ -269,8 +269,8 @@ export function BranchReviewPanel({
           {review.blockerCount > 0 ? (
             <p className="text-xs font-medium text-destructive">
               {review.blockerCount === 1
-                ? "1 page can’t move yet. Open it, change its address part, publish it, then check again."
-                : `${review.blockerCount} pages can’t move yet. Open each page, change its address part, publish it, then check again.`}
+                ? "1 page can’t move yet. Open it, fix what its note says, publish it, then check again."
+                : `${review.blockerCount} pages can’t move yet. Open each page, fix what its note says, publish it, then check again.`}
             </p>
           ) : null}
           {showAll ? (

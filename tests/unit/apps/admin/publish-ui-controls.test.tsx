@@ -4308,7 +4308,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       await dialog.findByText("More than 1,000 pages below it move with it");
       expect(
         dialog.getByText(
-          "1 page can’t move yet. Open it, change its address part, publish it, then check again.",
+          "1 page can’t move yet. Open it, fix what its note says, publish it, then check again.",
         ),
       ).toBeTruthy();
       expect(
