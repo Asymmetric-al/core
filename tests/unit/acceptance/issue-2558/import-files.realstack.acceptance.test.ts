@@ -699,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
       const kept = JSON.stringify(row);
 
       expect(kept).not.toMatch(/Bangkok|csv/u);
-      expect(kept).not.toContain(DIGEST);
+      expect(kept).not.toContain(DIGEST.slice(0, 16));
 
       await expect(
         ask(member, "finish_data_import_upload", { ...session, ...sealed }),
