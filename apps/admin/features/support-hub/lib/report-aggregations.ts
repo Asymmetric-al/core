@@ -552,7 +552,9 @@ function buildResolutionSeries(
   const resolved = conversations.filter((c) => c.resolvedAt !== null);
 
   const minutes = resolved.flatMap((c) =>
-    presentMinutes(minutesBetween(c.firstMessageAt, c.resolvedAt)),
+    presentMinutes(
+      minutesBetween(c.firstMessageAt ?? c.createdAt, c.resolvedAt),
+    ),
   );
 
   const avg =

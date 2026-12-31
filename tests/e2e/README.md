@@ -109,6 +109,11 @@ uses an organization of its own and removes it afterwards.
 - Do not stack a fixed sleep after a poll that already waited for the same condition.
 - Unit guard: `tests/unit/e2e/e2e-flake-guards.test.ts` rejects `waitForTimeout(` in every `.ts` file under `tests/e2e/`.
 
+## Browser windows of a mail journey
+
+- A spec that opens windows with `browser.newContext()` imports `test` from `tests/e2e/helpers/window-test.ts`, which closes every window a test opened when that test ends. Windows that stay open add up: the same seven tests held 14 windows and 3.5 GB of browser memory, against three windows and 1.6 GB when each test closes its own.
+- Unit guard: `tests/unit/e2e/auth-windows-closed.test.ts` rejects an `auth-*.spec.ts` that takes `browser` without that import. The specs it names as exceptions close their windows themselves.
+
 ## Growth plan - future tests to add
 
 - Login / auth flow

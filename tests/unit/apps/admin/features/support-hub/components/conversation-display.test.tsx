@@ -75,9 +75,11 @@ function render(
   const loading = pendingSupportResponse();
 
   if (expected === "inbox") {
-    client.setQueryData(supportHubQueryKeys.inboxes, [
-      { id: "inbox-1", name: "Donor care" },
-    ]);
+    client.setQueryData(supportHubQueryKeys.inboxCover, {
+      inboxes: [{ id: "inbox-1", name: "Donor care", people: [] }],
+      agents: [],
+      staff: null,
+    });
   }
 
   fetchSupport.mockImplementation(async (path, init: RequestInit = {}) => {
@@ -85,7 +87,7 @@ function render(
 
     if (
       expected === "inbox" &&
-      path === "/api/admin/support/inboxes" &&
+      path === "/api/admin/support/inboxes/cover" &&
       method === "GET"
     ) {
       if (fetchSupport.mock.calls.length === 1) {
@@ -146,18 +148,24 @@ describe("conversation display", () => {
     expect(screen.getByText("Donor care")).toBeTruthy();
     expect(view.container.textContent).not.toContain("inbox-1");
     await act(async () => {
-      await client.refetchQueries({ queryKey: supportHubQueryKeys.inboxes });
+      await client.refetchQueries({ queryKey: supportHubQueryKeys.inboxCover });
     });
+    expect(client.getQueryState(supportHubQueryKeys.inboxCover)?.status).toBe(
+      "error",
+    );
     view.rerender(<InboxCell inboxId="inbox-1" />);
+    expect(screen.getByText("Donor care")).toBeTruthy();
+    view.rerender(<InboxCell inboxId="inbox-2" />);
     expect(screen.getByText("Inbox unavailable")).toBeTruthy();
+    expect(view.container.textContent).not.toContain("inbox-2");
 
     const reset = client.resetQueries({
-      queryKey: supportHubQueryKeys.inboxes,
+      queryKey: supportHubQueryKeys.inboxCover,
     });
 
     view.rerender(<InboxCell inboxId="inbox-1" />);
     expect(screen.getByText("Loading inbox…")).toBeTruthy();
-    await client.cancelQueries({ queryKey: supportHubQueryKeys.inboxes });
+    await client.cancelQueries({ queryKey: supportHubQueryKeys.inboxCover });
     await reset;
   });
 

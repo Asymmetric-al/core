@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { toJson } from "@asym/database/types";
 
-import { SupportHubDbError } from "./adapter/supabase";
+import { SupportHubDbError } from "./adapter/db-error";
 import type {
   SupportReplyDesk,
   SupportReplyDestination,

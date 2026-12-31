@@ -73,7 +73,7 @@ export function selectUnassigned(
   rows: SupportConversation[],
 ): SupportConversation[] {
   return rows.filter(
-    (row) => row.assignee === null && isActiveStatus(row.status),
+    (row) => row.assignee === null && row.status !== "resolved",
   );
 }
 
@@ -167,6 +167,7 @@ export function selectByView(
 export interface SupportConversationFilter {
   view: SupportInboxView;
   status: SupportConversationStatus | "all";
+  inboxId?: string;
   q: string;
   labelSlugs: string[];
   assignee: string;
@@ -226,21 +227,47 @@ function filterByQuery(
   return rows.filter((row) => {
     const haystack = [
       row.subject,
-      row.externalContactEmail,
+      row.externalContactEmail ?? "",
       row.externalContactName ?? "",
+      row.requestCallback ?? "",
     ].join(" ");
 
     return foldForSearch(haystack).includes(term);
   });
 }
 
+export function asksForOwnWork({
+  view,
+  assignee,
+}: Pick<SupportConversationFilter, "assignee" | "view">): boolean {
+  return view === "mine" || assignee === "me";
+}
+
+export function isForOwnWork({
+  view,
+  assignee,
+  agentId,
+}: Pick<SupportConversationFilter, "agentId" | "assignee" | "view">): boolean {
+  return (
+    agentId !== null &&
+    (asksForOwnWork({ view, assignee }) || assignee === agentId)
+  );
+}
+
 export function selectConversations(
   rows: SupportConversation[],
   filter: SupportConversationFilter,
+  restOfMine: SupportConversation[] = [],
 ): SupportConversation[] {
   const now = filter.now ?? new Date();
-  const byView = selectByView(rows, filter.view, filter.agentId, now);
-  const byStatus = selectByStatus(byView, filter.status);
+  const all = isForOwnWork(filter) ? [...rows, ...restOfMine] : rows;
+  const byView = selectByView(all, filter.view, filter.agentId, now);
+
+  const byInbox = filter.inboxId
+    ? byView.filter((row) => row.inboxId === filter.inboxId)
+    : byView;
+
+  const byStatus = selectByStatus(byInbox, filter.status);
 
   const byAssignee = filterByAssignee(
     byStatus,

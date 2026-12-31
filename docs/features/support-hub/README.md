@@ -40,12 +40,15 @@ The [September 15 issue-publication record](phase26-spec-publication.md) describ
 
 The [operator contract](operator-guide.md) and [administration contract](admin-guide.md)
 summarize the accepted target and qualification boundaries. They do not certify
-current deployed behavior. The `phase-01` through `phase-07` notes, feature file
+current deployed behavior. [Who covers an inbox, and who has a conversation](inbox-cover.md)
+and [a request made by phone or in person](recorded-requests.md) describe parts that are built. The `phase-01` through `phase-07` notes, feature file
 map/parity inventory and local Phase 8 release notes describe earlier implementation
 stages; their phase numbers are unrelated to the program roadmap. The Phase 6
 note separately states the current Workflow Studio migration boundary. Do not
 restore old status, retry, role, template or automation semantics from those
 records when implementing the current formal contract.
+
+[The conversations nobody has](unassigned.md) describes the Unassigned view as it is built.
 
 ## Historical model artifacts
 

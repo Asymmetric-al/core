@@ -30,7 +30,17 @@ function statusAt(index: number) {
 
 type Row = Record<string, string | number | null>;
 
-function conversation(tenant: string, index: number, overrides: Row) {
+interface CountedColumns {
+  status: string;
+  escalated_at: string | null;
+  assignee_agent_id: string | null;
+}
+
+function conversation(
+  tenant: string,
+  index: number,
+  countedColumns: CountedColumns,
+) {
   return {
     tenant_id: tenant,
     id: `${tenant}-conversation-${index}`,
@@ -42,7 +52,7 @@ function conversation(tenant: string, index: number, overrides: Row) {
     message_count: 1,
     external_contact_email: "contact@example.test",
     updated_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
-    ...overrides,
+    ...countedColumns,
   } satisfies Row;
 }
 
@@ -96,10 +106,13 @@ interface CountAnswers {
 const answers: CountAnswers = { failing: null, withoutTotal: null };
 
 function bucketOf(searchParams: URLSearchParams) {
+  if (searchParams.has("assignee_agent_id")) {
+    return "unassigned";
+  }
+
   return (
     searchParams.get("status")?.slice("eq.".length) ??
-    (searchParams.has("escalated_at") ? "escalated" : null) ??
-    (searchParams.has("assignee_agent_id") ? "unassigned" : "total")
+    (searchParams.has("escalated_at") ? "escalated" : "total")
   );
 }
 
@@ -141,6 +154,8 @@ offlineRequests(async (url, request) => {
       query.is(column, null);
     } else if (filter === "not.is.null") {
       query.not(column, "is", null);
+    } else if (filter.startsWith("neq.")) {
+      query.neq(column, filter.slice("neq.".length));
     } else if (filter.startsWith("eq.")) {
       if (column === "tenant_id") {
         tenantFilters.push(`${table}:${filter.slice(3)}`);
@@ -230,8 +245,23 @@ describe("GET /api/admin/support/counts", () => {
         snoozed: 400,
         resolved: 300,
         escalated: 358,
-        unassigned: 834,
+        unassigned: 734,
       },
+    });
+  });
+
+  it("counts as unassigned the snoozed work nobody has, and no resolved work", async () => {
+    const expected = counted.filter(
+      ({ assignee_agent_id, status }) =>
+        assignee_agent_id === null && status !== "resolved",
+    );
+
+    expect(expected.some(({ status }) => status === "snoozed")).toBe(true);
+
+    const response = await GET(countsRequest());
+
+    await expect(response.json()).resolves.toMatchObject({
+      counts: { unassigned: expected.length },
     });
   });
 

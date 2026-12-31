@@ -57,10 +57,26 @@ function renderInbox(
 
 const access = { agentId: null, canManageAll: true };
 
+const cover = {
+  inboxes: [
+    { id: "help", name: "Help", people: [{ id: "ana", name: "Ana" }] },
+    { id: "receipts", name: "Receipts", people: [] },
+  ],
+  agents: [],
+  staff: null,
+};
+
 const inboxResponses = {
+  "inboxes/cover": { inboxes: [], agents: [], staff: null },
   agents: { agents: [] },
   "saved-views": { savedViews: [], access },
   conversations: { conversations: [] },
+  "conversations/unassigned": {
+    conversations: [],
+    total: 0,
+    byStatus: { open: 0, pending: 0, snoozed: 0 },
+    nextCursor: null,
+  },
   labels: { labels: [] },
   macros: { macros: [] },
   "canned-responses": { cannedResponses: [] },
@@ -410,7 +426,7 @@ test.each(["agents", "saved-views"])(
     expect(document.activeElement).toBe(statusFilter);
     expect(
       screen
-        .getByRole("link", { name: "Review collaborators" })
+        .getByRole("link", { name: "Choose who can answer" })
         .getAttribute("href"),
     ).toBe("/support/settings/collaborators");
 
@@ -497,10 +513,157 @@ test("discloses a cut conversation window above the inbox totals", async () => {
   expect(notice.closest("[role=note]")).toBeTruthy();
   expect(
     screen.getByText(
-      "Older conversations are not in this list, its search, filters, tabs or totals.",
+      "Older conversations are not in this list, its search, filters, tabs or totals. Only Unassigned and your own unfinished conversations under Mine are complete.",
     ),
   ).toBeTruthy();
   expect(notice.compareDocumentPosition(summary)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
+test("says above the inbox that nobody covers one of the inboxes, and still lists the conversations", async () => {
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/inboxes/cover"
+      ? Response.json(cover)
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+
+  const notice = await screen.findByText("Nobody covers the Receipts inbox.");
+  expect(
+    notice.compareDocumentPosition(
+      screen.getByRole("region", { name: "Inbox summary" }),
+    ),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.getByText("Inbox not covered")).toBeTruthy();
+  expect(screen.getByText(/Ask an administrator to choose/)).toBeTruthy();
+  expect(
+    screen.queryByRole("link", { name: "Choose who covers it" }),
+  ).toBeNull();
+  await expect(screen.findByText("No conversations yet")).resolves.toBeTruthy();
+});
+
+test("sends an administrator from the notice to the page where they choose", async () => {
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/inboxes/cover"
+      ? Response.json({ ...cover, staff: [] })
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+
+  const link = await screen.findByRole("link", {
+    name: "Choose who covers it",
+  });
+
+  expect(link.getAttribute("href")).toBe("/support/settings/inbox");
+});
+
+test("asks for the people of every inbox that nobody covers", async () => {
+  const uncovered = cover.inboxes.map((inbox) => ({ ...inbox, people: [] }));
+  let staff: [] | null = null;
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/inboxes/cover"
+      ? Response.json({ ...cover, inboxes: uncovered, staff })
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+
+  await screen.findByText("Nobody covers the Help and Receipts inboxes.");
+  expect(screen.getByText("Inboxes not covered")).toBeTruthy();
+  expect(
+    screen.getByText(/Ask an administrator to choose who covers them\./),
+  ).toBeTruthy();
+
+  staff = [];
+  await act(async () => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(
+    screen.findByRole("link", { name: "Choose who covers them" }),
+  ).resolves.toBeTruthy();
+});
+
+test("keeps the inbox available when who covers it can't be read", async () => {
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/inboxes/cover"
+      ? Response.json({ error: "Unavailable" }, { status: 500 })
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+
+  await expect(screen.findByText("No conversations yet")).resolves.toBeTruthy();
+  expect(screen.queryByText(/Nobody covers/)).toBeNull();
+});
+
+test("says that it can't tell who covers the inboxes, and finds out when asked again", async () => {
+  let isDown = true;
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) => {
+    if (path !== "/api/admin/support/inboxes/cover") {
+      return inboxResponse(path);
+    }
+
+    return isDown
+      ? Response.json({ error: "Unavailable" }, { status: 500 })
+      : Response.json(cover);
+  });
+  renderInbox(staffWrapper);
+
+  await expect(
+    screen.findByText("Can’t tell who covers the inboxes"),
+  ).resolves.toBeTruthy();
+  isDown = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await expect(
+    screen.findByText("Nobody covers the Receipts inbox."),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByText("Can’t tell who covers the inboxes")).toBeNull();
+});
+
+test("notices a gap that appears while the inbox stays open", async () => {
+  const stored = { ...cover, inboxes: cover.inboxes.slice(0, 1) };
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/inboxes/cover"
+      ? Response.json(stored)
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+  await screen.findByText("No conversations yet");
+  expect(screen.queryByText(/Nobody covers/)).toBeNull();
+
+  stored.inboxes = cover.inboxes;
+  await act(async () => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(
+    screen.findByText("Nobody covers the Receipts inbox."),
+  ).resolves.toBeTruthy();
+});
+
+test("does not keep the conversations waiting for who covers the inbox", async () => {
+  const late = pendingSupportResponse();
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/inboxes/cover"
+      ? await late.promise
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+
+  const emptyState = await screen.findByText("No conversations yet");
+  await act(async () => {
+    late.resolve(Response.json(cover));
+  });
+
+  const notice = await screen.findByText("Nobody covers the Receipts inbox.");
+  expect(emptyState.compareDocumentPosition(notice)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 });
