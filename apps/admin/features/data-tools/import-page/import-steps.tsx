@@ -549,6 +549,7 @@ function OpenImport({
 
   const [sending, setSending] = useState<Sending>();
   const [savedTurn, setSavedTurn] = useState(0);
+  const [waitedFor, setWaitedFor] = useState<Error | null>(null);
 
   const [news, setNews] = useState<News | undefined>(
     isLost
@@ -728,6 +729,24 @@ function OpenImport({
     refused === "changed_elsewhere" &&
     chosenOn !== undefined &&
     chosenOn === savedStep;
+
+  if (keepsChoices && waitedFor !== change.error) {
+    setWaitedFor(change.error);
+  }
+
+  const isOver =
+    change.error !== null &&
+    change.error === waitedFor &&
+    !hasUnsaved &&
+    !CHOICE_STEPS.some((step) => choices[step].isApart);
+
+  const { reset } = change;
+
+  useLayoutEffect(() => {
+    if (isOver) {
+      reset();
+    }
+  }, [isOver, reset]);
 
   const refusalOn = (step: ChoiceStep) =>
     settled(saves.refusals[step], choices[step]);
@@ -957,6 +976,7 @@ function OpenImport({
     <Problem
       error={
         keepsChoices ||
+        isOver ||
         readRefreshed ||
         confirmedSince ||
         (readingChanged && refused === "check_out_of_date")
@@ -1407,7 +1427,12 @@ export function ImportSteps({
 
   const [attempt, setAttempt] = useState<number | null>(0);
   const refreshing = useRef(false);
+  const present = useRef(importId);
   const { earlier, isLost, keep, forget } = useEarlierChoices(importId);
+
+  useLayoutEffect(() => {
+    present.current = importId;
+  }, [importId]);
 
   const onRowAccess = useCallback(
     (current: boolean, error?: Error | null, left?: LeftChoices) => {
@@ -1417,8 +1442,13 @@ export function ImportSteps({
         return;
       }
 
-      keep(error ?? null, left);
       clearImport(client, importId, "withdraw");
+
+      if (present.current !== importId) {
+        return;
+      }
+
+      keep(error ?? null, left);
 
       if (refreshing.current) {
         setAttempt(null);

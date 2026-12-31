@@ -665,6 +665,26 @@ describe("#2566 the error of a save", () => {
     expect(alertText()).toBe("");
     expect(status()).toContain(SAVED);
   });
+
+  it("shows no old error of a check when the person picks the saved choice", async () => {
+    await open();
+    await choose("Given name", "Use as First name");
+    await leaveOut("Orders");
+    answerNext("PATCH columns", ...repeated(lost, 4));
+    await choose("Mail", "Use as Email");
+    await pass(4000);
+    answerNext("POST columns", () => {
+      leftOut(2);
+
+      return changedBy(TOO_LATE);
+    });
+    await press("Check the rows");
+    expect(alertText()).toContain(TOO_LATE);
+    expect(alertText()).toContain(NOT_SAVED);
+
+    await leaveOut("Mail");
+    expect(alertText()).toBe("");
+  });
 });
 
 describe("#2566 the saved choice beside one that isn't saved", () => {
@@ -1337,6 +1357,41 @@ describe("#2566 a choice that is taken back while it is being saved", () => {
 });
 
 describe("#2566 a draft while something happens in another tab", () => {
+  it("keeps what is written on this import when a save of another is refused", async () => {
+    const { switchTo } = await open();
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    answerNext("PATCH columns", async () => {
+      await promise;
+
+      return refuse("access_refused");
+    });
+    await choose("Mail", "Use as Email");
+    await switchTo({ ...DRAFT, id: OTHER_ID });
+    await write("Order numbers of");
+    resolve(undefined);
+    await pass();
+
+    expect(reasonField().value).toBe("Order numbers of");
+  });
+
+  it("keeps an unsaved choice, and saves it, when values are hidden in another tab", async () => {
+    await open();
+    await write("Order numbers of the shop");
+    answerNext("PATCH columns", ...repeated(lost, 4));
+    await choose("Mail", "Use as Email");
+    await pass(4000);
+    view = { ...view, hidden: true };
+    await pass(5000);
+
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(document.body.innerHTML).not.toContain("Order numbers of the shop");
+
+    await press(SAVE_MINE);
+    expect(view.prepared?.mapping?.columns[1]?.field).toBe("email");
+    expect(alertText()).toBe("");
+  });
+
   it("saves what waited when values are hidden in this tab while a save runs", async () => {
     const { turn } = await open();
     const answer = slowly("PATCH columns");
