@@ -1348,11 +1348,11 @@ export async function lockPageTree(
   return placementRows.parse(result.rows);
 }
 
-export async function lockNewestSave(
+async function lockSavedDocument(
   req: PayloadRequest,
   collection: SaveCheckedCollection,
   id: string,
-): Promise<number | null> {
+): Promise<WriteSession["db"] | null> {
   const actor = readEditingActor(req);
 
   if (!actor) {
@@ -1368,7 +1368,17 @@ export async function lockNewestSave(
 
   const locked = await db.execute(NEWEST_SAVE[collection].lock(id, scope));
 
-  if (locked.rows.length !== 1) {
+  return locked.rows.length === 1 ? db : null;
+}
+
+export async function lockNewestSave(
+  req: PayloadRequest,
+  collection: SaveCheckedCollection,
+  id: string,
+): Promise<number | null> {
+  const db = await lockSavedDocument(req, collection, id);
+
+  if (!db) {
     return null;
   }
 
@@ -1392,8 +1402,11 @@ export async function lockNewestPageSave(
   slug: string;
   parentPage: string | null;
 } | null> {
-  const { db } = await saveTransaction(req);
-  await db.execute(NEWEST_SAVE.pages.lock(id));
+  const db = await lockSavedDocument(req, "pages", id);
+
+  if (!db) {
+    return null;
+  }
 
   const { rows } = await db.execute(sql`
     select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at,

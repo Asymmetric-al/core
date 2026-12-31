@@ -332,6 +332,9 @@ async function queries() {
       s.service.lockNewestSave(request, "pages", id),
     ).resolves.toBeTypeOf("number");
     await expect(
+      s.service.lockNewestPageSave(request, id),
+    ).resolves.toMatchObject({ parentPage: null });
+    await expect(
       s.service.lockPageTree(request, { tenant, page: id }),
     ).resolves.toContainEqual(expect.objectContaining({ id }));
     await expect(
@@ -354,6 +357,7 @@ async function queries() {
     await expect(
       s.service.lockNewestSave(request, "pages", id),
     ).resolves.toBeNull();
+    await expect(s.service.lockNewestPageSave(request, id)).resolves.toBeNull();
   });
 }
 
@@ -797,6 +801,7 @@ const matrix: Proof[] = [
       "lockMenuCreation",
       "lockPageTree",
       "lockNewestSave",
+      "lockNewestPageSave",
       "lockFolderTree",
     ],
     writes: [],

@@ -292,9 +292,9 @@ export const SERVICE_COMMANDS = {
     callers: ["tenancy/save-receipt", "tenancy/stale-save"],
   }),
   lockNewestPageSave: command({
-    purpose: "Compare a page's saved address and place",
+    purpose: "Compare the latest saved revision and address of a page",
     collection: "pages",
-    scope: "Document under collection access in this transaction",
+    scope: "Organization and selected Site of the editing actor",
     effect: "read",
     input: "One page ID.",
     expectedState: "The editor can access the page being saved.",

@@ -1147,6 +1147,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       for (const response of [await check(), await replay()]) {
         expect(response.status).toBe(503);
         await expect(response.json()).resolves.toEqual({
+          code: "outcome_unknown",
           error: "We couldn't confirm the result. Please try again.",
         });
       }
@@ -1445,6 +1446,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       error: null,
     });
     mocks.fulfilSitePublish.mockResolvedValueOnce({
+      code: "published",
       tenantId: TENANT,
       intentId: INTENT,
       siteId: SITE,
