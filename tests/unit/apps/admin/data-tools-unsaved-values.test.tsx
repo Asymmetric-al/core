@@ -2054,6 +2054,203 @@ describe("#2566 a name for the source of a file without IDs", () => {
   });
 });
 
+describe("#2565 the matches that are remembered for a source", () => {
+  const ACCEPT = "Confirm remembered matches";
+  const REMEMBERED = "00000000-0000-4000-8000-0000000000d1";
+  const LATEST = "Something here changed after you opened this page.";
+
+  const confirmSchema = editSchema.extend({
+    remembered: z.object({ id: z.guid(), version: z.number() }).optional(),
+    columns: z.array(z.object({ field: z.string().nullable() })),
+  });
+
+  const offers = (
+    shown: ImportAnswer,
+    version: number,
+    keys: readonly (string | null)[],
+  ): ImportAnswer => ({
+    ...shown,
+    prepared: shown.prepared && {
+      ...shown.prepared,
+      sources: {
+        known: [{ id: SOURCE, label: "Old Donor List" }],
+        chosen: SOURCE,
+        fields: [],
+      },
+      mapping: shown.prepared.mapping && {
+        ...shown.prepared.mapping,
+        confirmed: false,
+        offer: { id: REMEMBERED, version },
+        columns: shown.prepared.mapping.columns.map((each, index) => {
+          const proposed = keys[index] ?? null;
+
+          return {
+            ...each,
+            proposed,
+            proposedAs: proposed === null ? undefined : "remembered",
+          };
+        }),
+      },
+    },
+  });
+
+  const NOT_MATCHED: ImportAnswer = {
+    ...READY,
+    plan: null,
+    confirm: null,
+    columnModes: [],
+    prepared: {
+      ...PREPARED,
+      mapping: PREPARED.mapping && {
+        ...PREPARED.mapping,
+        columns: PREPARED.mapping.columns.map((each) => ({
+          ...each,
+          field: null,
+        })),
+      },
+    },
+  };
+
+  const ALL = ["first_name", "notes", "frequency", "status"];
+  const ALL_BUT_ORDERS = ["first_name", null, "frequency", "status"];
+
+  const confirmColumns = (body: string): Response => {
+    const { expectedRevision, remembered } = confirmSchema.parse(
+      JSON.parse(body),
+    );
+
+    const offer = view.prepared?.mapping?.offer;
+
+    if (
+      expectedRevision === view.revision &&
+      remembered !== undefined &&
+      remembered.version !== offer?.version
+    ) {
+      return refuse("changed_elsewhere");
+    }
+
+    const response = saveColumns(body);
+    const { prepared } = view;
+
+    view = {
+      ...view,
+      prepared: prepared?.mapping
+        ? {
+            ...prepared,
+            mapping: {
+              ...prepared.mapping,
+              confirmed: response.ok,
+              offer: response.ok ? undefined : offer,
+            },
+          }
+        : prepared,
+    };
+
+    return response;
+  };
+
+  const sentMatches = () =>
+    sent("POST columns").map((body) => {
+      const { columns, remembered } = confirmSchema.parse(body);
+
+      return [remembered?.version, columns.map(({ field: key }) => key)];
+    });
+
+  beforeEach(() => {
+    always.set("POST columns", saveLast(confirmColumns));
+  });
+
+  it("sends them with their version, and checks the rows", async () => {
+    await open(offers(NOT_MATCHED, 1, ALL));
+    await press(ACCEPT);
+    expect(sentMatches()).toStrictEqual([[1, ALL]]);
+    expect(sent("POST plan")).toHaveLength(1);
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("asks what is still open, and sends them with the answer", async () => {
+    await open(offers(NOT_MATCHED, 1, ALL_BUT_ORDERS));
+    await press(ACCEPT);
+    expect(sentMatches()).toStrictEqual([]);
+    expect(
+      screen
+        .getByRole("group", { name: "Orders" })
+        .contains(document.activeElement),
+    ).toBe(true);
+
+    await leaveOut("Orders");
+    await press(CHECK);
+    expect(sentMatches()).toStrictEqual([[1, ALL_BUT_ORDERS]]);
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("can be confirmed again in the version that is shown after a refusal", async () => {
+    await open(offers(NOT_MATCHED, 1, ALL));
+    view = offers(NOT_MATCHED, 2, ["first_name", "notes", "status", null]);
+    const refused = slowly("POST columns", saveLast(confirmColumns));
+    await press(ACCEPT);
+    expect(isHeld(ACCEPT)).toBe(true);
+    expect(document.activeElement).toBe(button(ACCEPT));
+    expect(button(ACCEPT)?.hasAttribute("disabled")).toBe(false);
+
+    await refused();
+    expect(heading()).toBe(COLUMNS);
+    expect(alertText()).toContain(LATEST);
+    expect(isHeld(ACCEPT)).toBe(false);
+    expect(document.activeElement).toBe(button(ACCEPT));
+
+    await press(ACCEPT);
+    await leaveOut("Step");
+    await press(CHECK);
+    expect(sentMatches()).toStrictEqual([
+      [1, ALL],
+      [2, ["first_name", "notes", "status", null]],
+    ]);
+    expect(alertText()).toBe("");
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("are never sent again in a version that was refused", async () => {
+    await open(offers(NOT_MATCHED, 1, ALL_BUT_ORDERS));
+    await press(ACCEPT);
+    await leaveOut("Orders");
+    view = offers(view, 2, ALL_BUT_ORDERS);
+    await press(CHECK);
+    expect(sentMatches()).toStrictEqual([[1, ALL_BUT_ORDERS]]);
+    expect(alertText()).toContain(LATEST);
+    expect(button(ACCEPT)).not.toBeNull();
+
+    await press(CHECK);
+    expect(sentMatches()).toStrictEqual([
+      [1, ALL_BUT_ORDERS],
+      [undefined, ALL_BUT_ORDERS],
+    ]);
+    expect(alertText()).toBe("");
+    expect(heading()).toBe(REVIEW);
+  });
+
+  it("stay confirmed while we don't know whether they were saved", async () => {
+    await open(offers(NOT_MATCHED, 1, ALL_BUT_ORDERS));
+    await press(ACCEPT);
+    await leaveOut("Orders");
+    neverAnswers("POST columns");
+    await press(CHECK);
+    await pass(5000);
+    expect(alertText()).toContain(NO_ANSWER);
+
+    await press(CHECK);
+    expect(new Set(sentMatches().map(([version]) => version))).toStrictEqual(
+      new Set([1]),
+    );
+    expect(
+      new Set(
+        sent("POST columns").map((body) => editSchema.parse(body).operationId),
+      ).size,
+    ).toBe(1);
+    expect(heading()).toBe(REVIEW);
+  });
+});
+
 describe("#2566 discarding a draft", () => {
   it("is held on every step while a finished choice is not saved", async () => {
     await open({ ...READY, mayDiscard: true });
