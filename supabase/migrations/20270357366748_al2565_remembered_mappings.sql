@@ -3,7 +3,7 @@
 -- Fresh tables only. The foreign keys briefly lock their referenced tables.
 -- Recovery. A second run stops at CREATE TABLE public.imports_migration_remembered_mappings (42P07). No existing data is rewritten.
 -- Check: SELECT pg_catalog.to_regclass('public.imports_migration_remembered_versions') IS NOT NULL;
--- Down: rollback_20270357366753_al2565_remembered_mappings.sql before the first use.
+-- Down: rollback_20270357366748_al2565_remembered_mappings.sql before the first use.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
