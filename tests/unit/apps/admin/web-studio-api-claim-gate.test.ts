@@ -80,6 +80,7 @@ const ROOT: readonly Endpoint[] = [
   { method: "POST", path: "/web-studio/media/register" },
   { method: "POST", path: "/web-studio/media/remove" },
   { method: "POST", path: "/web-studio/publish" },
+  { method: "POST", path: "/web-studio/publish-result" },
   { method: "POST", path: "/web-studio/withdraw" },
   { method: "GET", path: "/web-studio/heads" },
   { method: "GET", path: "/web-studio/page-publication" },
@@ -167,14 +168,14 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
   });
 
-  it("include Core's eight custom endpoints (create from template, media register/remove, publish/withdraw/heads/page publication, sites), and no upload, orderable or global endpoint", () => {
+  it("include Core's nine custom endpoints (create from template, media register/remove, publish/publish result/withdraw/heads/page publication, sites), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf-8",
     );
 
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*\]/,
     );
 
     const media = readFileSync(
@@ -191,6 +192,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
 
     expect(publish).toContain('path: "/web-studio/publish"');
+    expect(publish).toContain('path: "/web-studio/publish-result"');
     expect(publish).toContain('path: "/web-studio/withdraw"');
     expect(publish).toContain('path: "/web-studio/heads"');
     expect(publish).toContain('path: "/web-studio/page-publication"');
@@ -293,7 +295,9 @@ function provideSession() {
         if (operation === "GET https://example.supabase.co/auth/v1/user") {
           unexpected.pop();
 
-          return Response.json({ id: USER, email: "staff@example.org" });
+          return signInDown
+            ? new Response("upstream is down", { status: 503 })
+            : Response.json({ id: USER, email: "staff@example.org" });
         }
 
         if (
@@ -317,6 +321,7 @@ function provideSession() {
 }
 
 let readFails = false;
+let signInDown = false;
 
 beforeEach(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -328,6 +333,7 @@ beforeEach(async () => {
   signedIn = true;
   provideSession();
   readFails = false;
+  signInDown = false;
 
   for (const handler of Object.values(routeHandlers)) {
     handler.mockClear();
@@ -463,6 +469,19 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
     "answers a %s whose membership read failed 503 no-store with no refusal header, and runs no handler (#2858 item 1; base: 403 no_selection, as if the person had to choose again)",
     async (method) => {
       readFails = true;
+      const { handler, gate } = gated();
+      const response = await gate(requestFor(method, "/pages", RIGHT), {});
+      expect(response.status).toBe(503);
+      expect(response.headers.get(WEB_STUDIO_REFUSAL_HEADER)).toBeNull();
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["GET", "POST", "OPTIONS"] as const)(
+    "answers a %s while the sign-in service is down 503 no-store with no refusal header, and runs no handler (AL-1351; base: 401 no_session, as if the person had to sign in again)",
+    async (method) => {
+      signInDown = true;
       const { handler, gate } = gated();
       const response = await gate(requestFor(method, "/pages", RIGHT), {});
       expect(response.status).toBe(503);

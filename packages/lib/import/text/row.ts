@@ -19,6 +19,7 @@ export interface MappedColumn {
 }
 
 export interface StagedColumns {
+  readonly includeFileCells?: boolean;
   readonly width: number;
   readonly mapped: ReadonlyMap<number, MappedColumn>;
   readonly protectedColumns: ReadonlySet<number>;
@@ -354,16 +355,30 @@ export function planStagedRow(
   }
 
   if (planned.disposition === "proposed") {
-    return planned;
+    return columns.includeFileCells
+      ? { ...planned, file_cells: cells }
+      : planned;
   }
 
   const shown = new Set(cells.map(({ column }) => column));
 
   return {
     ...planned,
-    problems: planned.problems.map((problem) =>
-      shown.has(problem.column) ? problem : { ...problem, value: "" },
-    ),
+    problems: planned.problems.map((problem) => {
+      if (shown.has(problem.column)) {
+        return problem;
+      }
+
+      const value = row.cells[problem.column - 1] ?? "";
+
+      const blank =
+        problem.code === "missing_value" &&
+        !columns.protectedColumns.has(problem.column) &&
+        row.malformedColumns.length === 0 &&
+        holdsIdentifier(value) === undefined;
+
+      return { ...problem, value: blank ? value : "" };
+    }),
     warnings: planned.warnings.filter(({ column }) => shown.has(column)),
     cells,
   };

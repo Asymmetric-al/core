@@ -270,6 +270,7 @@ export function decidedColumns(
   fields: readonly PeopleField[],
   editable: ReadonlySet<string>,
   hidden = false,
+  closed: ReadonlySet<number> = new Set(),
 ): { readonly columns: readonly GivenColumn[] } | ColumnsRefused {
   const given = new Map(choices.map((choice) => [choice.column, choice]));
   const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
@@ -309,12 +310,14 @@ export function decidedColumns(
   const changed = columns.flatMap((column) => {
     const key = restrictionFor(column, restrictions);
 
-    return key !== undefined &&
-      (!restrictions.has(key) ||
-        given.get(column.column)?.field !== key ||
-        !editable.has(key))
-      ? [column.column]
-      : [];
+    const isBroken =
+      key === undefined
+        ? closed.has(column.column) && !column.empty
+        : !restrictions.has(key) ||
+          given.get(column.column)?.field !== key ||
+          !editable.has(key);
+
+    return isBroken ? [column.column] : [];
   });
 
   if (changed.length > 0) {

@@ -99,13 +99,15 @@ tenant-owned names.
 - **Left open (the owner's):** (1) whether the serving-under-paths routing built
   for signed-in pages on an organization's name is removed (asked 3 December
   2026; mailed links that end in a session are already decided for Core's names
-  under item 61); (2) whether the Platform API and Remote MCP may use
+  under item 61); and (2) whether the Platform API and Remote MCP may use
   a Core address for an organization without a verified domain (the owner
   confirmed the verified, active home domain on 23 December 2026 in
-  [#2898](https://github.com/Asymmetric-al/core/issues/2898#issuecomment-7978759757)); and (3) how
-  a person with donor memberships in several organizations reaches each
-  organization's donor account on Core's names (refused today; asked when N5
-  part 2 is groomed).
+  [#2898](https://github.com/Asymmetric-al/core/issues/2898#issuecomment-7978759757)).
+- **Decided by the owner on 28 December 2026** (was open point 3): donor accounts
+  of different organizations are fully separate for the donor. Each
+  organization's donor account has its own address on a name Core controls,
+  `<organization>.<donor account zone>`, and no page offers a choice between
+  organizations. See `design.md`, the amendment of 28 December 2026.
 
 ## Non-Goals
 

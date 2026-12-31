@@ -248,7 +248,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
         errors: [
           {
             message:
-              "This page was opened for a different organization. Reload the page to continue; nothing was saved.",
+              "This page was opened for a different organization, so changes here can't be saved. Reload the page to continue. If you just published something, go back to that organization to check it.",
           },
         ],
         ids: [],

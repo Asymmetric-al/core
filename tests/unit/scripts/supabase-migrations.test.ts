@@ -360,6 +360,17 @@ function runVerifier(
         authenticated_execute: true,
       },
       {
+        function: "public.resolve_donor_account_name(p_label text)",
+        schema: "public",
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: true,
+        authenticated_execute: false,
+      },
+      {
         function: "public.admit_public_request(p_host text, p_path text)",
         schema: "public",
         owner: "postgres",

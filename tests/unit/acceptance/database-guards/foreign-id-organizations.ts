@@ -54,6 +54,7 @@ export type Organization = {
 const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
 
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
+const CHECK_IN_DAYS = 90;
 
 const hexDigest = () => `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
 
@@ -417,6 +418,16 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       number: "1000",
       name: "Bank account",
       revision: 1,
+    }),
+    "private.check_in_draft_operations": ({ missionary }) => ({
+      user_id: missionary.user,
+      expires_at: minutesFromNow(CHECK_IN_DAYS * 24 * 60),
+    }),
+    "private.check_in_drafts": ({ missionary }) => ({
+      user_id: missionary.user,
+      operation_id: randomUUID(),
+      operation_days: CHECK_IN_DAYS,
+      kept_until: minutesFromNow(CHECK_IN_DAYS * 24 * 60),
     }),
     "private.field_support_sources": ({ rows }) => ({
       target_kind: "fund",
@@ -885,6 +896,33 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       field_key: "sweep_field",
       reason_code: "confirmer_cannot_edit",
     }),
+    "public.imports_migration_plan_edits": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      plan_revision: 1,
+      revision: 1,
+      row_number: 1,
+      column_number: 1,
+      edit_kind: "fix",
+    }),
+    "public.imports_migration_review_counts": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      revision: 1,
+      people: "{}",
+      groups: "{}",
+    }),
+    "public.imports_migration_plan_edit_values": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      revision: 1,
+      row_number: 1,
+      column_number: 1,
+      old_value: "old",
+      new_value: "new",
+      cell_change_digest: hexDigest(),
+      retention_class: "plan_edit_cell_values",
+    }),
     "public.imports_migration_plan_decisions": ({ rows }) => ({
       ...importStaging(rows),
       plan_revision: 1,
@@ -1310,6 +1348,8 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       verifier_digest_version: 1,
     }),
     "public.publish_intents": ({ marker }) => ({
+      request_key: randomUUID(),
+      request_fingerprint: hexDigest(),
       page_doc_id: randomUUID(),
       page_version_id: randomUUID(),
       page_path: `/${marker.toLowerCase()}`,
@@ -1459,6 +1499,37 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       net: cents,
       currency: "usd",
       fee_parts: "[]",
+      evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_debit_reads": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      payout_revision: 1,
+      component_id: rows.get("private.settlement_components")?.component_id,
+      component_revision: 1,
+      evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_balance_pages": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      page: 1,
+      pins: "[]",
+    }),
+    "private.settlement_balance_windows": ({ rows, cents }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      read_started_at: rows.get("private.settlement_balance_pages")
+        ?.read_started_at,
+      pages: 1,
+      currency: "usd",
+      balance_type: "payments",
+      from_at: "2026-01-01T00:00:00Z",
+      until_at: "2026-02-01T00:00:00Z",
+      movement_count: 1,
+      amount: cents,
+      fee: 0,
+      net: cents,
+      unclassified: 0,
+      classifications: "[]",
+      transfers: JSON.stringify({ external: { count: 1 } }),
       evidence_sha256: hexDigest(),
     }),
     "private.settlement_member_lists": ({ rows }) => ({
@@ -2451,6 +2522,15 @@ async function seedOrganization(
     );
   }
 
+  await keepRow(
+    db,
+    organization,
+    "private.donor_account_names",
+    "private.donor_account_names",
+    "tenant_id",
+    side.tenant,
+  );
+
   await db.query("SET LOCAL session_replication_role = replica");
   await db.query(
     `UPDATE public.donors
@@ -2615,6 +2695,10 @@ async function seedOrganization(
 export async function seedOrganizations(db: pg.Client) {
   const tables = await readTenantTables(db);
   const sides = await seedTwoTenants(db);
+  await db.query(
+    "INSERT INTO private.check_in_draft_period (days) VALUES ($1)",
+    [CHECK_IN_DAYS],
+  );
 
   const organizations = {
     north: await seedOrganization(

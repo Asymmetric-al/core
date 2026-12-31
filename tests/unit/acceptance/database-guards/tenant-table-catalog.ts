@@ -19,12 +19,24 @@ const outside = new Map([
     "Signed-in users share the same currency reference.",
   ],
   [
+    "private.check_in_draft_period tenant_guard",
+    "The guard reads one global retention period with no writer or draft data.",
+  ],
+  [
     "private.file_kinds tenant_guard",
     "The guard reads the global list of supported file kinds.",
   ],
   [
     "private.ended_payment_policy tenant_guard",
     "The guard reads the common rules for ended payments.",
+  ],
+  [
+    "private.import_review_source tenant_guard",
+    "The view reads the staged rows and edits with the guard's own rights, so their row policies apply.",
+  ],
+  [
+    "private.import_mapped_edits tenant_guard",
+    "The view reads the edits with the guard's own rights, so their row policies apply.",
   ],
 ]);
 

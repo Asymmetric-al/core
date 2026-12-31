@@ -10,10 +10,9 @@
 
 ## 2. Gating and bulk
 
-- [ ] 2.1 Enforce `contributions.run_refunds` + reason + server-side
-      confirmation on refund execution. The enforcement is built (#3065).
-      Remaining: give the capability to the starter `Finance` role, as ADR-0245
-      rules; today only the tenant administrator holds it (#2983).
+- [x] 2.1 Enforce `contributions.run_refunds` + reason + server-side
+      confirmation on refund execution (#3065). The starter `Finance` role and
+      tenant administrators hold the capability (ADR-0245, section 3, #2983).
 - [ ] 2.2 Bulk refunds run per-record through the single-action contract with
       preview and confirmation, as a background batch.
       Superseded by `restrict-contribution-batches-to-receipt-resend`: no bulk refund; refunds run one gift at a time.

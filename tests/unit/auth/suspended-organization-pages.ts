@@ -28,6 +28,7 @@ export interface Visitor {
   readonly session: "none" | "accepted" | "rejected";
   readonly rows: readonly HeldRow[];
   readonly nameTenantId?: string | null;
+  readonly accountTenantId?: string | null;
   readonly unconfigured?: true;
   readonly staffProofDue?: true;
   readonly failing?: string;
@@ -208,6 +209,16 @@ export function suspendedOrganizationPages() {
 
     if (visitor.nameTenantId) {
       headers.set(NAME_TENANT_HEADER, visitor.nameTenantId);
+    }
+
+    if (visitor.accountTenantId !== undefined) {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "account.localhost:3000");
+    }
+
+    if (visitor.accountTenantId) {
+      headers.set("host", "hope.account.localhost:3000");
+      headers.set("x-asym-role-class", "donor");
+      headers.set("x-asym-account-tenant", visitor.accountTenantId);
     }
 
     if (visitor.unconfigured) {

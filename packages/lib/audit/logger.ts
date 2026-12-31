@@ -16,6 +16,7 @@ export type AuditAction =
   | "donation_failed"
   | "donation_refunded"
   | "donation_initiated"
+  | "import_rows_downloaded"
   | "crm_export_created"
   | "support_report_exported"
   | "receipt_file_downloaded"
@@ -38,7 +39,10 @@ export type AuditAction =
 
 export type ExportAuditAction = Extract<
   AuditAction,
-  "crm_export_created" | "support_report_exported" | "receipt_file_downloaded"
+  | "import_rows_downloaded"
+  | "crm_export_created"
+  | "support_report_exported"
+  | "receipt_file_downloaded"
 >;
 
 export type AuditDetailValue =
@@ -89,8 +93,8 @@ export function createAuditLogger(
           p_resource_type: resourceType,
           p_resource_id: resourceId ?? null,
           p_details: toJson(details ?? {}),
-          p_ip_address: ipAddress,
-          p_user_agent: userAgent,
+          p_ip_address: action === "import_rows_downloaded" ? null : ipAddress,
+          p_user_agent: action === "import_rows_downloaded" ? null : userAgent,
         }),
       );
 

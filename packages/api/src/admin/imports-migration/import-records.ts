@@ -62,6 +62,8 @@ const importSchema = z
     name: z.string(),
     status: z.enum(IMPORT_STATUSES),
     revision: z.int().positive(),
+    updated_at: z.string().optional(),
+    edited_plan_revision: z.int().positive().nullable().optional(),
     file_id: z.guid().nullable(),
     file_name: z.string().nullable(),
     file_type: z.enum(FILE_TYPES).nullable(),
@@ -97,6 +99,7 @@ const importSchema = z
     acting_profile_id: z.guid().nullable(),
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
     source_namespace_id: z.guid().nullish(),
+    prepares: z.boolean().optional(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -105,6 +108,7 @@ const importSchema = z
     name: row.name,
     status: row.status,
     revision: row.revision,
+    ...(row.updated_at && { updatedAt: row.updated_at }),
     file:
       row.file_id === null || row.file_type === null
         ? undefined
@@ -115,6 +119,9 @@ const importSchema = z
         ? undefined
         : {
             revision: row.plan_revision,
+            ...(row.edited_plan_revision === row.plan_revision && {
+              needsCheck: true,
+            }),
             rows: row.row_count ?? 0,
             new: row.new_count ?? 0,
             updates: row.update_count ?? 0,
@@ -155,6 +162,7 @@ const importSchema = z
     actingPersonId: row.acting_profile_id ?? undefined,
     stopped: row.importing_stopped ?? undefined,
     sourceNamespaceId: row.source_namespace_id ?? undefined,
+    prepares: row.prepares !== false,
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -182,6 +190,7 @@ export const mappingSchema = z
   .object({
     version: z.int().positive(),
     header_row: z.int().positive(),
+    has_edits: z.boolean().optional(),
     separator: z.enum(SEPARATORS).nullable(),
     text_encoding: z.literal("windows-1252").nullable(),
     sheet: z.int().positive().nullish(),
@@ -191,7 +200,14 @@ export const mappingSchema = z
   })
   .transform((row, context) => {
     const { version, header_row: headerRow, columns, confirmed } = row;
-    const shared = { version, headerRow, columns, confirmed };
+
+    const shared = {
+      version,
+      headerRow,
+      columns,
+      confirmed,
+      ...(row.has_edits && { hasEdits: true }),
+    };
 
     if (row.separator !== null) {
       return {
@@ -284,6 +300,7 @@ const REFUSALS = {
   source_not_found: "source_not_named",
   has_started_saving: "import_has_started_saving",
   already_ended: "import_ended",
+  column_closed: "access_refused",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -300,6 +317,7 @@ const refusedSchema = z.object({
     "source_not_found",
     "has_started_saving",
     "already_ended",
+    "column_closed",
   ]),
 });
 
@@ -344,29 +362,67 @@ const peopleSchema = z.object({
   source_conflict: z.boolean().optional(),
 });
 
-const foundSchema = z.object({
-  outcome: z.literal("found"),
-  import: importSchema,
-  time_zone: z.string(),
-  stopped_for: z.string().nullable(),
-  waits_for: waitsForSchema.nullable(),
-  people: peopleSchema.nullable(),
-  check_opened: z.boolean(),
-  mapping: mappingSchema.nullable(),
-  left_out_fields: z.array(
-    z.discriminatedUnion("reason_code", [
-      z.object({
-        field_key: z.string(),
-        reason_code: z.literal("confirmer_cannot_edit"),
-      }),
-      z.object({
-        field_key: z.string(),
-        reason_code: z.literal("right_ended"),
-        first_row: z.int().positive(),
-      }),
-    ]),
+const confirmationMapping = z.strictObject({
+  confirmed: z.boolean(),
+  columns: z.array(
+    z.strictObject({
+      field: z.string().nullable(),
+      override: z
+        .strictObject({
+          column: z.int().positive(),
+          at: z.iso.datetime({ offset: true }),
+          yours: z.boolean(),
+        })
+        .optional(),
+    }),
   ),
 });
+
+const foundSchema = z
+  .object({
+    outcome: z.literal("found"),
+    import: z.preprocess(
+      (value) => ({
+        file_id: null,
+        file_name: null,
+        file_type: null,
+        file_bytes: null,
+        mapping_version: null,
+        checking_profile_id: null,
+        acting_profile_id: null,
+        ...z.record(z.string(), z.unknown()).safeParse(value).data,
+      }),
+      importSchema,
+    ),
+    outcomes: z.record(z.string(), count).nullable(),
+    reversal_deadline: z.string().nullable(),
+    started_by_name: z.string().nullable(),
+    shown_status: z.enum(IMPORT_STATUSES),
+    time_zone: z.string(),
+    stopped_for: z.string().nullable(),
+    waits_for: waitsForSchema.nullable(),
+    people: peopleSchema.nullable(),
+    check_opened: z.boolean(),
+    mapping: z.union([mappingSchema, confirmationMapping]).nullable(),
+    left_out_fields: z.array(
+      z.discriminatedUnion("reason_code", [
+        z.object({
+          field_key: z.string(),
+          reason_code: z.literal("confirmer_cannot_edit"),
+        }),
+        z.object({
+          field_key: z.string(),
+          reason_code: z.literal("right_ended"),
+          first_row: z.int().positive(),
+        }),
+      ]),
+    ),
+  })
+  .transform(({ mapping, ...rest }) => ({
+    ...rest,
+    mapping: mapping !== null && "version" in mapping ? mapping : null,
+    confirmationMapping: mapping,
+  }));
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
 
@@ -459,7 +515,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       ),
 
     recordColumns: async (
-      target: EditTarget,
+      target: EditTarget & { readonly resetEdits?: boolean | undefined },
       {
         columns,
         ...mapping
@@ -481,7 +537,9 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_header_row: mapping.headerRow,
               p_separator: mapping.separator ?? null,
               p_text_encoding: mapping.encoding ?? null,
-              p_columns: sentColumns(columns),
+              p_columns: target.resetEdits
+                ? { resetEdits: true, columns: sentColumns(columns) }
+                : sentColumns(columns),
               p_confirmed: mapping.confirmed,
               p_source_namespace_id: sourceNamespaceId ?? null,
             }),

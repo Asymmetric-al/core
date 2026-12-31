@@ -1605,6 +1605,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ).toStrictEqual([
         "private.processor_payouts",
         "private.settlement_accounts",
+        "private.settlement_balance_pages",
         "private.settlement_components",
         "private.settlement_member_lists",
         "private.settlement_snapshots",

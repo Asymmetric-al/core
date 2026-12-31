@@ -149,6 +149,51 @@ test("uses the staff session for an explicit execution and keeps the original ke
   await expectGiftManagementGate("POST");
 });
 
+test.each(["refund", "amount_correction"])(
+  "Finance submits a direct %s through its own session",
+  async (action) => {
+    const finance = { ...administrator, isTenantAdmin: false };
+    const status = action === "refund" ? "queued" : "applied";
+
+    stubCommands(finance, ["apply_posted_gift_item"], rpc);
+    rpc.mockResolvedValue({ data: { status }, error: null });
+
+    const res = await postedChangesPOST(
+      new NextRequest(
+        "http://localhost/api/admin/contribution-operations/posted-changes",
+        {
+          method: "POST",
+          headers: {
+            ...callerHeaders(finance),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            giftId: "10000000-0000-4000-8000-000000000001",
+            key: "10000000-0000-4000-8000-000000000002",
+            action,
+            proposal: { amountCents: 750 },
+            execute: true,
+            revision: 2,
+            reason: "Reviewed gift",
+            confirmed: true,
+          }),
+        },
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ status });
+    expect(rpc).toHaveBeenCalledWith(
+      "apply_posted_gift_item",
+      expect.objectContaining({
+        p_action: action,
+        p_reason: "Reviewed gift",
+        p_confirmed: true,
+      }),
+    );
+  },
+);
+
 test.each([
   ["refund", true, "contributions.run_refunds", 200],
   ["amount_correction", true, "contributions.apply_corrections", 200],
@@ -290,7 +335,10 @@ const previewAs = async (
   );
 };
 
-test("passes a preview to the staff session in cents and returns its lines", async () => {
+test.each([
+  ["A tenant administrator", administrator],
+  ["Finance", { ...administrator, isTenantAdmin: false }],
+] as const)("%s previews a refund", async (_name, caller) => {
   const answer = {
     giftId: "10000000-0000-4000-8000-000000000001",
     currency: "usd",
@@ -310,7 +358,7 @@ test("passes a preview to the staff session in cents and returns its lines", asy
   };
 
   rpc.mockResolvedValue({ data: answer, error: null });
-  const reply = await previewAs(administrator);
+  const reply = await previewAs(caller, { action: "refund" });
 
   expect(reply.status).toBe(200);
   await expect(reply.json()).resolves.toEqual(answer);

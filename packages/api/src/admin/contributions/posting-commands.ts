@@ -48,15 +48,6 @@ const reviewBodySchema = z.object({
   reason: reasonSchema,
 });
 
-const relinkBodySchema = z.object({
-  stagedGiftId: z
-    .string()
-    .regex(UUID_PATTERN, "Valid stagedGiftId is required."),
-  donorId: z.string().regex(UUID_PATTERN, "Valid donorId is required."),
-  expectedUpdatedAt: z.string().min(1, "expectedUpdatedAt is required."),
-  reason: reasonSchema,
-});
-
 const approveBodySchema = z.object({
   stagedGiftId: z
     .string()
@@ -340,55 +331,6 @@ export const reviewPOST = withOperation(
       return toErrorResponse(
         error,
         "Failed to review staged gift allocations.",
-        requestId,
-      );
-    }
-  },
-  { capability: "contributions.apply_corrections" },
-);
-
-export const relinkPOST = withOperation(
-  async ({ auth, request, sessionClient, requestId }) => {
-    try {
-      const rawBody = await ensureJsonBody(request);
-      const parsed = relinkBodySchema.safeParse(rawBody);
-
-      if (!parsed.success) {
-        return NextResponse.json(
-          {
-            error:
-              parsed.error.issues[0]?.message ??
-              "Invalid donor relink payload.",
-            requestId,
-          },
-          { status: 400 },
-        );
-      }
-
-      const { data, error } = await sessionClient.rpc(
-        "relink_staged_gift_donor",
-        {
-          p_tenant_id: auth.tenantId,
-          p_staged_gift_id: parsed.data.stagedGiftId,
-          p_donor_id: parsed.data.donorId,
-          p_expected_updated_at: parsed.data.expectedUpdatedAt,
-          p_reason: parsed.data.reason,
-        },
-      );
-
-      if (error) {
-        return errorResponse(
-          error,
-          "Failed to relink staged gift donor.",
-          requestId,
-        );
-      }
-
-      return NextResponse.json({ result: data, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to relink staged gift donor.",
         requestId,
       );
     }

@@ -54,6 +54,19 @@ export type KindsAnswer = z.output<typeof kindsAnswer>;
 
 export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
+export const editedAnswer = savedAnswer.extend({
+  changed: count,
+  overBudget: z.boolean().optional(),
+  operationRevision: row.optional(),
+});
+
+export const editRefusalAnswer = z.object({
+  error: z.string(),
+  code: z.string(),
+  nextStep: z.string(),
+  present: z.object({ changedAt: z.iso.datetime({ offset: true }) }).optional(),
+});
+
 export type SavedAnswer = z.output<typeof savedAnswer>;
 
 export const confirmedAnswer = savedAnswer.extend({ started: z.boolean() });
@@ -81,6 +94,7 @@ const dateFormatSchema = z.enum(DATE_FORMATS);
 const reasonSchema = z.object({
   reason: z.string().nullable(),
   at: z.string(),
+  day: z.string(),
   yours: z.boolean(),
 });
 
@@ -93,6 +107,7 @@ const columnRulesSchema = z.object({
 
 const mappingSchema = z.object({
   version: row.optional(),
+  hasEdits: z.boolean().optional(),
   headerRow: row,
   separator: separatorSchema.nullable(),
   sheet: row.nullable(),
@@ -194,6 +209,8 @@ const fileSchema = z.object({
 export type FileAnswer = z.output<typeof fileSchema>;
 
 export const importAnswer = z.object({
+  startedBy: z.string(),
+  followOnly: z.boolean(),
   id: z.guid(),
   hidden: z.boolean(),
   name: z.string().nullable(),
@@ -221,6 +238,7 @@ export const importAnswer = z.object({
       new: count,
       updates: count,
       needsFixing: count,
+      needsCheck: z.boolean().optional(),
     })
     .nullable(),
   overrides: z
@@ -236,6 +254,11 @@ export const importAnswer = z.object({
   notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
   cannotConfirm: adviceSchema.nullable(),
   confirmNote: z.string().nullable(),
+  summary: z
+    .array(z.object({ code: z.string(), label: z.string(), count }))
+    .optional(),
+  finishedAt: z.string().nullable().optional(),
+  reversalDeadline: z.string().nullable().optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -270,6 +293,7 @@ export const importAnswer = z.object({
     .nullable(),
   prepared: z
     .object({
+      maySeeFileName: z.boolean().optional(),
       file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
       fields: z.array(
@@ -308,6 +332,7 @@ export type ImportAnswer = z.output<typeof importAnswer>;
 
 export const fileStartAnswer = z.object({
   separator: separatorSchema.nullable(),
+  withheld: z.literal(true).optional(),
   rows: z.array(
     z.object({ row, cells: z.array(z.string()).nullable(), count }),
   ),
@@ -336,7 +361,20 @@ export type ProblemsAnswer = z.output<typeof problemsAnswer>;
 
 const notOpenSchema = z.object({ rows: count, label: z.string() });
 
+const rowChanges = z
+  .array(
+    z.object({
+      label: z.string(),
+      now: z.string().nullable(),
+      inYourFile: z.string().nullable(),
+      result: z.string().nullable(),
+      note: z.string().nullable(),
+    }),
+  )
+  .nullable();
+
 export const rowsAnswer = z.object({
+  cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
   rows: z.array(
     z.object({
@@ -345,6 +383,17 @@ export const rowsAnswer = z.object({
       cells: z
         .array(z.object({ column: row, label: z.string(), value: z.string() }))
         .nullable(),
+      excluded: z.boolean().optional(),
+      repairs: z
+        .array(
+          z.object({
+            column: row,
+            label: z.string(),
+            code: z.string(),
+            value: z.string().nullable(),
+          }),
+        )
+        .optional(),
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
       address: adviceSchema.optional(),
@@ -353,17 +402,18 @@ export const rowsAnswer = z.object({
         .object({ record: z.string(), how: z.string().nullable() })
         .nullable(),
       fits: z.string().optional(),
-      changes: z
+      matches: z
         .array(
           z.object({
-            label: z.string(),
-            now: z.string().nullable(),
-            inYourFile: z.string().nullable(),
-            result: z.string().nullable(),
-            note: z.string().nullable(),
+            id: z.guid(),
+            record: z.string(),
+            chosen: z.boolean(),
+            restricted: z.boolean(),
+            changes: rowChanges,
           }),
         )
-        .nullable(),
+        .optional(),
+      changes: rowChanges,
       decision: decisionSchema.nullable(),
       choices: z.array(offeredSchema).nullable(),
       notPossible: z.array(offeredSchema.extend(adviceSchema.shape)).nullable(),

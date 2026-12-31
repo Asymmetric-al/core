@@ -407,6 +407,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
             expectedUpdatedAt: await revision(),
             reason: "Payer confirmed by phone",
             surface: "contribution_hub",
+            confirmed: true,
           }),
         );
 

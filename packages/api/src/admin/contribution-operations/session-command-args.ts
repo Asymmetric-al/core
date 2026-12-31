@@ -116,6 +116,7 @@ export function relinkStagedGiftDonorArgs(input: {
   expectedUpdatedAt: string;
   reason: string;
   surface: LiveSourceSurface;
+  confirmed: boolean;
 }) {
   return {
     p_tenant_id: input.tenantId,
@@ -124,5 +125,6 @@ export function relinkStagedGiftDonorArgs(input: {
     p_expected_updated_at: input.expectedUpdatedAt,
     p_reason: input.reason,
     p_source_surface: input.surface,
+    p_confirmed: input.confirmed,
   };
 }

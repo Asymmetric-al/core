@@ -203,7 +203,7 @@ test.describe("@cms CMS publish flow guards", () => {
             contentType: "application/json",
             body: JSON.stringify({
               intentId: "88888888-8888-4888-8888-888888888888",
-              navigationReleaseId: "99999999-9999-4999-8999-999999999999",
+              navigationReleaseId: "77777777-7777-4777-8777-777777777777",
               reach: "listed",
               path: null,
             }),
@@ -232,7 +232,7 @@ test.describe("@cms CMS publish flow guards", () => {
             contentType: "application/json",
             body: JSON.stringify({
               headId: "66666666-6666-4666-8666-666666666666",
-              withdrawnReleaseId: "99999999-9999-4999-8999-999999999999",
+              withdrawnReleaseId: "77777777-7777-4777-8777-777777777777",
               headRevision: 2,
               status: "withdrawn",
             }),

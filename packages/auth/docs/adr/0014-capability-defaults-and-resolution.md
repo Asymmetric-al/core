@@ -23,11 +23,12 @@ than why.
 
 ### Defaults in code
 
-1. **The contribution bundles reproduce the tiers that existed before the
-   registry.** `CAPABILITY_BUNDLES` in `capabilities/bundles.ts` chains four
-   bundles: `donor_care` (3 capabilities), `finance_staff` (6),
-   `finance_approver` (9) and `contribution_admin` (11), each a strict superset
-   of the one before it. These are the incumbent tiers. `staff_base` holds the
+1. **The contribution bundles form four tiers.** `CAPABILITY_BUNDLES` in `capabilities/bundles.ts` chains four
+   bundles: `donor_care` (3 capabilities), `finance_staff` (5),
+   `finance_approver` (8) and `contribution_admin` (10), each a strict superset
+   of the one before it. The starter `staff_finance` bundle adds refund and posted-gift
+   correction approval to `finance_staff` (ADR-0245, section 3). It leaves
+   provider actions and contribution settings with tenant administrators. `staff_base` holds the
    four `admin.*` capabilities that every staff sub-role held under the retired
    `STAFF_SUBROLE_CAPABILITIES`; they moved into the registry because the plan
    allows one capability vocabulary. The registry therefore grants these holders

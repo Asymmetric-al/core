@@ -119,9 +119,17 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
     });
     await sweeps.run(event);
 
-    for (const page of sweeps.eventsOf(world.A)) {
-      await sweeps.run(page);
+    for (let page = 0; page < 2; page += 1) {
+      const remaining = sweeps.eventsOf(world.A);
+
+      expect(remaining).toHaveLength(1);
+
+      for (const next of remaining) {
+        await sweeps.run(next);
+      }
     }
+
+    expect(sweeps.eventsOf(world.A)).toEqual([]);
 
     expect(pieces).toBe(2);
   };

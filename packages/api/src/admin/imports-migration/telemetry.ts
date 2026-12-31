@@ -195,7 +195,10 @@ const jobEventSchema = workflowEventEnvelopeSchema
   }));
 
 const auditSchema = z.strictObject({
-  action: z.enum(["crm_export_created"] satisfies ExportAuditAction[]),
+  action: z.enum([
+    "crm_export_created",
+    "import_rows_downloaded",
+  ] satisfies ExportAuditAction[]),
   resource: z.enum(["import", "import_reversal", "switch"]),
   resourceId: identifierSchema,
   facts: factsSchema,

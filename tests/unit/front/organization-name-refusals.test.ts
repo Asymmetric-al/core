@@ -181,6 +181,7 @@ const DONOR_PROTECTED: [string, Init][] = [
   ["/api/auth/other-sessions", JSON_POST],
   ["/api/auth/recovery", JSON_POST],
   ["/api/auth/registration", JSON_POST],
+  ["/api/auth/account-address", JSON_POST],
   ["/api/auth/email-change", JSON_POST],
   ["/api/admin/staff-session/password", JSON_POST],
   ["/api/profile", {}],

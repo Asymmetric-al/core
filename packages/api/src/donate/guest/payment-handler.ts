@@ -1,6 +1,7 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { z } from "zod";
 
+import { accountOrganizationOf } from "./account-organization";
 import { normalizeRequestHost } from "./challenge";
 import type { GuestActor } from "./intake-handler";
 import type { RecurringRpc } from "./recurring-intake-handler";
@@ -80,6 +81,13 @@ export function createPaymentStateHandler(deps: {
         return answer();
       }
 
+      const { account_organization: organization } =
+        accountOrganizationOf(request);
+
+      if (organization === null) {
+        return answer();
+      }
+
       const guest = isOrganizationNameRequest(request);
       const actor = guest ? null : await deps.resolveActor();
       const rpc = deps.rpc();
@@ -92,7 +100,7 @@ export function createPaymentStateHandler(deps: {
       const fund = target.kind === "fund";
 
       const result = await rpc("checkout_payment_state", {
-        p_account_organization: null,
+        p_account_organization: organization ?? null,
         p_host: host,
         p_key: key,
         p_intake_id: "intakeId" in parsed ? parsed.intakeId : null,

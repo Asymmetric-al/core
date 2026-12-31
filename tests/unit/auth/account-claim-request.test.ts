@@ -561,6 +561,25 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     }
   });
 
+  it("counts and holds a claim asked at an organization's donor address for that organization alone", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    await ask({}, { "x-asym-account-tenant": TENANT });
+    await settle();
+    await ask();
+    await settle();
+
+    const [own, shared] = h.take.mock.calls;
+    expect(own).not.toContain(USER.email);
+    expect(own).not.toContain("198.51.100.23");
+    expect(shared).toEqual([USER.email, "198.51.100.23"]);
+
+    const [first, second] = h.lease.mock.calls;
+    expect(first).toEqual(second);
+    expect(first).not.toContain(USER.email);
+    expect(h.release.mock.calls[0]?.[0]).toBe(first?.[0]);
+    expect(h.extend.mock.calls[0]?.[0]).toBe(first?.[0]);
+  });
+
   it("limits, checks consent and takes the lease before the claim is opened, and opens nothing when any of them refuses", async () => {
     await ask();
     await settle();

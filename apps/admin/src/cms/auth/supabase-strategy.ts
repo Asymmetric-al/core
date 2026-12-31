@@ -12,6 +12,10 @@ import {
 } from "@asym/auth/principal";
 import type { ActiveAssignment } from "@asym/auth/principal";
 import {
+  providerDidNotAnswer,
+  rejectedUserRead,
+} from "@asym/auth/provider-answer";
+import {
   ASSIGNMENT_HEADER,
   isNameGenerationRefused,
   isNameTenantRefused,
@@ -43,7 +47,10 @@ import { ensurePrincipalLink } from "../ports/service-port";
 import type { PrincipalLinkRow } from "../ports/service-port";
 import { CANONICAL_UUID } from "../tenancy/reference-guard";
 import { readWebStudioTenantCookie } from "../web-studio-tenant-cookie";
-import { markWebStudioRefusal } from "./web-studio-refusal";
+import {
+  markWebStudioRefusal,
+  markWebStudioUnavailable,
+} from "./web-studio-refusal";
 import type { WebStudioRefusal } from "./web-studio-refusal";
 
 import type { Database, StaffSubrole } from "@asym/database/types";
@@ -404,9 +411,14 @@ export function createWebStudioCallerResolver(
 
     const {
       data: { user: supabaseUser },
-    } = await supabase.auth.getUser();
+      error,
+    } = await supabase.auth.getUser().catch(rejectedUserRead);
 
     if (!supabaseUser?.id) {
+      if (providerDidNotAnswer(error)) {
+        return { kind: "unavailable" };
+      }
+
       return (await e2e()) ?? refuse("no_session");
     }
 
@@ -486,33 +498,49 @@ export function createSupabaseAuthStrategy(
 ): AuthStrategy {
   const resolveCaller = createWebStudioCallerResolver(dependencies);
 
+  const authenticate: AuthStrategy["authenticate"] = async ({
+    headers,
+    payload,
+    req,
+    isGraphQL,
+  }) => {
+    const caller = await resolveCaller({
+      headers,
+      request: req ? { method: req.method, url: req.url } : null,
+      isGraphQL,
+    });
+
+    const outcome =
+      caller.kind === "allow"
+        ? await signInPrincipal({
+            payload,
+            userId: caller.userId,
+            email: caller.email,
+            assignment: caller.assignment,
+            strategy: caller.strategy,
+          })
+        : refused(caller.kind === "refuse" ? caller.refusal : null);
+
+    if (caller.kind === "unavailable") {
+      markWebStudioUnavailable(req);
+    } else if (outcome.user === null && outcome.refusal) {
+      // Payload then refuses the anonymous operation; the afterError hook
+      // turns that into the refusal's JSON answer (web-studio-refusal.ts).
+      markWebStudioRefusal(req, outcome.refusal);
+    }
+
+    return { user: outcome.user };
+  };
+
   return {
     name: STRATEGY_NAME,
-    authenticate: async ({ headers, payload, req, isGraphQL }) => {
-      const caller = await resolveCaller({
-        headers,
-        request: req ? { method: req.method, url: req.url } : null,
-        isGraphQL,
-      });
-
-      const outcome =
-        caller.kind === "allow"
-          ? await signInPrincipal({
-              payload,
-              userId: caller.userId,
-              email: caller.email,
-              assignment: caller.assignment,
-              strategy: caller.strategy,
-            })
-          : refused(caller.kind === "refuse" ? caller.refusal : null);
-
-      if (outcome.user === null && outcome.refusal) {
-        // Payload then refuses the anonymous operation; the afterError hook
-        // turns that into the refusal's JSON answer (web-studio-refusal.ts).
-        markWebStudioRefusal(req, outcome.refusal);
+    authenticate: async (input) => {
+      try {
+        return await authenticate(input);
+      } catch (error) {
+        markWebStudioUnavailable(input.req);
+        throw error;
       }
-
-      return { user: outcome.user };
     },
   };
 }

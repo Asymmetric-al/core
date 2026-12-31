@@ -240,9 +240,10 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
       const { s, first, second, confirm, run } = await setup(world, 1, true);
 
       const reasons = async (id: string) => {
-        const { rows } = await db.query<
-          Record<"staging" | "upload", string | null>
-        >(
+        const { rows } = await db.query<{
+          staging: string | null;
+          upload: string | null;
+        }>(
           `select a.kept_because as staging, b.kept_because as upload
              from tenant_guard.list_sweep_artifacts($1, 'imports', null, 1, $2) as a
              join public.imports_migration_uploads as u
@@ -385,6 +386,14 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
               reason: "authority_lost",
             });
             s.limit("imports.run", new Date("2027-05-02T00:00:00Z"));
+            await expect(
+              s.queries.readImport(s.caller(), first),
+            ).resolves.toMatchObject({
+              filing: false,
+              notice: expect.stringMatching(
+                /possible duplicates wasn't finished because .*lost access/i,
+              ) as unknown,
+            });
           } else {
             expect(resumed.outcome).toBe("completed");
           }

@@ -7,6 +7,7 @@ import type {
 import {
   ARRIVED_BEFORE_CANCEL,
   COLUMN_WORDS,
+  CORRECTION_WORDS,
   FILE_WORDS,
   PAGE_WORDS,
   REVIEW_WORDS,
@@ -18,24 +19,45 @@ import {
 import { Stepper } from "@asym/ui/components/primitives/stepper";
 import type { StepperStep } from "@asym/ui/components/primitives/stepper";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
+import { RequestAccess } from "../components/request-access";
+import { GroupCounts } from "./group-counts";
+import { DownloadRows } from "./download-rows";
+import { EndedBanner } from "./ended-banner";
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { ColumnsNotice } from "./columns-notice";
 import { ColumnsStep } from "./columns-step";
 import { FileStep } from "./file-step";
 import type { FileUploads } from "./file-uploads";
+import { UnsavedCorrection, useCorrectionDraft } from "./correction-draft";
+import type { CorrectionDraft } from "./correction-draft";
+
 import { checkRows, importKey, importScope, refusalOf } from "./import-api";
 import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
-import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
+import {
+  askForImportAgain,
+  isWithdrawn,
+  pollEvery,
+  readOnReturn,
+} from "./polling";
 import { FieldsNotWritten } from "./not-taken";
 import { RefusedNames } from "./refused-names";
 import { Results } from "./results";
@@ -43,6 +65,7 @@ import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
+import { useSayPhase } from "./use-say-phase";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
 
@@ -401,30 +424,48 @@ const messageAt = ({ view, turn }: Awaited<ReturnType<typeof readInTurn>>) => ({
   wish: view.end?.wish,
 });
 
+function LoadingImport() {
+  return (
+    <div role="status" aria-label={PAGE_WORDS.loading}>
+      <Skeleton className="h-40 w-full" />
+    </div>
+  );
+}
+
 function OpenImport({
   view,
   turn,
   kept,
   heading,
   isRefreshed,
+  correction,
+  current,
+  reading,
+  revalidate,
   counted,
   hold,
   refresh,
   messageAfterRefresh,
-  countAgain,
   readImportAgain,
+  countAgain,
+  onRowAccess,
 }: {
   view: ImportAnswer;
   turn: number;
   kept: KeptStep;
   heading: RefObject<HTMLHeadingElement | null>;
   isRefreshed: boolean;
+  correction: CorrectionDraft;
+  current: boolean;
+  reading: boolean;
+  revalidate: (source: "step" | "preview" | "confirm") => void;
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
+  readImportAgain: () => Promise<object>;
   messageAfterRefresh: () => Promise<ReturnType<typeof messageAt>>;
   countAgain: () => Promise<void>;
-  readImportAgain: () => Promise<object>;
+  onRowAccess: (current: boolean) => void;
 }) {
   const { place, columns } = kept;
 
@@ -460,6 +501,9 @@ function OpenImport({
   const [message, setMessage] = useState<ReturnType<typeof messageAt>>();
 
   const change = useImportChange<StepAnswer>({
+    importId: view.id,
+    onRowAccess,
+    onRunRefused: () => revalidate("confirm"),
     onSaved: async (answer) => {
       kept.ownSave(answer.revision);
 
@@ -479,6 +523,7 @@ function OpenImport({
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
 
   const decisions = useDecisions({
+    onRowAccess,
     view,
     hold: () => {
       forgetNews();
@@ -493,7 +538,15 @@ function OpenImport({
     },
   });
 
-  const { prepared, plan } = view;
+  const { plan } = view;
+  const prepared = current ? view.prepared : null;
+  const { draft } = correction;
+
+  const inGrid =
+    address.group === "needs_fixing" &&
+    plan?.revision === draft?.planRevision &&
+    (plan?.needsFixing ?? 0) > 0;
+
   const behind = isBehind(change.data, view);
 
   const started =
@@ -518,6 +571,7 @@ function OpenImport({
     }
 
     kept.pick(next);
+    revalidate("step");
   };
 
   const applies =
@@ -593,12 +647,43 @@ function OpenImport({
   const shown = isUnread ? undefined : place;
   const beingPrepared = prepared === null && plan === null;
 
+  if (view.followOnly && !view.confirmed) {
+    return plan === null ? (
+      <p>{PAGE_WORDS.beingPrepared}</p>
+    ) : (
+      <GroupCounts
+        groups={view.groups}
+        rows={plan.rows}
+        current={null}
+        onOpen={undefined}
+      />
+    );
+  }
+
+  const showsResults = shown === "results" && plan !== null;
+
+  const problem = (
+    <Problem
+      error={
+        keepsChoices || readRefreshed || confirmedSince ? null : currentError
+      }
+      otherwise={changeProblem(currentError)}
+      nextStep={
+        outOfDate && prepared === null
+          ? REVIEW_WORDS.askToCheck
+          : latestShown(currentError, isRefreshed)
+      }
+    >
+      <RefusedNames error={currentError} mapping={prepared?.mapping} />
+    </Problem>
+  );
+
   const wasStopped = sending !== undefined && sending.at !== view.revision;
   const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
 
   return (
     <>
-      {isUnread || beingPrepared ? null : (
+      {isUnread || beingPrepared || view.followOnly ? null : (
         <Stepper
           aria-label={STEP_WORDS.steps}
           steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
@@ -645,15 +730,19 @@ function OpenImport({
             }}
           />
         ) : null}
+        {!current && reading ? <LoadingImport /> : null}
         {shown === "file" && prepared !== null && file !== null ? (
           <FileStep
             key={view.revision}
             {...step}
             prepared={prepared}
             file={file}
+            reading={reading}
+            revalidate={() => revalidate("preview")}
             kept={kept.row}
             onKeep={kept.keepRow}
             onReplace={replace}
+            onRowAccess={onRowAccess}
           />
         ) : null}
         {shown === "columns" && prepared !== null && columns !== undefined ? (
@@ -673,6 +762,9 @@ function OpenImport({
         {shown === "review" && started ? (
           <p className="text-sm font-medium">{STEP_WORDS.confirmed}</p>
         ) : null}
+        {current && shown === "review" && draft && !inGrid ? (
+          <UnsavedCorrection draft={draft} dismiss={correction.dismiss} />
+        ) : null}
         {shown === "review" && check !== null ? (
           <CheckStatus
             check={check}
@@ -686,22 +778,39 @@ function OpenImport({
             key={plan.revision}
             {...step}
             plan={plan}
+            current={current}
             address={address}
             replaced={replaced}
             checkedAgain={checkedAgain}
             counted={counted}
             decisions={decisions}
+            correction={correction}
             refresh={refresh}
             readImportAgain={readImportAgain}
             isRefreshed={isRefreshed}
             behind={behind}
+            onRowAccess={onRowAccess}
             outOfDate={outOfDate}
             onCheck={checkAgain}
             onReplace={replace}
           />
         ) : null}
-        {shown === "results" && plan !== null ? (
+        {current &&
+        isRefreshed &&
+        (shown === "review" || shown === "results") &&
+        !view.hidden &&
+        prepared !== null &&
+        plan !== null ? (
+          <DownloadRows
+            key={`${view.revision}/${address.group}`}
+            view={view}
+            chosen={shown === "review" ? address.group : null}
+            onRowAccess={onRowAccess}
+          />
+        ) : null}
+        {showsResults ? (
           <>
+            {problem}
             <Results
               {...step}
               busy={step.busy || behind}
@@ -710,44 +819,69 @@ function OpenImport({
             <FieldsNotWritten fields={view.notWritten} />
           </>
         ) : null}
-        <Problem
-          error={
-            keepsChoices || readRefreshed || confirmedSince
-              ? null
-              : currentError
-          }
-          otherwise={changeProblem(currentError)}
-          nextStep={
-            outOfDate && prepared === null
-              ? REVIEW_WORDS.askToCheck
-              : latestShown(currentError, isRefreshed)
-          }
-        >
-          <RefusedNames error={currentError} mapping={prepared?.mapping} />
-        </Problem>
+        {showsResults ? null : problem}
       </Section>
     </>
   );
 }
 
-export function ImportSteps({
-  importId,
-  hidden,
-}: {
+interface ImportProps {
   importId: string;
   hidden: boolean;
+  streamed?: ReactNode;
+}
+
+function clearImport(
+  client: QueryClient,
+  importId: string,
+  action: "withdraw" | "recheck",
+) {
+  const scope = importScope(importId);
+  const mutations = client.getMutationCache();
+
+  client.removeQueries({
+    queryKey: scope,
+    predicate: (query) =>
+      action === "withdraw" ||
+      query.meta?.importSummary !== true ||
+      !query.isActive(),
+  });
+
+  for (const mutation of mutations.findAll({ mutationKey: scope })) {
+    mutations.remove(mutation);
+  }
+
+  if (action === "recheck") {
+    runDetached(client.resetQueries({ queryKey: scope }));
+  }
+}
+
+function CurrentImport({
+  importId,
+  hidden,
+  streamed,
+  onAnswered,
+  onRowAccess,
+}: ImportProps & {
+  onAnswered: () => void;
+  onRowAccess: (current: boolean) => void;
 }) {
   const client = useQueryClient();
   const [needed, setNeeded] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const asked = useRef(false);
+  const [visibleFrom, setVisibleFrom] = useState(0);
 
   const found = useQuery({
     queryKey: importKey(importId, hidden),
+    meta: { importSummary: true },
+    refetchOnMount: "always",
     queryFn: async ({ signal }) => await readInTurn(importId, signal),
     retry: askForImportAgain,
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
+    refetchOnWindowFocus: ({ state }) =>
+      readOnReturn(state.data?.view, state.error),
   });
 
   const isLoaded = found.data !== undefined && found.error === null;
@@ -769,17 +903,37 @@ export function ImportSteps({
     }
   }, [isLoaded]);
 
+  const answered = !found.isPending;
+
+  useEffect(() => {
+    if (answered) {
+      onAnswered();
+    }
+  }, [answered, onAnswered]);
+
   const kept = useKeptStep(found.data?.view);
+  const refused = isWithdrawn(found.error);
+  const withdrawn = refused && found.data !== undefined;
+  const correction = useCorrectionDraft(found.data?.view, refused);
+
+  useSayPhase(refused ? undefined : found.data?.view);
+
+  useLayoutEffect(() => {
+    if (withdrawn) {
+      onRowAccess(false);
+    }
+  }, [onRowAccess, withdrawn]);
 
   if (found.isPending) {
     return (
-      <div role="status" aria-label={PAGE_WORDS.loading}>
-        <Skeleton className="h-40 w-full" />
+      <div className="flex flex-col gap-6">
+        {streamed}
+        <LoadingImport />
       </div>
     );
   }
 
-  if (found.data === undefined || kept === null || isWithdrawn(found.error)) {
+  if (found.data === undefined || kept === null || refused) {
     return (
       <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
         <TryAgain query={askOnce} />
@@ -793,12 +947,35 @@ export function ImportSteps({
     await client.invalidateQueries({ queryKey: importScope(importId) });
   };
 
+  const readKept = () =>
+    client.getQueryState<Awaited<ReturnType<typeof readInTurn>>>(
+      importKey(importId, hidden),
+    );
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{view.kind}</Badge>
         <StatusBadge status={view.status} />
+        <p className="text-sm wrap-anywhere text-muted-foreground">
+          {LIST_WORDS.startedBy} <bdi>{view.startedBy}</bdi>
+        </p>
       </div>
+      <EndedBanner
+        view={view}
+        lookAgain={async () => {
+          await refresh();
+          const state = readKept();
+
+          return state?.error === null ? state.data?.view : undefined;
+        }}
+      />
+      {view.followOnly ? (
+        <div className="flex max-w-2xl flex-col items-start gap-3 text-sm">
+          <p>{PAGE_WORDS.followOnly}</p>
+          <RequestAccess onGranted={refresh} />
+        </div>
+      ) : null}
       {found.error === null ? null : (
         <Notice
           title={PAGE_WORDS.notRefreshed}
@@ -808,6 +985,25 @@ export function ImportSteps({
         </Notice>
       )}
       <OpenImport
+        correction={correction}
+        current={
+          turn >= visibleFrom && (kept.place !== "file" || found.isSuccess)
+        }
+        reading={found.fetchStatus !== "idle"}
+        onRowAccess={onRowAccess}
+        revalidate={(source) => {
+          if (source === "confirm") {
+            clearImport(client, importId, "recheck");
+
+            return;
+          }
+
+          if (source === "step") {
+            setVisibleFrom(nextTurn());
+          }
+
+          runDetached(found.refetch());
+        }}
         view={view}
         turn={turn}
         kept={kept}
@@ -821,11 +1017,7 @@ export function ImportSteps({
         messageAfterRefresh={async () => {
           await refresh();
 
-          const current = client.getQueryData<
-            Awaited<ReturnType<typeof readInTurn>>
-          >(importKey(importId, hidden));
-
-          return messageAt(current ?? { view, turn });
+          return messageAt(readKept()?.data ?? { view, turn });
         }}
         countAgain={async () => {
           setNeeded(nextTurn());
@@ -834,5 +1026,70 @@ export function ImportSteps({
         readImportAgain={found.refetch}
       />
     </div>
+  );
+}
+
+export function ImportSteps({ importId, hidden, streamed }: ImportProps) {
+  const client = useQueryClient();
+  const [answered, setAnswered] = useState(false);
+
+  const onAnswered = useCallback(() => {
+    setAnswered(true);
+  }, []);
+
+  const [attempt, setAttempt] = useState<number | null>(0);
+  const refreshing = useRef(false);
+
+  const onRowAccess = useCallback(
+    (current: boolean) => {
+      if (current) {
+        refreshing.current = false;
+
+        return;
+      }
+
+      clearImport(client, importId, "withdraw");
+
+      if (refreshing.current) {
+        setAttempt(null);
+
+        return;
+      }
+
+      refreshing.current = true;
+      setAttempt((previous) => (previous === null ? null : previous + 1));
+    },
+    [client, importId],
+  );
+
+  if (attempt === null) {
+    return (
+      <Notice
+        title={CORRECTION_WORDS.accessChanged}
+        nextStep={CORRECTION_WORDS.checkAccess}
+      >
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            refreshing.current = false;
+            setAttempt(0);
+          }}
+        >
+          {PAGE_WORDS.tryAgain}
+        </Button>
+      </Notice>
+    );
+  }
+
+  return (
+    <CurrentImport
+      key={`${importId}/${attempt}`}
+      importId={importId}
+      hidden={hidden}
+      streamed={answered ? null : streamed}
+      onAnswered={onAnswered}
+      onRowAccess={onRowAccess}
+    />
   );
 }
