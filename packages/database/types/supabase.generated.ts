@@ -26274,6 +26274,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_public_old_address: {
+        Args: { p_host: string | null; p_path: string | null };
+        Returns: {
+          generation: number;
+          path: string;
+          site_id: string;
+        }[];
+      };
       read_public_project_frame: {
         Args: {
           p_host: string | null;

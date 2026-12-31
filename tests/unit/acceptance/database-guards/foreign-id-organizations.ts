@@ -2744,6 +2744,16 @@ async function seedOrganization(
   }
 
   await insertNamed(LATE_ROWS);
+  const formerPath = `/${marker.toLowerCase()}-former`;
+
+  await db.query(
+    `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach, left_at)
+      SELECT tenant_id, site_id, locale, sha256(convert_to($1,'UTF8')), $1, doc_id, reach, published_at
+        FROM public.site_releases WHERE id = $2`,
+    [formerPath, seededRow(organization, "public.site_releases").id],
+  );
+
+  organization.rows.set("former address", { path: formerPath });
   await uploadFile(db, organization, "bank file to import");
   await uploadFile(db, organization, "case file to add");
   await readImportFile(db, organization);
