@@ -2,9 +2,16 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { GET as describeEndpoint } from "../../../apps/donor/app/.well-known/oauth-protected-resource/api/mcp/route";
+import { GET as describeSite } from "../../../apps/donor/app/.well-known/oauth-protected-resource/route";
+import {
+  GET as readEndpoint,
+  POST as askEndpoint,
+} from "../../../apps/donor/app/api/mcp/route";
 import { proxy } from "../../../apps/donor/proxy";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
@@ -45,11 +52,61 @@ const POST: Init = {
   body: "{}",
 };
 
+const ACCOUNT = "hope.donor.asymmetric.al";
+
+type Handler = (request: Request) => Response | Promise<Response>;
+
+const HANDLERS = new Map<string, Handler>([
+  [`GET ${ENDPOINT}`, readEndpoint],
+  [`POST ${ENDPOINT}`, askEndpoint],
+  [`GET ${SITE}`, describeSite],
+  [`GET ${SITE}/api/mcp`, describeEndpoint],
+]);
+
 const lookups: string[] = [];
+
+const accountLookups: string[] = [];
+
+async function statusFromHandler(host: string, call: string) {
+  const [method = "", path = ""] = call.split(" ");
+
+  const url = `https://${host}${path}`;
+
+  const init = {
+    method,
+    headers: { ...POST.headers, host, origin: `https://${host}` },
+    ...(method === "POST" && { body: "{}" }),
+  };
+
+  const passed = await proxy(new NextRequest(url, init));
+
+  if (passed.headers.get("x-middleware-next") !== "1") {
+    return null;
+  }
+
+  const headers = new Headers();
+
+  for (const [name, value] of passed.headers) {
+    if (name.startsWith("x-middleware-request-")) {
+      headers.set(name.slice("x-middleware-request-".length), value);
+    }
+  }
+
+  const handler = HANDLERS.get(call);
+
+  if (!handler) {
+    throw new Error(`No handler for ${call}`);
+  }
+
+  const answer = await handler(new Request(url, { ...init, headers }));
+
+  return answer.status;
+}
 
 describe("AL-2898: the paths for agents on an organization's own address", () => {
   beforeEach(() => {
     lookups.splice(0);
+    accountLookups.splice(0);
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("AGENT_CONNECTIONS_ENABLED", "true");
     vi.stubEnv("AGENT_CONNECTIONS_ISSUER", "https://admin.asymmetric.al");
@@ -57,6 +114,23 @@ describe("AL-2898: the paths for agents on an organization's own address", () =>
       "fetch",
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const { pathname } = postgrestRequestUrl(input);
+
+        if (pathname === "/rest/v1/rpc/resolve_donor_account_name") {
+          const { p_label: label } = await parsePostgrestJsonBody(
+            init,
+            z.strictObject({ p_label: z.string() }),
+          );
+
+          accountLookups.push(label);
+
+          return Response.json([
+            {
+              tenant_id: TA,
+              display_name: "Hope Mission",
+              current_label: label,
+            },
+          ]);
+        }
 
         if (pathname !== "/rest/v1/rpc/resolve_verified_host") {
           throw new Error(`Unexpected request: ${pathname}`);
@@ -166,4 +240,25 @@ describe("AL-2898: the paths for agents on an organization's own address", () =>
     expect(lookups).toEqual([]);
     expect(response.headers.get("x-middleware-next")).toBeNull();
   });
+
+  it.each([
+    [`GET ${ENDPOINT}`, 405, 404],
+    [`POST ${ENDPOINT}`, 401, 404],
+    [`GET ${SITE}`, 200, null],
+    [`GET ${SITE}/api/mcp`, 200, null],
+  ])(
+    "answers %s on the website and not on a donor account address",
+    async (call, onWebsite, onAccountAddress) => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+
+      await expect(statusFromHandler(ACTIVE, call)).resolves.toBe(onWebsite);
+      expect(accountLookups).toEqual([]);
+
+      await expect(statusFromHandler(ACCOUNT, call)).resolves.toBe(
+        onAccountAddress,
+      );
+      expect(accountLookups).toEqual(["hope"]);
+      expect(lookups).not.toContain(ACCOUNT);
+    },
+  );
 });
