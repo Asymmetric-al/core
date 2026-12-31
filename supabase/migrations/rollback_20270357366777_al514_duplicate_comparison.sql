@@ -1,4 +1,4 @@
--- Rollback for 20270357475170_al514_duplicate_comparison.sql.
+-- Rollback for 20270357366777_al514_duplicate_comparison.sql.
 -- Restore the original AL-620 state reader without changing its grants.
 
 BEGIN;

@@ -11,7 +11,7 @@
 --         WHERE polrelid = 'public.donor_merge_candidates'::regclass
 --           AND polname = 'crm_duplicate_pairs_visible_only'
 --      );
--- Down: rollback_20270357475170_al514_duplicate_comparison.sql
+-- Down: rollback_20270357366777_al514_duplicate_comparison.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

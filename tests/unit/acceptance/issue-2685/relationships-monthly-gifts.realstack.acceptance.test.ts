@@ -23,7 +23,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const COMMITMENT_NAMES = "20270357475160_al625_commitment_names.sql";
+const COMMITMENT_NAMES = "20270357366776_al625_commitment_names.sql";
 
 const FILE = defined(
   readdirSync("supabase/migrations").find((name) =>

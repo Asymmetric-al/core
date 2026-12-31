@@ -1,5 +1,11 @@
--- AL-625. Restore public.staff_pledge_givers, public.staff_monthly_gifts and public.crm_relationships_page (including accent-insensitive search).
--- Recovery. CREATE OR REPLACE runs again unchanged. Reapply 20270357475160_al625_commitment_names.sql to restore masking.
+-- AL-625. Align CRM commitment giver naming and giving-detail access with the relationship graph.
+-- Locks. Replace existing functions in place without changing signatures, owners or grants.
+-- Recovery. CREATE OR REPLACE runs again unchanged. Check that all three readers are installed:
+-- SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_pledge_givers(uuid)'::regprocedure), 'private.crm_giving_hidden') > 0
+--    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_pledge_givers(uuid)'::regprocedure), 'private.donor_chose_anonymity_by_id') > 0
+--    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_monthly_gifts()'::regprocedure), 'private.crm_giving_hidden') > 0
+--    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)'::regprocedure), 'authz.staff_named_merges') > 0;
+-- Down: rollback_20270357366776_al625_commitment_names.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -13,13 +19,19 @@ CREATE OR REPLACE FUNCTION public.staff_pledge_givers(p_donor_id uuid DEFAULT NU
 AS $function$
 DECLARE
   v_tenant_id uuid := authz.current_tenant_id();
+  v_sees_anonymous boolean;
   v_withheld uuid[] := ARRAY[]::uuid[];
 BEGIN
   IF v_tenant_id IS NULL OR authz.staff_read() IS NOT TRUE THEN
     RETURN;
   END IF;
 
-  IF NOT private.staff_sees_anonymous_giver() THEN
+  IF p_donor_id IS NULL AND authz.assignment_holds('contributions.view_detail') IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  v_sees_anonymous := private.staff_sees_anonymous_giver();
+  IF NOT v_sees_anonymous THEN
     v_withheld := ARRAY(
       WITH anonymous AS MATERIALIZED (
         SELECT a.pledge_id, a.donation_id
@@ -42,12 +54,40 @@ BEGIN
 
   IF p_donor_id IS NULL THEN
     RETURN QUERY
+    WITH pledged AS MATERIALIZED (
+      SELECT DISTINCT p.donor_id FROM public.donor_pledges AS p WHERE p.tenant_id = v_tenant_id
+    ),
+    asked AS MATERIALIZED (
+      SELECT d.id, d.party_id
+        FROM public.donors AS d
+        JOIN public.parties AS pa ON pa.tenant_id = d.tenant_id AND pa.id = d.party_id
+       WHERE d.tenant_id = v_tenant_id
+         AND (pa.merged_into_party_id IS NOT NULL
+              OR (pa.security_level IN ('standard', 'sensitive')) IS NOT TRUE
+              OR pa.id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = v_tenant_id))
+         AND d.id IN (SELECT p.donor_id FROM pledged AS p)
+    ),
+    preferences AS MATERIALIZED (
+      SELECT d.id
+        FROM public.donors AS d
+       WHERE NOT v_sees_anonymous
+         AND d.tenant_id = v_tenant_id
+         AND d.giving_preferences ?| ARRAY['defaultAnonymousToPublic', 'defaultAnonymousToRecipient']
+         AND d.id IN (SELECT p.donor_id FROM pledged AS p)
+    ),
+    hidden AS MATERIALIZED (
+      SELECT a.id FROM asked AS a WHERE private.crm_giving_hidden(v_tenant_id, a.party_id) IS NOT FALSE
+      UNION
+      SELECT p.id FROM preferences AS p WHERE private.donor_chose_anonymity_by_id(v_tenant_id, p.id)
+    )
     SELECT p.id,
-           CASE WHEN w.id IS NULL THEN p.donor_id END,
-           w.id IS NOT NULL,
+           CASE WHEN w.id IS NULL AND h.id IS NULL THEN own.id END,
+           w.id IS NOT NULL OR h.id IS NOT NULL,
            p.updated_at
       FROM public.donor_pledges AS p
+      LEFT JOIN public.donors AS own ON own.tenant_id = v_tenant_id AND own.id = p.donor_id
       LEFT JOIN pg_catalog.unnest(v_withheld) AS w(id) ON w.id = p.id
+      LEFT JOIN hidden AS h ON h.id = p.donor_id
      WHERE p.tenant_id = v_tenant_id;
   ELSE
     RETURN QUERY
@@ -94,7 +134,8 @@ BEGIN
          WHERE b.donor_id IS NOT NULL
            AND NOT b.needs_proof
       ) AS asked
-     WHERE private.donor_is_restricted_by_id(v_tenant_id, asked.donor_id) IS FALSE
+     WHERE private.crm_giving_hidden(v_tenant_id, (
+             SELECT d.party_id FROM public.donors AS d WHERE d.tenant_id = v_tenant_id AND d.id = asked.donor_id)) IS FALSE
        AND (v_sees_unnamed
             OR private.donor_chose_anonymity_by_id(v_tenant_id, asked.donor_id) IS FALSE)
   )
@@ -158,21 +199,34 @@ CREATE OR REPLACE FUNCTION public.crm_relationships_page(p_tenant_id uuid, p_sea
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH donor_rows AS (
+  WITH party_vis AS (
+    SELECT p.id,
+           CASE WHEN p.merged_into_party_id IS NULL THEN p.security_level IN ('standard', 'sensitive') IS TRUE
+                ELSE p.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) AS n)
+           END AS named,
+           p.public_alias
+      FROM public.parties AS p
+     WHERE p.tenant_id = p_tenant_id
+  ),
+  donor_rows AS (
     SELECT d.id,
-           COALESCE(NULLIF(pg_catalog.btrim(d.name), ''), NULLIF(pg_catalog.btrim(d.organization), ''), 'Donor') AS display_name,
+           CASE WHEN pa.named IS TRUE THEN COALESCE(NULLIF(pg_catalog.btrim(d.name), ''), NULLIF(pg_catalog.btrim(d.organization), ''), 'Donor')
+                ELSE authz.staff_party_name(NULL, pa.public_alias, 'restricted') END AS display_name,
+           COALESCE(pa.named, FALSE) AS named,
            pg_catalog.lower(pg_catalog.btrim(COALESCE(d.type, ''))) AS type_key,
            NULLIF(pg_catalog.btrim(d.status), '') AS status,
-           NULLIF(pg_catalog.btrim(d.location), '') AS location,
-           NULLIF(pg_catalog.btrim(d.spouse), '') AS spouse,
+           CASE WHEN pa.named IS TRUE THEN NULLIF(pg_catalog.btrim(d.location), '') END AS location,
+           CASE WHEN pa.named IS TRUE THEN NULLIF(pg_catalog.btrim(d.spouse), '') END AS spouse,
            COALESCE(d.created_at, p_now) AS created_at,
            COALESCE(d.updated_at, d.created_at, p_now) AS updated_at
       FROM public.donors AS d
+      LEFT JOIN party_vis AS pa ON pa.id = d.party_id
      WHERE d.tenant_id = p_tenant_id
   ),
   donor_kinds AS (
     SELECT r.*,
            CASE
+             WHEN NOT r.named THEN 'person'
              WHEN r.type_key = '' THEN 'unknown'
              WHEN r.type_key = 'foundation' THEN 'organization'
              WHEN r.type_key = 'church' OR r.display_name ~* '(church|ministry)' THEN 'church'
@@ -206,7 +260,7 @@ AS $function$
            p.start_date,
            'pledge' AS noun, 'Anonymous' AS unnamed
       FROM public.donor_pledges AS p
-      LEFT JOIN public.staff_pledge_givers() AS g ON g.pledge_id = p.id
+      JOIN public.staff_pledge_givers() AS g ON g.pledge_id = p.id
      WHERE p.tenant_id = p_tenant_id
     UNION ALL
     SELECT m.group_id, m.donor_id, m.donor_id IS NULL, m.monthly_cents,
@@ -216,7 +270,7 @@ AS $function$
      WHERE p_tenant_id = authz.current_tenant_id()
   ),
   relationship_rows AS (
-    SELECT d.kind AS record_kind, d.id::TEXT AS record_id, d.id AS donor_id,
+    SELECT d.kind AS record_kind, d.id::TEXT AS record_id, CASE WHEN d.named THEN d.id END AS donor_id,
            CASE d.kind WHEN 'church' THEN 'churches' WHEN 'organization' THEN 'organizations' WHEN 'unknown' THEN 'unknown' ELSE 'people' END AS domain,
            d.display_name, d.kind AS relationship_kind, d.status,
            d.created_at AS created_sort, d.updated_at AS updated_sort,
@@ -226,10 +280,13 @@ AS $function$
            NULL::NUMERIC AS amount, NULL::TEXT AS currency, NULL::TEXT AS frequency,
            'Asym CRM' AS source_system, 'crm_relationship' AS authority_scope,
            d.location, NULL::INTEGER AS member_count,
-           d.kind || ':' || pg_catalog.btrim(pg_catalog.regexp_replace(pg_catalog.lower(pg_catalog.btrim(d.display_name)), '[^a-z0-9]+', '-', 'g'), '-') AS dedupe_key
+           d.kind || ':' || CASE
+             WHEN NOT d.named AND d.display_name = 'Name withheld' THEN d.id::TEXT
+             ELSE pg_catalog.btrim(pg_catalog.regexp_replace(pg_catalog.lower(pg_catalog.btrim(d.display_name)), '[^a-z0-9]+', '-', 'g'), '-')
+           END AS dedupe_key
       FROM donor_kinds AS d
     UNION ALL
-    SELECT 'household', d.id::TEXT, d.id, 'households',
+    SELECT 'household', d.id::TEXT, CASE WHEN d.named THEN d.id END, 'households',
            d.display_name || ' Household', 'household', d.status,
            d.created_at, d.updated_at,
            pg_catalog.to_jsonb(d.created_at), pg_catalog.to_jsonb(d.updated_at),
@@ -255,11 +312,12 @@ AS $function$
            END
       FROM workers AS w
     UNION ALL
-    SELECT 'commitment', p.id::TEXT, d.id, 'pledges',
-           CASE WHEN p.giver_withheld THEN p.unnamed || ' ' || p.noun ELSE COALESCE(d.display_name || ' ' || p.noun, pg_catalog.upper(pg_catalog.left(p.noun, 1)) || pg_catalog.substr(p.noun, 2)) END, COALESCE(p.frequency, 'pledge'), p.status,
+    SELECT 'commitment', p.id::TEXT, CASE WHEN NOT p.giver_withheld AND d.named IS TRUE THEN d.id END, 'pledges',
+           CASE WHEN NOT p.giver_withheld AND d.named IS TRUE THEN d.display_name || ' ' || p.noun ELSE p.unnamed || ' ' || p.noun END,
+           COALESCE(p.frequency, 'pledge'), p.status,
            p.created_at, COALESCE(p.start_date::TIMESTAMPTZ, p.created_at),
            pg_catalog.to_jsonb(p.created_at), COALESCE(pg_catalog.to_jsonb(p.start_date), pg_catalog.to_jsonb(p.created_at)),
-           CASE WHEN p.giver_withheld THEN p.unnamed ELSE d.display_name END, p.frequency,
+           CASE WHEN NOT p.giver_withheld AND d.named IS TRUE THEN d.display_name ELSE p.unnamed END, p.frequency,
            p.amount::NUMERIC, p.currency, p.frequency,
            'Asym finance summary', 'finance_summary',
            NULL, NULL,
