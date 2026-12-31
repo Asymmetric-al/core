@@ -555,7 +555,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     });
 
     it("reports a run whose whole time went by without one answered gift", async () => {
-      await expect(recoveryLog(({ runOut }) => runOut())).resolves.toEqual([
+      await expect(
+        recoveryLog(({ scan, runOut }) => (scan ? listed(page) : runOut())),
+      ).resolves.toEqual([
         ["[money-schedule] field_account_recovery_unfinished", { failures: 0 }],
       ]);
     });
