@@ -209,33 +209,6 @@ export async function confirmableImport(
   return { id, confirm: confirm(world.staffOf(tenant), id, revision) };
 }
 
-const subjectOf = ({ data }: SentEvent) =>
-  z
-    .object({ subject: z.object({ type: z.string(), id: z.string() }) })
-    .parse(data).subject;
-
-export async function runImports(
-  world: RealWorld,
-  job: Parameters<typeof deliver>[1],
-  box: ReturnType<typeof outbox>,
-) {
-  const others: ReturnType<typeof subjectOf>[] = [];
-
-  while (box.events.length > 0) {
-    for (const event of box.events.splice(0)) {
-      const subject = subjectOf(event);
-
-      if (subject.type === "import") {
-        await deliver(world.work, job, box, event);
-      } else {
-        others.push(subject);
-      }
-    }
-  }
-
-  return others;
-}
-
 export function peopleWorker(world: RealWorld, s: Stage) {
   const job = createPeopleImportJob({
     owners: s.owners,

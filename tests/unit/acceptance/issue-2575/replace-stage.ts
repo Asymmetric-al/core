@@ -6,7 +6,7 @@ import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-mi
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { deliver, drain } from "../issue-2547/harness";
+import { deliver, drain, drainOwn } from "../issue-2547/harness";
 import type { World as Workflow } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
@@ -297,7 +297,7 @@ export async function replaceStage<Given extends World>(
     work,
     writeOneRow,
     writeRowByRow: async (source: Workflow = s.world.work) =>
-      await settled(drain(source, oneRowJob, s.planBox)),
+      await settled(drainOwn(source, oneRowJob, s.planBox)),
     goOn,
     giveReplace: () =>
       s.permissions.grant(world.personOf(world.A), REPLACE, {

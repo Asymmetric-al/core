@@ -2809,6 +2809,12 @@ async function seedOrganization(
   await uploadFile(db, organization, "case file to add");
   await readImportFile(db, organization);
   await db.query(
+    `UPDATE public.imports_migration_job_turns
+        SET released_at = pg_catalog.clock_timestamp(), release_code = 'stopped'
+      WHERE tenant_id = $1`,
+    [organization.side.tenant],
+  );
+  await db.query(
     `INSERT INTO private.accounting_accounts
        (tenant_id, legal_entity_id, native_preparation, account_id, account_role,
         number, name, revision, changed_at, changed_by)

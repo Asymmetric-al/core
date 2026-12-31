@@ -83,6 +83,9 @@ const MIGRATION = "20270357366759_al2586_prepare_reversal.sql";
 const NAMES =
   "imports_migration_(import_reversals|reversal_items|reversal_outcomes|reversal_steps|job_turns)";
 
+const RECORDS = NAMES.replace("|job_turns", "");
+const JOB_TURNS = "imports_migration_job_turns";
+
 const CLIENTS = ["anon", "authenticated"];
 
 const COMMANDS = [
@@ -94,6 +97,33 @@ const COMMANDS = [
   "read_reversal_job",
   "read_reversal_page",
   "record_reversal_page",
+];
+
+const QUEUE_COMMANDS: readonly (readonly [string, string])[] = [
+  ["bring_in_held_import_row", "service_role"],
+  ["confirm_data_import", "authenticated"],
+  ["end_data_import", "authenticated"],
+  ["give_up_held_review", "service_role"],
+  ["give_up_import", "service_role"],
+  ["give_up_reversal", "service_role"],
+  ["read_data_import", "authenticated"],
+  ["read_data_imports", "authenticated"],
+  ["read_import_chunk", "service_role"],
+  ["read_import_chunk_sources", "service_role"],
+  ["read_import_job", "service_role"],
+  ["read_import_unfiled_duplicates", "service_role"],
+  ["record_import_duplicates", "service_role"],
+  ["record_import_lost_fields", "service_role"],
+  ["record_import_outcomes", "service_role"],
+  ["request_waiting_import", "service_role"],
+  ["resume_data_import", "authenticated"],
+  ["settle_held_review", "service_role"],
+  ["settle_import_stop", "service_role"],
+  ["start_waiting_import", "service_role"],
+  ["stop_claimed_import", "service_role"],
+  ["stop_held_review", "service_role"],
+  ["stop_import_job", "service_role"],
+  ["write_imported_person", "service_role"],
 ];
 
 const SWITCHES = "public.imports_migration_switch_changes";
@@ -265,7 +295,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       }
     });
 
-    it("are reached by the server's eight functions and by no signed-in caller, also through other functions", async () => {
+    const reach = async (names: string) => {
       await db.query("set local search_path = ''");
 
       const { rows } = await db.query(
@@ -280,15 +310,34 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
            from reach r where exists (
              select from unnest($1::text[]) c (name) where has_function_privilege(c.name, r.oid, 'execute'))
           order by 1`,
-        [[...CLIENTS, "service_role"], NAMES],
+        [[...CLIENTS, "service_role"], names],
       );
 
-      expect(rows).toEqual(
-        ["public", "tenant_guard"].flatMap((schema) =>
-          COMMANDS.map((name) => ({
-            name: `${schema}.${name}`,
-            open_to: ["service_role"],
-          })),
+      return z
+        .array(z.object({ name: z.string(), open_to: z.array(z.string()) }))
+        .parse(rows);
+    };
+
+    const bothSchemas = (commands: readonly (readonly [string, string])[]) =>
+      ["public", "tenant_guard"].flatMap((schema) =>
+        commands.map(([name, caller]) => ({
+          name: `${schema}.${name}`,
+          open_to: [caller],
+        })),
+      );
+
+    it("share only their turns with the queue of heavy jobs", async () => {
+      await expect(reach(JOB_TURNS)).resolves.toEqual(
+        bothSchemas(QUEUE_COMMANDS),
+      );
+    });
+
+    it("are reached by the server's nine functions and by no signed-in caller, also through other functions", async () => {
+      await expect(reach(RECORDS)).resolves.toEqual(
+        bothSchemas(
+          [...COMMANDS, "request_waiting_import"].map(
+            (name) => [name, "service_role"] as const,
+          ),
         ),
       );
       await expect(

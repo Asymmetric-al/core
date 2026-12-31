@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { LEDGER } from "../issue-2547/database-world";
+import { drainOwn, subjectOf } from "../issue-2547/harness";
 import { change as changeSwitch } from "../issue-2552/harness";
 import { stage, turnOn } from "../issue-2557/harness";
 import {
@@ -51,7 +52,6 @@ import {
   confirmableReversal,
   headOf,
   peopleWorker,
-  runImports,
 } from "./turns";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -640,9 +640,11 @@ describe.skipIf(!ADMIN_URL)("#2598 one queue for heavy jobs", () => {
           return await file(question);
         },
       );
-      await expect(
-        runImports(world, filing.oneRow, filing.box),
-      ).resolves.toContainEqual({ type: "import_reversal", id: taken.id });
+      await drainOwn(world.work, filing.oneRow, filing.box);
+      expect(filing.box.events.map(subjectOf)).toContainEqual({
+        type: "import_reversal",
+        id: taken.id,
+      });
       expect(answers).toEqual([said("waiting"), said("duplicate_filing")]);
       await expect(press(taken.begin)).resolves.toEqual(said("started"));
       await around(world).runsAlone(taken.id);
