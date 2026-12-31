@@ -921,6 +921,19 @@ describe("#2579 the held review job", () => {
     expectUnpublished(active);
   });
 
+  it("waits while nobody could correct a person, and goes on once somebody can", async () => {
+    const s = await withSource();
+    s.state.isCorrectable = false;
+    await expect(s.run(4)).resolves.toMatchObject({ outcome: "paused" });
+    expect(s.state.handedOut).toBe(false);
+    expect(s.settlements).toEqual([]);
+    expect(s.owner.locks).toEqual([]);
+
+    s.state.isCorrectable = true;
+    await expect(s.run()).resolves.toMatchObject({ outcome: "completed" });
+    expect(s.lines).toHaveLength(1);
+  });
+
   it("rejects missing required fields already left out of the file", async () => {
     const s = await withSource();
     s.row.withheld.push("postcode");

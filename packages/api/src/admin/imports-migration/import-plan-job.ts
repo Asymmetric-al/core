@@ -81,7 +81,7 @@ import { restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
 import { editedStoredPlan, storedPlan } from "./stored-plan";
-import { checkTarget, jobSwitchReader } from "./switch-state";
+import { checkTarget, isPassing, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
@@ -759,7 +759,7 @@ export function createImportPlanJob({
       );
 
       const boundary =
-        kind.on || kind.code === "switch_unreadable"
+        kind.on || isPassing(kind)
           ? undefined
           : ({ proceed: false, reason: kind.code } as const);
 

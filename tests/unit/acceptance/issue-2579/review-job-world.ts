@@ -27,6 +27,7 @@ import { stage, turnOn } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
 import { knownPeople } from "../issue-2568/known-people";
 import { boundSources } from "../issue-2569/people";
+import { routesWith } from "../issue-2589/owners";
 
 export async function reviewJobWorld() {
   const world = memoryWorld();
@@ -115,6 +116,7 @@ export async function reviewJobWorld() {
 
   const state = {
     paused: false,
+    isCorrectable: true,
     handedOut: false,
     more: false,
     ended: false,
@@ -375,7 +377,14 @@ export async function reviewJobWorld() {
     owners: owner.owners,
     sources: bindings.sources,
     access: s.permissions.ports,
-    registry: REGISTRY,
+    registry: {
+      ...REGISTRY,
+      families: routesWith({
+        people: {
+          works: async () => await Promise.resolve(state.isCorrectable),
+        },
+      }),
+    },
     telemetry: reports.ports,
     switchPause: async () => await Promise.resolve(state.paused),
   });

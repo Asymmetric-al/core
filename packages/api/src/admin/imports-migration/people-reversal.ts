@@ -123,6 +123,7 @@ export interface ReversalQuestion {
 }
 
 export interface PeopleCorrection {
+  readonly works: (scope: { readonly tenantId: string }) => Promise<boolean>;
   readonly inspect: (
     question: ReversalQuestion,
     units: readonly ReversalUnit[],

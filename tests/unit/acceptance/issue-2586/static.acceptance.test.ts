@@ -98,6 +98,7 @@ describe("#2586 preparing an Import reversal", () => {
     expect(reading(/\bLIVE_PEOPLE_CORRECTION\b/)).toEqual([
       `${DOMAIN}people-reversal.ts`,
       `${DOMAIN}reversal-commands.ts`,
+      `${DOMAIN}reversal-families.ts`,
       `${DOMAIN}reversal-prepare-job.ts`,
     ]);
   });

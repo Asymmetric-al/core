@@ -1,3 +1,6 @@
+import { LIVE_FAMILY_ROUTES } from "./reversal-families";
+import type { FamilyRoutes, FamilyUse, RecordKind } from "./reversal-families";
+
 export type GateScope = "global" | "ministry" | "switch";
 
 export interface Gate {
@@ -11,12 +14,14 @@ export interface TargetRule {
   readonly target: string;
   readonly dataTools: boolean;
   readonly needsImportReversal: boolean;
+  readonly families: readonly FamilyUse[];
   readonly gates: readonly Gate[];
   readonly recurringGates: readonly Gate[];
 }
 
 export interface LaterKind {
   readonly kind: string;
+  readonly families: readonly FamilyUse[];
   readonly gates: readonly {
     readonly id: string;
     readonly source: string;
@@ -27,6 +32,7 @@ export interface LaterKind {
 export interface ActivationRegistry {
   readonly targets: ReadonlyMap<string, TargetRule>;
   readonly monitors: ReadonlySet<string>;
+  readonly families: FamilyRoutes;
 }
 
 export const RELEASE_TARGET = "data_tools_release";
@@ -79,27 +85,34 @@ const helpers = gatesFor("outside_helpers");
 const dataToolsKind = (
   target: string,
   needsImportReversal: boolean,
+  families: readonly FamilyUse[],
   gates: readonly Gate[],
   recurringGates: readonly Gate[] = [],
 ): TargetRule => ({
   target,
   dataTools: true,
   needsImportReversal,
+  families,
   gates: [...RELEASE_GATES, ...gates],
   recurringGates,
 });
 
 const unlock = (
   target: string,
+  families: readonly FamilyUse[],
   gates: readonly Gate[],
   recurringGates: readonly Gate[] = [],
 ): TargetRule => ({
   target,
   dataTools: false,
   needsImportReversal: false,
+  families,
   gates,
   recurringGates,
 });
+
+const filed = (...kinds: readonly RecordKind[]): readonly FamilyUse[] =>
+  kinds.map((records) => ({ family: "notes_and_files", records }));
 
 const MONEY = [
   "o13",
@@ -124,19 +137,29 @@ function moneyUnlock(
 ): TargetRule {
   const gates = gatesFor(target);
 
-  return unlock(target, [
-    earlier("switch_scheduling", "L13"),
-    ...gates("ministry", "Decision 43, Switch money; task 0.10; L13", MONEY),
-    ...gates("ministry", "Task 12.1 (C23); L13", ["r07_giving_history_suite"]),
-    ...own(gates),
-    ...gates("global", REVERSAL_ROW, ["import_reversal_row"]),
-  ]);
+  return unlock(
+    target,
+    [{ family: "giving_history" }],
+    [
+      earlier("switch_scheduling", "L13"),
+      ...gates("ministry", "Decision 43, Switch money; task 0.10; L13", MONEY),
+      ...gates("ministry", "Task 12.1 (C23); L13", [
+        "r07_giving_history_suite",
+      ]),
+      ...own(gates),
+      ...gates("global", REVERSAL_ROW, ["import_reversal_row"]),
+    ],
+  );
 }
 
-function familyUnlock(target: string, own: readonly string[]): TargetRule {
+function familyUnlock(
+  target: string,
+  families: readonly FamilyUse[],
+  own: readonly string[],
+): TargetRule {
   const gates = gatesFor(target);
 
-  return unlock(target, [
+  return unlock(target, families, [
     earlier("switch_scheduling", "L15"),
     ...gates("ministry", "Decision 43, record families; task 0.13; L15", [
       "d40",
@@ -162,50 +185,61 @@ function familyUnlock(target: string, own: readonly string[]): TargetRule {
 }
 
 const TARGETS: readonly TargetRule[] = [
-  dataToolsKind("people_import", true, [
-    ...peopleImport("ministry", "Decision 43, People import; L09", [
-      "o41",
-      "o47",
-      "o51",
-      "o78",
-      "o87",
-      "o88",
-      "prior_value_capture",
-      "o89",
-      "o93",
-    ]),
-    ...peopleImport("ministry", "Task 11.2; L09", [
-      "o73",
-      "o92",
-      "o95",
-      "real_owner_interfaces",
-    ]),
-    ...peopleImport("ministry", "Task 0.9; L09", ["o7_binding_carrier"]),
-    ...peopleImport("global", "Testing decisions, proof 15; L04", [
-      "performance_targets",
-      "zero_effect_proof",
-    ]),
-    ...peopleImport("global", "Task 11.5; L05", ["switch_off_rehearsal"]),
-    ...peopleImport("global", REVERSAL_ROW, ["import_reversal_row"]),
-  ]),
-  dataToolsKind("gift_file", true, [
-    ...giftFile("ministry", "Decision 43, Gift file; L10", [
-      "o50",
-      "o90",
-      "o94",
-    ]),
-    ...giftFile("ministry", "Task 11.2; L10", [
-      "contribution_permissions",
-      "export_controls",
-      "real_owner_interfaces",
-    ]),
-    ...giftFile("global", "Testing decisions; L04", ["zero_effect_proof"]),
-    ...giftFile("global", "Task 11.5; L05", ["switch_off_rehearsal"]),
-    ...giftFile("global", REVERSAL_ROW, ["import_reversal_row"]),
-  ]),
+  dataToolsKind(
+    "people_import",
+    true,
+    [{ family: "people" }],
+    [
+      ...peopleImport("ministry", "Decision 43, People import; L09", [
+        "o41",
+        "o47",
+        "o51",
+        "o78",
+        "o87",
+        "o88",
+        "prior_value_capture",
+        "o89",
+        "o93",
+      ]),
+      ...peopleImport("ministry", "Task 11.2; L09", [
+        "o73",
+        "o92",
+        "o95",
+        "real_owner_interfaces",
+      ]),
+      ...peopleImport("ministry", "Task 0.9; L09", ["o7_binding_carrier"]),
+      ...peopleImport("global", "Testing decisions, proof 15; L04", [
+        "performance_targets",
+        "zero_effect_proof",
+      ]),
+      ...peopleImport("global", "Task 11.5; L05", ["switch_off_rehearsal"]),
+      ...peopleImport("global", REVERSAL_ROW, ["import_reversal_row"]),
+    ],
+  ),
+  dataToolsKind(
+    "gift_file",
+    true,
+    [{ family: "gift_batches" }],
+    [
+      ...giftFile("ministry", "Decision 43, Gift file; L10", [
+        "o50",
+        "o90",
+        "o94",
+      ]),
+      ...giftFile("ministry", "Task 11.2; L10", [
+        "contribution_permissions",
+        "export_controls",
+        "real_owner_interfaces",
+      ]),
+      ...giftFile("global", "Testing decisions; L04", ["zero_effect_proof"]),
+      ...giftFile("global", "Task 11.5; L05", ["switch_off_rehearsal"]),
+      ...giftFile("global", REVERSAL_ROW, ["import_reversal_row"]),
+    ],
+  ),
   dataToolsKind(
     "switch",
     false,
+    [],
     [
       ...switchKind("ministry", "Decision 43, any Switch; L11", [
         "o29",
@@ -225,6 +259,7 @@ const TARGETS: readonly TargetRule[] = [
   ),
   unlock(
     "switch_scheduling",
+    [],
     [
       earlier("switch", "L12"),
       ...scheduling("ministry", "Decision 43, before scheduling; L12", [
@@ -265,31 +300,49 @@ const TARGETS: readonly TargetRule[] = [
       "zero_donor_messages",
     ]),
   ),
-  unlock("list_moves", [
-    earlier("switch", "L14"),
-    ...lists("ministry", "Decision 43, email lists; L14", ["o42", "o43"]),
-    ...lists("ministry", "Task 0.12; L14", ["counsel_q9"]),
+  unlock(
+    "list_moves",
+    [],
+    [
+      earlier("switch", "L14"),
+      ...lists("ministry", "Decision 43, email lists; L14", ["o42", "o43"]),
+      ...lists("ministry", "Task 0.12; L14", ["counsel_q9"]),
+    ],
+  ),
+  unlock(
+    "ministry_domain",
+    [],
+    [
+      earlier("switch", "L14"),
+      ...domains("ministry", "Decision 43, ministry domains; L14", ["o85"]),
+      ...domains("ministry", "Stories 19, 199, 201, 202 and 204; L14", [
+        "route_owner_serving_evidence",
+      ]),
+    ],
+  ),
+  familyUnlock("notes_and_interactions", filed("notes", "interactions"), [
+    "o61",
   ]),
-  unlock("ministry_domain", [
-    earlier("switch", "L14"),
-    ...domains("ministry", "Decision 43, ministry domains; L14", ["o85"]),
-    ...domains("ministry", "Stories 19, 199, 201, 202 and 204; L14", [
-      "route_owner_serving_evidence",
-    ]),
+  familyUnlock("missionary_notes", filed("notes"), ["o63"]),
+  familyUnlock("files_and_photos", filed("files"), ["o64"]),
+  familyUnlock("applications", filed("applications"), [
+    "o65",
+    "o64_sealed_personnel_lane",
   ]),
-  familyUnlock("notes_and_interactions", ["o61"]),
-  familyUnlock("missionary_notes", ["o63"]),
-  familyUnlock("files_and_photos", ["o64"]),
-  familyUnlock("applications", ["o65", "o64_sealed_personnel_lane"]),
-  familyUnlock("care", ["o62", "o64_sealed_care_lane"]),
-  unlock("asym_help_access", [
-    ...helpAccess("ministry", "Decision 43; task 0.9; L11", ["o26"]),
-    ...helpAccess("ministry", "Q5 clause 5; task 10.1; L11", [
-      "help_access_notice_binding",
-    ]),
-  ]),
+  familyUnlock("care", filed("care"), ["o62", "o64_sealed_care_lane"]),
+  unlock(
+    "asym_help_access",
+    [],
+    [
+      ...helpAccess("ministry", "Decision 43; task 0.9; L11", ["o26"]),
+      ...helpAccess("ministry", "Q5 clause 5; task 10.1; L11", [
+        "help_access_notice_binding",
+      ]),
+    ],
+  ),
   unlock(
     "outside_helpers",
+    [],
     helpers("ministry", "Decision 43; task 0.9; L11", ["o27", "o105"]),
   ),
 ];
@@ -297,13 +350,15 @@ const TARGETS: readonly TargetRule[] = [
 export function createRegistry({
   laterKinds = [],
   monitors = [],
+  families = LIVE_FAMILY_ROUTES,
 }: {
   laterKinds?: readonly LaterKind[];
   monitors?: readonly string[];
+  families?: FamilyRoutes;
 } = {}): ActivationRegistry {
   const targets = new Map(TARGETS.map((rule) => [rule.target, rule]));
 
-  for (const { kind, gates } of laterKinds) {
+  for (const { kind, families: own, gates } of laterKinds) {
     if (
       !NAME.test(kind) ||
       targets.has(kind) ||
@@ -318,12 +373,13 @@ export function createRegistry({
       kind,
       unlock(
         kind,
+        own,
         gates.map((gate) => ({ ...gate, target: kind })),
       ),
     );
   }
 
-  return { targets, monitors: new Set(monitors) };
+  return { targets, monitors: new Set(monitors), families };
 }
 
 export const ACTIVATION_REGISTRY = createRegistry();

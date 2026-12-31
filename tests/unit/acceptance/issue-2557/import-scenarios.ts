@@ -30,7 +30,7 @@ import type { Stage, World } from "./harness";
 
 const refused = (code: OutcomeCode) => ({ outcome: "refused", code });
 
-type CommandName = Exclude<keyof Stage["commands"], "downloadResults">;
+export type CommandName = Exclude<keyof Stage["commands"], "downloadResults">;
 
 const PREPARE: readonly CommandName[] = [
   "start",
@@ -56,16 +56,12 @@ const PREPARE: readonly CommandName[] = [
 
 const COMMANDS: readonly CommandName[] = [...PREPARE, "confirm", "resume"];
 
-const requestOf = (
-  name: CommandName,
-  importId: string,
-  expectedRevision: number,
-) => {
+export const requestsOf = (importId: string, expectedRevision: number) => {
   const operationId = randomUUID();
   const edit = { operationId, importId, expectedRevision };
   const file = { importId, uploadId: randomUUID() };
 
-  const requests = {
+  return {
     start: { operationId, kind: "people_import" },
     startUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
     nextPart: file,
@@ -122,9 +118,13 @@ const requestOf = (
       name: "Spring letter",
     },
   };
-
-  return requests[name];
 };
+
+const requestOf = (
+  name: CommandName,
+  importId: string,
+  expectedRevision: number,
+) => requestsOf(importId, expectedRevision)[name];
 
 const run = async (
   { commands, caller }: Stage,

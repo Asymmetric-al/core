@@ -21,6 +21,7 @@ import { readImport } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
 import type { RealWorld } from "../issue-2557/real-world";
 import type { Row } from "../issue-2575/replace-stage";
+import { WORKING_OWNERS } from "../issue-2589/owners";
 import { captureStage } from "./harness";
 import { preparing } from "./stored-reversals";
 
@@ -80,6 +81,7 @@ export async function prepareStage(world: RealWorld) {
   const asked: ReversalUnit[][] = [];
 
   const people: PeopleCorrection = {
+    ...WORKING_OWNERS.people,
     inspect: async (question, units) => {
       questions.push(question);
       asked.push([...units]);

@@ -146,6 +146,11 @@ export const OUTCOMES = {
       "No finished report-only sweep covers this class with the present rules.",
     nextStep: "Leave the class in report-only until a sweep has finished.",
   },
+  correction_path_missing: {
+    status: 409,
+    reason: "Nobody could correct the results of this yet.",
+    nextStep: "Ask Asym when this will be ready.",
+  },
   import_reversal_needed: {
     status: 409,
     reason: "Import reversal is switched off for this ministry.",

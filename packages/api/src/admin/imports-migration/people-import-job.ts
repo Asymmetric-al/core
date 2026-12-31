@@ -48,7 +48,12 @@ import {
   personIdentity,
   planIdentity,
 } from "./row-writes";
-import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
+import {
+  checkTarget,
+  isPassing,
+  jobSwitchReader,
+  NO_SWITCH_PAUSE,
+} from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier, signalImportFailure } from "./telemetry";
 import type { Identifier, SafeFacts, TelemetryPorts } from "./telemetry";
@@ -1103,7 +1108,7 @@ export function createPeopleImportJob({
       );
 
       if (!kind.on) {
-        return isWaiting || kind.code === "switch_unreadable"
+        return isWaiting || isPassing(kind)
           ? PAUSED
           : await stopWith(checked, kind.code);
       }

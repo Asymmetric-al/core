@@ -452,6 +452,7 @@ export const READING_WORDS = {
 export const WAITING_WORDS = {
   kindOff: `This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. ${CHECKED_AGAIN}`,
   kindUnreadable: `We can't check right now if this kind of import is switched on. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  noCorrection: `Nobody could correct the results of this import yet. When this is ready, we check this import once more. ${CHECKED_AGAIN}`,
   switchPause: `Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. ${CHECKED_AGAIN}`,
   afterAnother: "Waiting to start, after another import.",
   rightsUnreadable: `We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. ${CHECKED_AGAIN}`,

@@ -13,6 +13,7 @@ import type {
   TargetRule,
 } from "./activation-registry";
 import type { OutcomeCode } from "./outcome-codes";
+import { familiesWithoutWay } from "./reversal-families";
 import {
   jobSwitchReader,
   parseSwitchStates,
@@ -203,6 +204,18 @@ export async function changeSwitch(
 
   if (rule === undefined && change.target !== IMPORT_REVERSAL) {
     return refuse("switch_unknown");
+  }
+
+  if (rule !== undefined && change.on) {
+    const missing = await familiesWithoutWay(
+      ports.registry.families,
+      { tenantId: change.tenantId },
+      rule.families,
+    );
+
+    if (missing.length > 0) {
+      return refuse("correction_path_missing", missing);
+    }
   }
 
   const gates =

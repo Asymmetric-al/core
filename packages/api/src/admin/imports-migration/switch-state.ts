@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ACTIVATION_REGISTRY, IMPORT_REVERSAL } from "./activation-registry";
 import type { ActivationRegistry } from "./activation-registry";
 import type { OutcomeCode } from "./outcome-codes";
+import { familiesWithoutWay } from "./reversal-families";
 
 const stateSchema = z.looseObject({
   is_on: z.boolean(),
@@ -88,13 +89,23 @@ export async function readSwitchStates(
 
 const off = (code: OutcomeCode) => ({ on: false, code }) as const;
 
+const PASSING: ReadonlySet<OutcomeCode> = new Set([
+  "switch_unreadable",
+  "correction_path_missing",
+]);
+
+export const isPassing = ({ code }: { readonly code: OutcomeCode }) =>
+  PASSING.has(code);
+
 export async function checkTarget(
   read: SwitchReader,
   tenantId: string,
   target: string,
   registry: ActivationRegistry = ACTIVATION_REGISTRY,
 ): Promise<KindAnswer> {
-  if (!registry.targets.has(target)) {
+  const rule = registry.targets.get(target);
+
+  if (rule === undefined) {
     return off("switch_unknown");
   }
 
@@ -106,9 +117,19 @@ export async function checkTarget(
 
   const recorded = states.switches.find((entry) => entry.target === target);
 
-  return recorded?.is_on === true
+  if (recorded?.is_on !== true) {
+    return off("not_switched_on");
+  }
+
+  const missing = await familiesWithoutWay(
+    registry.families,
+    { tenantId },
+    rule.families,
+  );
+
+  return missing.length === 0
     ? { on: true, checkedGates: recorded.checked_gates }
-    : off("not_switched_on");
+    : off("correction_path_missing");
 }
 
 export async function checkAnyDataToolsKind(

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { runImportsSwitches } from "../../../../scripts/platform/imports-switches";
+import { satisfyAll } from "./harness";
 import { memoryWorld } from "./memory-world";
 
 const TOKEN = "operator-token";
@@ -122,7 +123,7 @@ describe("#2552 operations script", () => {
   it.each([
     ["status", []],
     ["off", ["--target", "people_import", "--revision", "0"]],
-    ["on", ["--target", "people_import", "--revision", "0"]],
+    ["on", ["--target", "switch", "--revision", "0"]],
     [
       "evidence",
       ["--target", "switch", "--gate", "o29", "--reference", "docs/o29.md"],
@@ -148,6 +149,35 @@ describe("#2552 operations script", () => {
       });
       await expect(world.trail()).resolves.toEqual([]);
       await expect(world.evidence()).resolves.toEqual([]);
+    },
+  );
+
+  it.each([
+    ["people_import", "people"],
+    ["gift_file", "gift_batches"],
+  ])(
+    "leaves %s off and names %s while no owner can correct the results",
+    async (target, family) => {
+      const { world, run } = setup();
+      await satisfyAll(world, world.A, target);
+
+      const { status, line } = await run(
+        "on",
+        ...LOCAL,
+        "--tenant",
+        world.A,
+        "--target",
+        target,
+        "--revision",
+        "0",
+      );
+
+      expect(status).toBe(1);
+      expect(JSON.parse(line)).toMatchObject({
+        code: "correction_path_missing",
+        missing: [family],
+      });
+      await expect(world.trail()).resolves.toEqual([]);
     },
   );
 

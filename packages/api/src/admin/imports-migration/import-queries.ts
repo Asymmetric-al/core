@@ -1730,6 +1730,16 @@ export function createImportQueries({
       : { outcome: "read", isHeld: refused === undefined };
   };
 
+  const wordsForOff = (code: OutcomeCode): string => {
+    if (code === "correction_path_missing") {
+      return WAITING_WORDS.noCorrection;
+    }
+
+    return code === "switch_unreadable"
+      ? WAITING_WORDS.kindUnreadable
+      : WAITING_WORDS.kindOff;
+  };
+
   const whyWaiting = async (
     { subject: { tenantId }, client }: ImportCaller,
     { kind, actingPersonId }: ImportRecord,
@@ -1745,9 +1755,7 @@ export function createImportQueries({
     );
 
     if (!target.on) {
-      return target.code === "switch_unreadable"
-        ? WAITING_WORDS.kindUnreadable
-        : WAITING_WORDS.kindOff;
+      return wordsForOff(target.code);
     }
 
     if (await switchPause(tenantId)) {

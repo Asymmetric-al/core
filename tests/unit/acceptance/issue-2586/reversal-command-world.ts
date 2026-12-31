@@ -12,12 +12,14 @@ import { openImportReversal } from "../../../../packages/api/src/identity/tenant
 import { clientOf } from "../issue-2547/harness";
 import { memoryWorld } from "../issue-2547/memory-world";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
+import { WORKING_OWNERS } from "../issue-2589/owners";
 
 export const NOW = new Date("2027-03-04T09:00:00.000Z");
 
 type JobEvent = Parameters<NonNullable<Parameters<typeof sendJob>[1]>>[0];
 
 const people: PeopleCorrection = {
+  ...WORKING_OWNERS.people,
   inspect: async () =>
     await Promise.reject(new Error("The command asked about the changes")),
 };
