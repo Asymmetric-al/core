@@ -25,8 +25,9 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { useQuery } from "@tanstack/react-query";
-import { useId, useLayoutEffect, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { importKey, readValues } from "./import-api";
 import { optionColumns } from "./kept-step";
@@ -48,7 +49,8 @@ interface Choice extends Value {
   readonly noteId: string;
   readonly alsoId: string | undefined;
   readonly saved: string | undefined;
-  readonly spellingKey: string;
+  readonly rowKey: string;
+  readonly dataKey: string;
   readonly loadMoreSpellings: (
     offset: number,
   ) => Promise<readonly string[] | null>;
@@ -118,18 +120,22 @@ function Pick({ value }: { value: Choice }) {
 }
 
 const SHOWN_SPELLINGS = 5;
+const SPELLING_PAGE = 100;
 
-interface SpellingState {
+interface ExpandState {
   readonly key: string;
   readonly expanded: boolean;
+}
+
+interface ExtraState {
+  readonly key: string;
   readonly extra: readonly string[];
   readonly loading: boolean;
   readonly failed: boolean;
 }
 
-const initialSpellingState = (key: string): SpellingState => ({
+const initialExtra = (key: string): ExtraState => ({
   key,
-  expanded: false,
   extra: [],
   loading: false,
   failed: false,
@@ -138,64 +144,88 @@ const initialSpellingState = (key: string): SpellingState => ({
 function Source({
   value: {
     alsoId,
+    dataKey,
     loadMoreSpellings,
     otherSpellings,
+    rowKey,
     source,
-    spellingKey,
     spellings,
   },
 }: {
   value: Choice;
 }) {
-  const [state, setState] = useState<SpellingState>(() =>
-    initialSpellingState(spellingKey),
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+
+  const [expandState, setExpandState] = useState<ExpandState>(() => ({
+    key: rowKey,
+    expanded: false,
+  }));
+
+  const [extraState, setExtraState] = useState<ExtraState>(() =>
+    initialExtra(dataKey),
   );
 
-  const current =
-    state.key === spellingKey ? state : initialSpellingState(spellingKey);
+  const isExpanded = expandState.key === rowKey && expandState.expanded;
 
-  const loaded = [...spellings, ...current.extra];
+  const extraCurrent =
+    extraState.key === dataKey ? extraState : initialExtra(dataKey);
+
+  const loaded = [...spellings, ...extraCurrent.extra];
   const expandable = loaded.length > SHOWN_SPELLINGS;
-  const expanded = current.expanded && expandable;
+  const expanded = isExpanded && expandable;
 
   const shown =
     !expandable || expanded ? loaded : loaded.slice(0, SHOWN_SPELLINGS);
 
   const shownOthers = !expandable || expanded ? otherSpellings : shown.length;
-  const remainingCollapsed = Math.max(0, otherSpellings - SHOWN_SPELLINGS);
+  const localHidden = Math.max(0, loaded.length - SHOWN_SPELLINGS);
   const remainingServer = Math.max(0, otherSpellings - loaded.length);
+  const nextBatch = Math.min(SPELLING_PAGE, remainingServer);
   const { before, names } = alsoWrittenAs(shown, shownOthers);
 
   const loadMore = async () => {
-    setState({ ...current, expanded: true, loading: true, failed: false });
+    const startExpanded = expanded || !expandable;
+
+    if (startExpanded && !isExpanded) {
+      setExpandState({ key: rowKey, expanded: true });
+    }
+
+    setExtraState({ ...extraCurrent, loading: true, failed: false });
 
     try {
       const next = await loadMoreSpellings(loaded.length);
 
       if (next === null) {
-        setState((previous) =>
-          previous.key === spellingKey
-            ? { ...previous, loading: false }
-            : previous,
+        setExtraState((previous) =>
+          previous.key === dataKey ? { ...previous, loading: false } : previous,
         );
 
         return;
       }
 
-      setState((previous) =>
-        previous.key === spellingKey
-          ? {
-              ...previous,
-              expanded: true,
-              extra: [...previous.extra, ...next],
-              loading: false,
-              failed: false,
-            }
-          : previous,
-      );
+      const wasOnMore = document.activeElement === moreRef.current;
+      const done = loaded.length + next.length >= otherSpellings;
+
+      flushSync(() => {
+        setExtraState((previous) =>
+          previous.key === dataKey
+            ? {
+                ...previous,
+                extra: [...previous.extra, ...next],
+                loading: false,
+                failed: false,
+              }
+            : previous,
+        );
+      });
+
+      if (wasOnMore && done) {
+        toggleRef.current?.focus();
+      }
     } catch {
-      setState((previous) =>
-        previous.key === spellingKey
+      setExtraState((previous) =>
+        previous.key === dataKey
           ? { ...previous, loading: false, failed: true }
           : previous,
       );
@@ -224,49 +254,47 @@ function Source({
               ),
             )}
           </p>
-          {expandable && !expanded ? (
-            <Button
-              type="button"
-              variant="link"
-              size="inline"
-              aria-expanded={false}
-              aria-label={showMoreSpellingsFor(source, remainingCollapsed)}
-              onClick={() => {
-                setState({ ...current, expanded: true, failed: false });
-              }}
-            >
-              {showMoreSpellings(remainingCollapsed)}
-            </Button>
-          ) : null}
           {(!expandable || expanded) && remainingServer > 0 ? (
             <Button
+              ref={moreRef}
               type="button"
               variant="link"
               size="inline"
-              disabled={current.loading}
-              aria-label={showMoreSpellingsFor(source, remainingServer)}
+              disabled={extraCurrent.loading}
+              focusableWhenDisabled
+              aria-label={showMoreSpellingsFor(source, nextBatch)}
               onClick={() => {
                 loadMore().catch(() => undefined);
               }}
             >
-              {showMoreSpellings(remainingServer)}
+              {showMoreSpellings(nextBatch)}
             </Button>
           ) : null}
-          {expanded ? (
+          {expandable ? (
             <Button
+              ref={toggleRef}
               type="button"
               variant="link"
               size="inline"
-              aria-expanded={true}
-              aria-label={showFewerSpellingsFor(source)}
+              aria-expanded={expanded}
+              aria-label={
+                expanded
+                  ? showFewerSpellingsFor(source)
+                  : showMoreSpellingsFor(source, localHidden)
+              }
               onClick={() => {
-                setState({ ...current, expanded: false, failed: false });
+                setExpandState({ key: rowKey, expanded: !expanded });
+                setExtraState((previous) =>
+                  previous.key === dataKey && previous.failed
+                    ? { ...previous, failed: false }
+                    : previous,
+                );
               }}
             >
-              {showFewerSpellings}
+              {expanded ? showFewerSpellings : showMoreSpellings(localHidden)}
             </Button>
           ) : null}
-          {current.failed ? (
+          {extraCurrent.failed ? (
             <span role="status" className="text-xs text-destructive">
               {VALUE_WORDS.failed}
             </span>
@@ -474,7 +502,8 @@ function ColumnValues({
         isHeld && kept !== undefined && kept.savedIn === undefined
           ? savedChoiceIs(saved === undefined ? [] : [saved])
           : undefined,
-      spellingKey: `${list.revision}/${search}/${item.row}`,
+      rowKey: `${search}/${item.row}`,
+      dataKey: `${list.revision}/${search}/${item.row}`,
       loadMoreSpellings: async (offset) =>
         await loadMoreSpellings(item.row, offset),
       select: (optionId, option) => {
