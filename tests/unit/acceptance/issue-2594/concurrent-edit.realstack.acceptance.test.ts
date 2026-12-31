@@ -91,8 +91,6 @@ describe.skipIf(!ADMIN_URL)(
       await turnOn(world);
       const people = peopleOf(db, world.A);
       const imported = await importedBy(db, world, people);
-
-      await db.query("begin");
       const ana = await people.record("person");
       const ben = await people.record("person");
       const known = await people.write(ana, "city", KYIV);
@@ -108,7 +106,6 @@ describe.skipIf(!ADMIN_URL)(
 
       const reversalId = await imported.prepared(imported.revision);
       await imported.confirm(reversalId);
-      await db.query("commit");
 
       const correction = correcting(
         job,
