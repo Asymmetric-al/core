@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { postgresRunArgs } from "../../../scripts/api-contract/stack.mjs";
-import { HOSTED_LIKE_INITDB_ARGS } from "../../../scripts/lib/database-locale.mjs";
+import {
+  CI_SERVICE_INITDB_ARGS,
+  HOSTED_LIKE_INITDB_ARGS,
+} from "../../../scripts/lib/database-locale.mjs";
 import { parseWorkflowSource } from "../helpers/workflow-yaml";
 
 const serviceSchema = z.looseObject({
@@ -45,12 +48,18 @@ describe("FR-26: every Postgres CI starts for migrations and tests sorts and fol
     expect(postgresServices.length).toBeGreaterThan(0);
     expect(
       postgresServices
-        .filter(({ initdb }) => initdb !== HOSTED_LIKE_INITDB_ARGS)
+        .filter(({ initdb }) => initdb !== CI_SERVICE_INITDB_ARGS)
         .map(({ at, initdb }) => `${at}: ${String(initdb)}`),
     ).toEqual([]);
   });
 
-  it("starts the API contract stack's Postgres the same way", () => {
+  it("compiles no queries, like hosted, and does not wait for the disk of a server it throws away", () => {
+    expect(CI_SERVICE_INITDB_ARGS).toBe(
+      `${HOSTED_LIKE_INITDB_ARGS} -c jit=off -c fsync=off -c synchronous_commit=off -c full_page_writes=off`,
+    );
+  });
+
+  it("starts the API contract stack's Postgres with the hosted locale", () => {
     const args = z.array(z.string()).parse(
       postgresRunArgs({
         name: "stack-pg",
