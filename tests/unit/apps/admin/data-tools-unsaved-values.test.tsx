@@ -473,12 +473,12 @@ const saveValue = (body: string): Response => {
     JSON.parse(body),
   );
 
-  if (expectedRevision !== view.revision) {
-    return changedBy(TOO_LATE);
+  if (view.hidden || !lists.has(picked.column)) {
+    return refuse("access_refused");
   }
 
-  if (view.hidden) {
-    return refuse("access_refused");
+  if (expectedRevision !== view.revision) {
+    return changedBy(TOO_LATE);
   }
 
   if (view.prepared?.mapping?.confirmed !== true) {
@@ -534,6 +534,10 @@ const withMode = (
 const saveMode = (body: string): Response => {
   const choice = modeSchema.parse(JSON.parse(body));
 
+  if (view.columnModes?.every(({ column: each }) => each !== choice.column)) {
+    return refuse("access_refused");
+  }
+
   if (
     choice.expectedRevision !== view.revision ||
     choice.planRevision !== view.plan?.revision
@@ -580,7 +584,7 @@ const readList = (search_: string | null, query: URLSearchParams): Response => {
   const list = lists.get(Number(query.get("column")));
 
   if (list === undefined) {
-    return refuse("request_refused");
+    return refuse("access_refused");
   }
 
   const wanted = decodeURIComponent(search_ ?? "");
@@ -1528,6 +1532,192 @@ describe("#2566 Values when it can't be opened", () => {
     await press(SAVE_MINE);
     expect(sentValues().at(-1)).toEqual([7, 2, "monthly"]);
     expect(status()).toContain(SAVED);
+  });
+});
+
+describe("#2565 a column that this person may not see any more", () => {
+  const NOT_ALLOWED = OUTCOMES.access_refused.reason;
+
+  const FREQUENCY_LIST = "Values in Frequency";
+
+  const without = (shown: ImportAnswer, hidden: number): ImportAnswer => ({
+    ...shown,
+    columnModes: shown.columnModes?.filter(
+      ({ column: each }) => each !== hidden,
+    ),
+    prepared: shown.prepared && {
+      ...shown.prepared,
+      mapping: shown.prepared.mapping && {
+        ...shown.prepared.mapping,
+        columns: shown.prepared.mapping.columns.map((each) =>
+          each.column === hidden
+            ? {
+                column: hidden,
+                header: `Column ${hidden}`,
+                empty: false,
+                restriction: null,
+                proposed: null,
+                field: null,
+                examples: [],
+              }
+            : each,
+        ),
+      },
+    },
+  });
+
+  const isHidden = () => {
+    view = without(view, 3);
+    lists = new Map([...LISTS].filter(([number]) => number !== 3));
+  };
+
+  it("leaves the step when its values are asked for", async () => {
+    await open(TO_MATCH);
+    isHidden();
+    await press("Next values");
+
+    expect(heading()).toBe(VALUES);
+    expect(alertText()).toBe("");
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(screen.queryByRole("heading", { name: FREQUENCY_LIST })).toBeNull();
+    expect(shownFor("A", "Status")).toBe("Choose an option");
+  });
+
+  it("shows none of its values when the import can't be read again", async () => {
+    await open(TO_MATCH);
+    isHidden();
+    always.set("GET", lost);
+    await press("Next values");
+    expect(alertText()).not.toContain(NOT_LOADED);
+
+    await pass(5000);
+    expect(alertText()).toContain(NOT_LOADED);
+    const again = slowly("GET values");
+    await press("Previous values");
+    expect(document.body.textContent).not.toContain("MTH");
+
+    await again();
+    expect(document.body.textContent).not.toContain("MTH");
+  });
+
+  it("leaves the step when a choice for it is refused, and says so", async () => {
+    await open(TO_MATCH);
+    isHidden();
+    await match("MTH", "Monthly");
+
+    expect(heading()).toBe(VALUES);
+    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(alertText()).not.toContain(NOT_SAVED);
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(document.activeElement).toBe(stepHeading());
+    expect(asksToStay()).toBe(false);
+
+    await match("A", "Active", "Status");
+    expect(alertText()).toBe("");
+    expect(shownFor("A", "Status")).toBe("Active");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("takes no choice for another column with it", async () => {
+    await open(TO_MATCH);
+    isHidden();
+    const refused = slowly("PATCH values");
+    await match("MTH", "Monthly");
+    await match("A", "Active", "Status");
+    await refused();
+
+    expect(heading()).toBe(VALUES);
+    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(alertText()).toContain("A: Active");
+    expect(alertText()).not.toContain("MTH");
+    expect(shownFor("A", "Status")).toBe("Active");
+
+    await press(SAVE_MINE);
+    expect(sentValues()).toHaveLength(2);
+    expect(sentValues().at(-1)).toEqual([7, 2, "active"]);
+    expect(status()).toContain(SAVED);
+  });
+
+  it("closes the step with its last column, and says so on Review", async () => {
+    await open(without(TO_MATCH, 4));
+    expect(heading()).toBe(VALUES);
+    isHidden();
+    await match("MTH", "Monthly");
+
+    expect(heading()).toBe(REVIEW);
+    expect(button(/^Values /)).toBeNull();
+    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(document.activeElement).toBe(stepHeading());
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("leaves Review too, and takes no other choice with it", async () => {
+    await open(READY);
+    isHidden();
+    const refused = slowly("POST mode");
+    await choose(GIVING, "Ignore");
+    await choose(ORDERS, "Ignore");
+    await refused();
+
+    expect(heading()).toBe(REVIEW);
+    expect(screen.queryByRole("radiogroup", { name: GIVING })).toBeNull();
+    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(alertText()).toContain("Orders: Ignore");
+    expect(alertText()).not.toContain("Giving");
+
+    await press(SAVE_MINE);
+    expect(sentModes().at(-1)).toEqual([7, 2, "ignore"]);
+    expect(isChosen(ORDERS, "Ignore")).toBe(true);
+    expect(alertText()).toBe("");
+  });
+
+  it("keeps the choice when only Hide values was switched on in another tab", async () => {
+    await open(TO_MATCH);
+    view = { ...view, hidden: true };
+    await match("MTH", "Monthly");
+
+    expect(heading()).toBe(REVIEW);
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(alertText()).toContain(VALUES_WAIT);
+    expect(asksToStay()).toBe(true);
+
+    view = { ...view, hidden: false };
+    await goTo("Columns");
+    await press(TO_VALUES);
+    expect(shownFor("MTH")).toBe("Monthly");
+    await press(SAVE_MINE);
+    expect(sentValues().at(-1)).toEqual([7, 2, "monthly"]);
+    expect(status()).toContain(SAVED);
+  });
+
+  it("says so when the person may not prepare the import any more", async () => {
+    await open(TO_MATCH);
+    lists = new Map();
+    view = { ...view, prepared: null, columnModes: [] };
+    await match("MTH", "Monthly");
+
+    expect(heading()).toBe(REVIEW);
+    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("keeps nothing when the import itself is closed to this person", async () => {
+    await open(TO_MATCH);
+    lists = new Map();
+    always.set("GET", () => refuse("access_refused"));
+    await match("MTH", "Monthly");
+
+    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(document.body.textContent).not.toContain("MTH");
+    expect(hasUnsavedWork()).toBe(false);
+    expect(asksToStay()).toBe(false);
+
+    always.clear();
+    lists = LISTS;
+    await press("Try again");
+    expect(shownFor("MTH")).toBe("Choose an option");
+    expect(alertText()).toBe("");
   });
 });
 

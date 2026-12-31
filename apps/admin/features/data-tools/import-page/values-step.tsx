@@ -28,6 +28,7 @@ import { importKey, readValues } from "./import-api";
 import { optionColumns } from "./kept-step";
 import type { OwnPicks } from "./own-picks";
 import { Notice, TryAgain } from "./parts";
+import { isWithdrawn } from "./polling";
 import { PLAIN_TABLE } from "./row-values";
 import type { StepProps } from "./step-props";
 import { NotSaved } from "./unsaved-notice";
@@ -177,6 +178,7 @@ interface ValuesProps extends Pick<StepProps, "busy" | "view"> {
   readonly upTo: number;
   readonly onPicked: (isOnlyOne: boolean) => void;
   readonly reload: () => void;
+  readonly reading: boolean;
 }
 
 const rowId = ({ row }: Choice) => String(row);
@@ -192,6 +194,7 @@ function ColumnValues({
   upTo,
   onPicked,
   reload,
+  reading,
 }: ValuesProps & {
   readonly header: string;
   readonly column: number;
@@ -208,7 +211,7 @@ function ColumnValues({
     readonly list: ValuesAnswer;
   }>();
 
-  const { data, isError, refetch } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: [
       ...importKey(view.id, view.hidden),
       "values",
@@ -217,8 +220,17 @@ function ColumnValues({
       after,
       search,
     ],
-    queryFn: async ({ signal }) =>
-      await readValues(view.id, column, after, search, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await readValues(view.id, column, after, search, signal);
+      } catch (error_) {
+        if (error_ instanceof Error && isWithdrawn(error_)) {
+          reload();
+        }
+
+        throw error_;
+      }
+    },
     gcTime: 0,
     retry: false,
   });
@@ -227,11 +239,18 @@ function ColumnValues({
     data !== undefined &&
     (data.revision < view.revision || data.revision > upTo);
 
-  if (data !== undefined && !isOther && last?.list !== data) {
-    setLast({ place, list: data });
+  const isWithheld = isWithdrawn(error);
+  const newest = isOther || isWithheld ? undefined : data;
+
+  if (
+    newest === undefined
+      ? isWithheld && last !== undefined
+      : last?.list !== newest
+  ) {
+    setLast(newest && { place, list: newest });
   }
 
-  const failed = isError || isOther;
+  const failed = isOther || (error !== null && !(isWithheld && reading));
   const list = !isOther && last?.place === place ? last.list : undefined;
   const mine = list && own.shownIn(column, list);
   const found = list && own.foundIn(column, list);

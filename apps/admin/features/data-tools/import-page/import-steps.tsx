@@ -476,7 +476,10 @@ function builtFrom(
   }
 
   if (place === "values") {
-    return fileKeyOf(view);
+    return JSON.stringify([
+      fileKeyOf(view),
+      optionColumns(view).map(({ column }) => column),
+    ]);
   }
 
   if (place === "review") {
@@ -1300,6 +1303,7 @@ function OpenImport({
             checkAgain={checkAgain}
             review={() => pick("review")}
             reload={() => revalidate("step")}
+            reading={reading}
           >
             {savedStatus}
           </ValuesStep>

@@ -125,7 +125,7 @@ export function useOwnPicks(
     );
 
   const open =
-    view === undefined || view.confirmed || view.prepared === null
+    view === undefined || view.confirmed
       ? NONE
       : picks.filter(({ savedIn }) => savedIn === undefined);
 

@@ -460,6 +460,7 @@ export function useChoiceSaves({
     try {
       const answer = await mutateAsync({
         same: `${expectedRevision}/${save.same}`,
+        isForColumn: save.sent.pick !== undefined,
         carryOut: async (operationId) => {
           access.signal.throwIfAborted();
 
