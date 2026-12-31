@@ -235,12 +235,14 @@ type ReviewArgs<
     | "decide_import_review_rows"
     | "bring_in_held_import_row"
     | "leave_out_held_import_row"
+    | "prepare_import_reversal"
     | "read_held_import_rows"
     | "read_held_review_status"
     | "stop_held_review"
     | "read_import_option_values"
     | "read_import_duplicates"
     | "read_import_people"
+    | "read_import_reversals"
     | "read_import_review_records"
     | "read_import_review_rows",
 > = Omit<RpcArgs<Name>, "p_membership_id" | "p_actor_user_id">;
@@ -397,3 +399,32 @@ export function openImportReview(
 }
 
 export type ImportReview = ReturnType<typeof openImportReview>;
+
+export function openImportReversal(
+  { assignmentId, userId }: ReviewPerson,
+  client?: RpcClient,
+) {
+  const person = { p_membership_id: assignmentId, p_actor_user_id: userId };
+
+  return {
+    prepare: async (args: ReviewArgs<"prepare_import_reversal">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "prepare_import_reversal",
+        rpcArgs("prepare_import_reversal", { ...args, ...person }),
+      );
+    },
+
+    read: async (args: ReviewArgs<"read_import_reversals">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_reversals",
+        rpcArgs("read_import_reversals", { ...args, ...person }),
+      );
+    },
+  };
+}
+
+export type ImportReversal = ReturnType<typeof openImportReversal>;

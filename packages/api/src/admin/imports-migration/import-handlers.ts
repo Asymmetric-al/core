@@ -50,11 +50,18 @@ import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
 import type { EditResult } from "./plan-edits";
 import type { ResultsExport } from "./results-download";
+import type { PreparedReversalAnswer } from "./reversal-answers";
+import { createReversalCommands } from "./reversal-commands";
+import type {
+  PreparedReversal,
+  ReversalCommandPorts,
+} from "./reversal-commands";
 import type { Refused } from "./source-binding-ports";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { sendJob } from "./telemetry";
 
-export interface ImportHandlerPorts extends ImportCommandPorts {
+export interface ImportHandlerPorts
+  extends ImportCommandPorts, ReversalCommandPorts {
   readonly hidesValues: (
     request: NextRequest,
     subject: AccessSubject,
@@ -131,6 +138,7 @@ type Refusable =
   | ImportView
   | FileStart
   | HeldRowsView
+  | PreparedReversal
   | ProblemView
   | RowsView
   | OutcomeView;
@@ -481,6 +489,7 @@ export function createImportHandlers({
   const commands = createImportCommands(ports);
   const queries = createImportQueries(ports);
   const review = createHeldReview(ports);
+  const reversals = createReversalCommands(ports);
 
   const sendLater = ({ job }: Pick<Exclude<JobResult, Refused>, "job">) => {
     if (job !== undefined) {
@@ -1031,6 +1040,26 @@ export function createImportHandlers({
           async (given) => await commands.end(asked, given),
         ),
       );
+    },
+
+    async prepareReversal(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      const prepared = await reversals.prepare(asked, {
+        ...(await givenIn(asked.request)),
+        importId,
+      });
+
+      requireAccepted(prepared);
+      sendLater(prepared);
+
+      const { reversalId, version, state } = prepared;
+
+      return answerWith({
+        reversalId,
+        version,
+        state,
+      } satisfies PreparedReversalAnswer);
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {

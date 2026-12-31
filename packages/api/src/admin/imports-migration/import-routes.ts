@@ -340,6 +340,16 @@ export const end = withImportsOperation(
     }),
 );
 
+export const prepareReversal = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().prepareReversal({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const outcomes = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().outcomes({

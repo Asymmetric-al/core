@@ -398,6 +398,12 @@ const REFUSALS = {
   held_row_not_found: "held_row_not_found",
   already_reviewed: "held_row_already_reviewed",
   review_time_over: "not_reviewed_in_time",
+  not_eligible: "reversal_not_possible",
+  window_closed: "reversal_window_closed",
+  still_writing: "reversal_still_writing",
+  evidence_unavailable: "reversal_evidence_missing",
+  already_confirmed: "reversal_already_confirmed",
+  import_reversal_off: "import_reversal_off",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -427,6 +433,12 @@ const refusedSchema = z.object({
     "held_row_not_found",
     "already_reviewed",
     "review_time_over",
+    "not_eligible",
+    "window_closed",
+    "still_writing",
+    "evidence_unavailable",
+    "already_confirmed",
+    "import_reversal_off",
   ]),
   reading_changed: z.literal(true).optional(),
 });
@@ -711,6 +723,15 @@ export function answered<Answer>(
 
   return schema.safeParse(data).data ?? refuse("unexpected_failure");
 }
+
+export const ownAnswer =
+  (tenantId: string) =>
+  <Answer extends { readonly tenant_id: string }>(
+    answer: Answer | Refused,
+  ): Answer | Refused =>
+    "tenant_id" in answer && answer.tenant_id !== tenantId
+      ? refuse("unexpected_failure")
+      : answer;
 
 export interface Saved {
   readonly outcome: "recorded" | "existing";

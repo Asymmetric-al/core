@@ -105,6 +105,36 @@ export const OUTCOMES = {
     reason: "Import reversal isn't available for your ministry right now.",
     nextStep: "Ask Asym when it will be available again.",
   },
+  reversal_not_possible: {
+    status: 409,
+    reason: "Prepare reversal isn't available for this import.",
+    nextStep: "Go back to the Imports list.",
+  },
+  reversal_window_closed: {
+    status: 409,
+    reason: "The Import reversal window of this import has ended.",
+    nextStep: "Import a corrected file to correct these people.",
+  },
+  reversal_still_writing: {
+    status: 409,
+    reason: "This import is still saving rows.",
+    nextStep: "Try again when it has finished.",
+  },
+  reversal_evidence_missing: {
+    status: 409,
+    reason: "We can't show everything that this import changed.",
+    nextStep: "Ask Asym for help with this import.",
+  },
+  reversal_already_confirmed: {
+    status: 409,
+    reason: "Someone has already confirmed the Import reversal of this import.",
+    nextStep: "Refresh the page to follow its progress.",
+  },
+  reversal_out_of_date: {
+    status: 409,
+    reason: "This import has more changes.",
+    nextStep: "Check the new numbers before you continue.",
+  },
   gates_missing: {
     status: 409,
     reason: "Some gates have no recorded evidence.",

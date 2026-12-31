@@ -3,7 +3,7 @@ import type { Refused } from "./source-binding-ports";
 import { identifier } from "./telemetry";
 import type { sendJob } from "./telemetry";
 
-type StartedJob = Parameters<typeof sendJob>[0];
+export type StartedJob = Parameters<typeof sendJob>[0];
 
 export type JobResult =
   | (Saved & { readonly job: StartedJob | undefined })
@@ -14,7 +14,12 @@ interface Requested extends Saved {
 }
 
 export interface JobSubject {
-  readonly type: "import" | "import_file" | "import_plan" | "import_review";
+  readonly type:
+    | "import"
+    | "import_file"
+    | "import_plan"
+    | "import_reversal"
+    | "import_review";
   readonly id: string;
   readonly planRevision: number;
   readonly personId: string;
@@ -54,6 +59,22 @@ export const withNextJob = ({
         },
 });
 
+export const startedJob = (
+  tenantId: string,
+  requestId: string,
+  subject: JobSubject,
+): StartedJob => ({
+  workflowName: "workflows/chunk.requested",
+  tenantId: identifier(tenantId),
+  subject: { type: subject.type, id: identifier(subject.id) },
+  dispatchRequestId: identifier(requestId),
+  facts: {
+    planRevision: subject.planRevision,
+    chunk: 1,
+    actorId: identifier(subject.personId),
+  },
+});
+
 export function withJob(
   { import: record, outcome, request_id: requestId }: Requested,
   subject: JobSubject | undefined,
@@ -64,16 +85,6 @@ export function withJob(
     job:
       requestId === null || subject === undefined
         ? undefined
-        : {
-            workflowName: "workflows/chunk.requested",
-            tenantId: identifier(record.tenantId),
-            subject: { type: subject.type, id: identifier(subject.id) },
-            dispatchRequestId: identifier(requestId),
-            facts: {
-              planRevision: subject.planRevision,
-              chunk: 1,
-              actorId: identifier(subject.personId),
-            },
-          },
+        : startedJob(record.tenantId, requestId, subject),
   };
 }

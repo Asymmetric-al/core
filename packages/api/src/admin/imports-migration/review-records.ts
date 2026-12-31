@@ -6,7 +6,12 @@ import { columnUseSchema } from "./column-use";
 import { changesSchema, valueSchema } from "./import-job-records";
 import { DUPLICATE_KINDS, MATCH_REASONS, ROW_REASONS } from "./import-owners";
 import type { FieldChange, PersonToValidate } from "./import-owners";
-import { answered, problemSchema, savedSchema } from "./import-records";
+import {
+  answered,
+  ownAnswer,
+  problemSchema,
+  savedSchema,
+} from "./import-records";
 import type { ProblemCode, RowOutcome, Saved } from "./import-records";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
@@ -375,12 +380,7 @@ export const groupChoices = (row: ReviewRecord | ReviewRow) =>
   choicesOf(row).filter((choice) => choice !== "use_match" || !row.multiple);
 
 export function createReviewRecords(review: ImportReview, tenantId: string) {
-  const own = <Answer extends { readonly tenant_id: string }>(
-    answer: Answer | Refused,
-  ): Answer | Refused =>
-    "tenant_id" in answer && answer.tenant_id !== tenantId
-      ? refuse("unexpected_failure")
-      : answer;
+  const own = ownAnswer(tenantId);
 
   const bringIn = async (
     asked: HeldOperation,
