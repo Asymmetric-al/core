@@ -50,7 +50,7 @@ import {
   readPublishHosts,
 } from "./tenancy/core-session";
 
-import type { JsonBodyValue } from "../../lib/value-guards";
+import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 import type {
   ReferenceSourceMap,
   SerializedNavigationPublish,
@@ -1038,21 +1038,22 @@ async function checkDraftLinks(
 
 function addressChange(
   livePath: string | null,
-  slug: JsonBodyValue,
-  family: JsonBodyValue,
+  saved: JsonBodyObject | undefined,
 ) {
   const unchanged = { addressChanging: false, oldLinksCanFollow: false };
 
-  if (!livePath) {
+  if (!livePath || !saved) {
     return unchanged;
   }
 
   try {
-    const next = normalizeSitePagePath(slug);
+    const next = normalizeSitePagePath(saved.slug);
 
     if (next === livePath) {
       return unchanged;
     }
+
+    const family = saved.family ?? "standard";
 
     return {
       addressChanging: true,
@@ -1137,7 +1138,9 @@ function headsHandler({
                 ? {
                     id: newest.id.toLowerCase(),
                     updatedAt: pageVersionSave.parse(newest),
-                    version: newest.version,
+                    version: isJsonBodyRecord(newest.version)
+                      ? newest.version
+                      : undefined,
                   }
                 : null;
             })
@@ -1196,8 +1199,7 @@ function headsHandler({
               headRead.value.head?.status === "live"
                 ? headRead.value.head.path
                 : null,
-              latestPageVersion?.version.slug,
-              latestPageVersion?.version.family ?? "standard",
+              latestPageVersion?.version,
             ),
             confirmationScope: createHash("sha256")
               .update(
