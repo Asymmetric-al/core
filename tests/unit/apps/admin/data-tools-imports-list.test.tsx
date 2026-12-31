@@ -202,6 +202,37 @@ describe("the Imports list page", () => {
     },
   );
 
+  it.each(
+    [
+      ["prepared", "Reversal prepared", "outline"],
+      ["reversing", "Reversing", "info"],
+      ["reversed", "Reversed", "success"],
+      ["partly_reversed", "Partly reversed", "warning"],
+    ].flatMap(([code = "", label = "", variant = ""]) =>
+      [false, true].map((isPhone) => [code, label, variant, isPhone] as const),
+    ),
+  )(
+    "#2607 shows the second label %s (%s) with its look %s beside the status (phone: %s)",
+    async (code, label, variant, isPhone) => {
+      narrow(isPhone);
+      reply = () =>
+        Response.json({
+          ...LIST,
+          imports: [{ ...ROW, reversalLabel: { code, label } }],
+        });
+      await open();
+
+      const badge = document.querySelector(`[data-reversal="${code}"]`);
+
+      expect(badge?.textContent).toBe(label);
+      expect(badge?.getAttribute("data-variant")).toBe(variant);
+      expect(badge?.querySelector("svg")).not.toBeNull();
+      expect(badge?.previousElementSibling?.getAttribute("data-status")).toBe(
+        "needs_attention",
+      );
+    },
+  );
+
   it("shows every column of an import, with the way back to it", async () => {
     await open();
 

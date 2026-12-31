@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { JsonObject } from "@asym/database/types";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -31,6 +32,14 @@ import {
 import type { ItemFilters, ProjectionWorld, Stored } from "./projection-world";
 
 const HIDDEN = { sight: "hidden" } as const;
+
+const NO_OFFER = {
+  prepare: false,
+  items: false,
+  confirm: false,
+  stop: false,
+  resume: false,
+};
 
 const seen = (label: string) => ({ sight: "seen", label, now: [] }) as const;
 
@@ -273,6 +282,75 @@ describe("#2589 the summary of a prepared page", () => {
       });
       expect(problem?.happened).toMatch(/\.$/);
       expect(problem?.nextStep).toMatch(/\.$/);
+    },
+  );
+
+  it.each<[string, JsonObject, string, boolean]>([
+    [
+      "its 24 hours are over",
+      { state: "prepared", closed: "expired" },
+      "Prepare again.",
+      true,
+    ],
+    [
+      "Confirm came too late",
+      { state: "expired", closed: "expired" },
+      "Prepare again.",
+      true,
+    ],
+    [
+      "the import changed after it was prepared",
+      { state: "expired", closed: "superseded" },
+      "Check the new numbers before you continue.",
+      true,
+    ],
+    [
+      "the import changed while it was prepared",
+      { state: "preparing", abandon_code: "superseded" },
+      "Check the new numbers before you continue.",
+      true,
+    ],
+    [
+      "the person lost the right",
+      { state: "preparing", abandon_code: "authority_lost" },
+      "Prepare again.",
+      true,
+    ],
+    [
+      "it failed too often",
+      { state: "preparing", abandon_code: "repeated_failure" },
+      "Prepare again.",
+      true,
+    ],
+    [
+      "the time to reverse is over",
+      { state: "prepared", closed: "window_closed" },
+      "To correct these people, import a corrected file.",
+      false,
+    ],
+    [
+      "Import reversal was switched off",
+      { state: "preparing", abandon_code: "import_reversal_off" },
+      "Ask Asym when it will be available again.",
+      false,
+    ],
+    [
+      "changes of the import are missing",
+      { state: "preparing", abandon_code: "evidence_unavailable" },
+      "Ask Asym for help with this import.",
+      false,
+    ],
+  ])(
+    "lets a person prepare again after %s only where that helps",
+    async (_reason, closing, nextStep, prepare) => {
+      w.grant("imports.view", "imports.reverse");
+      w.prepared([restored(randomUUID())], { counts: null, ...closing });
+
+      await expect(w.summary()).resolves.toMatchObject({
+        state: "closed",
+        problem: { nextStep },
+        offers: { ...NO_OFFER, prepare },
+      });
     },
   );
 

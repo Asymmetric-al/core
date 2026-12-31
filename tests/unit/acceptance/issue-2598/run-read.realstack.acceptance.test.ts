@@ -1,15 +1,16 @@
 import { expect, test } from "vitest";
 import { z } from "zod";
 
+import { waitingFor } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { change as changeSwitch } from "../issue-2552/harness";
 import { withoutTriggers } from "../issue-2557/real-world";
 import { committed } from "../issue-2571/steps";
 import { viewOf } from "../issue-2579/expiry-scenarios";
 import {
-  EFFECTS,
   preparing,
   recordOf,
   STEPS,
+  TURNS,
 } from "../issue-2586/stored-reversals";
 import { text } from "../issue-2594/people-owner";
 import {
@@ -44,17 +45,6 @@ const BY_REVERSAL = new Set([
 ]);
 
 const readings = (suite: RunSuite) => {
-  const personOfField = async (importId: string, field: string) => {
-    const [effect] = await recordOf(
-      suite.db,
-      EFFECTS,
-      "t.import_id = $1 and t.field_key = $2",
-      [importId, field],
-    );
-
-    return z.guid().parse(effect?.record_id);
-  };
-
   const items = async (
     importId: string,
     reversalId: string,
@@ -83,14 +73,6 @@ const readings = (suite: RunSuite) => {
       BY_REVERSAL.has(did) ? [[did, who]] : [],
     );
 
-  const seat = async (name: string | null) => {
-    const { r, world } = suite;
-    await r.s.seat(name);
-    r.s.permissions.grant(world.personOf(world.A), "imports.reverse", {
-      tenantId: world.A,
-    });
-  };
-
   const nameFirst = async (name: string) => {
     const { db, world } = suite;
     const { userId } = world.assignmentOf(world.A);
@@ -103,23 +85,22 @@ const readings = (suite: RunSuite) => {
     return userId;
   };
 
-  return { personOfField, items, historyOf, seat, nameFirst };
+  return { items, historyOf, nameFirst };
 };
 
 describeRun(
   "#2598 what staff read about an Import reversal on a real database",
   (suite) => {
-    const { personOfField, items, historyOf, seat, nameFirst } =
-      readings(suite);
+    const { items, historyOf, nameFirst } = readings(suite);
 
     test("shows an item that was left as it is among those that stay, under the reason it has now", async () => {
       const { world, r } = suite;
       const { importId, reversalId, people } = await r.prepared(3);
-      const person = await personOfField(importId, "field_2");
+      const person = await r.personWith(importId, "field_2");
       await r.press("confirm", importId);
       await people.write(person, "field_2", text("Own words"));
       await r.work();
-      const { version, counts } = await r.page(importId);
+      const { version, counts, results } = await r.page(importId);
 
       const list = async (filter: Parameters<typeof items>[3]) =>
         await items(importId, reversalId, version, filter);
@@ -130,6 +111,10 @@ describeRun(
         { bucket: "now", count: 2 },
         { bucket: "owner", count: 0 },
         { bucket: "stays", count: 1 },
+      ]);
+      expect(results).toMatchObject([
+        { code: "restored", count: 2 },
+        { code: "skipped", count: 1 },
       ]);
       expect(all).toHaveLength(3);
       expect(all).toContainEqual(LEFT);
@@ -208,16 +193,76 @@ describeRun(
       await expect(waiting()).resolves.toEqual([null, NEXT, AFTER_ANOTHER]);
     });
 
+    test("says that it waits for a People import that runs", async () => {
+      const { db, world, r } = suite;
+      const { importId } = await r.prepared(1);
+      const front = await confirmableImport(world, r.s);
+      await committed(db, front.confirm);
+      await r.press("confirm", importId);
+
+      expect((await r.page(importId)).waiting).toBe(
+        "Waiting to start, after a People import.",
+      );
+    });
+
+    test("tells an import that waits who confirmed the Import reversal in front of it, and when that started", async () => {
+      const { db, world, r } = suite;
+      const { importId, reversalId } = await r.prepared(1);
+      await r.seat("Ada Moss");
+      await r.press("confirm", importId);
+      await r.press("stop", importId);
+      await r.seat("Grace Field");
+      await r.press("resume", importId);
+      await withoutTriggers(db, [TURNS], async () => {
+        await db.query(
+          `update ${TURNS} set queued_at = queued_at - interval '1 day' where job_id = $1`,
+          [reversalId],
+        );
+      });
+      const next = await confirmableImport(world, r.s);
+      await committed(db, next.confirm);
+
+      const [turn] = await recordOf(
+        db,
+        TURNS,
+        "t.job_id = $1 and t.released_at is null",
+        [reversalId],
+      );
+
+      const { rows } = await db.query(
+        "select private.imports_ministry_time_zone($1) as zone",
+        [world.A],
+      );
+
+      const { zone } = z.object({ zone: z.string() }).parse(rows[0]);
+      const { notice } = await viewOf(r.s, next.id);
+
+      const waiting = waitingFor(
+        {
+          in_front: "import_reversal",
+          kind: null,
+          started_at: z.string().parse(turn?.started_at),
+          started_by: "Ada Moss",
+        },
+        zone,
+      );
+
+      expect(notice).toBe(`${waiting} You can leave this page.`);
+      expect(notice).toContain(
+        "Waiting to start, after Ada Moss's import reversal (started ",
+      );
+    });
+
     test("names the person of each step, on the page of the Import reversal and in the history of its import", async () => {
       const { db, world, r } = suite;
       const { importId } = await r.prepared(1);
       const first = await nameFirst("Noah Lane");
-      await seat("Ada Moss");
+      await r.seat("Ada Moss");
       await r.press("confirm", importId);
-      await seat(null);
+      await r.seat(null);
       const { userId: unnamed } = world.assignmentOf(world.A);
       await r.press("stop", importId);
-      await seat("Grace Field");
+      await r.seat("Grace Field");
       await r.press("resume", importId);
       await r.work();
 
@@ -265,18 +310,47 @@ describeRun(
       ]);
     });
 
+    test("tells the history of the import when each step happened, to the moment", async () => {
+      const { db, r } = suite;
+      const { importId } = await r.prepared(1);
+      await r.press("confirm", importId);
+      await r.press("stop", importId);
+      await r.press("resume", importId);
+      await r.work();
+
+      const stored = await recordOf(
+        db,
+        STEPS,
+        `t.import_id = $1 and (t.step in ('prepare', 'confirm', 'resume', 'finish')
+           or t.step = 'stop' and t.cause = 'asked') order by t.seq desc`,
+        [importId],
+      );
+
+      const { history } = await viewOf(r.s, importId);
+
+      const told = history.flatMap(({ did, at }) =>
+        BY_REVERSAL.has(did) ? [at] : [],
+      );
+
+      expect(told).toHaveLength(BY_REVERSAL.size);
+      expect(told.map((at) => new Date(at))).toEqual(
+        stored.map(({ at }) => new Date(z.string().parse(at))),
+      );
+      expect(told.filter((at) => !/(?:Z|\+00:00)$/.test(at))).toEqual([]);
+    });
+
     test("says who lost the right to reverse, and not who prepared", async () => {
       const { db, world, r } = suite;
       const { importId } = await r.prepared(1);
       await nameFirst("Noah Lane");
-      await seat("Ada Moss");
+      await r.seat("Ada Moss");
       await r.press("confirm", importId);
       await db.query(
         "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
         [world.assignmentOf(world.A).assignmentId],
       );
       await r.work();
-      await seat("Grace Field");
+      await r.seat("Grace Field");
 
       await expect(r.page(importId)).resolves.toMatchObject({
         state: "stopped",

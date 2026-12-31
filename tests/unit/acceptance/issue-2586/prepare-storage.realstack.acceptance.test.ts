@@ -389,6 +389,55 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       ).resolves.toBe(0);
     });
 
+    it("have no place for a value, a name or a note of the ministry", async () => {
+      await expect(
+        valueOf(
+          db,
+          `select jsonb_object_agg(k.name, k.words) as value from (
+             select c.relname as name, jsonb_agg(a.attname order by a.attname) as words
+               from pg_attribute a join pg_class c on c.oid = a.attrelid
+              where c.oid = any ($1::regclass[]) and a.attnum > 0 and not a.attisdropped
+                and a.atttypid <> all ('{uuid,bigint,integer,smallint,boolean,timestamptz}'::regtype[])
+              group by 1) k`,
+          [REVERSAL_TABLES],
+        ),
+      ).resolves.toEqual({
+        imports_migration_import_reversals: [
+          "abandon_code",
+          "cause",
+          "environment",
+          "retention_class",
+          "state",
+        ],
+        imports_migration_job_turns: [
+          "environment",
+          "kind",
+          "release_code",
+          "retention_class",
+        ],
+        imports_migration_reversal_items: [
+          "action",
+          "bucket",
+          "environment",
+          "family",
+          "reason",
+          "retention_class",
+        ],
+        imports_migration_reversal_outcomes: [
+          "code",
+          "environment",
+          "retention_class",
+        ],
+        imports_migration_reversal_steps: [
+          "cause",
+          "environment",
+          "result",
+          "retention_class",
+          "step",
+        ],
+      });
+    });
+
     it("stay closed on every surface", async () => {
       const { rows } = await db.query(
         `select c.relname || '.' || a.attname as name

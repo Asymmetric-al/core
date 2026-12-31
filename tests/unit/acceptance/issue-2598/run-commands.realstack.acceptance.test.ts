@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test } from "vitest";
 
+import { LEDGER } from "../issue-2547/database-world";
 import { committed } from "../issue-2571/steps";
-import { addReviews } from "../issue-2586/stored-reversals";
+import { addReviews, recordOf } from "../issue-2586/stored-reversals";
 import { describeRun } from "./run-world";
 import { confirmableImport } from "./turns";
 
@@ -44,6 +45,44 @@ describeRun(
         state: "finished",
         results: [{ code: "restored", count: 3 }],
       });
+    });
+
+    test("answers a Resume that comes twice the same way, and starts one run", async () => {
+      const { db, r } = suite;
+      const { importId, reversalId } = await r.confirmed();
+      await r.press("stop", importId);
+      const { version, revision } = await r.page(importId);
+
+      const resume = {
+        importId,
+        operationId: randomUUID(),
+        reversalId,
+        expectedVersion: version,
+        expectedImportRevision: revision,
+      };
+
+      const press = async (operationId = resume.operationId) =>
+        await r.commands.resume(r.s.caller(), { ...resume, operationId });
+
+      const first = await press();
+
+      expect(first).toMatchObject({
+        outcome: "resumed",
+        job: { facts: { planRevision: 3, chunk: 1 } },
+      });
+      await expect(press()).resolves.toEqual({ ...first, job: undefined });
+      await expect(press(randomUUID())).resolves.toMatchObject({
+        outcome: "refused",
+        code: "changed_elsewhere",
+      });
+      await expect(
+        recordOf(
+          db,
+          LEDGER,
+          "t.subject_id = $1 and t.context ->> 'planRevision' = '3'",
+          [reversalId],
+        ),
+      ).resolves.toHaveLength(1);
     });
 
     test("starts the import that waited, when a person stops the Import reversal in front of it", async () => {

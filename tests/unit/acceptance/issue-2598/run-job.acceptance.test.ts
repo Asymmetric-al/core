@@ -231,6 +231,31 @@ describe("#2598 the job that runs a confirmed Import reversal", () => {
       expect(steps()).toEqual([SWITCHES, INTERRUPT]);
     });
 
+    it("is asked again before the second batch, which then changes nothing", async () => {
+      r.state.batches = [
+        { applied: 200, skipped: 0 },
+        { applied: 7, skipped: 4 },
+      ];
+
+      await expect(r.run()).resolves.toMatchObject({ next: "dispatched" });
+      const [next] = r.box.events;
+
+      if (!next) {
+        throw new Error("No second batch");
+      }
+
+      r.right.revoke();
+
+      await expect(deliver(r.world, r.job, r.box, next)).resolves.toMatchObject(
+        {
+          outcome: "stopped",
+          reason: "authority_lost",
+        },
+      );
+      expect(r.sealed).toEqual(["authority_lost"]);
+      expect(r.calls.filter((name) => name === APPLY)).toHaveLength(1);
+    });
+
     it("is checked again once the batch is taken", async () => {
       r.state.onSwitches = async () => {
         r.right.revoke();

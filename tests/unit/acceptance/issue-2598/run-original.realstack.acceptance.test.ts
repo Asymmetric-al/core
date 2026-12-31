@@ -25,6 +25,7 @@ import {
   personAt,
   preparing,
   recordOf,
+  REVERSALS,
   TURNS,
   wrote,
 } from "../issue-2586/stored-reversals";
@@ -404,6 +405,44 @@ describeRun(
         await expect(o.turnsOf(one.importId)).resolves.toEqual([]);
       },
     );
+
+    test("takes no Confirm whose page expires while it waits for the import", async () => {
+      const { db, world, r } = suite;
+      const one = await o.prepared(await finishedWithHeld(world));
+      const confirm = await o.confirming(one);
+
+      const holding: Step = async (client) => {
+        await client.query(`select from ${IMPORTS} where id = $1 for update`, [
+          one.importId,
+        ]);
+
+        return { data: null };
+      };
+
+      const waiting: Step = async (client) => {
+        await withoutTriggers(db, [REVERSALS], async () => {
+          await db.query(
+            `update ${REVERSALS} set expires_at = clock_timestamp() where reversal_id = $1`,
+            [one.reversalId],
+          );
+        });
+
+        return await confirm()(client);
+      };
+
+      const [, late] = await inOrder(
+        { first: await connect(), second: await connect(), watcher: db },
+        holding,
+        waiting,
+      );
+
+      expect(late).toMatchObject(answered("expired"));
+      await expect(r.header(one.reversalId)).resolves.toMatchObject({
+        state: "expired",
+        cause: "expired",
+      });
+      await expect(o.turnsOf(one.importId)).resolves.toEqual([]);
+    });
 
     test("asks for a new preparation when a held row was written since Prepare", async () => {
       const { db, world, r } = suite;

@@ -262,12 +262,17 @@ describe.skipIf(!ADMIN_URL)(
       expect(freshId).not.toBe(reversalId);
       expect(freshHeader.state).toBe("prepared");
 
-      await withoutTriggers(db, [IMPORTS], async () => {
+      await withoutTriggers(db, [IMPORTS, REVERSALS], async () => {
         await db.query(
-          `update ${IMPORTS}
-              set reversal_deadline = clock_timestamp() - interval '1 minute'
-            where id = $1`,
-          [imported.id],
+          `with closed as (
+             update ${IMPORTS} set reversal_deadline = clock_timestamp() - interval '1 day'
+              where id = $1 returning id, reversal_deadline)
+           update ${REVERSALS} r
+              set requested_at = c.reversal_deadline - interval '25 hours',
+                  prepared_at = c.reversal_deadline - interval '24 hours',
+                  expires_at = c.reversal_deadline
+             from closed c where r.import_id = c.id and r.reversal_id = $2`,
+          [imported.id, freshId],
         );
       });
 
@@ -281,6 +286,10 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       expect(windowClosed.outcome).toBe("window_closed");
+      await expect(readHeader(db, freshId)).resolves.toMatchObject({
+        state: "expired",
+        cause: "window_closed",
+      });
     });
 
     it("runs across multiple pages, replays idempotently, finishes with notice, and ignores people_import switch off", async () => {

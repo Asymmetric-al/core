@@ -297,6 +297,33 @@ describe("#2598 an import reversal that runs", () => {
     ]);
   });
 
+  it.each([
+    ["stopped", "Stopped. Items already reversed stay reversed."],
+    [
+      "failed",
+      "This import reversal couldn't be finished. Items already reversed stay reversed.",
+    ],
+  ] as const)(
+    "says once why it is %s, and what it changed until then",
+    async (state, happened) => {
+      current = running(300);
+      await openReview(server);
+      current = ended(state, {
+        problem: {
+          happened,
+          nextStep: "Resume it to go on with the items that are left.",
+        },
+        offers: offering("items", "resume"),
+      });
+      await pass(6000);
+
+      const said = server.spoken.filter((words) => words.includes(happened));
+
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain("Values restored: 1,159.");
+    },
+  );
+
   it("shows the progress without a button to a person who follows along", async () => {
     current = running(300, { offers: offering() });
     await openReview(server);
@@ -456,6 +483,38 @@ describe("#2598 each item of an import reversal that runs", () => {
     ).toBeDefined();
     expect(screen.queryByText("Still to do")).toBeNull();
   });
+});
+
+describe("#2607 the words of a press", () => {
+  const all = offering("items", "stop", "resume");
+
+  it.each([
+    ["none", () => summary()],
+    ["prepared", () => confirmable()],
+    ["running", () => running(300, { offers: all })],
+    ["stopping", () => running(300, { state: "stopping", offers: all })],
+    ["stopped", () => ended("stopped", { offers: all })],
+    ["failed", () => ended("failed", { offers: all })],
+    ["finished", () => ended("finished")],
+    ["finished_left", () => ended("finished_left")],
+  ])(
+    "say what happens, and never “reverse” or “undo” (%s)",
+    async (_, shows) => {
+      current = shows();
+      await openReview(server);
+
+      const presses = ["button", "link"].flatMap((role) =>
+        screen.queryAllByRole(role).map(({ textContent }) => textContent),
+      );
+
+      expect(presses).not.toEqual([]);
+      expect(
+        presses.filter((words) =>
+          /\b(?:reverse|undo|void|refund)\b/i.test(words),
+        ),
+      ).toEqual([]);
+    },
+  );
 });
 
 describe("#2607 the second label beside the status", () => {

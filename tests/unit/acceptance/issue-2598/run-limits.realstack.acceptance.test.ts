@@ -18,6 +18,7 @@ import {
 import {
   ackNoticeRpc,
   claimChunkRpc,
+  confirmRpc,
   describeRun,
   readNoticeRpc,
   resumeRpc,
@@ -40,6 +41,21 @@ const LOSSES = [
     loss: "update public.tenants set status = 'suspended' where id = $1",
     from: ({ world }: RunSuite) => world.A,
   },
+];
+
+const LATE_LOSSES = [
+  {
+    code: "import_reversal_off",
+    lose: async ({ world }: RunSuite) => {
+      await changeSwitch(world, world.A, "import_reversal", false);
+    },
+  },
+  ...LOSSES.map(({ code, loss, from }) => ({
+    code,
+    lose: async (suite: RunSuite) => {
+      await suite.db.query(loss, [from(suite)]);
+    },
+  })),
 ];
 
 const WRONG_ENDS = [
@@ -164,22 +180,119 @@ describeRun(
       },
     );
 
-    test("does not start after its wait when Import reversal was switched off", async () => {
-      const { world, r } = suite;
-      const { first, second } = await both();
+    test.each(LATE_LOSSES)(
+      "does not start after its wait for $code",
+      async ({ code, lose }) => {
+        const { r } = suite;
+        const { first, second } = await both();
+        await lose(suite);
+
+        await expect(start(second.request)).resolves.toBe("stopped");
+        await expect(r.header(second.reversalId)).resolves.toMatchObject({
+          state: "stopped",
+          cause: code,
+        });
+        await expect(turns(second.reversalId)).resolves.toEqual([
+          ["waited", "stopped"],
+        ]);
+        await expect(steps(second.reversalId)).resolves.not.toContain("start");
+        await expect(r.header(first.reversalId)).resolves.toMatchObject({
+          state: "running",
+        });
+      },
+    );
+
+    test("corrects nothing while it waits for its place, even for a worker that holds its batch", async () => {
+      const { second } = await both();
+
+      await expect(batch(second.request)).rejects.toThrow(LOST);
+      await expect(outcomes(second.reversalId)).resolves.toEqual([]);
+      await expect(turns(second.reversalId)).resolves.toEqual([
+        ["waited", null],
+      ]);
+    });
+
+    test("takes no Confirm in the database when Import reversal is off by then", async () => {
+      const { db, world, r } = suite;
+
+      const { importId, reversalId, imported, counts, header } =
+        await r.prepared(1);
+
       await changeSwitch(world, world.A, "import_reversal", false);
 
-      await expect(start(second.request)).resolves.toBe("stopped");
-      await expect(r.header(second.reversalId)).resolves.toMatchObject({
-        state: "stopped",
-        cause: "import_reversal_off",
+      await expect(
+        confirmRpc(db, r.actor, {
+          operationId: randomUUID(),
+          importId,
+          reversalId,
+          expectedVersion: header.version,
+          expectedImportRevision: imported.revision,
+          counts,
+        }),
+      ).resolves.toMatchObject({ outcome: "import_reversal_off" });
+      await expect(r.header(reversalId)).resolves.toEqual(header);
+      await expect(turns(reversalId)).resolves.toEqual([]);
+    });
+
+    test("stops when nobody can say whether Import reversal is on", async () => {
+      const { world, r } = suite;
+      const { importId, reversalId, request } = await r.confirmed(2);
+      const { claim, interrupt } = preparing(world, importId);
+      const held = await claim(await oneOf(request));
+
+      await expect(interrupt(held, "switch_unknown")).resolves.toMatchObject({
+        data: { outcome: "stopped", code: "switch_unknown" },
       });
-      await expect(turns(second.reversalId)).resolves.toEqual([
-        ["waited", "stopped"],
+      await expect(r.header(reversalId)).resolves.toMatchObject({
+        state: "stopped",
+        cause: "switch_unknown",
+        examined: 1,
+      });
+      await expect(turns(reversalId)).resolves.toEqual([
+        ["started", "stopped"],
       ]);
-      await expect(steps(second.reversalId)).resolves.not.toContain("start");
-      await expect(r.header(first.reversalId)).resolves.toMatchObject({
-        state: "running",
+    });
+
+    test("goes on after a failure with the items that are left", async () => {
+      const { world, r } = suite;
+      const { importId, reversalId, request } = await r.confirmed(3);
+      const next = await oneOf(request);
+      const { claim, giveUp } = preparing(world, importId);
+      const { token } = await claim(next);
+      await giveUp(next, token);
+
+      await expect(r.header(reversalId)).resolves.toMatchObject({
+        state: "failed",
+        examined: 1,
+      });
+      await r.press("resume", importId);
+      await r.work();
+      await expect(r.header(reversalId)).resolves.toMatchObject({
+        state: "finished",
+        examined: 3,
+        applied: 3,
+      });
+      await expect(outcomes(reversalId)).resolves.toHaveLength(3);
+    });
+
+    test("lets a colleague go on after the person who confirmed lost the right", async () => {
+      const { db, world, r } = suite;
+      const { importId, reversalId, request } = await r.confirmed(2);
+      const next = await oneOf(request);
+      await db.query(
+        "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
+        [r.actor.assignmentId],
+      );
+      await batch(next);
+      await r.seat("Grace Field");
+      await r.press("resume", importId);
+      await r.work();
+
+      await expect(r.header(reversalId)).resolves.toMatchObject({
+        state: "finished",
+        applied: 2,
+        confirmed_by: r.actor.userId,
+        acting_user: world.assignmentOf(world.A).userId,
       });
     });
 

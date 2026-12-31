@@ -32,7 +32,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
-import { recordOf, REVERSALS } from "../issue-2586/stored-reversals";
+import { EFFECTS, recordOf, REVERSALS } from "../issue-2586/stored-reversals";
 import { WORKING_OWNERS, WORKING_ROUTES } from "../issue-2589/owners";
 import { importedBy } from "../issue-2594/correction-world";
 import { connectOwner, peopleOf, text } from "../issue-2594/people-owner";
@@ -409,7 +409,16 @@ export async function runStage(db: pg.Client, world: RealWorld) {
   const box = outbox();
   const reports = recordedTelemetry();
 
-  s.permissions.grant(world.personOf(A), REVERSE, { tenantId: A });
+  const grant = () => {
+    s.permissions.grant(world.personOf(A), REVERSE, { tenantId: A });
+  };
+
+  const seat = async (name: string | null) => {
+    await s.seat(name);
+    grant();
+  };
+
+  grant();
   s.answers.sight = (id) => ({
     sight: "seen",
     label: `Person ${id.slice(0, 8)}`,
@@ -463,6 +472,17 @@ export async function runStage(db: pg.Client, world: RealWorld) {
       header,
       counts: countsFrom(header),
     };
+  };
+
+  const personWith = async (importId: string, field: string) => {
+    const [effect] = await recordOf(
+      db,
+      EFFECTS,
+      "t.import_id = $1 and t.field_key = $2",
+      [importId, field],
+    );
+
+    return z.guid().parse(effect?.record_id);
   };
 
   const page = async (importId: string) => {
@@ -537,6 +557,8 @@ export async function runStage(db: pg.Client, world: RealWorld) {
     queries,
     reports,
     actor: world.assignmentOf(A),
+    seat,
+    personWith,
     prepared,
     confirmed,
     open,

@@ -378,7 +378,9 @@ export function projectionWorld({
       tenant_id: tenantId,
       reversal_id: reversalId,
       version: next,
-      ...(!isStop && { generation: 2, request_id: randomUUID() }),
+      ...(isStop
+        ? { request: null }
+        : { generation: 2, request_id: randomUUID() }),
     };
   };
 
