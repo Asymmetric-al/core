@@ -503,6 +503,10 @@ describe("The moderation page reads each answer through its route's schema", () 
     fireEvent.click(opener);
     const dialog = await screen.findByRole("dialog");
 
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+
     reads.fail = true;
     await act(() => getQueryClient().refetchQueries());
     await waitFor(() => expect(opener).toHaveProperty("disabled", true));
