@@ -33,8 +33,6 @@ const MISSIONARY_EDITABLE = [
   "preferred_contact",
   "location",
   "website",
-  "organization",
-  "spouse",
   "birthday",
   "anniversary",
 ];
@@ -99,7 +97,7 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
 
     const donors = manifest.record_types.donors;
 
-    for (const field of MISSIONARY_EDITABLE) {
+    for (const field of [...MISSIONARY_EDITABLE, "organization", "spouse"]) {
       expect(donors[field]?.missionary?.[1], field).toBe("e");
     }
 
@@ -109,7 +107,7 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
     }
   });
 
-  it("the edit form holds exactly the eleven editable fields", () => {
+  it("the edit form excludes the two legacy identity fields", () => {
     expect(Object.keys(editDonorSchema.shape).sort()).toEqual(
       [...MISSIONARY_EDITABLE].sort(),
     );

@@ -2339,6 +2339,135 @@ export type Database = {
           },
         ];
       };
+      crm_relationship_types: {
+        Row: {
+          created_at: string;
+          forward_label: string;
+          from_party_kinds: string[];
+          id: string;
+          inverse_label: string;
+          is_system: boolean;
+          key: string;
+          requires_staff_from: boolean;
+          role_vocabulary: string[] | null;
+          tenant_id: string;
+          to_party_kinds: string[];
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          forward_label: string;
+          from_party_kinds: string[];
+          id?: string;
+          inverse_label: string;
+          is_system?: boolean;
+          key: string;
+          requires_staff_from?: boolean;
+          role_vocabulary?: string[] | null;
+          tenant_id: string;
+          to_party_kinds: string[];
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          forward_label?: string;
+          from_party_kinds?: string[];
+          id?: string;
+          inverse_label?: string;
+          is_system?: boolean;
+          key?: string;
+          requires_staff_from?: boolean;
+          role_vocabulary?: string[] | null;
+          tenant_id?: string;
+          to_party_kinds?: string[];
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_relationship_types_tenant_fk";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      crm_relationships: {
+        Row: {
+          created_at: string;
+          ended_at: string | null;
+          from_party_id: string;
+          id: string;
+          is_primary: boolean;
+          relationship_role: string | null;
+          relationship_type_id: string;
+          staff_from: boolean;
+          started_at: string;
+          tenant_id: string;
+          to_party_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          ended_at?: string | null;
+          from_party_id: string;
+          id?: string;
+          is_primary?: boolean;
+          relationship_role?: string | null;
+          relationship_type_id: string;
+          staff_from: boolean;
+          started_at?: string;
+          tenant_id: string;
+          to_party_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          ended_at?: string | null;
+          from_party_id?: string;
+          id?: string;
+          is_primary?: boolean;
+          relationship_role?: string | null;
+          relationship_type_id?: string;
+          staff_from?: boolean;
+          started_at?: string;
+          tenant_id?: string;
+          to_party_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_relationships_from_fk";
+            columns: ["tenant_id", "from_party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "crm_relationships_tenant_fk";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "crm_relationships_to_fk";
+            columns: ["tenant_id", "to_party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "crm_relationships_type_fk";
+            columns: ["tenant_id", "relationship_type_id", "staff_from"];
+            isOneToOne: false;
+            referencedRelation: "crm_relationship_types";
+            referencedColumns: ["tenant_id", "id", "requires_staff_from"];
+          },
+        ];
+      };
       crm_shared_mailboxes: {
         Row: {
           created_at: string;
@@ -12818,11 +12947,14 @@ export type Database = {
           id: string;
           import_archived_at: string | null;
           import_batch_id: string | null;
+          lifecycle_status: string;
+          merged_into_party_id: string | null;
           party_kind: string | null;
           party_kind_source: string | null;
           public_alias: string | null;
           security_level: string;
           security_level_source: string;
+          tags: string[];
           tenant_id: string;
           updated_at: string;
         };
@@ -12834,11 +12966,14 @@ export type Database = {
           id?: string;
           import_archived_at?: string | null;
           import_batch_id?: string | null;
+          lifecycle_status?: string;
+          merged_into_party_id?: string | null;
           party_kind?: string | null;
           party_kind_source?: string | null;
           public_alias?: string | null;
           security_level?: string;
           security_level_source?: string;
+          tags?: string[];
           tenant_id: string;
           updated_at?: string;
         };
@@ -12849,15 +12984,25 @@ export type Database = {
           id?: string;
           import_archived_at?: string | null;
           import_batch_id?: string | null;
+          lifecycle_status?: string;
+          merged_into_party_id?: string | null;
           party_kind?: string | null;
           party_kind_source?: string | null;
           public_alias?: string | null;
           security_level?: string;
           security_level_source?: string;
+          tags?: string[];
           tenant_id?: string;
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "parties_merged_into_fk";
+            columns: ["tenant_id", "merged_into_party_id", "party_kind"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id", "party_kind"];
+          },
           {
             foreignKeyName: "parties_tenant_id_fkey";
             columns: ["tenant_id"];
@@ -19958,6 +20103,27 @@ export type Database = {
         };
         Returns: Json;
       };
+      add_crm_household_member: {
+        Args: {
+          p_household_id: string | null;
+          p_include_in_greeting?: boolean | null;
+          p_include_in_name?: boolean | null;
+          p_person_id: string | null;
+          p_role?: string | null;
+          p_started_at?: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      add_crm_organization_contact: {
+        Args: {
+          p_organization_id: string | null;
+          p_person_id: string | null;
+          p_started_at?: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       add_partner: {
         Args: {
           p_frequency: string | null;
@@ -20932,6 +21098,20 @@ export type Database = {
           way_back_host: string;
         }[];
       };
+      checkout_payment_state: {
+        Args: {
+          p_account_organization: string | null;
+          p_fund_id: string | null;
+          p_host: string | null;
+          p_intake_id: string | null;
+          p_key: string | null;
+          p_missionary_id: string | null;
+          p_monthly: boolean | null;
+          p_payment_intent: string | null;
+          p_user_id: string | null;
+        };
+        Returns: string;
+      };
       checkout_shown_terms: {
         Args: {
           p_host: string | null;
@@ -21521,6 +21701,14 @@ export type Database = {
           id: string;
         }[];
       };
+      create_crm_household: {
+        Args: {
+          p_household: Json | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       create_crm_note: {
         Args: {
           p_body: string | null;
@@ -21532,6 +21720,14 @@ export type Database = {
           p_tenant_id: string;
           p_title: string | null;
           p_visibility: string | null;
+        };
+        Returns: Json;
+      };
+      create_crm_organization: {
+        Args: {
+          p_operation_id: string | null;
+          p_organization: Json | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -22512,6 +22708,22 @@ export type Database = {
       };
       end_agent_connection_by_token: {
         Args: { p_client_id: string | null; p_digest: string | null };
+        Returns: Json;
+      };
+      end_crm_household_member: {
+        Args: {
+          p_ended_at?: string | null;
+          p_membership_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      end_crm_organization_contact: {
+        Args: {
+          p_contact_id: string | null;
+          p_ended_at?: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       end_data_import: {
@@ -24115,6 +24327,15 @@ export type Database = {
           is_recurring: boolean;
         }[];
       };
+      missionary_partner_kinds: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          donor_id: string;
+          legal_name: string;
+          org_type: string;
+          party_kind: string;
+        }[];
+      };
       missionary_partners_with_gifts: {
         Args: { p_donor_ids: string[] | null };
         Returns: {
@@ -24202,6 +24423,98 @@ export type Database = {
         Args: { p_donor_ids: string[] | null };
         Returns: {
           donor_id: string;
+        }[];
+      };
+      missionary_supporter_gifts: {
+        Args: { p_donor_id: string | null };
+        Returns: {
+          amount_cents: number;
+          currency: string;
+          gift_date: string;
+          gift_id: string;
+          is_recurring: boolean;
+        }[];
+      };
+      missionary_supporter_monthly: {
+        Args: { p_donor_ids?: string[] | null };
+        Returns: Json;
+      };
+      missionary_supporter_names: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          avatar_url: string;
+          email: string;
+          id: string;
+          name: string;
+        }[];
+      };
+      missionary_supporter_recent_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          amount_cents: number;
+          currency: string;
+          donor_id: string;
+          gift_date: string;
+          is_recurring: boolean;
+          posted_gift_id: string;
+        }[];
+      };
+      missionary_supporter_recurring: {
+        Args: {
+          p_donor_ids?: string[] | null;
+          p_limit?: number | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      missionary_supporter_requests: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          access_level: string;
+          created_at: string;
+          donor_avatar_url: string;
+          donor_has_given: boolean;
+          donor_id: string;
+          donor_name: string;
+          donor_named_to_worker: boolean;
+          id: string;
+          status: string;
+          updated_at: string;
+        }[];
+      };
+      missionary_supporter_summary: {
+        Args: { p_month: string | null; p_since: string | null };
+        Returns: Json;
+      };
+      missionary_supporters: {
+        Args: { p_limit?: number | null; p_offset?: number | null };
+        Returns: {
+          anniversary: string;
+          avatar_url: string;
+          birthday: string;
+          can_edit: boolean;
+          contact_wish: string;
+          created_at: string;
+          donor_is_restricted_party: boolean;
+          email: string;
+          first_gift_date: string;
+          frequency: string;
+          has_active_pledge: boolean;
+          id: string;
+          last_gift_date: string;
+          list_mark: string;
+          location: string;
+          mobile: string;
+          name: string;
+          named_to_worker: boolean;
+          organization: string;
+          own_partner: boolean;
+          phone: string;
+          place: number;
+          preferred_contact: string;
+          spouse: string;
+          website: string;
+          work_phone: string;
         }[];
       };
       missionary_task_command: {
@@ -27088,6 +27401,15 @@ export type Database = {
             };
             Returns: Json;
           };
+      set_crm_party_kind: {
+        Args: {
+          p_kind: string | null;
+          p_org_type?: string | null;
+          p_party_ids: string[] | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_data_import_column_mode: {
         Args: {
           p_column: number | null;
@@ -27455,6 +27777,14 @@ export type Database = {
           p_step: string | null;
         };
         Returns: Json;
+      };
+      signed_in_giver_starts_unnamed: {
+        Args: {
+          p_fund_id: string | null;
+          p_missionary_id: string | null;
+          p_user_id: string | null;
+        };
+        Returns: boolean;
       };
       signed_in_recurring_gift_for_fund: {
         Args: { p_fund_id: string | null; p_req: Json | null };
@@ -28656,6 +28986,22 @@ export type Database = {
           p_comment_id: string | null;
           p_content: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      update_crm_household: {
+        Args: {
+          p_household_id: string | null;
+          p_tenant_id: string;
+          p_values: Json | null;
+        };
+        Returns: Json;
+      };
+      update_crm_organization: {
+        Args: {
+          p_organization_id: string | null;
+          p_tenant_id: string;
+          p_values: Json | null;
         };
         Returns: Json;
       };

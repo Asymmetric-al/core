@@ -10,13 +10,38 @@ import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
 import {
   ApiHttpError,
   ensureJsonBody,
+  logApiError,
   toApiHttpError,
 } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import { requireRouteUuid } from "../shared/route-uuid";
 import { withOperation } from "../shared/with-operation";
 
 type RequestParams = { params: Promise<{ requestId: string }> };
+
+async function readRequester(
+  sessionClient: RequestSessionClient,
+  requestId: string,
+) {
+  try {
+    const { data, error } = await sessionClient
+      .rpc("missionary_supporter_requests")
+      .select("donor_id, donor_name, donor_avatar_url, donor_named_to_worker")
+      .eq("id", requestId)
+      .maybeSingle();
+
+    if (error) {
+      throw toApiHttpError(error, "Failed to load follower requests.");
+    }
+
+    return data;
+  } catch (error) {
+    logApiError("follower_requests.requester", error);
+
+    return null;
+  }
+}
 
 const decision = z.object({
   status: z.enum(["approved", "rejected"]),
@@ -85,7 +110,10 @@ export function createDecisionHandler(
         throw new ApiHttpError(404, "Request not found");
       }
 
-      const joined: FollowerRequestRow = data;
+      const joined: FollowerRequestRow = {
+        ...data,
+        ...(await readRequester(sessionClient, data.id)),
+      };
 
       const row = {
         id: joined.id,

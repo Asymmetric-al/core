@@ -118,11 +118,16 @@ describe("github apt install scripts bound hung metadata fetches", () => {
     );
   });
 
-  it("caps lint, migrate and smoke jobs and keeps the apt step budget below the smallest pinned job cap", () => {
+  it("caps the lint, early database, migrate and smoke jobs and keeps the apt step budget below the smallest pinned job cap", () => {
     const ci = readScript(".github/workflows/ci.yml");
     const integration = readScript(".github/workflows/ci-integration.yml");
 
     expectJobLevelTimeout(jobBlock(ci, "lint"), "lint", 25);
+    expectJobLevelTimeout(
+      jobBlock(ci, "affected-database"),
+      "affected-database",
+      45,
+    );
     expectJobLevelTimeout(jobBlock(integration, "migrate"), "migrate", 50);
     expectJobLevelTimeout(jobBlock(integration, "smoke"), "smoke", 10);
 

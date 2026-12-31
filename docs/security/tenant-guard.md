@@ -494,6 +494,7 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 - since the donor and missionary gated readers landed (AL-2671, `20270324010000`), a donor's own profile fields are read through `public.donor_own_record()` and a missionary's pledge rows through `public.missionary_own_pledge_rows(uuid[], boolean, uuid, integer)`, both `postgres`-owned `SECURITY DEFINER` readers (`SET search_path = ''`, `EXECUTE` for `authenticated` only) that resolve the caller first, through `private.require_caller_donor_scope()` and `private.require_caller_missionary_worker()`, and take no tenant, login or worker id; the pledge reader gives a donor id only where `private.donor_named_to_worker` holds. The own-donor branches of the `donor_feed_preferences`, `follows` and `posts` policies call `authz.caller_donor_ids()`. No guard privilege changes.
 - since the partner recurring reader names partners by the shared rule (AL-2671, `20270357310000`), for the human reader `missionary_recurring_support`: EXECUTE on `private.donor_named_to_worker_by_id(uuid, uuid, uuid)`, a `postgres`-owned `STABLE SECURITY DEFINER` function (`SET search_path = ''`) that answers `private.donor_named_to_worker` for one donor of one organization. The guard gains no table or column privilege
 - since the partner recurring reader lists the gifts Home and Partners count (AL-2671, `20270357348400`), for the human reader `missionary_recurring_support`: EXECUTE on `private.worker_recurring_lines(uuid, uuid)`, a `postgres`-owned `STABLE SECURITY INVOKER` function (`SET search_path = ''`) that returns the active recurring lines given to one worker or to a fund of that worker, in one organization, says which of the two each line is, and reads with the guard's own rights. A line to the worker's fund is answered only when its partner may be named. The guard gains no table or column privilege
+- since a missionary sees who gave to them (AL-2671, `20270357366694`), for the human reader `missionary_supporter_recurring`, which stands beside `missionary_recurring_support` and asks for the same live missionary assignment: EXECUTE on `private.worker_named_givers(uuid, uuid, uuid[])`, a `postgres`-owned `STABLE SECURITY DEFINER` function (`SET search_path = ''`) that answers the donors of one organization with a posted gift to one worker that has money left, is not anonymous now and is not a restricted person's. For the human command `set_partner_update_access` (AL-3534): EXECUTE on `private.worker_seen_donors(uuid, uuid, uuid[])`, made the same way, which answers whether the calling missionary sees a donor by name, as an assigned partner who shows their name or as such a giver. The guard gains no table or column privilege
 - since monthly gifts paused at the payment provider are shown as paused (AL-2671, `20270357361600`), for the donor, staff and missionary lists: EXECUTE on `private.recurring_provider_paused(uuid, uuid)`, a `postgres`-owned `STABLE SECURITY INVOKER` function (`SET search_path = ''`) that says whether the provider collects nothing for one recurring cohort without being asked by Core, and reads with the guard's own rights. The guard gains no table or column privilege.
 - since staff can close a follow-up about a monthly gift (AL-2671, `20270357364050`), for one human command (`close_monthly_follow_up`) under `contributions.apply_corrections`: `SELECT` of `id`, `tenant_id`, `task_id`, `dedupe_key`, `issue_type`, `status` and `last_seen_at` and `UPDATE` of `status`, `resolved_at`, `dismissed_at` and `updated_at` on `public.mission_control_attention_items`, held to the guard's own organization by the policy `tenant_guard_isolation`, and `UPDATE` of `dismissed_at`, `dismissed_reason` and `updated_at` on `public.mission_control_tasks`. EXECUTE on `private.monthly_request_answers(text)`, a `postgres`-owned `IMMUTABLE SECURITY INVOKER` function (`SET search_path = ''`) that reads no table and names the answers a request of one kind can take. The guard may not add or delete an item, nor read its summary or details
 - since a different provider report renews an open follow-up about a monthly gift (AL-2671, `20270357364340`), for `private.recurring_group_task`, a `SECURITY INVOKER` function: `UPDATE` of `last_seen_at` on `public.mission_control_attention_items`, held to the guard's own organization by the same policy
@@ -505,14 +506,38 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 
 ## Party kinds and relationships (AL-570)
 
-The [party model and facts](party-spine.md) add no command or wrapper.
+The [party model and facts](party-spine.md) use the human command lane.
 `households`, `household_members`, `org_profiles` and `org_contacts` have forced
 RLS. The only application grant on them is SELECT for `authenticated` with
 `authz.current_tenant_id()` and `authz.staff_read()`, as on `parties`.
-Each has `tenant_guard_isolation` and no grant to the guard. Existing table
-readers of `parties` can read its kind and source. Only the owner writes
-those columns. Removing the old `service_role` DELETE on parties also
-prevents deleting a documented kind.
+Each has `tenant_guard_isolation`. Existing readers of `parties` can read its
+kind and source. The guard can insert the tenant, display name, kind and source
+and update kind and source. The kind trigger still enforces permanence. The old
+`service_role` DELETE grant on parties was removed to protect documented kinds.
+`tenant_guard` may execute [`authz.staff_party_name(text, text, text)`](function-execute-grants/al-2278-party-lifecycle.md).
+
+Staff with `admin.crm.manage` use the following commands through the matching
+`public` invoker wrappers. Each entry checks the capability and locks the live
+assignment. Only `authenticated` can call either entry or wrapper.
+
+- `create_crm_household`, `update_crm_household`, `add_crm_household_member` and
+  `end_crm_household_member` use the [household grants](function-execute-grants/al-570-household-commands.md).
+- `create_crm_organization`, `update_crm_organization`, `add_crm_organization_contact`,
+  `end_crm_organization_contact` and `set_crm_party_kind` use the
+  [organization grants](function-execute-grants/al-570-organization-commands.md).
+
+The two invoker cores `tenant_guard.create_household` and
+`tenant_guard.create_organization` accept cleaned values, the caller's actor
+and surface, and a stable identity. Only the owner and guard can run them.
+They share the receipt namespace with `create_person`. The guard can read
+and insert the required columns of profiles and relationships, update profile
+fields and end relationships. It cannot change keys, delete or truncate.
+Existing donor rights cover `name`, `organization` and `type`. The entered-tenant check in
+`private.insert_crm_organization_donor` keeps the email insert private. The entered-tenant
+definer `private.donor_organization_evidence` returns only the normalized creation-time
+organization word (or NULL) from the sealed import row or unexcluded donor type so the guard
+needs no table privileges on `private.import_rows`, `private.import_bindings` or
+`private.party_kind_donor_exclusions`.
 
 - `parties_guard_party_kind` calls `private.guard_party_kind` before an update.
   The three-column unique key makes a kind change conflict with concurrent
@@ -522,7 +547,8 @@ prevents deleting a documented kind.
   `private.record_donor_party_kind` on insert and on a change of party or donor
   type, recording later type or party changes in
   `private.party_kind_donor_exclusions` (forced RLS, deny-by-default, owner
-  access only) so `private.fill_party_kinds` ignores them.
+  access only) so `private.fill_party_kinds` and
+  `private.donor_organization_evidence` ignore them.
 - `import_bindings_record_party_kind` calls `private.record_import_party_kind`
   before inserting a donor binding. It and `private.fill_party_kinds` use
   `private.import_donor_type` to verify the sealed row against the donor and
@@ -535,6 +561,20 @@ prevents deleting a documented kind.
   contact references. Editing a profile also marks it used.
 
 See [the private functions and their grants](function-execute-grants/al-570-party-kinds.md).
+
+## Stored relationships (AL-607)
+
+The guard has SELECT on `public.crm_relationship_types` and SELECT and INSERT
+on `public.crm_relationships`. It can update only `relationship_role`,
+`is_primary`, `ended_at` and `updated_at`. Both tables force RLS and use
+`tenant_guard_isolation`.
+
+The guard has EXECUTE on `tenant_guard.add_crm_relationship`,
+`tenant_guard.end_crm_relationship` and `tenant_guard.change_crm_relationship_role`,
+and on `private.crm_derived_relationship_kinds`, `private.crm_relationship_problem`,
+`private.lock_crm_relationship` and `private.audit_crm_relationship`.
+The [function grants](function-execute-grants/al-607-stored-relationships.md)
+list the signatures. These are internal functions. No staff command calls them yet.
 
 ## Paths that must use the guard later
 

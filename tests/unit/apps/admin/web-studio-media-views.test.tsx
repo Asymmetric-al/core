@@ -115,7 +115,12 @@ const state = vi.hoisted((): Access => ({
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Upload and delete depend on distinct collection and document permissions from the Payload admin providers, unavailable without its editor.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({
+  async (original) => ({
+    ServerFunctionsContext: (
+      await original<
+        typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+      >()
+    ).ServerFunctionsContext,
     Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
       <a href={href} {...props}>
         {children}

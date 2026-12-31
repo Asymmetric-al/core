@@ -151,7 +151,7 @@ function workspaceClient({
       "rpc/missionary_own_workspace_record",
       [{ id: WORKER, tenant_id: TENANT }],
     ],
-    ["rpc/missionary_own_partners", partners],
+    ["rpc/missionary_supporters", partners],
     ["rpc/missionary_own_donor_activities", activities],
     [
       "rpc/missionary_partners_with_gifts",
@@ -160,6 +160,7 @@ function workspaceClient({
         : withPostedGift.map((donor_id) => ({ donor_id })),
     ],
     ["rpc/missionary_own_legacy_gifts", older === "unavailable" ? [] : older],
+    ["rpc/missionary_partner_kinds", []],
     ["rpc/missionary_removed_update_readers", []],
     ["rpc/missionary_own_pledge_rows", []],
     [
@@ -182,7 +183,7 @@ function workspaceClient({
     const name = pathname.replace("/rest/v1/", "");
     asked.push({ name, body: init?.body });
 
-    if (name === "rpc/missionary_monthly_support") {
+    if (name === "rpc/missionary_supporter_monthly") {
       return Response.json(NO_MONTHLY_SUPPORT);
     }
 

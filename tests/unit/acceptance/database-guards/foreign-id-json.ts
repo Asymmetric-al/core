@@ -422,6 +422,26 @@ const jsonArguments = {
     namesNoRow: "Template text and design, and other keys are refused",
     value: { name: "Sweep template" },
   },
+  "create_crm_household.household": {
+    names: (organization) => ({
+      name: "Sweep family",
+      head_party_id: idOf(organization, "public.parties"),
+      members: [{ party_id: idOf(organization, "public.parties") }],
+    }),
+  },
+  "update_crm_household.values": {
+    names: (organization) => ({
+      head_party_id: idOf(organization, "public.parties"),
+    }),
+  },
+  "create_crm_organization.organization": {
+    namesNoRow: "A new organization with profile and contact fields only",
+    value: { name: "Sweep organization" },
+  },
+  "update_crm_organization.values": {
+    namesNoRow: "Only the profile of the organization named by the ID argument",
+    value: { name: "Edited organization" },
+  },
   "create_crm_person.values": {
     namesNoRow:
       "A list of contact fields and their texts, and other fields are refused",

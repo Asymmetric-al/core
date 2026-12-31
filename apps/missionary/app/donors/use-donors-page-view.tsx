@@ -18,6 +18,8 @@ import type { SortOption } from "./donors-list-model";
 import {
   createDefaultDonorsFilters,
   formatDonorAddress,
+  getActivityUnavailableReason,
+  getEditUnavailableReason,
   hasDonorsActiveFilters,
   toPartnerSafeDonor,
 } from "./donors-page-model";
@@ -40,7 +42,7 @@ type DonorsPageViewModel = {
   status: {
     isLoading: boolean;
     error: string | null;
-    outdatedAfter: "refresh" | "load-more" | null;
+    loadMoreFailed: boolean;
     isFetching: boolean;
     notSetUp: boolean;
     unavailable: boolean;
@@ -55,12 +57,14 @@ type DonorsPageViewModel = {
     all: Donor[];
     filtered: Donor[];
     selected: Donor | null;
+    held: Donor | null;
     selectionRevision: number;
     selectById: (id: string) => void;
     clearSelection: () => void;
     hasMore: boolean;
     pageCount: number;
     isLoadingMore: boolean;
+    listChanged: boolean;
     loadMore: () => Promise<void>;
   };
   filters: {
@@ -142,6 +146,44 @@ function noteSessionAfterSave(
     : next;
 }
 
+type LastReadDonor = {
+  profileId: string | null;
+  donor: Donor;
+  isHeld: boolean;
+};
+
+function currentOpenDonor(
+  last: LastReadDonor | null,
+  now: {
+    readDonor: Donor | null;
+    profileId: string | null;
+    selectedDonorId: string | null;
+    isSettled: boolean;
+    isOutdated: boolean;
+    paused: boolean;
+  },
+): LastReadDonor | null {
+  const previous =
+    last?.profileId === now.profileId && last.donor.id === now.selectedDonorId
+      ? last
+      : null;
+
+  const remembered = now.isSettled && !now.paused ? null : previous?.donor;
+  const donor = now.readDonor ?? remembered;
+
+  if (!donor) {
+    return null;
+  }
+
+  const isAnswered = now.readDonor !== null && !now.paused;
+
+  const isHeld = now.isOutdated || (previous?.isHeld === true && !isAnswered);
+
+  return previous?.donor === donor && previous.isHeld === isHeld
+    ? previous
+    : { profileId: now.profileId, donor, isHeld };
+}
+
 function useDonorsPageView(): DonorsPageViewModel {
   const { profile, loading: authLoading, readFailed } = useAuth();
   const queryClient = useQueryClient();
@@ -157,6 +199,8 @@ function useDonorsPageView(): DonorsPageViewModel {
     }),
     { id: null, revision: 0 },
   );
+
+  const selectedDonorId = selection.id;
 
   const [searchTerm, setSearchTerm] = React.useState("");
   const [pledgeFilter, setPledgeFilter] = React.useState<string>("All");
@@ -175,10 +219,11 @@ function useDonorsPageView(): DonorsPageViewModel {
   const [roster, setRoster] = React.useState({
     profileId: profile?.id,
     rows: donorsQuery.data,
+    leftOut: donorsQuery.leftOut,
     pages: donorsQuery.pageCount,
   });
 
-  const { resetAfterRefusal, loadMore, refetch } = donorsQuery;
+  const { resetAfterRefusal, loadMore, refetch, refetchIfStale } = donorsQuery;
 
   const refusedNotSetUp = React.useCallback(() => {
     setRefusedAt(Date.now());
@@ -192,22 +237,19 @@ function useDonorsPageView(): DonorsPageViewModel {
     donorsQuery.dataUpdatedAt > refusedAt &&
     roster.profileId === profile?.id &&
     donorsQuery.pageCount < roster.pages &&
-    donorsQuery.hasMore
+    donorsQuery.hasMore &&
+    !donorsQuery.listChanged
       ? donorsQuery.pageCount + 1
       : null;
 
-  const rosterOutdated =
-    Boolean(donorsQuery.refreshError) || donorsQuery.isRefreshPaused;
+  const { isOutdated, loadMoreFailed } = donorsQuery;
+  const canReadOn = !isOutdated && !loadMoreFailed;
 
   React.useEffect(() => {
-    if (
-      nextPageToRestore !== null &&
-      !donorsQuery.isFetching &&
-      !rosterOutdated
-    ) {
+    if (nextPageToRestore !== null && !donorsQuery.isFetching && canReadOn) {
       loadMore({ cancelRefetch: false }).catch(() => undefined);
     }
-  }, [nextPageToRestore, donorsQuery.isFetching, rosterOutdated, loadMore]);
+  }, [nextPageToRestore, donorsQuery.isFetching, canReadOn, loadMore]);
 
   if (
     firstReadRefused &&
@@ -242,19 +284,16 @@ function useDonorsPageView(): DonorsPageViewModel {
     setRoster({
       profileId: profile?.id,
       rows: donorsQuery.data,
+      leftOut: donorsQuery.leftOut,
       pages: donorsQuery.pageCount,
     });
   }
 
   const rows = paused ? roster.rows : donorsQuery.data;
+  const leftOutRows = paused ? roster.leftOut : donorsQuery.leftOut;
   const donors = React.useMemo(() => rows.map(toPartnerSafeDonor), [rows]);
 
   const error = donorsQuery.error ? donorsQuery.error.message : null;
-  let outdatedAfter: DonorsPageViewModel["status"]["outdatedAfter"] = null;
-
-  if (rosterOutdated) {
-    outdatedAfter = donorsQuery.isLoadMoreError ? "load-more" : "refresh";
-  }
 
   const handleRefreshDonors = React.useCallback(async () => {
     await Promise.all([
@@ -287,19 +326,45 @@ function useDonorsPageView(): DonorsPageViewModel {
     [donors, searchTerm, pledgeFilter, sortBy, sortAsc],
   );
 
-  const selectedDonor = React.useMemo(
-    () => donors.find((d) => d.id === selection.id) ?? null,
-    [donors, selection.id],
-  );
+  const readDonor = React.useMemo(() => {
+    const isSelected = (donor: { id: string }) => donor.id === selectedDonorId;
+    const leftOut = leftOutRows.find(isSelected);
+
+    return (
+      donors.find(isSelected) ?? (leftOut ? toPartnerSafeDonor(leftOut) : null)
+    );
+  }, [donors, leftOutRows, selectedDonorId]);
+
+  const [lastRead, setLastRead] = React.useState<LastReadDonor | null>(null);
+
+  const openDonor = currentOpenDonor(lastRead, {
+    readDonor,
+    profileId: profile?.id ?? null,
+    selectedDonorId,
+    isSettled: donorsQuery.isSettled,
+    isOutdated,
+    paused,
+  });
+
+  if (openDonor !== lastRead) {
+    setLastRead(openDonor);
+  }
+
+  const openPartner = openDonor?.donor ?? null;
+  const isHeld = openDonor?.isHeld ?? false;
+  const selectedDonor = isHeld ? null : openPartner;
+  const hidesPartner = notSetUp || isHeld;
 
   const updateAccess = usePartnerUpdateAccess({
-    partner: selectedDonor,
+    partner: openPartner,
     beginChange: donorsQuery.beginUpdateRemoval,
     onNotSetUp: refusedNotSetUp,
   });
 
   const sessionDonorId =
-    selectedDonor && !selectedDonor.is_anonymous ? selectedDonor.id : null;
+    openPartner && !getActivityUnavailableReason(openPartner)
+      ? openPartner.id
+      : null;
 
   const isOpenFor = (donorId: string | null) =>
     donorId !== null && donorId === sessionDonorId;
@@ -328,6 +393,16 @@ function useDonorsPageView(): DonorsPageViewModel {
     toast.success(`${label} copied to clipboard`);
   }, []);
 
+  const readAgainIfStale = React.useEffectEvent(() => {
+    refetchIfStale().catch(() => undefined);
+  });
+
+  React.useEffect(() => {
+    if (selectedDonorId) {
+      readAgainIfStale();
+    }
+  }, [selectedDonorId]);
+
   const selectDonorById = React.useCallback((id: string) => {
     setSelectedDonorId(id);
   }, []);
@@ -342,7 +417,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const openNoteComposer = React.useCallback(
     (nextActivityType?: DonorActivityType) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) {
+      if (!selectedDonor || getActivityUnavailableReason(selectedDonor)) {
         return;
       }
 
@@ -366,7 +441,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const setNoteInput = React.useCallback(
     (text: string) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) {
+      if (!selectedDonor || getActivityUnavailableReason(selectedDonor)) {
         return;
       }
 
@@ -381,7 +456,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const setActivityType = React.useCallback(
     (activityType: DonorActivityType) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) {
+      if (!selectedDonor || getActivityUnavailableReason(selectedDonor)) {
         return;
       }
 
@@ -444,7 +519,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   }, [activeNote, handleRefreshDonors, refusedNotSetUp]);
 
   const openEditDialog = React.useCallback(() => {
-    if (!selectedDonor || selectedDonor.is_anonymous) {
+    if (!selectedDonor || getEditUnavailableReason(selectedDonor)) {
       return;
     }
 
@@ -480,7 +555,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     status: {
       isLoading,
       error,
-      outdatedAfter,
+      loadMoreFailed,
       isFetching: donorsQuery.isFetching,
       notSetUp,
       unavailable: !authLoading && !profile?.id,
@@ -495,12 +570,14 @@ function useDonorsPageView(): DonorsPageViewModel {
       all: donors,
       filtered: filteredDonors,
       selected: selectedDonor,
+      held: isHeld ? openPartner : null,
       selectionRevision: selection.revision,
       selectById: selectDonorById,
       clearSelection: clearSelectedDonor,
-      hasMore: donorsQuery.hasMore,
+      hasMore: donorsQuery.hasMore && !isOutdated,
       pageCount: donorsQuery.pageCount,
       isLoadingMore: donorsQuery.isLoadingMore,
+      listChanged: donorsQuery.listChanged,
       loadMore: loadMoreDonors,
     },
     filters: {
@@ -518,7 +595,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       toggleSortAsc,
     },
     noteComposer: {
-      isOpen: (activeNote?.open ?? false) && !notSetUp,
+      isOpen: (activeNote?.open ?? false) && !hidesPartner,
       isSaving: isSavingNote,
       noteInput: activeNote?.text ?? "",
       activityType: activeNote?.activityType ?? "note",
@@ -529,13 +606,13 @@ function useDonorsPageView(): DonorsPageViewModel {
       save: handleAddNote,
     },
     editDialog: {
-      isOpen: isOpenFor(editDialogFor) && !notSetUp,
+      isOpen: isOpenFor(editDialogFor) && !hidesPartner,
       open: openEditDialog,
       close: closeEditDialog,
     },
     updateAccess: {
       ...updateAccess,
-      isOpen: updateAccess.isOpen && !notSetUp,
+      isOpen: updateAccess.isOpen && !hidesPartner,
     },
     actions: {
       refreshDonors: handleRefreshDonors,

@@ -12,7 +12,14 @@ import type {
   SaveOutcome,
   SaveStopReason,
 } from "../../../shell/web-studio-save-status";
+import type { JsonBodyObject } from "../../../../../../lib/value-guards";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
+
+export function documentIdFromData(
+  data: JsonBodyObject | null | undefined,
+): string | null {
+  return isString(data?.id) || isNumber(data?.id) ? String(data.id) : null;
+}
 
 export type UploadStatus = "failed" | "idle" | "uploading";
 
@@ -403,8 +410,19 @@ export function needsFixes({
   return (submitted && !isValid) || saveOutcome?.kind === "invalid";
 }
 
+export const SAVE_PAUSED_MESSAGE =
+  "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
+
 function describeFailingSave(input: SaveStateInput): string | null {
-  if (input.saveOutcome?.kind !== "retrying" || needsFixes(input)) {
+  if (needsFixes(input)) {
+    return null;
+  }
+
+  if (input.saveOutcome?.kind === "paused") {
+    return SAVE_PAUSED_MESSAGE;
+  }
+
+  if (input.saveOutcome?.kind !== "retrying") {
     return null;
   }
 

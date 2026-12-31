@@ -184,7 +184,11 @@ describe("FR-154: a held save is not started again and again", () => {
       expect(asksBeforeUnload()).toBe(true);
 
       await pass(30_000);
-      expect(savedTitles(network)).toEqual(["One", "Three", "Two", "Four"]);
+      expect(savedTitles(network)).toEqual(
+        status === 503
+          ? ["One", "Three", "Two", "Two", "Four"]
+          : ["One", "Three", "Two", "Four"],
+      );
       expect(state().autosave[0]).toBe("Saved");
       expect(asksBeforeUnload()).toBe(false);
     },
@@ -206,7 +210,14 @@ describe("FR-154: a Save Draft that fails during the wait", () => {
     expect(savedTitles(network)).toEqual(["One", "One two"]);
 
     await pass(10_000);
-    expect(savedTitles(network)).toEqual(["One", "One two", "One two"]);
+    expect(savedTitles(network)).toEqual([
+      "One",
+      "One two",
+      "One two",
+      "One two",
+    ]);
+    expect(network.saves[2]?.url).toBe(network.saves[1]?.url);
+    expect(network.saves[3]?.url).toContain("autosave=true");
     expect(state().autosave[0]).toBe("Saved");
   });
 });

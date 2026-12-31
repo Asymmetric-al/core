@@ -904,6 +904,8 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
+    "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
     "Confirm counts the people a plan can write with the selected fields omitted. It returns counts and uncertainty, with no names.",
   "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb,jsonb)":
@@ -949,6 +951,8 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_partner_kinds(uuid[])":
+    "legal names of organizations named to the worker",
   "public.missionary_partner_gifts(uuid)":
     "gift ids, dates and amounts; no name of anyone",
   "public.staff_monthly_gifts()":
@@ -970,8 +974,25 @@ const SERVES_NO_WORKER_NAME = {
     "counts, dates and amounts; no name or id of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
+  "public.missionary_supporters(integer,integer)": "donors' names",
+  "public.missionary_supporter_names(uuid[])": "donors' names",
+  "public.missionary_supporter_requests()": "donors' names",
+  "public.missionary_supporter_gifts(uuid)":
+    "gift ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_recent_gifts()":
+    "gift and donor ids, dates and amounts; no name of anyone",
+  "public.missionary_supporter_summary(timestamp with time zone,date)":
+    "counts, dates and amounts; no name or id of anyone",
+  "public.missionary_supporter_monthly(uuid[])":
+    "counts, amounts and donor ids; no name of anyone",
+  "private.worker_named_givers(uuid,uuid,uuid[])":
+    "donor ids and dates; no name of anyone",
+  "private.worker_seen_donors(uuid,uuid,uuid[])":
+    "the donor ids it was asked about; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
+  "private.worker_monthly_support_lines(uuid,uuid)":
+    "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "private.worker_monthly_lines(uuid,uuid)":
     "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "public.missionary_own_tasks()": "donors' names",
@@ -1139,6 +1160,24 @@ const SERVES_NO_WORKER_NAME = {
     "ids, the security level and do_not_publish",
   "public.worker_alias_warnings()":
     "assignment ids and the kinds of source, never a name",
+  "tenant_guard.create_crm_household(uuid,uuid,jsonb)":
+    "household id, state or refusal with member ids",
+  "tenant_guard.update_crm_household(uuid,uuid,jsonb)":
+    "outcome, refusal code and proposed head id",
+  "tenant_guard.add_crm_household_member(uuid,uuid,uuid,text,boolean,boolean,timestamp with time zone)":
+    "outcome, refusal code and ids only",
+  "tenant_guard.end_crm_household_member(uuid,uuid,timestamp with time zone)":
+    "outcome, refusal code and whether the head was cleared",
+  "tenant_guard.create_crm_organization(uuid,uuid,jsonb)":
+    "organization id, state or refusal",
+  "tenant_guard.update_crm_organization(uuid,uuid,jsonb)":
+    "outcome or refusal code only",
+  "tenant_guard.add_crm_organization_contact(uuid,uuid,uuid,timestamp with time zone)":
+    "outcome, refusal code and ids only",
+  "tenant_guard.end_crm_organization_contact(uuid,uuid,timestamp with time zone)":
+    "outcome or refusal code only",
+  "tenant_guard.set_crm_party_kind(uuid,uuid[],text,text)":
+    "outcomes and codes for the supplied party ids",
   "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
     "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":

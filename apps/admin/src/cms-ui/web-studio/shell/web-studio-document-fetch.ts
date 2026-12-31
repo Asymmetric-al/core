@@ -36,6 +36,10 @@ import {
   EDITOR_LEFT_HEADER,
 } from "../../../cms/editor-calls";
 import {
+  createPreferenceSender,
+  storedPreferenceKey,
+} from "../preferences/stored-preferences";
+import {
   isDocumentCreate,
   sendDocumentCreate,
 } from "./web-studio-document-create";
@@ -229,20 +233,11 @@ export function installWebStudioDocumentFetch(
   const send = (input: RequestInfo | URL, init?: RequestInit) =>
     sendAfterSessionCommit(input, init, original, refused);
 
-  target.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  const sendPreference = createPreferenceSender();
+
+  const sendOwn = (url: URL, input: RequestInfo | URL, init?: RequestInit) => {
     // One decision for this call (L1).
     const { retired, scope } = scopeToSend(readDocumentScopeForSend());
-    let url: URL;
-
-    try {
-      url = new URL(requestUrl(input), target.location.href);
-    } catch {
-      return original(input, init);
-    }
-
-    if (url.origin !== target.location.origin) {
-      return original(input, init);
-    }
 
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -330,31 +325,21 @@ export function installWebStudioDocumentFetch(
       headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
     }
 
-    const deliver = isRelease ? original : send;
-
-    const sendWith = (named: Headers, signal?: AbortSignal) =>
-      deliver(input, {
+    const request = () =>
+      new Request(input instanceof Request ? input : url, {
         ...init,
-        headers: named,
-        signal:
-          signal && init?.signal
-            ? AbortSignal.any([init.signal, signal])
-            : (signal ?? init?.signal),
+        headers,
       });
 
     const sendOther = () => {
-      if (
-        !isChange ||
-        !isDocumentCreate(requestMethod(input, init), pathname)
-      ) {
-        return sendWith(headers);
+      const method = requestMethod(input, init);
+
+      if (!isChange || !isDocumentCreate(method, pathname)) {
+        return (isRelease ? original : send)(input, { ...init, headers });
       }
 
       return sendDocumentCreate({
-        request: new Request(input instanceof Request ? input : url, {
-          ...init,
-          headers,
-        }),
+        request: request(),
         location: target.location,
         scope,
         send,
@@ -363,13 +348,13 @@ export function installWebStudioDocumentFetch(
     };
 
     const answered = save
-      ? sendDocumentSave(
-          save,
-          savedText(init),
-          headers,
-          sendWith,
+      ? sendDocumentSave(save, {
+          request: request(),
+          sentText: savedText(init),
+          scope,
+          send: (outgoing) => send(outgoing, { headers: outgoing.headers }),
           withoutMessage,
-        )
+        })
       : sendOther();
 
     const settled = answered.then((response) => {
@@ -397,6 +382,33 @@ export function installWebStudioDocumentFetch(
 
       return response;
     });
+  };
+
+  target.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    let url: URL;
+
+    try {
+      url = new URL(requestUrl(input), target.location.href);
+    } catch {
+      return original(input, init);
+    }
+
+    if (url.origin !== target.location.origin) {
+      return original(input, init);
+    }
+
+    const preference = storedPreferenceKey(appPathname(url.pathname));
+
+    if (!preference) {
+      return sendOwn(url, input, init);
+    }
+
+    return sendPreference(
+      preference,
+      requestMethod(input, init),
+      (changed = init) => sendOwn(url, input, changed),
+      init,
+    );
   };
 
   target[WRAPPED] = true;

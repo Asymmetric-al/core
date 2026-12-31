@@ -174,6 +174,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per message sent to or received from a person, kept as the contact history",
   "public.communication_event_relations":
     "one or more rows per message, the records it is about",
+  "private.outside_journal_sources":
+    "one row per Support conversation while the journal runs, kept across a handover",
   "private.workflow_mail_outcomes":
     "one row per receipt or attachment request whose outcome no delivery log holds",
   "public.imports_migration_deletion_log":
@@ -194,6 +196,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per held row somebody reviewed, kept as run evidence",
   "public.imports_migration_uploads":
     "one row per file that somebody starts to send for an import",
+  "public.crm_relationships":
+    "every stored relationship and assignment, including ended rows",
   "public.crm_audit_events":
     "one row per change to a CRM record, kept as its history",
   "private.crm_audit_values":
