@@ -18,17 +18,23 @@
 --    the gift are of kind dispute_reversal with the key dispute/step/line; the first loss
 --    keeps the key dispute/line. A win gives back every entry of the dispute.
 -- 4. The day of a take is the day the money came back, never before the day of the loss. An
---    opening of the books between the two days is as it was.
--- 5. A gift that isn't posted has no entries. Its dispute gets the larger share, and posting
---    takes it. A gift with nothing left closes again.
--- 6. The tasks say what the dispute took. An excess that is gone is no longer in their text.
+--    opening of the books between the two days is as it was. When another dispute gave the
+--    money back, the day is that of the step that did, also after that dispute opens again.
+-- 5. A gift that isn't posted has no entries. Its dispute gets the larger share. Posting writes
+--    the loss and each later take as entries of their own, with their own days, as if the
+--    gift had been posted before. A gift with nothing left closes again.
+-- 6. The tasks say what the dispute took. An excess that is gone is no longer in their text,
+--    and an open task that said the money may be with the provider says that it was taken.
 -- 7. private.online_gift_payment(...) no longer refuses a correction that lowers a gift, or
 --    one that leaves the amount as it is. A correction upward keeps its limit.
 -- 8. The account of a missionary counts each take as a change of its own, on its own day.
 --    private.gift_change_source(...) tells it from the first loss (AL-1144).
 -- 9. Upgrade. A gift that is already in this state is brought to the same end, with the refund
 --    or dispute that gave the money back and its day. When the records don't name one, the
---    step says 'upgrade' and has the day of the upgrade.
+--    step says 'upgrade' and has the time of the upgrade. That is so for a refund request of
+--    staff. This changes reports of past days, from the day the money came back. A gift whose
+--    dispute was won before the upgrade is right today and isn't touched: its history of steps
+--    can't be rewritten, so the days between the return and the win keep the higher amount.
 --
 -- Not here: a correction to 0. Staff still can't enter it, and with 1 they no longer need it.
 --
@@ -122,11 +128,18 @@ AS $function$
               FROM private.gift_refunds AS r
              WHERE r.tenant_id = c.tenant_id AND r.donation_id = c.donation_id
                AND r.refund_id = p_step.returned_by),
-           (SELECT o.changed_at
+           (SELECT CASE o.kind WHEN 'called_off' THEN private.gift_dispute_called_off_at(o)
+                     ELSE d.changed_at END
               FROM public.gift_disputes AS w
-             CROSS JOIN LATERAL private.gift_dispute_days(w) AS o
+              JOIN private.gift_dispute_steps AS o
+                ON o.tenant_id = w.tenant_id AND o.gift_dispute_id = w.id
+             CROSS JOIN LATERAL private.gift_dispute_days(w) AS d
              WHERE w.tenant_id = c.tenant_id AND w.donation_id = c.donation_id
-               AND w.dispute_id = p_step.returned_by),
+               AND w.dispute_id = p_step.returned_by
+               AND o.event_id = p_step.event_id
+               AND o.kind IN ('called_off', 'won', 'won_after_loss')
+             ORDER BY o.step DESC
+             LIMIT 1),
            p_step.happened_at))
     FROM public.gift_disputes AS c
    CROSS JOIN LATERAL private.gift_dispute_days(c) AS t
@@ -137,6 +150,68 @@ COMMENT ON FUNCTION private.gift_dispute_late_day(private.gift_dispute_steps) IS
   'The day of a lost_more step: when the money came back to the gift, never before the loss (AL-3702).';
 REVOKE ALL ON FUNCTION private.gift_dispute_late_day(private.gift_dispute_steps)
   FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION private.book_lost_dispute_entries(p_dispute public.gift_disputes, p_gift_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SET search_path = ''
+AS $function$
+DECLARE
+  v_part RECORD;
+BEGIN
+  FOR v_part IN
+    WITH late AS (
+      SELECT s.step, s.gift_cents - before.gift_cents AS cents
+        FROM private.gift_dispute_steps AS s
+        JOIN private.gift_dispute_steps AS before
+          ON before.tenant_id = s.tenant_id AND before.gift_dispute_id = s.gift_dispute_id
+         AND before.step = s.step - 1
+       WHERE s.tenant_id = p_dispute.tenant_id
+         AND s.gift_dispute_id = p_dispute.id
+         AND s.kind = 'lost_more'
+    )
+    SELECT 0 AS step, p_dispute.dispute_id AS source,
+           p_dispute.gift_cents - COALESCE((SELECT pg_catalog.sum(l.cents) FROM late AS l), 0)::BIGINT AS cents
+    UNION ALL
+    SELECT l.step, p_dispute.dispute_id || '/' || l.step::TEXT, l.cents FROM late AS l
+     ORDER BY 1
+  LOOP
+    CONTINUE WHEN v_part.cents = 0;
+    PERFORM private.book_gift_effect_entries(
+      p_dispute.tenant_id, p_gift_id, p_dispute.donation_id, v_part.source, v_part.cents,
+      NULL, 'dispute', FALSE);
+  END LOOP;
+END;
+$function$;
+COMMENT ON FUNCTION private.book_lost_dispute_entries(public.gift_disputes, UUID) IS
+  'Writes what a lost dispute took from a gift that is being posted: the loss, and each later take with its own step and so its own day (AL-3702).';
+REVOKE ALL ON FUNCTION private.book_lost_dispute_entries(public.gift_disputes, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.book_lost_dispute_entries(public.gift_disputes, UUID) TO tenant_guard;
+
+CREATE FUNCTION private.excess_still_note(p_tenant_id UUID, p_donation_id UUID)
+RETURNS TEXT
+LANGUAGE SQL
+STABLE
+SET search_path = ''
+AS $function$
+  SELECT COALESCE((
+    SELECT pg_catalog.format(
+             ' The provider still has %s more than the gift gave.',
+             private.minor_units_text(
+               pg_catalog.sum(c.amount_cents - c.gift_cents)::BIGINT, pg_catalog.min(c.currency)))
+      FROM public.gift_disputes AS c
+     WHERE c.tenant_id = p_tenant_id
+       AND c.donation_id = p_donation_id
+       AND c.status = 'lost'
+    HAVING pg_catalog.sum(c.amount_cents - c.gift_cents) > 0
+  ), '');
+$function$;
+COMMENT ON FUNCTION private.excess_still_note(UUID, UUID) IS
+  'What the provider still has above the gift after a lost dispute took money that came back. Empty when there is none (AL-3702).';
+REVOKE ALL ON FUNCTION private.excess_still_note(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.excess_still_note(UUID, UUID) TO tenant_guard;
 
 CREATE FUNCTION private.late_excess_note(p_tenant_id UUID, p_donation_id UUID, p_event_id UUID)
 RETURNS TEXT
@@ -149,14 +224,7 @@ AS $function$
              ' A lost dispute took %s of it, because the payment provider had taken more than the gift had left.',
              private.minor_units_text(
                pg_catalog.sum(s.gift_cents - before.gift_cents)::BIGINT, pg_catalog.min(c.currency)))
-           || COALESCE((
-             SELECT pg_catalog.format(
-                      ' The provider still has %s more than the gift gave.',
-                      private.minor_units_text(
-                        pg_catalog.sum(o.amount_cents - o.gift_cents)::BIGINT, pg_catalog.min(o.currency)))
-               FROM public.gift_disputes AS o
-              WHERE o.tenant_id = p_tenant_id AND o.donation_id = p_donation_id AND o.status = 'lost'
-             HAVING pg_catalog.sum(o.amount_cents - o.gift_cents) > 0), '')
+           || private.excess_still_note(p_tenant_id, p_donation_id)
       FROM public.gift_disputes AS c
       JOIN private.gift_dispute_steps AS s
         ON s.tenant_id = c.tenant_id AND s.gift_dispute_id = c.id
@@ -188,6 +256,8 @@ DECLARE
   v_step INTEGER;
   v_cents BIGINT;
   v_taken BIGINT := 0;
+  v_waiting CONSTANT TEXT := ' A lost dispute took [0-9.,]+( minor units)? more than the gift had left[.] The payment provider may already have the reinstated money[.]';
+  v_still CONSTANT TEXT := ' The provider still has [0-9.,]+( minor units)? more than the gift gave[.]';
 BEGIN
   IF (pg_catalog.current_setting('app.current_tenant_id', TRUE) = p_tenant_id::TEXT) IS NOT TRUE THEN
     RAISE EXCEPTION 'tenant_guard: tenant mismatch' USING ERRCODE = '42501';
@@ -259,8 +329,21 @@ BEGIN
   -- Only a text that names an excess changes. Once the whole dispute falls on the gift, its
   -- own task reads like that of any other dispute.
   UPDATE public.mission_control_tasks AS t
-     SET description = private.with_dispute_excess(t.description, p_tenant_id, p_donation_id)
+     SET description = CASE WHEN n.excess
+           THEN private.with_dispute_excess(n.description, p_tenant_id, p_donation_id)
+           ELSE n.description END
     FROM public.mission_control_task_links AS l
+    JOIN public.mission_control_tasks AS old ON old.tenant_id = l.tenant_id AND old.id = l.task_id
+   CROSS JOIN LATERAL (
+     SELECT old.description ~ ' disputed, [0-9.,]+( minor units)? of it from this gift[.]' AS excess,
+            old.description ~ (v_waiting || '|' || v_still) AS waiting,
+            pg_catalog.regexp_replace(
+              pg_catalog.regexp_replace(old.description, v_still, '', 'g'), v_waiting,
+              ' A lost dispute has since taken money that came back to this gift, because the payment provider had taken more than the gift had left.',
+              'g')
+            || CASE WHEN old.description ~ (v_waiting || '|' || v_still)
+                 THEN private.excess_still_note(p_tenant_id, p_donation_id) ELSE '' END AS description
+   ) AS n
    WHERE l.tenant_id = p_tenant_id
      AND l.record_type = 'donation'
      AND l.record_id = p_donation_id::TEXT
@@ -268,7 +351,7 @@ BEGIN
      AND t.id = l.task_id
      AND t.source_module = 'payments'
      AND t.status IN ('open', 'in_progress')
-     AND t.description ~ ' disputed, [0-9.,]+( minor units)? of it from this gift[.]';
+     AND (n.excess OR n.waiting);
 
   RETURN v_taken;
 END;
@@ -555,7 +638,30 @@ $new$),
        $old$      v_unknown
     )::private.gift_dispute_steps;$old$,
        $new$      v_unknown, NULL
-    )::private.gift_dispute_steps;$new$)
+    )::private.gift_dispute_steps;$new$),
+      ('private.finalize_preposted_gift_effects(uuid,uuid)', 1,
+       $old$      PERFORM private.book_gift_effect_entries(
+        c.tenant_id, g.id, c.donation_id, c.dispute_id, c.gift_cents, NULL, 'dispute', false
+      );
+$old$,
+       $new$      PERFORM private.book_lost_dispute_entries(c, g.id);
+$new$),
+      ('private.accounting_staged_gifts_left(uuid,uuid,date,uuid[])', 1,
+       $old$      SELECT c.gift_cents
+        FROM public.gift_disputes AS c
+       CROSS JOIN LATERAL private.gift_dispute_days(c) AS t
+$old$,
+       $new$      SELECT c.gift_cents - COALESCE((
+               SELECT pg_catalog.sum(s.gift_cents - before.gift_cents)
+                 FROM private.gift_dispute_steps AS s
+                 JOIN private.gift_dispute_steps AS before
+                   ON before.tenant_id = s.tenant_id AND before.gift_dispute_id = s.gift_dispute_id
+                  AND before.step = s.step - 1
+                WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = c.id AND s.kind = 'lost_more'
+                  AND (private.gift_dispute_late_day(s) AT TIME ZONE v_zone)::DATE >= p_before), 0)
+        FROM public.gift_disputes AS c
+       CROSS JOIN LATERAL private.gift_dispute_days(c) AS t
+$new$)
       ) AS v(target, place, old_text, new_text)
      GROUP BY v.target
      ORDER BY v.target
@@ -693,12 +799,17 @@ BEGIN
        WHERE r.tenant_id = v_gift.tenant_id AND r.donation_id = v_gift.donation_id
          AND r.state = 'failed' AND e.updated_at > v_gift.lost_at
       UNION ALL
-      SELECT c.dispute_id, c.gift_cents, e.id, e.updated_at
+      SELECT c.dispute_id, c.gift_cents, s.event_id, s.recorded_at
         FROM public.gift_disputes AS c
-        JOIN public.stripe_connect_events AS e
-          ON e.tenant_id = c.tenant_id AND e.id = c.last_event_id
+       CROSS JOIN LATERAL (
+         SELECT x.kind, x.event_id, x.recorded_at
+           FROM private.gift_dispute_steps AS x
+          WHERE x.tenant_id = c.tenant_id AND x.gift_dispute_id = c.id
+          ORDER BY x.step DESC
+          LIMIT 1) AS s
        WHERE c.tenant_id = v_gift.tenant_id AND c.donation_id = v_gift.donation_id
-         AND c.status IN ('won', 'closed') AND e.updated_at > v_gift.lost_at
+         AND c.status IN ('won', 'closed')
+         AND s.kind IN ('called_off', 'won', 'won_after_loss') AND s.recorded_at > v_gift.lost_at
        ORDER BY told_at, id
     LOOP
       PERFORM private.take_lost_excess(
