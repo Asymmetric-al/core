@@ -100,6 +100,7 @@ const SWITCHES = "public.imports_migration_switch_changes";
 const LEDGER = "public.workflow_dispatch_requests";
 const LEASES = "public.workflow_chunk_leases";
 const HOUR = 3_600_000;
+const timeOf = (value: unknown) => Date.parse(z.string().parse(value));
 
 const refusal = (message: string, code = "23514") => ({ code, message });
 const MOVE = refusal("imports: the attempt cannot change like this");
@@ -2689,10 +2690,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       await seed([{ row: 2, effects: [wrote(ANA, "city")] }]);
       const long = await prepare.publish(revision);
       const day = await attemptOf(long.reversalId);
-      expect(
-        Date.parse(String(day.expires_at)) -
-          Date.parse(String(day.prepared_at)),
-      ).toBe(24 * HOUR);
+      expect(timeOf(day.expires_at) - timeOf(day.prepared_at)).toBe(24 * HOUR);
 
       await withoutTriggers(db, [REVERSALS], async () => {
         await db.query(
@@ -2704,7 +2702,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       await changeImport(db, id, `reversal_deadline = '${soon}'`);
       const short = await prepare.publish(revision);
       const row = await attemptOf(short.reversalId);
-      expect(Date.parse(String(row.expires_at))).toBe(Date.parse(soon));
+      expect(timeOf(row.expires_at)).toBe(Date.parse(soon));
     });
 
     it("answers again when it was stored before, and counts nothing twice", async () => {
@@ -3065,7 +3063,9 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
         [world.A],
       );
 
-      await expect(prepare.job(String(foreign?.id))).resolves.toEqual(nothing);
+      await expect(prepare.job(z.string().parse(foreign?.id))).resolves.toEqual(
+        nothing,
+      );
       await inAnotherEnvironment([IMPORTS, REVERSALS]);
       await expect(prepare.job(request)).resolves.toEqual(nothing);
       await expect(prepare.page(held)).resolves.toEqual(nothing);
@@ -3111,7 +3111,12 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       return data.reversals;
     };
 
-    const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+    const aTime: unknown = expect.stringMatching(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/,
+    );
+
+    const aNumber: unknown = expect.any(Number);
+    const aText: unknown = expect.any(String);
 
     it("gives the newest attempt with its numbers, times and steps", async () => {
       await seed([{ row: 2, effects: [wrote(ANA, "city")] }]);
@@ -3144,10 +3149,10 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
         state: "prepared",
         version,
         source_revision: revision,
-        deadline: expect.stringMatching(UTC),
-        requested_at: expect.stringMatching(UTC),
-        prepared_at: expect.stringMatching(UTC),
-        expires_at: expect.stringMatching(UTC),
+        deadline: aTime,
+        requested_at: aTime,
+        prepared_at: aTime,
+        expires_at: aTime,
         abandon_code: null,
         closed: null,
         prepared_by: staff,
@@ -3166,9 +3171,9 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
           revisions: 0,
         },
         steps: ["prepare", "prepared"].map((step) => ({
-          seq: expect.any(Number),
+          seq: aNumber,
           step,
-          at: expect.stringMatching(UTC),
+          at: aTime,
           actor_id: staff,
           cause: null,
         })),
@@ -3368,7 +3373,7 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       expect(all.next).toBeNull();
       expect(all.items).toEqual([
         {
-          page_key: expect.any(String),
+          page_key: aText,
           item_no: 1,
           bucket: "now",
           family: "people",
