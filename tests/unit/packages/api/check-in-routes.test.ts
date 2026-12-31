@@ -6,7 +6,7 @@ import {
   CHECK_IN_MAX_REQUEST_BYTES,
   canBeStored,
   countCharacters,
-} from "../../../../packages/api/src/check-in/answer";
+} from "@asym/database/check-in/answer";
 import {
   GET,
   GET_ENTRY,

@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { CHECK_IN_KEY } from "../../../../apps/missionary/components/check-in-data";
+import { CHECK_IN_KEY } from "@asym/database/hooks/check-in";
 import { sessionEndsAndThePersonReturns } from "../../helpers/session-return";
 import {
   FIELD,

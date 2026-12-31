@@ -1,6 +1,6 @@
 "use client";
 
-import { CHECK_IN_MAX_CHARACTERS } from "@asym/api/check-in/answer";
+import { CHECK_IN_MAX_CHARACTERS } from "@asym/database/check-in/answer";
 import { useLocaleFormat } from "@asym/lib/hooks";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
@@ -23,7 +23,10 @@ import { useEffect, useId, useRef } from "react";
 import { useCheckInWriting } from "./use-check-in-writing";
 
 import type { CheckInStatus } from "./use-check-in-writing";
-import type { CheckInDraft, OfferedCheckIn } from "@asym/api/check-in/answer";
+import type {
+  CheckInDraft,
+  OfferedCheckIn,
+} from "@asym/database/check-in/answer";
 
 function useWhen() {
   const { formatDateTime } = useLocaleFormat();

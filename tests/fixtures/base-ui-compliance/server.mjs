@@ -156,7 +156,8 @@ await build({
           );
 
         if (
-          ((source === "./resources-offered" || source === "./check-in-data") &&
+          ((source === "./resources-offered" ||
+            source === "@asym/database/hooks/check-in") &&
             missionarySidebarOrSearch) ||
           (source === "./own-support-data" &&
             (missionarySidebarOrSearch ||

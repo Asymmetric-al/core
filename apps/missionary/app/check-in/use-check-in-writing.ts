@@ -4,7 +4,13 @@ import {
   CHECK_IN_MAX_CHARACTERS,
   canBeStored,
   countCharacters,
-} from "@asym/api/check-in/answer";
+} from "@asym/database/check-in/answer";
+import {
+  CHECK_IN_KEY,
+  checkInEntry,
+  checkInRevision,
+  saveCheckIn,
+} from "@asym/database/hooks/check-in";
 import { watchWaitingChange } from "@asym/database/session-hold";
 import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
@@ -17,12 +23,14 @@ import {
   recoverSave,
 } from "./check-in-reconciliation";
 
-import {
-  CHECK_IN_KEY,
-  checkInEntry,
-  checkInRevision,
-  saveCheckIn,
-} from "@/components/check-in-data";
+import type {
+  CheckInAnswer,
+  CheckInDraft,
+  CheckInSave,
+  CheckInSaved,
+  OfferedCheckIn,
+} from "@asym/database/check-in/answer";
+import type { QueryState } from "@tanstack/react-query";
 
 import type {
   Attempt,
@@ -31,14 +39,6 @@ import type {
   ReadVersion,
   Writing,
 } from "./check-in-reconciliation";
-import type {
-  CheckInAnswer,
-  CheckInDraft,
-  CheckInSave,
-  CheckInSaved,
-  OfferedCheckIn,
-} from "@asym/api/check-in/answer";
-import type { QueryState } from "@tanstack/react-query";
 
 const SAVE_AFTER_MS = 3000;
 const TRY_AGAIN_AFTER_MS = 15_000;

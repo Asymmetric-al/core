@@ -16,15 +16,12 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
-import { checkInSaveSchema } from "../../../../packages/api/src/check-in/answer";
+import { checkInSaveSchema } from "@asym/database/check-in/answer";
 import { markRouteRefusal } from "../../../../packages/database/request-scope-headers";
 import { forgetUnconfirmedChange } from "../../../../packages/database/session-hold";
 import { RetainedDraftProvider } from "../../../../packages/ui/hooks";
 
-import type {
-  CheckInDraft,
-  CheckInSave,
-} from "../../../../packages/api/src/check-in/answer";
+import type { CheckInDraft, CheckInSave } from "@asym/database/check-in/answer";
 
 const ROUTE = "/api/missionary/check-in";
 

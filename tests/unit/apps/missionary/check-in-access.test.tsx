@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import CheckInPage from "../../../../apps/missionary/app/check-in/page-client";
-import { checkInSaveSchema } from "../../../../packages/api/src/check-in/answer";
+import { checkInSaveSchema } from "@asym/database/check-in/answer";
 import { retiredScopeResponse } from "../../../../packages/database/request-scope-headers";
 import { sessionEndsAndThePersonReturns } from "../../helpers/session-return";
 import {

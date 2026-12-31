@@ -7,6 +7,7 @@ import {
 import { siteConfig } from "@asym/config/site-client";
 import { crossAppHref } from "@asym/database/document-reload";
 import { usePendingFollowRequestCount } from "@asym/database/hooks";
+import { useCheckInOffered } from "@asym/database/hooks/check-in";
 import { knownCounts } from "@asym/database/missionary-tasks";
 import { useTaskCounts } from "@asym/lib/hooks";
 import {
@@ -30,13 +31,13 @@ import {
   useSidebar,
 } from "@asym/ui/components/shadcn/sidebar";
 
-import { useCheckInOffered } from "./check-in-data";
 import { getNavGroups } from "./navigation-items";
-import type { UserRole } from "./navigation-items";
 import { useSupportOffered } from "./own-support-data";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
 import { useResourcesOffered } from "./resources-offered";
 import { useStartingGuideEntry } from "./starting-guide-data";
+
+import type { UserRole } from "./navigation-items";
 
 interface AppSidebarProps {
   role?: UserRole;

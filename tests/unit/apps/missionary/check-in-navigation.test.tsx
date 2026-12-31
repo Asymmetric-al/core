@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { checkInSaveSchema } from "../../../../packages/api/src/check-in/answer";
+import { checkInSaveSchema } from "@asym/database/check-in/answer";
 import {
   FIELD,
   OFFLINE,

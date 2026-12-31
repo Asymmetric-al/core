@@ -1,9 +1,9 @@
-import { NextResponse } from "next/server";
-
 import {
   CHECK_IN_MAX_CHARACTERS,
   CHECK_IN_MAX_REQUEST_BYTES,
-} from "../check-in/answer";
+} from "@asym/database/check-in/answer";
+import { NextResponse } from "next/server";
+
 import { createCheckInService } from "../check-in/service";
 import { readJsonWithin } from "../shared/json-within";
 import { withOperation } from "../shared/with-operation";

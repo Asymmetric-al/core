@@ -1,9 +1,9 @@
 "use client";
 
 import { useTenantRouter as useRouter } from "@asym/auth/tenant-navigation";
+import { useCheckInOffered } from "@asym/database/hooks/check-in";
 import { NavigationCommandPalette } from "@asym/ui/components/primitives/navigation-command-palette";
 
-import { useCheckInOffered } from "./check-in-data";
 import { getNavItems } from "./navigation-items";
 import { useSupportOffered } from "./own-support-data";
 import { useResourcesOffered } from "./resources-offered";

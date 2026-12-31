@@ -1,5 +1,6 @@
 "use client";
 
+import { useCheckIn } from "@asym/database/hooks/check-in";
 import { readRefusalKind } from "@asym/database/load-failure";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
@@ -21,8 +22,6 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { ReadProblem } from "../resources/resource-states";
 import { CheckInEditor } from "./check-in-editor";
 import { useCheckInDraft } from "./use-check-in-writing";
-
-import { useCheckIn } from "@/components/check-in-data";
 
 function BeforeYouWrite({ keptDays }: { keptDays: number | null }) {
   return (

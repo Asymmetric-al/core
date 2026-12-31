@@ -200,7 +200,6 @@
     "./field-accounts/support-sources": "./src/field-accounts/support-sources.ts",
     "./admin/starting-guide": "./src/admin/starting-guide.ts",
     "./starting-guide/answer": "./src/starting-guide/answer.ts",
-    "./check-in/answer": "./src/check-in/answer.ts",
     "./admin/contribution-shared": "./src/admin/contribution-shared/index.ts",
     "./admin/contribution-operations": "./src/admin/contribution-operations/index.ts",
     "./admin/contribution-operations/answers": "./src/admin/contribution-operations/answers.ts",

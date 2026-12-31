@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveCheckIn } from "../../../../apps/missionary/components/check-in-data";
+import { saveCheckIn } from "@asym/database/hooks/check-in";
 
 const reservation = {
   text: "",

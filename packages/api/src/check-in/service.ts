@@ -1,17 +1,22 @@
-import { z } from "zod";
-
-import { isNotPermitted } from "../starting-guide/service";
 import {
   CHECK_IN_MAX_CHARACTERS,
   canBeStored,
   checkInDraftSchema,
   checkInSaveSchema,
   countCharacters,
-} from "./answer";
+} from "@asym/database/check-in/answer";
+import { z } from "zod";
 
+import { isNotPermitted } from "../starting-guide/service";
+
+import type {
+  CheckInAnswer,
+  CheckInEntry,
+  CheckInSaved,
+} from "@asym/database/check-in/answer";
 import type { Json } from "@asym/database/types";
+
 import type { RequestSessionClient } from "../shared/request-session-client";
-import type { CheckInAnswer, CheckInEntry, CheckInSaved } from "./answer";
 
 type CheckInDatabase = Pick<RequestSessionClient, "rpc">;
 

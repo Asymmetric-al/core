@@ -6,7 +6,7 @@ import {
   checkInEntrySchema,
   checkInReadySchema,
   checkInSavedSchema,
-} from "@asym/api/check-in/answer";
+} from "@asym/database/check-in/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   ROUTE_REFUSAL_HEADER,
@@ -19,7 +19,7 @@ import type {
   CheckInEntry,
   CheckInSave,
   CheckInSaved,
-} from "@asym/api/check-in/answer";
+} from "@asym/database/check-in/answer";
 import type { z } from "zod";
 
 const ENTRY_KEY = ["missionary", "check-in", "entry"] as const;
