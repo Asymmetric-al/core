@@ -167,6 +167,12 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
       whyCallerCannotChoose:
         "Takes only p_limit (integer) and filters tenant_id IS NULL",
     },
+    "public.due_field_account_gifts(integer)": {
+      touches:
+        "Reads tenant_guard.field_account_due_gifts (backed by private.field_account_due_work, private.field_account_gift_work and private.field_support_sources) across all organizations and returns up to p_limit due posted_gift_id values in fair per-tenant turn order",
+      whyCallerCannotChoose:
+        "Takes only p_limit (integer); has no organization or row argument",
+    },
     "public.expired_eve_launch_manifests(integer)": {
       touches:
         "Reads expired public.eve_launch_manifests without an active public.eve_retention_holds row across all organizations",
@@ -4112,6 +4118,27 @@ const setupMailFrozenSettleAfter: WorkerRoutineSetup = async (
   await db.query("SET LOCAL session_replication_role = origin");
 };
 
+const setupFieldAccountGiftWork: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await db.query(`CREATE OR REPLACE FUNCTION private.field_accounts_started_at(
+    p_tenant_id uuid, p_legal_entity_id uuid, p_currency text,
+    OUT started_at timestamptz, OUT cutover_zone text)
+    RETURNS record LANGUAGE sql STABLE SET search_path='' AS $$
+    SELECT '2020-01-01'::timestamptz, 'UTC'::text $$`);
+
+  for (const organization of [organizations.north, organizations.south]) {
+    await db.query(
+      `INSERT INTO private.field_account_gift_work
+         (tenant_id, posted_gift_id, reason, attempted_at, next_attempt)
+       VALUES ($1, $2, 'link_busy', now() - interval '1 hour', now() - interval '1 hour')
+       ON CONFLICT (posted_gift_id) DO NOTHING`,
+      [organization.side.tenant, idOf(organization, "public.posted_gifts")],
+    );
+  }
+};
+
 const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   Object.entries({
     "public.advance_contribution_refund_attempt": async (
@@ -4478,6 +4505,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       }
     },
     "tenant_guard.reverse_import_chunk": setupReverseImportChunk,
+    "public.settle_due_field_account_gift": setupFieldAccountGiftWork,
+    "tenant_guard.settle_due_field_account_gift": setupFieldAccountGiftWork,
     "tenant_guard.settle_import_stop": setupSettleImportStop,
     "tenant_guard.start_waiting_import": setupStartWaitingImport,
   }),

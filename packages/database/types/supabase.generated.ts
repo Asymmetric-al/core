@@ -22910,6 +22910,12 @@ export type Database = {
         Args: { p_limit: number | null };
         Returns: Json;
       };
+      due_field_account_gifts: {
+        Args: { p_limit: number | null };
+        Returns: {
+          gift_id: string;
+        }[];
+      };
       due_file_cleanup: {
         Args: { p_limit: number | null };
         Returns: {
@@ -28113,6 +28119,10 @@ export type Database = {
           p_security_level: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      settle_due_field_account_gift: {
+        Args: { p_gift_id: string | null };
         Returns: Json;
       };
       settle_import_stop: {

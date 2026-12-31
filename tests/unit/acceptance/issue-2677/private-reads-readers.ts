@@ -24,6 +24,11 @@ const list = (key: FixtureId) => `array[${id(key)}]::uuid[]`;
 
 const organization = id("organization");
 
+export const FIELD_ACCOUNT_WORKER_FUNCTIONS = [
+  "due_field_account_gifts(integer)",
+  "settle_due_field_account_gift(uuid)",
+] as const;
+
 export const PUBLIC_REFERENCE_TABLES = ["currency_metadata"];
 
 export const TABLE_READERS = {

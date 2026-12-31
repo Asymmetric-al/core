@@ -17,6 +17,7 @@ import {
   seedTodaysRecords,
 } from "../issue-1041/accounting-source-readiness-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
+import { LIVE_BALANCE_MIGRATION } from "../issue-1140/occurrences-harness";
 import {
   leftovers,
   removeTenantsAndLogins,
@@ -2254,6 +2255,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       const down = sqlOf(`rollback_${NATIVE_MIGRATION}`);
 
       const laterUndone = [
+        LIVE_BALANCE_MIGRATION,
         ...filesFrom(STEPS_MIGRATION).toReversed(),
         LOCKS_MIGRATION,
         DISPUTE_FUND_MIGRATION,

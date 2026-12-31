@@ -9,6 +9,8 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const MIGRATION =
   "supabase/migrations/20270357366687_al1140_field_account_occurrences.sql";
 
+const SETTLEMENT = "supabase/migrations/20270357366785_al1144_live_balance.sql";
+
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";
 
@@ -43,12 +45,36 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
     "append_field_account_occurrence",
     "field_accounts_started_at",
     "field_account_(occurrences|entries|coverage|assessment_policies)",
-  ])("has %s in its own migration and rollback alone", (pattern) => {
-    expect(filesNaming(pattern, "supabase")).toStrictEqual([
-      MIGRATION,
-      ROLLBACK,
-    ]);
-    expect(filesNaming(pattern, "apps", "packages")).toStrictEqual([]);
+  ])(
+    "keeps %s private to the occurrence and settlement migrations",
+    (pattern) => {
+      expect(filesNaming(pattern, "supabase")).toStrictEqual([
+        MIGRATION,
+        SETTLEMENT,
+        ROLLBACK,
+        ...(pattern.startsWith("field_account_")
+          ? [
+              "supabase/migrations/rollback_20270357366785_al1144_live_balance.sql",
+            ]
+          : []),
+      ]);
+      expect(filesNaming(pattern, "apps", "packages")).toStrictEqual([]);
+    },
+  );
+
+  it("settles through the existing append alone, independent of accounting and the start decision", () => {
+    const sql = readFileSync(path.resolve(ROOT, SETTLEMENT), "utf-8");
+    expect(sql).not.toMatch(
+      /private\.(?:accounting_|native_)|CREATE (?:OR REPLACE )?FUNCTION private\.field_accounts_started_at/iu,
+    );
+    expect(sql).not.toMatch(
+      /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)/iu,
+    );
+    expect(
+      sql.match(
+        /CREATE CONSTRAINT TRIGGER [a-z_]+\s+AFTER INSERT ON public\.posted_gift[a-z_]*\s+DEFERRABLE INITIALLY DEFERRED/gu,
+      ),
+    ).toHaveLength(4);
   });
 
   it("answers not started for every entity, from no table", () => {

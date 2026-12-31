@@ -1,0 +1,190 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+
+import type { Database, JsonObject } from "@asym/database/types";
+import { createClient } from "@supabase/supabase-js";
+import { describe, expect, it } from "vitest";
+
+import { createFieldAccountOperationsService } from "../../../../packages/api/src/field-accounts/service";
+import { administrator, rpcFetch } from "./admin/organization-funds-fixture";
+
+type Service = ReturnType<typeof createFieldAccountOperationsService>;
+
+type Command = (
+  service: Service,
+  commandId: string,
+) => Promise<{ readonly outcome: string }>;
+
+const TODAY = "2026-12-29";
+
+const SOURCES = path.resolve(
+  import.meta.dirname,
+  "../../../../packages/api/src/field-accounts",
+);
+
+function commandsSent() {
+  const sent: { name: string; commandId: unknown }[] = [];
+
+  const database = createClient<Database>("http://database.test", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      headers: {
+        "x-asym-tenant": administrator.tenantId,
+        "x-asym-assignment": administrator.assignmentId,
+      },
+      fetch: rpcFetch(administrator, async (name, args: JsonObject) => {
+        sent.push({ name, commandId: args.p_command_id });
+
+        return { data: { outcome: "not_found" }, error: null };
+      }),
+    },
+  });
+
+  return {
+    sent,
+    service: createFieldAccountOperationsService(
+      { tenantId: administrator.tenantId, correlationId: randomUUID() },
+      database,
+    ),
+  };
+}
+
+const COMMANDS: [string, string, Command][] = [
+  [
+    "create a support assignment",
+    "create_field_support_assignment",
+    (service, commandId) =>
+      service.createSupportAssignment({
+        legalEntityId: randomUUID(),
+        label: "North Field",
+        currency: "usd",
+        currencyVersion: 0,
+        confirmCurrency: true,
+        commandId,
+      }),
+  ],
+  [
+    "add a person",
+    "save_field_support_person",
+    (service, commandId) =>
+      service.saveSupportPerson({
+        action: "add",
+        supportAssignmentId: randomUUID(),
+        workerId: randomUUID(),
+        associate: true,
+        giveAccess: true,
+        commandId,
+      }),
+  ],
+  [
+    "end a person's association",
+    "save_field_support_person",
+    (service, commandId) =>
+      service.saveSupportPerson({
+        action: "end_association",
+        supportAssignmentId: randomUUID(),
+        participantId: randomUUID(),
+        reason: "no_longer_takes_part",
+        commandId,
+      }),
+  ],
+  [
+    "withdraw a person's access",
+    "save_field_support_person",
+    (service, commandId) =>
+      service.saveSupportPerson({
+        action: "withdraw_access",
+        supportAssignmentId: randomUUID(),
+        membershipId: randomUUID(),
+        grantVersion: randomUUID(),
+        commandId,
+      }),
+  ],
+  [
+    "set support sources",
+    "set_field_support_source",
+    (service, commandId) =>
+      service.setSupportSources({
+        legalEntityId: randomUUID(),
+        supportAssignmentId: randomUUID(),
+        sources: [{ kind: "fund", id: randomUUID(), version: 0 }],
+        commandId,
+      }),
+  ],
+  [
+    "turn the expense program on",
+    "save_expense_program",
+    (service, commandId) =>
+      service.saveExpenseProgram({
+        legalEntityId: randomUUID(),
+        state: "on",
+        expectedVersion: 0,
+        startsOn: TODAY,
+        expectedTimeZone: "UTC",
+        expectedCurrency: "usd",
+        reviewerId: randomUUID(),
+        commandId,
+      }),
+  ],
+  [
+    "turn the expense program off",
+    "save_expense_program",
+    (service, commandId) =>
+      service.saveExpenseProgram({
+        legalEntityId: randomUUID(),
+        state: "off",
+        expectedVersion: 1,
+        commandId,
+      }),
+  ],
+];
+
+describe("AL-1142 a Field Accounts command ID is any ID Core's database can store", () => {
+  it.each(COMMANDS)(
+    "sends an ID without RFC 4122 version bits unchanged to %s",
+    async (_label, name, run) => {
+      const { sent, service } = commandsSent();
+      const commandId = "00000000-0000-0000-0000-000000000001";
+
+      await expect(run(service, commandId)).resolves.toEqual({
+        outcome: "not_permitted_or_not_found",
+      });
+      expect(sent).toEqual([{ name, commandId }]);
+    },
+  );
+
+  it.each(COMMANDS)(
+    "refuses an ID the database cannot store before any call to %s",
+    async (_label, _name, run) => {
+      const { sent, service } = commandsSent();
+
+      for (const commandId of [
+        "",
+        "command-1",
+        "00000000-0000-0000-0000-00000000000",
+        "00000000-0000-0000-0000-0000000000011",
+        "g0000000-0000-0000-0000-000000000001",
+      ]) {
+        await expect(
+          run(service, commandId),
+          JSON.stringify(commandId),
+        ).resolves.toEqual({ outcome: "invalid" });
+      }
+
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it("has no ID check that refuses what the database can store", () => {
+    const files = readdirSync(SOURCES, { recursive: true, encoding: "utf-8" });
+
+    expect(
+      files.filter(
+        (file) =>
+          file.endsWith(".ts") &&
+          readFileSync(path.join(SOURCES, file), "utf-8").includes("z.uuid("),
+      ),
+    ).toEqual([]);
+  });
+});

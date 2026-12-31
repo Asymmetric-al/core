@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { giftRecovery } from "./gift-recovery";
 import { provesRollback } from "../shared/command-outcome";
 import {
   SUPPORT_ASSIGNMENT_LABEL_LIMIT,
@@ -466,6 +467,8 @@ export function createFieldAccountOperationsService(
     },
   };
 }
+
+createFieldAccountOperationsService.forWorker = giftRecovery;
 
 export type FieldAccountOperationsService = ReturnType<
   typeof createFieldAccountOperationsService

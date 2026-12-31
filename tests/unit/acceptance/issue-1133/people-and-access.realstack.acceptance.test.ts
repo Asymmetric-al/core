@@ -1,3 +1,4 @@
+import { filesFrom } from "./field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -2543,6 +2544,13 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const financeRights = await rightsOf(org.finance.assignment);
+
+        for (const later of filesFrom(
+          "20270357366785_al1144_live_balance.sql",
+        ).toReversed()) {
+          await db.query(insideOneTransaction(`rollback_${later}`));
+        }
+
         await db.query(insideOneTransaction(`rollback_${NEXT_MIGRATION}`));
         await db.query(insideOneTransaction(`rollback_${FINANCE_APPROVALS}`));
         await db.query("SAVEPOINT filled");
@@ -2580,6 +2588,13 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalogOf(db)).resolves.toEqual(catalog);
         await db.query(insideOneTransaction(FINANCE_APPROVALS));
         await db.query(insideOneTransaction(NEXT_MIGRATION));
+
+        for (const later of filesFrom(
+          "20270357366785_al1144_live_balance.sql",
+        )) {
+          await db.query(insideOneTransaction(later));
+        }
+
         await expect(rightsOf(org.finance.assignment)).resolves.toEqual(
           financeRights,
         );
