@@ -180,24 +180,24 @@ const SOURCE = "00000000-0000-4000-8000-0000000000c1";
 const PART =
   "http://127.0.0.1:54321/storage/v1/object/upload/sign/staff-import-files/tenant/file/part-0?token=signed";
 
-const LISTS: ReadonlyMap<number, List> = new Map([
-  [
-    3,
-    {
-      label: "Frequency",
-      options: [
-        { id: "monthly", label: "Monthly" },
-        { id: "quarterly", label: "Quarterly" },
-        { id: "yearly", label: "Yearly" },
-      ],
-      values: [
-        value(2, "MTH"),
-        value(3, "QTR"),
-        value(4, "YR"),
-        value(5, "WK"),
-      ],
-    },
+const matched = (row: number, source: string, optionId: string) => ({
+  ...value(row, source),
+  decided: true,
+  optionId,
+});
+
+const FREQUENCY: List = {
+  label: "Frequency",
+  options: [
+    { id: "monthly", label: "Monthly" },
+    { id: "quarterly", label: "Quarterly" },
+    { id: "yearly", label: "Yearly" },
   ],
+  values: [value(2, "MTH"), value(3, "QTR"), value(4, "YR"), value(5, "WK")],
+};
+
+const LISTS: ReadonlyMap<number, List> = new Map([
+  [3, FREQUENCY],
   [
     4,
     {
@@ -704,6 +704,47 @@ describe("#2566 a value choice that is not saved", () => {
     expect(isHeld(CHECK)).toBe(false);
   });
 
+  it("asks first when a colleague matched a value before the list was read again", async () => {
+    await open(TO_MATCH);
+    const read = slowly("GET values");
+    answerNext("PATCH values", (usual) => {
+      const response = usual();
+      lists = new Map([
+        ...lists,
+        [
+          3,
+          {
+            ...FREQUENCY,
+            values: [
+              matched(2, "MTH", "monthly"),
+              matched(3, "QTR", "yearly"),
+              value(4, "YR"),
+            ],
+          },
+        ],
+      ]);
+      theyChanged();
+
+      return response;
+    });
+    await match("MTH", "Monthly");
+    await match("QTR", "Quarterly");
+
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [8, 3, "quarterly"],
+    ]);
+    expect(alertText()).toContain(TOO_LATE);
+
+    await read();
+    expect(shownFor("QTR")).toBe("Quarterly");
+    expect(describedBy(box("QTR"))).toContain("Saved choice: Yearly.");
+
+    await press(SAVE_MINE);
+    expect(sentValues().at(-1)).toEqual([9, 3, "quarterly"]);
+    expect(status()).toContain(SAVED);
+  });
+
   it("shows the saved choice again when the person asks for it", async () => {
     await open(TO_MATCH);
     theyChanged();
@@ -1185,6 +1226,40 @@ describe("#2566 values while they are saved", () => {
   });
 });
 
+describe("#2566 a choice that is taken back while it is saved", () => {
+  it("is sent again although the page is left meanwhile", async () => {
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    const answer = slowly("PATCH values");
+    await match("MTH", "Yearly");
+    await match("MTH", "Monthly");
+    cleanup();
+    expect(asksToStay()).toBe(true);
+    await answer();
+
+    expect(sentValues()).toEqual([
+      [7, 2, "monthly"],
+      [8, 2, "yearly"],
+      [9, 2, "monthly"],
+    ]);
+    expect(asksToStay()).toBe(false);
+  });
+
+  it("is sent again for a column too", async () => {
+    await open(READY);
+    const answer = slowly("POST mode");
+    await choose(ORDERS, "Ignore");
+    await choose(ORDERS, "Fill empty only");
+    cleanup();
+    await answer();
+
+    expect(sentModes()).toEqual([
+      [7, 2, "ignore"],
+      [8, 2, "fill_empty"],
+    ]);
+  });
+});
+
 describe("#2566 Values when it can't be opened", () => {
   it("waits for a check that is running, and is there again after it", async () => {
     await open(READY);
@@ -1283,7 +1358,23 @@ describe("#2566 what we do with a column while it is saved", () => {
       [7, 2, "ignore"],
       [8, 3, "ignore"],
     ]);
+  });
+
+  it("speaks of it only on this page", async () => {
+    const { turn } = await open(READY);
+    const answer = slowly("POST mode");
+    await choose(ORDERS, "Ignore");
+    await turn("hidden");
+    await answer();
+    await pass();
+    expect(sentModes()).toHaveLength(1);
     expect(spoken()).not.toBe(MODE_SAVED);
+
+    await turn("visible");
+    await choose(GIVING, "Ignore");
+    await pass();
+    expect(sentModes()).toHaveLength(2);
+    expect(spoken()).toBe(MODE_SAVED);
   });
 
   it("stays on Review with a value to match and a row to fix", async () => {
