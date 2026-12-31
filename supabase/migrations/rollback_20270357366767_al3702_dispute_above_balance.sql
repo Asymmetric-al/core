@@ -55,7 +55,8 @@ BEGIN
            pg_catalog.array_agg(v.new_text ORDER BY v.place) AS new_texts
       FROM (VALUES
       ('private.provider_dispute_days(uuid,text,boolean,text)', 1,
-       $old$    SELECT first_day.opened_at, lost.at, won.at, t.called_off_at$old$,
+       $old$    SELECT first_day.opened_at, lost.at, won.at,
+           CASE WHEN t.gift_dispute_id IS NULL THEN t.called_off_at ELSE called_off.at END$old$,
        $new$    SELECT CASE
              WHEN t.taken_at IS NOT NULL THEN t.taken_at
              WHEN t.disputed_at IS NULL OR t.was_inquiry THEN t.disputed_at
@@ -91,17 +92,28 @@ BEGIN
                    THEN t.disputed_at ELSE COALESCE(t.first_open, t.disputed_at) END AS at
      ) AS dispute
      CROSS JOIN LATERAL (
-       SELECT CASE
-             WHEN initial.after_close THEN private.gift_dispute_hold_day(initial)
-             WHEN t.taken_at IS NOT NULL THEN t.taken_at
+       SELECT COALESCE(CASE WHEN t.taken_at IS NULL OR initial.kind IS DISTINCT FROM 'opened'
+             THEN t.taken_at ELSE (
+               SELECT pg_catalog.min(w.taken_at)
+                 FROM private.gift_dispute_withdrawals(p_tenant_id, t.gift_dispute_id) AS w
+                WHERE w.step = 1 AND w.dates_hold) END,
+           CASE
+             WHEN initial.after_close THEN initial.happened_at
              WHEN dispute.at IS NULL OR t.was_inquiry THEN dispute.at
              ELSE LEAST(t.made_at, dispute.at)
-           END AS opened_at
+           END) AS opened_at
      ) AS first_day
+      LEFT JOIN LATERAL (
+       SELECT private.gift_dispute_called_off_at(s) AS at
+         FROM private.gift_dispute_steps AS s
+        WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = t.gift_dispute_id
+          AND s.kind = 'called_off'
+        ORDER BY s.step DESC LIMIT 1
+     ) AS called_off ON TRUE
      CROSS JOIN LATERAL (
        SELECT COALESCE((
          SELECT CASE s.kind WHEN 'opened' THEN private.gift_dispute_hold_day(s)
-                  ELSE s.happened_at END
+                  ELSE private.gift_dispute_called_off_at(s) END
            FROM private.gift_dispute_steps AS s
           WHERE s.tenant_id = p_tenant_id AND s.gift_dispute_id = t.gift_dispute_id
             AND s.step > 1 AND s.kind IN ('opened', 'called_off')
@@ -163,9 +175,32 @@ BEGIN
               ), t.opened_at) AT TIME ZONE k.zone)::DATE AS opened_on
      ) AS h
      WHERE t.opened_at IS NOT NULL
-       AND (p_from IS NULL OR (k.held).status = 'open' OR h.opened_on >= p_from
+       AND (p_from IS NULL OR (k.held).status = 'open'
             OR (t.changed_at AT TIME ZONE k.zone)::DATE >= p_from);$old$,
        $new$     WHERE t.opened_at IS NOT NULL;$new$),
+      ('private.accounting_gift_changes_since(uuid,uuid,date)', 1,
+       $old$            WHERE c.opened_on >= p_from
+               OR (c.status <> 'open' AND c.last_change_on >= p_from)
+         ) OR EXISTS (
+           -- The provider can date a withdrawal after it called the hold off. No hold begins
+           -- after its end, so the days above don't show that this money moved since.
+           SELECT 1
+             FROM private.gift_dispute_steps AS s
+             JOIN public.gift_disputes AS c
+               ON c.tenant_id = s.tenant_id AND c.id = s.gift_dispute_id
+             JOIN public.donations AS d
+               ON d.tenant_id = c.tenant_id AND d.id = c.donation_id
+             LEFT JOIN public.posted_gifts AS g
+               ON g.tenant_id = c.tenant_id AND g.donation_id = c.donation_id
+            CROSS JOIN LATERAL private.gift_dispute_withdrawals(c.tenant_id, c.id) AS w
+            WHERE s.tenant_id = p_tenant_id AND (s.kind = 'called_off' OR s.after_close)
+              AND COALESCE(g.legal_entity_id, d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+              AND NOT w.dates_hold
+              AND (w.taken_at AT TIME ZONE v_zone)::DATE >= p_from
+$old$,
+       $new$            WHERE c.opened_on >= p_from
+               OR (c.status <> 'open' AND c.last_change_on >= p_from)
+$new$),
       ('private.accounting_staged_gifts_left(uuid,uuid,date,uuid[])', 1,
        $old$      SELECT c.gift_cents
         FROM public.gift_disputes AS c
@@ -499,6 +534,8 @@ DROP VIEW private.provider_dispute_reports;
 DROP FUNCTION private.rebuild_gift_dispute_steps(public.gift_disputes);
 DROP FUNCTION private.gift_dispute_opening_shares(public.gift_disputes, UUID, public.stripe_connect_events);
 DROP FUNCTION private.gift_dispute_hold_day(private.gift_dispute_steps);
+DROP FUNCTION private.gift_dispute_withdrawals(UUID, UUID);
+DROP FUNCTION private.gift_dispute_called_off_at(private.gift_dispute_steps);
 DROP TABLE private.gift_dispute_steps;
 DROP TABLE private.gift_dispute_date_checks;
 DROP FUNCTION

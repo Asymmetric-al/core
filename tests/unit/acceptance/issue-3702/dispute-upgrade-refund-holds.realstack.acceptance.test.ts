@@ -7,7 +7,6 @@ import {
   createStripeProviderFake,
   refundPage,
 } from "../../../fixtures/stripe-provider-fake";
-import { settle } from "../issue-1041/accounting-release-harness";
 import {
   ADMIN_URL,
   asCaller,
@@ -21,23 +20,23 @@ import {
   report,
   windowEndsIn,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { runWorker } from "../issue-2681/wp8a-p2r2a-worker";
 import {
   readInteger,
+  readRow,
   readRowId,
   readRows,
   readText,
 } from "../issue-2681/postgres-result";
-import { filesFrom, undoing } from "./books-files";
-import { disputeKit, STEPS_MIGRATION } from "./dispute-steps-harness";
-import { sqlOf } from "./posted-gifts-harness";
+import { undoing } from "./books-files";
 import { reference } from "./settle-message-harness";
 
-const JANUARY = Date.UTC(2026, 0, 1) / 1000;
-const FEBRUARY = Date.UTC(2026, 1, 1) / 1000;
+import { FEBRUARY, JANUARY, upgradeKit } from "./dispute-upgrade-harness";
 
 const FREE = [3000, 2000];
 const HELD = [1667, 3333];
+const HOUR = 3600;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -47,49 +46,14 @@ describe.skipIf(!ADMIN_URL)(
   "AL-3702 a staff refund that set lines aside when a dispute opened, across an upgrade",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const kit = disputeKit(db);
-    const since = filesFrom(STEPS_MIGRATION);
+    const kit = upgradeKit(db);
+    const { since, migrate, history, committed } = kit;
 
     beforeAll(() => db.connect());
 
     afterAll(() => endClean(db));
 
     type Gift = Awaited<ReturnType<typeof kit.gift>>;
-
-    async function migrate(files: readonly string[]) {
-      await settle(db);
-
-      for (const file of files) {
-        await db.query(sqlOf(file));
-        await db.query("reset search_path");
-      }
-
-      await settle(db);
-    }
-
-    async function committed<T>(act: () => Promise<T>) {
-      await db.query("BEGIN");
-
-      try {
-        const result = await act();
-        await db.query("COMMIT");
-
-        return result;
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      }
-    }
-
-    async function history(tenant: string) {
-      const { rows } = await db.query(
-        `select to_jsonb(s) as facts from private.gift_dispute_steps s
-          where tenant_id=$1 order by gift_dispute_id,step`,
-        [tenant],
-      );
-
-      return readRows(rows);
-    }
 
     async function unknown(tenant: string) {
       const { rows } = await db.query(
@@ -204,6 +168,63 @@ describe.skipIf(!ADMIN_URL)(
 
     const none: Act[] = [];
 
+    async function startedBefore(
+      operation: string,
+      requestedSeconds: number,
+      stoppedSeconds = requestedSeconds,
+    ) {
+      await replica(
+        db,
+        `with task as (
+           update public.mission_control_task_links set created_at=now()-make_interval(secs=>$3)
+            where record_id=$1::text and relationship='provider_request_dead_letter')
+         update public.donation_saga_outbox set created_at=now()-make_interval(secs=>$2) where id=$1::uuid`,
+        [operation, requestedSeconds, stoppedSeconds],
+      );
+    }
+
+    async function rebuiltOpening(f: Gift) {
+      await db.query("select set_config('app.current_tenant_id',$1,false)", [
+        f.A.tenant,
+      ]);
+
+      try {
+        const { rows } = await db.query(
+          `select (select jsonb_agg(coalesce((o.shares->>l.id::text)::int,0) order by l.line_number)
+                     from public.posted_gift_lines l
+                    where l.posted_gift_id=g.id and o.shares is not null) as lines
+             from public.gift_disputes d
+             join public.posted_gifts g on g.tenant_id=d.tenant_id and g.donation_id=d.donation_id
+             join private.gift_dispute_steps s on s.gift_dispute_id=d.id and s.step=1
+             join public.stripe_connect_events e on e.id=s.event_id
+            cross join lateral (select private.gift_dispute_opening_shares(d,g.id,e) as shares) o
+            where d.tenant_id=$1`,
+          [f.A.tenant],
+        );
+
+        return readRow(rows[0]).lines;
+      } finally {
+        await db.query("select set_config('app.current_tenant_id','',false)");
+      }
+    }
+
+    async function opened(f: Gift) {
+      const id = reference("dp");
+
+      const event = await kit.send(
+        f,
+        "charge.dispute.updated",
+        { object: "dispute", id, amount: 5000, status: "needs_response" },
+        { created: JANUARY },
+      );
+
+      await expect(kit.run(event)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+
+      return id;
+    }
+
     const refuse: Act = (_f, operation) => refused(operation);
 
     const stop: Act = (_f, operation) => deadLettered(operation);
@@ -255,20 +276,9 @@ describe.skipIf(!ADMIN_URL)(
           await committed(() => act(f, operation));
         }
 
-        const id = reference("dp");
+        await committed(() => startedBefore(operation, 2 * HOUR));
 
-        const event = await committed(() =>
-          kit.send(
-            f,
-            "charge.dispute.updated",
-            { object: "dispute", id, amount: 5000, status: "needs_response" },
-            { created: JANUARY },
-          ),
-        );
-
-        await expect(committed(() => kit.run(event))).resolves.toMatchObject({
-          outcome: "applied",
-        });
+        const id = await committed(() => opened(f));
 
         for (const act of after) {
           await committed(() => act(f, operation));
@@ -285,6 +295,97 @@ describe.skipIf(!ADMIN_URL)(
         });
       },
     );
+
+    it.each([
+      ["refund request", "more", HOUR + 1, HELD],
+      ["refund request", "less", HOUR - 1, null],
+      ["dead letter", "more", HOUR + 1, FREE],
+      ["dead letter", "less", HOUR - 1, null],
+      ["older correction", "more", HOUR + 1, [2500, 2500]],
+      ["older correction", "less", HOUR - 1, null],
+    ] as const)(
+      "takes the start of the transaction of the %s as proof of an earlier time only %s than an hour before the opening arrived",
+      async (what, _side, seconds, lines) => {
+        await inTx(db, async () => {
+          const f = await kit.gift({ post: true, lines: [6000, 4000] });
+
+          if (what === "older correction") {
+            await db.query(
+              `insert into public.posted_gift_entries
+                 (tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,
+                  amount_delta_cents,source_key,effective_at,created_at)
+               select tenant_id,posted_gift_id,id,legal_entity_id,currency,'correction_delta',-2000,
+                      gen_random_uuid()::text,now()-make_interval(secs=>$2),now()-make_interval(secs=>$2)
+                 from public.posted_gift_lines where posted_gift_id=$1 and line_number=1`,
+              [await kit.postedGift(f), seconds],
+            );
+            await opened(f);
+          } else {
+            const operation = await requested(f);
+
+            if (what === "dead letter") {
+              await deadLettered(operation);
+            }
+
+            await (what === "dead letter"
+              ? startedBefore(operation, 2 * HOUR, seconds)
+              : startedBefore(operation, seconds));
+            await opened(f);
+
+            if (what === "dead letter") {
+              await abandoned(f, operation);
+            }
+          }
+
+          await expect(rebuiltOpening(f)).resolves.toEqual(lines);
+        });
+      },
+    );
+
+    it("never takes the start of a transaction that stopped a refund after the opening as proof that the lines were free", async () => {
+      const f = await committed(() =>
+        kit.gift({ post: true, lines: [6000, 4000] }),
+      );
+
+      const other = new Client({ connectionString: ADMIN_URL });
+
+      try {
+        await other.connect();
+        const operation = await committed(() => requested(f));
+        await committed(() => startedBefore(operation, 2 * HOUR));
+        await committed(() =>
+          replica(
+            db,
+            "update public.donation_saga_outbox set max_attempts=1 where id=$1",
+            [operation],
+          ),
+        );
+        const attempt = await committed(() => sent(operation));
+        await other.query("BEGIN");
+        await other.query("select now()");
+        const id = await committed(() => opened(f));
+        await expect(
+          report(other, operation, attempt, {
+            result: "not_performed",
+            retry_delay_seconds: 30,
+          }),
+        ).resolves.toMatchObject({ outcome: "dead_letter" });
+        await other.query("COMMIT");
+
+        await expect(kit.steps(f, id)).resolves.toMatchObject([
+          { kind: "opened", lines: HELD },
+        ]);
+        await expect(rebuiltOpening(f)).resolves.toEqual(HELD);
+        await committed(() => abandoned(f, operation));
+        await expect(rebuiltOpening(f)).resolves.toBeNull();
+      } finally {
+        await other.end();
+        await removeTenantsAndLogins(db, {
+          tenants: [f.A.tenant],
+          users: [],
+        });
+      }
+    });
 
     it.each(["open", "lost", "won"] as const)(
       "marks the split as unknown when a refused refund was found at the provider after the opening, and the dispute is %s",

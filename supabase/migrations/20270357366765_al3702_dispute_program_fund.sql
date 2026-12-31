@@ -170,12 +170,24 @@ BEGIN
           AND t.posted_gift_id = c.posted_gift_id
           AND t.id = c.line_id
           AND t.missionary_id = w.id
-        WHERE t.amount + COALESCE((
-          SELECT pg_catalog.sum(e.amount_delta_cents)
-            FROM public.posted_gift_entries AS e
-           WHERE e.tenant_id = p_tenant_id
-             AND e.posted_gift_id = t.posted_gift_id
-             AND e.posted_gift_line_id = t.id), 0) > 0
+        WHERE COALESCE(
+          -- An old change names no line. Then the balance is the one that the books read.
+          CASE WHEN EXISTS (
+            SELECT 1 FROM public.posted_gift_entries AS e
+             WHERE e.tenant_id = p_tenant_id
+               AND e.posted_gift_id = t.posted_gift_id
+               AND e.posted_gift_line_id IS NULL)
+          THEN (
+            SELECT h.cents
+              FROM private.historic_designated_balances(
+                     p_tenant_id, t.posted_gift_id, ARRAY[]::UUID[]) AS h
+             WHERE h.line_id = t.id) END,
+          t.amount + COALESCE((
+            SELECT pg_catalog.sum(e.amount_delta_cents)
+              FROM public.posted_gift_entries AS e
+             WHERE e.tenant_id = p_tenant_id
+               AND e.posted_gift_id = t.posted_gift_id
+               AND e.posted_gift_line_id = t.id), 0)) > 0
         LIMIT 1
      ) AS held);
 
