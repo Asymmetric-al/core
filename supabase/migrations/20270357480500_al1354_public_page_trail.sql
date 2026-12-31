@@ -23,7 +23,8 @@ RETURNS TABLE(path text, title text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_parts text[];
-  v_depth integer;
+  v_above text[];
+  v_site record;
 BEGIN
   IF p_path IS NULL OR p_path = '/' OR
      pg_catalog.strpos(pg_catalog.substr(p_path, 2), '/') = 0 OR
@@ -32,56 +33,53 @@ BEGIN
   END IF;
 
   v_parts := pg_catalog.string_to_array(pg_catalog.substr(p_path, 2), '/');
-  v_depth := COALESCE(pg_catalog.array_length(v_parts, 1), 0);
+  v_above := ARRAY(
+    SELECT '/' || pg_catalog.array_to_string(v_parts[1:depth], '/')
+      FROM pg_catalog.generate_series(1, pg_catalog.cardinality(v_parts) - 1) AS depth
+  );
 
-  IF v_depth < 2 THEN
+  SELECT n.tenant_id, n.site_id INTO v_site
+    FROM public.admit_public_request_v2(p_host, NULL) AS n;
+  IF v_site.tenant_id IS NULL THEN
     RETURN;
   END IF;
 
+  -- Find the pages above first. Otherwise a general plan may screen every page
+  -- of the website for names before it keeps these few.
   RETURN QUERY
-  WITH ancestors AS (
-    SELECT gs.depth,
-           ('/' || pg_catalog.array_to_string(v_parts[1:gs.depth], '/')) COLLATE "C" AS ancestor_path
-      FROM pg_catalog.generate_series(1, v_depth - 1) AS gs(depth)
+  WITH above AS MATERIALIZED (
+    SELECT r.tenant_id, h.path, r.body->>'title' AS title, r.referenced_worker_ids, r.referenced_fund_ids
+      FROM public.site_release_heads AS h
+      JOIN public.site_releases AS r
+        ON r.tenant_id = h.tenant_id
+       AND r.id = h.release_id
+       AND r.site_id = h.site_id
+       AND r.doc_id = h.doc_id
+       AND r.doc_kind = 'page'
+       AND r.locale = 'en'
+       AND r.path = h.path
+       AND r.subject_kind = 'standard'
+       AND r.reach = 'listed'
+     WHERE h.tenant_id = v_site.tenant_id
+       AND h.site_id = v_site.site_id
+       AND h.locale = 'en'
+       AND h.doc_kind = 'page'
+       AND h.status = 'live'
+       AND h.path = ANY (v_above)
   )
-  SELECT h.path,
-         pg_catalog.btrim(r.body->>'title') AS title
-    FROM public.admit_public_request_v2(p_host, NULL) AS n
-    JOIN ancestors AS a
-      ON n.tenant_id IS NOT NULL
-    JOIN public.site_release_heads AS h
-      ON h.tenant_id = n.tenant_id
-     AND h.site_id = n.site_id
-     AND h.locale = 'en'
-     AND h.doc_kind = 'page'
-     AND h.status = 'live'
-     AND h.path = a.ancestor_path
-    JOIN public.site_releases AS r
-      ON r.tenant_id = h.tenant_id
-     AND r.id = h.release_id
-     AND r.site_id = h.site_id
-     AND r.doc_id = h.doc_id
-     AND r.doc_kind = 'page'
-     AND r.locale = 'en'
-     AND r.path = h.path
-     AND r.subject_kind = 'standard'
-     AND r.reach = 'listed'
-   WHERE NULLIF(pg_catalog.btrim(r.body->>'title'), '') IS NOT NULL
-     AND private.site_release_servable(
-           r.tenant_id,
-           r.referenced_worker_ids,
-           r.referenced_fund_ids,
-           'listed'
-         )
+  SELECT a.path, pg_catalog.btrim(a.title)
+    FROM above AS a
+   WHERE NULLIF(pg_catalog.btrim(a.title), '') IS NOT NULL
+     AND private.site_release_servable(a.tenant_id, a.referenced_worker_ids, a.referenced_fund_ids, 'listed')
      AND pg_catalog.cardinality(
            private.screen_publish_withheld_names(
-             r.tenant_id,
-             h.path,
-             pg_catalog.jsonb_build_object('title', r.body->>'title'),
+             a.tenant_id,
+             a.path,
+             pg_catalog.jsonb_build_object('title', a.title),
              NULL
            )
          ) = 0
-   ORDER BY a.depth ASC;
+   ORDER BY pg_catalog.char_length(a.path);
 END;
 $$;
 

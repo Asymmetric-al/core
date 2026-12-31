@@ -149,6 +149,31 @@ describe.skipIf(!ADMIN_URL)("Public page trail", () => {
     ]);
   });
 
+  it("screens only the pages above, with any plan the database chooses", async () => {
+    await publish("/ministry", "Our ministry");
+    await publish("/ministry/regions", "Regions");
+    await publish("/ministry/regions/north", "North region");
+
+    for (const number of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      await publish(`/other-${number}`, `Other ${number}`);
+    }
+
+    const screened = async () => {
+      const { rows } = await db.query<{ calls: number }>(
+        "select coalesce(sum(calls), 0)::integer as calls from pg_stat_xact_user_functions where funcname = 'screen_publish_withheld_names'",
+      );
+
+      return rows[0]?.calls ?? 0;
+    };
+
+    await db.query("set local track_functions = 'all'");
+    await db.query("set local plan_cache_mode = force_generic_plan");
+    await db.query("set local enable_nestloop = off");
+    const before = await screened();
+    await expect(readTrail("/ministry/regions/north")).resolves.toHaveLength(2);
+    await expect(screened()).resolves.toBe(before + 2);
+  });
+
   it("reflects renamed ancestors immediately from live heads", async () => {
     const parentId = await publish("/about", "About");
     await publish("/about/team", "Team");
