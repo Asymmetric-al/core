@@ -2181,6 +2181,9 @@ test("a renamed page keeps the query on one private redirect and every ineligibl
   expectQuery(landed);
 
   const notFoundBytes = async (requested: string) => {
+    const direct = await rawGet(world.host, requested);
+    expect(direct.status).toBe(404);
+    expect(direct.headers.location).toBeUndefined();
     const response404 = await page.goto(at(requested));
     expect(response404?.status()).toBe(404);
     expect(response404?.headers().location).toBeUndefined();
@@ -2242,7 +2245,12 @@ test("a renamed page keeps the query on one private redirect and every ineligibl
     body: pageBody({ title, path: finalPath, blocks: [] }),
   });
 
-  expect((await rawGet(world.host, path)).status).toBe(308);
+  for (const former of [original, path]) {
+    const redirect = await rawGet(world.host, former);
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.location).toBe(finalPath);
+  }
+
   await db.query("delete from public.site_release_heads where doc_id=$1", [
     pageId,
   ]);

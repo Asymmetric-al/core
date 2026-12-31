@@ -304,12 +304,13 @@ the narrowed form.
 
 **Status:** Ratified and adversarially hardened on 2026-08-15.
 
-### How it is built, 28 December 2026
+### Planned design, 28 December 2026
 
 Under [ADR-0229](../../adr/0229-per-page-releases-and-two-publish-commands.md),
-a branch move creates one release for each affected live page and advances
-all those page heads in one transaction. D2 originally described a single
-serving head for the whole generation.
+moving a page with its descendants (deferred to #1354, not yet built) is
+designed to create one release for each affected live page and advance all
+those page heads in one transaction. D2 originally described a single serving
+head for the whole generation.
 
 > **C-prime-amended-and-hardened (C-prime-R) — one locale-exact staged
 > hierarchical Public Path model for Phase-23-owned ordinary Pages, activated
@@ -448,7 +449,7 @@ serving head for the whole generation.
 - Large descendant fan-out is computed in private bounded chunks while the
   prior generation serves. Activation changes one small authority head, not
   thousands of live route rows. For branch moves, see
-  [How it is built](#how-it-is-built-28-december-2026).
+  [Planned design](#planned-design-28-december-2026).
 - Candidate preparation is side-effect-free. External cache, search, sitemap,
   and crawler work cannot run while the authority transaction is held and
   cannot make a partial candidate public.

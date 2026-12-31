@@ -142,6 +142,63 @@ describe.skipIf(!ADMIN_URL)("Old page addresses", () => {
     });
   });
 
+  it("backfill preserves live worker and project incumbents even after earlier ordinary pages used those addresses", async () => {
+    await db.query(`drop trigger check_site_page_address on public.site_release_heads;
+      drop trigger record_site_page_address on public.site_release_heads;
+      drop trigger clear_site_page_addresses on public.site_release_heads;
+      drop function private.check_site_page_address(),private.record_site_page_address(),public.read_public_old_address(text,text);
+      drop table private.site_page_addresses`);
+
+    const moved = await publish("/worker-service");
+    await publish("/worker-moved", { pageId: moved });
+
+    const workerIncumbent = await publish("/worker-service", {
+      subject: { kind: "missionary", worker: id.workers.ok },
+    });
+
+    const disputeA = await publish("/project-incumbent");
+    await publish("/project-a", { pageId: disputeA });
+    const disputeB = await publish("/project-incumbent");
+    await publish("/project-b", { pageId: disputeB });
+
+    const projectIncumbent = await publish("/project-incumbent", {
+      subject: { kind: "project", fund: id.funds.open },
+    });
+
+    const deleted = await publish("/worker-deleted");
+    await db.query("delete from public.site_release_heads where doc_id=$1", [
+      deleted,
+    ]);
+
+    const workerAfterDelete = await publish("/worker-deleted", {
+      subject: { kind: "missionary", worker: id.workers.ok },
+    });
+
+    await db.query(migrationBody(migration("_al1355_site_page_addresses")));
+
+    const entries = await db.query(
+      `select path, page_id from private.site_page_addresses where site_id=$1
+         and path_key in (sha256(convert_to('/worker-service','UTF8')),
+                          sha256(convert_to('/project-incumbent','UTF8')),
+                          sha256(convert_to('/worker-deleted','UTF8')))`,
+      [site.site],
+    );
+
+    expect(entries.rows).toEqual([]);
+    await publish("/worker-service", {
+      pageId: workerIncumbent,
+      subject: { kind: "missionary", worker: id.workers.ok },
+    });
+    await publish("/project-incumbent", {
+      pageId: projectIncumbent,
+      subject: { kind: "project", fund: id.funds.open },
+    });
+    await publish("/worker-deleted", {
+      pageId: workerAfterDelete,
+      subject: { kind: "missionary", worker: id.workers.ok },
+    });
+  });
+
   it("keeps a miss bounded with 100,000 addresses on one site", async () => {
     await db.query(
       `insert into private.site_page_addresses(tenant_id,site_id,locale,path,path_key,page_id,reach)

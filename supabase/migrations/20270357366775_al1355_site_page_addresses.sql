@@ -164,6 +164,14 @@ WITH history AS (
       ON h.tenant_id = r.tenant_id AND h.site_id = r.site_id AND h.locale = r.locale
      AND h.doc_kind = r.doc_kind AND h.doc_id = r.doc_id
    WHERE r.doc_kind = 'page' AND r.locale = 'en' AND r.subject_kind IN ('standard', 'article')
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.site_release_heads AS x
+         JOIN public.site_releases AS xr ON xr.tenant_id = x.tenant_id AND xr.id = x.release_id
+        WHERE x.tenant_id = r.tenant_id AND x.site_id = r.site_id AND x.locale = r.locale
+          AND x.doc_kind = 'page' AND x.path = r.path AND x.status = 'live'
+          AND xr.subject_kind NOT IN ('standard', 'article')
+     )
   WINDOW address AS (PARTITION BY r.tenant_id, r.site_id, r.locale, r.path)
 ), claims AS (
   SELECT DISTINCT ON (tenant_id, site_id, locale, path) *,
