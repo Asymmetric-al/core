@@ -16,6 +16,9 @@ const PUBLICATION =
 
 const UPDATES = "supabase/migrations/20270357366791_al1139_support_updates.sql";
 
+const LATE_REFUND =
+  "supabase/migrations/20270357366807_al3702_late_refund_excess.sql";
+
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";
 
@@ -51,16 +54,18 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
     "field_accounts_started_at",
     "field_account_(occurrences|entries|coverage|assessment_policies)",
   ])(
-    "keeps %s private to occurrence, settlement, the scoped publication reader and the check for a waiting notice",
+    "keeps %s private to occurrence, settlement, the scoped publication reader, the check for a waiting notice and the dates of a late refund",
     (pattern) => {
       expect(filesNaming(pattern, "supabase")).toStrictEqual([
         MIGRATION,
         SETTLEMENT,
         ...(pattern.startsWith("append_") ? [] : [PUBLICATION, UPDATES]),
+        ...(pattern.startsWith("field_account_") ? [LATE_REFUND] : []),
         ROLLBACK,
         ...(pattern.startsWith("field_account_")
           ? [
               "supabase/migrations/rollback_20270357366785_al1144_live_balance.sql",
+              "supabase/migrations/rollback_20270357366807_al3702_late_refund_excess.sql",
             ]
           : []),
       ]);
@@ -80,6 +85,12 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
 
   it("checks a waiting notice without creating an entry or changing the start boundary", () => {
     expect(readFileSync(path.resolve(ROOT, UPDATES), "utf-8")).not.toMatch(
+      /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
+    );
+  });
+
+  it("reads the dates of a late refund without creating an entry or changing the start boundary", () => {
+    expect(readFileSync(path.resolve(ROOT, LATE_REFUND), "utf-8")).not.toMatch(
       /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
     );
   });
