@@ -22,6 +22,6 @@
 | `tenant_guard.resume_data_import(uuid, uuid, uuid, integer, jsonb)`                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.write_imported_person(uuid, uuid, bigint, uuid, integer, integer, uuid, jsonb, uuid[])` | DEFINER  | `tenant_guard` (owner), `service_role`  |
 
-Migration `20270357366749_al2576_resume.sql` adds a signed-in command for a member with `imports.run`. The new request has its own range of dispatch and lease numbers. The worker checks the current assignment and the range before writing. Earlier outcomes and the original confirmation stay with the same import. The replacements preserve the preceding owners and grants.
+Migration `20270357366744_al2576_resume.sql` adds a signed-in command for a member with `imports.run`. The new request has its own range of dispatch and lease numbers. The worker checks the current assignment and the range before writing. Earlier outcomes and the original confirmation stay with the same import. The replacements preserve the preceding owners and grants.
 
 On resume, the service checks the runner’s assignment before returning match identifiers for pending writes. The API checks sight of each candidate. The import keeps evidence of earlier saves through a new handout, so Cancel stays unavailable and an immediate stop retains the counts for partly saved rows.

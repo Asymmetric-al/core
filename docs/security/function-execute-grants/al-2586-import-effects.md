@@ -12,7 +12,7 @@
 | `tenant_guard.sweep_artifact_size(uuid, text, uuid)`                                                          | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `tenant_guard.sweep_sources()`                                                                                | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
-Migration `20270357366763_al2586_import_effects.sql` adds `store_import_effects`. The eight other functions are replaced with their signatures, owners and grants unchanged.
+Migration `20270357366758_al2586_import_effects.sql` adds `store_import_effects`. The eight other functions are replaced with their signatures, owners and grants unchanged.
 
 `store_import_effects` is the only function that writes `public.imports_migration_import_effects` and `public.imports_migration_reversal_prior_values`. Only the guard may execute it, and only `record_import_outcomes` and `store_held_review` call it, in the transaction that stores the outcome of the row. They give it the person, the planned changes and the outcome from stored data. The worker sends the effects. One that does not fit its kind, the person, the planned change or the outcome is refused, and no refusal names a value. Both callers compare the number of stored effects with the number in the outcome and refuse the whole call when the two differ.
 

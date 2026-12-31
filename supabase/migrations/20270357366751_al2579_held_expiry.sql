@@ -1,175 +1,226 @@
--- AL-2579. A person with Manage reviews the held rows of a confirmed import and leaves rows out.
+-- AL-2579. A row that nobody reviewed in time is left out: "Left out: not reviewed in time".
 --
--- 1. public.imports_migration_held_reviews: one line for each held row that somebody reviewed. Its
---    key makes a second review of a row impossible. A line holds identifiers, the decision, its
---    result and the time. It holds no value, no matched person and no reason why the row was held.
---    It is run evidence: it stays with its import after the held and the staged rows are deleted.
---    The decision bring_in and its results are in the checks, and nothing writes them yet.
--- 2. reviewed_count and review_left_out_count: how many held rows were reviewed, and how many of
---    them were left out. The guard of the import accepts only the number of stored lines, and the
---    guard of a held row accepts the state reviewed only when the row has its line. The plan and
---    its counts stay as they were confirmed. Readers subtract the reviewed rows from the held rows
---    and count those that were left out with the left-out rows, so the totals stay the same.
--- 3. read_held_import_rows gives the rows that can still be reviewed, with the matched person, to
---    the server. leave_out_held_import_row stores one decision. It needs the person the server
---    showed, so a row with another match is not found. The same person who sends the same decision
---    again gets the first result, with the revision the import had then. Both need the rights to view, prepare and run together, which
---    only Manage gives. Whether that person may see the match is known to the server alone, so
---    a signed-in person can't call either function.
--- 4. A review is open while import_review_ends_at gives a date and import_review_ended says that
---    it has not passed. The command asks after it holds the lock of the import. A review that
---    starts at or after the date is refused, also before the expiry step has run.
--- 5. read_import_review_rows and read_import_review_records give a row that was left out in a
---    review in the group left_out, with left_out_in_review. import_history names the reviewer, in
---    one line for each reviewer, decision and revision. expire_held_import_rows passes over an
---    import whose held rows were all reviewed or expired.
+-- 1. The review of held rows ends at the stored deletion date of the everyday import file, 30 days
+--    after the import finished. import_review_ends_at reads it from private.imports_deletion_date,
+--    as the sweep of the files does, so there is one rule and no second date. An import that is
+--    prepared, waits, runs, was canceled or saved nothing has no such date.
+--    import_review_ended compares it with a moment: from that moment on, a review is too late.
+-- 2. expire_held_import_rows works for the ministry of a stored dispatch request. It takes one
+--    import whose review ended and moves at most p_limit rows that are still held, in the plan
+--    that was confirmed, from held to expired. It reads no setting of the sweep and deletes
+--    nothing. A second call goes on with the next rows, and answers nothing_due when no row is
+--    left. Nothing calls it on a schedule yet.
+-- 3. expired_count: how many held rows were left out this way. The plan, its staged rows and its
+--    counts stay as they were confirmed. The readers take the number from held and add it to left out,
+--    so the totals stay the same after the rows are gone. The guard of the import accepts only
+--    the number of rows that are expired.
+-- 4. read_import_review_rows and read_import_review_records give such a row in the group left_out,
+--    with expired and without a match or a reason why it was held.
 --
--- Lock order: the assignment, the own import, the operation, then the held row. The operation is
--- locked for its ministry and environment, because the lookup reads the reviews of every import
--- there: of two imports that are sent the same operation at one moment, the second sees the line of
--- the first and is refused. Nothing that holds an operation waits for another import. The expiry
--- step takes its request, the import, then the held rows. Both meet at the import, so they never
--- wait for each other in a circle and never count a row twice.
+-- 5. When staff resume, finished_at clears while the remaining batches run. Keep the
+--    original finish for the file, held rows, staging and reversal. A running job
+--    still keeps its staging. Rule 13 requires a new report before deletion.
 --
--- Locks of this file: ADD COLUMN and ADD CONSTRAINT take ACCESS EXCLUSIVE on the imports until
--- COMMIT. Both columns start at 0, so every stored row meets the constraint. The foreign keys of
--- the new table take SHARE ROW EXCLUSIVE on public.tenants and on the imports. Field policies take
--- ROW EXCLUSIVE. Each lock waits at most five seconds.
+-- Lock order is unchanged: the dispatch request, the own import, then its held rows. Two calls for
+-- one ministry wait for each other at the import, and so does a review that locks the import first.
+-- ADD COLUMN and ADD CONSTRAINT take ACCESS EXCLUSIVE on the imports until COMMIT. The column
+-- starts at 0, so every stored row meets the constraint. The column grant takes no table lock.
+-- Field policies take ROW EXCLUSIVE.
 --
--- Recovery. A second run stops at ADD COLUMN reviewed_count (42701) and changes nothing.
+-- Recovery. A second run stops at ADD COLUMN expired_count (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
---   SELECT to_regprocedure('public.leave_out_held_import_row(uuid, uuid, uuid, uuid, integer, integer, uuid)') IS NOT NULL;
+--   SELECT to_regprocedure('public.expire_held_import_rows(uuid, uuid, integer)') IS NOT NULL;
 -- Deploy this migration before the app and workers. Restore the earlier app
 -- and workers before rolling back the database so their readers still work.
--- Down: rollback_20270357366758_al2579_held_review.sql, only while nobody has reviewed a held row.
+-- Down: rollback_20270357366751_al2579_held_expiry.sql, before the first expiry or staff resume under this rule.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 ALTER TABLE public.imports_migration_imports
-  ADD COLUMN reviewed_count integer NOT NULL DEFAULT 0,
-  ADD COLUMN review_left_out_count integer NOT NULL DEFAULT 0,
-  ADD CONSTRAINT imports_migration_imports_reviewed_count_check CHECK (
-    review_left_out_count >= 0 AND review_left_out_count <= reviewed_count
-    AND (reviewed_count = 0
-         OR (coalesce(first_finished_at, finished_at) IS NOT NULL
-             AND expired_count + reviewed_count <= coalesce(held_count, 0))));
-
-CREATE TABLE public.imports_migration_held_reviews (
-  tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
-  environment text NOT NULL CHECK (environment IN ('production', 'preview')),
-  import_id uuid NOT NULL,
-  plan_revision integer NOT NULL CHECK (plan_revision > 0),
-  row_number integer NOT NULL CHECK (row_number > 0),
-  operation_id uuid NOT NULL CHECK (operation_id <> '00000000-0000-0000-0000-000000000000'),
-  import_revision integer NOT NULL CHECK (import_revision > 0),
-  decision text NOT NULL CHECK (decision IN ('leave_out', 'bring_in')),
-  outcome text NOT NULL
-    CHECK (outcome IN ('left_out', 'filled_in', 'not_filled_in', 'kept', 'no_change')),
-  reason_code text CHECK (reason_code ~ '^[a-z][a-z0-9_]{0,79}$'),
-  saved_with_kept boolean NOT NULL DEFAULT false,
-  actor_id uuid NOT NULL CHECK (actor_id <> '00000000-0000-0000-0000-000000000000'),
-  reviewed_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
-  retention_class public.imports_migration_retention_class NOT NULL
-    CHECK (retention_class = 'run_evidence'),
-  PRIMARY KEY (tenant_id, environment, import_id, plan_revision, row_number),
-  CONSTRAINT imports_migration_held_reviews_import_fkey
-    FOREIGN KEY (tenant_id, environment, import_id)
-    REFERENCES public.imports_migration_imports (tenant_id, environment, id) ON DELETE RESTRICT,
-  CONSTRAINT imports_migration_held_reviews_result_check
-    CHECK ((decision = 'leave_out') = (outcome = 'left_out')),
-  CONSTRAINT imports_migration_held_reviews_reason_check
-    CHECK (outcome <> 'not_filled_in' OR reason_code IS NOT NULL),
-  CONSTRAINT imports_migration_held_reviews_saved_check
-    CHECK (NOT saved_with_kept OR outcome = 'kept')
-);
-
--- One operation may review several rows, so this index is not unique.
-CREATE INDEX imports_migration_held_reviews_operation_idx
-  ON public.imports_migration_held_reviews (tenant_id, environment, operation_id);
-
-COMMENT ON TABLE public.imports_migration_held_reviews IS
-  'What somebody decided about a held row of a confirmed import (AL-2579). Identifiers only. tenant_guard grants: SELECT, INSERT on public.imports_migration_held_reviews';
-ALTER TABLE public.imports_migration_held_reviews ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.imports_migration_held_reviews FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.imports_migration_held_reviews
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT, INSERT ON TABLE public.imports_migration_held_reviews TO tenant_guard;
-CREATE POLICY tenant_guard_isolation ON public.imports_migration_held_reviews
-  FOR ALL TO tenant_guard
-  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
-  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-CREATE TRIGGER imports_migration_held_reviews_no_mutate
-  BEFORE UPDATE OR DELETE ON public.imports_migration_held_reviews
-  FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
-ALTER TABLE public.imports_migration_held_reviews
-  ENABLE ALWAYS TRIGGER imports_migration_held_reviews_no_mutate;
-CREATE TRIGGER imports_migration_held_reviews_no_truncate
-  BEFORE TRUNCATE ON public.imports_migration_held_reviews
-  FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation();
-ALTER TABLE public.imports_migration_held_reviews
-  ENABLE ALWAYS TRIGGER imports_migration_held_reviews_no_truncate;
+  ADD COLUMN expired_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN first_finished_at timestamptz,
+  ADD CONSTRAINT imports_migration_imports_expired_count_check CHECK (
+    expired_count = 0
+    OR (expired_count > 0 AND coalesce(first_finished_at, finished_at) IS NOT NULL AND expired_count <= coalesce(held_count, 0)));
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT field.record_type, key.field_key, s.surface, false, false, false,
-       field.category::public.field_sensitivity_category
-  FROM (VALUES
-    ('imports_migration_imports', 'internal', ARRAY['reviewed_count', 'review_left_out_count']),
-    ('imports_migration_held_reviews', 'internal', ARRAY['tenant_id', 'environment', 'import_id',
-      'plan_revision', 'row_number', 'operation_id', 'import_revision', 'decision', 'reason_code',
-      'saved_with_kept', 'actor_id', 'reviewed_at', 'retention_class']),
-    ('imports_migration_held_reviews', 'care', ARRAY['outcome'])
-  ) AS field (record_type, category, field_keys)
- CROSS JOIN LATERAL pg_catalog.unnest(field.field_keys) AS key (field_key)
+SELECT 'imports_migration_imports', f.key, s.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM pg_catalog.unnest(ARRAY['expired_count','first_finished_at']) AS f (key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS s (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
-CREATE OR REPLACE FUNCTION private.guard_imports_migration_held_row()
- RETURNS trigger
+-- The only two places that know when a review ends. The command and the list of a reviewer ask
+-- import_review_ended with clock_timestamp(), after they hold the lock of the import.
+CREATE FUNCTION tenant_guard.import_review_ends_at(p_import public.imports_migration_imports)
+ RETURNS timestamptz
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT CASE WHEN p_import.held_count > 0 AND (p_import.status = 'needs_attention'
+                OR (p_import.first_finished_at IS NOT NULL AND p_import.status IN ('importing', 'stopping')))
+              THEN private.imports_deletion_date('import_file', pg_catalog.jsonb_build_object(
+                     'committed_at', coalesce(p_import.first_finished_at, p_import.finished_at))) END;
+$function$;
+ALTER FUNCTION tenant_guard.import_review_ends_at(public.imports_migration_imports) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_review_ends_at(public.imports_migration_imports)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_review_ends_at(public.imports_migration_imports) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.import_review_ended(p_import public.imports_migration_imports, p_at timestamptz)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT coalesce(p_at >= tenant_guard.import_review_ends_at(p_import), false);
+$function$;
+ALTER FUNCTION tenant_guard.import_review_ended(public.imports_migration_imports, timestamptz) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_review_ended(public.imports_migration_imports, timestamptz)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_review_ended(public.imports_migration_imports, timestamptz) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(p_tenant_id uuid, p_source text, p_after uuid, p_limit integer, p_only uuid)
+ RETURNS TABLE(artifact_id uuid, artifact_class public.imports_migration_retention_class, needed_classes text[], due_at timestamp with time zone, kept_because text)
  LANGUAGE plpgsql
  SET search_path TO ''
 AS $function$
+DECLARE
+  v_closed timestamptz := private.imports_tenant_closed_at(p_tenant_id);
 BEGIN
-  IF TG_OP = 'INSERT' THEN
-    IF NEW.state <> 'held' THEN
-      RAISE EXCEPTION 'imports_migration_held_row_starts_held' USING ERRCODE = '23514';
-    END IF;
-
-    RETURN NEW;
+  IF p_source = 'uploads' THEN
+    RETURN QUERY SELECT * FROM tenant_guard.list_upload_artifacts(p_tenant_id, p_after, p_limit, p_only);
+    RETURN;
   END IF;
 
-  IF (NEW.tenant_id, NEW.environment, NEW.import_id, NEW.plan_revision, NEW.row_number, NEW.record_id,
-      NEW.record_revision, NEW.prepared_by, NEW.held_at, NEW.retention_class)
-     IS DISTINCT FROM
-     (OLD.tenant_id, OLD.environment, OLD.import_id, OLD.plan_revision, OLD.row_number, OLD.record_id,
-      OLD.record_revision, OLD.prepared_by, OLD.held_at, OLD.retention_class) THEN
-    RAISE EXCEPTION 'imports_migration_held_row_is_fixed' USING ERRCODE = '23514';
+  IF p_source = 'plan_edit_values' THEN
+    RETURN QUERY
+    SELECT i.id, 'plan_edit_cell_values'::public.imports_migration_retention_class,
+           ARRAY['plan_edit_cell_values'],
+           private.imports_deletion_date('plan_edit_cell_values', pg_catalog.jsonb_build_object(
+             'reversal_window_ends_at', coalesce(i.first_finished_at, i.finished_at) + interval '720 hours')),
+           CASE WHEN i.finished_at IS NULL THEN 'in_use' END
+      FROM public.imports_migration_imports AS i
+     WHERE i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
+       AND i.confirmed_at IS NOT NULL
+       AND (p_only IS NULL OR i.id = p_only)
+       AND (p_after IS NULL OR i.id > p_after)
+       AND EXISTS (SELECT FROM public.imports_migration_plan_edit_values AS v
+                    WHERE v.tenant_id = i.tenant_id AND v.environment = i.environment AND v.import_id = i.id)
+     ORDER BY i.id LIMIT p_limit;
+    RETURN;
   END IF;
 
-  IF NEW.state <> OLD.state AND NOT EXISTS (
-    SELECT FROM public.imports_migration_imports AS i
-     WHERE i.tenant_id = NEW.tenant_id
-       AND i.environment = NEW.environment
-       AND i.id = NEW.import_id
-       AND i.plan_revision = NEW.plan_revision
-       AND i.confirmed_at IS NOT NULL) THEN
-    RAISE EXCEPTION 'imports_migration_held_row_is_not_of_the_confirmed_plan' USING ERRCODE = '23514';
+  IF p_source <> 'imports' THEN
+    RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
   END IF;
 
-  IF NEW.state = 'reviewed' AND OLD.state <> 'reviewed' AND NOT EXISTS (
-    SELECT FROM public.imports_migration_held_reviews AS r
-     WHERE r.tenant_id = NEW.tenant_id
-       AND r.environment = NEW.environment
-       AND r.import_id = NEW.import_id
-       AND r.plan_revision = NEW.plan_revision
-       AND r.row_number = NEW.row_number) THEN
-    RAISE EXCEPTION 'imports_migration_held_row_has_no_review' USING ERRCODE = '23514';
-  END IF;
-
-  RETURN NEW;
+  RETURN QUERY
+  SELECT i.id,
+         k.artifact_class,
+         CASE WHEN k.artifact_class = 'import_draft' AND s.staged THEN ARRAY['import_draft', 'run_staging']
+              ELSE ARRAY[k.artifact_class::text] END,
+         CASE k.artifact_class
+           WHEN 'import_draft' THEN tenant_guard.draft_discard_due(i)
+           WHEN 'run_staging' THEN private.imports_deletion_date('run_staging', pg_catalog.jsonb_build_object(
+             'committed_at', coalesce(i.first_finished_at, i.finished_at), 'final_run', false, 'tenant_closed_at', v_closed))
+         END,
+         CASE
+           WHEN k.artifact_class = 'import_draft'
+                AND tenant_guard.import_draft_file_in_use(i.tenant_id, i.id, i.file_id) THEN 'in_use'
+           WHEN k.artifact_class = 'import_draft'
+                AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
+                AND EXISTS (
+                  SELECT FROM public.workflow_dispatch_requests AS r
+                   WHERE r.tenant_id = i.tenant_id
+                     AND r.subject_type = 'import_plan'
+                     AND r.subject_id = i.id::text
+                     AND r.context ->> 'planRevision' = i.checking_revision::text
+                     AND (r.status IN ('pending', 'processing', 'failed')
+                          OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))) THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging'
+                AND i.status IN ('waiting_to_start', 'importing', 'stopping') THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging' AND i.status IN ('done', 'needs_attention', 'stopped', 'failed')
+                AND tenant_guard.import_still_files_duplicates(i.tenant_id, i.id) THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging' AND i.status NOT IN ('stopped', 'failed') AND EXISTS (
+             SELECT FROM public.imports_migration_held_rows AS h
+              WHERE h.tenant_id = i.tenant_id
+                AND h.environment = i.environment
+                AND h.import_id = i.id
+                AND h.plan_revision = i.plan_revision
+                AND h.state = 'held') THEN 'waiting_for_review'
+         END
+    FROM public.imports_migration_imports AS i
+   CROSS JOIN LATERAL (
+     SELECT EXISTS (
+       SELECT FROM public.imports_migration_mapping_versions AS m
+        WHERE m.tenant_id = i.tenant_id
+          AND m.environment = i.environment
+          AND m.import_id = i.id) AS staged) AS s
+   CROSS JOIN LATERAL (
+     SELECT (CASE WHEN i.confirmed_at IS NULL THEN
+                    CASE WHEN i.kind IN ('people_import', 'gift_file')
+                              AND (i.status <> 'discarded' OR s.staged) THEN 'import_draft' END
+                  WHEN s.staged THEN 'run_staging'
+             END)::public.imports_migration_retention_class AS artifact_class) AS k
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND (p_only IS NULL OR i.id = p_only)
+     AND (p_after IS NULL OR i.id > p_after)
+   ORDER BY i.id
+   LIMIT p_limit;
 END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.list_upload_artifacts(p_tenant_id uuid, p_after uuid, p_limit integer, p_only uuid)
+ RETURNS TABLE(artifact_id uuid, artifact_class public.imports_migration_retention_class, needed_classes text[], due_at timestamp with time zone, kept_because text)
+ LANGUAGE sql
+ SET search_path TO ''
+AS $function$
+  SELECT u.id, CASE WHEN i.confirmed_at IS NULL AND i.kind IN ('people_import', 'gift_file')
+                          THEN 'import_draft'::public.imports_migration_retention_class ELSE u.retention_class END,
+         CASE WHEN u.retention_class = 'unfinished_upload' THEN ARRAY['unfinished_upload']
+              WHEN i.confirmed_at IS NULL AND i.kind IN ('people_import', 'gift_file') THEN ARRAY['import_draft']
+              ELSE ARRAY['import_file'] END,
+         CASE WHEN u.retention_class = 'unfinished_upload' THEN
+                private.imports_deletion_date('unfinished_upload', pg_catalog.jsonb_build_object('started_at', u.started_at))
+              WHEN u.import_id IS NULL THEN
+                private.imports_deletion_date('import_draft', pg_catalog.jsonb_build_object('changed_at', u.finished_at))
+              WHEN i.confirmed_at IS NULL THEN coalesce(i.discarded_at, a.due_at)
+              ELSE private.imports_deletion_date('import_file', pg_catalog.jsonb_build_object('committed_at', coalesce(i.first_finished_at, i.finished_at)))
+         END,
+         a.kept_because
+    FROM (
+      SELECT x.id, x.tenant_id, x.environment, x.import_id, x.started_at, x.finished_at, x.retention_class
+        FROM public.imports_migration_uploads AS x
+       WHERE x.tenant_id = p_tenant_id AND x.environment = private.imports_environment()
+         AND (p_only IS NULL OR x.id = p_only)
+         AND (p_after IS NULL OR x.id > p_after)
+       ORDER BY x.id
+       LIMIT p_limit
+    ) AS u
+    LEFT JOIN public.imports_migration_imports AS i
+      ON u.retention_class = 'import_file' AND i.tenant_id = u.tenant_id
+     AND i.environment = u.environment AND i.id = u.import_id
+    LEFT JOIN LATERAL (
+      SELECT r.artifact_class, r.due_at, r.needed_classes, r.kept_because
+        FROM tenant_guard.list_sweep_artifacts(p_tenant_id, 'imports', NULL, 1, i.id) AS r
+       WHERE i.id IS NOT NULL
+    ) AS a ON true
+   ORDER BY u.id;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT 13;
 $function$;
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
@@ -183,13 +234,12 @@ DECLARE
     'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count', 'kept_saved_count',
     'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
     'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'failed_start_token', 'filing_given_up', 'filing_stopped', 'look_up_requested', 'part_saved', 'name', 'file_name',
-    'expired_count', 'reviewed_count', 'review_left_out_count'];
+    'expired_count'];
   v_resume text[] := ARRAY['status', 'revision', 'finished_at', 'updated_at', 'resumed_by',
     'acting_profile_id', 'acting_assignment_id', 'resume_first_chunk', 'resume_chunk_shift',
     'importing_stopped', 'look_up_requested', 'part_saved', 'filing_given_up', 'filing_stopped',
     'no_result_count', 'partly_saved_count'];
-  v_when_finished text[] := ARRAY['name', 'file_name', 'filing_given_up', 'filing_stopped', 'expired_count',
-    'reviewed_count', 'review_left_out_count'];
+  v_when_finished text[] := ARRAY['name', 'file_name', 'filing_given_up', 'filing_stopped', 'expired_count'];
   v_new jsonb;
   v_old jsonb;
   v_planned integer;
@@ -311,22 +361,6 @@ BEGIN
     RAISE EXCEPTION 'imports_migration_expired_rows_are_miscounted' USING ERRCODE = '23514';
   END IF;
 
-  -- These counts only follow the stored reviews. The command that starts a review asks for its date.
-  IF (NEW.reviewed_count, NEW.review_left_out_count)
-     IS DISTINCT FROM (OLD.reviewed_count, OLD.review_left_out_count)
-     AND (NEW.reviewed_count < OLD.reviewed_count
-          OR NEW.review_left_out_count < OLD.review_left_out_count
-          OR (NEW.reviewed_count, NEW.review_left_out_count) <> (
-            SELECT pg_catalog.count(*), pg_catalog.count(*) FILTER (WHERE r.outcome = 'left_out')
-              FROM public.imports_migration_held_reviews AS r
-             WHERE r.tenant_id = NEW.tenant_id
-               AND r.environment = NEW.environment
-               AND r.import_id = NEW.id
-               AND r.plan_revision = NEW.plan_revision))
-  THEN
-    RAISE EXCEPTION 'imports_migration_reviewed_rows_are_miscounted' USING ERRCODE = '23514';
-  END IF;
-
   IF NEW.plan_revision IS NOT NULL AND NEW.plan_revision = OLD.plan_revision
      AND (NEW.mapping_version, NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
           NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
@@ -348,10 +382,6 @@ BEGIN
            'new', OLD.new_count, 'fill_in', coalesce(OLD.fill_in_count, 0),
            'no_change', coalesce(OLD.no_change_count, 0), 'kept', coalesce(OLD.kept_count, 0),
            'left_out', coalesce(OLD.left_out_count, 0), 'held', coalesce(OLD.held_count, 0))
-         || coalesce((SELECT pg_catalog.jsonb_build_object('replaces', c.people -> 'replaces')
-                        FROM public.imports_migration_review_counts AS c
-                       WHERE c.tenant_id = OLD.tenant_id AND c.environment = OLD.environment AND c.import_id = OLD.id
-                         AND c.plan_revision = OLD.plan_revision AND c.people ? 'replaces'), '{}'::jsonb)
   END;
 
   -- A corrected cell waits for the next check and moves no row. Only the command
@@ -525,9 +555,8 @@ AS $function$
       AND (i.part_saved OR i.written_count + i.filled_in_count + i.kept_saved_count > 0
            OR tenant_guard.import_saved_part(i))
       THEN coalesce(i.first_finished_at, i.finished_at) + interval '720 hours' END,
-    'review_deadline', CASE WHEN i.held_count > i.expired_count + i.reviewed_count
-      THEN tenant_guard.import_review_ends_at(i) END,
-    'review_ended', coalesce(i.held_count > i.expired_count + i.reviewed_count, false)
+    'review_deadline', CASE WHEN i.held_count > i.expired_count THEN tenant_guard.import_review_ends_at(i) END,
+    'review_ended', coalesce(i.held_count > i.expired_count, false)
       AND tenant_guard.import_review_ended(i, pg_catalog.statement_timestamp()),
     'outcomes', CASE WHEN i.confirmed_at IS NOT NULL THEN pg_catalog.jsonb_build_object(
       'added', i.written_count,
@@ -537,8 +566,8 @@ AS $function$
       'no_change', coalesce(i.no_change_count, 0),
       'kept', coalesce(i.kept_count, 0) - coalesce(i.update_count - i.fill_in_count, 0)
               + i.kept_outcome_count,
-      'left_out', coalesce(i.left_out_count, 0) + i.expired_count + i.review_left_out_count,
-      'held', coalesce(i.held_count, 0) - i.expired_count - i.reviewed_count,
+      'left_out', coalesce(i.left_out_count, 0) + i.expired_count,
+      'held', coalesce(i.held_count, 0) - i.expired_count,
       'waiting', CASE WHEN i.finished_at IS NULL THEN remaining ELSE 0 END,
       'partly_saved', i.partly_saved_count,
       'no_result', i.no_result_count,
@@ -580,8 +609,6 @@ AS $function$
            'left_out_count', p_import.left_out_count,
            'held_count', p_import.held_count,
            'expired_count', p_import.expired_count,
-           'reviewed_count', p_import.reviewed_count,
-           'review_left_out_count', p_import.review_left_out_count,
            'replaced_counts', p_import.replaced_counts,
            'update_count', p_import.update_count,
            'checking_started_at', p_import.checking_started_at,
@@ -603,162 +630,10 @@ AS $function$
     FROM (SELECT authz.assignment_capabilities(p_assignment_id) AS rights) AS held;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.import_history(p_import public.imports_migration_imports, p_viewer uuid)
- RETURNS jsonb
- LANGUAGE sql
- STABLE
- SET search_path TO ''
-AS $function$
-  WITH done AS (
-    SELECT s.revision, s.actor_id, s.recorded_at,
-           CASE
-             WHEN s.step = 'rows_decided' AND s.revision IN (
-               SELECT e.revision
-                 FROM public.imports_migration_plan_edits AS e
-                WHERE e.tenant_id = p_import.tenant_id
-                  AND e.environment = p_import.environment
-                  AND e.import_id = p_import.id
-                  AND e.edit_kind <> 'exclude') THEN 'rows_corrected'
-             -- Every file has an upload of its own. Reading it again only records a step.
-             WHEN s.step = 'file_recorded' AND NOT EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = s.tenant_id
-                  AND u.environment = s.environment
-                  AND u.operation_id = s.operation_id) AND EXISTS (
-               SELECT FROM public.imports_migration_uploads AS u
-                WHERE u.tenant_id = p_import.tenant_id
-                  AND u.environment = p_import.environment
-                  AND u.id = p_import.file_id) THEN 'file_read_again'
-             ELSE s.step
-           END AS kind
-      FROM public.imports_migration_import_steps AS s
-     WHERE s.tenant_id = p_import.tenant_id
-       AND s.environment = p_import.environment
-       AND s.import_id = p_import.id
-    UNION ALL
-    SELECT p_import.revision, p_import.checking_actor_id, p_import.checking_started_at, 'check_asked'
-     WHERE p_import.checking_started_at IS NOT NULL
-    UNION ALL
-    -- One line for each reviewer, decision and revision: reviewers who take turns push no line out.
-    SELECT r.import_revision, r.actor_id, pg_catalog.max(r.reviewed_at),
-           CASE r.decision WHEN 'leave_out' THEN 'held_rows_left_out' ELSE 'held_rows_brought_in' END
-      FROM public.imports_migration_held_reviews AS r
-     WHERE r.tenant_id = p_import.tenant_id
-       AND r.environment = p_import.environment
-       AND r.import_id = p_import.id
-     GROUP BY r.import_revision, r.actor_id, r.decision
-  ), runs AS (
-    SELECT d.*,
-           pg_catalog.row_number() OVER (ORDER BY d.revision, d.recorded_at)
-           - pg_catalog.row_number() OVER (PARTITION BY d.kind, d.actor_id ORDER BY d.revision, d.recorded_at) AS run
-      FROM done AS d
-  ), newest AS (
-    SELECT r.kind, r.actor_id,
-           pg_catalog.min(r.recorded_at) AS first_at,
-           pg_catalog.max(r.recorded_at) AS last_at,
-           pg_catalog.max(r.revision) AS revision
-      FROM runs AS r
-     GROUP BY r.kind, r.actor_id, r.run
-     ORDER BY pg_catalog.max(r.revision) DESC, pg_catalog.max(r.recorded_at) DESC
-     LIMIT 200
-  )
-  SELECT coalesce(pg_catalog.jsonb_agg(
-           pg_catalog.jsonb_build_object(
-             'kind', n.kind, 'name', p.name, 'yours', n.actor_id IS NOT DISTINCT FROM p_viewer,
-             'first_at', n.first_at, 'last_at', n.last_at, 'revision', n.revision)
-           ORDER BY n.revision, n.last_at), '[]'::jsonb)
-    FROM newest AS n
-    LEFT JOIN (
-      SELECT a.actor_id, CASE WHEN a.actor_id IS NOT NULL THEN tenant_guard.import_person_name(p_import.tenant_id, a.actor_id) END AS name
-        FROM (SELECT DISTINCT m.actor_id FROM newest AS m) AS a
-    ) AS p ON p.actor_id IS NOT DISTINCT FROM n.actor_id;
-$function$;
+GRANT UPDATE (state) ON public.imports_migration_held_rows TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
-
-CREATE OR REPLACE FUNCTION tenant_guard.expire_held_import_rows(p_tenant_id uuid, p_dispatch_request_id uuid, p_limit integer)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-DECLARE
-  v_import public.imports_migration_imports%ROWTYPE;
-  v_rows integer;
-BEGIN
-  PERFORM tenant_guard.enter(p_tenant_id);
-
-  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000 THEN
-    RAISE EXCEPTION 'imports: between 1 and 1000 rows are left out at a time' USING ERRCODE = '22023';
-  END IF;
-
-  PERFORM r.id
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     AND r.product_area = 'imports-migration'
-     FOR NO KEY UPDATE OF r;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant' USING ERRCODE = '42501';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.expired_count + i.reviewed_count < i.held_count
-     AND tenant_guard.import_review_ended(i, pg_catalog.clock_timestamp())
-     AND EXISTS (
-       SELECT FROM public.imports_migration_held_rows AS h
-        WHERE h.tenant_id = i.tenant_id
-          AND h.environment = i.environment
-          AND h.import_id = i.id
-          AND h.plan_revision = i.plan_revision
-          AND h.state = 'held')
-   ORDER BY coalesce(i.first_finished_at, i.finished_at), i.id
-   LIMIT 1
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_due', 'tenant_id', p_tenant_id);
-  END IF;
-
-  -- Row numbers are unique within this locked plan. The last number in the
-  -- batch bounds one update even when other holds have already been reviewed.
-  WITH still_held AS (
-    SELECT h.row_number
-      FROM public.imports_migration_held_rows AS h
-     WHERE h.tenant_id = v_import.tenant_id
-       AND h.environment = v_import.environment
-       AND h.import_id = v_import.id
-       AND h.plan_revision = v_import.plan_revision
-       AND h.state = 'held'
-     ORDER BY h.row_number
-     LIMIT p_limit
-  )
-  UPDATE public.imports_migration_held_rows AS h
-     SET state = 'expired'
-   WHERE h.tenant_id = v_import.tenant_id
-     AND h.environment = v_import.environment
-     AND h.import_id = v_import.id
-     AND h.plan_revision = v_import.plan_revision
-     AND h.state = 'held'
-     AND h.row_number <= (SELECT pg_catalog.max(s.row_number) FROM still_held AS s);
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-
-  UPDATE public.imports_migration_imports AS i
-     SET expired_count = i.expired_count + v_rows
-   WHERE i.tenant_id = v_import.tenant_id
-     AND i.environment = v_import.environment
-     AND i.id = v_import.id;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'expired', 'tenant_id', v_import.tenant_id, 'import_id', v_import.id, 'rows', v_rows);
-END;
-$function$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_rows(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_group text, p_reason_code text, p_problem_code text, p_search text, p_outcome text, p_after_row integer, p_limit integer)
  RETURNS jsonb
@@ -795,8 +670,7 @@ BEGIN
   END IF;
 
   v_planned := CASE WHEN p_group IN ('fill_in', 'kept') THEN ARRAY['fill_in', 'kept']
-                    WHEN p_group = 'left_out' AND v_import.expired_count + v_import.review_left_out_count > 0
-                      THEN ARRAY['left_out', 'held']
+                    WHEN p_group = 'left_out' AND v_import.expired_count > 0 THEN ARRAY['left_out', 'held']
                     ELSE ARRAY[p_group] END;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -809,9 +683,8 @@ BEGIN
                pg_catalog.jsonb_build_object(
                  'row', page.row_number,
                  'group', CASE WHEN page.outcome = 'kept' THEN 'kept'
-                               WHEN page.expired OR page.left_out_in_review THEN 'left_out' ELSE page.planned END,
+                               WHEN page.expired THEN 'left_out' ELSE page.planned END,
                  'expired', coalesce(page.expired, false),
-                 'left_out_in_review', page.left_out_in_review,
                  'cells', page.visible_cells,
                  'file_cells', CASE WHEN page.planned IN ('held','left_out') THEN
                      coalesce(page.content -> 'file_cells', page.visible_cells)
@@ -850,7 +723,6 @@ BEGIN
           -- The columns that hold the search term, so the caller can leave out
           -- a row that only a column closed to the person matches.
           SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out, h.state = 'expired' AS expired,
-                 r.row_number IS NOT NULL AS left_out_in_review,
                  CASE WHEN p_search IS NOT NULL THEN (
                    SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
                      FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
@@ -871,24 +743,13 @@ BEGIN
              AND h.plan_revision = s.plan_revision
              AND h.row_number = s.row_number
              AND h.state = 'expired'
-            LEFT JOIN public.imports_migration_held_reviews AS r
-              ON v_import.review_left_out_count > 0
-             AND s.planned = 'held'
-             AND r.tenant_id = s.tenant_id
-             AND r.environment = s.environment
-             AND r.import_id = s.import_id
-             AND r.plan_revision = s.plan_revision
-             AND r.row_number = s.row_number
-             AND r.outcome = 'left_out'
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
              AND s.plan_revision = v_import.plan_revision
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
-                      AND CASE WHEN o.outcome = 'kept' THEN 'kept'
-                               WHEN h.state = 'expired' OR r.row_number IS NOT NULL THEN 'left_out'
-                               ELSE s.planned END = p_group))
+                      AND CASE WHEN o.outcome = 'kept' THEN 'kept' WHEN h.state = 'expired' THEN 'left_out' ELSE s.planned END = p_group))
              AND s.row_number > p_after_row
              AND (p_reason_code IS NULL OR s.reason_code = p_reason_code)
              AND (p_problem_code IS NULL
@@ -1014,17 +875,16 @@ BEGIN
             AND r.position > v_import.row_count);
 
     IF v_records IS NOT NULL AND v_records <> 'null'::jsonb THEN
-      -- The cache is only used before confirmation, when no row can have expired or been reviewed.
+      -- The cache is only used before confirmation, when no row can have expired.
       RETURN pg_catalog.jsonb_build_object(
         'outcome', 'found', 'tenant_id', v_import.tenant_id, 'records', (
-          SELECT coalesce(pg_catalog.jsonb_agg(r.item || '{"expired":false,"left_out_in_review":false}'::jsonb ORDER BY r.n), '[]'::jsonb)
+          SELECT coalesce(pg_catalog.jsonb_agg(r.item || '{"expired":false}'::jsonb ORDER BY r.n), '[]'::jsonb)
             FROM pg_catalog.jsonb_array_elements(v_records) WITH ORDINALITY AS r(item, n)));
     END IF;
   END IF;
 
   v_planned := CASE WHEN p_group IN ('fill_in', 'kept') THEN ARRAY['fill_in', 'kept']
-                    WHEN p_group = 'left_out' AND v_import.expired_count + v_import.review_left_out_count > 0
-                      THEN ARRAY['left_out', 'held']
+                    WHEN p_group = 'left_out' AND v_import.expired_count > 0 THEN ARRAY['left_out', 'held']
                     ELSE ARRAY[p_group] END;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -1039,7 +899,6 @@ BEGIN
                'left_out_fields', r.left_out_fields,
                'excluded', r.excluded,
                'expired', r.expired,
-               'left_out_in_review', r.left_out_in_review,
                'address_from_service', r.address_from_service,
                'rows', r.found,
                'last_row', r.last_row)), '[]'::jsonb)
@@ -1047,7 +906,6 @@ BEGIN
           SELECT coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false) AS multiple,
                  s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.content ? 'excluded' AS excluded, f.address_from_service,
                  coalesce(h.state = 'expired', false) AS expired,
-                 review.row_number IS NOT NULL AS left_out_in_review,
                  pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
             FROM private.import_review_source AS s
             LEFT JOIN public.imports_migration_row_outcomes AS o
@@ -1064,15 +922,6 @@ BEGIN
              AND h.plan_revision = s.plan_revision
              AND h.row_number = s.row_number
              AND h.state = 'expired'
-            LEFT JOIN public.imports_migration_held_reviews AS review
-              ON v_import.review_left_out_count > 0
-             AND s.planned = 'held'
-             AND review.tenant_id = s.tenant_id
-             AND review.environment = s.environment
-             AND review.import_id = s.import_id
-             AND review.plan_revision = s.plan_revision
-             AND review.row_number = s.row_number
-             AND review.outcome = 'left_out'
            CROSS JOIN LATERAL (
              SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
            ) AS f (address_from_service)
@@ -1082,275 +931,110 @@ BEGIN
              AND s.plan_revision = v_import.plan_revision
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
-                      AND CASE WHEN o.outcome = 'kept' THEN 'kept'
-                               WHEN h.state = 'expired' OR review.row_number IS NOT NULL THEN 'left_out'
-                               ELSE s.planned END = p_group))
+                      AND CASE WHEN o.outcome = 'kept' THEN 'kept' WHEN h.state = 'expired' THEN 'left_out' ELSE s.planned END = p_group))
              AND (p_outcome IS NULL
                   OR o.outcome = p_outcome
                   OR (p_outcome = 'kept'
                       AND s.planned = 'kept'
                       AND NOT s.changes @> '[{"kept": false}]'::jsonb))
            GROUP BY coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false), s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, f.address_from_service, s.content ? 'excluded',
-                    coalesce(h.state = 'expired', false), review.row_number IS NOT NULL
+                    coalesce(h.state = 'expired', false)
         ) AS r));
 END;
 $function$;
 
-CREATE FUNCTION tenant_guard.read_held_import_rows(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_row_number integer, p_after_row integer, p_limit integer)
+CREATE FUNCTION tenant_guard.expire_held_import_rows(p_tenant_id uuid, p_dispatch_request_id uuid, p_limit integer)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
 DECLARE
-  v_ctx tenant_guard.command_context;
   v_import public.imports_migration_imports%ROWTYPE;
-  v_open boolean;
+  v_rows integer;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
-  v_ctx.actor_id := p_actor_user_id;
-  v_ctx.tenant_id := p_tenant_id;
-  v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
 
-  IF (authz.assignment_capabilities(v_ctx.assignment_id)
-      @> ARRAY['imports.view', 'imports.prepare', 'imports.run']) IS NOT TRUE THEN
-    RAISE EXCEPTION 'imports: only Manage reviews held rows' USING ERRCODE = '42501';
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000 THEN
+    RAISE EXCEPTION 'imports: between 1 and 1000 rows are left out at a time' USING ERRCODE = '22023';
   END IF;
 
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = v_ctx.tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = p_import_id;
+  PERFORM r.id
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id
+     AND r.product_area = 'imports-migration'
+     FOR NO KEY UPDATE OF r;
 
   IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant' USING ERRCODE = '42501';
   END IF;
-
-  IF v_import.confirmed_at IS NULL OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
-  END IF;
-
-  IF p_row_number IS NULL AND (p_after_row >= 0 AND p_limit BETWEEN 1 AND 1000) IS NOT TRUE THEN
-    RAISE EXCEPTION 'imports: between 1 and 1000 held rows are read at a time' USING ERRCODE = '22023';
-  END IF;
-
-  v_open := tenant_guard.import_review_ends_at(v_import) IS NOT NULL
-            AND NOT tenant_guard.import_review_ended(v_import, pg_catalog.clock_timestamp());
-
-  -- One row is given in any state and also after the date, so a request that is sent again still
-  -- gets its first result. The list holds only what can be reviewed now.
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'found',
-    'tenant_id', v_import.tenant_id,
-    'rows', (
-      SELECT coalesce(pg_catalog.jsonb_agg(
-               pg_catalog.jsonb_build_object(
-                 'row', page.row_number,
-                 'record_id', page.record_id,
-                 'state', page.state,
-                 'cells', s.visible_cells)
-               ORDER BY page.row_number), '[]'::jsonb)
-        FROM (
-          SELECT h.row_number, h.record_id, h.state
-            FROM public.imports_migration_held_rows AS h
-           WHERE h.tenant_id = v_import.tenant_id
-             AND h.environment = v_import.environment
-             AND h.import_id = v_import.id
-             AND h.plan_revision = v_import.plan_revision
-             AND h.row_number >= coalesce(p_row_number, p_after_row)
-             AND h.row_number <= coalesce(p_row_number, 2147483647)
-             AND (p_row_number IS NOT NULL
-                  OR (v_open AND h.state = 'held' AND h.row_number > p_after_row))
-           ORDER BY h.row_number
-           LIMIT CASE WHEN p_row_number IS NULL THEN p_limit ELSE 1 END
-        ) AS page
-        JOIN private.import_review_source AS s
-          ON s.tenant_id = v_import.tenant_id
-         AND s.environment = v_import.environment
-         AND s.import_id = v_import.id
-         AND s.plan_revision = v_import.plan_revision
-         AND s.row_number = page.row_number));
-END;
-$function$;
-REVOKE ALL ON FUNCTION tenant_guard.read_held_import_rows(uuid, uuid, uuid, uuid, integer, integer, integer, integer)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_held_import_rows(uuid, uuid, uuid, uuid, integer, integer, integer, integer) TO service_role;
-COMMENT ON FUNCTION tenant_guard.read_held_import_rows(uuid, uuid, uuid, uuid, integer, integer, integer, integer) IS
-  'The held rows of a confirmed import that can still be reviewed, with the matched person, for the server (AL-2579).';
-
-CREATE FUNCTION tenant_guard.leave_out_held_import_row(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_operation_id uuid, p_import_id uuid, p_plan_revision integer, p_row_number integer, p_record_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_environment text;
-  v_import public.imports_migration_imports%ROWTYPE;
-  v_repeated boolean;
-  v_revision integer;
-  v_state text;
-BEGIN
-  PERFORM tenant_guard.enter(p_tenant_id);
-  v_ctx.actor_id := p_actor_user_id;
-  v_ctx.tenant_id := p_tenant_id;
-  v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
-
-  IF (authz.assignment_capabilities(v_ctx.assignment_id)
-      @> ARRAY['imports.view', 'imports.prepare', 'imports.run']) IS NOT TRUE THEN
-    RAISE EXCEPTION 'imports: only Manage reviews held rows' USING ERRCODE = '42501';
-  END IF;
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  v_environment := private.imports_environment();
 
   SELECT i.*
     INTO v_import
     FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = v_ctx.tenant_id
-     AND i.environment = v_environment
-     AND i.id = p_import_id
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.expired_count < i.held_count
+     AND tenant_guard.import_review_ended(i, pg_catalog.clock_timestamp())
+     AND EXISTS (
+       SELECT FROM public.imports_migration_held_rows AS h
+        WHERE h.tenant_id = i.tenant_id
+          AND h.environment = i.environment
+          AND h.import_id = i.id
+          AND h.plan_revision = i.plan_revision
+          AND h.state = 'held')
+   ORDER BY coalesce(i.first_finished_at, i.finished_at), i.id
+   LIMIT 1
      FOR UPDATE OF i;
 
   IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+    RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_due', 'tenant_id', p_tenant_id);
   END IF;
 
-  IF (SELECT s.is_on
-        FROM public.imports_migration_switch_changes AS s
-       WHERE s.tenant_id = v_ctx.tenant_id
-         AND s.environment = v_environment
-         AND s.target = v_import.kind
-       ORDER BY s.revision DESC
-       LIMIT 1) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_switched_on');
-  END IF;
-
-  IF v_import.confirmed_at IS NULL OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
-  END IF;
-
-  IF (p_operation_id <> '00000000-0000-0000-0000-000000000000'
-      AND p_row_number > 0 AND p_record_id IS NOT NULL) IS NOT TRUE THEN
-    RAISE EXCEPTION 'imports: a review has an operation, a row and the matched person' USING ERRCODE = '22023';
-  END IF;
-
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-    pg_catalog.concat_ws(':', 'imports_held_review', v_import.tenant_id, v_import.environment, p_operation_id), 0));
-
-  SELECT pg_catalog.bool_and((r.import_id, r.plan_revision, r.row_number, r.actor_id, r.decision)
-                             = (v_import.id, v_import.plan_revision, p_row_number, v_ctx.actor_id, 'leave_out')),
-         pg_catalog.max(r.import_revision)
-    INTO v_repeated, v_revision
-    FROM public.imports_migration_held_reviews AS r
-   WHERE r.tenant_id = v_import.tenant_id
-     AND r.environment = v_import.environment
-     AND r.operation_id = p_operation_id;
-
-  IF NOT v_repeated THEN
-    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
-  END IF;
-
-  IF v_repeated IS NULL THEN
-    SELECT h.state
-      INTO v_state
+  -- Row numbers are unique within this locked plan. The last number in the
+  -- batch bounds one update even when other holds have already been reviewed.
+  WITH still_held AS (
+    SELECT h.row_number
       FROM public.imports_migration_held_rows AS h
      WHERE h.tenant_id = v_import.tenant_id
        AND h.environment = v_import.environment
        AND h.import_id = v_import.id
        AND h.plan_revision = v_import.plan_revision
-       AND h.row_number = p_row_number
-       AND h.record_id = p_record_id
-       FOR UPDATE OF h;
-
-    IF NOT FOUND THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'held_row_not_found');
-    END IF;
-
-    -- A new operation of the same person with the same decision is the same review.
-    IF v_state = 'reviewed' THEN
-      SELECT r.import_revision
-        INTO v_revision
-        FROM public.imports_migration_held_reviews AS r
-       WHERE r.tenant_id = v_import.tenant_id
-         AND r.environment = v_import.environment
-         AND r.import_id = v_import.id
-         AND r.plan_revision = v_import.plan_revision
-         AND r.row_number = p_row_number
-         AND r.actor_id = v_ctx.actor_id
-         AND r.decision = 'leave_out';
-
-      IF NOT FOUND THEN
-        RETURN pg_catalog.jsonb_build_object('outcome', 'already_reviewed');
-      END IF;
-
-      v_repeated := true;
-    END IF;
-  END IF;
-
-  -- The first answer named the revision the import had then, and Resume raises it.
-  IF v_repeated THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing',
-      'import', pg_catalog.to_jsonb(v_import) || pg_catalog.jsonb_build_object('revision', v_revision),
-      'tenant_id', v_import.tenant_id);
-  END IF;
-
-  IF v_state = 'expired' OR tenant_guard.import_review_ended(v_import, pg_catalog.clock_timestamp()) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'review_time_over');
-  END IF;
-
-  IF tenant_guard.import_review_ends_at(v_import) IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
-  END IF;
-
-  INSERT INTO public.imports_migration_held_reviews (
-    tenant_id, environment, import_id, plan_revision, row_number, operation_id, import_revision,
-    decision, outcome, actor_id, retention_class
+       AND h.state = 'held'
+     ORDER BY h.row_number
+     LIMIT p_limit
   )
-  VALUES (
-    v_import.tenant_id, v_import.environment, v_import.id, v_import.plan_revision, p_row_number,
-    p_operation_id, v_import.revision, 'leave_out', 'left_out', v_ctx.actor_id, 'run_evidence'
-  );
-
   UPDATE public.imports_migration_held_rows AS h
-     SET state = 'reviewed'
+     SET state = 'expired'
    WHERE h.tenant_id = v_import.tenant_id
      AND h.environment = v_import.environment
      AND h.import_id = v_import.id
      AND h.plan_revision = v_import.plan_revision
-     AND h.row_number = p_row_number;
+     AND h.state = 'held'
+     AND h.row_number <= (SELECT pg_catalog.max(s.row_number) FROM still_held AS s);
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
 
   UPDATE public.imports_migration_imports AS i
-     SET reviewed_count = i.reviewed_count + 1,
-         review_left_out_count = i.review_left_out_count + 1
+     SET expired_count = i.expired_count + v_rows
    WHERE i.tenant_id = v_import.tenant_id
      AND i.environment = v_import.environment
-     AND i.id = v_import.id
-  RETURNING i.* INTO STRICT v_import;
+     AND i.id = v_import.id;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'tenant_id', v_import.tenant_id);
+    'outcome', 'expired', 'tenant_id', v_import.tenant_id, 'import_id', v_import.id, 'rows', v_rows);
 END;
 $function$;
-REVOKE ALL ON FUNCTION tenant_guard.leave_out_held_import_row(uuid, uuid, uuid, uuid, uuid, integer, integer, uuid)
+REVOKE ALL ON FUNCTION tenant_guard.expire_held_import_rows(uuid, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.leave_out_held_import_row(uuid, uuid, uuid, uuid, uuid, integer, integer, uuid) TO service_role;
-COMMENT ON FUNCTION tenant_guard.leave_out_held_import_row(uuid, uuid, uuid, uuid, uuid, integer, integer, uuid) IS
-  'Leaves out one held row in the name of a reviewer (AL-2579). tenant_guard grants: INSERT on public.imports_migration_held_reviews. tenant_guard grants: UPDATE on public.imports_migration_held_rows';
+GRANT EXECUTE ON FUNCTION tenant_guard.expire_held_import_rows(uuid, uuid, integer) TO service_role;
+COMMENT ON FUNCTION tenant_guard.expire_held_import_rows(uuid, uuid, integer) IS
+  'Leaves out held rows that nobody reviewed in time (AL-2579). tenant_guard grants: UPDATE on public.imports_migration_held_rows';
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE FUNCTION public.read_held_import_rows(p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_row_number integer, p_after_row integer, p_limit integer)
+CREATE FUNCTION public.expire_held_import_rows(p_expected_tenant_id uuid, p_dispatch_request_id uuid, p_limit integer)
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO ''
@@ -1358,44 +1042,20 @@ AS $function$
 DECLARE
   v_tenant uuid;
 BEGIN
-  SELECT m.tenant_id INTO v_tenant
-    FROM authz.memberships AS m
-   WHERE m.id = p_membership_id;
+  SELECT r.tenant_id INTO v_tenant
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
-    RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
+    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
 
-  RETURN tenant_guard.read_held_import_rows(v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_row_number, p_after_row, p_limit);
+  RETURN tenant_guard.expire_held_import_rows(v_tenant, p_dispatch_request_id, p_limit);
 END;
 $function$;
-ALTER FUNCTION public.read_held_import_rows(uuid, uuid, uuid, integer, integer, integer, integer) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_held_import_rows(uuid, uuid, uuid, integer, integer, integer, integer)
+ALTER FUNCTION public.expire_held_import_rows(uuid, uuid, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.expire_held_import_rows(uuid, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_held_import_rows(uuid, uuid, uuid, integer, integer, integer, integer) TO service_role;
-
-CREATE FUNCTION public.leave_out_held_import_row(p_membership_id uuid, p_actor_user_id uuid, p_operation_id uuid, p_import_id uuid, p_plan_revision integer, p_row_number integer, p_record_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-DECLARE
-  v_tenant uuid;
-BEGIN
-  SELECT m.tenant_id INTO v_tenant
-    FROM authz.memberships AS m
-   WHERE m.id = p_membership_id;
-
-  IF v_tenant IS NULL THEN
-    RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
-  END IF;
-
-  RETURN tenant_guard.leave_out_held_import_row(v_tenant, p_membership_id, p_actor_user_id, p_operation_id, p_import_id, p_plan_revision, p_row_number, p_record_id);
-END;
-$function$;
-ALTER FUNCTION public.leave_out_held_import_row(uuid, uuid, uuid, uuid, integer, integer, uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.leave_out_held_import_row(uuid, uuid, uuid, uuid, integer, integer, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.leave_out_held_import_row(uuid, uuid, uuid, uuid, integer, integer, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.expire_held_import_rows(uuid, uuid, integer) TO service_role;
 
 COMMIT;

@@ -34,7 +34,7 @@ import {
 import { confirmLive, liveImport, mayDecide } from "./live-import";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const MIGRATION = "20270357366746_al620_shared_mailbox_import.sql";
+const MIGRATION = "20270357366741_al620_shared_mailbox_import.sql";
 
 const NOT_STORED = {
   code: "22023",
