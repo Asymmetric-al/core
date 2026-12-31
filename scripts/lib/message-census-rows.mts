@@ -530,11 +530,11 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         symbol: "replyMailPorts",
       },
       {
-        file: "supabase/migrations/20270357366768_al1743_support_reply.sql",
+        file: "supabase/migrations/20270357366781_al1743_support_reply.sql",
         symbol: "tenant_guard.support_admit_reply",
       },
       {
-        file: "supabase/migrations/20270357366768_al1743_support_reply.sql",
+        file: "supabase/migrations/20270357366781_al1743_support_reply.sql",
         symbol: "private.end_replies_before_handover",
       },
       {

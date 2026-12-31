@@ -68,7 +68,7 @@ const ROLLBACK =
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
-const REPLIES = "20270357366768_al1743_support_reply.sql";
+const REPLIES = "20270357366781_al1743_support_reply.sql";
 
 const DISPATCH_MIGRATIONS = [
   "20270357366679_al3339_inbound_dispatch_order.sql",
@@ -2792,7 +2792,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("savepoint later_applied");
         await expect(db.query(back)).rejects.toMatchObject({
           code: "55000",
-          message: "al2899: roll back 20270357366768 first",
+          message: "al2899: roll back 20270357366781 first",
         });
         await db.query("rollback to savepoint later_applied");
         await db.query(laterBack);

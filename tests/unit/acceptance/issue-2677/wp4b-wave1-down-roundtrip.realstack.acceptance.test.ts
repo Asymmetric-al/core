@@ -97,7 +97,7 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366743_al2576_suspended_organization.sql",
   "20270357366744_al2576_resume.sql",
   "20270357366745_al2580_rename_import.sql",
-  "20270357366768_al1743_support_reply.sql",
+  "20270357366781_al1743_support_reply.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {

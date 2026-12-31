@@ -50,7 +50,7 @@ const LATER_SUPPORT = [
 
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
 
-const REPLIES = "20270357366768_al1743_support_reply.sql";
+const REPLIES = "20270357366781_al1743_support_reply.sql";
 
 const TABLES = [
   "sealed_care_cases",

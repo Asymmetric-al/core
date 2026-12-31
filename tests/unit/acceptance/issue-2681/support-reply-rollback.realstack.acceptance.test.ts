@@ -6,11 +6,11 @@ import type { Desk } from "./support-reply-fixture";
 import { supportReplyStack } from "./support-reply-harness";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366768_al1743_support_reply.sql";
+  "supabase/migrations/rollback_20270357366781_al1743_support_reply.sql";
 
 const FORWARD = [
-  "supabase/migrations/20270357366768_al1743_support_reply.sql",
-  "supabase/migrations/20270357366769_al1743_validate_support_reply_checks.sql",
+  "supabase/migrations/20270357366781_al1743_support_reply.sql",
+  "supabase/migrations/20270357366782_al1743_validate_support_reply_checks.sql",
 ];
 
 const RETRIES = "supabase/migrations/20270357366658_al897_frozen_retries.sql";
@@ -77,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT live");
 
           const newestFirst: unknown = expect.stringMatching(
-            /roll back 20270357366768 first$/,
+            /roll back 20270357366781 first$/,
           );
 
           for (const file of EARLIER_ROLLBACKS) {

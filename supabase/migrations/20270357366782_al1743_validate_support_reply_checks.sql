@@ -1,4 +1,4 @@
--- AL-1743. Validates the two checks that 20270357366768 added NOT VALID for Support replies.
+-- AL-1743. Validates the two checks that 20270357366781 added NOT VALID for Support replies.
 -- Every row the older checks allowed, these allow, so validation finds none that fails. It reads
 -- each table under SHARE UPDATE EXCLUSIVE, which holds back no reader and no writer, and waits at
 -- most five seconds for each lock.
@@ -16,9 +16,9 @@
 --          AND c.conname = 'support_messages_delivery_state_chk'
 --          AND pg_catalog.strpos(pg_catalog.pg_get_constraintdef(c.oid), 'suppressed') > 0));
 -- Check ends
--- Version: 20270357366769.
+-- Version: 20270357366782.
 --
--- Down: none needed; rollback_20270357366768_al1743_support_reply.sql keeps the checks.
+-- Down: none needed; rollback_20270357366781_al1743_support_reply.sql keeps the checks.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

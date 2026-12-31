@@ -59,10 +59,10 @@ const ROLLBACK =
   "supabase/migrations/rollback_20270357366540_al2113_frozen_mail.sql";
 
 const LATER_MIGRATION =
-  "supabase/migrations/20270357366768_al1743_support_reply.sql";
+  "supabase/migrations/20270357366781_al1743_support_reply.sql";
 
 const LATER_ROLLBACK =
-  "supabase/migrations/rollback_20270357366768_al1743_support_reply.sql";
+  "supabase/migrations/rollback_20270357366781_al1743_support_reply.sql";
 
 const RETRIES = "supabase/migrations/20270357366658_al897_frozen_retries.sql";
 

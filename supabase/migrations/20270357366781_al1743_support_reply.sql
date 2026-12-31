@@ -59,7 +59,7 @@
 -- 3. Two checks allow more: communication_events_reason_check (support_reply) and
 --    support_messages_delivery_state_chk (delayed, not_sent, unknown, suppressed). The first is
 --    extended from the definition in the database too, so reasons that other mail added stay.
---    Both are NOT VALID here; 20270357366769 validates them.
+--    Both are NOT VALID here; 20270357366782 validates them.
 --
 -- Locks, until COMMIT and in this order: ACCESS EXCLUSIVE on public.email_inbound_messages and
 -- public.support_messages, SHARE ROW EXCLUSIVE on public.tenants, public.support_conversations and
@@ -86,10 +86,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regclass('private.support_reply_sends') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366768.
+-- Version: 20270357366781.
 --
 -- Grants: docs/security/function-execute-grants/al-1743-support-reply.md.
--- Down: rollback_20270357366768_al1743_support_reply.sql.
+-- Down: rollback_20270357366781_al1743_support_reply.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

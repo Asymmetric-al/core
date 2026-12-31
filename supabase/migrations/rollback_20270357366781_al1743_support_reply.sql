@@ -1,4 +1,4 @@
--- Down for 20270357366768_al1743_support_reply.sql (AL-1743). Run it as the migrating role, after
+-- Down for 20270357366781_al1743_support_reply.sql (AL-1743). Run it as the migrating role, after
 -- every application that offers replies by email is rolled back, and before the down files of
 -- 20270357366658 (AL-897) and 20270357366540 (AL-2113). A mail worker of the newer release that
 -- still runs goes on receiving messages; it stores them without their Reply-To, so nobody can
@@ -31,8 +31,8 @@
 -- other tables their keys name. Nothing large is scanned. Each wait ends after five seconds (55P03)
 -- and changes nothing: run the file again.
 --
--- 20270357366768 can run again after this file. It adds the two wider checks again as NOT
--- VALID, so run 20270357366769 again after it.
+-- 20270357366781 can run again after this file. It adds the two wider checks again as NOT
+-- VALID, so run 20270357366782 again after it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

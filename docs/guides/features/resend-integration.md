@@ -368,7 +368,7 @@ code that sends it.
 
 While `SUPPORT_REPLY_SENDING_ENABLED` is not `true`, a reply is stored in Support
 Hub and nobody gets an email. With it on, a reply goes out like this
-(`20270357366768`,
+(`20270357366781`,
 [`reply-mail.ts`](../../../packages/api/src/admin/support-hub/reply-mail.ts)):
 
 1. A reply answers the newest message that a person wrote. It answers automatic
