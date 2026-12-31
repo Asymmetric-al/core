@@ -13,6 +13,10 @@
 --    pending refund or an open dispute holds stays where it is. The oldest report goes first.
 -- 2. A refund request that was refused or stopped also frees money that it held. A trigger on
 --    the request asks the same function, after the trigger that locks the gift.
+--    A refund message that Giving refused holds its amount too, while the gift isn't posted.
+--    private.unposted_refund_cash(...) no longer counts it once that refund has failed, as for
+--    a posted gift. Otherwise the message ends when its refund is recorded, and
+--    private.apply_refund_evidence(...) asks the same function then.
 -- 3. Each take is a step 'lost_more' in private.gift_dispute_steps. returned_by names what gave
 --    the money back. gift_cents and line_shares are the totals after the step. The entries on
 --    the gift are of kind dispute_reversal with the key dispute/step/line; the first loss
@@ -567,10 +571,27 @@ $old$,
      -- What the gift shows as refunded decides how much a lost dispute can still take.
      UPDATE public.donations v SET refund_amount=total,refunded_at=CASE WHEN total>0 THEN now() END
       WHERE v.tenant_id=p_tenant AND v.id=p_donation;
-     PERFORM private.take_lost_excess(p_tenant,p_donation,refund,p_event,NULL);
    END IF;
+   PERFORM private.take_lost_excess(p_tenant,p_donation,refund,p_event,NULL);
    -- The posting path's sums close or reopen the unposted gift.
 $new$),
+      ('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)', 4,
+       $old$ IF status IN ('pending','requires_action') THEN RETURN 'pending'; END IF;
+$old$,
+       $new$ IF status IN ('pending','requires_action') THEN
+   PERFORM private.take_lost_excess(p_tenant,p_donation,refund,p_event,NULL);
+   RETURN 'pending';
+ END IF;
+$new$),
+      ('private.unposted_refund_cash(uuid,uuid,text,uuid)', 1,
+       $old$r.amount AS review_amount,
+$old$,
+       $new$r.amount AS review_amount,
+     coalesce(l.state='failed',false) AS failed,
+$new$),
+      ('private.unposted_refund_cash(uuid,uuid,text,uuid)', 2,
+       $old$greatest(paid,held,review_amount)$old$,
+       $new$greatest(paid,held,CASE WHEN NOT failed THEN review_amount END)$new$),
       ('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)', 1,
        $old$CASE WHEN next_state='won' THEN 'dispute_won' ELSE 'dispute_lost' END);
        END IF;
