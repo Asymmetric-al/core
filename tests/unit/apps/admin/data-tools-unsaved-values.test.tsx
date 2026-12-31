@@ -65,6 +65,7 @@ const TO_REVIEW = "Go to the Review and import step";
 const CHANGED_MEANWHILE = "Somebody changed these choices meanwhile.";
 const VALUES_WAIT = "Your choices on the Values step aren't saved yet.";
 const NOT_LOADED = "We couldn't load these values.";
+const VALUES_HIDDEN = "Values are hidden.";
 const NAME = "Name of the system";
 
 const REVIEW_WAITS =
@@ -1292,6 +1293,89 @@ describe("#2566 Values when it can't be opened", () => {
     await press(SAVE_MINE);
     expect(sentValues().at(-1)).toEqual([9, 2, "monthly"]);
     expect(status()).toContain(SAVED);
+  });
+
+  it("gives way to a step that exists while values are hidden, and says so", async () => {
+    const { turn } = await open(READY);
+    await goTo("Values");
+    view = { ...view, hidden: true };
+    await turn("visible");
+    expect(heading()).toBe(REVIEW);
+    expect(alertText()).toContain(VALUES_HIDDEN);
+
+    view = { ...view, hidden: false };
+    await turn("visible");
+    expect(heading()).toBe(VALUES);
+    expect(alertText()).toBe("");
+
+    view = { ...view, hidden: true };
+    await turn("visible");
+    expect(alertText()).toContain(VALUES_HIDDEN);
+    await goTo("Columns");
+    expect(alertText()).toBe("");
+  });
+
+  it("asks nobody to match values once the import was confirmed", async () => {
+    const { turn } = await open(READY);
+    await goTo("Values");
+    view = { ...view, hidden: true, confirmed: true };
+    await turn("visible");
+
+    expect(heading()).not.toBe(VALUES);
+    expect(alertText()).not.toContain(VALUES_HIDDEN);
+  });
+
+  it("is there again after values were hidden for a while when a match was saved before", async () => {
+    const { turn } = await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    const shown = view;
+    view = {
+      ...shown,
+      hidden: true,
+      prepared: shown.prepared && {
+        ...shown.prepared,
+        hasValueChoices: undefined,
+      },
+    };
+    await turn("visible");
+    expect(heading()).toBe(COLUMNS);
+    expect(alertText()).toContain(VALUES_HIDDEN);
+
+    view = shown;
+    await turn("visible");
+    expect(heading()).toBe(VALUES);
+    expect(shownFor("MTH")).toBe("Monthly");
+  });
+
+  it("gives way to Review, with the reason, when the only column to match is refused", async () => {
+    const onlyOne = {
+      ...PREPARED,
+      fields: PREPARED.fields.filter(({ key }) => key !== "status"),
+    };
+
+    await open({ ...TO_MATCH, prepared: onlyOne });
+    answerNext("PATCH values", () => {
+      view = {
+        ...view,
+        prepared: {
+          ...onlyOne,
+          fields: onlyOne.fields.filter(({ key }) => key !== "frequency"),
+        },
+      };
+
+      return refuse("field_not_editable");
+    });
+    await match("MTH", "Monthly");
+
+    expect(heading()).toBe(REVIEW);
+    expect(alertText()).toContain(OUTCOMES.field_not_editable.reason);
+    expect(alertText()).not.toContain(VALUES_HIDDEN);
+    expect(asksToStay()).toBe(false);
+
+    view = { ...view, prepared: onlyOne };
+    await choose(ORDERS, "Ignore");
+    expect(button(/^Values /)).not.toBeNull();
+    expect(heading()).toBe(REVIEW);
   });
 
   it("sends no choice while values are hidden, and says how to save it", async () => {

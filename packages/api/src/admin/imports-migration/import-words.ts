@@ -559,6 +559,8 @@ export const VALUE_WORDS = {
   next: "Next values",
   loading: "Loading values…",
   failed: "We couldn't load these values.",
+  hidden: "Values are hidden.",
+  showToMatch: "Switch Hide values off to match them.",
   reload: "Reload the import to see the latest values.",
   edited:
     "These rows have corrections. Review them before changing how values match.",

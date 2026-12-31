@@ -543,7 +543,7 @@ const WORK_PLACES: ReadonlySet<Place> = new Set([
 ]);
 
 const isWorkedOn = (place: Place, { plan }: ImportAnswer): boolean =>
-  WORK_PLACES.has(place) && (place === "columns" || plan !== null);
+  WORK_PLACES.has(place) && (place !== "review" || plan !== null);
 
 type Cell<Value> = ReturnType<typeof useState<Value>>;
 
@@ -1112,8 +1112,10 @@ export function useKeptStep(
 
   const place = placeOf(view, at, row?.isHeld === true);
 
-  const isOther =
-    at?.place !== place && (place === "columns" || at?.place !== "values");
+  const isPaused =
+    at?.place === "values" && (view.hidden || checkOf(view) !== null);
+
+  const isOther = at?.place !== place && !isPaused;
 
   const hasMovedOn =
     at !== undefined && WORK_PLACES.has(at.place) && isLeft(at, view);
@@ -1144,6 +1146,10 @@ export function useKeptStep(
     place,
     isPicked:
       at?.picked === true && at.place === place && at.revision === revision,
+    hidesValues:
+      at?.place === "values" &&
+      view.hidden &&
+      optionColumns({ ...view, hidden: false }).length > 0,
     pick: (next: Place) => {
       setAt({ place: next, revision, picked: true });
       setResetIn(undefined);

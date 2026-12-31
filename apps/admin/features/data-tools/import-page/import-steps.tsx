@@ -1165,9 +1165,14 @@ function OpenImport({
 
   const wasStopped = sending !== undefined && sending.at !== view.revision;
 
+  const saysHidden = kept.hidesValues && !stuckElsewhere.includes("values");
+
   const shownNews: readonly News[] = [
     news ?? (wasStopped ? SENDING_STOPPED : undefined),
     saves.told,
+    saysHidden
+      ? { happened: VALUE_WORDS.hidden, nextStep: VALUE_WORDS.showToMatch }
+      : undefined,
   ].filter((each) => each !== undefined);
 
   return (
