@@ -110,6 +110,8 @@ const commands = {
   place_import_legal_hold: legal,
   release_import_legal_hold: legal,
   list_import_legal_holds: legal,
+  prepare_import_reversal: ["imports.reverse"],
+  read_import_reversals: ["imports.view", "imports.prepare", "imports.reverse"],
 } satisfies Record<string, readonly DataToolsKey[]>;
 
 const needed = new Map<string, readonly DataToolsKey[]>(
@@ -173,6 +175,8 @@ const delegatedNames = new Set([
   "read_import_duplicates",
   "edit_import_problem_rows",
   "decide_import_review_rows",
+  "prepare_import_reversal",
+  "read_import_reversals",
 ]);
 
 const directInput = (

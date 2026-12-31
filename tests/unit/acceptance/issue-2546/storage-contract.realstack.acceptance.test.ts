@@ -331,6 +331,14 @@ const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
       "does not run as tenant_guard",
     ],
     [
+      "the statistics routine reading stored effects",
+      "private.analyze_import_effects_once()",
+      `create or replace function private.analyze_import_effects_once() returns void
+         language plpgsql security definer set search_path = '' as
+         $$ begin perform 1 from public.imports_migration_import_effects; end $$;`,
+      "does not run as tenant_guard",
+    ],
+    [
       "a function outside the guard",
       "public.acc2546_bypass()",
       `create function public.acc2546_bypass() returns bigint

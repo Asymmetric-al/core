@@ -2,6 +2,7 @@
 
 | Function                                                                                                                              | Security | EXECUTE grantees (exact)               |
 | ------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `private.analyze_import_effects_once()`                                                                                               | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.guard_import_reversal()`                                                                                                     | INVOKER  | `postgres` (owner)                     |
 | `private.guard_job_turn()`                                                                                                            | INVOKER  | `postgres` (owner)                     |
 | `private.guard_reversal_outcome()`                                                                                                    | INVOKER  | `postgres` (owner)                     |
@@ -46,5 +47,7 @@ Only the server can call the eight wrappers, because they name people and record
 `read_reversal_page`, `record_reversal_page` and `interrupt_reversal` need the current lease of the page. `read_reversal_job` changes nothing and needs no lease. `give_up_reversal` ends an attempt only when its request is a dead letter, was never taken, or is still held by the caller.
 
 The database works out the corrections of a page and their numbers. The worker sends one code for each correction, in the given order. A code that does not fit its correction is refused. No answer, step, log line or refusal contains an earlier value.
+
+`private.analyze_import_effects_once()` runs with the rights of its owner because only the owner of a table may analyse it. It takes no argument, reads and returns no row, and does nothing once the table has usable statistics. Prepare calls it before it stores a new attempt.
 
 The guard gains `SELECT` and `INSERT` on the five tables, and `UPDATE` only on the attempt and on a turn. No role deletes from them. Three triggers check each step of an attempt, each outcome and each turn, also for other writers.
