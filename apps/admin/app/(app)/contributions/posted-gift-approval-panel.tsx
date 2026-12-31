@@ -537,7 +537,7 @@ function ChangeRow({
     : (["approve", "reject"] as const);
 
   return (
-    <li className="flex flex-col gap-2 rounded-md border p-3">
+    <li className="flex flex-col gap-2 rounded-md border p-3 @max-2xs/gift-sheet:px-1">
       <p className="font-medium">
         {titles[request.action]}
         {proposed && <> · {proposed}</>}
@@ -598,6 +598,7 @@ function ChangeRow({
                 <Button
                   key={d}
                   type="button"
+                  size="multiline"
                   variant={d === "approve" ? "default" : "outline"}
                   disabled={
                     !confirmed || !validReason(reason) || decide.isPending

@@ -761,7 +761,8 @@ BEGIN
   effect := private.posted_change_effect(ctx.tenant_id, p_gift_id, p_action, p_proposal);
   -- The version names exactly what is shown: the change, the revision, every
   -- name and amount of the effect, and the refunds that wait.
-  RETURN effect || pg_catalog.jsonb_build_object(
+  -- A refund preview tells the waiting refunds under later. Nobody else is told.
+  RETURN (effect - 'waitingCents') || pg_catalog.jsonb_build_object(
     'giftId', gift.id,
     'currency', gift.currency,
     'revision', p_revision,

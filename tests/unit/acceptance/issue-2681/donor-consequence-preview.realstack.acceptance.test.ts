@@ -904,6 +904,19 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
         ).toMatchObject({ anonymous: { from: false, to: true } });
+
+        const requester = await ask(await staff(db, g.A, "mobilizer"), g, {
+          action: "anonymity_correction",
+          proposal: { anonymous: true },
+        });
+
+        expect(effectOf(requester)).toMatchObject({
+          anonymous: { from: false, to: true },
+        });
+        expect(
+          JSON.stringify(readCommand(requester.rows[0])),
+          "the waiting refund is told only in a refund preview",
+        ).not.toContain("waitingCents");
         expect(
           effectOf(
             await ask(g.admin, g, {
