@@ -674,7 +674,6 @@ BEGIN
   END IF;
 
   RETURN v_changes || pg_catalog.jsonb_build_object(
-    'waitingCents', v_gift.waiting,
     'receipt', private.receipt_change(
       v_receipt_reason,
       private.receipt_version_reason(
@@ -759,10 +758,11 @@ BEGIN
   END IF;
 
   effect := private.posted_change_effect(ctx.tenant_id, p_gift_id, p_action, p_proposal);
-  -- The version names exactly what is shown: the change, the revision, every
-  -- name and amount of the effect, and the refunds that wait.
-  -- A refund preview tells the waiting refunds under later. Nobody else is told.
-  RETURN (effect - 'waitingCents') || pg_catalog.jsonb_build_object(
+  -- The version names exactly what is shown: the change, the revision, and every
+  -- name and amount of the effect. It is a plain hash, so anything it covered
+  -- but did not show could be worked out from it. Only a refund preview tells
+  -- the refunds that wait, under later.
+  RETURN effect || pg_catalog.jsonb_build_object(
     'giftId', gift.id,
     'currency', gift.currency,
     'revision', p_revision,
