@@ -195,6 +195,11 @@ describe("picture permissions in the library and the picker", () => {
     );
     expect(screen.getByText(/hides this picture on Harbor/)).toBeTruthy();
     expect(
+      screen.getByText(
+        /description and caption stay on every page that uses it. If they name somebody, change them and publish the page again, or withdraw the page./,
+      ),
+    ).toBeTruthy();
+    expect(
       screen.getByText(/Other websites may still show this picture/),
     ).toBeTruthy();
     expect(screen.getByText(/Contain image/)).toBeTruthy();
@@ -226,7 +231,11 @@ describe("picture permissions in the library and the picker", () => {
         save={save}
       />,
     );
-    expect(screen.getByText(/Publish each page where you add it/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This picture may be shown. Publish each page where you add it. If a page stopped showing it, publish that page again.",
+      ),
+    ).toBeTruthy();
     click("Answer the questions");
     const warning = /hides this picture on Harbor/;
     expect(screen.queryByText(warning)).toBeNull();
@@ -238,6 +247,10 @@ describe("picture permissions in the library and the picker", () => {
     expect(screen.queryByText(warning)).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
     expect(screen.getByText(warning)).toBeTruthy();
+    expect(
+      screen.getByText(/confirm it and publish each affected page again/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/with a publisher/)).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
@@ -263,6 +276,32 @@ describe("picture permissions in the library and the picker", () => {
     expect(
       screen.getByText(/Ask a publisher to use Contain image/),
     ).toBeTruthy();
+  });
+
+  it("still warns a publisher about the safety withdrawal after an editor answered the questions", () => {
+    render(
+      <PictureRow
+        use={pictureUse.parse({
+          ...unanswered,
+          revision: 3,
+          source: "own",
+          safety: "no",
+          reason: "confirmation",
+          safetyWithdrawal: true,
+        })}
+        website="Harbor"
+        canPublish
+        save={save}
+      />,
+    );
+
+    const warning =
+      /withdrawn because somebody needs protection. Make sure that has changed before you confirm./;
+
+    expect(screen.getByText(warning)).toBeTruthy();
+    click("Answer the questions");
+    expect(screen.getByRole("checkbox")).toBeTruthy();
+    expect(screen.getByText(warning)).toBeTruthy();
   });
 
   it("warns about existing uses of an unanswered picture before saving a new answer", () => {

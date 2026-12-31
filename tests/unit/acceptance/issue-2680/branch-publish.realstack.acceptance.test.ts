@@ -430,6 +430,35 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
     },
   );
 
+  it("shows a picture that was withdrawn and confirmed again once its page moves with the parent", async () => {
+    const { first } = await branch();
+
+    const record = (revision: number, values: string) =>
+      answer(
+        run(
+          "authenticated",
+          author,
+          `select public.record_cms_picture_use(${scope},${lit(media)},${revision},${values}) as receipt`,
+        ),
+      );
+
+    const served = async () => {
+      const { rows } = await db.query<{ served: boolean }>(
+        "select private.cms_picture_served(tenant_id,site_id,locale,$1,release_id) as served from public.site_release_heads where doc_id=$2",
+        [media, team],
+      );
+
+      return rows;
+    };
+
+    await expect(served()).resolves.toEqual([{ served: true }]);
+    await record(1, "null,null,null,'withdraw','rights'");
+    await record(2, "'own',null,'no','confirm',null");
+    await expect(served()).resolves.toEqual([{ served: false }]);
+    await plan(root, "work", field(await review(), "digest"), first).publish();
+    await expect(served()).resolves.toEqual([{ served: true }]);
+  });
+
   it("moves exactly the released versions with media, screens the new address, and recovers the requested page after a lost reply", async () => {
     const { first, second, child } = await branch();
     const preview = await review();

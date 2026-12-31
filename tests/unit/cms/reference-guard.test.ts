@@ -433,7 +433,7 @@ test("keeps existing pictures while refusing an additional use by name with a ne
   };
 
   const inserted: Reference = { ...previous, path: "content.root.children.0" };
-  const req = await readingAs([{ id: MEDIA, tenant, alt: "Garden" }]);
+  const req = await readingAs([{ id: MEDIA, tenant, alt: "Garden, spring" }]);
   const scope = { tenant, site, asActor: true, previousPictures: [previous] };
 
   const check = vi
@@ -451,14 +451,19 @@ test("keeps existing pictures while refusing an additional use by name with a ne
   ).resolves.toEqual([
     {
       path: inserted.path,
+      label:
+        "“Garden spring” can’t be used here. We can’t check consent yet. Choose another picture.",
       message:
-        "“Garden” can’t be used here. We can’t check consent yet. Choose another picture.",
+        "“Garden, spring” can’t be used here. We can’t check consent yet. Choose another picture.",
     },
   ]);
   check.mockRejectedValueOnce(new Error("unavailable"));
   await expect(
     checkReferences(req, [previous, inserted], scope, check),
   ).resolves.toMatchObject([
-    { path: inserted.path, message: "We couldn’t check “Garden”. Try again." },
+    {
+      path: inserted.path,
+      message: "We couldn’t check “Garden, spring”. Try again.",
+    },
   ]);
 });

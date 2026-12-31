@@ -286,6 +286,48 @@ describe.skipIf(!ADMIN_URL)("pictures on one website", () => {
     ).resolves.toMatchObject({ code: "42501" });
   });
 
+  it("keeps the safety warning on one website until a publisher confirms that nobody needs protection", async () => {
+    const asset = await picture();
+    await record(asset, 0, {
+      action: "withdraw",
+      safety: null,
+      source: null,
+      reason: "safety",
+    });
+
+    const later = [
+      { answer: { actor: editor, action: "save" }, reason: "confirmation" },
+      { answer: { safety: "unsure" }, reason: "safety" },
+      {
+        answer: {
+          action: "withdraw",
+          safety: null,
+          source: null,
+          reason: "rights",
+        },
+        reason: "withdrawn",
+      },
+    ];
+
+    for (const [index, { answer, reason }] of later.entries()) {
+      await expect(record(asset, index + 1, answer)).resolves.toMatchObject({
+        rows: [{ result: { reason, safetyWithdrawal: true } }],
+      });
+    }
+
+    await expect(read(asset, other)).resolves.toMatchObject({
+      rows: [{ result: { safetyWithdrawal: false } }],
+    });
+    await expect(record(asset, 4)).resolves.toMatchObject({
+      rows: [{ result: { reason: "confirmed", safetyWithdrawal: false } }],
+    });
+    await expect(
+      record(asset, 5, { actor: editor, action: "save", source: "given" }),
+    ).resolves.toMatchObject({
+      rows: [{ result: { reason: "confirmation", safetyWithdrawal: false } }],
+    });
+  });
+
   it("keeps a confirmation when an editor saves the same answers and refuses an editor's withdrawal", async () => {
     const asset = await picture();
     await expect(record(asset, 0)).resolves.toMatchObject({ code: null });

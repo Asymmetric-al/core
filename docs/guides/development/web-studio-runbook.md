@@ -379,14 +379,27 @@ page’s website. You can also open the questions while choosing a picture.
   or someone needs protection. The last day includes the whole day in UTC.
   Web Studio cannot check consent yet. Keep identifying details and consent
   documents out of the library.
-- **Allowed**. Publish each affected page again after permission changes.
-  The same answer covers every placement on this website.
+- **Allowed**. The same answer covers every placement on this website. After a
+  break in permission, publish each affected page again. A page that moves with
+  the page above it counts as published again.
 
 An old live page can keep an unanswered picture until the next publish. Staff
 can still edit its text. Withdrawing permission stops new picture requests on
 this website, including checks for a saved copy. It leaves the file and the
 other websites alone. Use **Contain image** for an urgent restriction
 across websites. A copy someone already downloaded cannot be recalled.
+
+The picture’s description and caption stay on every page that uses it. If they
+name somebody, change them and publish the page again, or withdraw the page.
+
+A draft can keep a picture it already has. A picture that comes back into a draft
+counts as new, so it has to be allowed first:
+
+- **Undo removal** of a section pauses automatic saving and marks the picture.
+  Answer its questions, choose another picture or remove the section again.
+- Restoring an older version says only that there was a problem. Open that
+  version, answer the questions for its pictures in **Media** and restore it
+  again.
 
 ### Other failures
 

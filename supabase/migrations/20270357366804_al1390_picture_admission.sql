@@ -1,5 +1,7 @@
 -- AL-1390. Bind each new page's use to the exact answer. The existing
 -- picture route still admits independent profile and update uses.
+-- Order. Until the admin app of this release runs, a page with a picture can't be published, because
+-- the older app can't answer for the picture. Live pages keep their pictures.
 -- Recovery. A second run after commit fails at CREATE TABLE. Check all three functions and the
 -- binding trigger before repairing a missing ledger entry.
 -- Check begins

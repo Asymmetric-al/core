@@ -10,6 +10,7 @@ import {
 import { isServicePortRequest, serviceFind } from "../ports/service-port";
 import { unsupportedSection } from "../section-rules";
 import { idOf } from "./reference-id";
+import { withoutListBreaks } from "./refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { FieldRefusal } from "./refusal";
@@ -683,9 +684,15 @@ export async function checkReferences(
           const answer = byId.get(id);
 
           if (answer?.state !== "allowed") {
+            const message = pictureRefusal(
+              targets.get(id)?.alt,
+              answer?.reason,
+            );
+
             refusals.push({
               path,
-              message: pictureRefusal(targets.get(id)?.alt, answer?.reason),
+              message,
+              label: withoutListBreaks(message),
             });
           }
         }

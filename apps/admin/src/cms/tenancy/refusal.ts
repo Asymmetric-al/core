@@ -7,6 +7,13 @@ export type FieldRefusal = { path: string; message: string; label?: string };
 const TOAST_ITEM_SEPARATOR = ",";
 const NAVIGATION_LINK_PAGE = /^items\.(\d+)\.page$/;
 
+export function withoutListBreaks(label: string): string {
+  return label
+    .split(TOAST_ITEM_SEPARATOR)
+    .map((part) => part.trim())
+    .join(" ");
+}
+
 export function navigationLinkLabel(
   index: number,
   { name, field }: { name?: string; field?: string } = {},

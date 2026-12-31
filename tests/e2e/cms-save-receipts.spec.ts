@@ -303,6 +303,9 @@ async function exerciseEditor(
   await expect(title).toHaveValue(/^Receipt /);
   const status = page.locator("[data-web-studio-save-announcer] [role=status]");
   const restored = await stored(db, id);
+  await expect(
+    page.locator('[data-lexical-editor="true"]').first(),
+  ).toBeAttached();
   await page.clock.install();
   await page.context().setOffline(true);
 

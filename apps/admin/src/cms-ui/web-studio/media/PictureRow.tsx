@@ -27,22 +27,37 @@ const status = {
   blocked: "Blocked",
 };
 
-function protectEverywhere(canPublish: boolean) {
-  const next = canPublish
+function protectionSteps(canPublish: boolean) {
+  const words = canPublish
+    ? "change them and publish the page again, or withdraw the page."
+    : "ask a publisher to change them or withdraw the page.";
+
+  const everywhere = canPublish
     ? "Use Contain image in the media library to remove it everywhere."
     : "Ask a publisher to use Contain image in the media library to remove it everywhere.";
 
-  return `Other websites may still show this picture. ${next}`;
+  return `The picture’s description and caption stay on every page that uses it. If they name somebody, ${words} Other websites may still show this picture. ${everywhere}`;
 }
 
 function permissionAdvice(use: PictureUse, canPublish: boolean) {
-  if (use.reason === "withdrawn" && use.safetyWithdrawal) {
-    return `Permission was withdrawn because somebody needs protection. ${protectEverywhere(canPublish)}`;
+  const advice =
+    use.reason === "unanswered"
+      ? "Answer the questions about this picture first."
+      : pictureAdvice[use.reason];
+
+  if (!use.safetyWithdrawal) {
+    return advice;
   }
 
-  return use.reason === "unanswered"
-    ? "Answer the questions about this picture first."
-    : pictureAdvice[use.reason];
+  const warning = "Permission was withdrawn because somebody needs protection.";
+
+  if (use.reason === "withdrawn") {
+    return `${warning} ${protectionSteps(canPublish)}`;
+  }
+
+  return use.reason === "confirmation" && canPublish
+    ? `${warning} Make sure that has changed before you confirm.`
+    : `${warning} ${advice}`;
 }
 
 type RowProps = {
@@ -187,6 +202,10 @@ function Questions({
 
   const needsConfirmation = changed || initial.state !== "allowed";
 
+  const afterLapse = canPublish
+    ? "To show it again, confirm it and publish each affected page again."
+    : "Check permission with a publisher. If permission lapses, each affected page has to be published again.";
+
   const mayHide =
     (initial.state === "allowed" || initial.reason === "unanswered") &&
     changed &&
@@ -279,7 +298,7 @@ function Questions({
         <p role="status">
           Withdrawing permission hides this picture on {initial.website}.{" "}
           {values.reason === "safety"
-            ? protectEverywhere(canPublish)
+            ? protectionSteps(canPublish)
             : "Choose another picture for each page that uses it."}
         </p>
       )}
@@ -289,7 +308,7 @@ function Questions({
           it is live.{" "}
           {canPublish && eligible
             ? "Confirm before saving to keep it visible."
-            : "Check permission with a publisher. If permission lapses, republish each affected page."}
+            : afterLapse}
         </p>
       )}
       {error && (

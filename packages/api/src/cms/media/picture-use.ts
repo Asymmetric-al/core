@@ -67,7 +67,8 @@ export const pictureAdvice = {
   source: "Check where this picture comes from before using it.",
   safety: "Check who or what could be recognised before using it.",
   not_ready: "This picture isn’t ready. Choose another picture.",
-  confirmed: "This picture may be shown. Publish each page where you add it.",
+  confirmed:
+    "This picture may be shown. Publish each page where you add it. If a page stopped showing it, publish that page again.",
 } satisfies Record<PictureUse["reason"], string>;
 
 export function pictureRefusal(

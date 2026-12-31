@@ -50,13 +50,22 @@ CREATE TRIGGER keep_picture_answers BEFORE UPDATE OR DELETE ON private.cms_media
   FOR EACH ROW EXECUTE FUNCTION private.keep_picture_evidence();
 
 -- A missing or inaccessible target has no result. An unanswered one does.
+-- The warning after a safety withdrawal lasts until a publisher confirms that nobody needs protection.
 CREATE FUNCTION private.cms_picture_decision(p_tenant_id uuid,p_site_id uuid,p_locale text,p_asset_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object(
     'siteId',s.id, 'website',s.name, 'assetId',a.id, 'revision',coalesce(q.revision,0),
     'source',q.source, 'lastDay',to_char(q.last_day,'YYYY-MM-DD'), 'safety',q.safety,
     'continuousFromRevision',q.continuous_from_revision,
-    'safetyWithdrawal',coalesce(q.withdrawal_reason = 'safety',false),
+    'safetyWithdrawal',EXISTS (
+      SELECT FROM private.cms_media_site_uses w
+       WHERE w.tenant_id = p_tenant_id AND w.site_id = p_site_id
+         AND w.locale = p_locale AND w.asset_id = p_asset_id AND w.withdrawal_reason = 'safety'
+         AND NOT EXISTS (
+           SELECT FROM private.cms_media_site_uses c
+            WHERE c.tenant_id = w.tenant_id AND c.site_id = w.site_id
+              AND c.locale = w.locale AND c.asset_id = w.asset_id
+              AND c.revision > w.revision AND c.action = 'confirm' AND c.safety = 'no')),
     'reason',d.reason, 'state',CASE
       WHEN d.reason = 'confirmed' THEN 'allowed'
       WHEN d.reason IN ('not_ready','withdrawn','consent','expired') THEN 'blocked'
