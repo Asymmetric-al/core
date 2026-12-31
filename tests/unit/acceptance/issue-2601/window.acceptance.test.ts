@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   relativeDue,
@@ -8,9 +8,21 @@ import {
   reversalMoment,
   reversalUntil,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import { discoverProgramSuites } from "../../../../scripts/github/run-realstack-shard.mjs";
+import { memoryWorld } from "../issue-2557/memory-world";
+import { describeWindow, WINDOW } from "./window-scenarios";
 
 const NEW_YORK = "America/New_York";
-const WINDOW = 720 * 3_600_000;
+
+describeWindow("#2601 the date until which an import can be taken back", () =>
+  memoryWorld(),
+);
+
+test("#2601 runs the real-database suite in the integration job", () => {
+  expect(discoverProgramSuites()).toContain(
+    "tests/unit/acceptance/issue-2601/window.realstack.acceptance.test.ts",
+  );
+});
 
 describe("#2601 the words of the date", () => {
   it.each([

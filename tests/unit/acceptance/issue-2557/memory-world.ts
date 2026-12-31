@@ -642,8 +642,55 @@ const reviewOf = (stored: Stored) => {
     : { review_deadline: null, review_ended: false };
 };
 
+const reversalEndsAt = (from: string) =>
+  new Date(Date.parse(from) + REVIEW_TIME_MS).toISOString();
+
+const reversalDeadlineOf = (stored: Stored) => {
+  const { row, reviewSavedAt } = stored;
+
+  const wrote =
+    row.part_saved ||
+    savedPart(stored) ||
+    row.written_count + row.filled_in_count + row.kept_saved_count > 0;
+
+  const ended =
+    row.status === "done" || (row.status === "needs_attention" && wrote)
+      ? row.finished_at
+      : null;
+
+  const from = reviewSavedAt ?? ended;
+
+  return from === null ? undefined : reversalEndsAt(from);
+};
+
+const datedOnce = (stored: Stored): Stored => {
+  let { row } = stored;
+
+  return Object.defineProperty(stored, "row", {
+    get: () => row,
+    set: (next: Row) => {
+      row = next;
+      stored.reversalDeadline ??= reversalDeadlineOf(stored);
+    },
+  });
+};
+
+const endedAt = (stored: Stored, moment: string) => {
+  const { row, firstFinishedAt, reversalDeadline } = stored;
+
+  if (
+    row.finished_at !== null &&
+    firstFinishedAt === undefined &&
+    reversalDeadline === reversalEndsAt(row.finished_at)
+  ) {
+    stored.reversalDeadline = reversalEndsAt(moment);
+  }
+
+  stored.row = { ...row, finished_at: moment };
+};
+
 const summaryOf = (stored: Stored) => {
-  const { row } = stored;
+  const { row, reversalDeadline } = stored;
 
   const open =
     (row.new_count ?? 0) +
@@ -656,22 +703,10 @@ const summaryOf = (stored: Stored) => {
 
   const finished = row.finished_at !== null;
 
-  const saved =
-    row.part_saved ||
-    savedPart(stored) ||
-    row.written_count + row.filled_in_count + row.kept_saved_count > 0;
-
-  const reversalFrom =
-    saved && row.finished_at
-      ? (stored.firstFinishedAt ?? row.finished_at)
-      : stored.reviewSavedAt;
-
   return {
     ...reviewOf(stored),
     finished_at: row.finished_at,
-    reversal_deadline: reversalFrom
-      ? new Date(Date.parse(reversalFrom) + REVIEW_TIME_MS).toISOString()
-      : null,
+    reversal_deadline: reversalDeadline ?? null,
     outcomes:
       row.confirmed_at === null
         ? null
@@ -815,6 +850,7 @@ const NOT_MAPPED = { confirmed: false, columns: [] };
 export interface Stored extends Reviewed {
   reviewSavedAt?: string;
   firstFinishedAt?: string;
+  reversalDeadline?: string | undefined;
   resumeFirst?: number;
   resumePartRows?: number;
   resumeShift?: number;
@@ -4586,7 +4622,7 @@ export function memoryWorld(
         return answer("existing", known);
       }
 
-      const stored: Stored = {
+      const stored = datedOnce({
         row: {
           tenant_id: tenant,
           id: operation,
@@ -4648,7 +4684,7 @@ export function memoryWorld(
         duplicates: new Map(),
         leftOut: new Map(),
         omittedRows: new Set(),
-      };
+      });
 
       imports.set(`${tenant}/${operation}`, stored);
       recordStep(stored, operation, "draft_started");
@@ -5121,7 +5157,7 @@ export function memoryWorld(
     finishAt: async (importId, moment) => {
       for (const stored of imports.values()) {
         if (stored.row.id === importId && stored.row.finished_at !== null) {
-          stored.row = { ...stored.row, finished_at: moment.toISOString() };
+          endedAt(stored, moment.toISOString());
         }
       }
 
