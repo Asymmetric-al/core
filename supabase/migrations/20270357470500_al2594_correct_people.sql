@@ -163,7 +163,8 @@ AS $function$
      SELECT i, (SELECT EXISTS (
                   SELECT FROM public.imports_migration_reversal_outcomes AS o
                    WHERE o.tenant_id = i.tenant_id AND o.environment = i.environment AND o.import_id = i.import_id
-                     AND o.reversal_id = i.reversal_id AND o.item_no = i.item_no)) AS done
+                     AND o.reversal_id = i.reversal_id AND o.item_no BETWEEN i.item_no AND i.item_no
+                   ORDER BY o.item_no LIMIT 1)) AS done
        FROM public.imports_migration_reversal_items AS i
       WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
         AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
@@ -284,13 +285,17 @@ BEGIN
   v_items := ARRAY(
     SELECT i
       FROM public.imports_migration_reversal_items AS i
+      LEFT JOIN LATERAL (
+        SELECT true AS done
+          FROM public.imports_migration_reversal_outcomes AS o
+         WHERE o.tenant_id = p_attempt.tenant_id AND o.environment = p_attempt.environment
+           AND o.import_id = p_attempt.import_id AND o.reversal_id = p_attempt.reversal_id
+           AND o.item_no BETWEEN i.item_no AND i.item_no
+         ORDER BY o.item_no LIMIT 1) AS o ON true
      WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
        AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id AND i.bucket = 'now'
        AND (i.work_rank, i.item_no) > (p_attempt.work_rank, p_attempt.work_no)
-       AND NOT EXISTS (
-         SELECT FROM public.imports_migration_reversal_outcomes AS o
-          WHERE o.tenant_id = i.tenant_id AND o.environment = i.environment AND o.import_id = i.import_id
-            AND o.reversal_id = i.reversal_id AND o.item_no = i.item_no)
+       AND o.done IS NULL
      ORDER BY i.work_rank, i.item_no LIMIT p_size);
   IF pg_catalog.cardinality(v_items) = 0 THEN
     RAISE EXCEPTION 'imports: no correction of this attempt is left' USING ERRCODE = '55000';

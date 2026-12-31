@@ -174,11 +174,8 @@ CREATE TABLE public.imports_migration_reversal_items (
   external_id uuid CHECK (external_id <> '00000000-0000-0000-0000-000000000000'),
   retention_class public.imports_migration_retention_class NOT NULL CHECK (retention_class = 'run_evidence'),
   PRIMARY KEY (tenant_id, environment, import_id, reversal_id, item_no),
-  CONSTRAINT imports_migration_reversal_items_page_key UNIQUE (tenant_id, environment, import_id, reversal_id, page_key),
-  CONSTRAINT imports_migration_reversal_items_effect_key
-    UNIQUE (tenant_id, environment, import_id, reversal_id, row_number, ordinal),
-  CONSTRAINT imports_migration_reversal_items_external_key
-    UNIQUE (tenant_id, environment, import_id, reversal_id, family, external_id),
+  CONSTRAINT imports_migration_reversal_items_page_key
+    UNIQUE (page_key, tenant_id, environment, import_id, reversal_id),
   FOREIGN KEY (tenant_id, environment, import_id)
     REFERENCES public.imports_migration_imports (tenant_id, environment, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, environment, import_id, reversal_id)
@@ -219,9 +216,18 @@ CREATE TABLE public.imports_migration_reversal_items (
       WHEN 'owner' THEN reason = 'owner_correction' END
     END, false))
 );
+-- Only the primary key keeps the unpredicated (tenant_id, environment, import_id, reversal_id) prefix:
+-- without statistics, PostgreSQL's own foreign-key check otherwise picks any other index with that prefix.
+CREATE UNIQUE INDEX imports_migration_reversal_items_effect_key
+  ON public.imports_migration_reversal_items (tenant_id, environment, import_id, reversal_id, row_number, ordinal)
+  WHERE row_number IS NOT NULL;
+CREATE UNIQUE INDEX imports_migration_reversal_items_external_key
+  ON public.imports_migration_reversal_items (tenant_id, environment, import_id, reversal_id, family, external_id)
+  WHERE external_id IS NOT NULL;
 CREATE INDEX imports_migration_reversal_items_work_idx
   ON public.imports_migration_reversal_items
-  (tenant_id, environment, import_id, reversal_id, bucket, work_rank, item_no);
+  (tenant_id, environment, import_id, reversal_id, work_rank, item_no)
+  WHERE bucket = 'now';
 
 CREATE TABLE public.imports_migration_reversal_outcomes (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -588,34 +594,43 @@ CREATE TRIGGER imports_migration_import_reversals_forward_only
 ALTER TABLE public.imports_migration_import_reversals
   ENABLE ALWAYS TRIGGER imports_migration_import_reversals_forward_only;
 
--- An outcome belongs to a correction that was to be made, and to the chunk that runs now.
+-- An outcome belongs to a correction that was to be made, and to the chunk that runs now. The item is read
+-- by its primary key without filtering by bucket, so the plan never falls back to the work index without stats.
 CREATE FUNCTION private.guard_reversal_outcome()
  RETURNS trigger
  LANGUAGE plpgsql
  SET search_path TO ''
 AS $function$
+DECLARE
+  v_item record;
+  v_fits boolean;
 BEGIN
-  IF NOT EXISTS (
-    SELECT FROM public.imports_migration_reversal_items AS i
-      JOIN public.imports_migration_import_reversals AS a
-        ON a.tenant_id = i.tenant_id AND a.environment = i.environment AND a.import_id = i.import_id
-       AND a.reversal_id = i.reversal_id
-     WHERE i.tenant_id = NEW.tenant_id AND i.environment = NEW.environment AND i.import_id = NEW.import_id
-       AND i.reversal_id = NEW.reversal_id AND i.item_no = NEW.item_no AND i.bucket = 'now'
-       AND a.state = 'running' AND a.generation = NEW.generation AND a.next_chunk = NEW.chunk
-       AND a.acting_user = NEW.actor_id
-       AND CASE NEW.code
-             WHEN 'restored' THEN i.action = 'restore'
-             WHEN 'removed' THEN i.action = 'remove'
-             WHEN 'person_archived' THEN i.action = 'archive_person'
-             WHEN 'household_archived' THEN i.action = 'archive_household'
-             WHEN 'trashed' THEN i.action = 'trash'
-             WHEN 'revised' THEN i.action = 'private_revision'
-             WHEN 'edited' THEN true
-             WHEN 'referenced' THEN i.family = 'website'
-             WHEN 'scheduled_or_candidate' THEN i.family = 'website'
-             WHEN 'released' THEN i.family = 'website'
-             ELSE i.family = 'people' END) THEN
+  SELECT i.bucket, i.action, i.family
+    INTO v_item
+    FROM public.imports_migration_reversal_items AS i
+   WHERE i.tenant_id = NEW.tenant_id AND i.environment = NEW.environment AND i.import_id = NEW.import_id
+     AND i.reversal_id = NEW.reversal_id AND i.item_no BETWEEN NEW.item_no AND NEW.item_no
+   ORDER BY i.item_no LIMIT 1;
+
+  v_fits := FOUND AND v_item.bucket = 'now' AND CASE NEW.code
+      WHEN 'restored' THEN v_item.action = 'restore'
+      WHEN 'removed' THEN v_item.action = 'remove'
+      WHEN 'person_archived' THEN v_item.action = 'archive_person'
+      WHEN 'household_archived' THEN v_item.action = 'archive_household'
+      WHEN 'trashed' THEN v_item.action = 'trash'
+      WHEN 'revised' THEN v_item.action = 'private_revision'
+      WHEN 'edited' THEN true
+      WHEN 'referenced' THEN v_item.family = 'website'
+      WHEN 'scheduled_or_candidate' THEN v_item.family = 'website'
+      WHEN 'released' THEN v_item.family = 'website'
+      ELSE v_item.family = 'people' END
+    AND EXISTS (
+      SELECT FROM public.imports_migration_import_reversals AS a
+       WHERE a.tenant_id = NEW.tenant_id AND a.environment = NEW.environment AND a.import_id = NEW.import_id
+         AND a.reversal_id = NEW.reversal_id AND a.state = 'running' AND a.generation = NEW.generation
+         AND a.next_chunk = NEW.chunk AND a.acting_user = NEW.actor_id);
+
+  IF v_fits IS NOT TRUE THEN
     RAISE EXCEPTION 'imports: the outcome does not fit its correction' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
@@ -992,7 +1007,7 @@ BEGIN
              FILTER (WHERE e.kind = 'address_ended') AS ended_at
       FROM effects AS e
      GROUP BY e.place
-  ), units AS (
+  ), units AS MATERIALIZED (
     SELECT g.place, g.covered, g.ended, l.row_number, l.ordinal, l.kind, l.record_id, l.field_key, l.parent_id,
            l.restores, coalesce(a.item_id, l.item_id) AS item_id, coalesce(a.write_id, l.write_id) AS write_id,
            r.before_state, r.before_write_id, m.write_id AS main_write, m.before_state AS main_state,
@@ -1060,7 +1075,8 @@ BEGIN
             FROM (
               SELECT k.record_id, k.item_id, k.write_order
                 FROM public.imports_migration_import_effects AS k
-               WHERE k.tenant_id = p_attempt.tenant_id AND k.environment = p_attempt.environment
+               WHERE u.target = 'household'
+                 AND k.tenant_id = p_attempt.tenant_id AND k.environment = p_attempt.environment
                  AND k.import_id = p_attempt.import_id AND k.kind = 'household_linked'
                  AND k.parent_id BETWEEN u.item_id AND u.item_id AND k.write_order <= p_attempt.through_write
                ORDER BY k.parent_id
