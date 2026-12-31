@@ -16,7 +16,7 @@
 -- committed, a second run stops at CREATE FUNCTION (42723) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regprocedure('public.agent_can_view_accounting(bytea,text)') IS NOT NULL;
--- Down: rollback_20270357366738_al2898_agent_endpoint_proof.sql.
+-- Down: rollback_20270357366767_al2898_agent_endpoint_proof.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

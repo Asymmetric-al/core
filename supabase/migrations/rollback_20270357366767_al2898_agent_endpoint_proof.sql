@@ -1,4 +1,4 @@
--- Rollback of 20270357366738_al2898_agent_endpoint_proof.sql. Operator use only; the migration runner
+-- Rollback of 20270357366767_al2898_agent_endpoint_proof.sql. Operator use only; the migration runner
 -- never applies it. Run it only when no server that serves the endpoint for agents is live. It
 -- removes no data. If it stops at lock_timeout it has changed nothing: run it again.
 BEGIN;

@@ -117,7 +117,7 @@ const AGENT_PROOF = "20270357366430_al2898_begin_agent_command.sql";
 
 const AGENT_READS = "20270357366440_al2898_agent_reads.sql";
 
-const ENDPOINT_PROOF = "20270357366738_al2898_agent_endpoint_proof.sql";
+const ENDPOINT_PROOF = "20270357366767_al2898_agent_endpoint_proof.sql";
 
 export const agentReadsForward = () =>
   [AGENT_READS, ENDPOINT_PROOF]
