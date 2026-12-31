@@ -67,8 +67,33 @@ const names = vi.hoisted((): NameLookup => ({
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Tunnel tests must record name and public-path admission separately from the outbound envelope, whose exact destination and request count are asserted.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    rpc: (fn: string, args: { p_host: string; p_path?: string | null }) => ({
+    rpc: (
+      fn: string,
+      args: { p_host: string; p_path?: string | null; p_label?: string },
+    ) => ({
       abortSignal: async () => {
+        if (args.p_label !== undefined) {
+          names.asked.push({ fn, host: args.p_label });
+          const state = names.state[args.p_label] ?? "gone";
+
+          if (state === "unavailable") {
+            return { data: null, error: { message: "lookup failed" } };
+          }
+
+          return {
+            data:
+              state === "gone"
+                ? []
+                : [
+                    {
+                      tenant_id: "00000000-0000-4000-8000-000000000001",
+                      display_name: "Hope Mission",
+                    },
+                  ],
+            error: null,
+          };
+        }
+
         names.asked.push(
           fn === "admit_public_request_v2"
             ? { fn, host: args.p_host, path: args.p_path }
@@ -408,6 +433,59 @@ describe("what the error tunnel answers from the project", () => {
     upstream.answer = answer;
     await expectEmpty(await tunnel.POST(post(envelope())), 502);
     expect(upstream.calls).toHaveLength(1);
+  });
+});
+
+describe("the donor tunnel on an organization's own donor address", () => {
+  const OWN = "https://hope.donor.asymmetric.al";
+
+  const send = async () =>
+    await tunnel.POST(
+      post(envelope(), { origin: OWN }, `${OWN}/api/monitoring`),
+    );
+
+  beforeEach(() => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+  });
+
+  it("forwards from an address that an organization holds", async () => {
+    names.state = { hope: "admitted" };
+    await expectEmpty(await send(), 200);
+    expect(upstream.calls).toHaveLength(1);
+    expect(names.asked).toEqual([
+      { fn: "resolve_donor_account_name", host: "hope" },
+    ]);
+  });
+
+  it.each(["gone", "unavailable"] as const)(
+    "refuses an address whose lookup answers %s",
+    async (state) => {
+      names.state = { hope: state };
+      await expectEmpty(await send(), 403);
+      expect(upstream.calls).toEqual([]);
+    },
+  );
+
+  it("refuses a deeper donor name while no zone is set, and asks nothing", async () => {
+    for (const zone of [undefined, "donor.example.org"]) {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", zone);
+      names.state = { hope: "admitted" };
+      await expectEmpty(await send(), 403);
+    }
+
+    expect(upstream.calls).toEqual([]);
+    expect(names.asked).toEqual([]);
+  });
+
+  it("asks nothing for the bare address", async () => {
+    const bare = "https://donor.asymmetric.al";
+    await expectEmpty(
+      await tunnel.POST(
+        post(envelope(), { origin: bare }, `${bare}/api/monitoring`),
+      ),
+      200,
+    );
+    expect(names.asked).toEqual([]);
   });
 });
 

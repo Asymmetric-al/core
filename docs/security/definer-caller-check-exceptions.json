@@ -1,7 +1,8 @@
 {
-  "description": "Reviewed request-callable SECURITY DEFINER functions that legitimately resolve no caller identity because they serve anonymous public website routing, giving discovery, or published site release reads. The catalog gate (scripts/verify/tenant-rls-catalog.mjs, docs/security/tenant-guard.md, CI gates) fails any unlisted request-callable definer that calls no approved caller-resolution helper and fails any entry whose function is removed, no longer a definer, closed to request roles, or now calls an approved helper, so this list only shrinks.",
+  "description": "Reviewed request-callable SECURITY DEFINER functions that legitimately resolve no caller identity because they serve anonymous public website routing, giving discovery, published site release reads, or the lookup of an organization's donor account address before sign-in. The catalog gate (scripts/verify/tenant-rls-catalog.mjs, docs/security/tenant-guard.md, CI gates) fails any unlisted request-callable definer that calls no approved caller-resolution helper and fails any entry whose function is removed, no longer a definer, closed to request roles, or now calls an approved helper, so this list only shrinks. Its one reviewed addition is the donor account address lookup (28 December 2026).",
   "reasons": {
     "public-host-routing": "Anonymous public host routing and website hand-off lookups that resolve an active claimed host or Site rather than a signed-in caller.",
+    "donor-account-routing": "Anonymous lookup of the one organization behind an exact donor account address label, before anybody is signed in; the label is neither a claimed host nor a Site.",
     "public-giving-discovery": "Anonymous public checkout configuration and fund discovery reads resolved by an active claimed website host and returning only public display fields.",
     "public-site-releases": "Anonymous public site release admission, page, frame, menu, and media reads resolved by an active claimed website host and returning only published public content."
   },
@@ -15,6 +16,11 @@
       "function": "public.resolve_home_host(p_host text)",
       "group": "public-host-routing",
       "reason": "Resolves an active public website host to its organization's active donor-account redirect host without reading caller state."
+    },
+    {
+      "function": "public.resolve_donor_account_name(p_label text)",
+      "group": "donor-account-routing",
+      "reason": "Resolves one exact donor account address label to its organization's id and display name before any user session exists."
     },
     {
       "function": "public.check_website_hand_off(p_site_id uuid, p_host text)",

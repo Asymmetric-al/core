@@ -402,7 +402,17 @@ export const REQUIRED_CORE_SURFACES = Object.freeze([
   "staff",
 ]);
 
+const ACCOUNT_ZONE_KEY = "donor_account_zone";
+
+export const ACCOUNT_ZONE_SUFFIXES = Object.freeze([
+  "asymmetric.al",
+  "asymmetrical.org",
+]);
+
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+const MAX_HOST_LENGTH = 253;
+const MAX_ACCOUNT_ZONE_LENGTH = MAX_HOST_LENGTH - 64;
 
 const CORE_SURFACE_HOSTS_EXISTS_SQL = `SELECT json_build_object(
   'exists', to_regclass('private.core_surface_hosts') IS NOT NULL
@@ -410,7 +420,7 @@ const CORE_SURFACE_HOSTS_EXISTS_SQL = `SELECT json_build_object(
 
 const CORE_SURFACE_HOSTS_ROWS_SQL = `SELECT json_build_object(
   'rows', coalesce(
-    json_agg(json_build_object('surface', surface, 'host', host) ORDER BY surface),
+    json_agg(json_build_object('surface', surface, 'host', host, 'account_zone', account_zone) ORDER BY surface),
     '[]'::json
   )
 )::text FROM private.core_surface_hosts;`;
@@ -419,7 +429,7 @@ const CORE_SURFACE_HOSTS_STEP =
   'docs/ops/release-job.md, "The Core surface hosts"';
 
 const CORE_SURFACE_HOSTS_READ_SQL =
-  "SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;";
+  "SELECT surface, host, account_zone FROM private.core_surface_hosts ORDER BY surface;";
 
 const CORE_SURFACE_HOSTS_NEXT = `This release stopped after the Supabase migrations, before the CMS role passwords, Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Fix the cause, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; the write is idempotent (${CORE_SURFACE_HOSTS_STEP}).`;
 
@@ -500,6 +510,38 @@ export function coreSurfaceHostProblem(host, marker) {
   return null;
 }
 
+function dnsHostProblem(host, maxLength) {
+  return (
+    coreSurfaceHostProblem(host, "production") ??
+    (host.length <= maxLength &&
+    host.split(".").every((label) => DNS_LABEL.test(label))
+      ? null
+      : `host "${host}" must be a lower-case DNS name of up to ${maxLength} characters with labels of 1 to 63 letters, digits or interior hyphens`)
+  );
+}
+
+function accountZoneProblem(zone, hosts) {
+  const problem = dnsHostProblem(zone, MAX_ACCOUNT_ZONE_LENGTH);
+
+  if (problem !== null) {
+    return problem;
+  }
+
+  if (!ACCOUNT_ZONE_SUFFIXES.some((suffix) => zone.endsWith(`.${suffix}`))) {
+    return `host "${zone}" must end in ${ACCOUNT_ZONE_SUFFIXES.map((suffix) => `.${suffix}`).join(" or ")}: the donor app serves organizations' addresses below no other name`;
+  }
+
+  const inside = hosts.find(
+    ({ surface, host }) =>
+      host.endsWith(`.${zone}`) ||
+      (host === zone && surface !== "donor_account"),
+  );
+
+  return inside
+    ? `host "${zone}" must not contain the ${inside.surface} host ${inside.host}; only the donor_account host itself may be the zone`
+    : null;
+}
+
 export function coreSurfaceHostsFor({ environment, file }) {
   const entry =
     file !== null &&
@@ -526,7 +568,11 @@ export function coreSurfaceHostsFor({ environment, file }) {
   }
 
   const problems = Object.keys(entry)
-    .filter((surface) => !REQUIRED_CORE_SURFACES.includes(surface))
+    .filter(
+      (surface) =>
+        surface !== ACCOUNT_ZONE_KEY &&
+        !REQUIRED_CORE_SURFACES.includes(surface),
+    )
     .map((surface) => `unexpected surface "${surface}"`);
 
   const hosts = [];
@@ -539,17 +585,24 @@ export function coreSurfaceHostsFor({ environment, file }) {
 
     const host = entry[surface];
 
-    const problem =
-      coreSurfaceHostProblem(host, "production") ??
-      (host.length <= 253 &&
-      host.split(".").every((label) => DNS_LABEL.test(label))
-        ? null
-        : `host "${host}" must be a lower-case DNS name of up to 253 characters with labels of 1 to 63 letters, digits or interior hyphens`);
+    const problem = dnsHostProblem(host, MAX_HOST_LENGTH);
 
     if (problem === null) {
-      hosts.push(Object.freeze({ surface, host }));
+      hosts.push({ surface, host });
     } else {
       problems.push(`surface ${surface}: ${problem}`);
+    }
+  }
+
+  if (Object.hasOwn(entry, ACCOUNT_ZONE_KEY)) {
+    const zone = entry[ACCOUNT_ZONE_KEY];
+    const problem = accountZoneProblem(zone, hosts);
+    const donor = hosts.find(({ surface }) => surface === "donor_account");
+
+    if (problem !== null) {
+      problems.push(`${ACCOUNT_ZONE_KEY}: ${problem}`);
+    } else if (donor) {
+      donor.accountZone = zone;
     }
   }
 
@@ -559,7 +612,7 @@ export function coreSurfaceHostsFor({ environment, file }) {
     );
   }
 
-  return Object.freeze(hosts);
+  return Object.freeze(hosts.map((pair) => Object.freeze(pair)));
 }
 
 function readCoreSurfaceHostRows({ databaseUrl, query }) {
@@ -614,16 +667,26 @@ export function checkCoreSurfaceHosts({
     } else if (found.has(surface)) {
       problems.push(`more than one row for surface ${surface}`);
     } else {
-      found.set(surface, row?.host);
+      found.set(surface, row);
     }
   }
 
-  for (const { surface, host } of expected) {
+  for (const { surface, host, accountZone = null } of expected) {
     if (!found.has(surface)) {
       problems.push(`${surface}: expected ${host}, found no row`);
-    } else if (found.get(surface) !== host) {
+      continue;
+    }
+
+    const row = found.get(surface);
+    const zone = row?.account_zone ?? null;
+
+    if (row?.host !== host) {
+      problems.push(`${surface}: expected ${host}, found ${row?.host}`);
+    }
+
+    if (zone !== accountZone) {
       problems.push(
-        `${surface}: expected ${host}, found ${found.get(surface)}`,
+        `${surface}: expected ${accountZone === null ? "no account zone" : `the account zone ${accountZone}`}, found ${zone ?? "none"}`,
       );
     }
   }
@@ -635,7 +698,7 @@ export function checkCoreSurfaceHosts({
   }
 
   log(
-    `Core surface hosts: verified ${expected.map(({ surface, host }) => `${surface} ${host}`).join(", ")} for the ${environment} release.`,
+    `Core surface hosts: verified ${expected.map(({ surface, host, accountZone }) => `${surface} ${host}${accountZone ? ` with the account zone ${accountZone}` : ""}`).join(", ")} for the ${environment} release.`,
   );
 
   return rows;
@@ -672,6 +735,14 @@ export function writeCoreSurfaceHosts({
 
   const current = new Map(before.map((row) => [row?.surface, row?.host]));
 
+  const accountZone =
+    hosts.find(({ surface }) => surface === "donor_account")?.accountZone ??
+    null;
+
+  const oldZone =
+    before.find((row) => row?.surface === "donor_account")?.account_zone ??
+    null;
+
   const moves = hosts.flatMap(({ surface, host }) => {
     const old = current.get(surface);
 
@@ -691,23 +762,29 @@ export function writeCoreSurfaceHosts({
       ? ""
       : `The planned ${moves.length === 1 ? "move" : "moves"} (${moves.map(({ surface, old, host }) => `${surface} from ${old} to ${host}`).join("; ")}) may or may not be live: read the mapping with "${CORE_SURFACE_HOSTS_READ_SQL}" before acting on ${moves.length === 1 ? "it" : "them"}. `;
 
+  const variables = Object.fromEntries(
+    hosts.map(({ surface, host }) => [
+      `RELEASE_CORE_HOST_${surface.toUpperCase()}`,
+      host,
+    ]),
+  );
+
+  if (accountZone !== null) {
+    variables.RELEASE_CORE_ACCOUNT_ZONE = accountZone;
+  }
+
   try {
     run({
       databaseUrl: settings.databaseUrl,
       label: "write the Core surface hosts",
-      variables: Object.fromEntries(
-        hosts.map(({ surface, host }) => [
-          `RELEASE_CORE_HOST_${surface.toUpperCase()}`,
-          host,
-        ]),
-      ),
-      sql: `${hosts.map(({ surface }) => `\\getenv ${surface} RELEASE_CORE_HOST_${surface.toUpperCase()}`).join("\n")}
+      variables,
+      sql: `${hosts.map(({ surface }) => `\\getenv ${surface} RELEASE_CORE_HOST_${surface.toUpperCase()}`).join("\n")}${accountZone === null ? "" : "\n\\getenv account_zone RELEASE_CORE_ACCOUNT_ZONE"}
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-INSERT INTO private.core_surface_hosts AS h (surface, host)
-VALUES ${hosts.map(({ surface }) => `('${surface}', :'${surface}')`).join(", ")}
-ON CONFLICT (surface) DO UPDATE SET host = excluded.host
-  WHERE h.host IS DISTINCT FROM excluded.host;
+INSERT INTO private.core_surface_hosts AS h (surface, host, account_zone)
+VALUES ${hosts.map(({ surface }) => `('${surface}', :'${surface}', ${surface === "donor_account" && accountZone !== null ? ":'account_zone'" : "NULL"})`).join(", ")}
+ON CONFLICT (surface) DO UPDATE SET host = excluded.host, account_zone = excluded.account_zone
+  WHERE (h.host, h.account_zone) IS DISTINCT FROM (excluded.host, excluded.account_zone);
 COMMIT;`,
     });
   } catch (error) {
@@ -739,6 +816,18 @@ COMMIT;`,
   for (const { surface, old, host } of moves) {
     log(
       `Core surface host ${surface} moved from ${old} to ${host}: every link, landing and pending invitation issued on ${old} stops working; issue each invitation pending on ${old} again, whatever its delivery status (${CORE_SURFACE_HOSTS_STEP}).`,
+    );
+  }
+
+  if (oldZone !== null && oldZone !== accountZone) {
+    log(
+      `Donor account zone taken out: links issued below ${oldZone} stop working (${CORE_SURFACE_HOSTS_STEP}).`,
+    );
+  }
+
+  if (accountZone !== null && oldZone !== accountZone) {
+    log(
+      `Donor account zone written: new donor links lead below ${accountZone}, and those issued before on the shared address work until they expire (${CORE_SURFACE_HOSTS_STEP}).`,
     );
   }
 

@@ -144,13 +144,26 @@ describe("checkout payment read", () => {
     });
   }
 
-  it.each(["signed in", "signed out"])(
+  const account = randomUUID();
+
+  it.each([
+    { session: "signed in", organization: undefined, older: false },
+    { session: "signed out", organization: undefined, older: false },
+    { session: "signed in", organization: account, older: false },
+    { session: "signed in", organization: "unreadable", older: false },
+    { session: "signed in", organization: account, older: true },
+    { session: "signed out", organization: account, older: true },
+    { session: "signed in", organization: "unreadable", older: true },
+  ])(
     "reads only this monthly payment without spending an intake attempt (%s)",
-    async (session) => {
+    async ({ session, organization, older }) => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+
       const { createPaymentStateHandler } =
         await import("../../../../../packages/api/src/donate/guest/payment-handler");
 
       const signed = session === "signed in";
+      const readable = signed && organization !== "unreadable";
       const commands: unknown[] = [];
 
       const read = createPaymentStateHandler({
@@ -163,26 +176,33 @@ describe("checkout payment read", () => {
         },
       });
 
-      const response = await read(
-        request(host, {
+      const payment = request(
+        organization ? "hope.donor.asymmetric.al" : host,
+        {
           key,
-          intakeId,
+          ...(older ? { paymentIntentId: "pi_1" } : { intakeId }),
           monthly: true,
           target: { kind: "missionary", id: worker },
-        }),
+        },
       );
 
+      if (organization) {
+        payment.headers.set("x-asym-account-tenant", organization);
+      }
+
+      const response = await read(payment);
+
       expect(commands).toEqual(
-        signed
+        readable
           ? [
               [
                 "checkout_payment_state",
                 {
-                  p_host: host,
+                  p_host: payment.headers.get("host"),
                   p_key: key,
-                  p_intake_id: intakeId,
-                  p_payment_intent: null,
-                  p_account_organization: null,
+                  p_intake_id: older ? null : intakeId,
+                  p_payment_intent: older ? "pi_1" : null,
+                  p_account_organization: organization ?? null,
                   p_monthly: true,
                   p_user_id: actor.user_id,
                   p_fund_id: null,
@@ -193,7 +213,7 @@ describe("checkout payment read", () => {
           : [],
       );
       await expect(response.json()).resolves.toEqual({
-        state: signed ? "paid" : "pending",
+        state: readable ? "paid" : "pending",
       });
       expect(response.headers.get("cache-control")).toContain("no-store");
     },

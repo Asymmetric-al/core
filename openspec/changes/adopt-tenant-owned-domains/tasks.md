@@ -117,7 +117,9 @@ package and returns to the owner.
       a person with donor memberships in several organizations (not refused: the
       designation decides) and a signed-in person with no donor membership in
       the designation's organization (ruled in the brief of N5 part 2; refused
-      until it is); guest giving on the organization's public website is
+      until it is); on an organization's own donor account address a designation
+      of another organization is refused like an unknown one (`design.md`,
+      amendment of 28 December 2026); guest giving on the organization's public website is
       unchanged; (c) five separate tested refusals on every organization-owned
       host (active or inactive): (1) the login page (and registration/recovery
       sign-in screens), (2) the auth callback (`/auth/callback`), (3) every

@@ -28,14 +28,29 @@ export interface ForgotPasswordScreenProps {
   loginHref?: string;
 }
 
-const REQUEST_FAILED_MESSAGE =
-  "The reset link couldn’t be sent. Try again in a moment.";
+export interface MailRequestScreenProps {
+  title: string;
+  subtitle: string;
+  loginHref: string;
+  endpoint: string;
+  unavailableCode: string;
+  failedMessage: string;
+  sentNote: (address: string) => string;
+  submitLabel: string;
+  againLabel: string;
+}
 
-export function ForgotPasswordScreen({
-  title = "Reset your password",
-  subtitle = "Enter the email address you sign in with. We’ll email you a link to choose a new password.",
-  loginHref = "/login",
-}: ForgotPasswordScreenProps) {
+export function MailRequestScreen({
+  title,
+  subtitle,
+  loginHref,
+  endpoint,
+  unavailableCode,
+  failedMessage,
+  sentNote,
+  submitLabel,
+  againLabel,
+}: MailRequestScreenProps) {
   const [email, setEmail] = React.useState("");
 
   const [sent, setSent] = React.useState<{
@@ -85,7 +100,7 @@ export function ForgotPasswordScreen({
     try {
       const address = email.trim().toLowerCase();
 
-      const response = await ownApiFetch("/api/auth/recovery", {
+      const response = await ownApiFetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: address }),
@@ -100,14 +115,12 @@ export function ForgotPasswordScreen({
       }
 
       setError(
-        hasCodeText(body) &&
-          body.code === "RECOVERY_UNAVAILABLE" &&
-          hasErrorText(body)
+        hasCodeText(body) && body.code === unavailableCode && hasErrorText(body)
           ? body.error
-          : REQUEST_FAILED_MESSAGE,
+          : failedMessage,
       );
     } catch {
-      setError(REQUEST_FAILED_MESSAGE);
+      setError(failedMessage);
     } finally {
       submissionInFlight.current = false;
       setIsSubmitting(false);
@@ -133,13 +146,10 @@ export function ForgotPasswordScreen({
             <>
               <AuthMessage tone="success">
                 <p>{sent.message}</p>
-                <p>
-                  Any link goes to {sent.address}. It works once, in whichever
-                  browser you open it in.
-                </p>
+                <p>{sentNote(sent.address)}</p>
               </AuthMessage>
               <AuthButton variant="secondary" onClick={() => setSent(null)}>
-                Request another link
+                {againLabel}
               </AuthButton>
             </>
           ) : (
@@ -172,7 +182,7 @@ export function ForgotPasswordScreen({
               ) : null}
 
               <AuthButton ref={submitRef} type="submit" loading={isSubmitting}>
-                Send reset link
+                {submitLabel}
               </AuthButton>
             </form>
           )}
@@ -188,5 +198,27 @@ export function ForgotPasswordScreen({
         </AuthCardContent>
       </AuthCard>
     </AuthShell>
+  );
+}
+
+export function ForgotPasswordScreen({
+  title = "Reset your password",
+  subtitle = "Enter the email address you sign in with. We’ll email you a link to choose a new password.",
+  loginHref = "/login",
+}: ForgotPasswordScreenProps) {
+  return (
+    <MailRequestScreen
+      title={title}
+      subtitle={subtitle}
+      loginHref={loginHref}
+      endpoint="/api/auth/recovery"
+      unavailableCode="RECOVERY_UNAVAILABLE"
+      failedMessage="The reset link couldn’t be sent. Try again in a moment."
+      sentNote={(address) =>
+        `Any link goes to ${address}. It works once, in whichever browser you open it in.`
+      }
+      submitLabel="Send reset link"
+      againLabel="Request another link"
+    />
   );
 }
