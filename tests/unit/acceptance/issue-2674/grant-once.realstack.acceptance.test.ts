@@ -181,24 +181,17 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function asService(sql: string, params: unknown[]) {
+    async function asOwner(sql: string, params: unknown[]) {
       await db.query("savepoint call");
 
       try {
-        await db.query("set local role service_role");
-        await db.query(
-          `select set_config('request.jwt.claims', '{"role":"service_role"}', true),
-                set_config('request.jwt.claim.role', 'service_role', true)`,
-        );
         const result = await db.query(sql, params);
         const granted = readRows(result.rows);
-        await db.query("reset role");
         await db.query("release savepoint call");
 
         return { rows: granted, error: null };
       } catch (error) {
         await db.query("rollback to savepoint call");
-        await db.query("reset role");
 
         const message =
           isObject(error) && "message" in error ? error.message : undefined;
@@ -477,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
       ) {
         const person = people[contents.person ?? "actor"];
 
-        return asService(
+        return asOwner(
           `select public.apply_eve_model_budget_override(
            $1, $2, 'role', 'agent', 1000000, 0, 0, $3, $4::timestamptz, $5,
            gen_random_uuid(), 'admin:' || $6::text, $6::uuid, 'admin', $7::uuid, 'admin_user', $6::text
@@ -645,11 +638,6 @@ describe.skipIf(!ADMIN_URL)(
             const session = new Client({ connectionString: ADMIN_URL });
             await session.connect();
             sessions.push(session);
-            await session.query(
-              `select set_config('request.jwt.claims', '{"role":"service_role"}', false),
-                      set_config('request.jwt.claim.role', 'service_role', false)`,
-            );
-            await session.query("set role service_role");
           }
 
           const [first, second] = sessions;

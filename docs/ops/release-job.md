@@ -4672,6 +4672,46 @@ does not fail for it. A list that was read to its end is kept in
 same rhythm. `in_another_payout` means that Stripe listed the same movement for two
 payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
+From `20270357366724`, a verified balance pass or a separate retrieval of the named
+balance transaction can prove a payout's debit. The payout list may repeat
+it, even on another page. `debit_missing` means
+there is no independent balance observation for that transaction.
+`debit_differs` means the latest one disagrees on the net, currency, payout
+identity or kind of movement. Compare the balance transaction and its source
+with the payout on the same Stripe account and in the same mode.
+
+An interrupted list can leave a newer debit than the last snapshot.
+Before using it, Core must see the same revision in a complete pass with
+distinct transaction IDs or retrieve the debit separately. The same check
+applies when a corrected payout could resolve an earlier debit mismatch.
+An unanswered mandatory request records `read_failed` and withholds the
+breakdown. An unchanged mismatch stays visible.
+
+`private.settlement_debit_reads` preserves the request ID when available,
+the response digest and the two revisions even when the debit amount stays
+the same. Match the account, payout and `list_started_at` to a snapshot
+to check which attempt supplied it. A response alone does not prove a
+complete list. Retry the read without editing the evidence.
+
+`listed_for` identifies the payout whose list supplied a revision. Each
+list can correct its own report of a shared movement. If a complete list
+drops a movement, its former report can no longer assign that movement to
+a gift. A confirmed payout
+transfer listed as a fee on another payout is evidence of a discrepancy.
+Core keeps the observation and excludes the transfer from the other payout's
+member counts, fees and net. Interrupted passes take up the least recently
+attempted lists first, including those never attempted. The first page
+counts as an attempt when requested, even if Stripe rate limits the account
+before replying with any movements.
+
+Earlier rows in `private.settlement_components` have `from_balance` null.
+Core leaves them intact and shows snapshots that relied on them for the debit
+as `not_read` until it reads the list again. The regular balance overlap covers
+three days. For an older missing or disputed debit, the worker can ask
+for the named transaction when it starts the list. A fresh payout list
+alone cannot repair it. Never infer the
+source from a request ID, a timestamp or a matching amount.
+
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops with the next page. A page that was read before the
 disconnection and is being saved at that moment is still kept. `complete_until` in
@@ -5281,18 +5321,21 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. It expects the chosen SHA on all three projects. For a skipped app, [check the recorded live build separately](deploy-checklist.md#4-post-deploy-monitoring-within-30-minutes). Then run `bun run verify:deployment-discipline` and confirm production deployments are still staged. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. With the AL-2141 daily job, expect 16 functions and three SDK failure handlers. Check all eleven schedules, including those whose work is switched off.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. With the AL-2141 daily job and AL-513 duplicate search, expect 17 functions and three SDK failure handlers. Check all twelve schedules, including those whose work is switched off.
 
-      | Trigger                          | Functions                                                                                                                            |
-      | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-      | Every ten minutes and on request | `import-schedule`                                                                                                                    |
-      | Every half hour                  | `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `receipt-file-schedule`, `file-cleanup`                        |
-      | Hourly at minute 17              | `giving-contract-check`                                                                                                              |
-      | Hourly at minute 43              | `settlement-schedule`                                                                                                                |
-      | Every six hours on the hour      | `website-recheck`                                                                                                                    |
-      | Daily at 04:00 UTC               | `media-purge`                                                                                                                        |
-      | Daily at 04:30 UTC               | [`check-in-cleanup`](#when-check-in-cleanup-is-inconclusive-al-2141)                                                                 |
-      | Events only                      | `workflow-smoke`, `inbound-email-processing`, `member-invitation-dispatch`, `receipt-resend-dispatch`, `workflow-chunk-continuation` |
+      | Trigger                           | Functions                                                                                                                            |
+      | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+      | Every ten minutes and on request  | `import-schedule`                                                                                                                    |
+      | Every half hour                   | `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `receipt-file-schedule`, `file-cleanup`                        |
+      | Hourly at minute 17               | `giving-contract-check`                                                                                                              |
+      | Hourly at minute 43               | `settlement-schedule`                                                                                                                |
+      | Every six hours on the hour       | `website-recheck`                                                                                                                    |
+      | Daily at 03:23 UTC and on request | `crm-duplicate-scan`                                                                                                                 |
+      | Daily at 04:00 UTC                | `media-purge`                                                                                                                        |
+      | Daily at 04:30 UTC                | [`check-in-cleanup`](#when-check-in-cleanup-is-inconclusive-al-2141)                                                                 |
+      | Events only                       | `workflow-smoke`, `inbound-email-processing`, `member-invitation-dispatch`, `receipt-resend-dispatch`, `workflow-chunk-continuation` |
+
+      Leave `CRM_DUPLICATE_SCAN_ENABLED` unset or `false` until the duplicate comparison page and its policy for protected people are live. The policy must hide an open pair if either person becomes protected later. While the switch is off, the job makes no database call and staff search returns 503. The switch controls the job and route only, so staff with `admin.crm.manage` can still run the database command directly in their own organization. When enabled, staff can file up to 25 pairs per request. An unfinished search wakes the same job as the nightly schedule. Each run visits at most 40 due organizations, with at most 20 batches of 100 pairs per organization. Each batch commits separately. Unfinished searches remain due. When more than 40 organizations are due, the job rotates through them over the following nights so each gets a turn. Review crowded key counts separately. A phone, street and postal code, or mailbox shared by more than 50 people is left out of matching.
 
       Check the SDK failure handlers for `inbound-email-processing`, `member-invitation-dispatch` and `receipt-resend-dispatch`. The settlement schedule returns at once unless `SETTLEMENT_EVIDENCE_ENABLED` is `true`. See [When a Giving contract check fails](#when-a-giving-contract-check-fails-al-695) for the hourly check. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
 
@@ -5408,7 +5451,7 @@ below follow those decisions.
      in the repository and `release-preview`. Keep the environment for rehearsals. Each
      `preview-rebuild` reset of `btewedpsxwsjczvmegby` has no undo.
 
-9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production. The presence of the two Vercel keys does not establish registration. Before release, compare the projected usage with the active plan's limit. The eleven schedules in step 7, item 8, start `144 + 5 × 48 + 2 × 24 + 4 + 2 = 438` runs a day, or 13,140 in 30 days and 13,578 in 31. Allow for steps, retries and events when comparing executions. On Free, the 50,000-execution monthly cap recorded in D-141 can stop every function, including event-driven ones.
+9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production. The presence of the two Vercel keys does not establish registration. Before release, compare the projected usage with the active plan's limit. The twelve schedules in step 7, item 8, start `144 + 5 × 48 + 2 × 24 + 4 + 3 = 439` runs a day, or 13,170 in 30 days and 13,609 in 31. Allow for steps, retries and events when comparing executions. On Free, the 50,000-execution monthly cap recorded in D-141 can stop every function, including event-driven ones.
 
 **Turning the whole job off.** Disable the workflow
 (`gh workflow disable release.yml`), set `production: true` again in each

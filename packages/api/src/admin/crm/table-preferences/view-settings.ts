@@ -1,5 +1,6 @@
 import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "@asym/database/types";
 import { z } from "zod";
+import { CRM_GIFT_HISTORY_TABLE_ID } from "./row-action";
 
 import type {
   CrmGiftHistoryColumnSettings,
@@ -289,12 +290,15 @@ export function canManageCrmTenantDefaults(input: {
  * shown can never be broader than what the write endpoint enforces.
  */
 export function resolveCanManageCrmTenantDefaults(input: {
+  tableId?: string;
   capabilities: string[];
   profileId: string | null;
   tenantDefault: Pick<CrmTableRowActionPreference, "settings"> | null;
 }): boolean {
   const delegatedManagerProfileIds =
-    input.tenantDefault?.settings?.delegatedManagerProfileIds ?? [];
+    input.tableId === undefined || input.tableId === CRM_GIFT_HISTORY_TABLE_ID
+      ? (input.tenantDefault?.settings?.delegatedManagerProfileIds ?? [])
+      : [];
 
   return canManageCrmTenantDefaults({
     capabilities: input.capabilities,

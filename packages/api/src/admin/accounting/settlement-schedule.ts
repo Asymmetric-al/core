@@ -42,11 +42,17 @@ export type SettlementPage = {
   requestId: string | null;
 };
 
+type SettlementObject = { item: JsonObject | null; requestId: string | null };
+
 export type SettlementReader = {
   listBalance: (
     account: string,
     window: SettlementWindow,
   ) => Promise<SettlementPage>;
+  retrieveBalanceTransaction: (
+    account: string,
+    transactionId: string,
+  ) => Promise<SettlementObject>;
   listPayouts: (
     account: string,
     window: SettlementWindow,
@@ -54,7 +60,7 @@ export type SettlementReader = {
   retrievePayout: (
     account: string,
     payoutId: string,
-  ) => Promise<{ item: JsonObject | null; requestId: string | null }>;
+  ) => Promise<SettlementObject>;
   listPayoutMembers: (
     account: string,
     payoutId: string,
@@ -64,12 +70,22 @@ export type SettlementReader = {
 
 const dueAccounts = z.array(z.object({ id: z.guid() }));
 
-const listRead = z.object({
-  stage: z.enum(["balance", "payouts"]),
-  created_gte: z.number().int().nullable(),
-  created_lt: z.number().int(),
-  starting_after: z.string().nullable(),
-});
+export const settlementTransactionId = z
+  .string()
+  .regex(/^txn_[A-Za-z0-9_]{1,250}$/);
+
+const listRead = z
+  .object({
+    stage: z.enum(["balance", "payouts"]),
+    created_gte: z.number().int().nullable(),
+    created_lt: z.number().int(),
+    starting_after: z.string().nullable(),
+    return_id: settlementTransactionId.optional(),
+  })
+  .refine(
+    ({ return_id, stage, starting_after }) =>
+      !return_id || (stage === "balance" && starting_after === null),
+  );
 
 const nextRead = z
   .discriminatedUnion("stage", [
@@ -77,12 +93,19 @@ const nextRead = z
     z.object({
       stage: z.literal("payout_reads"),
       payouts: z.array(z.string()).min(1).max(10),
+      return_id: z.never().optional(),
     }),
-    z.object({
-      stage: z.literal("payout_members"),
-      payout: z.string(),
-      starting_after: z.string().nullable(),
-    }),
+    z
+      .object({
+        stage: z.literal("payout_members"),
+        payout: z.string(),
+        starting_after: z.string().nullable(),
+        debit_id: settlementTransactionId.optional(),
+        return_id: z.never().optional(),
+      })
+      .refine(
+        ({ debit_id, starting_after }) => !debit_id || starting_after === null,
+      ),
   ])
   .nullable();
 
@@ -94,7 +117,7 @@ const startAnswer = z.union([
   z.object({
     outcome: z.literal("read"),
     ticket: z.guid(),
-    account: z.string(),
+    account: z.string().regex(/^acct_[A-Za-z0-9]+$/),
     next: nextRead,
   }),
   z.object({ outcome: notRead }),
@@ -103,7 +126,7 @@ const startAnswer = z.union([
 const pageAnswer = z.union([
   z.object({
     outcome: z.literal("kept"),
-    next: nextRead,
+    next: nextRead.refine((next) => next?.return_id === undefined),
     unread: z
       .enum(["arithmetic", "malformed", "no_answer", "read_failed"])
       .nullable(),
@@ -243,6 +266,14 @@ async function readPayout(
 
 type MembersRead = Extract<NextRead, { stage: "payout_members" }>;
 
+type LookupFailure = "no_answer" | "read_failed";
+
+const memberList = ({ stage, payout, starting_after }: MembersRead) => ({
+  stage,
+  payout,
+  starting_after,
+});
+
 const membersNotRead = (
   account: string,
   next: MembersRead,
@@ -253,31 +284,111 @@ const membersNotRead = (
   items: [],
   has_more: false,
   unread,
-  ...next,
+  ...memberList(next),
 });
+
+async function readBalanceTransaction(
+  provider: SettlementReader,
+  account: string,
+  id: string | undefined,
+) {
+  if (!id) {
+    return null;
+  }
+
+  let answer;
+
+  try {
+    answer = await inTime(
+      async () => await provider.retrieveBalanceTransaction(account, id),
+    );
+  } catch (error) {
+    const failure = providerFailure(error);
+
+    if (failure === "no_answer" || failure === "read_failed") {
+      return { failure } as const;
+    }
+
+    throw error;
+  }
+
+  const { item, requestId } = answer;
+
+  if (!item) {
+    return null;
+  }
+
+  if (item.id !== id || item.source_livemode === true) {
+    throw new SettlementEvidenceMalformedError(id);
+  }
+
+  return { item, request_id: requestId };
+}
+
+async function allOrWorstRefusal<
+  const Reads extends readonly Promise<unknown>[],
+>(reads: Reads): Promise<{ [Index in keyof Reads]: Awaited<Reads[Index]> }> {
+  try {
+    return await Promise.all(reads);
+  } catch (error) {
+    const settled = await Promise.allSettled(reads);
+    const refused = settled.filter((read) => read.status === "rejected");
+
+    const worst =
+      refused.find(({ reason }) => providerFailure(reason) === "key_refused") ??
+      refused.find(({ reason }) => !OF_ONE_PAYOUT.has(providerFailure(reason)));
+
+    throw worst?.reason ?? error;
+  }
+}
+
+async function readListWithLookup(
+  provider: SettlementReader,
+  account: string,
+  list: () => Promise<SettlementPage>,
+  transactionId: string | undefined,
+  lookupFailures: Set<LookupFailure>,
+) {
+  const [page, lookup] = await allOrWorstRefusal([
+    inTime(list),
+    readBalanceTransaction(provider, account, transactionId),
+  ]);
+
+  const listed = {
+    account,
+    request_id: page.requestId,
+    items: page.items,
+    has_more: page.hasMore,
+  };
+
+  if (lookup?.failure !== undefined) {
+    lookupFailures.add(lookup.failure);
+
+    return { listed, lookup: null };
+  }
+
+  return { listed, lookup };
+}
 
 async function readMembers(
   provider: SettlementReader,
   account: string,
   next: MembersRead,
+  lookupFailures: Set<LookupFailure>,
 ) {
   try {
-    const page = await inTime(
-      async () =>
-        await provider.listPayoutMembers(
-          account,
-          next.payout,
-          next.starting_after,
-        ),
+    const { listed, lookup: debit } = await readListWithLookup(
+      provider,
+      account,
+      () =>
+        provider.listPayoutMembers(account, next.payout, next.starting_after),
+      next.debit_id,
+      lookupFailures,
     );
 
-    return {
-      account,
-      request_id: page.requestId,
-      items: page.items,
-      has_more: page.hasMore,
-      ...next,
-    };
+    const members = { ...listed, ...memberList(next) };
+
+    return debit ? { ...members, debit } : members;
   } catch (error) {
     const failure = providerFailure(error);
 
@@ -289,30 +400,11 @@ async function readMembers(
   }
 }
 
-async function allOrWorstRefusal<T>(reads: Promise<T>[]): Promise<T[]> {
-  const settled = await Promise.allSettled(reads);
-
-  const refused = settled.flatMap((read) =>
-    read.status === "rejected" ? [read] : [],
-  );
-
-  const worst =
-    refused.find(({ reason }) => providerFailure(reason) === "key_refused") ??
-    refused.at(0);
-
-  if (worst) {
-    throw worst.reason;
-  }
-
-  return settled.flatMap((read) =>
-    read.status === "fulfilled" ? [read.value] : [],
-  );
-}
-
 async function readNext(
   provider: SettlementReader,
   account: string,
   next: NextRead,
+  lookupFailures: Set<LookupFailure>,
 ) {
   if (next.stage === "payout_reads") {
     const answers = await allOrWorstRefusal(
@@ -331,7 +423,7 @@ async function readNext(
   }
 
   if (next.stage === "payout_members") {
-    return await readMembers(provider, account, next);
+    return await readMembers(provider, account, next, lookupFailures);
   }
 
   const window = {
@@ -340,19 +432,22 @@ async function readNext(
     startingAfter: next.starting_after,
   };
 
-  const page = await inTime(async () =>
-    next.stage === "balance"
-      ? await provider.listBalance(account, window)
-      : await provider.listPayouts(account, window),
+  const { return_id, ...list } = next;
+
+  const { listed, lookup } = await readListWithLookup(
+    provider,
+    account,
+    () =>
+      next.stage === "balance"
+        ? provider.listBalance(account, window)
+        : provider.listPayouts(account, window),
+    return_id,
+    lookupFailures,
   );
 
-  return {
-    account,
-    request_id: page.requestId,
-    items: page.items,
-    has_more: page.hasMore,
-    ...next,
-  };
+  const answer = { ...listed, ...list };
+
+  return lookup ? { ...answer, return_check: lookup } : answer;
 }
 
 type Reading = { ticket: string; account: string; next: NextRead };
@@ -361,6 +456,7 @@ type AccountRead = {
   id: string;
   pages: number;
   state: AccountState;
+  lookupFailures: Set<LookupFailure>;
   recorded: boolean;
   reading: Reading | null;
 };
@@ -466,8 +562,10 @@ export async function runSettlementSchedule(deps: {
       return null;
     }
 
+    const [lookupFailure] = read.lookupFailures;
     read.pages += 1;
-    read.state = kept.unread ?? (kept.next ? "reading" : "complete");
+    read.state =
+      kept.unread ?? lookupFailure ?? (kept.next ? "reading" : "complete");
 
     return kept.next ? { ticket, account, next: kept.next } : null;
   }
@@ -480,7 +578,12 @@ export async function runSettlementSchedule(deps: {
     let page;
 
     try {
-      page = await readNext(provider, reading.account, reading.next);
+      page = await readNext(
+        provider,
+        reading.account,
+        reading.next,
+        read.lookupFailures,
+      );
     } catch (error) {
       await stopRead(
         read,
@@ -524,6 +627,7 @@ export async function runSettlementSchedule(deps: {
     id,
     pages: 0,
     state: "reading",
+    lookupFailures: new Set(),
     recorded: true,
     reading: null,
   }));
@@ -571,10 +675,13 @@ export async function runSettlementSchedule(deps: {
     accounts: accounts.map(({ id, pages, state }) => ({ id, pages, state })),
     failed: [
       ...new Set(
-        accounts.flatMap(({ state, recorded }): AccountState[] => [
-          ...(NO_FAILURE.has(state) ? [] : [state]),
-          ...(recorded ? [] : ["database_failed" as const]),
-        ]),
+        accounts.flatMap(
+          ({ state, recorded, lookupFailures }): AccountState[] => [
+            ...(NO_FAILURE.has(state) ? [] : [state]),
+            ...lookupFailures,
+            ...(recorded ? [] : ["database_failed" as const]),
+          ],
+        ),
       ),
     ],
   };
