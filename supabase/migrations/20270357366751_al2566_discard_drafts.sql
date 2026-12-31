@@ -8,7 +8,7 @@
 -- EXPAND-EXCEPTION: extend the import status and step checks, allow a missing actor only on automatic expiry, and restrict EXECUTE on the new helpers. issue=AL-2566
 -- Recovery. A second run stops at ADD COLUMN discarded_at (42701) without changing data.
 -- Check: SELECT pg_catalog.to_regprocedure('public.discard_data_import(uuid,uuid,uuid,integer)') IS NOT NULL;
--- Down: rollback_20270357469300_al2566_discard_drafts.sql before the first discard.
+-- Down: rollback_20270357366751_al2566_discard_drafts.sql before the first discard.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

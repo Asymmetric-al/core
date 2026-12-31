@@ -561,7 +561,7 @@ export function describeStoredReplace(
       const { r, id, confirm } = await open();
 
       const rollback = migrationBody(
-        "supabase/migrations/rollback_20270357469900_al2575_replace_values.sql",
+        "supabase/migrations/rollback_20270357366757_al2575_replace_values.sql",
       );
 
       const check = rollback.slice(

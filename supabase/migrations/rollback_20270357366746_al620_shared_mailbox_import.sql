@@ -1,4 +1,4 @@
--- Takes 20270357468700_al620_shared_mailbox_import.sql back. Only before the first left-out field or batch
+-- Takes 20270357366746_al620_shared_mailbox_import.sql back. Only before the first left-out field or batch
 -- key is stored: both are evidence of what an import did. The functions and the view get the text they
 -- had before, and the service role gets back the two entries it had.
 BEGIN;

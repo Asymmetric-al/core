@@ -30,7 +30,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION import_plan_needs (42723) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.import_plan_needs(jsonb)') IS NOT NULL;
--- Down: rollback_20270357469900_al2575_replace_values.sql, only before the first stored Replace.
+-- Down: rollback_20270357366757_al2575_replace_values.sql, only before the first stored Replace.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
