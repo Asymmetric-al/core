@@ -1,4 +1,4 @@
--- Down for 20270357366759_al2671_donor_email_sign_in.sql (AL-2671). Run it as the migrating
+-- Down for 20270357366765_al2671_donor_email_sign_in.sql (AL-2671). Run it as the migrating
 -- role, after the donor app that asks for sign-in mails is rolled back.
 --
 -- It ends every open sign-in mail, drops the commands and the two columns, and restores
@@ -9,8 +9,8 @@
 -- Locks, until COMMIT: ACCESS EXCLUSIVE on tenant_guard.mail_gateway_anchors, then on
 -- public.protected_action_links. Each wait is at most five seconds.
 --
--- 20270357366759 can run again after this file. It adds the three checks again as NOT VALID,
--- so run 20270357366760 again after it.
+-- 20270357366765 can run again after this file. It adds the three checks again as NOT VALID,
+-- so run 20270357366766 again after it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

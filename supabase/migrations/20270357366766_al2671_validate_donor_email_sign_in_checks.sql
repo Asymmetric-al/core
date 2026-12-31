@@ -1,4 +1,4 @@
--- AL-2671. Validates the three checks that 20270357366759 added NOT VALID with the donor's
+-- AL-2671. Validates the three checks that 20270357366765 added NOT VALID with the donor's
 -- sign-in by mail. Every row the older checks allowed, these allow, so validation finds
 -- none that fails. It reads each table under SHARE UPDATE EXCLUSIVE, which holds back no
 -- reader and no writer, and waits at most five seconds for each lock.
@@ -15,9 +15,9 @@
 --      ('public.email_send_logs'::regclass, 'email_send_logs_purpose_check'),
 --      ('public.email_send_logs'::regclass, 'email_send_logs_gateway_record_check'));
 -- Check ends
--- Version: 20270357366760.
+-- Version: 20270357366766.
 --
--- Down: none needed; rollback_20270357366759_al2671_donor_email_sign_in.sql drops the first
+-- Down: none needed; rollback_20270357366765_al2671_donor_email_sign_in.sql drops the first
 -- check and keeps the two on public.email_send_logs.
 
 BEGIN;

@@ -15,13 +15,13 @@
 --
 -- Changes to what exists:
 -- 1. public.protected_action_links: two columns, one check (NOT VALID, validated by
---    20270357366760) and closed field_policies rows. The one default is a constant, so no
+--    20270357366766) and closed field_policies rows. The one default is a constant, so no
 --    row is written.
 -- 2. tenant_guard.issue_account_claim_after_link also accepts a sign_in link.
 -- 3. The mail purpose: tenant_guard.mail_gateway_anchors, public.mail_link_source_id,
 --    private.require_mail_source, private.record_mail_communication (no history event,
 --    like auth_registration), and the two checks of public.email_send_logs (NOT VALID,
---    validated by 20270357366760). Every row they allowed, they allow.
+--    validated by 20270357366766). Every row they allowed, they allow.
 -- 4. public.take_link_issuance keeps its signature, owner, grants and answers. Its body
 --    moves to private.count_link_issuance, which takes the limit for one visitor as an
 --    argument: 10 for the older mails, 30 for public.take_sign_in_mail, because many
@@ -44,10 +44,10 @@
 -- SELECT pg_catalog.to_regprocedure('public.release_sign_in(uuid,text,bytea)') IS NOT NULL
 --    AND pg_catalog.to_regprocedure('public.take_sign_in_mail(text,text)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366759.
+-- Version: 20270357366765.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-donor-email-sign-in.md.
--- Down: rollback_20270357366759_al2671_donor_email_sign_in.sql.
+-- Down: rollback_20270357366765_al2671_donor_email_sign_in.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
