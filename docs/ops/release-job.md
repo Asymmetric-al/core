@@ -4672,6 +4672,46 @@ does not fail for it. A list that was read to its end is kept in
 same rhythm. `in_another_payout` means that Stripe listed the same movement for two
 payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
+From `20270357366724`, a verified balance pass or a separate retrieval of the named
+balance transaction can prove a payout's debit. The payout list may repeat
+it, even on another page. `debit_missing` means
+there is no independent balance observation for that transaction.
+`debit_differs` means the latest one disagrees on the net, currency, payout
+identity or kind of movement. Compare the balance transaction and its source
+with the payout on the same Stripe account and in the same mode.
+
+An interrupted list can leave a newer debit than the last snapshot.
+Before using it, Core must see the same revision in a complete pass with
+distinct transaction IDs or retrieve the debit separately. The same check
+applies when a corrected payout could resolve an earlier debit mismatch.
+An unanswered mandatory request records `read_failed` and withholds the
+breakdown. An unchanged mismatch stays visible.
+
+`private.settlement_debit_reads` preserves the request ID when available,
+the response digest and the two revisions even when the debit amount stays
+the same. Match the account, payout and `list_started_at` to a snapshot
+to check which attempt supplied it. A response alone does not prove a
+complete list. Retry the read without editing the evidence.
+
+`listed_for` identifies the payout whose list supplied a revision. Each
+list can correct its own report of a shared movement. If a complete list
+drops a movement, its former report can no longer assign that movement to
+a gift. A confirmed payout
+transfer listed as a fee on another payout is evidence of a discrepancy.
+Core keeps the observation and excludes the transfer from the other payout's
+member counts, fees and net. Interrupted passes take up the least recently
+attempted lists first, including those never attempted. The first page
+counts as an attempt when requested, even if Stripe rate limits the account
+before replying with any movements.
+
+Earlier rows in `private.settlement_components` have `from_balance` null.
+Core leaves them intact and shows snapshots that relied on them for the debit
+as `not_read` until it reads the list again. The regular balance overlap covers
+three days. For an older missing or disputed debit, the worker can ask
+for the named transaction when it starts the list. A fresh payout list
+alone cannot repair it. Never infer the
+source from a request ID, a timestamp or a matching amount.
+
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops with the next page. A page that was read before the
 disconnection and is being saved at that moment is still kept. `complete_until` in
