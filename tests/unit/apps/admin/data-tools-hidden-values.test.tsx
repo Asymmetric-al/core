@@ -78,6 +78,10 @@ const finished = (changes: Partial<ImportAnswer> = {}): ImportAnswer =>
 
 const held = (row: number): HeldRowsAnswer["rows"][number] => ({
   row,
+  choices: [],
+  changes: [],
+  notes: [],
+  replaces: 0,
   cells: [{ column: 1, label: "First name", value: `File ${row}` }],
   person: {
     label: `Asym ${row}`,
