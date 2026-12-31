@@ -1051,6 +1051,12 @@ The three jobs start together after browser smoke. Each of them, and each shard 
   `POSTGREST_IMAGE` in `scripts/api-contract/stack.mjs` name the same Postgres
   digest and `ghcr.io/asymmetric-al/core-ci-postgrest:v16.4` at the digest of
   `public.ecr.aws/supabase/postgrest:v16.4`.
+- Each service creates its server with the arguments of `CI_SERVICE_INITDB_ARGS`
+  in `scripts/lib/database-locale.mjs`: the text order of the hosted databases,
+  `jit` off as in both of them, and `fsync`, `synchronous_commit` and
+  `full_page_writes` off, because the server is thrown away with its job. A crash
+  of the runner's machine would lose the data; a crash of Postgres alone does not.
+  Never give the last three to a database somebody keeps.
 - The pull uses the workflow's own token: each service sets `credentials:` to
   `github.actor` and `github.token`, and each of the six workflows grants
   `packages: read`, `ci.yml` to its two jobs alone. The runner uses those credentials itself, before the first
@@ -1248,11 +1254,11 @@ The mail specs are divided by measured minutes, not by count. Give a new spec to
 - _Mission Control CRM reads (WP4a)._ Signed-in staff call each CRM read
   through Auth and PostgREST. The suite checks tenant isolation, personal
   preference ownership, worker names, and the governed export's anonymous
-  donors and audit rows. In `local-supabase-auth-mail-b-2`, the CRM journey signs in to search records
+  donors and audit rows. In `local-supabase-auth-mail-b-4`, the CRM journey signs in to search records
   in each organization, read relationships, and create and read a note.
   The CRM list journeys check all five scopes with staff sign-ins, shared
   addresses, organization changes, access refusal and accessible controls.
-  The relationships journey covers both tabs, shared filters, ended records,
+  The relationships journey, in `local-supabase-auth-mail-b-2`, covers both tabs, shared filters, ended records,
   protected aliases and Member Care access at phone, tablet and desktop widths.
 - _Support reply by email (AL-1743)._ In `local-supabase-auth-mail-b-3`, staff
   with real logins answer an email that came in through the signed webhook and the
