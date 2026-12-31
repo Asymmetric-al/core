@@ -176,7 +176,7 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
   it("keeps the published addresses of renamed pages through both upgrades and publication", async () => {
     const core = (prefix: string) =>
       readFileSync(
-        `supabase/migrations/${prefix}20270357480400_al1354_page_tree.sql`,
+        `supabase/migrations/${prefix}20270357366793_al1354_page_tree.sql`,
         "utf-8",
       )
         .replace(/^BEGIN;$/m, "")
@@ -451,7 +451,7 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
       }
 
       const undo = readFileSync(
-        "supabase/migrations/rollback_20270357480400_al1354_page_tree.sql",
+        "supabase/migrations/rollback_20270357366793_al1354_page_tree.sql",
         "utf-8",
       )
         .replace(/^BEGIN;$/m, "")
