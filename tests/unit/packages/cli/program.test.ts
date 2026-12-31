@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { COMMANDS } from "../../../../packages/cli/src/commands";
 import { EXIT_MEANINGS } from "../../../../packages/cli/src/problem";
@@ -175,6 +176,8 @@ describe("AL-2898: the asym program as one file under Node", () => {
       throw new Error(built.stderr);
     }
   });
+
+  afterAll(() => rm(folder, { recursive: true, force: true }));
 
   it("answers on stdout with exit 0", () => {
     const { status, stdout, stderr } = start("auth", "status", "--json");

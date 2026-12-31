@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -16,7 +16,13 @@ import { setTimeout as pause } from "node:timers/promises";
 import { z } from "zod";
 
 import type { Ports } from "./ports";
-import { EXIT, ProblemError, folderNotUsable, tryLater } from "./problem";
+import {
+  EXIT,
+  ProblemError,
+  folderNotUsable,
+  lockNotUsable,
+  tryLater,
+} from "./problem";
 
 const OWNER_ONLY_FOLDER = 0o700;
 
@@ -139,7 +145,7 @@ async function writeDraft(file: string, text: string): Promise<string> {
   return draft;
 }
 
-export async function requireRoom(ports: Ports, address: string) {
+async function requireRoom(ports: Ports, address: string) {
   const folder = folderOf(ports);
 
   try {
@@ -182,8 +188,12 @@ export async function forgetLogin(
 }
 
 function openLock(file: string): DatabaseSync {
-  if (!existsSync(file)) {
+  const found = lstatSync(file, { throwIfNoEntry: false });
+
+  if (!found) {
     writeFileSync(file, "", { flag: "a", mode: OWNER_ONLY_FILE });
+  } else if (!found.isFile()) {
+    throw lockNotUsable(file);
   }
 
   chmodSync(file, OWNER_ONLY_FILE);
@@ -213,11 +223,12 @@ async function waitForLock(
   ports: Ports,
   address: string,
 ): Promise<DatabaseSync> {
+  const file = path.join(folderOf(ports), `${address}.lock`);
   const until = Date.now() + WAIT_FOR_LOCK_MS;
   let lock: DatabaseSync | undefined;
 
   try {
-    lock = openLock(`${fileOf(ports, address)}.lock`);
+    lock = openLock(file);
 
     while (!takeLock(lock)) {
       if (Date.now() > until) {
@@ -231,9 +242,7 @@ async function waitForLock(
   } catch (error) {
     lock?.close();
 
-    throw error instanceof ProblemError
-      ? error
-      : folderNotUsable(folderOf(ports));
+    throw error instanceof ProblemError ? error : lockNotUsable(file);
   }
 }
 

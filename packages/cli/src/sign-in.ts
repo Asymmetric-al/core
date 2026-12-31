@@ -21,7 +21,7 @@ import {
 import type { Place } from "./oauth";
 import type { Ports } from "./ports";
 import { EXIT, ProblemError, loginCommand } from "./problem";
-import { alone, readConnection, requireRoom, saveConnection } from "./store";
+import { alone, readConnection, saveConnection } from "./store";
 import type { Connection } from "./store";
 
 const HERE = "127.0.0.1";
@@ -229,7 +229,7 @@ export async function signIn(
   address: string,
   waitSeconds: number,
 ) {
-  await requireRoom(ports, address);
+  await alone(ports, address, async () => null);
   const place = await findPlace(ports, address);
   const connection = await askThePerson(ports, place, waitSeconds);
 

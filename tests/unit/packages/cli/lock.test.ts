@@ -1,13 +1,20 @@
 import { fork, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync } from "node:fs";
-import { mkdir, readFile, readdir, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { setTimeout as pause } from "node:timers/promises";
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { HOST } from "../api/agent-endpoint/endpoint-requests";
@@ -70,9 +77,9 @@ function start(home: string, words: string, env: Record<string, string> = {}) {
         .poll(() => reached, { timeout: 30_000, message: texts.err })
         .toContain(place),
     goOn: () => child.send("go on"),
+    asksThePerson: () =>
+      expect.poll(() => texts.err, { timeout: 30_000 }).toContain("\n"),
     allow: async () => {
-      await expect.poll(() => texts.err, { timeout: 30_000 }).toContain("\n");
-
       const { waiting } = waitingSchema.parse(JSON.parse(texts.err));
 
       await backTo(new URL(waiting.open), { code: "a code" });
@@ -145,6 +152,8 @@ describe.skipIf(process.platform === "win32")(
       }
     });
 
+    afterAll(() => rm(path.dirname(PROGRAM), { recursive: true, force: true }));
+
     it.each([
       { command: LOGOUT, change: `remove ${HOST}.json` },
       { command: REPORT, change: `save ${HOST}.json` },
@@ -152,11 +161,11 @@ describe.skipIf(process.platform === "win32")(
       "leaves the newer sign-in in place when `$command` rests before its change for longer than any age",
       async ({ command, change }) => {
         const home = await homeWithEndedAccess();
+        const newer = start(home, LOGIN);
+        await newer.asksThePerson();
         const resting = start(home, command, { STOP_AT: change });
         await resting.reaches(change);
         await letTimePass(home);
-
-        const newer = start(home, LOGIN);
         await newer.allow();
         await newer.reaches("/oauth/token");
         await Promise.race([newer.ended, pause(TIME_TO_PASS_MS)]);
@@ -192,7 +201,11 @@ describe.skipIf(process.platform === "win32")(
       const names = await readdir(folderIn(home));
 
       const other = start(home, REPORT, { CLOCK_SPEED: "20" });
+      const login = start(home, LOGIN, { CLOCK_SPEED: "20" });
 
+      await expect(login.ended).resolves.toBe(40);
+      expect(problemIn(login.texts.err).code).toBe("unavailable");
+      expect(login.reached).not.toContain("/oauth/token");
       await expect(other.ended).resolves.toBe(40);
       expect(problemIn(other.texts.err).code).toBe("unavailable");
       expect(other.reached).not.toContain("/oauth/token");

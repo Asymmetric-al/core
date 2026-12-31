@@ -38,7 +38,7 @@ const OWNER_ONLY =
 
 const folderIn = (home: string) => path.join(home, ".config", "asym");
 
-const LOCK = `${HOST}.json.lock`;
+const LOCK = `${HOST}.lock`;
 
 const namesIn = async (folder: string) =>
   (await readdir(folder).catch((): string[] => [])).toSorted();
@@ -199,6 +199,22 @@ describe("AL-2898: a person connects the asym command line", () => {
     expect(calls).toEqual([]);
   });
 
+  it("asks nobody while it can't use its lock file, and names it", async () => {
+    const home = await newHome();
+    await mkdir(folderIn(home), { recursive: true });
+    const lock = path.join(folderIn(home), LOCK);
+    await writeFile(lock, "not a lock");
+    const person = vi.fn(allows);
+
+    const login = await asym(home, LOGIN, { person });
+
+    expect(login).toMatchObject({ exit: 1, out: "" });
+    expect(problemIn(login.err)).toMatchObject({ code: "lock_not_usable" });
+    expect(problemIn(login.err).message).toContain(lock);
+    expect(person).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
   it("ends a connection at Core that it can't keep", async () => {
     const home = await newHome();
     const file = path.join(folderIn(home), `${HOST}.json`);
@@ -309,7 +325,7 @@ describe("AL-2898: a person connects the asym command line", () => {
     expect(login).toMatchObject({ exit: 12, out: "" });
     expect(problemIn(login.err)).toMatchObject({ code: "refused_by_person" });
     expect(calls).toEqual([]);
-    await expect(savedIn(home)).resolves.toEqual([]);
+    await expect(savedIn(home)).resolves.toEqual([LOCK]);
   });
 
   it("stops with exit 10 when nobody answers in time", async () => {
@@ -367,7 +383,7 @@ describe("AL-2898: a person connects the asym command line", () => {
     const login = await asym(home, LOGIN, { person: allows });
 
     expect(login.exit).toBe(10);
-    await expect(savedIn(home)).resolves.toEqual([]);
+    await expect(savedIn(home)).resolves.toEqual([LOCK]);
   });
 
   it("stops with exit 20 while connecting programs is switched off", async () => {

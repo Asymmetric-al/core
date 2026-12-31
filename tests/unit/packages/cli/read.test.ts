@@ -63,7 +63,7 @@ const connectionSchema = z
 const fileOf = (home: string) =>
   path.join(home, ".config", "asym", `${HOST}.json`);
 
-const LOCK = `${HOST}.json.lock`;
+const LOCK = `${HOST}.lock`;
 
 const filesIn = async (home: string) =>
   (await readdir(path.join(home, ".config", "asym"))).toSorted();

@@ -4,6 +4,7 @@ import {
   readFile,
   readdir,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -21,7 +22,7 @@ const OTHER_ADDRESS = "give.other-mission.org";
 
 const OWNER_ONLY = process.platform === "win32" ? {} : { mode: 0o600 };
 
-const LOCK = `${ADDRESS}.json.lock`;
+const LOCK = `${ADDRESS}.lock`;
 
 async function newFolder() {
   const home = await newHome();
@@ -105,9 +106,10 @@ describe("AL-2898: one asym command at a time changes a saved connection", () =>
 
   it.each([
     ["is damaged", (lock: string) => writeFile(lock, "not a lock")],
-    ["can't be opened", (lock: string) => mkdir(lock)],
+    ["is a folder", (lock: string) => mkdir(lock)],
+    ["is a link", (lock: string) => symlink("elsewhere", lock)],
   ])(
-    "never works without the lock when its file %s, and says that the folder can't be used",
+    "never works without the lock when its file %s, and names the file",
     async (_what, spoil) => {
       const { lock, ports } = await newFolder();
       await spoil(lock);
@@ -115,9 +117,33 @@ describe("AL-2898: one asym command at a time changes a saved connection", () =>
 
       await expect(alone(ports, ADDRESS, work)).rejects.toMatchObject({
         exit: 1,
-        details: { code: "folder_not_usable" },
+        message: `asym can’t use its lock file ${lock}.`,
+        details: { code: "lock_not_usable" },
       });
       expect(work).not.toHaveBeenCalled();
     },
   );
+
+  it("changes nothing about a file that a link in the lock's place leads to", async () => {
+    const { folder, lock, ports } = await newFolder();
+    const other = path.join(folder, "other");
+    await writeFile(other, "");
+    await chmod(other, 0o644);
+    const before = await stat(other);
+    await symlink(other, lock);
+
+    await expect(
+      alone(ports, ADDRESS, async () => "worked"),
+    ).rejects.toMatchObject({ details: { code: "lock_not_usable" } });
+    expect((await stat(other)).mode).toBe(before.mode);
+  });
+
+  it("works beside a file that an early version of asym used as its lock", async () => {
+    const { folder, ports } = await newFolder();
+    await writeFile(path.join(folder, `${ADDRESS}.json.lock`), "an old run");
+
+    await expect(alone(ports, ADDRESS, async () => "worked")).resolves.toBe(
+      "worked",
+    );
+  });
 });

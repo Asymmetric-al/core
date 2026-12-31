@@ -91,6 +91,13 @@ export const folderNotUsable = (folder: string) =>
       "Let this user write there, or name another folder with ASYM_CONFIG_DIR.",
   });
 
+export const lockNotUsable = (file: string) =>
+  new ProblemError(EXIT.unexpected, `asym can’t use its lock file ${file}.`, {
+    code: "lock_not_usable",
+    suggestion:
+      "Let this user read and write that file. If it is damaged or a link, delete it while no asym command runs.",
+  });
+
 export const notKept = (address: string, atCore: "ended" | "still_open") =>
   new ProblemError(
     EXIT.unexpected,

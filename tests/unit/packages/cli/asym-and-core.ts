@@ -1,8 +1,8 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { allowUnitLoopback } from "../../../setup/unit-network.mjs";
@@ -143,7 +143,10 @@ export const doesNothing: Person = async () => null;
 const waitingSchema = z.object({ waiting: z.object({ open: z.url() }) });
 
 export async function newHome(): Promise<string> {
-  return await mkdtemp(path.join(tmpdir(), "asym-cli-"));
+  const home = await mkdtemp(path.join(tmpdir(), "asym-cli-"));
+  onTestFinished(() => rm(home, { recursive: true, force: true }));
+
+  return home;
 }
 
 interface Options {
