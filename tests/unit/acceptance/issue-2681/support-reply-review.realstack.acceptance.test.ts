@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { readRow, readText } from "../../../fixtures/pg-results";
 import {
   readReplyDesk,
   saveReplyDraft,
