@@ -90,7 +90,13 @@ export async function matching(db: Client, tenant: string) {
 }
 
 export async function candidates(db: Client, tenant: string) {
-  const { rows } = await db.query(
+  const { rows } = await db.query<{
+    confidence: string;
+    signals: string[];
+    status: string;
+    a: string;
+    b: string;
+  }>(
     `select c.confidence,c.signals,c.status, a.party_id as a,b.party_id as b
        from public.donor_merge_candidates c
        join public.donors a on a.id=c.existing_donor_id

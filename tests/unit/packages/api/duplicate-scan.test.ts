@@ -32,7 +32,7 @@ describe("AL-513 duplicate scan", () => {
     expect(open).not.toHaveBeenCalled();
     expect(step).not.toHaveBeenCalled();
     const request = vi.fn();
-    const answer = await searchNow(randomUUID(), request, vi.fn());
+    const answer = await searchNow(randomUUID(), request, vi.fn<() => void>());
     expect(answer.status).toBe(503);
     expect(request).not.toHaveBeenCalled();
   });
@@ -245,7 +245,7 @@ describe("AL-513 duplicate scan", () => {
   );
 
   it("does not wake the schedule for a finished search", async () => {
-    const wake = vi.fn();
+    const wake = vi.fn<() => void>();
 
     const response = await searchNow(
       randomUUID(),
@@ -261,7 +261,7 @@ describe("AL-513 duplicate scan", () => {
   it("searches the current organization, returning counts only and waking the schedule on overflow", async () => {
     const tenant = randomUUID();
     const next = vi.fn().mockResolvedValue(result({ ...batch, more: true }));
-    const wake = vi.fn();
+    const wake = vi.fn<() => void>();
     const response = await searchNow(tenant, next, wake, true);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ...batch, more: true });
@@ -275,7 +275,7 @@ describe("AL-513 duplicate scan", () => {
     result({ filed: { high: -1 } }),
     { data: null, error: { message: "unwanted", code: "XX000" } },
   ])("refuses unsafe database answers", async (answer) => {
-    const wake = vi.fn();
+    const wake = vi.fn<() => void>();
 
     const response = await searchNow(
       randomUUID(),
