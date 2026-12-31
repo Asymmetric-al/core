@@ -19,6 +19,7 @@ import { ColumnsLeftOut, FieldsNotWritten } from "./not-taken";
 import { Notice, SubmitButton, TryAgain } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
+import type { CorrectionDraft } from "./correction-draft";
 import type { Decisions } from "./use-decisions";
 
 const IN_THE_WAY = [
@@ -124,6 +125,7 @@ function WhatChanged({
 export function ReviewStep({
   view,
   plan,
+  current,
   busy,
   change,
   address,
@@ -131,24 +133,29 @@ export function ReviewStep({
   checkedAgain,
   counted,
   decisions,
+  correction,
   refresh,
   readImportAgain,
   isRefreshed,
   behind,
+  onRowAccess,
   outOfDate,
   onCheck,
   onReplace,
 }: StepProps & {
   plan: Plan;
+  current: boolean;
   address: ReviewAddress;
   replaced: boolean;
   checkedAgain: boolean;
   counted: boolean;
   decisions: Decisions;
+  correction: CorrectionDraft;
   refresh: () => Promise<void>;
   readImportAgain: () => Promise<object>;
   isRefreshed: boolean;
   behind: boolean;
+  onRowAccess: (current: boolean) => void;
   outOfDate: boolean;
   onCheck: () => void;
   onReplace: () => void;
@@ -157,7 +164,7 @@ export function ReviewStep({
   const note = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
-  const mayOpen = view.prepared !== null;
+  const mayOpen = current && view.prepared !== null;
   const wanted = mayOpen && !replaced ? address.group : null;
   const found = view.groups.find((each) => each.group === wanted);
 
@@ -188,7 +195,7 @@ export function ReviewStep({
       }
     : undefined;
 
-  const waits = busy || decisions.busy || !counted;
+  const waits = busy || decisions.busy || !counted || !current;
 
   const besideConfirm = [
     ...(view.confirmNote === null ? [] : [note]),
@@ -196,7 +203,7 @@ export function ReviewStep({
   ];
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
+    <div className="flex min-w-0 max-w-4xl flex-col gap-6">
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
@@ -244,6 +251,7 @@ export function ReviewStep({
 
               if (!waits) {
                 change({
+                  requiresRun: true,
                   same: `confirm/${plan.revision}/${view.revision}`,
                   carryOut: async (operationId) =>
                     await confirmImport(
@@ -268,7 +276,7 @@ export function ReviewStep({
             </SubmitButton>
           </form>
         )}
-        {outOfDate && mayOpen ? (
+        {(outOfDate || plan.needsCheck) && mayOpen ? (
           <Button
             type="button"
             variant="outline"
@@ -291,7 +299,7 @@ export function ReviewStep({
       </div>
       {group === null || found === undefined ? null : (
         <GroupRows
-          key={`${group}/${view.hidden}`}
+          key={`${view.id}/${plan.revision}/${group}/${view.hidden}`}
           view={view}
           group={group}
           label={found.label}
@@ -299,9 +307,10 @@ export function ReviewStep({
           heading={heading}
           counted={counted}
           decisions={decisions}
+          correction={correction}
           refresh={refresh}
-          readImportAgain={readImportAgain}
           isRefreshed={isRefreshed}
+          onRowAccess={onRowAccess}
         />
       )}
     </div>

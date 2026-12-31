@@ -14,6 +14,7 @@ export const DATA_TOOLS_WORDS = {
   noAccessNextStep:
     "Send a request to the people who manage access for your ministry.",
   requestAccess: "Request access",
+  manageRequest: "Request Data Tools Manage access",
   accessRequest: "Request access to Data Tools",
   requesting: "Sending your request…",
   requested: "Your request was sent.",

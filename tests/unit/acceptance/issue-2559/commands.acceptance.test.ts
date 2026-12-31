@@ -21,6 +21,7 @@ import {
   READY,
   shownImport,
   STAMPED,
+  STAMPED_DAY,
   stagedImport,
   withoutIds,
 } from "./harness";
@@ -427,8 +428,14 @@ describe("doubtful columns", () => {
     expect(mapping.columns[6]?.rules?.override).toEqual({
       reason: REASON,
       at: STAMPED,
+      day: STAMPED_DAY,
       yours: true,
     });
+    world.take("imports.prepare");
+    world.take("imports.run");
+    await expect(
+      world.queries.readImport(world.caller(), id),
+    ).resolves.toMatchObject({ followOnly: true, overrides: [] });
   });
 
   it("keeps the stored reason with its author and time when asked to, and nothing else for it", async () => {
@@ -459,6 +466,7 @@ describe("doubtful columns", () => {
     expect(mapping.columns[6]?.rules?.override).toEqual({
       reason: REASON,
       at: STAMPED,
+      day: STAMPED_DAY,
       yours: true,
     });
   });

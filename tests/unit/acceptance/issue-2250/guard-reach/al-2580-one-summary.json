@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2580: import_unknown_count counts unanswered rows in the current batch with the guard's rights. import_saved_part checks for a partial receipt. import_results projects counts and times from the entered organization's import. No helper grants access to a new row."
+  ],
+  "entries": [
+    "tenant_guard.import_results(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_saved_part(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_unknown_count(public.imports_migration_imports) EXECUTE"
+  ]
+}

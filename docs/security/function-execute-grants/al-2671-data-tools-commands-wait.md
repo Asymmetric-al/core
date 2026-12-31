@@ -25,4 +25,4 @@
 
 Migration `20270357366582_al2671_data_tools_commands_wait.sql` removes `authenticated` from these Phase 30 wrappers. The first importer keeps `imports.commit`. The commands in `tenant_guard`, platform operator commands and worker grants stay as recorded in their original fragments.
 
-Phase 12 (O102) restores each wrapper grant together with the database check for its own Data Tools permission. The three ministry Legal hold commands require Run the Switch, attribution and a record of sensitive use.
+The table above records the closure at AL-2671. [AL-2543](al-2543-import-rights.md) restores signed-in execution on the current signatures with each command's own Data Tools check. The public Legal hold list still awaits a restricted-read audit.

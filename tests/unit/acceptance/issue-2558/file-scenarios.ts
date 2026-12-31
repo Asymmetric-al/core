@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import {
+  createImportProfiles,
+  importProfiles,
+} from "@asym/lib/import/profiles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -16,7 +20,7 @@ import type { FileView } from "../../../../packages/api/src/admin/imports-migrat
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { recordedTelemetry } from "../issue-2545/harness";
 import { deliver, outbox } from "../issue-2547/harness";
-import { change, clientOf, REGISTRY } from "../issue-2552/harness";
+import { change, REGISTRY } from "../issue-2552/harness";
 import {
   bodyOf,
   checkRows,
@@ -71,9 +75,40 @@ async function* broken(content: Uint8Array) {
   throw new Error("connection lost");
 }
 
+export function smallFileStage(world: World) {
+  const s = stage(world);
+  const { versions } = importProfiles;
+  const now = importProfiles.current("staff-import");
+
+  const small = {
+    ...now,
+    version: "small",
+    bounds: { ...now.bounds, maxRows: 4 },
+  };
+
+  const profiles = createImportProfiles([...versions, small]);
+
+  const later = createImportProfiles([
+    ...versions,
+    small,
+    { ...now, version: "later" },
+  ]);
+
+  s.commands = createImportCommands({ ...s.ports, profiles });
+  s.fileJob = createImportFileJob({ ...s.ports, profiles: later });
+  s.queries = createImportQueries({ ...s.ports, profiles: later });
+
+  const publish = () => {
+    s.commands = createImportCommands({ ...s.ports, profiles: later });
+  };
+
+  return { s, publish };
+}
+
 export function describeFileStep(
   title: string,
   makeWorld: () => Promise<World> | World,
+  longWorkbook?: Uint8Array,
 ) {
   describe(title, () => {
     let world: World;
@@ -330,7 +365,9 @@ export function describeFileStep(
               sizeBytes: given.sizeBytes ?? FILE.length,
               profile: {
                 id: given.id ?? "staff-import",
-                version: given.version ?? "3",
+                version:
+                  given.version ??
+                  importProfiles.current("staff-import").version,
               },
             },
           );
@@ -399,6 +436,9 @@ export function describeFileStep(
         "rereads a complete view after %i replacements between the two reads",
         async (count) => {
           const s = stage(world);
+          s.permissions.grantLevel(world.personOf(world.A), "manage", {
+            tenantId: world.A,
+          });
 
           const send = async (
             record: Awaited<ReturnType<typeof start>>,
@@ -430,7 +470,9 @@ export function describeFileStep(
               ...caller,
               client: {
                 rpc: async (name, args) => {
-                  if (name === "read_data_import_file" && ++calls <= count) {
+                  const answer = await caller.client.rpc(name, args);
+
+                  if (name === "read_data_import" && ++calls <= count) {
                     latest = await send(
                       latest,
                       "b.csv",
@@ -438,7 +480,7 @@ export function describeFileStep(
                     );
                   }
 
-                  return await caller.client.rpc(name, args);
+                  return answer;
                 },
               },
             },
@@ -644,6 +686,91 @@ export function describeFileStep(
         expect(s.calls).toEqual([]);
       });
 
+      it("counts only the rows below the chosen header and accepts exactly the limit", async () => {
+        const { s, publish } = smallFileStage(world);
+
+        const sent = accepted(
+          await upload(
+            s,
+            await start(s),
+            `List,May\nFirst name,Last name\n${"Ana,Reyes\n".repeat(4)}`,
+          ),
+        );
+
+        publish();
+        await expect(confirmHeader(s, sent.import, 1)).resolves.toEqual({
+          outcome: "refused",
+          code: "rows_exceeded",
+          rowLimit: 4,
+        });
+        expect(
+          (await viewOf(s, sent.import.id)).prepared?.mapping,
+        ).toBeUndefined();
+        saved(await confirmHeader(s, sent.import, 2));
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          summary: { rows: 4 },
+        });
+      });
+
+      it.each([
+        ["csv", "Ana,Reyes\n".repeat(16)],
+        ["tsv", "Ana\tReyes\n".repeat(16)],
+        ["txt", "Ana,Reyes\n".repeat(16)],
+        ...(longWorkbook ? [["xlsx", longWorkbook] as const] : []),
+      ] as const)(
+        "refuses too many rows in %s under the saved limit without keeping a partial read",
+        async (fileType, content) => {
+          const { s, publish } = smallFileStage(world);
+
+          const sent = accepted(
+            await sendFile(
+              s,
+              {
+                ...target(await start(s)),
+                fileName: `people.${fileType}`,
+                fileType,
+              },
+              content,
+            ),
+          );
+
+          publish();
+          await readSentFile(s, sent);
+
+          if (fileType === "txt") {
+            await readWith(s, sent.import, ",");
+          }
+
+          const view = await viewOf(s, sent.import.id);
+          expect(view.plan).toBeUndefined();
+          expect(view.prepared?.mapping).toBeUndefined();
+          expect(view.prepared?.file).toMatchObject({
+            state: "stopped",
+            otherSeparator: false,
+            readAgain: false,
+            summary: undefined,
+            letters: undefined,
+            advice: {
+              happened: "This file has more than 4 rows below the header row.",
+              nextStep:
+                "Split the list into smaller files without splitting up households.",
+            },
+          });
+          await expect(
+            s.queries.readFileStart(s.caller(), {
+              ...previewOf(sent.import),
+              expectedRevision: view.revision,
+            }),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "rows_exceeded",
+          });
+          await expect(confirmHeader(s, sent.import, 1)).resolves.toMatchObject(
+            { outcome: "refused" },
+          );
+        },
+      );
+
       it("shows the first rows of a file with a very wide header", async () => {
         const s = stage(world);
         const header = "Heading of a column,".repeat(5002);
@@ -721,6 +848,9 @@ export function describeFileStep(
         "leaves an %s file unread and listed, with one next step",
         async (verdict, code, happened) => {
           const s = stage(world);
+          s.permissions.grantLevel(world.personOf(world.A), "manage", {
+            tenantId: world.A,
+          });
           const sent = await sendFile(s, target(await start(s)), FILE);
           const { import: record } = accepted(sent);
           const event = await queued(sent);
@@ -1403,29 +1533,29 @@ export function describeFileStep(
       });
 
       it("never count as nothing found when the read has judged none", async () => {
-        const s = stage(world);
-        const sent = accepted(await upload(s, await start(s), FILE));
-
-        const unjudged = {
-          ...s.caller(),
-          client: clientOf(
-            async (caller, name, args) =>
-              name === "read_data_import_header"
+        const s = stage({
+          ...world,
+          work: {
+            ...world.work,
+            rpc: async (name, args) =>
+              name === "read_import_file_values" && args.p_part === "header"
                 ? {
                     data: {
                       outcome: "found",
                       tenant_id: world.A,
                       judged: false,
                       header: null,
+                      previous: [],
                     },
                   }
-                : await world.backend(caller, name, args),
-            { staffOf: world.A },
-          ),
-        };
+                : await world.work.rpc(name, args),
+          },
+        });
+
+        const sent = accepted(await upload(s, await start(s), FILE));
 
         await expect(
-          s.commands.confirmHeader(unjudged, {
+          s.commands.confirmHeader(s.caller(), {
             ...target(sent.import),
             headerRow: 1,
             separator: ",",

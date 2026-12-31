@@ -404,7 +404,11 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         );
 
         for (const fn of others) {
-          const call = await nullCall(db, fn);
+          const call =
+            fn === "tenant_guard.pending_import_file_read(uuid,uuid,integer)"
+              ? `select tenant_guard.pending_import_file_read('${id.TA}'::uuid, '${randomUUID()}'::uuid, 1)`
+              : await nullCall(db, fn);
+
           const out = await as("authenticated", { sub: "U1" }, call);
           expect([fn, out.code], out.message).toEqual([fn, "42501"]);
           expect(out.message, fn).toMatch(/permission denied for function/);

@@ -129,6 +129,8 @@ test("times split browser rounds through the last finish only when every job suc
     " [job(cms,15),job(main,30)],",
     " [job(main,10),job(cms,20),job(data,40)],",
     " [job(main,10),job(cms,20),job(data,40,'failure')],",
+    " [job(main,10),job(cms,20),job(f'{data} (1)',40),job(f'{data} (2)',50),job(f'{data} (3)',45)],",
+    " [job(main,10),job(cms,20),job(f'{data} (1)',40),job(f'{data} (2)',50,'failure')],",
     " [job(main,10),job(cms,20,'failure')],",
     " [job(main,10),job(cms,None,'skipped')],",
     " [job(main,10),job(cms,None)],",
@@ -148,7 +150,7 @@ test("times split browser rounds through the last finish only when every job suc
   });
 
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain("30.0 minutes (3 runs)");
+  expect(result.stdout).toContain("35.0 minutes (4 runs)");
 });
 
 test("excludes rerun waits from the browser-round duration", () => {

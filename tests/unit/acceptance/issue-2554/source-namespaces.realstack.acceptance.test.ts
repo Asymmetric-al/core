@@ -18,6 +18,7 @@ import {
   staffNamespaceReader,
 } from "../../../../packages/api/src/admin/imports-migration/source-namespaces";
 import type { RegisterResult } from "../../../../packages/api/src/admin/imports-migration/source-namespaces";
+import { giveImportRights } from "../issue-2543/import-rights";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { readPhase30Contract } from "../issue-2546/harness";
@@ -78,6 +79,11 @@ describe.skipIf(!ADMIN_URL)(
         "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', $3, true)",
         [user, tenant, admin],
       );
+
+      if (admin) {
+        await giveImportRights(db, user, tenant);
+      }
+
       staffOf.set(tenant, user);
 
       return user;

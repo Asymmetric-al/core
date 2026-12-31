@@ -551,6 +551,7 @@ export function describeRights(
               planRevision: 1,
               row: 2,
               seenDecision: null,
+              recordId: first,
               choice: "use_match",
             }),
           );

@@ -24,7 +24,7 @@ interface Look {
   readonly icon: LucideIcon;
 }
 
-const LOOKS = {
+export const LOOKS = {
   draft: { variant: "secondary", icon: PencilIcon },
   checking_file: { variant: "info", icon: FileSearchIcon },
   ready_to_review: { variant: "info", icon: ClipboardCheckIcon },

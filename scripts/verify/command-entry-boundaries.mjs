@@ -907,7 +907,60 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "096a5d686ce3ed9fe18c844aebda96f18ec1c3b0fc84c5141805971dd5157c53",
 });
 
-export function protectedEntry(command, frame, outerBlockHasHandler) {
+const importReaders = new Set([
+  "tenant_guard.count_data_import_people(p_tenant_id uuid, p_import_id uuid, p_left_out_fields jsonb)",
+  "tenant_guard.list_imports_source_namespaces(p_tenant_id uuid)",
+  "tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)",
+  "tenant_guard.read_data_import_file(p_tenant_id uuid, p_import_id uuid)",
+  "tenant_guard.read_data_import_outcomes(p_tenant_id uuid, p_import_id uuid, p_outcome text, p_after_row integer, p_limit integer)",
+  "tenant_guard.read_data_import_plan(p_tenant_id uuid, p_import_id uuid, p_plan_revision integer)",
+  "tenant_guard.read_data_import_problems(p_tenant_id uuid, p_import_id uuid, p_after_row integer, p_limit integer)",
+  "tenant_guard.read_imports_source_namespace(p_tenant_id uuid, p_namespace_id uuid)",
+]);
+
+function reviewedImportRead(command, frame, commands, outerBlockHasHandler) {
+  if (
+    command.function === "tenant_guard.read_imports_switches(p_tenant_id uuid)"
+  ) {
+    return (
+      digest(command.body) ===
+      "0a301eb777322ed018d8976ac4c331c67c618268da4bf385f6fe2f6ddd97bf59"
+    );
+  }
+
+  if (
+    !importReaders.has(command.function) ||
+    outerBlockHasHandler(frame.main) ||
+    !frame.raw.trimStart()
+      .startsWith(`v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
+  PERFORM tenant_guard.require_import_reader(v_ctx);`)
+  ) {
+    return false;
+  }
+
+  const helpers = commands.filter((c) =>
+    c.function.startsWith("tenant_guard.require_import_reader("),
+  );
+
+  const [helper] = helpers;
+
+  return (
+    helpers.length === 1 &&
+    helper.function ===
+      "tenant_guard.require_import_reader(p_ctx tenant_guard.command_context)" &&
+    helper.owner === "postgres" &&
+    !helper.definer &&
+    helper.language === "plpgsql" &&
+    !helper.authenticated &&
+    !helper.anon &&
+    !helper.service_role &&
+    !helper.public_execute &&
+    digest(helper.body) ===
+      "1d7a03c4d0c479e8bb4b05a8fdf9bb97b7e0daad79fc1e5d25873e659658d212"
+  );
+}
+
+export function protectedEntry(command, frame, outerBlockHasHandler, commands) {
   if (
     command.language !== "plpgsql" ||
     !frame ||
@@ -941,7 +994,11 @@ export function protectedEntry(command, frame, outerBlockHasHandler) {
       frame.raw,
     )?.[1];
 
-  return capabilities.has(capability) || EVE_OPERATOR_OPENING.test(frame.raw);
+  return (
+    capabilities.has(capability) ||
+    EVE_OPERATOR_OPENING.test(frame.raw) ||
+    reviewedImportRead(command, frame, commands, outerBlockHasHandler)
+  );
 }
 
 export const WORKER_WRAPPER_ANCHOR_LOOKUPS = Object.freeze([

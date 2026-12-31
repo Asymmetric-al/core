@@ -49,6 +49,7 @@ export const FIELDS: readonly PeopleField[] = [
 const KIND_OF = new Map(FIELDS.map(({ key, kind }) => [key, kind]));
 
 const NOT_SHOWN: ReadonlySet<PeopleFieldKind | undefined> = new Set([
+  "restriction",
   "makes_primary",
   "makes_current",
   "source_id",
@@ -105,6 +106,7 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
 
     return {
       outcome: "accepted",
+      existingRestrictions: [...person.restrictions],
       changes: values.flatMap(({ field: key, value }): FieldChange[] => {
         const kind = KIND_OF.get(key);
         const now = person.fields.get(key)?.value ?? "";

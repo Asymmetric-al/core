@@ -78,6 +78,12 @@ function commandsIn(file: string, text: string): readonly string[] {
       ts.isMethodSignature(node) ||
       ts.isMethodDeclaration(node) ||
       (ts.isPropertyAssignment(node) &&
+        !(
+          file ===
+            "apps/admin/features/data-tools/import-page/problem-cells.tsx" &&
+          node.name.getText() === "enableRowDelete" &&
+          node.initializer.kind === ts.SyntaxKind.FalseKeyword
+        ) &&
         !HOLD_REPORT_FIELDS.get(file)?.includes(node.name.getText()))
     ) {
       found.push(node.name.getText());
@@ -154,6 +160,12 @@ describe("#2569 what an import can't do", () => {
       ),
     ).toEqual(["alreadyDeleted", "import_deleted"]);
 
+    expect(
+      refusedIn(
+        "apps/admin/features/data-tools/import-page/problem-cells.tsx",
+        "const config = {enableRowDelete:true}",
+      ),
+    ).toEqual(["enableRowDelete"]);
     expect(modules).toContain(`${DOMAIN}import-owners.ts`);
     expect(
       modules.flatMap((file) =>

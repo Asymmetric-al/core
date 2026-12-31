@@ -5,6 +5,8 @@ import type { Page, Route as PlaywrightRoute } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
+import { POST as downloadRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
@@ -29,6 +31,8 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/route";
 import { GET as readKinds } from "../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { runDetached } from "../../../apps/admin/lib/detached";
+import { keysOfLevel } from "../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import type { DataToolsKey } from "../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { HIDE_VALUES_COOKIE } from "../../../packages/api/src/admin/imports-migration/hide-values";
 import {
   importAnswer,
@@ -38,6 +42,7 @@ import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migr
 import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
+import { runWithOperationResources } from "../../../packages/api/src/shared/with-operation";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
@@ -50,10 +55,11 @@ import {
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
-import { setScenario, signedInPerson } from "./data-tools";
+import { PERSONAS, setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
+import type { Scenario } from "../fixtures/data-tools-scenario";
 import { serveExcelReader } from "./excel-reader";
-import { TENANTS } from "./tenant-address";
+import { signInAs, TENANTS } from "./tenant-address";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
 const USER = "11111111-1111-1111-1111-111111111111";
@@ -78,6 +84,8 @@ const ROUTES = {
   "POST plan": checkRows,
   "GET rows": readRows,
   "POST decisions": decideRows,
+  "POST edits": editRows,
+  "POST download": downloadRows,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
@@ -104,6 +112,8 @@ const routeName = z.enum([
   "POST plan",
   "GET rows",
   "POST decisions",
+  "POST edits",
+  "POST download",
   "GET problems",
   "POST confirm",
   "POST end",
@@ -180,13 +190,20 @@ const bodyOf = (incoming: IncomingMessage) =>
     },
   });
 
-function requestOf(incoming: IncomingMessage, base: string): NextRequest {
+function requestOf(
+  incoming: IncomingMessage,
+  base: string,
+  signedIn: boolean,
+): NextRequest {
   const headers = new Headers({
-    authorization: "Bearer offline-user",
     "sec-fetch-site": "same-origin",
     "x-asym-role-class": "staff",
     "x-asym-tenant": TENANTS.demo,
   });
+
+  if (signedIn) {
+    headers.set("authorization", "Bearer offline-user");
+  }
 
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (SENT_HEADERS.test(name) && value !== undefined) {
@@ -210,7 +227,7 @@ function requestOf(incoming: IncomingMessage, base: string): NextRequest {
 export async function serveImports(
   page: Page,
   baseURL: string,
-  persona: Persona,
+  firstPersona: Persona,
 ) {
   const bound = boundSources();
 
@@ -221,7 +238,7 @@ export async function serveImports(
     }),
   );
 
-  const staged = stage(listed.world, undefined, bound, datasource());
+  const staged = stage(listed.world, [], bound, datasource());
 
   const s = {
     ...staged,
@@ -234,6 +251,59 @@ export async function serveImports(
   };
 
   await turnOn(s.world);
+
+  const terms = { tenantId: TENANTS.demo };
+
+  const grantsOf = (
+    persona: Persona,
+    expiry?: { key: DataToolsKey; endsAt: Date },
+  ) => {
+    const { level, permissions } = PERSONAS[persona];
+
+    const keys = [
+      ...permissions,
+      ...(level && expiry ? keysOfLevel(level) : []),
+    ];
+
+    return {
+      persona,
+      role:
+        level && !expiry
+          ? s.permissions.grantLevel(PROFILE, level, terms)
+          : null,
+      others: keys.map((key) =>
+        s.permissions.grant(
+          PROFILE,
+          key,
+          expiry?.key === key ? { ...terms, endsAt: expiry.endsAt } : terms,
+        ),
+      ),
+    };
+  };
+
+  let holder = grantsOf(firstPersona);
+  let started: Scenario["startedImport"] = null;
+  let signedIn = true;
+
+  const showAs = async (changes: Partial<Scenario> = {}) => {
+    await setScenario(page, baseURL, holder.persona, {
+      startedImport: started,
+      ...changes,
+    });
+  };
+
+  const revoke = () => {
+    holder.role?.revoke();
+
+    for (const other of holder.others) {
+      other.revoke();
+    }
+  };
+
+  const limit: typeof s.limit = (key, endsAt) => {
+    revoke();
+    holder = grantsOf(holder.persona, { key, endsAt });
+  };
 
   const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
@@ -261,8 +331,38 @@ export async function serveImports(
     dispatch: box.dispatcher,
   };
 
-  const ask = async (route: Route, request: NextRequest) =>
-    await runWithImportPorts(ports, async () => await route(request));
+  const downloadAudits: unknown[] = [];
+
+  const ask = async (route: Route, request: NextRequest) => {
+    const run = () =>
+      runWithImportPorts(ports, async () => await route(request));
+
+    if (route !== downloadRows) {
+      return await run();
+    }
+
+    return await runWithOperationResources(
+      {
+        createAuditLogger: ({ userId }) => ({
+          logExport: (action, resource, resourceId, facts) => {
+            downloadAudits.push({
+              userId,
+              action,
+              resource,
+              resourceId,
+              facts,
+            });
+
+            return Promise.resolve();
+          },
+        }),
+        getAdminClient: () => {
+          throw new Error("The workbook must use the request's access.");
+        },
+      },
+      run,
+    );
+  };
 
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
@@ -345,7 +445,7 @@ export async function serveImports(
   };
 
   const answer = async (incoming: IncomingMessage) => {
-    const request = requestOf(incoming, baseURL);
+    const request = requestOf(incoming, baseURL, signedIn);
     const { pathname } = request.nextUrl;
     const [, id, ...steps] = pathname.slice(API.length + 1).split("/");
     const [first = ""] = pathname.slice(API.length + 1).split("/");
@@ -368,12 +468,11 @@ export async function serveImports(
     if (name === "POST imports" && response.ok) {
       const saved = savedAnswer.parse(await response.clone().json());
 
-      await setScenario(page, baseURL, persona, {
-        startedImport: {
-          id: saved.importId,
-          name: await nameOf(request, saved.importId),
-        },
-      });
+      started = {
+        id: saved.importId,
+        name: await nameOf(request, saved.importId),
+      };
+      await showAs();
     }
 
     if (isLost) {
@@ -407,6 +506,12 @@ export async function serveImports(
   const { port } = boundAddress.parse(server.address());
 
   await page.route("**/api/auth/session*", async (route) => {
+    if (!signedIn) {
+      await route.continue();
+
+      return;
+    }
+
     await route.fulfill({
       json: { user: { id: signedInPerson, email: "manage@example.test" } },
       headers: { "cache-control": "private, no-store" },
@@ -426,7 +531,39 @@ export async function serveImports(
 
   return {
     ...s,
+    downloadAudits,
+    limit,
     seedList: listed.seed,
+    rightsUnavailable: async () => {
+      await showAs({ module: "unavailable" });
+    },
+    startedImport: () => {
+      if (started === null) {
+        throw new Error("No import was started.");
+      }
+
+      return started;
+    },
+    become: async (persona: Persona) => {
+      revoke();
+      holder = grantsOf(persona);
+      await showAs();
+    },
+    endSession: async () => {
+      signedIn = false;
+      await page.context().clearCookies();
+    },
+    signInAgain: async () => {
+      await signInAs(page, "admin", "demoAdmin", baseURL);
+      signedIn = true;
+      await showAs();
+    },
+    failImportPage: async (fails: boolean) => {
+      await showAs({ failImportRead: fails });
+    },
+    streamStatus: async (streamedStatus: Scenario["streamedStatus"]) => {
+      await showAs({ streamedStatus });
+    },
     asked,
     parts,
     failures,
