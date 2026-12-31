@@ -80,6 +80,9 @@ const SECOND_RULES =
 const THIRD_RULES =
   "Gifts toward a missionary now go into your books, in the fund your team chose for the missionary. Before, they waited.";
 
+const FOURTH_RULES =
+  "Refunds now go into your books, on the date your rules under “When something changes later” give them. Before, they weren’t recorded.";
+
 export const newerRulesInWords = (
   inForce: Pick<PolicyRules, "rulesVersion">,
   proposed: Pick<PolicyRules, "rulesVersion">,
@@ -87,6 +90,7 @@ export const newerRulesInWords = (
   [
     { version: 2, words: SECOND_RULES },
     { version: 3, words: THIRD_RULES },
+    { version: 4, words: FOURTH_RULES },
   ].flatMap(({ version, words }) =>
     version > inForce.rulesVersion && version <= proposed.rulesVersion
       ? [words]
@@ -129,7 +133,7 @@ export function rulesInWords({
           : "The extra amount is contribution income too, on a line of its own and without donor restrictions.",
     },
     ...(rulesVersion === 1 ? [] : OWED),
-    ...(rulesVersion === 3 ? [TOWARD_MISSIONARIES] : []),
+    ...(rulesVersion >= 3 ? [TOWARD_MISSIONARIES] : []),
     {
       title: "Refunds",
       description: `${REDUCTIONS.refunds[choices.refunds]} If a refund fails and the money comes back, what it lowered goes back up.`,
@@ -140,8 +144,11 @@ export function rulesInWords({
     },
     {
       title: "What a refund or lost dispute lowers first",
-      description:
-        "A refund or a lost dispute first lowers what you still owe on that gift, then income, and last a promise it had paid, which the donor then owes again. Only the income part is covered so far. Anything else waits.",
+      description: `A refund or a lost dispute first lowers what you still owe on that gift, then income, and last a promise it had paid, which the donor then owes again. ${
+        rulesVersion >= 4
+          ? "Asym records refunds this way. Lost disputes wait."
+          : "Only the income part is covered so far. Anything else waits."
+      }`,
     },
     {
       title: "Donor restrictions",

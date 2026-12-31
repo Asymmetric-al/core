@@ -13,15 +13,58 @@ export const SUPPORT_CONDITIONS = ["conditional", "unconditional"] as const;
 
 export const HELD_AS = ["own", "agent"] as const;
 
+export const TERMS_ENDS = [
+  "purpose",
+  "date",
+  "purpose_and_date",
+  "placed_in_service",
+  "never",
+] as const;
+
+export type TermsEnd = (typeof TERMS_ENDS)[number];
+
+export const endsOnADay = (endsBy: TermsEnd | null) =>
+  endsBy === "date" || endsBy === "purpose_and_date";
+
+export const endsAsRestricted = ({
+  donorRestriction,
+  endsBy,
+  endsOn,
+}: {
+  donorRestriction: (typeof DONOR_RESTRICTIONS)[number];
+  endsBy: TermsEnd | null;
+  endsOn: string | null;
+}) =>
+  endsOnADay(endsBy) === (endsOn !== null) &&
+  (endsBy === null || donorRestriction === "with_donor_restrictions");
+
 export const termsKeySchema = z
   .string()
   .regex(/^(?:missionary:)?(?:no_words_saved|[0-9a-f]{64})$/u);
 
-export const termsChoicesSchema = z.object({
+export const restrictionKeySchema = z
+  .string()
+  .regex(
+    /^(?:(?:missionary:)?(?:no_words_saved|[0-9a-f]{64})|opening:[1-9]\d{0,8})$/u,
+  );
+
+export const termsChoicesWithEndSchema = z.object({
   donorRestriction: z.enum(DONOR_RESTRICTIONS),
   supportCondition: z.enum(SUPPORT_CONDITIONS),
   heldAs: z.enum(HELD_AS),
+  endsBy: z.enum(TERMS_ENDS).nullable(),
+  endsOn: z.iso.date().nullable(),
 });
+
+export const termsChoicesSchema = termsChoicesWithEndSchema
+  .partial({ endsBy: true, endsOn: true })
+  .refine(({ endsBy, endsOn, donorRestriction }) => {
+    if (endsBy === undefined || endsOn === undefined) {
+      return endsBy === undefined && endsOn === undefined;
+    }
+
+    return endsAsRestricted({ endsBy, endsOn, donorRestriction });
+  });
 
 export type TermsChoices = z.infer<typeof termsChoicesSchema>;
 
@@ -61,7 +104,7 @@ const waitingSchema = z.object({
 
 export type WaitingGifts = z.infer<typeof waitingSchema>;
 
-const termsDecisionSchema = termsChoicesSchema.extend({
+export const termsDecisionSchema = termsChoicesSchema.safeExtend({
   version: z.number().int().positive(),
   reason: z.string().nullable(),
   decidedAt: z.string(),

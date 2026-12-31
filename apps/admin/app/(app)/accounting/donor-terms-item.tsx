@@ -17,7 +17,8 @@ import {
   giftsInWords,
   withoutWords,
 } from "./donor-terms-words";
-import { Moment } from "./moment";
+import { Moment, useDayName } from "./moment";
+import { endWords } from "./restrictions-words";
 
 function Words({ set }: { set: DonorTermsSet }) {
   if (set.fundState === "missionary") {
@@ -80,6 +81,9 @@ function Words({ set }: { set: DonorTermsSet }) {
 }
 
 function Decision({ decision }: { decision: TermsDecision }) {
+  const dayName = useDayName();
+  const { donorRestriction, endsBy, endsOn } = decision;
+
   return (
     <div className="flex flex-col gap-2">
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
@@ -91,6 +95,16 @@ function Decision({ decision }: { decision: TermsDecision }) {
             </dd>
           </div>
         ))}
+        {donorRestriction === "with_donor_restrictions" ? (
+          <div className="flex flex-col gap-0.5">
+            <dt className="font-medium">How it ends</dt>
+            <dd className="text-muted-foreground">
+              {endsBy === undefined || endsOn === undefined
+                ? "Not recorded with this decision"
+                : endWords({ endsBy }, endsOn && dayName(endsOn))}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       <div className="flex flex-col gap-0.5 text-muted-foreground wrap-anywhere">
         <p>

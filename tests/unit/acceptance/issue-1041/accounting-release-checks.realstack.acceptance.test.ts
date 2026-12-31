@@ -768,6 +768,10 @@ describe.skipIf(!ADMIN_URL)(
               line.credit_amount === 900
                 ? "with_donor_restrictions"
                 : (line.donor_restriction ?? null),
+            restriction_key:
+              line.credit_amount === 900
+                ? "no_words_saved"
+                : (line.restriction_key ?? null),
           })),
         }),
       ],

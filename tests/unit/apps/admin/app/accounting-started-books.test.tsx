@@ -123,6 +123,31 @@ const noReleases = json({
   list: { legalEntityId: ENTITY, releases: [], nextBefore: null },
 });
 
+const noRefunds = json({
+  state: "found",
+  review: {
+    legalEntityId: ENTITY,
+    openingDate: "2026-10-01",
+    inTheOpening: 0,
+    limit: 100,
+    stoppedBy: null,
+    nextAfter: null,
+    mayRelease: true,
+    mayChoose: true,
+    months: [],
+    periodStart: null,
+    periodState: null,
+    policyVersion: null,
+    correctionVersion: null,
+    mappingVersion: null,
+    blocks: [],
+    refunds: [],
+    recorded: [],
+    shortfalls: [],
+    reviewSha256: null,
+  },
+});
+
 const nothingPosted = json({
   state: "nothing_posted",
   openingDate: "2026-10-01",
@@ -141,13 +166,53 @@ const noEntries = json({
   },
 });
 
+const noRestrictions = json({
+  state: "found",
+  restrictions: {
+    legalEntityId: ENTITY,
+    state: "native",
+    today: "2026-12-24",
+    earlierExpense: "not_decided",
+    dueCount: 0,
+    dueCents: 0,
+    setAsideCount: 0,
+    restrictions: [],
+    more: false,
+    beyondEvidenceCount: 0,
+    beyondEvidence: [],
+    setAside: [],
+  },
+});
+
+const noTerms = json({
+  state: "found",
+  terms: {
+    legalEntityId: ENTITY,
+    waitingSince: null,
+    sets: [],
+    otherWaiting: [],
+  },
+});
+
 const besideTheChart = (url: string) => {
+  if (url.includes("/accounting/restrictions")) {
+    return noRestrictions;
+  }
+
+  if (url.endsWith("/accounting/terms")) {
+    return noTerms;
+  }
+
   if (url.endsWith("/periods")) {
     return noPeriods;
   }
 
   if (url.includes("/accounting/entries")) {
     return noEntries;
+  }
+
+  if (url.includes("/releases/refunds/review")) {
+    return noRefunds;
   }
 
   if (url.includes("/releases/review")) {
@@ -179,7 +244,7 @@ beforeEach(() => {
     removeEventListener() {},
   }));
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    if (init?.method !== "POST") {
+    if (init?.method !== "POST" || url.endsWith("/review")) {
       return (besideTheChart(url) ?? answers.chart)();
     }
 

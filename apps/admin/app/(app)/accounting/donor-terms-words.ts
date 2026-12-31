@@ -1,12 +1,14 @@
 import {
   TERMS_REASON_LIMIT,
   TERMS_REFUSED,
+  endsOnADay,
 } from "@asym/api/admin/accounting/terms-answer";
 import type {
   DonorTerms,
   DonorTermsSet,
   TermsChoices,
   TermsDecision,
+  TermsEnd,
   WaitingGifts,
 } from "@asym/api/admin/accounting/terms-answer";
 import { formatCents } from "@asym/missionary/components/money-units";
@@ -14,9 +16,14 @@ import { formatCents } from "@asym/missionary/components/money-units";
 import type { DecideTerms } from "./donor-terms-api";
 import { counted, waitingInWords } from "./fund-mapping-words";
 
-export type Question = keyof TermsChoices;
+export type Question = Exclude<keyof TermsChoices, "endsBy" | "endsOn">;
 
-export type Draft = Partial<TermsChoices>;
+export type EndAnswer = TermsEnd | "undecided";
+
+export type Draft = Partial<Pick<TermsChoices, Question>> & {
+  end?: EndAnswer;
+  lastDay?: string;
+};
 
 export const QUESTIONS = [
   "donorRestriction",
@@ -65,7 +72,38 @@ export const ANSWER_WORDS = {
   [Name in Question]: Record<TermsChoices[Name], string>;
 };
 
-export function answerInWords(choices: TermsChoices, question: Question) {
+export const END_WORDS: Record<EndAnswer, string> = {
+  purpose: "When you spend it for what the donor asked",
+  date: "When a certain day has passed",
+  purpose_and_date:
+    "When you spend it for what the donor asked and a certain day has passed",
+  placed_in_service:
+    "When the building or equipment it pays for is placed in service",
+  never: "Never: you keep it for good, and may use only what it earns",
+  undecided: "We don’t know yet",
+};
+
+export const asksHowItEnds = ({ donorRestriction }: Draft) =>
+  donorRestriction === "with_donor_restrictions";
+
+export const asksLastDay = (draft: Draft) =>
+  asksHowItEnds(draft) &&
+  draft.end !== undefined &&
+  draft.end !== "undecided" &&
+  endsOnADay(draft.end);
+
+export const endOf = (draft: Draft) => ({
+  endsBy:
+    asksHowItEnds(draft) && draft.end !== undefined && draft.end !== "undecided"
+      ? draft.end
+      : null,
+  endsOn: asksLastDay(draft) ? (draft.lastDay ?? null) : null,
+});
+
+export function answerInWords(
+  choices: Pick<TermsChoices, Question>,
+  question: Question,
+) {
   switch (question) {
     case "donorRestriction": {
       return ANSWER_WORDS.donorRestriction[choices.donorRestriction];
@@ -222,13 +260,21 @@ export function reasonProblem(reason: string) {
 }
 
 export const sameAnswers = (
-  decision: TermsChoices | undefined,
-  { donorRestriction, supportCondition, heldAs }: Draft,
+  decision: TermsDecision | undefined,
+  {
+    donorRestriction,
+    supportCondition,
+    heldAs,
+    endsBy,
+    endsOn,
+  }: Partial<TermsChoices>,
 ) =>
   decision !== undefined &&
   decision.donorRestriction === donorRestriction &&
   decision.supportCondition === supportCondition &&
-  decision.heldAs === heldAs;
+  decision.heldAs === heldAs &&
+  (decision.endsBy ?? null) === endsBy &&
+  (decision.endsOn ?? null) === endsOn;
 
 export type Fate = "stored" | "overtaken" | "unknown";
 

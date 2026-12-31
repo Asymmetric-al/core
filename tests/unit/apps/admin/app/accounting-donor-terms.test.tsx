@@ -90,6 +90,8 @@ const versionOne: TermsDecision = {
   donorRestriction: "with_donor_restrictions",
   supportCondition: "unconditional",
   heldAs: "own",
+  endsBy: null,
+  endsOn: null,
   reason: REASON,
   decidedAt: "2026-12-23T10:00:00Z",
   decidedByName: "Cy Finance",
@@ -103,6 +105,13 @@ const versionTwo: TermsDecision = {
 };
 
 const decided: DonorTermsSet = { ...water, decisions: [versionOne] };
+const { endsBy: _endsBy, endsOn: _endsOn, ...legacyDecision } = versionOne;
+const beforeEndQuestion = { ...water, decisions: [legacyDecision] };
+
+const previousDecisions = [
+  ["an earlier decision", beforeEndQuestion],
+  ["an explicit unknown end", decided],
+] as const;
 
 const termsOf = (
   sets: DonorTermsSet[],
@@ -301,6 +310,11 @@ function answerAll(
   restriction = "Yes, with donor restrictions",
 ) {
   pick(view, restriction);
+
+  if (restriction.startsWith("Yes")) {
+    pick(view, "We don’t know yet");
+  }
+
   pick(view, "No, it’s unconditional");
   pick(view, "Your organization’s own");
   fireEvent.change(view.getByRole("textbox"), {
@@ -431,6 +445,8 @@ describe("AL-3702: the terms of the donors", () => {
       donorRestriction: "with_donor_restrictions",
       supportCondition: "unconditional",
       heldAs: "own",
+      endsBy: null,
+      endsOn: null,
       reason: REASON,
     });
     await focused(TITLE);
@@ -440,6 +456,80 @@ describe("AL-3702: the terms of the donors", () => {
     expect(now.getByText(`Why: ${REASON}`)).toBeTruthy();
     expect(view.queryByRole("button", { name: "Save decision" })).toBeNull();
     expect(view.queryByText(/what you see below is older/u)).toBeNull();
+  });
+
+  it("distinguishes a decision before the end was asked from an explicit unknown end", async () => {
+    answers.terms = found([
+      beforeEndQuestion,
+      { ...wordless, decisions: [versionOne] },
+    ]);
+
+    const view = await section();
+    const savedTerms = list(view, "Decided");
+    expect(
+      savedTerms.getByText("Not recorded with this decision"),
+    ).toBeTruthy();
+    expect(savedTerms.getByText("Not decided yet")).toBeTruthy();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("asks how a restriction ends and for its last day, and sends both", async () => {
+    const view = await section();
+    openFirst(view);
+    pick(view, "No, without donor restrictions");
+    expect(
+      view.queryByRole("radiogroup", { name: "How does the restriction end?" }),
+    ).toBeNull();
+    answerAll(view);
+    expect(
+      view.getByRole("radiogroup", { name: "How does the restriction end?" }),
+    ).toBeTruthy();
+    pick(view, "When a certain day has passed");
+    save(view);
+    await focused("Your decision isn’t saved yet");
+    expect(
+      view.getAllByText("Enter the last day of the restriction."),
+    ).toHaveLength(2);
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.change(view.getByLabelText("Last day of the restriction"), {
+      target: { value: "2026-12-31" },
+    });
+    answers.terms = found([
+      {
+        ...water,
+        decisions: [{ ...versionOne, endsBy: "date", endsOn: "2026-12-31" }],
+      },
+      wordless,
+    ]);
+    save(view);
+    await waitFor(() => {
+      expect(view.getByText("Your decision is saved")).toBeTruthy();
+    });
+    expect(sent.mock.calls[0]?.[0]).toMatchObject({
+      endsBy: "date",
+      endsOn: "2026-12-31",
+    });
+    expect(
+      list(view, "Decided").getByText("When December 31, 2026 has passed"),
+    ).toBeTruthy();
+  });
+
+  it("sends no last day once the restriction ends another way", async () => {
+    const view = await deciding();
+    pick(view, "When a certain day has passed");
+    fireEvent.change(view.getByLabelText("Last day of the restriction"), {
+      target: { value: "2026-12-31" },
+    });
+    pick(view, "When you spend it for what the donor asked");
+    expect(view.queryByLabelText("Last day of the restriction")).toBeNull();
+    save(view);
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]?.[0]).toMatchObject({
+      endsBy: "purpose",
+      endsOn: null,
+    });
   });
 
   it("does not offer the same step again when only the reload failed", async () => {
@@ -469,22 +559,25 @@ describe("AL-3702: the terms of the donors", () => {
     );
   });
 
-  it("does not save the same answers again", async () => {
-    answers.terms = found([decided]);
-    const view = await section();
-    openFirst(view, /^Change decision for /u);
-    answerAll(view);
-    save(view);
-    expect(view.getAllByText(TERMS_REFUSED.nothing_changed)).toHaveLength(2);
-    expect(sent).not.toHaveBeenCalled();
-    pick(view, "No, without donor restrictions");
-    answers.write = saved(2);
-    save(view);
-    await waitFor(() => {
-      expect(sent).toHaveBeenCalledOnce();
-    });
-    expect(sent.mock.calls[0]?.[0]).toMatchObject({ expectedVersion: 1 });
-  });
+  it.each(previousDecisions)(
+    "does not save the same answers again for %s",
+    async (_, previous) => {
+      answers.terms = found([previous]);
+      const view = await section();
+      openFirst(view, /^Change decision for /u);
+      answerAll(view);
+      save(view);
+      expect(view.getAllByText(TERMS_REFUSED.nothing_changed)).toHaveLength(2);
+      expect(sent).not.toHaveBeenCalled();
+      pick(view, "No, without donor restrictions");
+      answers.write = saved(2);
+      save(view);
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledOnce();
+      });
+      expect(sent.mock.calls[0]?.[0]).toMatchObject({ expectedVersion: 1 });
+    },
+  );
 
   it("keeps the answers when a decision is refused, and says why", async () => {
     const view = await deciding();
@@ -522,17 +615,20 @@ describe("AL-3702: the terms of the donors", () => {
     expect(sent.mock.calls[1]?.[0]).toEqual(sent.mock.calls[0]?.[0]);
   });
 
-  it("finds a decision whose answer was lost", async () => {
-    const view = await deciding();
-    answers.write = lost;
-    answers.terms = found([decided, wordless]);
-    save(view);
-    await waitFor(() => {
-      expect(view.getByText("Your decision is saved")).toBeTruthy();
-    });
-    expect(view.queryByText("Your decision isn’t confirmed")).toBeNull();
-    await focused(TITLE);
-  });
+  it.each(previousDecisions)(
+    "finds a decision whose answer was lost for %s",
+    async (_, previous) => {
+      const view = await deciding();
+      answers.write = lost;
+      answers.terms = found([previous, wordless]);
+      save(view);
+      await waitFor(() => {
+        expect(view.getByText("Your decision is saved")).toBeTruthy();
+      });
+      expect(view.queryByText("Your decision isn’t confirmed")).toBeNull();
+      await focused(TITLE);
+    },
+  );
 
   it("closes the form and says so when somebody else decided first", async () => {
     const view = await deciding();
@@ -798,6 +894,8 @@ describe("AL-3702: the terms of the donors", () => {
         donorRestriction: "with_donor_restrictions",
         supportCondition: "unconditional",
         heldAs: "own",
+        endsBy: null,
+        endsOn: null,
         reason: REASON,
       }),
     );

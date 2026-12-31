@@ -881,7 +881,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           refund: because("gift_account"),
           dispute: because("gift_account"),
           gift_in_kind_income: because("gift_account"),
-          other_income: "[]",
+          other_income: because("restriction_not_named"),
           release_from_restriction: because("restriction_release_account"),
           expense: "[]",
           processor_fee: because("processor_account"),
@@ -907,10 +907,19 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           refusals: [{ reason: "restriction_needed", line: 2 }],
         });
         await expect(
-          post(
+          previewed(
             db,
             org,
             receiving({ donor_restriction: "with_donor_restrictions" }),
+          ),
+        ).resolves.toMatchObject({
+          refusals: [{ reason: "restriction_not_named", line: 2 }],
+        });
+        await expect(
+          post(
+            db,
+            org,
+            receiving({ donor_restriction: "without_donor_restrictions" }),
           ),
         ).resolves.toMatchObject(APPLIED);
         await expect(

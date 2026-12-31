@@ -585,7 +585,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       const seal = randomUUID();
 
       const content = JSON.stringify({
-        format: "native_entry.v4",
+        format: "native_entry.v5",
         content_seal: seal,
         lines: [`${marker} entry line`],
       });
@@ -613,6 +613,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       account_role: "bank",
       debit_amount: cents,
       donor_restriction: "not_applicable",
+    }),
+    "private.accounting_release_reviews": ({ rows, marker }) => ({
+      sequence: 1,
+      finding: "not_released",
+      fund_id: rows.get("public.funds")?.id,
+      restriction_key: "no_words_saved",
+      evidence_entry_id: rows.get("private.accounting_entries")?.id,
+      evidence_ordinal: 1,
+      reason: `${marker} keeps this for the new roof`,
     }),
     "private.accounting_period_changes": ({ marker, year }) => ({
       sequence: 1,
@@ -679,6 +688,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "private.accounting_native_decisions": ({ marker }) => ({
       outcome: "approved",
+      tax_time_zone: "America/New_York",
       reason: `${marker} starts these books`,
     }),
     "private.accounting_native_preparations": ({ marker, year }) => {
@@ -2214,7 +2224,7 @@ export function seededRow(organization: Organization, name: string): Row {
 
   if (row === undefined) {
     throw new Error(
-      `The sweep seeded no ${name} row for ${organization.marker}`,
+      `The sweep seeded no ${name} row for ${organization.marker}: ${organization.unfilled.join(" ## ")}`,
     );
   }
 
@@ -2781,6 +2791,15 @@ async function seedOrganization(
       WHERE a.tenant_id = $1 AND r.account_role <> a.account_role`,
     [side.tenant],
   );
+
+  const { rows: refunds } = await db.query(
+    `SELECT private.accounting_refund_fact_id(posted_gift_id, source_key, entry_kind) AS id
+       FROM public.posted_gift_entries
+      WHERE tenant_id = $1 AND entry_kind = 'refund_reversal'`,
+    [side.tenant],
+  );
+
+  organization.rows.set("recorded refund", readRow(refunds[0]));
   await db.query(
     "DELETE FROM private.crm_donor_giving_pending WHERE tenant_id = $1",
     [side.tenant],

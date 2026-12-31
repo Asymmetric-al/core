@@ -17,7 +17,7 @@ import type {
   ShownLine,
 } from "@asym/api/admin/accounting/entries-answer";
 
-import { centsOf } from "./amounts";
+import { centsOf, inDollars } from "./amounts";
 
 export const KIND_WORDS: Record<ListedEntry["entryKind"], string> = {
   ordinary: "Ordinary",
@@ -41,9 +41,19 @@ export const KIND_OPTIONS: readonly { value: EntryKind; title: string }[] = [
 export const ORIGIN_OPTIONS: readonly { value: EntryOrigin; label: string }[] =
   [
     { value: "by_hand", label: "Made by hand" },
-    { value: "source_fact", label: "From gifts" },
+    { value: "source_fact", label: "From gifts and refunds" },
     { value: "opening", label: "Opening balances" },
+    { value: "restriction_release", label: "Releases from restriction" },
   ];
+
+export const SOURCE_WORDS: Record<
+  NonNullable<ListedEntry["source"]>["event"],
+  string
+> = {
+  gift_posted: "gift",
+  refund: "refund",
+  refund_returned: "failed refund",
+};
 
 export const CORRECTION_WORDS: Record<Correction, string> = {
   reversal: "Reversal",
@@ -137,6 +147,8 @@ export interface DraftLine {
   accountId: string;
   fundId: string;
   donorRestriction: string;
+  restrictionKey: string;
+  onlyTakesOut: boolean;
   expenseFunction: string;
   activityRegion: string;
   debit: string;
@@ -160,6 +172,8 @@ export const emptyLine = (
   accountId: "",
   fundId: "",
   donorRestriction: "",
+  restrictionKey: "",
+  onlyTakesOut: false,
   expenseFunction: "",
   activityRegion: "",
   debit: "",
@@ -198,10 +212,13 @@ export const referenceProblem = (reference: string) =>
     : undefined;
 
 export function refusalWords(
-  { reason, line, fundId }: FoundRefusal,
+  { reason, line, fundId, amountCents }: FoundRefusal,
   { funds }: Pick<EntryPreview, "funds">,
 ) {
-  const words = ENTRY_REFUSED[reason];
+  const words =
+    amountCents === null
+      ? ENTRY_REFUSED[reason]
+      : `${ENTRY_REFUSED[reason]} At most ${inDollars(amountCents)} can be used.`;
 
   if (line !== null) {
     return `Line ${line}: ${words}`;

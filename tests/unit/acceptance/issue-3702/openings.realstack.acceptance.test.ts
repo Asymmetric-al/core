@@ -730,9 +730,9 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `INSERT INTO ${DECISIONS}
                (tenant_id, legal_entity_id, preparation, outcome, content_sha256, reason,
-                decided_at, decided_by, decided_by_assignment_id, command_id)
+                decided_at, decided_by, decided_by_assignment_id, command_id, tax_time_zone)
              SELECT tenant_id, legal_entity_id, preparation, 'approved', content_sha256, 'By hand.',
-                    now(), attested_by, attested_by_assignment_id, gen_random_uuid()
+                    now(), attested_by, attested_by_assignment_id, gen_random_uuid(), 'UTC'
                FROM private.accounting_native_preparations
               WHERE tenant_id = $1 AND preparation = $2`,
             [org.tenant, preparation],

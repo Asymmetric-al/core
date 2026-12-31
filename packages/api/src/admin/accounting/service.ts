@@ -105,7 +105,11 @@ import {
   reportResultOf,
 } from "./reports-results";
 import { reportLinesRow } from "./reports-rows";
-import { termsChoicesSchema, termsKeySchema } from "./terms-answer";
+import {
+  endsAsRestricted,
+  termsChoicesWithEndSchema,
+  termsKeySchema,
+} from "./terms-answer";
 import { donorTermsRow, termsDecidedRow, termsRefusedRow } from "./terms-rows";
 
 import {
@@ -398,13 +402,17 @@ const mappingCommandSchema = z.object({
   commandId: z.guid(),
 });
 
-const termsCommandSchema = termsChoicesSchema.extend({
-  fundId: z.guid(),
-  termsKey: termsKeySchema,
-  expectedVersion: z.number().int().nonnegative(),
-  reason: z.string(),
-  commandId: z.guid(),
-});
+const termsCommandSchema = termsChoicesWithEndSchema
+  .extend({
+    fundId: z.guid(),
+    termsKey: termsKeySchema,
+    expectedVersion: z.number().int().nonnegative(),
+    reason: z.string(),
+    commandId: z.guid(),
+    endsBy: termsChoicesWithEndSchema.shape.endsBy.default(null),
+    endsOn: termsChoicesWithEndSchema.shape.endsOn.default(null),
+  })
+  .refine(endsAsRestricted);
 
 const accountWords = {
   accountRole: z.enum(ACCOUNT_ROLES),
@@ -1977,6 +1985,8 @@ export function createAccountingOperationsService(
           p_reason: command.reason,
           p_command_id: command.commandId,
           p_correlation_id: context.correlationId,
+          p_ends_by: command.endsBy,
+          p_ends_on: command.endsOn,
         },
       );
 

@@ -12,13 +12,18 @@ import {
   TableRow,
 } from "@asym/ui/components/shadcn/table";
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { EntryLines } from "./entry-lines";
 import { Day, useDayName } from "./moment";
+import { REFUND_NAMES } from "./refund-words";
 import { fundsOf, giftsInWords, inMoney, lineInWords } from "./release-words";
 import { ReadingStatus, useEntry } from "./use-entries";
 
-import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
+import type {
+  RecordedLine,
+  ReleasedRefund,
+} from "@asym/api/admin/accounting/releases-answer";
 
 export interface ListedGift {
   postedGiftId: string;
@@ -32,6 +37,29 @@ export interface ListedGift {
 interface PostedGift extends ListedGift {
   entryId: string;
   date: string;
+}
+
+export function GiftOf({
+  refund: { contributionId, giftDate },
+}: {
+  refund: Pick<ReleasedRefund, "contributionId" | "giftDate">;
+}) {
+  const says = (
+    <>
+      the gift of <Day on={giftDate} />
+    </>
+  );
+
+  return contributionId ? (
+    <Link
+      href={`/contributions/${contributionId}`}
+      className="underline underline-offset-4"
+    >
+      {says}
+    </Link>
+  ) : (
+    says
+  );
 }
 
 function Gift({ gift }: { gift: ListedGift }) {
@@ -60,14 +88,16 @@ function Gift({ gift }: { gift: ListedGift }) {
 export function GiftList({
   gifts,
   label,
+  counted = giftsInWords,
 }: {
   gifts: readonly ListedGift[];
   label: string;
+  counted?: (count: number) => string;
 }) {
   return (
     <details className="text-sm">
       <summary className="cursor-pointer text-muted-foreground">
-        {giftsInWords(gifts.length)}
+        {counted(gifts.length)}
         <span className="sr-only">: {label}</span>
       </summary>
       <ul className="flex flex-col gap-1 pt-2 pl-4">
@@ -111,28 +141,28 @@ function OpenedEntry({
 
 function ReleaseEntry({
   legalEntityId,
-  gift,
+  entryId,
+  label,
+  children,
 }: {
   legalEntityId: string;
-  gift: PostedGift;
+  entryId: string;
+  label: string;
+  children: ReactNode;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const dayName = useDayName();
-  const amount = inMoney(gift.amount, gift.currency);
 
   return (
     <li className="flex flex-col gap-2 py-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <span className="tabular-nums">
-          <Gift gift={gift} />
-        </span>
+        <span className="tabular-nums">{children}</span>
         <Button
           variant="outline"
           size="sm"
           aria-expanded={open}
           aria-controls={`${id}-entry`}
-          aria-label={`${open ? "Hide" : "Show"} entry of ${dayName(gift.date)}, ${amount}`}
+          aria-label={`${open ? "Hide" : "Show"} entry of ${label}`}
           onClick={() => setOpen(!open)}
         >
           {open ? "Hide" : "Show"} entry
@@ -140,10 +170,33 @@ function ReleaseEntry({
       </div>
       <div id={`${id}-entry`}>
         {open ? (
-          <OpenedEntry legalEntityId={legalEntityId} entryId={gift.entryId} />
+          <OpenedEntry legalEntityId={legalEntityId} entryId={entryId} />
         ) : null}
       </div>
     </li>
+  );
+}
+
+function Entries({
+  count,
+  sequence,
+  oneForEach,
+  children,
+}: {
+  count: number;
+  sequence: number;
+  oneForEach: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer text-muted-foreground">
+        {count === 1 ? "1 entry" : `${count.toLocaleString("en-US")} entries`},
+        one for each {oneForEach}
+        <span className="sr-only">: in release {sequence}</span>
+      </summary>
+      <ul className="flex flex-col divide-y divide-border pl-4">{children}</ul>
+    </details>
   );
 }
 
@@ -156,25 +209,58 @@ export function ReleaseEntries({
   sequence: number;
   gifts: readonly PostedGift[];
 }) {
+  const dayName = useDayName();
+
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer text-muted-foreground">
-        {gifts.length === 1
-          ? "1 entry"
-          : `${gifts.length.toLocaleString("en-US")} entries`}
-        , one for each gift
-        <span className="sr-only">: in release {sequence}</span>
-      </summary>
-      <ul className="flex flex-col divide-y divide-border pl-4">
-        {gifts.map((gift) => (
+    <Entries count={gifts.length} sequence={sequence} oneForEach="gift">
+      {gifts.map((gift) => (
+        <ReleaseEntry
+          key={gift.entryId}
+          legalEntityId={legalEntityId}
+          entryId={gift.entryId}
+          label={`${dayName(gift.date)}, ${inMoney(gift.amount, gift.currency)}`}
+        >
+          <Gift gift={gift} />
+        </ReleaseEntry>
+      ))}
+    </Entries>
+  );
+}
+
+export function RefundEntries({
+  legalEntityId,
+  sequence,
+  refunds,
+  currency,
+}: {
+  legalEntityId: string;
+  sequence: number;
+  refunds: readonly ReleasedRefund[];
+  currency: string;
+}) {
+  const dayName = useDayName();
+
+  return (
+    <Entries count={refunds.length} sequence={sequence} oneForEach="refund">
+      {refunds.map((refund) => {
+        const { dates, event } = refund;
+        const amount = inMoney(refund.amount, currency);
+
+        return (
           <ReleaseEntry
-            key={gift.entryId}
+            key={refund.entryId}
             legalEntityId={legalEntityId}
-            gift={gift}
-          />
-        ))}
-      </ul>
-    </details>
+            entryId={refund.entryId}
+            label={`${dayName(dates.accountingDate)}, ${REFUND_NAMES[event].toLowerCase()} of ${amount}`}
+          >
+            {REFUND_NAMES[event]} of {amount}, from <GiftOf refund={refund} />:{" "}
+            {event === "refund" ? "went" : "came"} back{" "}
+            <Day on={dates.happenedOn} />, in the books{" "}
+            <Day on={dates.accountingDate} />
+          </ReleaseEntry>
+        );
+      })}
+    </Entries>
   );
 }
 
@@ -186,10 +272,12 @@ function FundLines({
   fund,
   gifts,
   currency,
+  counted,
 }: {
   fund: ReturnType<typeof fundsOf>[number];
   gifts: ReadonlyMap<string, ListedGift>;
   currency: string;
+  counted?: (count: number) => string;
 }) {
   const headingId = useId();
 
@@ -228,6 +316,7 @@ function FundLines({
                     <span className="text-muted-foreground">{says}</span>
                     <GiftList
                       label={`${says}, ${fund.name}`}
+                      counted={counted}
                       gifts={line.gifts.flatMap((id) => gifts.get(id) ?? [])}
                     />
                   </div>
@@ -272,17 +361,25 @@ export function RecordedLines({
   lines,
   gifts,
   currency,
+  counted,
 }: {
   lines: readonly RecordedLine[];
   gifts: readonly ListedGift[];
   currency: string;
+  counted?: (count: number) => string;
 }) {
   const byId = new Map(gifts.map((gift) => [gift.postedGiftId, gift]));
 
   return (
     <div className="flex flex-col gap-6">
       {fundsOf(lines).map((fund) => (
-        <FundLines key={fund.id} fund={fund} gifts={byId} currency={currency} />
+        <FundLines
+          key={fund.id}
+          fund={fund}
+          gifts={byId}
+          currency={currency}
+          counted={counted}
+        />
       ))}
     </div>
   );

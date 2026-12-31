@@ -15,16 +15,20 @@ import type { ReactNode, SubmitEvent } from "react";
 import { ProblemSummary, RadioQuestion, focusSoon } from "./books-form";
 import {
   ANSWER_WORDS,
+  END_WORDS,
   QUESTIONS,
   QUESTION_WORDS,
   askedInWords,
+  asksHowItEnds,
+  asksLastDay,
   coverageInWords,
+  endOf,
   helpInWords,
   reasonProblem,
   sameAnswers,
   shownInWords,
 } from "./donor-terms-words";
-import type { Draft, Question } from "./donor-terms-words";
+import type { Draft, EndAnswer, Question } from "./donor-terms-words";
 import { TextField } from "./text-field";
 
 const optionsOf = (question: Question) =>
@@ -32,6 +36,22 @@ const optionsOf = (question: Question) =>
     value,
     title,
   }));
+
+const END_ANSWERS = [
+  "purpose",
+  "date",
+  "purpose_and_date",
+  "placed_in_service",
+  "never",
+  "undecided",
+] as const satisfies readonly EndAnswer[];
+
+const END_OPTIONS = END_ANSWERS.map((value) => ({
+  value,
+  title: END_WORDS[value],
+}));
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 const focusFirst = (title: HTMLElement | null) => title?.focus();
 
@@ -87,7 +107,8 @@ export function DonorTermsForm({
   const [draft, setDraft] = useState<Draft>({});
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
-  const choices = termsChoicesSchema.safeParse(draft);
+  const answers = { ...draft, ...endOf(draft) };
+  const choices = termsChoicesSchema.safeParse(answers);
   const [inForce] = set.decisions;
 
   const now = [
@@ -95,8 +116,22 @@ export function DonorTermsForm({
       id: `${id}-${question}`,
       message: draft[question] ? undefined : QUESTION_WORDS[question].missing,
     })),
+    {
+      id: `${id}-end`,
+      message:
+        asksHowItEnds(draft) && draft.end === undefined
+          ? "Say how the restriction ends."
+          : undefined,
+    },
+    {
+      id: `${id}-lastDay`,
+      message:
+        asksLastDay(draft) && !DAY.test(draft.lastDay ?? "")
+          ? "Enter the last day of the restriction."
+          : undefined,
+    },
     { id: `${id}-reason`, message: reasonProblem(reason.trim()) },
-    ...(sameAnswers(inForce, draft)
+    ...(sameAnswers(inForce, answers)
       ? [
           {
             id: `${id}-donorRestriction`,
@@ -171,6 +206,37 @@ export function DonorTermsForm({
           problem={messageOf(question)}
         />
       ))}
+      {asksHowItEnds(draft) ? (
+        <RadioQuestion
+          id={`${id}-end`}
+          question="How does the restriction end?"
+          description="Your books hold this money under the restriction until then. If you don’t know yet, the gifts still go into your books, but you can’t release them."
+          options={END_OPTIONS}
+          value={draft.end}
+          onChange={(value) =>
+            setDraft((current) => ({
+              ...current,
+              end: END_ANSWERS.find((one) => one === value),
+            }))
+          }
+          problem={messageOf("end")}
+        />
+      ) : null}
+      {asksLastDay(draft) ? (
+        <div className="sm:max-w-56">
+          <TextField
+            id={`${id}-lastDay`}
+            label="Last day of the restriction"
+            description="You can release the money from the day after."
+            value={draft.lastDay ?? ""}
+            onChange={(lastDay) =>
+              setDraft((current) => ({ ...current, lastDay }))
+            }
+            problem={messageOf("lastDay")}
+            type="date"
+          />
+        </div>
+      ) : null}
       <TextField
         id={`${id}-reason`}
         label="Why did you decide this?"

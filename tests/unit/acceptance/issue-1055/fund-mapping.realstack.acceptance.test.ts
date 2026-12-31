@@ -1616,6 +1616,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_mapping_in_force",
           "private.accounting_mapping_resolution",
           "private.accounting_program_fund",
+          "private.accounting_refund_candidate",
           "private.accounting_release_candidate",
           "private.accounting_release_complete",
           "private.accounting_terms_line",

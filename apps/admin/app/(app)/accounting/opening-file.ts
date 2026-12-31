@@ -29,6 +29,7 @@ const HEADINGS = {
   reason: "Reason",
   purpose: "Purpose",
   endsOn: "Ends on",
+  dateAlone: "Date alone ends it",
   perpetual: "Kept forever",
   gift: "Gift in Asym",
   giftReference: "Gift in your records",
@@ -49,6 +50,7 @@ const COLUMNS: readonly Column[] = [
   "reason",
   "purpose",
   "endsOn",
+  "dateAlone",
   "perpetual",
   "gift",
   "giftReference",
@@ -147,6 +149,7 @@ const AMOUNT =
 
 function lineOf(
   textOf: (column: Column) => string,
+  hasDateChoice: boolean,
   names: OpeningNames,
   say: (message: string) => void,
 ): OpeningLine {
@@ -192,11 +195,23 @@ function lineOf(
     say("Ends on: write the date as 2027-12-31.");
   }
 
-  const forever = nameKey(textOf("perpetual"));
+  const yesOrNo = (column: Column) => {
+    const answer = nameKey(textOf(column));
 
-  if (!["", "yes", "no"].includes(forever)) {
-    say("Kept forever: write yes or no.");
+    if (!["", "yes", "no"].includes(answer)) {
+      say(`${HEADINGS[column]}: write yes or no.`);
+    }
+
+    return answer ? answer === "yes" : null;
+  };
+
+  const dateAlone = yesOrNo("dateAlone");
+
+  if (dateAlone && !endsOn) {
+    say(`${HEADINGS.dateAlone}: write that date under “${HEADINGS.endsOn}”.`);
   }
+
+  const forever = yesOrNo("perpetual");
 
   const gift = oneLine(textOf("gift"));
   const giftId = isId(gift) ? gift.toLowerCase() : null;
@@ -244,7 +259,8 @@ function lineOf(
     reason: words("reason", OPENING_TEXT_LIMITS.reason),
     purpose: words("purpose", OPENING_TEXT_LIMITS.purpose),
     endsOn: lastDay,
-    perpetual: forever || lastDay !== null ? forever === "yes" : null,
+    ...(hasDateChoice && { dateAlone: lastDay === null ? null : dateAlone }),
+    perpetual: forever ?? (lastDay === null ? null : false),
     giftId,
     giftReference: words("giftReference", OPENING_TEXT_LIMITS.giftReference),
     fileId: named(
@@ -367,6 +383,7 @@ export function readOpeningFile(
 
       return lineOf(
         (column) => cellOf(cells[places.get(column) ?? -1] ?? ""),
+        places.has("dateAlone"),
         names,
         say,
       );
@@ -386,12 +403,12 @@ const amounts = (cents: number | null) => {
   return cents < 0 ? ["", plainAmount(-cents)] : [plainAmount(cents), ""];
 };
 
-const foreverOf = ({ perpetual }: OpeningLine) => {
-  if (perpetual === null) {
+const yesOrNoOf = (answer: boolean | null) => {
+  if (answer === null) {
     return "";
   }
 
-  return perpetual ? "yes" : "no";
+  return answer ? "yes" : "no";
 };
 
 export function openingFileOf(
@@ -407,7 +424,8 @@ export function openingFileOf(
     line.reason,
     line.purpose,
     line.endsOn,
-    foreverOf(line),
+    yesOrNoOf(line.dateAlone ?? null),
+    yesOrNoOf(line.perpetual),
     line.giftId,
     line.giftReference,
     files.find(({ fileId }) => fileId === line.fileId)?.label,

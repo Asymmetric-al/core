@@ -21795,6 +21795,7 @@ export type Database = {
           p_legal_entity_id: string | null;
           p_posted_gift_ids: string[] | null;
           p_reason: string | null;
+          p_refunds?: Json | null;
           p_review_sha256: string | null;
           p_tenant_id: string;
         };
@@ -22453,6 +22454,8 @@ export type Database = {
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_donor_restriction: string | null;
+          p_ends_by?: string | null;
+          p_ends_on?: string | null;
           p_expected_version: number | null;
           p_fund_id: string | null;
           p_held_as: string | null;
@@ -25488,6 +25491,17 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      post_restriction_release: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preview_sha256: string | null;
+          p_release: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       posted_gift_anonymity_for_staff: {
         Args: { p_posted_gift_ids: string[] | null };
         Returns: {
@@ -25654,6 +25668,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_restriction_release: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_release: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_worker_restriction: {
         Args: {
           p_do_not_publish: boolean | null;
@@ -25812,6 +25834,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_accounting_refund_review: {
+        Args: {
+          p_after_refund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_refunds: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_accounting_release: {
         Args: {
           p_legal_entity_id: string | null;
@@ -25869,6 +25901,16 @@ export type Database = {
           p_legal_entity_id: string | null;
           p_mark_entries: number | null;
           p_mark_entry_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_restrictions: {
+        Args: {
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_set_aside_skip: number | null;
+          p_skip: number | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -26356,6 +26398,16 @@ export type Database = {
           p_page: number | null;
           p_page_size: number | null;
           p_search: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_restriction_evidence: {
+        Args: {
+          p_after_entry_id: string | null;
+          p_after_ordinal: number | null;
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -27437,6 +27489,21 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: undefined;
+      };
+      review_restriction_evidence: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_evidence_entry_id: string | null;
+          p_evidence_ordinal: number | null;
+          p_finding: string | null;
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_restriction_key: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       review_sealed_care_emergency: {
         Args: {

@@ -10,12 +10,14 @@ const waitingRow = z.array(
   z.object({ currency: z.string(), gifts: z.number(), amount: z.number() }),
 );
 
-const decisionRow = z
+export const decisionRow = z
   .object({
     version: z.number(),
     donor_restriction: z.string(),
     support_condition: z.string(),
     held_as: z.string(),
+    ends_by: z.string().nullish(),
+    ends_on: z.string().nullish(),
     reason: z.string().nullable(),
     decided_at: z.string(),
     decided_by_name: z.string().nullable(),
@@ -25,6 +27,8 @@ const decisionRow = z
     donorRestriction: row.donor_restriction,
     supportCondition: row.support_condition,
     heldAs: row.held_as,
+    ...(row.ends_by !== undefined && { endsBy: row.ends_by }),
+    ...(row.ends_on !== undefined && { endsOn: row.ends_on }),
     reason: row.reason,
     decidedAt: row.decided_at,
     decidedByName: row.decided_by_name,

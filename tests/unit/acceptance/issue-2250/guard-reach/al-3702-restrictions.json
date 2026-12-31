@@ -1,0 +1,18 @@
+{
+  "reasons": [
+    "AL-3702: releasing money from a donor restriction asks which restriction each restricted line belongs to, how each restriction ends, what it holds now and at its lowest later day, what is left of the expenses and assets that a release may name, which releases are due and why somebody left one alone, whether an entry would pass one of the two limits, and which entry a release is, all through postgres-owned private invokers that write nothing. Each reads with the guard's own rights, so only the entered organization, and answers keys, dates, amounts, ids and codes. The reasons of the reviews come from the guard's own table."
+  ],
+  "entries": [
+    "private.native_earlier_expense(uuid,uuid) EXECUTE",
+    "private.native_line_restrictions(uuid,uuid,bigint,text,uuid) EXECUTE",
+    "private.native_origin_of_correction(uuid,uuid,jsonb) EXECUTE",
+    "private.native_release_entry(jsonb) EXECUTE",
+    "private.native_release_evidence(uuid,uuid,bigint,uuid[],uuid,jsonb,date) EXECUTE",
+    "private.native_release_reviews(uuid,uuid,bigint) EXECUTE",
+    "private.native_releases_due(uuid,uuid,bigint,date,uuid) EXECUTE",
+    "private.native_restriction_balances(uuid,uuid,bigint,uuid,text,jsonb) EXECUTE",
+    "private.native_restriction_ends(uuid,uuid,bigint) EXECUTE",
+    "private.native_restriction_is_known(uuid,uuid,bigint,uuid,text,uuid) EXECUTE",
+    "private.native_restriction_problems(private.accounting_entries,jsonb,boolean) EXECUTE"
+  ]
+}

@@ -108,7 +108,7 @@ export const policyChoicesSchema = z.strictObject({
 
 export type PolicyChoices = z.infer<typeof policyChoicesSchema>;
 
-export const POLICY_RULES_VERSIONS = [1, 2, 3] as const;
+export const POLICY_RULES_VERSIONS = [1, 2, 3, 4] as const;
 
 export const POLICY_EVENTS = [
   "gift_posted",

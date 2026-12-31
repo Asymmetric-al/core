@@ -335,6 +335,7 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_period_changes:period_start",
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
+    "read_accounting_refund_review.after_refund_id": "recorded refund",
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
       "public.posted_gifts",
@@ -345,6 +346,12 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_accounting_entries.period_start":
       "private.accounting_entries:entry_date",
     "read_accounting_entry.entry_id": "private.accounting_entries",
+    "read_accounting_restrictions.fund_id": "public.funds",
+    "read_restriction_evidence.after_entry_id": "private.accounting_entries",
+    "read_restriction_evidence.fund_id": "public.funds",
+    "review_restriction_evidence.evidence_entry_id":
+      "private.accounting_entries",
+    "review_restriction_evidence.fund_id": "public.funds",
     "read_accounting_report.first_month":
       "private.accounting_entries:entry_date",
     "read_accounting_report.last_month":
@@ -424,6 +431,10 @@ const NEW_ROW_ID = new Map(
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
     "post_accounting_entry.command_id": "private.accounting_entries:command_id",
+    "post_restriction_release.command_id":
+      "private.accounting_entries:command_id",
+    "review_restriction_evidence.command_id":
+      "private.accounting_release_reviews:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -768,6 +779,13 @@ const VALUES = new Map<string, Json>(
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
+    "post_restriction_release.preview_sha256": "a".repeat(64),
+    "read_accounting_restrictions.set_aside_skip": 0,
+    "read_accounting_restrictions.skip": 0,
+    "read_restriction_evidence.after_ordinal": 1,
+    "review_restriction_evidence.evidence_ordinal": 1,
+    "review_restriction_evidence.finding": "not_released",
+    "review_restriction_evidence.restriction_key": "no_words_saved",
     "read_accounting_report_lines.after_ordinal": 1,
     "read_accounting_report_lines.chart_roles": null,
     "read_accounting_report_lines.donor_restriction": null,
@@ -790,6 +808,7 @@ const VALUES = new Map<string, Json>(
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
     "read_accounting_entries.origin": null,
+    "read_accounting_refund_review.period_start": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
@@ -809,6 +828,8 @@ const VALUES = new Map<string, Json>(
     "create_worker.public_alias": null,
     "decide_accounting_donor_terms.donor_restriction":
       "with_donor_restrictions",
+    "decide_accounting_donor_terms.ends_by": "purpose",
+    "decide_accounting_donor_terms.ends_on": null,
     "decide_accounting_donor_terms.held_as": "own",
     "decide_accounting_donor_terms.support_condition": "unconditional",
     "decide_accounting_donor_terms.terms_key": "no_words_saved",
@@ -1029,7 +1050,10 @@ export function buildCall(
       return [
         {
           parameter,
-          value: JSON.stringify(named ? json.names(organization) : json.value),
+          value:
+            !named && json.value === null
+              ? null
+              : JSON.stringify(named ? json.names(organization) : json.value),
           named,
         },
       ];

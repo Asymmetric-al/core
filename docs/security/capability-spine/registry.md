@@ -176,7 +176,11 @@ are recorded in its books), with
 Confirming also needs a fresh sign-in proof, and it posts nothing. Since AL-3702
 (`20270357352690_al3702_donor_terms.sql`) it also lets them decide how gifts
 under one set of donor terms are booked, with the same fresh proof and with
-nothing posted; `accounting.view` reads those terms and decisions.
+nothing posted; `accounting.view` reads those terms and decisions. Since
+`20270357366795_al3702_restrictions.sql` that decision also says how the
+restriction of those terms ends. Releasing money from a restriction, and
+recording why it isn't released, need `accounting.manage_setup`, as an entry by
+hand does.
 
 AL-3702 added `accounting.adjust_closed_periods` (record reconciling and
 adjusting entries in a soft-closed month of a Legal Entity's books in Asym, and
@@ -192,7 +196,9 @@ Legal Entity's books in Asym), with
 `20270357352670_al1063_accounting_release.sql`. Finance staff and tenant
 administrators hold it. It is apart from viewing, setup and confirming the
 rules, and one person releases. It gives no right to post, export or change a
-gift.
+gift. AL-1091 (`20270357366794_al1091_refunds.sql`) also uses this right to
+review and release recorded refunds and their returns to the books. It gives
+no right to issue a refund.
 
 AL-2147 added `workspace_guide.manage` (write, preview, publish, change and
 disable the one starting guide missionaries read under Resources), with

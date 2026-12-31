@@ -1,7 +1,8 @@
 # Tasks
 
-Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3, 6.5, 8.1 and 8.2 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5, 6.1 and 6.3 that they name. No entity can start Native books yet: the one
-readiness answer (`private.native_books_can_start`) stays "no" until the books can be
+Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3, 6.5, 8.1 and 8.2 are built, and the parts of
+1.3, 2.2, 2.3, 3.1, 3.5, 5.1, 6.1, 6.3, 7.1 and 7.2 that they name. No entity can start
+Native books yet. The readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
 
@@ -123,8 +124,10 @@ and 6.1.
       a release posts each gift in its own transaction, as income or as one of the
       two liabilities. A gift toward a missionary posts to the program Fund, and its
       line names the ministry assignment that Giving froze on the gift; the Support
-      Assignment of Phase 21 is reached from it once the two are linked. Refunds and
-      corrections are still open.
+      Assignment of Phase 21 is reached from it once the two are linked. Finance can
+      review and release refunds, including the return of a failed refund. A refund
+      lowers the gift's own restriction and shows any shortfall. Corrections and
+      comparison with External books remain open.
 - [ ] 5.2 Follow the entity's release cadence (#1092), and hold a release that a rule
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,
@@ -196,9 +199,13 @@ and 6.1.
       Funds. Release a gift for a building or equipment when the asset is placed in
       service. The first part lets a person decide, for each distinct set of terms in
       a Fund, whether it restricts the money, whether it sets a condition and whose
-      money it is; posting by those decisions comes with 5.1.
+      money it is. Finance can release against evidence and record why an expense
+      was set aside. For an opening restriction with a last day, Finance says whether
+      the date alone ends it. Transfers, loans and the asset register remain open.
 - [ ] 7.2 Test a limit on the entry's own date and on every later date. Race a
-      release against a transfer, and two releases against one expense.
+      release against a transfer, and two releases against one expense. Two releases
+      now compete for one expense or one restriction, and a refund can race a release.
+      The race with a transfer is still open.
 - [x] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
       gift, its receipt or the missionary's balance.
 

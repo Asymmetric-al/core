@@ -642,6 +642,7 @@ export async function sampleOpening(db: Client, started?: Org) {
     carried(RESTRICTED_NET_ASSETS, relief, -300_000, {
       purpose: "Wells in the northern region",
       ends_on: "2030-12-31",
+      date_alone: false,
       perpetual: false,
       file_id: schedule,
     }),

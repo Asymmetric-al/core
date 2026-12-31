@@ -37,6 +37,7 @@ import {
   referenceProblem,
 } from "./entries-words";
 import { EntryLines } from "./entry-lines";
+import { RestrictionField } from "./restriction-field";
 import { TextField } from "./text-field";
 
 import type { Choice } from "./choice-field";
@@ -142,10 +143,18 @@ function useLineChoices(
 
 type LineChoices = ReturnType<typeof useLineChoices>;
 
+const isRestricted = (
+  { accountId, donorRestriction }: DraftLine,
+  choices: LineChoices,
+) =>
+  donorRestriction === "with_donor_restrictions" &&
+  choices.restrictionsOf(accountId).length > 0;
+
 const lineIds = (id: string, { key }: DraftLine) => ({
   account: `${id}-${key}-account`,
   fund: `${id}-${key}-fund`,
   restriction: `${id}-${key}-restriction`,
+  whichRestriction: `${id}-${key}-which-restriction`,
   purpose: `${id}-${key}-purpose`,
   place: `${id}-${key}-place`,
   debit: `${id}-${key}-debit`,
@@ -158,6 +167,10 @@ function askedLine(line: DraftLine, choices: LineChoices): AskedLine | null {
 
   const restriction =
     restrictions.find((one) => one === line.donorRestriction) ?? null;
+
+  const restrictionKey = isRestricted(line, choices)
+    ? line.restrictionKey
+    : null;
 
   const isExpense = choices.isExpense(line);
 
@@ -174,6 +187,7 @@ function askedLine(line: DraftLine, choices: LineChoices): AskedLine | null {
     !line.accountId ||
     !line.fundId ||
     (restrictions.length > 0 && restriction === null) ||
+    restrictionKey === "" ||
     (isExpense && (expenseFunction === null || activityRegion === null))
   ) {
     return null;
@@ -183,6 +197,7 @@ function askedLine(line: DraftLine, choices: LineChoices): AskedLine | null {
     accountId: line.accountId,
     fundId: line.fundId,
     donorRestriction: restriction,
+    restrictionKey,
     expenseFunction,
     activityRegion,
     ...amounts,
@@ -214,6 +229,22 @@ function lineProblems(
     },
     { id: ids.fund, message: needs(!line.fundId, "Choose a fund.") },
     {
+      id: ids.whichRestriction,
+      message: needs(
+        line.fundId !== "" &&
+          isRestricted(line, choices) &&
+          !line.restrictionKey,
+        ENTRY_REFUSED.restriction_not_named,
+      ),
+    },
+    {
+      id: ids.whichRestriction,
+      message: needs(
+        isRestricted(line, choices) && line.onlyTakesOut && !line.debit.trim(),
+        "This restriction no longer restricts, so it takes no new money. Enter a debit, or choose another one.",
+      ),
+    },
+    {
       id: ids.purpose,
       message: needs(
         isExpense && !line.expenseFunction,
@@ -239,6 +270,7 @@ function lineProblems(
 
 function LineFields({
   id,
+  legalEntityId,
   line,
   place,
   choices,
@@ -248,6 +280,7 @@ function LineFields({
   onRemove,
 }: {
   id: string;
+  legalEntityId: string;
   line: DraftLine;
   place: number;
   choices: LineChoices;
@@ -289,7 +322,13 @@ function LineFields({
           choices={choices.accounts}
           value={line.accountId}
           onChange={(accountId) =>
-            onChange({ ...line, accountId, donorRestriction: "" })
+            onChange({
+              ...line,
+              accountId,
+              donorRestriction: "",
+              restrictionKey: "",
+              onlyTakesOut: false,
+            })
           }
           problem={problemOf(ids.account)}
           autoFocus={isNew}
@@ -300,7 +339,14 @@ function LineFields({
           placeholder="Choose a fund"
           choices={choices.funds}
           value={line.fundId}
-          onChange={(fundId) => onChange({ ...line, fundId })}
+          onChange={(fundId) =>
+            onChange({
+              ...line,
+              fundId,
+              restrictionKey: "",
+              onlyTakesOut: false,
+            })
+          }
           problem={problemOf(ids.fund)}
         />
         {restrictions.length > 0 ? (
@@ -318,6 +364,21 @@ function LineFields({
                 onChange({ ...line, donorRestriction })
               }
               problem={problemOf(ids.restriction)}
+            />
+          </div>
+        ) : null}
+        {line.fundId && isRestricted(line, choices) ? (
+          <div className="sm:col-span-2">
+            <RestrictionField
+              id={ids.whichRestriction}
+              legalEntityId={legalEntityId}
+              fundId={line.fundId}
+              value={line.restrictionKey}
+              takesOut={line.debit.trim() !== ""}
+              onChange={(restrictionKey, restricted) =>
+                onChange({ ...line, restrictionKey, onlyTakesOut: !restricted })
+              }
+              problem={problemOf(ids.whichRestriction)}
             />
           </div>
         ) : null}
@@ -543,6 +604,7 @@ export function EntryForm({
                   <LineFields
                     key={line.key}
                     id={id}
+                    legalEntityId={chart.legalEntityId}
                     line={line}
                     place={index + 1}
                     choices={choices}

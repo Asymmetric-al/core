@@ -604,6 +604,12 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "an entry a person wrote for a legal entity's books, with its totals for each fund and why it would be refused, never a gift; it stores nothing",
   read_accounting_entries:
     "the dates, amounts and reasons of the entries in a legal entity's books, what each expense was for and in which region, who posted each, and the contribution ID and release of each that comes from a gift, never a donor's name",
+  preview_restriction_release:
+    "a release from a donor restriction that a person wrote, with its totals and why it would be refused, never a gift; it stores nothing",
+  read_accounting_restrictions:
+    "what each donor restriction in a legal entity's books holds, how it ends, which releases are due and why somebody left one alone, never a donor, a gift or the donor's words",
+  read_restriction_evidence:
+    "the expenses and assets in a legal entity's books that a release may name, and what is left of each, never a donor or a gift",
   read_accounting_entry:
     "one entry of a legal entity's books, its accounts, funds and amounts, what each expense was for and in which region, who posted it, and the contribution ID and release when it comes from a gift, never a donor's name",
   read_accounting_fund_mapping:
@@ -612,8 +618,10 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the months of a legal entity's books, which are closed, the shared costs each has still to divide by fund, account and region, and who closed or reopened each and why, never another balance or a gift",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
+  read_accounting_refund_review:
+    "the refunds and failed refunds that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, and which restricted funds they leave short, never a donor's or a worker's name",
   read_accounting_release:
-    "one release to a legal entity's books: its gifts by date, amount and contribution ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
+    "one release to a legal entity's books: its gifts or refunds by date, amount and contribution ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
   read_accounting_release_review:
     "the gifts of one month that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, never a donor's name",
   read_accounting_releases:
@@ -710,7 +718,7 @@ export const CHANGES_SOMETHING = {
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
   create_accounting_release:
-    "fixes which posted gifts of one month go into a legal entity's books and how, and posts one entry for each",
+    "fixes which posted gifts, or which refunds, of one month go into a legal entity's books and how, and posts one entry for each",
   create_crm_table_named_view: "saves a personal CRM layout",
   create_field_support_assignment:
     "creates a support assignment and its field account",
@@ -741,7 +749,11 @@ export const CHANGES_SOMETHING = {
   platform_eve_retention_release_artifact: REPLAY,
   post_accounting_entry:
     "posts an entry to a legal entity's books in Asym, once",
+  post_restriction_release:
+    "posts a release from a donor restriction to a legal entity's books, once",
   prepare_eve_replay_artifact: REPLAY,
+  review_restriction_evidence:
+    "writes down why money is not released from a donor restriction",
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
   confirm_bank_evidence: "writes down a payment a staff member saw at the bank",

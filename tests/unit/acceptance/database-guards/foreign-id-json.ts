@@ -77,6 +77,24 @@ const entryByHand: JsonArgument = {
   },
 };
 
+const restrictionRelease: JsonArgument = {
+  names: (organization) => ({
+    entry_date: `${organization.year}-02-01`,
+    entry_kind: "ordinary",
+    reason: "The foreign ID sweep releases this money",
+    fund_id: idOf(organization, "public.funds"),
+    restriction_key: "no_words_saved",
+    other_order: false,
+    evidence: [
+      {
+        entry_id: idOf(organization, "private.accounting_entries"),
+        ordinal: 1,
+        amount: 1,
+      },
+    ],
+  }),
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -264,6 +282,7 @@ const jsonArguments = {
     }),
   },
   "post_accounting_entry.entry": entryByHand,
+  "post_restriction_release.release": restrictionRelease,
   "prepare_native_books.answers": {
     namesNoRow:
       "Answers from a closed list and an opening date, and other keys are refused",
@@ -275,7 +294,18 @@ const jsonArguments = {
   },
   "import_bank_statement.rows": bankRows,
   "preview_accounting_entry.entry": entryByHand,
+  "preview_restriction_release.release": restrictionRelease,
   "read_accounting_policy.choices": accountingChoices,
+  "create_accounting_release.refunds": {
+    namesNoRow:
+      "A release holds gifts or refunds, never both. This call sends gifts. The AL-1091 refund-release-routes test submits another organization's refund.",
+    value: null,
+  },
+  "read_accounting_refund_review.refunds": {
+    names: (organization) => [
+      { refund_id: idOf(organization, "recorded refund"), treatment: null },
+    ],
+  },
   "save_bank_reconciliation.statement": {
     names: (organization) => ({
       end_date: `${organization.year}-01-31`,

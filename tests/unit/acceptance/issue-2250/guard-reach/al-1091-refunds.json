@@ -1,0 +1,21 @@
+{
+  "reasons": [
+    "AL-1091: the review and the release of refunds ask through postgres-owned private functions which refunds Giving recorded, what still stands of a gift in the books, in which order the changes of a gift go in, which lines and which Fund a refund lowers, and which restricted Funds end up short. The one definer refuses unless the organization is the one the command entered; the others run as their caller. Only private.accounting_store_refund writes: one intent with its lines."
+  ],
+  "entries": [
+    "private.accounting_effect_parts(uuid,uuid) EXECUTE",
+    "private.accounting_funds_named(uuid,jsonb) EXECUTE",
+    "private.accounting_gift_standing(uuid,uuid,jsonb) EXECUTE",
+    "private.accounting_opening_covers_gift(uuid,uuid,date,timestamp with time zone) EXECUTE",
+    "private.accounting_reduction_fund(jsonb,jsonb) EXECUTE",
+    "private.accounting_refund_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,jsonb,boolean,text) EXECUTE",
+    "private.accounting_refund_choices_valid(jsonb) EXECUTE",
+    "private.accounting_refund_fact_id(uuid,text,text) EXECUTE",
+    "private.accounting_refund_facts(uuid,uuid,date,timestamp with time zone,uuid[],uuid,uuid) EXECUTE",
+    "private.accounting_refund_parts(uuid,uuid,jsonb,text,jsonb,jsonb) EXECUTE",
+    "private.accounting_refund_totals(jsonb) EXECUTE",
+    "private.accounting_refund_turns(uuid,uuid,date,timestamp with time zone,uuid,text,jsonb,boolean) EXECUTE",
+    "private.accounting_restricted_balances(uuid,uuid,bigint,uuid[]) EXECUTE",
+    "private.accounting_store_refund(uuid,uuid,bigint,text,jsonb,uuid) EXECUTE"
+  ]
+}

@@ -34,6 +34,11 @@ const DURATIONS = [
   { value: "forever", title: "Forever: the money itself is never spent" },
 ];
 
+const DAY_EFFECTS = [
+  { value: "free", title: "Yes, even if it isn’t spent on that purpose" },
+  { value: "spent_too", title: "No, it must also be spent on that purpose" },
+];
+
 const GIFT_PLACES = [
   { value: "asym", title: "Yes, it’s in Contributions" },
   { value: "earlier", title: "No, it’s only in our own records" },
@@ -59,6 +64,12 @@ function durationOf({ perpetual, endsOn }: OpeningLine) {
   return perpetual === null ? undefined : lasts;
 }
 
+function dayEffectOf({ dateAlone = null }: OpeningLine) {
+  const effect = dateAlone ? "free" : "spent_too";
+
+  return dateAlone === null ? undefined : effect;
+}
+
 function giftPlaceOf({ giftId, giftReference }: OpeningLine) {
   if (giftId !== null) {
     return "asym";
@@ -77,6 +88,8 @@ const draftOf = (line: OpeningLine | null) => ({
   purpose: line?.purpose ?? "",
   duration: line ? durationOf(line) : undefined,
   endsOn: line?.endsOn ?? "",
+  dayEffect: line ? dayEffectOf(line) : undefined,
+  hadDateAnswer: line === null || line.dateAlone !== undefined,
   fileId: line?.fileId ?? "",
   giftPlace: line ? giftPlaceOf(line) : undefined,
   gift: line?.giftId ?? line?.giftReference ?? "",
@@ -136,6 +149,9 @@ function lineOfDraft(
     reason: opensDifferently(draft, oldBooks) ? words(draft.reason) : null,
     purpose: asks.restricted ? words(draft.purpose) : null,
     endsOn: asks.restricted && until ? draft.endsOn : null,
+    ...(asks.restricted && until && draft.dayEffect !== undefined
+      ? { dateAlone: draft.dayEffect === "free" }
+      : draft.hadDateAnswer && { dateAlone: null }),
     perpetual:
       asks.restricted && draft.duration !== undefined
         ? draft.duration === "forever"
@@ -444,16 +460,26 @@ export function OpeningLineForm({
               problem={undefined}
             />
             {draft.duration === "until" ? (
-              <div className="w-full sm:w-56">
-                <TextField
-                  id={`${id}-endsOn`}
-                  label="Last day"
-                  type="date"
-                  value={draft.endsOn}
-                  onChange={(endsOn) => change({ endsOn })}
-                  problem={problems.problemOf(`${id}-endsOn`)}
+              <>
+                <div className="w-full sm:w-56">
+                  <TextField
+                    id={`${id}-endsOn`}
+                    label="Last day"
+                    type="date"
+                    value={draft.endsOn}
+                    onChange={(endsOn) => change({ endsOn })}
+                    problem={problems.problemOf(`${id}-endsOn`)}
+                  />
+                </div>
+                <RadioQuestion
+                  id={`${id}-dayEffect`}
+                  question="Is the money free as soon as that day has passed?"
+                  options={DAY_EFFECTS}
+                  value={draft.dayEffect}
+                  onChange={(dayEffect) => change({ dayEffect })}
+                  problem={undefined}
                 />
-              </div>
+              </>
             ) : null}
           </>
         ) : null}

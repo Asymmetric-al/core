@@ -80,6 +80,12 @@ test("a check-in save uses the stored revision and a fresh operation, and can se
   ]);
 });
 
+test("sends SQL NULL for refunds when sweeping a release of gifts", () => {
+  expect(sentTo("create_accounting_release", "p_refunds", "jsonb")).toEqual([
+    null,
+  ]);
+});
+
 test("sends the day of the call, not the day on which the file was loaded", () => {
   const sent = () => ({
     "pause from": sentTo("pause_recurring_gift", "p_starts_on", "date"),

@@ -442,6 +442,31 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     }
   });
 
+  it("says that refunds go into the books since the fourth rules", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 3 }];
+    server.newest = 4;
+    const view = show();
+
+    const notice = (await view.findByText("There are newer rules")).closest(
+      '[role="note"]',
+    );
+
+    expect(notice?.textContent).toMatch(/Refunds now go into your books/u);
+    expect(notice?.textContent).not.toMatch(
+      /Gifts toward a missionary now go into your books/u,
+    );
+    expect(
+      view.getByText(/Only the income part is covered so far/u),
+    ).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    expect(
+      view.getByText(/Asym records refunds this way\. Lost disputes wait\./u),
+    ).toBeTruthy();
+    expect(
+      view.getAllByText("Gifts toward a missionary", { selector: "dt" }).length,
+    ).toBeGreaterThan(0);
+  });
+
   it("asks a person who can only look for no change to the older rules", async () => {
     server.versions = [{ choices: START, reason: null, rulesVersion: 1 }];
     const view = show(false);
@@ -660,7 +685,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const native = show();
     await confirmButton(native);
     expect(native.getByText(DATES_IN_ASYM).textContent).toContain(
-      "The dates for refunds, lost disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym doesn’t record any of them in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
+      "The dates for refunds, lost disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym records refunds under “Refunds”. It doesn’t record the others in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
     );
     expect(
       native.queryByText(/date for refunds and disputes isn’t decided/u),

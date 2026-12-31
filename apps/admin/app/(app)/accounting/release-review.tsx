@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
+import { ChangedNotice } from "./changed-notice";
 import { oneLine } from "./entries-words";
 import { Day, Moment, useMonthName } from "./moment";
 import { GiftList, RecordedLines } from "./release-lines";
@@ -30,10 +31,10 @@ import {
 
 import type {
   ReleaseReview,
+  ReviewedGift,
   Tally,
 } from "@asym/api/admin/accounting/releases-answer";
 import type { ReleaseAsked } from "./releases-api";
-import type { Differences } from "./release-words";
 import type { Sending } from "./use-change";
 
 function States({ review }: { review: ReleaseReview }) {
@@ -58,7 +59,12 @@ function States({ review }: { review: ReleaseReview }) {
   );
 }
 
-function Held({ blocks }: Pick<ReleaseReview, "blocks">) {
+export function Held({
+  blocks,
+  blocked,
+}: Pick<ReleaseReview, "blocks"> & {
+  blocked?: Parameters<typeof heldInWords>[1];
+}) {
   return blocks.length === 0 ? null : (
     <Alert role="note">
       <AlertCircle aria-hidden="true" />
@@ -67,72 +73,10 @@ function Held({ blocks }: Pick<ReleaseReview, "blocks">) {
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {blocks.map((block) => (
             <li key={`${block.cause}-${block.accountRole}-${block.reason}`}>
-              {heldInWords(block)}
+              {heldInWords(block, blocked)}
             </li>
           ))}
         </ul>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-function Changed({
-  changed: { dropped, added },
-  takesFocus,
-  quiet,
-  onReviewAgain,
-}: {
-  changed: Differences;
-  takesFocus: boolean;
-  quiet: boolean;
-  onReviewAgain: () => void;
-}) {
-  const again = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (takesFocus) {
-      again.current?.focus();
-    }
-  }, [takesFocus]);
-
-  return (
-    <Alert variant="warning" role={quiet ? "note" : "alert"}>
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>Changed since you looked</AlertTitle>
-      <AlertDescription>
-        {dropped.length > 0 ? (
-          <div>
-            <p>
-              No longer in this release: {giftsInWords(dropped.length)},{" "}
-              {sumsOf(dropped)}.
-            </p>
-            <GiftList gifts={dropped} label="no longer in this release" />
-          </div>
-        ) : null}
-        {added.length > 0 ? (
-          <div>
-            <p>
-              New in this release: {giftsInWords(added.length)}, {sumsOf(added)}
-              .
-            </p>
-            <GiftList gifts={added} label="new in this release" />
-          </div>
-        ) : null}
-        {dropped.length + added.length === 0 ? (
-          <p>
-            Something about these gifts, how they are recorded, or Asym’s check
-            of them changed.
-          </p>
-        ) : null}
-        <Button
-          ref={again}
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onReviewAgain}
-        >
-          Review again
-        </Button>
       </AlertDescription>
     </Alert>
   );
@@ -325,6 +269,12 @@ function Recorded({ review }: { review: ReleaseReview }) {
   );
 }
 
+const partOf = (label: string, gifts: readonly ReviewedGift[]) => ({
+  label,
+  sums: `${giftsInWords(gifts.length)}, ${sumsOf(gifts)}`,
+  gifts,
+});
+
 const STEPS = ["What happened", "How it will be recorded"] as const;
 
 export function ReleaseReviewSteps({
@@ -435,8 +385,12 @@ export function ReleaseReviewSteps({
       <States review={review} />
       <Held blocks={review.blocks} />
       {changed ? (
-        <Changed
-          changed={changed}
+        <ChangedNotice
+          parts={[
+            partOf("No longer in this release", changed.dropped),
+            partOf("New in this release", changed.added),
+          ]}
+          otherwise="Something about these gifts, how they are recorded, or Asym’s check of them changed."
           takesFocus={asking}
           quiet={Boolean(children)}
           onReviewAgain={() => {

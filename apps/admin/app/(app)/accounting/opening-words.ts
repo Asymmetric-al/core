@@ -46,6 +46,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   difference_without_reason: "Say why it opens with a different balance.",
   purpose_missing: "Say what donors restricted this money to.",
   duration_missing: "Say how long the restriction lasts.",
+  date_effect_missing:
+    "Say whether the money is free as soon as its last day has passed.",
   perpetual_with_end: "Money that is kept forever has no end date.",
   restriction_ended:
     "This restriction ended before the opening, so the money isn’t restricted any more.",

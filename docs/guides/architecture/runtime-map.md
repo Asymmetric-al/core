@@ -184,8 +184,15 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/chart/accounts`                         | Node.js (no `runtime` segment export) | Caller-session change of one account (`withOperation`)                      |
 | admin      | `/api/admin/accounting/chart/designations`                     | Node.js (no `runtime` segment export) | Caller-session record of a board designation (`withOperation`)              |
 | admin      | `/api/admin/accounting/releases`                               | Node.js (no `runtime` segment export) | Caller-session releases to the books, list and create (`withOperation`)     |
+| admin      | `/api/admin/accounting/releases/refunds`                       | Node.js (no `runtime` segment export) | Caller-session release of refunds (`withOperation`)                         |
+| admin      | `/api/admin/accounting/releases/refunds/review`                | Node.js (no `runtime` segment export) | Caller-session read of the refunds to release (`withOperation`)             |
 | admin      | `/api/admin/accounting/releases/release`                       | Node.js (no `runtime` segment export) | Caller-session read of one release (`withOperation`)                        |
 | admin      | `/api/admin/accounting/releases/review`                        | Node.js (no `runtime` segment export) | Caller-session review of the gifts to release (`withOperation`)             |
+| admin      | `/api/admin/accounting/restrictions`                           | Node.js (no `runtime` segment export) | Caller-session donor restrictions, read (`withOperation`)                   |
+| admin      | `/api/admin/accounting/restrictions/evidence`                  | Node.js (no `runtime` segment export) | Caller-session evidence for a release, read (`withOperation`)               |
+| admin      | `/api/admin/accounting/restrictions/releases`                  | Node.js (no `runtime` segment export) | Caller-session release from restriction, posted (`withOperation`)           |
+| admin      | `/api/admin/accounting/restrictions/releases/preview`          | Node.js (no `runtime` segment export) | Caller-session check of a release (`withOperation`)                         |
+| admin      | `/api/admin/accounting/restrictions/reviews`                   | Node.js (no `runtime` segment export) | Caller-session reason not to release, recorded (`withOperation`)            |
 | admin      | `/api/admin/accounting/entries`                                | Node.js (no `runtime` segment export) | Caller-session entries of the books, read and post (`withOperation`)        |
 | admin      | `/api/admin/accounting/entries/[entryId]`                      | Node.js (no `runtime` segment export) | Caller-session read of one entry (`withOperation`)                          |
 | admin      | `/api/admin/accounting/entries/preview`                        | Node.js (no `runtime` segment export) | Caller-session check of an entry that stores nothing (`withOperation`)      |

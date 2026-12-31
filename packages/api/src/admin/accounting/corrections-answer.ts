@@ -42,6 +42,19 @@ export const CORRECTION_TREATMENTS = [
   "reopen_own_month",
 ] as const;
 
+export const REFUND_EVENTS = ["refund", "refund_returned"] as const;
+
+export type RefundEvent = (typeof REFUND_EVENTS)[number];
+
+export const refundDatesSchema = z.object({
+  happenedOn: z.iso.date(),
+  recordedOn: z.iso.date(),
+  accountingDate: z.iso.date(),
+  treatment: z.enum(CORRECTION_TREATMENTS),
+});
+
+export type RefundDates = z.infer<typeof refundDatesSchema>;
+
 export const CORRECTION_STATUSES = [
   "recommended",
   "choose",

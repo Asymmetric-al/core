@@ -7,45 +7,30 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
-import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@asym/ui/components/shadcn/select";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useId, useRef, useState } from "react";
 
+import { focusSoon } from "./books-form";
 import { Day, useMonthName } from "./moment";
-import { ReadingFailed } from "./reading-failed";
+import { MonthSelect } from "./month-select";
+import { ReadingFailed, STILL_THE_LAST } from "./reading-failed";
 import { ReleaseItems } from "./release-list";
 import { ReleaseReviewSteps } from "./release-review";
-import { partWords } from "./release-words";
+import { CLOSED, partWords } from "./release-words";
 import { useRelease, useReleaseList, useReleaseReview } from "./use-releases";
 
 import type { ReviewMonth } from "@asym/api/admin/accounting/releases-answer";
 import type { ReviewPlace } from "./releases-api";
 
-const CLOSED: Record<ReviewMonth["state"], string> = {
-  open: "",
-  soft_closed: ", soft closed",
-  hard_closed: ", hard closed",
-};
-
 function MonthChoice({
   months,
-  chosen,
-  disabled,
-  onChoose,
+  ...choice
 }: {
   months: readonly ReviewMonth[];
   chosen: string;
   disabled: boolean;
   onChoose: (periodStart: string) => void;
 }) {
-  const id = useId();
   const nameOf = useMonthName();
 
   const items = months.map(({ periodStart, state, posted, released }) => ({
@@ -53,34 +38,7 @@ function MonthChoice({
     label: `${nameOf(periodStart)}${CLOSED[state]}: ${released} of ${posted} released`,
   }));
 
-  return (
-    <div className="sm:max-w-sm">
-      <Field>
-        <FieldLabel htmlFor={id}>Month</FieldLabel>
-        <Select
-          value={chosen}
-          items={items}
-          disabled={disabled}
-          onValueChange={(next) => {
-            if (next) {
-              onChoose(next);
-            }
-          }}
-        >
-          <SelectTrigger id={id} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {items.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-    </div>
-  );
+  return <MonthSelect items={items} {...choice} />;
 }
 
 export function Releases({ legalEntityId }: { legalEntityId: string }) {
@@ -94,7 +52,7 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
 
   const [round, setRound] = useState(0);
 
-  const { answer, failed, retry } = useReleaseReview({
+  const { answer, last, failed, elsewhere, retry } = useReleaseReview({
     legalEntityId,
     ...place,
   });
@@ -116,7 +74,21 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
     setPlace(next);
   };
 
+  const walkTo = (next: typeof place) => {
+    goTo(next);
+    focusSoon(heading);
+  };
+
   const review = answer?.state === "found" ? answer.review : null;
+  const known = last?.state === "found" ? last.review : null;
+
+  const titleOf = (shown: boolean) => {
+    if (elsewhere) {
+      return STILL_THE_LAST;
+    }
+
+    return shown ? "This review may be old" : "Your gifts couldn’t load";
+  };
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
@@ -136,20 +108,22 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
       </div>
       {failed ? (
         <ReadingFailed
-          title={review ? "This review may be old" : "Your gifts couldn’t load"}
+          title={titleOf(review !== null)}
           old={review !== null}
           onRetry={retry}
         />
       ) : null}
       {change.saved}
+      {known && (review || !answer) ? (
+        <MonthChoice
+          months={(review ?? known).months}
+          chosen={review?.periodStart ?? place.periodStart ?? known.periodStart}
+          disabled={change.sending.pending}
+          onChoose={(periodStart) => goTo({ periodStart, after: null })}
+        />
+      ) : null}
       {review ? (
         <>
-          <MonthChoice
-            months={review.months}
-            chosen={review.periodStart}
-            disabled={change.sending.pending}
-            onChoose={(periodStart) => goTo({ periodStart, after: null })}
-          />
           <ReleaseReviewSteps
             key={`${place.periodStart}-${place.after}-${round}`}
             review={review}
@@ -167,7 +141,7 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
                     variant="outline"
                     size="sm"
                     disabled={change.sending.pending}
-                    onClick={() => goTo({ ...place, after: null })}
+                    onClick={() => walkTo({ ...place, after: null })}
                   >
                     First gifts of the month
                   </Button>
@@ -178,7 +152,7 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
                     size="sm"
                     disabled={change.sending.pending}
                     onClick={() =>
-                      goTo({
+                      walkTo({
                         periodStart: review.periodStart,
                         after: review.nextAfter,
                       })
