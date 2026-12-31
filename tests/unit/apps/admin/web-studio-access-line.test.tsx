@@ -31,7 +31,12 @@ const MAY_PUBLISH = {
 
 const MAY_EDIT = { strip: "read, edit", inspector: "read, edit" };
 
-const PAYLOAD_PUBLISH_FLAG = { media: false, navigation: false, pages: true };
+const PAYLOAD_PUBLISH_FLAG = {
+  forms: false,
+  media: false,
+  navigation: false,
+  pages: true,
+};
 
 const fixture = vi.hoisted(() => ({
   info: {},
@@ -312,11 +317,14 @@ describe("Web Studio editor access line (FR-89)", () => {
     },
   );
 
-  it("never says Publish on media, which has no Publish control, even to a publisher", () => {
-    openDocument({ collection: "media", sessionCanPublish: true });
+  it.each(["forms", "media"] as const)(
+    "never offers to publish %s on its own, even to a publisher",
+    (collection) => {
+      openDocument({ collection, sessionCanPublish: true });
 
-    expect(accessLines()).toEqual(MAY_EDIT);
-    expect(heads).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
-  });
+      expect(accessLines()).toEqual(MAY_EDIT);
+      expect(heads).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    },
+  );
 });

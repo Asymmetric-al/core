@@ -1,3 +1,4 @@
+import { newPublicForm } from "@asym/lib/cms/public-form";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
@@ -557,6 +558,109 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       expect(releases).toEqual([{ addresses: typed }]);
     });
+
+    it("keeps a new page, a live page, its menu and restored form drafts out of publication until the section is removed", async () => {
+      const siteId = randomUUID();
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Forms Site', false, 'active')",
+        [siteId, A],
+      );
+
+      await s.site(A, siteId);
+
+      const form = await s.service.serviceCreate(s.payload, {
+        collection: "forms",
+        data: {
+          tenant: A,
+          site: siteId,
+          title: "Private wording",
+          definition: newPublicForm("general_inquiry"),
+        },
+      });
+
+      s.created.push(["forms", form.id]);
+      const layout = [{ blockType: "form", form: form.id }];
+      const page = await s.page(A, siteId, { layout });
+      const menu = await s.navigation(A, siteId);
+
+      const navigation = {
+        docId: menu.id,
+        updatedAt: readText(menu.updatedAt),
+      };
+
+      const latest = async () => {
+        const result = await s.admin.query(
+          "select id from cms._pages_v where parent_id=$1 and latest",
+          [page.id],
+        );
+
+        return readRowId(result.rows[0]);
+      };
+
+      const snapshot = async () =>
+        (
+          await s.admin.query<Record<string, string | null>>(
+            `select
+         (select count(*) from public.publish_intents where tenant_id=$1) as intents,
+         (select count(*) from public.site_releases where tenant_id=$1) as releases,
+         (select count(*) from public.site_release_heads where tenant_id=$1) as heads,
+         (select json_agg(row_to_json(h) order by h.id)::text from public.site_release_heads h where h.tenant_id=$1) as state,
+         (select json_agg(row_to_json(r) order by r.id)::text from public.site_releases r where r.tenant_id=$1) as bytes`,
+            [A],
+          )
+        ).rows;
+
+      const publish = async (paired: boolean) => {
+        const target = {
+          siteId,
+          page: { docId: page.id, versionId: await latest() },
+          reach: "listed",
+        };
+
+        return await callPublish(paired ? { ...target, navigation } : target);
+      };
+
+      const refuse = async () => {
+        const before = await snapshot();
+
+        for (const paired of [false, true]) {
+          const answer = await publish(paired);
+          expect(answer.status).toBe(400);
+          expect(readRow(await answer.json()).error).toContain(
+            "can't receive messages yet",
+          );
+          await expect(snapshot()).resolves.toEqual(before);
+        }
+      };
+
+      const update = async (sections: typeof layout) =>
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          id: page.id,
+          draft: true,
+          data: { layout: sections },
+        });
+
+      await refuse();
+      await update([]);
+      expect((await publish(true)).status).toBe(200);
+      await update(layout);
+      const withForm = await latest();
+      await refuse();
+      await update([]);
+      await s.payload.restoreVersion({
+        collection: "pages",
+        id: withForm,
+        draft: true,
+        user: publisherA,
+        overrideAccess: false,
+      });
+      await refuse();
+      await update([]);
+      expect((await publish(true)).status).toBe(200);
+      expect(JSON.stringify(await snapshot())).not.toContain("Private wording");
+    }, 60_000);
 
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
       const siteId = randomUUID();

@@ -42,6 +42,7 @@
     "./components/app-shell/*": "./components/app-shell/*.tsx",
     "./components/public/navbar": "./components/public/navbar.tsx",
     "./components/public/footer": "./components/public/footer.tsx",
+    "./components/public/blocks/public-form-preview": "./components/public/blocks/public-form-preview.tsx",
     "./components/public/blocks": "./components/public/blocks/index.ts",
     "./hooks": "./hooks/index.ts",
     "./lib": "./lib/index.ts",
