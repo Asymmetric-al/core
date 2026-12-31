@@ -143,7 +143,11 @@ test.describe("giving from a worker page by touch", () => {
         .toBeGreaterThanOrEqual(44);
     }
 
-    const give = page.getByRole("button", { name: "Give $42.50" });
+    const fee = page.getByRole("checkbox", { name: /card processing fee$/ });
+    await expect(fee).toBeChecked();
+    await fee.uncheck();
+
+    const give = page.getByRole("button", { name: "Give $42.50", exact: true });
     const retry = page.getByRole("button", { name: "Reload card fields" });
     await expect(retry).toBeVisible();
     await expect(give).toBeDisabled();
@@ -152,6 +156,7 @@ test.describe("giving from a worker page by touch", () => {
     await expect(retry).toBeHidden();
     await expect(amount).toHaveValue("42.50");
     await expect(email).toHaveValue("avery@example.test");
+    await expect(fee).not.toBeChecked();
     await expect(page.getByTestId("stripe-stub-payment")).toHaveCount(1);
     expect(escaped).toEqual([]);
     expect(donations).toEqual([]);
