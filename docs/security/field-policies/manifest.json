@@ -15579,6 +15579,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "separate_from": {
+        "type": "uuid[]",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "crm_person_receipts": {
@@ -20440,7 +20450,7 @@
     "crm_command_logs": "Log of Mission Control CRM commands with redacted summaries. Staff-only read.",
     "crm_notes": "Staff notes about people and gifts. Staff-only read; internal notes must reach no other surface (identity-and-access contract).",
     "crm_record_links": "Retired external CRM record ids kept for reference. Staff-only read; the live map is external_identifiers.",
-    "crm_table_named_views": "A staff member's saved CRM table layouts; only their owner reads them.",
+    "crm_table_named_views": "Staff see their own saved layouts and the built-in list views for their organization.",
     "crm_table_preference_audit_events": "Change log of the organization's CRM table defaults; written by one definer function, no signed-in grant.",
     "crm_table_tenant_defaults": "The organization's default CRM table layout: column names and order, no record value. Staff-only read.",
     "crm_table_user_preferences": "A staff member's own CRM table layout; only that staff member reads it.",
@@ -20450,7 +20460,7 @@
     "donor_avatar_clears": "Marks that a donor removed their picture in one organization. The avatar reads test only that a row exists and answer a state; they return none of its columns.",
     "donor_merge_audit": "Dormant history of donor merges: no reader, no writer, no signed-in grant.",
     "donor_merge_candidates": "Staff review queue of possible duplicate donors with match signals. Staff-only read; naming one donor to another would disclose a person.",
-    "donor_merge_redirects": "Map from a merged donor to the kept one: private.crm_person_state reads whether a donor was merged, nothing writes it yet, and there is no signed-in grant.",
+    "donor_merge_redirects": "The duplicate search follows redirects to preserve rejections after a merge. Only the tenant guard can use the new read policy. Signed-in users have no grant.",
     "email_events": "Signed delivery events from the email provider; one definer function writes them, no signed-in grant.",
     "email_inbound_messages": "Received support mail as parsed, with addresses, body and routing state. Staff-only read in the Support Hub.",
     "email_suppression_groups": "Suppression group names; the mail sender's consent check reads the ids of the organization's own groups on the server, no writer, no signed-in grant.",
