@@ -4300,14 +4300,26 @@ for (const width of [1280, 768, 390]) {
   });
 }
 
-async function checkNamedFile(page: Page, content: string) {
+const nameSystem = async (page: Page) => {
+  await page
+    .getByRole("textbox", { name: "Name of the system" })
+    .fill("Spring");
+};
+
+const chooseSystem = async (page: Page) => {
+  await pressRadio(page, page.getByRole("radio", { name: "Spring" }));
+};
+
+async function checkNamedFile(
+  page: Page,
+  content: string,
+  saySystem = nameSystem,
+) {
   await startImport(page);
   await giveFile(page, "people.csv", content);
   await chooseColumns(page);
   await press(page, button(page, "Check the rows"));
-  await page
-    .getByRole("textbox", { name: "Name of the system" })
-    .fill("Spring");
+  await saySystem(page);
   await press(page, button(page, "Check the rows"));
 }
 
@@ -4511,6 +4523,91 @@ test("#2569 chooses a shared address by keyboard and sees another member change 
     ),
   ).toBeVisible();
   await check(page);
+  expect(own.failures).toEqual([]);
+});
+
+test("#2598 restores by keyboard whom an Import reversal archived when the same file comes again", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const own = imports();
+  own.matchBySourceId();
+  opensEverybody(own);
+  own.offer(FIELDS_WITH_ID);
+
+  const content = fileWithIds(
+    "Ana,Reyes,ana@example.org,A",
+    "Ben,Liu,ben@example.org,B",
+    "Cara,Diaz,cara@example.org,C",
+  );
+
+  await checkNamedFile(page, content);
+  await press(page, button(page, "Add 3 people"));
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await own.finish();
+  await expect(counted(page, "Added")).toHaveText("3");
+
+  const archived = [...own.people.values()].slice(0, 2);
+
+  for (const id of archived) {
+    own.crm.archive(id, "import_reversal");
+  }
+
+  const isArchived = (id: string) => own.crm.archived.has(id);
+  const restore = "Restore the person in Asym";
+
+  const card = page.getByRole("group", {
+    name: "An Import reversal archived this person.",
+  });
+
+  await checkNamedFile(page, content, chooseSystem);
+  await expect(groupCount(page, "Needs your decision")).toContainText("2");
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+  await expect(card.getByRole("button")).toHaveText([
+    `${restore}: 2 rows`,
+    "Leave out: 2 rows",
+  ]);
+  await expect(page.getByRole("group", { name: /^Your decision/ })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: /^(Add|Update) / }),
+  ).toHaveCount(0);
+  await checkEachWidth(page, 1280);
+  await picture(page, "restore-offered");
+
+  await press(page, button(page, `${restore}: 2 rows`));
+  await press(
+    page,
+    page
+      .getByRole("alertdialog", { name: "Decide 2 rows?" })
+      .getByRole("button", { name: restore }),
+  );
+  await expect(
+    page.getByText("2 rows decided.", { exact: true }),
+  ).toBeVisible();
+  expect(archived.map(isArchived)).toEqual([true, true]);
+
+  await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
+  await expect(page.getByText(`2 rows decided: ${restore}.`)).toBeVisible();
+  await expect(card.getByRole("button")).toHaveText(["Leave out: 2 rows"]);
+  await expect(
+    page.getByText("2 archived people will be restored."),
+  ).toBeVisible();
+  await picture(page, "restore-decided");
+
+  await press(page, button(page, "Update 2 people"));
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await own.finish();
+  await expect(counted(page, "Filled in")).toHaveText("2");
+  await press(page, button(page, "Show each row"));
+  await expect(
+    page.getByText("Restored: an Import reversal had archived this person."),
+  ).toHaveCount(2);
+  await picture(page, "restore-results");
+
+  expect(archived.map(isArchived)).toEqual([false, false]);
+  expect(own.people.size).toBe(3);
   expect(own.failures).toEqual([]);
 });
 

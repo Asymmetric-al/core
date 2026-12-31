@@ -70,6 +70,7 @@ import {
 } from "../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { ImportHandlerPorts } from "../../../packages/api/src/admin/imports-migration/import-handlers";
+import { createImportMatcher } from "../../../packages/api/src/admin/imports-migration/import-matcher";
 import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import {
@@ -98,6 +99,10 @@ import {
 } from "../../unit/acceptance/issue-2584/file-parts";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
+import {
+  findKnownPeople,
+  knownPeople,
+} from "../../unit/acceptance/issue-2568/known-people";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import type { ProjectionWorld } from "../../unit/acceptance/issue-2589/projection-world";
 import { PERSONAS, setScenario, signedInPerson } from "./data-tools";
@@ -342,11 +347,18 @@ export async function serveImports(
   const listed = listWorldOn(memory);
   const staged = stage(listed.world, [], bound, datasource());
 
+  const matcher = createImportMatcher({
+    owners: staged.owners,
+    sources: bound.sources,
+  });
+
+  let { match } = staged;
+
   const s = {
     ...staged,
     planJob: createImportPlanJob({
       owners: staged.owners,
-      match: staged.match,
+      match: async (question) => await match(question),
       access: staged.ports.access,
       registry: REGISTRY,
     }),
@@ -727,6 +739,10 @@ export async function serveImports(
       );
     },
     seedList: listed.seed,
+    matchBySourceId: () => {
+      findKnownPeople(s, knownPeople(s));
+      match = matcher;
+    },
     connectReversal: ({
       ports: { people, openReversal, routes },
       state,
