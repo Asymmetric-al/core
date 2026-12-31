@@ -132,28 +132,46 @@ describe("AL-2898: the sign-in address for programs in production", () => {
     },
   );
 
-  it("says that it can't read the setting instead of comparing it", () => {
-    const [admin, donor] = ["admin", "donor"].map((key) => {
-      const project = PROJECTS.find((entry) => entry.key === key);
-      assert.isDefined(project);
+  it.each([
+    ["true", "[SENSITIVE]", "donor"],
+    ["false", "", "donor"],
+    ["[SENSITIVE]", "true", "admin"],
+    ["[SENSITIVE]", "[SENSITIVE]", "admin and donor"],
+  ])(
+    "stops when it can't read whether connections are on (%j on admin, %j on donor)",
+    (admin, donor, hidden) => {
+      const reports = [
+        { key: "admin", value: admin },
+        { key: "donor", value: donor },
+      ].map(({ key, value }) => {
+        const project = PROJECTS.find((entry) => entry.key === key);
+        assert.isDefined(project);
 
-      return summarizeProjectReadiness({
-        project,
-        envKeys: undefined,
-        envTypes: { AGENT_CONNECTIONS_ENABLED: "sensitive" },
-        envValues: {
-          AGENT_CONNECTIONS_ENABLED: key === "admin" ? "true" : "",
-        },
-        deployments: [],
-        commit: "release",
-        health: null,
-        productionBranch: "production",
+        const report = summarizeProjectReadiness({
+          project,
+          envKeys: undefined,
+          envTypes: hidden.includes(key)
+            ? { AGENT_CONNECTIONS_ENABLED: "sensitive" }
+            : undefined,
+          envValues: { AGENT_CONNECTIONS_ENABLED: value },
+          deployments: [],
+          commit: "release",
+          health: null,
+          productionBranch: "production",
+        });
+
+        expect(report.invalidEnv).toEqual([]);
+
+        return { ...report, ready: true };
       });
-    });
 
-    assert.isDefined(admin);
-    assert.isDefined(donor);
-    expect(crossProjectSwitchProblem([admin, donor])).toBeNull();
-    expect(donor.unreadableEnv).toContain("AGENT_CONNECTIONS_ENABLED");
-  });
+      const problem = `AGENT_CONNECTIONS_ENABLED can't be read on ${hidden}; it is no secret, so save it as plain text`;
+
+      expect(crossProjectSwitchProblem(reports)).toBe(problem);
+      expect(readinessExitCode(reports)).toBe(1);
+      expect(formatReadinessReport({ commit: "release", reports })).toContain(
+        problem,
+      );
+    },
+  );
 });

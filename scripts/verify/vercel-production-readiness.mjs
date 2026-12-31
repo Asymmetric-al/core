@@ -664,21 +664,30 @@ function switchProblem(name, states) {
 }
 
 export function crossProjectSwitchProblem(reports) {
+  const connections = reports.filter((report) =>
+    ["admin", "donor"].includes(report.key),
+  );
+
+  const hidden = connections
+    .filter((report) => report.configuredAgentConnections === null)
+    .map((report) => report.key);
+
   const problems = [
     ...switchProblem(
       "CORE_SERVE_UNDER_PATHS",
       reports.map((report) => [report.key, report.configuredPaths]),
     ),
-    ...switchProblem(
-      "AGENT_CONNECTIONS_ENABLED",
-      reports
-        .filter(
-          (report) =>
-            ["admin", "donor"].includes(report.key) &&
-            report.configuredAgentConnections !== null,
+    ...(hidden.length === 0
+      ? switchProblem(
+          "AGENT_CONNECTIONS_ENABLED",
+          connections.map((report) => [
+            report.key,
+            report.configuredAgentConnections,
+          ]),
         )
-        .map((report) => [report.key, report.configuredAgentConnections]),
-    ),
+      : [
+          `AGENT_CONNECTIONS_ENABLED can't be read on ${hidden.join(" and ")}; it is no secret, so save it as plain text`,
+        ]),
   ];
 
   return problems.length === 0 ? null : problems.join("; ");
