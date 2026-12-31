@@ -19,6 +19,14 @@ export function useResourcesOffered() {
   return false;
 }
 
+export function useSupportOffered() {
+  return false;
+}
+
+export function useCheckInOffered() {
+  return false;
+}
+
 export function useStartingGuideEntry() {
   return { data: undefined };
 }
