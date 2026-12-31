@@ -219,8 +219,8 @@ describe("the base that Turborepo compares with", () => {
     }
   });
 
-  it("is the same one commit in the typecheck of a pull request", () => {
-    const { root, mergeBases, remove } = createStackedRepository();
+  it("is one commit of the pull request's own base branch in the typecheck on GitHub", () => {
+    const { root, start, mergeBases, remove } = createStackedRepository();
     const stubs = mkdtempSync(path.join(tmpdir(), "affected-stubs-"));
 
     try {
@@ -238,17 +238,21 @@ describe("the base that Turborepo compares with", () => {
 
       assert(step?.run);
 
-      const base = execFileSync("bash", ["-e", "-c", step.run], {
-        cwd: root,
-        encoding: "utf-8",
-        env: {
-          PATH: `${stubs}${path.delimiter}${process.env.PATH ?? ""}`,
-          BASE_BRANCH: "develop",
-        },
-      });
+      const { run } = step;
+
+      const baseFor = (branch: string) =>
+        execFileSync("bash", ["-e", "-c", run], {
+          cwd: root,
+          encoding: "utf-8",
+          env: {
+            PATH: `${stubs}${path.delimiter}${process.env.PATH ?? ""}`,
+            BASE_BRANCH: branch,
+          },
+        });
 
       expect(step.env).toEqual({ BASE_BRANCH: `\${{ github.base_ref }}` });
-      expect(mergeBases("origin/develop")).toContain(base);
+      expect(mergeBases("origin/develop")).toContain(baseFor("develop"));
+      expect(baseFor("production")).toBe(start);
     } finally {
       remove();
       rmSync(stubs, { recursive: true, force: true });

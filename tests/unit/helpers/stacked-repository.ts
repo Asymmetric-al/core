@@ -27,6 +27,7 @@ export function createStackedRepository() {
   git("config", "user.name", "Test");
   git("config", "commit.gpgsign", "false");
   commit("start.md");
+  const start = git("rev-parse", "HEAD");
   git("checkout", "-q", "-b", "below");
   commit("below.md");
   git("checkout", "-q", "develop");
@@ -37,10 +38,12 @@ export function createStackedRepository() {
   git("checkout", "-q", "develop");
   merge("below");
   git("update-ref", "refs/remotes/origin/develop", "develop");
+  git("update-ref", "refs/remotes/origin/production", start);
   git("checkout", "-q", "stacked");
 
   return {
     root,
+    start,
     mergeBases: (ref: string) =>
       git("merge-base", "--all", ref, "HEAD").split("\n"),
     remove: () => {
