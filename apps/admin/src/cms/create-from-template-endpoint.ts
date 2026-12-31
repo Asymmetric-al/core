@@ -3,6 +3,10 @@ import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
 import { ValidationError } from "payload";
 import { z } from "zod";
 
+import {
+  isWebStudioUnavailable,
+  webStudioUnavailableResponse,
+} from "./auth/web-studio-refusal";
 import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import {
@@ -161,7 +165,9 @@ async function resolveTarget(
   if (!session) {
     return {
       ok: false,
-      response: jsonResponse({ error: NO_SESSION_MESSAGE }, 403),
+      response: isWebStudioUnavailable(req)
+        ? webStudioUnavailableResponse()
+        : jsonResponse({ error: NO_SESSION_MESSAGE }, 403),
     };
   }
 

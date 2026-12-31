@@ -10,8 +10,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { createPortal } from "react-dom";
+import { toast, Toaster } from "sonner";
 import {
   afterEach,
   assert,
@@ -32,6 +33,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
+import { createPublishNotice } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-notice";
 import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
 import {
   releaseHeadPayload,
@@ -49,6 +51,8 @@ import {
   useOpenSaveStatus,
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
+import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import type { DocumentPublishControlsProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
 
 type MockDocumentInfo = {
@@ -87,13 +91,21 @@ const payloadUiMocks = vi.hoisted(() => {
   return { docInfo };
 });
 
+const OpenDocumentId = createContext<string | null>(null);
+
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The publish dialogs need the editor's changing document, locale and API root. Mounting Payload's full editor would fetch its own revisions during the controlled release-head race.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
-    useDocumentInfo: () => payloadUiMocks.docInfo,
+    useDocumentInfo: () => {
+      const id = useContext(OpenDocumentId);
+      const info = payloadUiMocks.docInfo;
+
+      return id ? { ...info, id, data: { ...info.data, id } } : info;
+    },
     useConfig: () => ({ config: { routes: { api: "/web-studio/api" } } }),
     useLocale: () => ({ code: "en" }),
+    useTranslation: () => ({ t: (key: string) => key }),
   }),
 );
 
@@ -138,6 +150,7 @@ function releaseControls(
 
   return (
     <DocumentPublishControls
+      publishNotice={releaseHead.publishNotice}
       headAvailable={releaseHead.status === "ready"}
       apiRoute={releaseHead.apiRoute}
       docKind="page"
@@ -163,9 +176,17 @@ const ASSET_ID = "55555555-5555-4555-8555-555555555555";
 
 const fetchMock = vi.fn<typeof fetch>();
 
+function StandalonePublishControls(
+  props: Omit<DocumentPublishControlsProps, "publishNotice">,
+) {
+  const [publishNotice] = useState(createPublishNotice);
+
+  return <DocumentPublishControls {...props} publishNotice={publishNotice} />;
+}
+
 async function openPageWithMenu() {
   render(
-    <DocumentPublishControls
+    <StandalonePublishControls
       headAvailable
       apiRoute="/web-studio/api"
       docKind="page"
@@ -204,9 +225,21 @@ async function openPageWithMenu() {
 
   const chooseMenu = async () => {
     const menu = await screen.findByRole("option", { name: "Main Menu" });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        canPublish: true,
+        head: { status: "live", releaseId: ASSET_ID },
+      }),
+    );
     fireEvent.pointerDown(menu, { pointerType: "touch" });
     fireEvent.click(menu);
     await waitFor(() => expect(shown()).toBe("Main Menu"));
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByText("Checking the published menu…"),
+      ).toBeNull(),
+    );
+    fetchMock.mockClear();
   };
 
   return { chooseMenu, dialog, shown, trigger };
@@ -242,7 +275,1091 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
+});
+
+describe("Web Studio publish recovery", () => {
+  const success = {
+    intentId: VER_ID,
+    pageReleaseId: ASSET_ID,
+    alreadyFulfilled: true,
+  };
+
+  const onChanged = vi.fn<() => void>();
+  const onAccessDenied = vi.fn<() => void>();
+  const savedAt = "2026-12-01T07:00:00.000Z";
+
+  const published = {
+    status: "published",
+    publishedAt: savedAt,
+    pageReleaseId: ASSET_ID,
+    navigationReleaseId: null,
+    pageState: "current",
+    navigationState: null,
+    pageHeadRevision: 1,
+    navigationHeadRevision: null,
+  };
+
+  const editor = (scope = "first", current: string | null = null) => (
+    <StandalonePublishControls
+      headAvailable
+      apiRoute="/web-studio/api"
+      docKind="page"
+      docId={DOC_ID}
+      siteId={SITE_ID}
+      locale="en"
+      latestVersionId={VER_ID}
+      navigationUpdatedAt={null}
+      pageUpdatedAt={savedAt}
+      modified={false}
+      headState={{
+        siteHost: null,
+        canPublish: true,
+        orgDefaultReach: "listed",
+        latestVersionId: VER_ID,
+        confirmationScope: scope,
+        head: current
+          ? {
+              id: VER_ID,
+              status: "live",
+              path: "/about",
+              releaseId: current,
+              headRevision: 1,
+              reach: "listed",
+              sourceVersionId: VER_ID,
+              sourceUpdatedAt: savedAt,
+              withdrawalCause: null,
+              publishedAt: savedAt,
+              updatedAt: savedAt,
+            }
+          : null,
+        siteNavigations: [
+          { id: NAV_ID, label: "Main Menu", updatedAt: savedAt },
+        ],
+      }}
+      onChanged={onChanged}
+      onAccessDenied={onAccessDenied}
+    />
+  );
+
+  const start = async (scope = "first") => {
+    const view = render(editor(scope));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const button = await screen.findByRole("button", { name: "Publish now" });
+    vi.useFakeTimers();
+
+    return { ...view, button };
+  };
+
+  const tick = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+
+  const noAnswer = {
+    publish:
+      "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.",
+    withdraw:
+      "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn.",
+  };
+
+  const spoken: string[] = [];
+  let observer: MutationObserver;
+
+  beforeEach(() => {
+    spoken.length = 0;
+    observer = new MutationObserver((records) => {
+      const added = records.flatMap(({ target, addedNodes }) => {
+        const isLive =
+          target instanceof Element &&
+          target.closest('[aria-live="polite"]') !== null;
+
+        return [...addedNodes].flatMap((node) => {
+          if (isLive || !(node instanceof Element)) {
+            return isLive ? [node] : [];
+          }
+
+          return node.matches('[role="alert"]')
+            ? [node]
+            : [...node.querySelectorAll('[role="alert"]')];
+        });
+      });
+
+      spoken.push(
+        ...added.flatMap((node) =>
+          node.textContent ? [node.textContent] : [],
+        ),
+      );
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+
+  afterEach(async () => {
+    cleanup();
+    toast.dismiss();
+
+    if (vi.isFakeTimers()) {
+      await tick(60_000);
+    }
+
+    observer.disconnect();
+    vi.useRealTimers();
+    window.sessionStorage.clear();
+  });
+
+  const delayed =
+    (ms: number, reply: Response) =>
+    (_url: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => resolve(reply), ms);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(new Error("timed out"));
+        });
+      });
+
+  it("waits six seconds for one publish and announces progress once after four", async () => {
+    const { button } = await start();
+    const progress = "Still publishing. This can take a moment.";
+    fetchMock.mockImplementationOnce(
+      delayed(6000, Response.json({ ...success, alreadyFulfilled: false })),
+    );
+    fireEvent.click(button);
+    await tick(3999);
+    expect(screen.queryByText(progress)).toBeNull();
+    await tick(1);
+    expect(within(screen.getByRole("dialog")).getByText(progress)).toBeTruthy();
+    await tick(1999);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(onChanged).not.toHaveBeenCalled();
+    await tick(1);
+    expect(screen.getByText("Published")).toBeTruthy();
+    await tick(3000);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(spoken).toEqual([progress, "Published"]);
+  });
+
+  it("starts no retry after fifteen seconds and allows the closing check its own ten seconds", async () => {
+    const { button } = await start();
+    fetchMock
+      .mockImplementationOnce(delayed(11_000, Response.json({})))
+      .mockImplementationOnce(delayed(11_000, Response.json({})))
+      .mockImplementationOnce(delayed(9999, Response.json(published)));
+    fireEvent.click(button);
+    await tick(10_499);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await tick(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await tick(10_000);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/web-studio/api/web-studio/publish",
+      "/web-studio/api/web-studio/publish",
+      "/web-studio/api/web-studio/publish-result",
+    ]);
+    await tick(9999);
+    expect(screen.getByText("Published")).toBeTruthy();
+  });
+
+  it.each(["invalid JSON", "incomplete receipt"])(
+    "checks the result without resending after %s",
+    async (mode) => {
+      const { button } = await start();
+      fetchMock
+        .mockResolvedValueOnce(
+          mode === "invalid JSON" ? new Response("bad") : Response.json({}),
+        )
+        .mockResolvedValueOnce(Response.json(published));
+      fireEvent.click(button);
+      await tick(1);
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "/web-studio/api/web-studio/publish",
+        "/web-studio/api/web-studio/publish-result",
+      ]);
+      expect(screen.getByText("Published")).toBeTruthy();
+    },
+  );
+
+  it.each(["network", "server"])(
+    "holds one confirmation across a double click and missing %s replies",
+    async (mode) => {
+      const { button } = await start();
+      fetchMock.mockImplementation(async (url) => {
+        if (z.string().parse(url).endsWith("/publish-result")) {
+          return Response.json(published);
+        }
+
+        if (fetchMock.mock.calls.length === 4) {
+          return Response.json(success);
+        }
+
+        if (mode === "network") {
+          throw new TypeError("offline");
+        }
+
+        return new Response(null, { status: 503 });
+      });
+
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await tick(499);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(screen.getByRole("button", { name: "Publishing…" })).toBeTruthy();
+      await tick(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await tick(1500);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await tick(3000);
+
+      const posts = fetchMock.mock.calls.filter(([url]) =>
+        z.string().parse(url).endsWith("/publish"),
+      );
+
+      expect(posts).toHaveLength(4);
+      expect(new Set(posts.map(([, init]) => init?.body)).size).toBe(1);
+
+      const body = z
+        .looseObject({ requestKey: z.guid() })
+        .parse(JSON.parse(z.string().parse(posts[0]?.[1]?.body)));
+
+      expect(body).toMatchObject({
+        expected: { pageReleaseId: null, navigationReleaseId: null },
+      });
+      expect(screen.getByText("Published")).toBeTruthy();
+      expect(onChanged).toHaveBeenCalledOnce();
+      expect(window.sessionStorage).toHaveLength(0);
+    },
+  );
+
+  it("keeps a lost answer across reload, reads it only for this publisher and tells them when it was replaced", async () => {
+    const { button, unmount } = await start();
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+    expect(
+      screen.getByText(/couldn't confirm whether this was published/i),
+    ).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    expect(document.activeElement).toBe(retry);
+    expect(window.sessionStorage).toHaveLength(1);
+    expect(JSON.stringify(window.sessionStorage)).not.toContain(VER_ID);
+    const original = fetchMock.mock.calls[0]?.[1]?.body;
+    fireEvent.click(retry);
+    await tick(5500);
+    expect(
+      fetchMock.mock.calls
+        .filter(([url]) => z.string().parse(url).endsWith("/publish"))
+        .every(([, init]) => init?.body === original),
+    ).toBe(true);
+    unmount();
+    fetchMock.mockReset();
+    const other = render(editor("second"));
+    await tick(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    other.unmount();
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...published, pageState: "replaced" }),
+    );
+    render(editor());
+    await tick(1);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/web-studio/api/web-studio/publish-result",
+      expect.objectContaining({ method: "POST" }),
+    );
+    const notice = screen.getByText(/somebody else published a newer one/i);
+    expect(window.sessionStorage).toHaveLength(0);
+    await tick(3000);
+    expect(spoken).toEqual([
+      noAnswer.publish,
+      noAnswer.publish,
+      notice.textContent,
+    ]);
+  });
+
+  it.each(["organization changed", "editor closed"])(
+    "cancels scheduled retries when the %s",
+    async (cause) => {
+      const { button, rerender, unmount } = await start();
+      fetchMock.mockRejectedValue(new TypeError("offline"));
+      fireEvent.click(button);
+      await tick(499);
+
+      if (cause === "editor closed") {
+        unmount();
+      } else {
+        rerender(editor("second"));
+      }
+
+      await tick(30_000);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(onChanged).not.toHaveBeenCalled();
+      expect(spoken).toEqual([]);
+    },
+  );
+
+  it("does not ask a closing question after the editor closes during the final retry", async () => {
+    const { button, unmount } = await start();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockImplementationOnce(delayed(6000, Response.json(success)));
+
+    fireEvent.click(button);
+    await tick(5001);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    unmount();
+    await tick(30_000);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("separates the page receipt from a newer menu with a complete sentence", async () => {
+    const { button } = await start();
+    fetchMock
+      .mockResolvedValueOnce(Response.json(success))
+      .mockResolvedValueOnce(
+        Response.json({
+          ...published,
+          navigationReleaseId: NAV_ID,
+          navigationState: "replaced",
+          navigationHeadRevision: 1,
+        }),
+      );
+    fireEvent.click(button);
+    await tick(1);
+    expect(
+      screen.getByText("Published. A newer menu was published afterwards."),
+    ).toBeTruthy();
+  });
+
+  it("requires a fresh confirmation when the publisher changes the reach", async () => {
+    const { button } = await start();
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Choose another reach" }, { status: 400 }),
+    );
+    fireEvent.click(button);
+    await tick(1);
+    fireEvent.click(screen.getByRole("radio", { name: /^Link only/ }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...success, alreadyFulfilled: false }),
+    );
+    fireEvent.click(button);
+    await tick(1);
+
+    const choices = fetchMock.mock.calls.map(([, init]) =>
+      z
+        .object({ requestKey: z.guid(), reach: z.string().nullable() })
+        .parse(JSON.parse(z.string().parse(init?.body))),
+    );
+
+    expect(choices.map(({ reach }) => reach)).toEqual([null, "link_only"]);
+    expect(new Set(choices.map(({ requestKey }) => requestKey)).size).toBe(2);
+  });
+
+  it("does not substitute an empty menu when the published menu could not be read", async () => {
+    render(editor());
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(await screen.findByRole("combobox"));
+    const option = await screen.findByRole("option", { name: "Main Menu" });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ canPublish: true, head: { status: "live" } }),
+    );
+    fireEvent.pointerDown(option, { pointerType: "touch" });
+    fireEvent.click(option);
+    await expect(
+      screen.findByText(/couldn’t check which menu is published/),
+    ).resolves.toBeTruthy();
+
+    const confirm = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Publish now",
+    });
+
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(z.string().parse(fetchMock.mock.calls[0]?.[0])).toContain(
+      "heads?docKind=navigation",
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        canPublish: true,
+        head: { status: "live", releaseId: ASSET_ID },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(confirm.disabled).toBe(true);
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(fetchMock.mock.calls[0]?.[0]);
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ...success,
+        alreadyFulfilled: false,
+        navigationReleaseId: NAV_ID,
+      }),
+    );
+    vi.useFakeTimers();
+    fireEvent.click(confirm);
+    await tick(1000);
+    expect(onChanged).toHaveBeenCalledOnce();
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[2]?.[1]?.body)),
+    ).toMatchObject({
+      navigation: { docId: NAV_ID },
+      expected: { navigationReleaseId: ASSET_ID },
+    });
+  });
+
+  it("keeps the version seen on opening, explains a conflict and never retries a refusal", async () => {
+    const { button, rerender } = await start();
+    rerender(editor("first", ASSET_ID));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: "live_release_changed" }, { status: 409 }),
+    );
+    fireEvent.click(button);
+    await tick(15_000);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({ expected: { pageReleaseId: null } });
+    expect(
+      screen.getByText(
+        "The published version changed while you were deciding. Look at what is live now, then publish again if you still want to.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).getAllByRole("alert"),
+    ).toHaveLength(1);
+  });
+
+  const startWithdrawal = async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    fireEvent.change(await screen.findByLabelText("Reason"), {
+      target: { value: "Family request" },
+    });
+    vi.useFakeTimers();
+
+    return screen.getByRole("button", { name: "Withdraw now" });
+  };
+
+  it.each(["publish", "withdraw"] as const)(
+    "only checks a closed %s dialog from the toolbar and announces the answer once",
+    async (action) => {
+      const withdrawal = action === "withdraw";
+
+      const button = withdrawal
+        ? await startWithdrawal()
+        : (await start()).button;
+
+      fetchMock.mockRejectedValue(new TypeError("offline"));
+      fireEvent.click(button);
+      await tick(5500);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await tick(500);
+      fetchMock.mockReset();
+
+      const answer = withdrawal ? { status: "not_withdrawn" } : published;
+      fetchMock.mockImplementationOnce(delayed(1000, Response.json(answer)));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await tick(1);
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        "/web-studio/api/web-studio/publish-result",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(
+        screen
+          .getByRole("button", { name: "Checking…" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+      await tick(999);
+
+      const notice = withdrawal
+        ? "We found no withdrawal for this version. Review the published version before trying again."
+        : "Published";
+
+      expect(screen.getByText(notice)).toBeTruthy();
+      await tick(3000);
+      expect(spoken).toEqual([noAnswer[action], noAnswer[action], notice]);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(window.sessionStorage).toHaveLength(0);
+    },
+  );
+
+  it("ignores old unscoped questions and does not save new ones without a publisher scope", async () => {
+    const key = `web-studio-confirmation::${SITE_ID}:page:${DOC_ID}:en`;
+
+    const question = JSON.stringify({
+      requestKey: VER_ID,
+      time: Date.now(),
+      withdrawal: false,
+    });
+
+    window.sessionStorage.setItem(key, question);
+    const view = render(editor(""));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    view.unmount();
+    const { button } = await start("");
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(window.sessionStorage.getItem(key)).toBe(question);
+    expect(window.sessionStorage).toHaveLength(1);
+  });
+
+  const refused = (status: number, reason?: WebStudioRefusal) =>
+    Response.json(
+      {
+        errors: [
+          { message: "Reload the page to continue; nothing was saved." },
+        ],
+      },
+      { status, headers: reason && { "x-asym-web-studio-refusal": reason } },
+    );
+
+  const unchecked =
+    "We couldn't check whether this was published, because your sign-in, your access or the organization changed. Go back to that organization or sign in again, then reload the page.";
+
+  const withDismiss = (message: string) => `${message}Dismiss`;
+
+  const checkFromReload = async (status: number) => {
+    const { button, unmount } = await start();
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+    unmount();
+    fetchMock.mockReset().mockResolvedValueOnce(refused(status));
+    render(
+      <>
+        {editor()}
+        <Toaster />
+      </>,
+    );
+    await tick(1);
+  };
+
+  it.each([
+    [
+      400,
+      "We couldn't check this confirmation. Reload the page and review the published version.",
+      false,
+    ],
+    [401, unchecked, true],
+    [403, unchecked, true],
+    [
+      409,
+      "We couldn't match this confirmation. Reload the page and review the published version.",
+      false,
+    ],
+  ] as const)(
+    "explains a %i read refusal, announces it once and leaves it on screen",
+    async (status, message, denied) => {
+      await checkFromReload(status);
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(onAccessDenied).toHaveBeenCalledTimes(denied ? 1 : 0);
+      expect(window.sessionStorage).toHaveLength(status === 401 ? 1 : 0);
+      await tick(60_000);
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(spoken).toEqual([noAnswer.publish, withDismiss(message)]);
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([404, 503])(
+    "keeps the question open on a %i lookup",
+    async (status) => {
+      await checkFromReload(status);
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(window.sessionStorage).toHaveLength(1);
+      expect(onAccessDenied).not.toHaveBeenCalled();
+    },
+  );
+
+  describe("in a Web Studio document", () => {
+    const head = {
+      siteHost: null,
+      canPublish: true,
+      orgDefaultReach: "listed",
+      latestVersionId: VER_ID,
+      confirmationScope: "first",
+      head: null,
+      siteNavigations: [],
+    };
+
+    const answers = {
+      heads: (): Response => Response.json(head),
+      publish: (): Response => {
+        throw new TypeError("offline");
+      },
+    };
+
+    const forgetFetchWrapper = () =>
+      Reflect.deleteProperty(
+        window,
+        Symbol.for("asym.webStudio.documentFetch"),
+      );
+
+    beforeEach(() => {
+      vi.resetModules();
+      forgetFetchWrapper();
+      window.history.replaceState(null, "", "/web-studio/collections/pages");
+      answers.heads = () => Response.json(head);
+      answers.publish = () => {
+        throw new TypeError("offline");
+      };
+
+      fetchMock.mockImplementation(async (url) =>
+        z.string().parse(url).includes("/web-studio/heads")
+          ? answers.heads()
+          : answers.publish(),
+      );
+    });
+
+    afterEach(() => {
+      cleanup();
+      forgetFetchWrapper();
+      window.history.replaceState(null, "", "/");
+    });
+
+    const publishOnce = async () => {
+      const [{ WebStudioDocument }, controls, release, sonner] =
+        await Promise.all([
+          import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"),
+          import("../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls"),
+          import("../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head"),
+          import("sonner"),
+        ]);
+
+      function Editor() {
+        const releaseHead = release.useDocumentReleaseHead(
+          WEB_STUDIO_COLLECTION_CONFIGS.pages,
+        );
+
+        return releaseHead.data?.canPublish && releaseHead.documentId ? (
+          <controls.DocumentPublishControls
+            publishNotice={releaseHead.publishNotice}
+            headAvailable={releaseHead.status === "ready"}
+            apiRoute={releaseHead.apiRoute}
+            docKind="page"
+            docId={releaseHead.documentId}
+            siteId={SITE_ID}
+            locale={releaseHead.locale}
+            latestVersionId={releaseHead.data.latestVersionId}
+            navigationUpdatedAt={null}
+            modified={false}
+            headState={releaseHead.data}
+            onAccessDenied={releaseHead.forgetConfirmed}
+            onChanged={() => {
+              runDetached(releaseHead.refetch());
+            }}
+          />
+        ) : null;
+      }
+
+      function Page() {
+        const [isOpen, setIsOpen] = useState(true);
+
+        return (
+          <>
+            <button type="button" onClick={() => setIsOpen(false)}>
+              All pages
+            </button>
+            {isOpen ? <Editor /> : null}
+          </>
+        );
+      }
+
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <WebStudioDocument
+            scope={{
+              userId: "staff-1",
+              tenantId: SITE_ID,
+              assignmentId: DOC_ID,
+              addressPrefix: "",
+            }}
+            organization={{
+              name: "Outreach",
+              canSwitch: true,
+              missionControlHref: "/",
+            }}
+          >
+            <Page />
+          </WebStudioDocument>
+          <sonner.Toaster />
+        </QueryClientProvider>,
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+      const button = await screen.findByRole("button", { name: "Publish now" });
+      vi.useFakeTimers();
+      fireEvent.click(button);
+      await tick(1);
+      expect(window.sessionStorage).toHaveLength(1);
+
+      const client = new QueryClient();
+
+      return function reader(id: string) {
+        return (
+          <QueryClientProvider client={client}>
+            <OpenDocumentId value={id}>
+              <Editor />
+            </OpenDocumentId>
+          </QueryClientProvider>
+        );
+      };
+    };
+
+    it.each(["repeated publish", "publication state"])(
+      "never says that nothing was saved when the organization changed before the %s",
+      async (first) => {
+        await publishOnce();
+        answers.heads = () => refused(409, "scope_mismatch");
+        answers.publish = () => refused(409, "scope_mismatch");
+
+        if (first === "publication state") {
+          window.dispatchEvent(new Event("visibilitychange"));
+        }
+
+        await tick(800);
+        const notice = screen.getByRole("alertdialog").textContent;
+        expect(notice).toContain("another organization");
+        expect(notice).toContain(
+          "If you just published something, go back to that organization to check it.",
+        );
+        expect(notice).toContain("changes here can't be saved");
+        expect(notice).not.toContain("nothing was saved");
+        expect(screen.queryByText(unchecked)).toBeNull();
+        expect(window.sessionStorage).toHaveLength(1);
+      },
+    );
+
+    it.each([401, 403])(
+      "leaves the explanation on screen when a %i takes the publish buttons away",
+      async (status) => {
+        await publishOnce();
+        answers.publish = () => refused(status);
+        answers.heads = () =>
+          status === 401
+            ? refused(401)
+            : Response.json({ ...head, canPublish: false });
+        await tick(800);
+        expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+        expect(screen.queryByText(/nothing was saved/i)).toBeNull();
+        await tick(60_000);
+        expect(
+          within(screen.getByRole("listitem")).getByText(unchecked),
+        ).toBeTruthy();
+        expect(spoken).toEqual([withDismiss(unchecked)]);
+        expect(window.sessionStorage).toHaveLength(status === 401 ? 1 : 0);
+      },
+    );
+
+    it("takes that explanation away once a new sign-in brings the answer", async () => {
+      await publishOnce();
+      answers.publish = () => refused(401);
+      answers.heads = () => refused(401);
+      await tick(800);
+      expect(screen.getByRole("listitem").textContent).toBe(
+        withDismiss(unchecked),
+      );
+      answers.publish = () => Response.json(published);
+      answers.heads = () => Response.json(head);
+      window.dispatchEvent(new Event("visibilitychange"));
+      await tick(100);
+      expect(screen.getByText("Published", { selector: "span" })).toBeTruthy();
+      await tick(1000);
+      expect(screen.queryByRole("listitem")).toBeNull();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    const askedPaths = () =>
+      fetchMock.mock.calls.flatMap(([url]) => {
+        const { pathname } = new URL(
+          z.string().parse(url),
+          window.location.href,
+        );
+
+        return pathname.endsWith("/heads") ? [] : [pathname];
+      });
+
+    it("only asks about the same publication when the sign-in is back at once", async () => {
+      await publishOnce();
+      answers.publish = () => refused(401);
+      await tick(800);
+      expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+      fetchMock.mockClear();
+      answers.publish = () => Response.json(published);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await tick(1000);
+      await tick(1000);
+      expect(screen.getByText("Published", { selector: "span" })).toBeTruthy();
+      expect(screen.queryByRole("listitem")).toBeNull();
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(askedPaths()).toEqual([
+        "/web-studio/api/web-studio/publish-result",
+      ]);
+    });
+
+    it("explains the same refusal again each time somebody tries again", async () => {
+      await publishOnce();
+      answers.publish = () => refused(401);
+      await tick(800);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await tick(1000);
+      await tick(1000);
+      expect(spoken).toEqual([withDismiss(unchecked), withDismiss(unchecked)]);
+      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    });
+
+    it.each([
+      {
+        status: 401,
+        name: "Try again",
+        change: "the next check gets no answer",
+      },
+      { status: 403, name: "Publish", change: "the right to publish is back" },
+    ] as const)(
+      "drops the explanation for a $status and shows “$name” when $change",
+      async ({ status, name }) => {
+        await publishOnce();
+        answers.publish = () => refused(status);
+        answers.heads = () =>
+          status === 401
+            ? refused(401)
+            : Response.json({ ...head, canPublish: false });
+        await tick(800);
+        expect(screen.getByRole("listitem")).toBeTruthy();
+        answers.publish = () => refused(503);
+        answers.heads = () => Response.json(head);
+        window.dispatchEvent(new Event("visibilitychange"));
+        await tick(1000);
+        await tick(1000);
+        expect(screen.getByRole("button", { name })).toBeTruthy();
+        expect(screen.queryByRole("listitem")).toBeNull();
+      },
+    );
+
+    it("takes the explanation away with the page it is about", async () => {
+      const reader = await publishOnce();
+      answers.publish = () => refused(403);
+      answers.heads = () => Response.json({ ...head, canPublish: false });
+      await tick(800);
+      expect(screen.getByRole("listitem")).toBeTruthy();
+      const drawer = render(reader(ASSET_ID));
+      await tick(1000);
+      expect(screen.getByText(unchecked)).toBeTruthy();
+      drawer.unmount();
+      await tick(1000);
+      await tick(1000);
+      expect(screen.getByText(unchecked)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "All pages" }));
+      await tick(1000);
+      await tick(1000);
+      expect(screen.queryByRole("listitem")).toBeNull();
+    });
+
+    it("keeps both editors' explanations until each leaves its document", async () => {
+      const reader = await publishOnce();
+      answers.publish = () => refused(403);
+      answers.heads = () => Response.json({ ...head, canPublish: false });
+      await tick(800);
+      expect(screen.getByText(unchecked)).toBeTruthy();
+
+      window.sessionStorage.setItem(
+        `web-studio-confirmation:first:${SITE_ID}:page:${ASSET_ID}:en`,
+        JSON.stringify({
+          requestKey: VER_ID,
+          time: Date.now(),
+          withdrawal: false,
+        }),
+      );
+      answers.heads = () => Response.json(head);
+      answers.publish = () => refused(409);
+      const drawer = render(reader(ASSET_ID), { reactStrictMode: true });
+      await tick(1000);
+      await tick(1000);
+      expect(screen.getByText(/couldn't match this confirmation/)).toBeTruthy();
+      expect(screen.getByText(unchecked)).toBeTruthy();
+
+      drawer.rerender(reader(VER_ID));
+      await tick(1000);
+      await tick(1000);
+      expect(screen.queryByText(/couldn't match this confirmation/)).toBeNull();
+      expect(screen.getByText(unchecked)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "All pages" }));
+      await tick(1000);
+      await tick(1000);
+      expect(screen.queryByRole("listitem")).toBeNull();
+    });
+  });
+
+  it("replaces an earlier explanation with the refusal of the next publication", async () => {
+    await checkFromReload(400);
+    expect(screen.getByRole("listitem")).toBeTruthy();
+    fetchMock.mockResolvedValue(
+      Response.json({ code: "live_release_changed" }, { status: 409 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    await tick(1000);
+    await tick(1000);
+    expect(screen.getByText("Publishing could not finish")).toBeTruthy();
+    expect(screen.queryByText(/check this confirmation/)).toBeNull();
+  });
+
+  it.each([
+    [401, "automatic"],
+    [403, "automatic"],
+    [401, "manual"],
+    [403, "manual"],
+  ] as const)(
+    "does not deny an earlier publication on a %i during %s recovery",
+    async (status, recovery) => {
+      const { button } = await start();
+      render(<Toaster />);
+      fetchMock.mockRejectedValue(new TypeError("offline"));
+      fireEvent.click(button);
+      await tick(recovery === "automatic" ? 1 : 5500);
+      fetchMock.mockReset().mockResolvedValueOnce(refused(status));
+
+      if (recovery === "manual") {
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      }
+
+      await tick(1000);
+      expect(
+        screen.queryByText(/could not finish|nothing was saved/i),
+      ).toBeNull();
+      expect(screen.getByText(unchecked)).toBeTruthy();
+      expect(onAccessDenied).toHaveBeenCalledOnce();
+      expect(window.sessionStorage).toHaveLength(status === 403 ? 0 : 1);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(spoken).toEqual([
+        ...(recovery === "manual" ? [noAnswer.publish] : []),
+        withDismiss(unchecked),
+      ]);
+    },
+  );
+
+  it.each([
+    [409, "scope_mismatch", "automatic"],
+    [409, "scope_mismatch", "manual"],
+    [409, "scope_mismatch", "lookup"],
+    [401, "no_session", "manual"],
+    [403, "no_selection", "manual"],
+  ] as const)(
+    "leaves a %i for %s to Web Studio's own notice and keeps the question during %s recovery",
+    async (status, reason, recovery) => {
+      const { button, unmount } = await start();
+      render(<Toaster />);
+      fetchMock.mockRejectedValue(new TypeError("offline"));
+      fireEvent.click(button);
+      await tick(recovery === "automatic" ? 1 : 5500);
+      fetchMock.mockReset().mockResolvedValueOnce(refused(status, reason));
+
+      if (recovery === "manual") {
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      } else if (recovery === "lookup") {
+        unmount();
+        render(editor());
+      }
+
+      await tick(1000);
+      expect(
+        screen.queryByText(
+          /could not finish|nothing was saved|couldn't check/i,
+        ),
+      ).toBeNull();
+      expect(window.sessionStorage).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(onChanged).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("still reports a definite expired confirmation after an unanswered publish", async () => {
+    const { button } = await start();
+
+    const message =
+      "This confirmation expired. Review your latest save and confirm again.";
+
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "intent_expired", error: message },
+          { status: 409 },
+        ),
+      );
+    fireEvent.click(button);
+    await tick(501);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks a repeated withdrawal after Try again and reports the newer release", async () => {
+    const button = await startWithdrawal();
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+          alreadyWithdrawn: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+          replaced: true,
+        }),
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tick(1);
+    expect(
+      screen.getByText("Withdrawn. A newer version was published afterwards."),
+    ).toBeTruthy();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
+      "/web-studio/api/web-studio/publish-result",
+    );
+  });
+
+  it("repeats a withdrawal with its original reason in memory only", async () => {
+    const button = await startWithdrawal();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(
+        Response.json({ status: "withdrawn", withdrawnReleaseId: ASSET_ID }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+          replaced: false,
+        }),
+      );
+    fireEvent.click(button);
+    await tick(1);
+    expect(JSON.stringify(window.sessionStorage)).not.toContain(
+      "Family request",
+    );
+    await tick(500);
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      fetchMock.mock.calls[1]?.[1]?.body,
+    );
+    expect(onChanged).toHaveBeenCalledOnce();
+    expect(screen.getByText("Withdrawn")).toBeTruthy();
+  });
 });
 
 describe("AL-2680 publish, withdraw, contain and default reach UI controls", () => {
@@ -250,7 +1367,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const onChanged = vi.fn<() => void>();
 
     const { rerender } = render(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -275,7 +1392,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
 
     rerender(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -359,7 +1476,15 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
       target: { value: "Campaign ended" },
     });
-    fetchMock.mockResolvedValueOnce(jsonResponse({ status: "withdrawn" }, 200));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          status: "withdrawn",
+          withdrawnReleaseId: "77777777-7777-4777-8777-777777777777",
+        },
+        200,
+      ),
+    );
     fireEvent.click(
       within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
     );
@@ -390,7 +1515,13 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       ),
     ).toEqual(["Don't publish navigation", "Main Menu"]);
     await chooseMenu();
-    fetchMock.mockResolvedValueOnce(jsonResponse({ intentId: "x" }, 200));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        intentId: VER_ID,
+        pageReleaseId: ASSET_ID,
+        navigationReleaseId: NAV_ID,
+      }),
+    );
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Publish now" }),
     );
@@ -398,6 +1529,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(
       JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)),
     ).toMatchObject({
+      expected: { pageReleaseId: null, navigationReleaseId: ASSET_ID },
       navigation: { docId: NAV_ID, updatedAt: "2026-12-01T06:00:00.000Z" },
     });
   });
@@ -480,7 +1612,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       } = {},
     ) => {
       render(
-        <DocumentPublishControls
+        <StandalonePublishControls
           headAvailable
           apiRoute="/web-studio/api"
           docKind={docKind}
@@ -740,7 +1872,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     const controls = (releaseId: string, headRevision: number) => (
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -797,7 +1929,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
   it("3b publish help: before a publish is confirmed, the dialog states what the name check refuses and what it does not catch, and the confirm button is described by it", async () => {
     render(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
@@ -853,7 +1985,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   it("B7: DocumentPublishControls omits visibility reach choice for navigation and publishes as listed even without an org default", async () => {
     const onChanged = vi.fn<() => void>();
     render(
-      <DocumentPublishControls
+      <StandalonePublishControls
         headAvailable
         apiRoute="/web-studio/api"
         docKind="navigation"
@@ -901,19 +2033,21 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(fetchMock).toHaveBeenCalledWith(
       "/web-studio/api/web-studio/publish",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          siteId: SITE_ID,
-          locale: "en",
-          reach: "listed",
-          navigation: {
-            docId: NAV_ID,
-            updatedAt: "2026-12-01T06:00:00.000Z",
-          },
-        }),
-      }),
+      expect.objectContaining({ method: "POST" }),
     );
+
+    const choice = z
+      .looseObject({ requestKey: z.guid() })
+      .parse(JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)));
+
+    expect(choice).toMatchObject({
+      siteId: SITE_ID,
+      locale: "en",
+      reach: "listed",
+      navigation: { docId: NAV_ID, updatedAt: "2026-12-01T06:00:00.000Z" },
+
+      expected: { pageReleaseId: null, navigationReleaseId: null },
+    });
   });
 
   it("MediaContainButton validates reason and posts to /api/cms/media/contain", async () => {
@@ -1855,6 +2989,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     };
 
     function EditorWithPortaledControls({ modified }: { modified: boolean }) {
+      const [publishNotice] = useState(createPublishNotice);
+
       const [publishTarget, setPublishTarget] =
         useState<HTMLSpanElement | null>(null);
 
@@ -1870,6 +3006,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             {publishTarget
               ? createPortal(
                   <DocumentPublishControls
+                    publishNotice={publishNotice}
                     headAvailable
                     apiRoute="/web-studio/api"
                     docKind="page"
@@ -1981,7 +3118,15 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
       target: { value: "Seasonal campaign ended" },
     });
-    fetchMock.mockResolvedValueOnce(jsonResponse({ status: "withdrawn" }, 200));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          status: "withdrawn",
+          withdrawnReleaseId: "77777777-7777-4777-8777-777777777777",
+        },
+        200,
+      ),
+    );
     fireEvent.click(
       within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
     );
@@ -1997,7 +3142,15 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.change(within(withdrawDialogAgain).getByLabelText("Reason"), {
       target: { value: "Submitted by Enter" },
     });
-    fetchMock.mockResolvedValueOnce(jsonResponse({ status: "withdrawn" }, 200));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          status: "withdrawn",
+          withdrawnReleaseId: "77777777-7777-4777-8777-777777777777",
+        },
+        200,
+      ),
+    );
     const withdrawDialogAgainForm = withdrawDialogAgain.querySelector("form");
     assert.isNotNull(withdrawDialogAgainForm);
     fireEvent.submit(withdrawDialogAgainForm);
