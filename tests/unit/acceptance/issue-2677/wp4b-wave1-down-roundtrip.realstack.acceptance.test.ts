@@ -106,10 +106,10 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
   "20270357366781_al1743_support_reply.sql",
-  "20270357366793_al2584_results.sql",
-  "20270357366794_al2569_same_file.sql",
-  "20270357366795_al2575_clear_values.sql",
-  "20270357366796_al2579_bring_held_rows_in.sql",
+  "20270357366795_al2584_results.sql",
+  "20270357366796_al2569_same_file.sql",
+  "20270357366797_al2575_clear_values.sql",
+  "20270357366798_al2579_bring_held_rows_in.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {
