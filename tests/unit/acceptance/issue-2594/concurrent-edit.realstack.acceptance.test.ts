@@ -78,9 +78,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      for (const disconnect of connected.splice(0)) {
-        await disconnect();
-        await db.query("drop schema people_owner cascade");
+      for (const owner of connected.splice(0)) {
+        await owner.remove();
       }
 
       await Promise.all(clients.map((client) => client.end()));

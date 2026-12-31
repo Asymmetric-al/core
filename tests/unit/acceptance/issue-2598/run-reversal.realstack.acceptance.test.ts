@@ -80,13 +80,13 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const worlds: RealWorld[] = [];
     const counted: Record<string, number>[] = [];
-    let restoreOwner: (() => Promise<void>) | undefined;
+    let peopleOwner: Awaited<ReturnType<typeof connectOwner>> | undefined;
     let world: RealWorld;
     let r: RunStage;
 
     beforeAll(async () => {
       await db.connect();
-      restoreOwner = await connectOwner(db);
+      peopleOwner = await connectOwner(db);
     });
 
     beforeEach(async () => {
@@ -113,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await restoreOwner?.();
+      await peopleOwner?.remove();
       await db.end();
     });
 

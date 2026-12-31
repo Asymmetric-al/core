@@ -596,11 +596,11 @@ export function describeRun(
     let world: RealWorld;
     let r: RunStage;
     let before: Record<string, number>;
-    let restoreOwner: () => Promise<void>;
+    let peopleOwner: Awaited<ReturnType<typeof connectOwner>>;
 
     beforeAll(async () => {
       await db.connect();
-      restoreOwner = await connectOwner(db);
+      peopleOwner = await connectOwner(db);
     });
 
     beforeEach(async () => {
@@ -625,7 +625,7 @@ export function describeRun(
     });
 
     afterAll(async () => {
-      await restoreOwner();
+      await peopleOwner.remove();
       await db.end();
     });
 

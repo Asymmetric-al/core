@@ -35,10 +35,18 @@ export const connectOwner = async (db: Client) => {
 
   await db.query(STAND_IN);
 
-  return async () => {
+  const disconnect = async () => {
     for (const { body } of shipped) {
       await db.query(body);
     }
+  };
+
+  return {
+    disconnect,
+    remove: async () => {
+      await disconnect();
+      await db.query("drop schema people_owner cascade");
+    },
   };
 };
 

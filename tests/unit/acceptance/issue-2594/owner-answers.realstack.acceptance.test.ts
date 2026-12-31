@@ -51,6 +51,11 @@ const STEP = [
   "waiting_households",
 ];
 
+const LOOKED_UP_IN_ORDER = new Set([
+  "household_is_emptied",
+  "waiting_households",
+]);
+
 const UNFIT = {
   code: "22023",
   message: "imports: the answer of the owner does not fit the correction",
@@ -80,7 +85,7 @@ describe.skipIf(!ADMIN_URL)("#2594 the owner of people decides", () => {
     await db.query("begin");
     world = await realWorld(db);
     await turnOn(world);
-    disconnect = await connectOwner(db);
+    ({ disconnect } = await connectOwner(db));
     people = peopleOf(db, world.A);
     imported = await importedBy(db, world, people);
   }, 120_000);
@@ -581,7 +586,12 @@ describe.skipIf(!ADMIN_URL)("#2594 the owner of people decides", () => {
         name,
         definer: false,
         owner: "postgres",
-        config: ['search_path=""'],
+        config: [
+          'search_path=""',
+          ...(LOOKED_UP_IN_ORDER.has(name)
+            ? ["enable_sort=off", "jit=off"]
+            : []),
+        ],
         open_to: ["tenant_guard"],
       })),
     );
