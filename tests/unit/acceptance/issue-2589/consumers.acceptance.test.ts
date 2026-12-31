@@ -60,16 +60,16 @@ const portsWith = (owners: CorrectionOwners) => ({
 
 const NOBODY: CorrectionOwners = {
   people: undefined,
-  website_content: undefined,
+  website: undefined,
   gift_batches: undefined,
   giving_history: undefined,
-  recurring_gifts: undefined,
+  recurring_tail: undefined,
   notes: undefined,
   interactions: undefined,
   files: undefined,
   applications: undefined,
   care: undefined,
-  switch_fields: undefined,
+  created_fields: undefined,
 };
 
 const TARGETS: readonly (readonly [string, readonly string[]])[] = [

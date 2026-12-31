@@ -112,7 +112,7 @@ const unlock = (
 });
 
 const filed = (...kinds: readonly RecordKind[]): readonly FamilyUse[] =>
-  kinds.map((records) => ({ family: "notes_and_files", records }));
+  kinds.map((records) => ({ family: "records", records }));
 
 const MONEY = [
   "o13",

@@ -21,16 +21,16 @@ const pages = (tool: string): OwnerPages => ({
 
 export const WORKING_OWNERS = {
   people: { works },
-  website_content: pages("web-studio"),
+  website: pages("web-studio"),
   gift_batches: pages("contributions/batches"),
   giving_history: pages("contributions/history"),
-  recurring_gifts: pages("recurring"),
+  recurring_tail: pages("recurring"),
   notes: pages("notes"),
   interactions: pages("interactions"),
   files: pages("files"),
   applications: pages("applications"),
   care: pages("care"),
-  switch_fields: pages("fields"),
+  created_fields: pages("fields"),
 } as const satisfies CorrectionOwners;
 
 export type OwnerName = keyof typeof WORKING_OWNERS;

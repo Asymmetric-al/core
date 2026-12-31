@@ -66,7 +66,7 @@ const HOLD_REPORT_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 const LED_TO_THEIR_OWNER: ReadonlyMap<string, readonly string[]> = new Map([
-  [`${DOMAIN}reversal-families.ts`, ["gift_batches", "recurring_gifts"]],
+  [`${DOMAIN}reversal-families.ts`, ["gift_batches"]],
 ]);
 
 function commandsIn(file: string, text: string): readonly string[] {
