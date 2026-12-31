@@ -73,7 +73,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: release_replay
-          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8 -c jit=off -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
         ports:
           - 5432:5432
         options: >-

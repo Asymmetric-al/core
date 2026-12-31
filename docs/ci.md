@@ -1051,6 +1051,12 @@ The three jobs start together after browser smoke. Each of them, and each shard 
   `POSTGREST_IMAGE` in `scripts/api-contract/stack.mjs` name the same Postgres
   digest and `ghcr.io/asymmetric-al/core-ci-postgrest:v16.4` at the digest of
   `public.ecr.aws/supabase/postgrest:v16.4`.
+- Each service creates its server with the arguments of `CI_SERVICE_INITDB_ARGS`
+  in `scripts/lib/database-locale.mjs`: the text order of the hosted databases,
+  `jit` off as in both of them, and `fsync`, `synchronous_commit` and
+  `full_page_writes` off, because the server is thrown away with its job. A crash
+  of the runner's machine would lose the data; a crash of Postgres alone does not.
+  Never give the last three to a database somebody keeps.
 - The pull uses the workflow's own token: each service sets `credentials:` to
   `github.actor` and `github.token`, and each of the six workflows grants
   `packages: read`, `ci.yml` to its two jobs alone. The runner uses those credentials itself, before the first
