@@ -91,7 +91,7 @@ beforeEach(() => {
       id: "giving-fixture-partner",
       name: "Giving Fixture Partner",
       initials: "GF",
-      type: "Individual",
+      type: "Person",
       status: "Active",
       // Partner money arrives from the API as integer cents.
       total_given: 20_050,

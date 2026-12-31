@@ -33,9 +33,10 @@ export interface AddPartnerDialogProps {
 }
 
 const PARTNER_TYPE_OPTIONS = [
-  { label: "Individual", value: "Individual" },
-  { label: "Organization", value: "Organization" },
+  { label: "Person", value: "Person" },
   { label: "Church", value: "Church" },
+  { label: "Organization", value: "Organization" },
+  { label: "I don't know yet", value: "Individual" },
 ] as const;
 
 function AddPartnerButton({
@@ -92,8 +93,16 @@ export function AddPartnerDialog({
 
   const form = useAsymForm({
     defaultValues: createInitialPartnerFormValues(),
+    canSubmitWhenInvalid: true,
     validators: {
       onChange: partnerSchema,
+    },
+    onSubmitInvalid: () => {
+      requestAnimationFrame(() => {
+        formRef.current
+          ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+          ?.focus();
+      });
     },
     onSubmit: async ({ value }) => {
       try {
@@ -170,7 +179,7 @@ export function AddPartnerDialog({
                 <field.TextField
                   className="sm:col-span-2"
                   label="Name"
-                  placeholder="Person, family or church"
+                  placeholder="Person, church or organization"
                 />
               )}
             </form.AppField>
@@ -188,9 +197,10 @@ export function AddPartnerDialog({
             <form.AppField name="type">
               {(field) => (
                 <field.SelectField
-                  label="Partner type"
+                  label="Who is this partner?"
+                  description="For a couple or family, choose “I don't know yet”."
                   options={PARTNER_TYPE_OPTIONS}
-                  placeholder="Select type"
+                  placeholder="Choose one"
                 />
               )}
             </form.AppField>
@@ -228,7 +238,10 @@ export function AddPartnerDialog({
 
             <form.Subscribe
               selector={(state) => ({
-                canSubmit: state.canSubmit,
+                canSubmit: ![
+                  state.fieldMeta.name,
+                  state.fieldMeta.location,
+                ].some((field) => field?.isTouched && !field.isValid),
                 isSubmitting: state.isSubmitting,
               })}
             >

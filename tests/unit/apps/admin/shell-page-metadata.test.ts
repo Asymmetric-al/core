@@ -16,6 +16,8 @@ describe("shell-owned page metadata", () => {
     ["(app)/page.tsx", "Home"],
     ["(app)/settings/page.tsx", "Administration"],
     ["(app)/settings/teams/page.tsx", "Members"],
+    ["(app)/settings/agents/page.tsx", "Agents"],
+    ["(app)/settings/agents/connect/page.tsx", "Connect a program"],
     ["(app)/settings/sites/page.tsx", "Sites"],
     ["(app)/settings/eve/page.tsx", "Eve operations"],
     ["(app)/reports/page.tsx", "Reports"],

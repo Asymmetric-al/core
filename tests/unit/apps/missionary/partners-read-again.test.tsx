@@ -543,7 +543,10 @@ describe("Partners when reading its list again fails", () => {
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "Edit partner" }),
     );
-    typeInto(await screen.findByLabelText("Spouse"), "Sam");
+    typeInto(
+      await screen.findByLabelText("Display Location (e.g. Denver, CO)"),
+      "Denver, CO",
+    );
 
     failing = true;
     await readAgain();
@@ -554,7 +557,11 @@ describe("Partners when reading its list again fails", () => {
     failing = false;
     press("Try again");
     await screen.findByRole("dialog");
-    expect(screen.getByLabelText<HTMLInputElement>("Spouse").value).toBe("Sam");
+    expect(
+      screen.getByLabelText<HTMLInputElement>(
+        "Display Location (e.g. Denver, CO)",
+      ).value,
+    ).toBe("Denver, CO");
   });
 
   it("keeps the pages that were read when the next one fails, until a refresh fails too", async () => {
@@ -763,7 +770,10 @@ describe("Partners when reading its list again fails", () => {
         fireEvent.click(
           await screen.findByRole("menuitem", { name: "Edit partner" }),
         );
-        typeInto(await screen.findByLabelText("Spouse"), "Sam");
+        typeInto(
+          await screen.findByLabelText("Display Location (e.g. Denver, CO)"),
+          "Denver, CO",
+        );
 
         await failThenMiss(roster, () => refused(503));
         await roster.untilMissed();
@@ -773,9 +783,11 @@ describe("Partners when reading its list again fails", () => {
         roster.answerWith(holdsThem);
         press("Load the list again");
         await screen.findByRole("dialog");
-        expect(screen.getByLabelText<HTMLInputElement>("Spouse").value).toBe(
-          "Sam",
-        );
+        expect(
+          screen.getByLabelText<HTMLInputElement>(
+            "Display Location (e.g. Denver, CO)",
+          ).value,
+        ).toBe("Denver, CO");
         fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(note()).toBe("Called");

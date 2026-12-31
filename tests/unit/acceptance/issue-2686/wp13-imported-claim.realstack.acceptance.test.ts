@@ -505,6 +505,15 @@ describe.skipIf(!ADMIN_URL)(
       await expect(linkedOrganizations(lateLogin)).resolves.toEqual([]);
 
       const { id } = await donorOf(A, late);
+
+      await db.query(
+        `UPDATE public.parties
+            SET party_kind = 'person', party_kind_source = 'staff'
+          WHERE tenant_id = $1
+            AND id IN (SELECT party_id FROM public.donors WHERE id IN ($2, $3))
+            AND party_kind IS NULL`,
+        [A.tenant, housemate.id, id],
+      );
       await db.query(
         "INSERT INTO public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) VALUES ($1, $2, $3)",
         [A.tenant, housemate.id, id],

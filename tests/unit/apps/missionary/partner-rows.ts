@@ -5,7 +5,7 @@ export function createDonor(overrides: Partial<Donor>): Donor {
     id: "donor-1",
     name: "Default Donor",
     initials: "DD",
-    type: "Individual",
+    type: "Person",
     status: "Active",
     total_given: 0,
     last_gift_date: null,

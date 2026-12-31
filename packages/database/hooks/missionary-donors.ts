@@ -86,7 +86,7 @@ export interface MissionaryDonorRow {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church" | null;
+  type: "Person" | "Household" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;
@@ -104,12 +104,12 @@ export interface MissionaryDonorRow {
   address: MissionaryDonorAddress;
   work_address?: MissionaryDonorAddress;
   website?: string;
-  organization?: string;
+  legal_name?: string;
+  org_type?: string;
   title?: string;
   joined_date: string;
   birthday?: string;
   anniversary?: string;
-  spouse?: string;
   notes?: string;
   tags: string[];
   score: number;
@@ -171,7 +171,7 @@ const partnerSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   initials: z.string(),
-  type: z.enum(["Individual", "Organization", "Church"]).nullable(),
+  type: z.enum(["Person", "Household", "Organization", "Church"]).nullable(),
   status: z.enum(["Active", "Lapsed", "New", "At Risk"]),
   total_given: z.number().nullable(),
   last_gift_date: z.string().nullable(),
@@ -189,12 +189,12 @@ const partnerSchema = z.looseObject({
   address: addressSchema,
   work_address: addressSchema.optional(),
   website: z.string().optional(),
-  organization: z.string().optional(),
+  legal_name: z.string().optional(),
+  org_type: z.string().optional(),
   title: z.string().optional(),
   joined_date: z.string(),
   birthday: z.string().optional(),
   anniversary: z.string().optional(),
-  spouse: z.string().optional(),
   notes: z.string().optional(),
   tags: z.array(z.string()),
   score: z.number(),

@@ -65,7 +65,7 @@ export interface MissionaryDonorRow {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church" | null;
+  type: "Person" | "Household" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;
@@ -83,12 +83,12 @@ export interface MissionaryDonorRow {
   address: MissionaryDonorAddress;
   work_address?: MissionaryDonorAddress;
   website?: string;
-  organization?: string;
+  legal_name?: string;
+  org_type?: string;
   title?: string;
   joined_date: string;
   birthday?: string;
   anniversary?: string;
-  spouse?: string;
   notes?: string;
   tags: string[];
   score: number;
@@ -115,9 +115,10 @@ export type MissionaryDonorSourceRow = {
   address?: Json;
   work_address?: Json;
   website?: string | null;
-  organization?: string | null;
+  party_kind?: string | null;
+  org_type?: string | null;
+  legal_name?: string | null;
   title?: string | null;
-  type?: string | null;
   status?: string | null;
   total_given?: number | null;
   last_gift_date?: string | null;
@@ -130,7 +131,6 @@ export type MissionaryDonorSourceRow = {
   created_at?: string | null;
   birthday?: string | null;
   anniversary?: string | null;
-  spouse?: string | null;
   notes?: string | null;
   tags?: string[] | null;
   score?: number | null;
@@ -189,11 +189,9 @@ const PROJECTED_PARTNER_FIELDS = [
   "location",
   "address",
   "website",
-  "organization",
   "title",
   "birthday",
   "anniversary",
-  "spouse",
   "notes",
   "tags",
   "total_given",
@@ -215,29 +213,33 @@ const PARTNER_IDENTITY_FIELDS = [
   "location",
   "address",
   "website",
-  "organization",
   "title",
   "birthday",
   "anniversary",
-  "spouse",
   "notes",
   "tags",
 ] as const;
 
-function normalizeDonorType(
-  value: string | null | undefined,
+const PROJECTED_PARTY_FIELDS = ["party_kind"] as const;
+
+const PROJECTED_ORG_PROFILE_FIELDS = ["org_type", "legal_name"] as const;
+
+function partnerType(
+  donor: MissionaryDonorSourceRow,
 ): MissionaryDonorRow["type"] {
-  const normalized = value?.toLowerCase();
-
-  if (normalized === "organization" || normalized === "foundation") {
-    return "Organization";
+  if (donor.party_kind === "person") {
+    return "Person";
   }
 
-  if (normalized === "church") {
-    return "Church";
+  if (donor.party_kind === "household") {
+    return "Household";
   }
 
-  return normalized === "individual" ? "Individual" : null;
+  if (donor.party_kind === "org") {
+    return donor.org_type === "church" ? "Church" : "Organization";
+  }
+
+  return null;
 }
 
 function normalizeDonorStatus(
@@ -561,7 +563,7 @@ export function buildMissionaryDonorRows(input: {
 
       const stats = {
         ...fields,
-        type: normalizeDonorType(donor.type),
+        type: partnerType(donor),
         status: normalizeDonorStatus(donor.status),
         total_given: null,
         last_gift_date: donor.last_gift_date ?? null,
@@ -595,11 +597,9 @@ export function buildMissionaryDonorRows(input: {
           address: {},
           work_address: undefined,
           website: undefined,
-          organization: undefined,
           title: undefined,
           birthday: undefined,
           anniversary: undefined,
-          spouse: undefined,
           notes: undefined,
           tags: [],
           activities: [],
@@ -622,11 +622,17 @@ export function buildMissionaryDonorRows(input: {
         address: normalizeDonorAddress(donor.address),
         work_address: undefined,
         website: donor.website ?? undefined,
-        organization: donor.organization ?? undefined,
+        legal_name:
+          donor.party_kind === "org"
+            ? (donor.legal_name ?? undefined)
+            : undefined,
+        org_type:
+          donor.party_kind === "org"
+            ? (donor.org_type ?? undefined)
+            : undefined,
         title: donor.title ?? undefined,
         birthday: donor.birthday ?? undefined,
         anniversary: donor.anniversary ?? undefined,
-        spouse: donor.spouse ?? undefined,
         notes: donor.notes ?? undefined,
         tags: donor.tags ?? [],
         activities: activitiesByDonor.get(donor.id) ?? [],
@@ -748,6 +754,21 @@ async function readGiftHistory(
   };
 }
 
+async function readPartnerKinds(
+  sessionClient: RequestSessionClient,
+  donorIds: string[],
+) {
+  const { data, error } = await sessionClient.rpc("missionary_partner_kinds", {
+    p_donor_ids: donorIds,
+  });
+
+  if (error) {
+    throw toApiHttpError(error, "Unable to load partner kinds");
+  }
+
+  return new Map(data.map((row) => [row.donor_id, row]));
+}
+
 async function readRemovedReaders(
   sessionClient: RequestSessionClient,
   donorIds: string[],
@@ -846,7 +867,9 @@ async function readPartnerPage(
     ? partners.select(
         "place, id, name, email, avatar_url, named_to_worker, donor_is_restricted_party, own_partner",
       )
-    : partners);
+    : partners.select(
+        "place, id, name, email, phone, mobile, work_phone, preferred_contact, avatar_url, location, website, birthday, anniversary, contact_wish, first_gift_date, last_gift_date, frequency, has_active_pledge, created_at, donor_is_restricted_party, named_to_worker, own_partner, can_edit, list_mark",
+      ));
 
   if (donorsRes.error) {
     throw toApiHttpError(donorsRes.error, "Unable to load donors");
@@ -904,6 +927,7 @@ async function readPartnerPage(
 
   return {
     workerId,
+    effectiveAssignment,
     pageDonors,
     loadPartnerProjector,
     hasMore,
@@ -935,6 +959,7 @@ export async function getMissionaryDonorRows(
 ): Promise<MissionaryDonorRowsPage> {
   const {
     workerId,
+    effectiveAssignment,
     pageDonors,
     loadPartnerProjector,
     hasMore,
@@ -959,7 +984,10 @@ export async function getMissionaryDonorRows(
     monthlySupport,
     giftHistory,
     removedReaders,
+    kinds,
     projectPartners,
+    partyPolicies,
+    orgProfilePolicies,
   ] = await Promise.all([
     readRelatedRows<DonorActivitySourceRow>(
       (from, to) =>
@@ -991,7 +1019,10 @@ export async function getMissionaryDonorRows(
       ),
     }),
     readRemovedReaders(input.sessionClient, donorIds),
+    readPartnerKinds(input.sessionClient, donorIds),
     loadPartnerProjector(),
+    loadPortalFieldPolicy(input.sessionClient, "missionary", "parties"),
+    loadPortalFieldPolicy(input.sessionClient, "missionary", "org_profiles"),
   ]);
 
   pledges.sort((a, b) => byNewestPledge(a, b) || a.id.localeCompare(b.id));
@@ -1022,16 +1053,59 @@ export async function getMissionaryDonorRows(
     };
   });
 
-  const enrichedDonors = projectedDonors.map((donor) => ({
-    ...donor,
-    updates_removed: removedReaders?.has(donor.id) ?? null,
-    tags: Array.isArray(donor.tags) ? donor.tags : [],
-    has_gift_history: Object.hasOwn(donor, "last_gift_date")
-      ? Boolean(donor.last_gift_date) ||
-        donorsWithGifts.has(donor.id) ||
-        noGiftsAnswer
-      : null,
-  }));
+  const enrichedDonors = projectedDonors.map((donor) => {
+    const rawKind = kinds.get(donor.id);
+    const anonymous = isAnonymousPartner(donor);
+
+    const projectedParty = rawKind
+      ? projectPortalRow({
+          surface: "missionary",
+          recordType: "parties",
+          purpose: "missionary.partners.list",
+          policies: partyPolicies,
+          assignment: effectiveAssignment,
+          readableFields: PROJECTED_PARTY_FIELDS,
+          anonymous,
+          identityFields: PROJECTED_PARTY_FIELDS,
+          row: {
+            id: donor.id,
+            party_kind: rawKind.party_kind,
+          },
+        })
+      : {};
+
+    const projectedOrg = rawKind
+      ? projectPortalRow({
+          surface: "missionary",
+          recordType: "org_profiles",
+          purpose: "missionary.partners.list",
+          policies: orgProfilePolicies,
+          assignment: effectiveAssignment,
+          readableFields: PROJECTED_ORG_PROFILE_FIELDS,
+          anonymous,
+          identityFields: PROJECTED_ORG_PROFILE_FIELDS,
+          row: {
+            id: donor.id,
+            org_type: rawKind.org_type,
+            legal_name: rawKind.legal_name,
+          },
+        })
+      : {};
+
+    return {
+      ...donor,
+      party_kind: projectedParty.party_kind,
+      org_type: projectedOrg.org_type,
+      legal_name: projectedOrg.legal_name,
+      updates_removed: removedReaders?.has(donor.id) ?? null,
+      tags: Array.isArray(donor.tags) ? donor.tags : [],
+      has_gift_history: Object.hasOwn(donor, "last_gift_date")
+        ? Boolean(donor.last_gift_date) ||
+          donorsWithGifts.has(donor.id) ||
+          noGiftsAnswer
+        : null,
+    };
+  });
 
   const donors = buildMissionaryDonorRows({
     workerId,
