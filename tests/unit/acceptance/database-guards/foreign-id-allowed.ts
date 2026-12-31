@@ -37,6 +37,11 @@ export const PUBLIC_BY_DESIGN = new Map<
       address: "p_host",
       reason: "Lists the funds an organization shows on its public website",
     },
+    "public.read_public_old_address": {
+      address: "p_host",
+      reason:
+        "Returns only an admitted successor on the website serving this host",
+    },
     "public.read_public_project_frame": {
       address: "p_host",
       reason: "Returns the project shown on a published project page",

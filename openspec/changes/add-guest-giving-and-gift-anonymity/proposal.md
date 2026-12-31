@@ -21,6 +21,9 @@ then follow the Phase 7 → Phase 18 → Phase 17 → Phase 6 owner chain.
   the server uses the tenant-scoped Phase 4 resolution boundary to find or
   create the canonical Party and reserve optional, verified account claiming
   without revealing whether the Party already existed.
+- Let each Legal Entity write what donors read before a gift toward a
+  missionary, and keep those words on the gift line (amended 28 December 2026,
+  #695).
 - Replace raw payment credential fields and simulated success with
   Stripe-hosted collection. PAN, CVC, and bank credentials never reach Asym,
   and success derives only from server-confirmed provider and contribution

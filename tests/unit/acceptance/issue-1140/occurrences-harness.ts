@@ -16,6 +16,8 @@ import { addDonor } from "../issue-3702/native-books-harness";
 export const OCCURRENCES_MIGRATION =
   "20270357366687_al1140_field_account_occurrences.sql";
 
+export const LIVE_BALANCE_MIGRATION = "20270357366785_al1144_live_balance.sql";
+
 export const OCCURRENCES = "private.field_account_occurrences";
 
 export const ENTRIES = "private.field_account_entries";

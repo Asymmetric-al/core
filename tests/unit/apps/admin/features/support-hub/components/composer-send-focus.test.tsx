@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { supportHubQueryKeys } from "@asym/database/query-keys";
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { setPlatform } from "../../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { toast } from "sonner";
@@ -83,6 +84,10 @@ function composerTransport(
 
           case `${base}/conversations/conversation-1`: {
             return Response.json({ conversation });
+          }
+
+          case `${base}/conversations/conversation-1/email-reply`: {
+            return Response.json({ enabled: false });
           }
 
           case MESSAGES_PATH: {
@@ -218,6 +223,11 @@ function holdRequests() {
 }
 
 function renderComposer(beside?: ReactNode) {
+  getQueryClient().setQueryData(
+    supportHubQueryKeys.replyDesk(conversation.id),
+    { enabled: false },
+  );
+
   return render(
     <QueryProvider>
       <MCProvider

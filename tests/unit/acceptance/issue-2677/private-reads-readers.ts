@@ -24,6 +24,11 @@ const list = (key: FixtureId) => `array[${id(key)}]::uuid[]`;
 
 const organization = id("organization");
 
+export const FIELD_ACCOUNT_WORKER_FUNCTIONS = [
+  "due_field_account_gifts(integer)",
+  "settle_due_field_account_gift(uuid)",
+] as const;
+
 export const PUBLIC_REFERENCE_TABLES = ["currency_metadata"];
 
 export const TABLE_READERS = {
@@ -286,6 +291,21 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
   ),
   read("crm_donors_list", organization, STAFF),
+  read("crm_duplicate_pair", `${organization}, ${id("duplicatePair")}`, STAFF),
+  read(
+    "crm_duplicate_pair_visible",
+    id("duplicatePair"),
+    STAFF,
+    YES,
+    "visibility of an open pair",
+  ),
+  read(
+    "crm_duplicate_pairs",
+    organization,
+    STAFF,
+    new RegExp(fixtureIds.donorRecord),
+    "donor id",
+  ),
   read(
     "crm_party_rows",
     organization,
@@ -780,6 +800,10 @@ export const CHANGES_SOMETHING = {
   save_crm_user_table_preference: "chooses the caller's CRM layout",
   save_expense_program:
     "sets when a legal entity accepts expenses and who reviews them",
+  save_field_account_publication:
+    "sets which recorded support a legal entity shares with missionaries",
+  save_field_support_updates:
+    "chooses which updates about a support assignment a person with access gets, and sends none",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
@@ -795,6 +819,8 @@ export const CHANGES_SOMETHING = {
   set_legal_entity_tax_id: "sets a legal entity's tax number",
   set_legal_entity_tax_time_zone:
     "sets the time zone of a legal entity's tax year",
+  set_missionary_gift_statement:
+    "sets what donors read before a gift toward a missionary",
   set_organization_fund_code: FUND,
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,

@@ -30,6 +30,7 @@ import {
   isNoAccess,
   loadFieldAccounts,
 } from "./field-accounts-api";
+import { MissionaryView } from "./publication/missionary-view";
 import { SupportAssignments } from "./support-assignments";
 
 import type {
@@ -242,10 +243,12 @@ function FieldAccountsContent({
   canViewAssignments,
   canManageAssignments,
   canManagePeople,
+  canPublish,
 }: {
   canViewAssignments: boolean;
   canManageAssignments: boolean;
   canManagePeople: boolean;
+  canPublish: boolean;
 }) {
   const queryClient = useQueryClient();
 
@@ -296,6 +299,7 @@ function FieldAccountsContent({
             <About />
           </>
         ) : null}
+        {canPublish && data && !isError ? <MissionaryView /> : null}
       </div>
     </Shell>
   );
@@ -312,6 +316,7 @@ export default function FieldAccountsPage() {
       canManageAssignments={capabilities.includes(
         "field_accounts.manage_assignments",
       )}
+      canPublish={capabilities.includes("field_accounts.manage_publication")}
       canManagePeople={capabilities.includes("field_accounts.manage_people")}
     />
   ) : (

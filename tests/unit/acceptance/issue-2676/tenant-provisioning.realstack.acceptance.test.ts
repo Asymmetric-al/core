@@ -777,7 +777,7 @@ describe.skipIf(!ADMIN_URL)(
               id: out.fund_id,
               tenant_id: tenant,
               legal_entity_id: out.legal_entity_id,
-              name: "Fee cover",
+              name: "Processing Fee Fund",
               system_purpose: "fee_cover",
               fund_kind: "system",
               public_visibility: "hidden",

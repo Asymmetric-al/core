@@ -292,7 +292,7 @@ describe("donate: a failed donor demo session before the giving-off checkout", (
   it.each([
     {
       session: "the touch checkout case",
-      title: /^the amount and fee choice have full tap targets/,
+      title: /^the amount has a full tap target, and no fee is shown/,
     },
     {
       session: "the synthetic session's case",

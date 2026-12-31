@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { giftRecovery } from "./gift-recovery";
+import { supportUpdateOperations } from "./support-updates/operations";
+import { publicationOperations } from "./publication/operations";
 import { provesRollback } from "../shared/command-outcome";
 import {
   SUPPORT_ASSIGNMENT_LABEL_LIMIT,
@@ -68,6 +71,7 @@ export type SaveSupportPersonResult =
   | Unconfirmed;
 
 export type OwnSupportAccountsResult =
+  | { readonly outcome: "offered" }
   | {
       readonly outcome: "found";
       readonly answer: z.infer<typeof ownSupportAccountsRow>;
@@ -208,6 +212,8 @@ export function createFieldAccountOperationsService(
 ) {
   return {
     ...supportSourceOperations(context, database),
+    ...publicationOperations(context, database),
+    ...supportUpdateOperations(context, database),
     ...expenseProgramOperations(context, database),
 
     async getDoorway(input: Json): Promise<FieldAccountsDoorwayResult> {
@@ -443,10 +449,16 @@ export function createFieldAccountOperationsService(
         : { outcome: "unconfirmed", cause: answer.error };
     },
 
-    async listOwnSupportAccounts(): Promise<OwnSupportAccountsResult> {
-      const { data, error } = await database.rpc("read_own_support_accounts", {
+    async listOwnSupportAccounts(
+      entryOnly = false,
+    ): Promise<OwnSupportAccountsResult> {
+      const query = database.rpc("read_own_support_accounts", {
         p_tenant_id: context.tenantId,
       });
+
+      const { data, error } = await (entryOnly
+        ? query.setHeader("x-asym-support-view", "entry")
+        : query);
 
       if (error) {
         return isRefused(error)
@@ -458,6 +470,14 @@ export function createFieldAccountOperationsService(
         return NOT_FOUND;
       }
 
+      if (
+        entryOnly &&
+        z.strictObject({ outcome: z.literal("offered") }).safeParse(data)
+          .success
+      ) {
+        return { outcome: "offered" };
+      }
+
       const own = ownSupportAccountsRow.safeParse(data);
 
       return own.success
@@ -466,6 +486,8 @@ export function createFieldAccountOperationsService(
     },
   };
 }
+
+createFieldAccountOperationsService.forWorker = giftRecovery;
 
 export type FieldAccountOperationsService = ReturnType<
   typeof createFieldAccountOperationsService

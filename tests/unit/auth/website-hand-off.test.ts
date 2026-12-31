@@ -834,7 +834,6 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
       path: "/checkout",
       terms: [
         ["missionary_id", WORKER],
-        ["coverFees", "0"],
         ["sourceSiteId", SITE_A],
       ],
     });
@@ -875,7 +874,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
     }
   });
 
-  it("drops what it cannot read: a target that is not a UUID, an amount that is not dollars and cents, another frequency, a fee choice that is not 1", async () => {
+  it("drops what it cannot read: a target that is not a UUID, an amount that is not dollars and cents, another frequency, a fee choice that is neither 1 nor 0", async () => {
     const response = await handOff.handOffGET(
       get(
         CORE,
@@ -891,11 +890,20 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
     expect(destination(response)).toEqual({
       origin: `https://${CORE}`,
       path: "/checkout",
-      terms: [
-        ["coverFees", "0"],
-        ["sourceSiteId", SITE_A],
-      ],
+      terms: [["sourceSiteId", SITE_A]],
     });
+  });
+
+  it("carries a fee choice of no, so the organization's own choice doesn't take its place (AL-705)", async () => {
+    const response = await handOff.handOffGET(
+      get(CORE, giftPath({ fund_id: FUND, coverFees: "0" })),
+    );
+
+    expect(destination(response).terms).toEqual([
+      ["fund_id", FUND],
+      ["coverFees", "0"],
+      ["sourceSiteId", SITE_A],
+    ]);
   });
 });
 
