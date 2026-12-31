@@ -487,9 +487,12 @@ async function withdrawPublishedPage(
     exact: true,
   });
 
+  const dialog = page.getByRole("dialog", { name: "Withdraw from site" });
   await withdraw.click();
-  await page.getByLabel("Reason", { exact: true }).fill("The outreach ended");
-  await page.getByRole("button", { name: "Withdraw now" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Reason", { exact: true }).fill("The outreach ended");
+  await dialog.getByRole("button", { name: "Withdraw now" }).click();
+  await expect(dialog).toBeHidden();
   await expect(withdraw).toBeHidden();
 }
 
