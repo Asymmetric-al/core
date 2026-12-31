@@ -257,8 +257,11 @@ CREATE TABLE public.imports_migration_reversal_outcomes (
     (receipt_id IS NOT NULL) = (code IN (
       'restored', 'removed', 'person_archived', 'household_archived', 'trashed', 'revised')))
 );
+-- Only the primary key leads with (tenant_id, environment, import_id, reversal_id), so item_no lookups
+-- never tie with chunk_idx when table statistics are absent.
 CREATE INDEX imports_migration_reversal_outcomes_chunk_idx
-  ON public.imports_migration_reversal_outcomes (tenant_id, environment, import_id, reversal_id, generation, chunk);
+  ON public.imports_migration_reversal_outcomes
+  (generation, chunk, tenant_id, environment, import_id, reversal_id);
 CREATE UNIQUE INDEX imports_migration_reversal_outcomes_receipt_idx
   ON public.imports_migration_reversal_outcomes (tenant_id, environment, receipt_id) WHERE receipt_id IS NOT NULL;
 

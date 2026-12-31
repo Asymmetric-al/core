@@ -144,11 +144,16 @@ AS $function$
           ORDER BY e.row_number LIMIT 1) AS e
        CROSS JOIN LATERAL (
          SELECT k.parent_id
-           FROM public.imports_migration_import_effects AS k
-          WHERE k.tenant_id = p_attempt.tenant_id AND k.environment = p_attempt.environment
-            AND k.import_id = p_attempt.import_id AND k.record_id = e.record_id AND k.kind = 'household_linked'
-            AND k.write_order <= p_attempt.through_write
-         OFFSET 0) AS k
+           FROM (
+             SELECT k.kind, k.parent_id
+               FROM public.imports_migration_import_effects AS k
+              WHERE k.tenant_id = p_attempt.tenant_id AND k.environment = p_attempt.environment
+                AND k.import_id = p_attempt.import_id
+                AND k.record_id BETWEEN e.record_id AND e.record_id
+                AND k.write_order <= p_attempt.through_write
+              ORDER BY k.record_id
+             OFFSET 0) AS k
+          WHERE k.kind = 'household_linked') AS k
        WHERE n.action = 'archive_person')
   SELECT coalesce(pg_catalog.array_agg(w.i ORDER BY (w.i).item_no), ARRAY[]::public.imports_migration_reversal_items[])
     FROM h
@@ -194,8 +199,11 @@ AS $function$
        WHERE e.tenant_id = p_attempt.tenant_id AND e.environment = p_attempt.environment
          AND e.import_id = p_attempt.import_id
          AND e.record_id BETWEEN (m.line ->> 'record_id')::uuid AND (m.line ->> 'record_id')::uuid
+         AND tenant_guard.reversal_target(e.kind, e.field_key, e.item_id, e.parent_id) COLLATE "C" = 'person'
          AND e.kind = 'person_created' AND e.write_order <= p_attempt.through_write
-       ORDER BY e.record_id, e.write_order DESC LIMIT 1) AS e ON true
+       ORDER BY e.record_id, tenant_guard.reversal_target(e.kind, e.field_key, e.item_id, e.parent_id) COLLATE "C",
+                e.write_order DESC
+       LIMIT 1) AS e ON true
     LEFT JOIN LATERAL (
       SELECT i.item_no
         FROM public.imports_migration_reversal_items AS i
