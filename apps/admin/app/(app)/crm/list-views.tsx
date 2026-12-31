@@ -84,46 +84,43 @@ function ViewChoices({
     return null;
   }
 
-  const items = (
-    <DropdownMenuRadioGroup
-      value={chosen?.id ?? ""}
-      onValueChange={(id: string) => {
-        const view = views.find((candidate) => sameId(candidate.id, id));
-
-        if (view) {
-          select(view);
-        }
-      }}
-    >
-      {views.map((view) => (
-        <DropdownMenuRadioItem key={view.id} value={view.id} closeOnClick>
-          <span className="flex min-w-0 max-w-60 flex-col whitespace-normal wrap-anywhere">
-            <span dir="auto">{view.name}</span>
-            {sameId(view.id, query.data?.userDefaultViewId) ? (
-              <span className="text-xs text-muted-foreground">My default</span>
-            ) : null}
-            {sameId(view.id, query.data?.tenantDefaultViewId) ? (
-              <span className="text-xs text-muted-foreground">
-                Chosen for the organization
-              </span>
-            ) : null}
-            {view.definition ? null : (
-              <span className="text-xs text-muted-foreground">Unavailable</span>
-            )}
-          </span>
-        </DropdownMenuRadioItem>
-      ))}
-    </DropdownMenuRadioGroup>
-  );
-
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel>{title}</DropdownMenuLabel>
-      {scrollable ? (
-        <div className="max-h-56 overflow-y-auto">{items}</div>
-      ) : (
-        items
-      )}
+      <DropdownMenuRadioGroup
+        className={scrollable ? "max-h-56 overflow-y-auto" : undefined}
+        value={chosen?.id ?? ""}
+        onValueChange={(id: string) => {
+          const view = views.find((candidate) => sameId(candidate.id, id));
+
+          if (view) {
+            select(view);
+          }
+        }}
+      >
+        {views.map((view) => (
+          <DropdownMenuRadioItem key={view.id} value={view.id} closeOnClick>
+            <span className="flex min-w-0 max-w-60 flex-col whitespace-normal wrap-anywhere">
+              <span dir="auto">{view.name}</span>
+              {sameId(view.id, query.data?.userDefaultViewId) ? (
+                <span className="text-xs text-muted-foreground">
+                  My default
+                </span>
+              ) : null}
+              {sameId(view.id, query.data?.tenantDefaultViewId) ? (
+                <span className="text-xs text-muted-foreground">
+                  Chosen for the organization
+                </span>
+              ) : null}
+              {view.definition ? null : (
+                <span className="text-xs text-muted-foreground">
+                  Unavailable
+                </span>
+              )}
+            </span>
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
     </DropdownMenuGroup>
   );
 }
