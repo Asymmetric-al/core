@@ -18,7 +18,7 @@ import {
 import { Button } from "@asym/ui/components/shadcn/button";
 import { AlertCircle, CircleCheck, Info } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { Day } from "../../_lib/moment";
 
@@ -228,16 +228,23 @@ export function ProgramStatus({
   setup,
   isPending,
   onTurnOff,
+  ref,
 }: {
   setup: ExpenseProgramSetup;
   isPending: boolean;
   onTurnOff: ((version: number) => void) | undefined;
+  ref?: RefObject<HTMLElement | null>;
 }) {
   const [turnOffVersion, setTurnOffVersion] = useState<number | null>(null);
   const newest = setup.planned ?? setup.current;
 
   return (
-    <section aria-label="Now" className="flex flex-col gap-4 text-sm">
+    <section
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      aria-label="Now"
+      className="flex flex-col gap-4 text-sm"
+    >
       <NowText setup={setup} />
       <ReviewerProblem setup={setup} />
       {newest?.state === "on" && onTurnOff ? (

@@ -17,10 +17,10 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notFound } from "next/navigation";
-import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
 import { ProblemSummary } from "../../field-accounts/problem-summary";
@@ -68,10 +68,12 @@ function EntityChoice({
   legalEntities,
   value,
   onChange,
+  ref,
 }: {
   legalEntities: ExpenseProgramAnswer["legalEntities"];
   value: string | null;
   onChange: (id: string | null) => void;
+  ref?: RefObject<HTMLButtonElement | null>;
 }) {
   const id = useId();
 
@@ -85,7 +87,7 @@ function EntityChoice({
         )}
         onValueChange={onChange}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger ref={ref} id={id} className="w-full">
           <SelectValue placeholder="Choose a legal entity" />
         </SelectTrigger>
         <SelectContent>
@@ -104,10 +106,12 @@ function Setup({
   setup,
   queryKey,
   onRefresh,
+  statusRef,
 }: {
   setup: ExpenseProgramSetup;
   queryKey: QueryKey;
   onRefresh: (() => void) | undefined;
+  statusRef: RefObject<HTMLElement | null>;
 }) {
   const { capabilities } = useMC();
 
@@ -170,6 +174,7 @@ function Setup({
       ) : null}
       {setup.canStart ? null : <NotAvailableYet />}
       <ProgramStatus
+        ref={statusRef}
         setup={setup}
         isPending={isPending || awaitingSavedSetup}
         onTurnOff={
@@ -198,11 +203,19 @@ function Setup({
 }
 
 function ExpensesScreen() {
+  const queryClient = useQueryClient();
   const [chosen, setChosen] = useState<string | null>(null);
 
   const [keptEntities, setKeptEntities] = useState<
     ExpenseProgramAnswer["legalEntities"]
   >([]);
+
+  const entityField = useRef<HTMLButtonElement>(null);
+  const statusRegion = useRef<HTMLElement>(null);
+  const problem = useRef<HTMLDivElement>(null);
+  const loading = useRef<HTMLDivElement>(null);
+  const tryAgain = useRef<HTMLButtonElement>(null);
+  const retryFocus = useRef(false);
 
   const queryKey = expenseProgramQueryKey(chosen);
 
@@ -210,8 +223,8 @@ function ExpensesScreen() {
     ...useListLoadOptions(EXPENSE_PROGRAM_QUERY_KEY),
     queryKey,
     queryFn: ({ signal }) => loadExpenseProgram(chosen, signal),
-    placeholderData: (previous) =>
-      previous
+    placeholderData: (previous, previousQuery) =>
+      previous && readRefusalKind(previousQuery?.state.error) === null
         ? { legalEntities: previous.legalEntities, setup: null }
         : undefined,
   });
@@ -232,20 +245,83 @@ function ExpensesScreen() {
   const known = refused ? [] : (data?.legalEntities ?? keptEntities);
   const setup = data?.setup;
   const failure = loadError ?? refreshError;
+
+  const isLoading =
+    query.isPending || query.isPlaceholderData || query.isFetching;
+
   const refresh = () => runDetached(query.refetch());
+
+  const retry = () => {
+    retryFocus.current = true;
+
+    if (refused && chosen !== null) {
+      queryClient.removeQueries({
+        queryKey: expenseProgramQueryKey(null),
+        exact: true,
+      });
+      setChosen(null);
+
+      return;
+    }
+
+    runDetached(query.refetch());
+  };
+
+  useEffect(() => {
+    if (!retryFocus.current) {
+      return;
+    }
+
+    const active = document.activeElement;
+
+    const ownsFocus =
+      active === null ||
+      active === document.body ||
+      active === loading.current ||
+      active === tryAgain.current;
+
+    if (!ownsFocus) {
+      retryFocus.current = false;
+
+      return;
+    }
+
+    if (isLoading) {
+      if (failure === null) {
+        loading.current?.focus();
+      }
+
+      return;
+    }
+
+    retryFocus.current = false;
+
+    if (failure) {
+      problem.current?.focus();
+    } else if (setup) {
+      statusRegion.current?.focus();
+    } else if (known.length > 1) {
+      entityField.current?.focus();
+    }
+  }, [isLoading, failure, known.length, setup]);
 
   return (
     <Shell>
       {known.length > 1 ? (
         <EntityChoice
+          ref={entityField}
           legalEntities={known}
           value={chosen}
-          onChange={setChosen}
+          onChange={(id) => {
+            retryFocus.current = false;
+            setChosen(id);
+          }}
         />
       ) : null}
       {failure ? (
         <div className="flex flex-col items-start gap-3">
           <ReadProblem
+            ref={problem}
             warning={refreshError !== null}
             title={
               refreshError
@@ -258,13 +334,22 @@ function ExpensesScreen() {
                 : failure.message
             }
           />
-          <Button type="button" variant="outline" onClick={refresh}>
+          <Button
+            ref={tryAgain}
+            type="button"
+            variant="outline"
+            disabled={query.isFetching}
+            focusableWhenDisabled
+            onClick={retry}
+          >
             Try again
           </Button>
         </div>
       ) : null}
       {query.isPending || query.isPlaceholderData ? (
         <div
+          ref={loading}
+          tabIndex={-1}
           role="status"
           aria-label="Loading the expense setup"
           className="flex flex-col gap-3"
@@ -279,6 +364,7 @@ function ExpensesScreen() {
           key={setup.legalEntityId}
           setup={setup}
           queryKey={queryKey}
+          statusRef={statusRegion}
           onRefresh={refreshError || query.isFetching ? undefined : refresh}
         />
       ) : null}

@@ -27,6 +27,7 @@ import { MCProvider } from "@asym/lib/mission-control/context";
 
 const ENTITY = "22222222-2222-4222-8222-222222222222";
 const SECOND = "33333333-3333-4333-8333-333333333333";
+const THIRD = "66666666-6666-4666-8666-666666666666";
 const RITA = "44444444-4444-4444-8444-444444444444";
 const OMAR = "55555555-5555-4555-8555-555555555555";
 
@@ -88,6 +89,7 @@ const offFrom = (startsOn: string) => ({
 let stored: ExpenseProgramAnswer;
 let readFails = false;
 let denied: number | null = null;
+let onRead: ((url: string) => Response | undefined) | null = null;
 const reads = vi.fn<(url: string) => void>();
 
 const commandSchema = z.strictObject({
@@ -148,7 +150,7 @@ const turnOff = async () => {
 const refused = (code: string, error: string) =>
   Response.json({ code, error }, { status: 409 });
 
-function show(page = <ExpensesPage />, capabilities = RIGHTS) {
+function show(page = <ExpensesPage />, capabilities = RIGHTS, staleTime = 0) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -164,7 +166,14 @@ function show(page = <ExpensesPage />, capabilities = RIGHTS) {
         );
       }
 
-      reads(z.string().parse(url));
+      const address = z.string().parse(url);
+      reads(address);
+
+      const custom = onRead?.(address);
+
+      if (custom) {
+        return custom;
+      }
 
       if (denied !== null) {
         return Response.json(
@@ -179,7 +188,9 @@ function show(page = <ExpensesPage />, capabilities = RIGHTS) {
     }),
   );
 
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime } },
+  });
 
   return render(
     <QueryClientProvider client={client}>
@@ -219,6 +230,7 @@ beforeEach(() => {
   stored = answerOf(off);
   readFails = false;
   denied = null;
+  onRead = null;
 });
 
 afterEach(() => {
@@ -1354,3 +1366,217 @@ test.each([403, 404])(
     );
   },
 );
+
+test.each([403, 404])(
+  "after a single-entity refusal (%s), Try again returns to the chooser, moves focus there, and opens another entity",
+  async (status) => {
+    const initial = [
+      { id: ENTITY, name: "Quiet Org Inc." },
+      { id: SECOND, name: "Second Inc." },
+      { id: THIRD, name: "Third Inc." },
+    ];
+
+    const remaining = [
+      { id: ENTITY, name: "Quiet Org Inc." },
+      { id: THIRD, name: "Third Inc." },
+    ];
+
+    let refusedSecond = false;
+
+    onRead = (url) => {
+      if (url.endsWith(`legalEntityId=${SECOND}`)) {
+        return Response.json({ error: "Expenses weren’t found." }, { status });
+      }
+
+      if (url.endsWith(`legalEntityId=${ENTITY}`)) {
+        return Response.json({
+          legalEntities: remaining,
+          setup: { ...off, legalEntityId: ENTITY },
+        });
+      }
+
+      return Response.json({
+        legalEntities: refusedSecond ? remaining : initial,
+        setup: null,
+      });
+    };
+
+    show(<ExpensesPage />, RIGHTS, 60_000);
+
+    const entity = await screen.findByRole("combobox", {
+      name: "Legal entity",
+    });
+
+    refusedSecond = true;
+    fireEvent.click(entity);
+    const second = await screen.findByRole("option", { name: "Second Inc." });
+    fireEvent.pointerDown(second, { pointerType: "mouse" });
+    fireEvent.click(second);
+    await expect(
+      screen.findByText(/Expenses weren’t found\./u),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Legal entity" })).toBeNull();
+
+    const tryAgain = button("Try again");
+    tryAgain.focus();
+    expect(document.activeElement).toBe(tryAgain);
+    fireEvent.click(tryAgain);
+
+    const chooser = await screen.findByRole("combobox", {
+      name: "Legal entity",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(chooser));
+    expect(reads).toHaveBeenLastCalledWith(
+      "/api/admin/field-accounts/expense-program",
+    );
+
+    fireEvent.click(chooser);
+    expect(screen.queryByRole("option", { name: "Second Inc." })).toBeNull();
+    const first = await screen.findByRole("option", { name: "Quiet Org Inc." });
+    fireEvent.pointerDown(first, { pointerType: "mouse" });
+    fireEvent.click(first);
+    await expect(screen.findByText("Off.")).resolves.toBeTruthy();
+    expect(reads).toHaveBeenLastCalledWith(
+      `/api/admin/field-accounts/expense-program?legalEntityId=${ENTITY}`,
+    );
+  },
+);
+
+test("after a single-entity refusal leaves one entity, Try again opens it directly and moves focus to the setup", async () => {
+  const initial = [
+    { id: ENTITY, name: "Quiet Org Inc." },
+    { id: SECOND, name: "Second Inc." },
+  ];
+
+  let refusedSecond = false;
+
+  onRead = (url) => {
+    if (url.endsWith(`legalEntityId=${SECOND}`)) {
+      return Response.json(
+        { error: "Expenses weren’t found." },
+        { status: 404 },
+      );
+    }
+
+    return Response.json(
+      refusedSecond
+        ? {
+            legalEntities: [{ id: ENTITY, name: "Quiet Org Inc." }],
+            setup: { ...off, legalEntityId: ENTITY },
+          }
+        : { legalEntities: initial, setup: null },
+    );
+  };
+
+  show(<ExpensesPage />, RIGHTS, 60_000);
+
+  const entity = await screen.findByRole("combobox", { name: "Legal entity" });
+  refusedSecond = true;
+  fireEvent.click(entity);
+  const second = await screen.findByRole("option", { name: "Second Inc." });
+  fireEvent.pointerDown(second, { pointerType: "mouse" });
+  fireEvent.click(second);
+  await screen.findByText(/Expenses weren’t found\./u);
+
+  const tryAgain = button("Try again");
+  tryAgain.focus();
+  fireEvent.click(tryAgain);
+
+  await expect(screen.findByText("Off.")).resolves.toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Legal entity" })).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: "Now" }),
+    ),
+  );
+});
+
+test("after a refusal when the retry is also refused, Try again reads without a choice and moves focus to the error", async () => {
+  const legalEntities = [
+    { id: ENTITY, name: "Quiet Org Inc." },
+    { id: SECOND, name: "Second Inc." },
+  ];
+
+  stored = { legalEntities, setup: null };
+  show(<ExpensesPage />, RIGHTS, 60_000);
+
+  const entity = await screen.findByRole("combobox", { name: "Legal entity" });
+  denied = 404;
+  fireEvent.click(entity);
+  const second = await screen.findByRole("option", { name: "Second Inc." });
+  fireEvent.pointerDown(second, { pointerType: "mouse" });
+  fireEvent.click(second);
+  await screen.findByText(/Expenses weren’t found\./u);
+
+  const tryAgain = button("Try again");
+  tryAgain.focus();
+  fireEvent.click(tryAgain);
+
+  await waitFor(() =>
+    expect(reads).toHaveBeenLastCalledWith(
+      "/api/admin/field-accounts/expense-program",
+    ),
+  );
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("alert")),
+  );
+});
+
+test("keeps the chosen legal entity on Try again after a transient failure and moves focus when it loads", async () => {
+  const legalEntities = [
+    { id: ENTITY, name: "Quiet Org Inc." },
+    { id: SECOND, name: "Second Inc." },
+  ];
+
+  stored = { legalEntities, setup: null };
+  show();
+
+  const entity = await screen.findByRole("combobox", { name: "Legal entity" });
+  readFails = true;
+  fireEvent.click(entity);
+  const second = await screen.findByRole("option", { name: "Second Inc." });
+  fireEvent.pointerDown(second, { pointerType: "mouse" });
+  fireEvent.click(second);
+  await screen.findByText("The setup didn’t load");
+
+  readFails = false;
+  stored = { legalEntities, setup: { ...off, legalEntityId: SECOND } };
+  const tryAgain = button("Try again");
+  tryAgain.focus();
+  fireEvent.click(tryAgain);
+
+  await expect(screen.findByText("Off.")).resolves.toBeTruthy();
+  expect(reads).toHaveBeenLastCalledWith(
+    `/api/admin/field-accounts/expense-program?legalEntityId=${SECOND}`,
+  );
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: "Now" }),
+    ),
+  );
+});
+
+test("without a chosen entity, Try again after a refusal reads again and moves focus to the chooser", async () => {
+  const legalEntities = [
+    { id: ENTITY, name: "Quiet Org Inc." },
+    { id: SECOND, name: "Second Inc." },
+  ];
+
+  denied = 403;
+  show();
+  await screen.findByText(/Expenses weren’t found\./u);
+
+  denied = null;
+  stored = { legalEntities, setup: null };
+  const tryAgain = button("Try again");
+  tryAgain.focus();
+  fireEvent.click(tryAgain);
+
+  const chooser = await screen.findByRole("combobox", { name: "Legal entity" });
+  await waitFor(() => expect(document.activeElement).toBe(chooser));
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(reads).toHaveBeenLastCalledWith(
+    "/api/admin/field-accounts/expense-program",
+  );
+});
