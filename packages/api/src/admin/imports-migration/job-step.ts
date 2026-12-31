@@ -27,6 +27,42 @@ export async function runImportsStep<T>(
   }
 }
 
+export class LeaseLostError extends Error {
+  override readonly name = "LeaseLostError";
+}
+
+export const leasedStep =
+  (
+    { renew }: Pick<ChunkWork, "renew">,
+    facts: SafeFacts,
+    ports?: TelemetryPorts,
+  ) =>
+  async <Answer>(run: () => Promise<Answer>): Promise<Answer> => {
+    const answer = await runImportsStep(
+      facts,
+      async () => {
+        try {
+          return await run();
+        } catch (error) {
+          if (error instanceof LeaseLostError) {
+            return error;
+          }
+
+          throw error;
+        }
+      },
+      ports,
+    );
+
+    if (answer instanceof LeaseLostError) {
+      await renew();
+
+      throw new Error("unexpected_failure");
+    }
+
+    return answer;
+  };
+
 export function systemSteps(
   work: ChunkWork,
   systemJob: SystemJob,

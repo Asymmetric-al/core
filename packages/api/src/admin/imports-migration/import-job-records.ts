@@ -11,6 +11,7 @@ import { clearsConfirmedSchema, needSchema } from "./import-records";
 import { namespaceOf, namespaceSchema } from "./source-namespaces";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
+import { LeaseLostError } from "./job-step";
 import { fileSchema } from "./stored-file";
 import type { StoredFile } from "./stored-file";
 import { identifier, importFailure } from "./telemetry";
@@ -422,6 +423,29 @@ const isUnavailable = (
 export interface Anchor {
   readonly tenantId: string;
   readonly dispatchRequestId: string;
+}
+
+export const anchorOf = ({ tenantId, dispatchRequestId }: Anchor) => ({
+  p_expected_tenant_id: tenantId,
+  p_dispatch_request_id: dispatchRequestId,
+});
+
+export function checked<Answer extends { readonly tenant_id: string }>(
+  schema: z.ZodType<Answer>,
+  reply: Reply,
+  anchor: Anchor,
+): Answer | undefined {
+  const result = answered(schema, reply, anchor.tenantId);
+
+  if (result === "lease_lost") {
+    throw new LeaseLostError("lease_lost");
+  }
+
+  if (result === "authority_lost" || result === "refused") {
+    return undefined;
+  }
+
+  return result;
 }
 
 export interface WaitingImport {

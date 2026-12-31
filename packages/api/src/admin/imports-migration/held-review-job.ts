@@ -14,7 +14,6 @@ import {
   giveUpHeldReview,
   openHeldReview,
   readHeldReview,
-  ReviewLeaseLostError,
 } from "./held-review-records";
 import type {
   HeldRefusal,
@@ -32,7 +31,7 @@ import type {
 } from "./import-owners";
 import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
 import type { ImportSources } from "./import-sources";
-import { runImportsStep } from "./job-step";
+import { leasedStep, runImportsStep } from "./job-step";
 import { bindingOf } from "./people-import-job";
 import { confirmedAddress, reviewPlan } from "./held-review-row";
 import type { ReviewPlan } from "./held-review-row";
@@ -640,31 +639,7 @@ export function createHeldReviewJob({
       return { chunkSize: 1, leaseSeconds };
     },
     processChunk: carrier.actingStep(async (work, actingPerson, records) => {
-      const step = async <Answer>(run: () => Promise<Answer>) => {
-        const answer = await runImportsStep(
-          factsOf(work),
-          async () => {
-            try {
-              return await run();
-            } catch (error) {
-              if (error instanceof ReviewLeaseLostError) {
-                return error;
-              }
-
-              throw error;
-            }
-          },
-          telemetry,
-        );
-
-        if (answer instanceof ReviewLeaseLostError) {
-          await work.renew();
-
-          throw new Error("unexpected_failure");
-        }
-
-        return answer;
-      };
+      const step = leasedStep(work, factsOf(work), telemetry);
 
       const ready = await step(
         async () => await prepare(work, actingPerson, records),
