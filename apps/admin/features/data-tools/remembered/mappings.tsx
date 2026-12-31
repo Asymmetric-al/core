@@ -17,7 +17,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { flushSync } from "react-dom";
 
@@ -119,6 +119,11 @@ export function Mappings({ hidden }: { hidden: boolean }) {
     setFind(text);
     setWanted({ page: 1, size, search: text.trim(), revision: revision + 1 });
   };
+
+  const openEdit = useCallback((asked: Edit) => {
+    setGone(undefined);
+    setEdit(asked);
+  }, []);
 
   const close = (saved: boolean) => {
     if (saved && edit) {
@@ -242,10 +247,7 @@ export function Mappings({ hidden }: { hidden: boolean }) {
         <div inert={edit !== undefined}>
           <MappingRows
             answer={data}
-            open={(asked) => {
-              setGone(undefined);
-              setEdit(asked);
-            }}
+            open={openEdit}
             turn={(next, limit) => {
               summary.current?.focus();
               setGone(undefined);
