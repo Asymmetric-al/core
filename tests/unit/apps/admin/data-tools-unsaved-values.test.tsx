@@ -417,6 +417,9 @@ const sent = (address: string) =>
     each.address === address ? [z.json().parse(JSON.parse(each.body))] : [],
   );
 
+const listsRead = () =>
+  asked.filter(({ address }) => address === "GET values").length;
+
 const sentValues = () =>
   sent("PATCH values").map((body) => {
     const { expectedRevision, row, optionId } = valueSchema.parse(body);
@@ -451,6 +454,12 @@ const status = () =>
 
 const spoken = () =>
   document.querySelector('[data-ui-sdk-announcer=""]')?.textContent;
+
+const heard = async () => {
+  await pass(1500);
+
+  return spoken();
+};
 
 const saveValue = (body: string): Response => {
   const { operationId, expectedRevision, ...picked } = valueSchema.parse(
@@ -685,6 +694,57 @@ const tooLate: Reply = () => {
 
   return changedBy(TOO_LATE);
 };
+
+describe("#2565 the list of values", () => {
+  it("keeps the focus while a page loads, and reads out the new page", async () => {
+    await open(TO_MATCH);
+    const second = slowly("GET values");
+    await press("Next values");
+    expect(document.activeElement).toBe(button("Next values"));
+    expect(button("Previous values")).not.toBeNull();
+    const before = listsRead();
+    await press("Next values");
+    expect(listsRead()).toBe(before);
+
+    await second();
+    expect(shownFor("WK")).toBe("Choose an option");
+    expect(document.activeElement).toBe(button("Next values"));
+    expect(isHeld("Next values")).toBe(true);
+    await expect(heard()).resolves.toBe("1 value shown. Page 2.");
+
+    const first = slowly("GET values");
+    await press("Previous values");
+    expect(document.activeElement).toBe(button("Previous values"));
+
+    await first();
+    expect(shownFor("MTH")).toBe("Choose an option");
+    expect(document.activeElement).toBe(button("Previous values"));
+    expect(isHeld("Previous values")).toBe(true);
+    expect(isHeld("Next values")).toBe(false);
+    await expect(heard()).resolves.toBe("3 values shown. Page 1.");
+  });
+
+  it("leads back when a page can't be loaded", async () => {
+    await open(TO_MATCH);
+    answerNext("GET values", lost);
+    await press("Next values");
+    expect(alertText()).toContain(NOT_LOADED);
+    expect(document.activeElement).toBe(button("Next values"));
+
+    await press("Previous values");
+    expect(alertText()).toBe("");
+    expect(shownFor("MTH")).toBe("Choose an option");
+    expect(document.activeElement).toBe(button("Previous values"));
+  });
+
+  it("reads out what a search found", async () => {
+    await open(TO_MATCH);
+    await search("Q");
+    await expect(heard()).resolves.toBe("1 value shown.");
+    await search("Nothing like this");
+    await expect(heard()).resolves.toBe("No values match your search.");
+  });
+});
 
 describe("#2566 a value choice that is not saved", () => {
   it("stays on Values with both ways out when a colleague was faster", async () => {

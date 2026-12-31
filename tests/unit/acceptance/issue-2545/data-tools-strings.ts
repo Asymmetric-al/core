@@ -144,6 +144,7 @@ import {
   STEP_WORDS,
   updatePeople,
   valuesIn,
+  valuesShown,
   valuesWillChange,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
@@ -384,6 +385,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     rowName(1200),
     valuesIn(1),
     valuesIn(5),
+    valuesShown(1),
+    valuesShown(50, 2),
     columnName(3),
     sizeLimit(4_000_000),
     sizeLimit(2_000_000_000),

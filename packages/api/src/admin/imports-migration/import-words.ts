@@ -1249,6 +1249,12 @@ export const rowName = (row: number): string => `Row ${whole(row)}`;
 export const valuesIn = (count: number): string =>
   count === 1 ? "1 value" : `${whole(count)} values`;
 
+export const valuesShown = (count: number, page?: number): string => {
+  const shown = `${valuesIn(count)} shown.`;
+
+  return page === undefined ? shown : `${shown} Page ${whole(page)}.`;
+};
+
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
 const SI_STEP = 1000;

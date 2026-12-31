@@ -5,6 +5,7 @@ import {
   matchValueLabel,
   rowsWithValue,
   savedChoiceIs,
+  valuesShown,
 } from "@asym/api/admin/imports-migration/import-words";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -28,6 +29,7 @@ import { Notice, TryAgain } from "./parts";
 import { PLAIN_TABLE } from "./row-values";
 import type { StepProps } from "./step-props";
 import { NotSaved } from "./unsaved-notice";
+import { useSayShown } from "./use-say-shown";
 import { useValueSearch } from "./use-value-search";
 
 type Value = ValuesAnswer["values"][number];
@@ -166,8 +168,8 @@ function ColumnValues({
 }) {
   const id = useId();
   const { typed, setTyped, search } = useValueSearch();
-  const [pages, setPages] = useState<number[]>([]);
-  const after = pages.at(-1) ?? 0;
+  const [pages, setPages] = useState<readonly number[]>();
+  const after = pages?.at(-1) ?? 0;
   const place = `${after}/${search}`;
 
   const [last, setLast] = useState<{
@@ -254,7 +256,20 @@ function ColumnValues({
   });
 
   const next = list?.nextAfterRow ?? null;
+  const isPaged = pages !== undefined || next !== null;
   const title = columnValuesLabel(list?.label ?? header);
+  const none = search === "" ? VALUE_WORDS.empty : VALUE_WORDS.noResults;
+
+  const shown =
+    rows?.length === 0
+      ? none
+      : rows &&
+        valuesShown(
+          rows.length,
+          isPaged ? (pages?.length ?? 0) + 1 : undefined,
+        );
+
+  useSayShown(place, shown);
 
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
@@ -268,7 +283,7 @@ function ColumnValues({
           placeholder: VALUE_WORDS.search,
           onChange: (input) => {
             setTyped(input.slice(0, 200));
-            setPages([]);
+            setPages(undefined);
           },
         }}
       />
@@ -295,24 +310,24 @@ function ColumnValues({
           mobileCardConfig={NARROW}
         />
       ) : null}
-      {rows?.length === 0 ? (
-        <p>{search === "" ? VALUE_WORDS.empty : VALUE_WORDS.noResults}</p>
-      ) : null}
-      {pages.length > 0 || next !== null ? (
+      {rows?.length === 0 ? <p>{none}</p> : null}
+      {isPaged ? (
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            disabled={pages.length === 0 || busy}
-            onClick={() => setPages(pages.slice(0, -1))}
+            disabled={after === 0 || busy}
+            focusableWhenDisabled
+            onClick={() => setPages(pages?.slice(0, -1))}
           >
             {VALUE_WORDS.previous}
           </Button>
           <Button
             variant="outline"
             disabled={next === null || busy}
+            focusableWhenDisabled
             onClick={() => {
               if (next !== null) {
-                setPages([...pages, next]);
+                setPages([...(pages ?? []), next]);
               }
             }}
           >
