@@ -145,7 +145,15 @@ export interface DraftLine {
 
 export const emptyLine = (
   given: Partial<
-    Pick<DraftLine, "fundId" | "expenseFunction" | "activityRegion">
+    Pick<
+      DraftLine,
+      | "accountId"
+      | "fundId"
+      | "expenseFunction"
+      | "activityRegion"
+      | "debit"
+      | "credit"
+    >
   > = {},
 ): DraftLine => ({
   key: crypto.randomUUID(),

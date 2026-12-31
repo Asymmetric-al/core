@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5, 6.1 and 6.3 that they name. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3, 6.5, 8.1 and 8.2 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5, 6.1 and 6.3 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
@@ -206,9 +206,11 @@ and 6.1.
 
 Needs the bank statement import (#1086).
 
-- [ ] 8.1 Read the statement rows that #1086 imports, propose matches and reconcile
+- [x] 8.1 Read the statement rows that #1086 imports, propose matches and reconcile
       to 0.00. Add no second import. Bank Match (#1088) keeps its meaning.
-- [ ] 8.2 Refuse a posting that would change a finalized reconciliation.
+- [x] 8.2 Refuse a posting that would change a finalized reconciliation.
+      Posting names the bank account and date that block the entry. The preview
+      does not yet check the reconciled balance.
 
 ## 9. Reports and the auditor's export
 

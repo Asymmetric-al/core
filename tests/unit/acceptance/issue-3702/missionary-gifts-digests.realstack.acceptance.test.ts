@@ -40,6 +40,15 @@ import {
   reversing,
 } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
+import {
+  begun,
+  deskOn,
+  lastDay,
+  matching,
+  saving,
+  settle as settleBank,
+  settling,
+} from "./bank-reconciliation-harness";
 import { accountFor, adding } from "./chart-of-accounts-harness";
 import {
   NO_WORDS_TO_MISSIONARIES,
@@ -93,6 +102,7 @@ const TABLES = `
 const REACHES_A_BOOKED_GIFT = [
   "approve_native_books",
   "change_accounting_account",
+  "change_bank_matches",
   "create_accounting_release",
   "keep_opening_file",
   "post_accounting_entry",
@@ -111,7 +121,13 @@ const REACHES_A_BOOKED_GIFT = [
   "read_accounting_report",
   "read_accounting_report_gaps",
   "read_accounting_report_lines",
+  "read_bank_reconciliation",
+  "read_bank_reconciliation_list",
+  "read_bank_reconciliations",
+  "read_finished_bank_reconciliation",
   "read_opening_package",
+  "save_bank_reconciliation",
+  "settle_bank_reconciliation",
 ];
 
 const TOUCHES_ANOTHER_DIGEST = new Set([
@@ -278,14 +294,27 @@ describe.skipIf(!ADMIN_URL)(
         expense: await accountFor(db, org, "expense"),
       };
 
-      return { books, org, quiet, gift };
+      const { bank } = await deskOn(db, org, books.general, program);
+      const statement = { end_date: lastDay(-2), closing_balance: 0 };
+      const reconciliation = await begun(db, org, bank, statement);
+
+      await expect(
+        settleBank(db, org, reconciliation, "finish"),
+      ).resolves.toMatchObject({ outcome: "applied" });
+
+      return { books, org, quiet, gift, bank, statement, reconciliation };
     }
 
     type Booked = Awaited<ReturnType<typeof booked>>;
 
     type Call = { name: string; args: JsonObject; expected?: string };
 
-    const SENT_AS_JSON = new Set(["p_answers", "p_entry"]);
+    const SENT_AS_JSON = new Set([
+      "p_answers",
+      "p_entry",
+      "p_matches",
+      "p_statement",
+    ]);
 
     const callOf = async (who: Staff, { name, args }: Call) => {
       const names = Object.keys(args);
@@ -465,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     function callsFor(
-      { books, org }: Booked,
+      { books, org, bank, statement, reconciliation }: Booked,
       functions: Awaited<ReturnType<typeof rowsOf>>,
       releaseId: string,
       entry: string,
@@ -494,12 +523,17 @@ describe.skipIf(!ADMIN_URL)(
           p_chart_roles: ["contribution_income"],
           p_with_earlier: true,
           p_limit: 50,
+          p_offset: 0,
+          p_reconciliation_id: reconciliation,
+          p_sequence: 1,
+          p_list: "books",
+          p_only_open: false,
         }),
       );
 
       const readers = functions
         .filter(({ name }) =>
-          /^read_(?:accounting|bank)_/u.test(readText(name)),
+          /^read_(?:accounting|(?:finished_)?bank)_/u.test(readText(name)),
         )
         .map(({ name, args }) => ({
           name: readText(name),
@@ -511,6 +545,7 @@ describe.skipIf(!ADMIN_URL)(
           expected: '"ok":true',
         }));
 
+      const old = { id: reconciliation, revision: 1 };
       const reversal = reversing(entry);
 
       const correction = entryOf(books, {
@@ -552,6 +587,21 @@ describe.skipIf(!ADMIN_URL)(
             p_reason: "The month is checked.",
           },
           expected: "not_found",
+        },
+        {
+          name: "save_bank_reconciliation",
+          args: saving(org, bank, statement, old),
+          expected: '"outcome":"',
+        },
+        {
+          name: "change_bank_matches",
+          args: matching(org, old, [], [randomUUID()]),
+          expected: '"outcome":"',
+        },
+        {
+          name: "settle_bank_reconciliation",
+          args: settling(org, old, "reopen"),
+          expected: '"outcome":"',
         },
         {
           name: "change_accounting_account",

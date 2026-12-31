@@ -21061,6 +21061,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_bank_matches: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_matches: Json | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
+          p_undo: string[] | null;
+        };
+        Returns: Json;
+      };
       change_imports_sweep: {
         Args: {
           p_expected_revision: number | null;
@@ -23806,6 +23819,19 @@ export type Database = {
           worker_public_name: string;
         }[];
       };
+      link_bank_ledger: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_chart_entry_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       link_names_giving_history: {
         Args: { p_selector: string | null };
         Returns: boolean;
@@ -25861,6 +25887,33 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_bank_reconciliation: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_bank_reconciliation_list: {
+        Args: {
+          p_amount: number | null;
+          p_from: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_list: string | null;
+          p_offset: number | null;
+          p_only_open: boolean | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
+          p_to: string | null;
+        };
+        Returns: Json;
+      };
+      read_bank_reconciliations: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_check_in_draft: { Args: { p_tenant_id: string }; Returns: Json };
       read_contribution_approval_policy: {
         Args: Record<PropertyKey, never>;
@@ -26018,6 +26071,17 @@ export type Database = {
           p_list: string | null;
           p_search: string | null;
           p_support_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_finished_bank_reconciliation: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_offset: number | null;
+          p_reconciliation_id: string | null;
+          p_sequence: number | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -27433,6 +27497,19 @@ export type Database = {
         Args: { p_after?: string | null };
         Returns: Json;
       };
+      save_bank_reconciliation: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reconciliation_id: string | null;
+          p_statement: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       save_check_in_draft: {
         Args: {
           p_body: string | null;
@@ -28111,6 +28188,19 @@ export type Database = {
           p_real_country: string | null;
           p_reason: string | null;
           p_security_level: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      settle_bank_reconciliation: {
+        Args: {
+          p_action: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_reconciliation_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

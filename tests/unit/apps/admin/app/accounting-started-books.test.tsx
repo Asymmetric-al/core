@@ -45,6 +45,7 @@ const SECOND_BANK: Account = {
   revision: 3,
   retiredAt: null,
   kindIsFixed: false,
+  fixedByBankAccount: null,
 };
 
 const RESERVE: Designation = {
@@ -329,6 +330,71 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     click(view, "Change Field bank");
     expect(view.queryByLabelText("What is it for?")).toBeNull();
     expect(document.activeElement).toBe(view.getByLabelText("Number"));
+  });
+
+  it("still lets staff rename an account from before bank links", async () => {
+    answers.chart = json({
+      state: "found",
+      chart: {
+        ...started,
+        accounts: started.accounts.map((account) => ({
+          ...account,
+          fixedByBankAccount: undefined,
+        })),
+      },
+    });
+    const view = await show();
+    click(view, "Change Field bank");
+    expect(view.queryByText(/linked to the bank account/u)).toBeNull();
+    expect(view.getByLabelText("Name")).toHaveProperty("value", "Field bank");
+  });
+
+  it("says that a linked bank account holds the use, and where to change the link", async () => {
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        {
+          ...SECOND_BANK,
+          kindIsFixed: true,
+          fixedByBankAccount: "Field checking",
+        },
+      ],
+    });
+    const view = await show();
+    click(view, "Change Field bank");
+    expect(view.queryByLabelText("What is it for?")).toBeNull();
+    expect(view.getByText(/linked to the bank account/u).textContent).toBe(
+      "It is linked to the bank account “Field checking”, so what it’s for can’t change. Change the link first, in Bank reconciliation. If that bank account has finished reconciliations, reopen all of them before that, the latest one first.",
+    );
+    expect(
+      view
+        .getByRole("link", { name: "Bank reconciliation" })
+        .getAttribute("href"),
+    ).toContain("/accounting/reconciliation");
+    type(view, "Name", "Kenya bank");
+    type(view, "Why does it change?", "It was renamed.");
+    click(view, "Save account");
+    await waitFor(() => {
+      expect(sent.mock.calls[0]?.[1]).toMatchObject({
+        accountRole: "bank",
+        name: "Kenya bank",
+      });
+    });
+  });
+
+  it("blames no link for a use that can't change without it either", async () => {
+    answers.chart = found({
+      accounts: ACCOUNTS.map((account) => ({
+        ...account,
+        kindIsFixed: true,
+        fixedByBankAccount:
+          account.accountRole === "bank" ? "Field checking" : null,
+      })),
+    });
+    const view = await show();
+    click(view, "Change Bank account");
+    expect(view.queryByLabelText("What is it for?")).toBeNull();
+    expect(view.queryByText(/linked to the bank account/u)).toBeNull();
   });
 
   it.each([

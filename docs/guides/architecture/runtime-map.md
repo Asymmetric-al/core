@@ -163,6 +163,14 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/bank/statements/check`                  | Node.js (no `runtime` segment export) | Caller-session look at an import before it happens (`withOperation`)        |
 | admin      | `/api/admin/accounting/bank/statements/columns`                | Node.js (no `runtime` segment export) | Caller-session reading of a file's columns (`withOperation`)                |
 | admin      | `/api/admin/accounting/bank/statements/withdraw`               | Node.js (no `runtime` segment export) | Caller-session withdrawal of a statement (`withOperation`)                  |
+| admin      | `/api/admin/accounting/reconciliation`                         | Node.js (no `runtime` segment export) | Caller-session bank reconciliations, read (`withOperation`)                 |
+| admin      | `/api/admin/accounting/reconciliation/finished`                | Node.js (no `runtime` segment export) | Caller-session finished reconciliation, read (`withOperation`)              |
+| admin      | `/api/admin/accounting/reconciliation/links`                   | Node.js (no `runtime` segment export) | Caller-session ledger account of a bank account (`withOperation`)           |
+| admin      | `/api/admin/accounting/reconciliation/list`                    | Node.js (no `runtime` segment export) | Caller-session rows and lines to match, read (`withOperation`)              |
+| admin      | `/api/admin/accounting/reconciliation/matches`                 | Node.js (no `runtime` segment export) | Caller-session matches of a reconciliation (`withOperation`)                |
+| admin      | `/api/admin/accounting/reconciliation/one`                     | Node.js (no `runtime` segment export) | Caller-session one bank reconciliation, read (`withOperation`)              |
+| admin      | `/api/admin/accounting/reconciliation/settlements`             | Node.js (no `runtime` segment export) | Caller-session finish or reopening (`withOperation`)                        |
+| admin      | `/api/admin/accounting/reconciliation/statements`              | Node.js (no `runtime` segment export) | Caller-session end date and closing balance (`withOperation`)               |
 | admin      | `/api/admin/accounting/terms`                                  | Node.js (no `runtime` segment export) | Caller-session donor terms, read and decide (`withOperation`)               |
 | admin      | `/api/admin/accounting/books`                                  | Node.js (no `runtime` segment export) | Caller-session books, read and prepare (`withOperation`)                    |
 | admin      | `/api/admin/accounting/books/abandon`                          | Node.js (no `runtime` segment export) | Caller-session end of a preparation (`withOperation`)                       |

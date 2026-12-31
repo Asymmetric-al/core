@@ -103,7 +103,7 @@ export async function callEntries(
           code: answer.code ?? null,
           message: answer.message ?? null,
           hint: answer.hint ?? null,
-          details: null,
+          details: answer.detail ?? null,
         },
       };
 }

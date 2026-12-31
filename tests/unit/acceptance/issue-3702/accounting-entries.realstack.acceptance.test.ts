@@ -571,7 +571,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
               truncate: `ALTER TABLE ${LINES} DISABLE TRIGGER accounting_entry_lines_no_truncate;
                TRUNCATE ${ENTRIES} CASCADE`,
             },
-            { table: LINES, truncate: `TRUNCATE ${LINES}` },
+            { table: LINES, truncate: `TRUNCATE ${LINES} CASCADE` },
           ]) {
             for (const sql of [
               `UPDATE ${table} SET tenant_id = tenant_id WHERE tenant_id = '${org.tenant}'`,

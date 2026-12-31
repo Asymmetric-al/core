@@ -1888,7 +1888,9 @@ describe.skipIf(!ADMIN_URL)(
           db,
           `SELECT count(*)::int AS n FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
             WHERE NOT t.tgisinternal AND p.prosrc ~ 'accounting_'
-              AND t.tgrelid::regclass::text !~ 'accounting_'`,
+              AND t.tgrelid::regclass::text !~ 'accounting_'
+              AND NOT (t.tgrelid = 'private.bank_ledger_links'::regclass
+                       AND p.oid = 'private.guard_bank_ledger_link()'::regprocedure)`,
         ),
       ).resolves.toBe(0);
 

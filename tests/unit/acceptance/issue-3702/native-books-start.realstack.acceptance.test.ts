@@ -1797,6 +1797,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.account_reconciled_through_month",
           "private.accounting_books_position",
           "private.accounting_books_state",
           "private.accounting_earlier_activity",
@@ -1807,10 +1808,14 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_opening_complete",
           "private.accounting_report",
           "private.accounting_report_gaps",
+          "private.bank_reconciliation_proposals",
+          "private.bank_reconciliation_scope",
+          "private.bank_reconciliation_start",
           "private.correction_answer",
           "private.correction_policy_evaluation",
           "private.correction_preview",
           "private.guard_accounting_period_change",
+          "private.keep_reconciled_balance",
           "private.native_books_path_refusal",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
@@ -1827,10 +1832,12 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.begin_accounting_connection",
           "tenant_guard.change_accounting_account",
           "tenant_guard.change_accounting_period",
+          "tenant_guard.change_bank_matches",
           "tenant_guard.confirm_accounting_connection",
           "tenant_guard.consume_accounting_connection",
           "tenant_guard.create_accounting_release",
           "tenant_guard.keep_opening_file",
+          "tenant_guard.link_bank_ledger",
           "tenant_guard.place_accounting_login",
           "tenant_guard.post_accounting_entry",
           "tenant_guard.prepare_native_books",
@@ -1842,6 +1849,8 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.read_accounting_report_lines",
           "tenant_guard.read_opening_package",
           "tenant_guard.record_board_designation",
+          "tenant_guard.save_bank_reconciliation",
+          "tenant_guard.settle_bank_reconciliation",
           "tenant_guard.stage_accounting_connection",
         ]);
       });

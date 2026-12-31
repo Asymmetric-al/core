@@ -70,6 +70,7 @@ const INTEREST: Account = {
   revision: 1,
   retiredAt: null,
   kindIsFixed: false,
+  fixedByBankAccount: null,
 };
 
 const chart: AccountingChart = {

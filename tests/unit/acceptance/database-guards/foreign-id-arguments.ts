@@ -305,6 +305,22 @@ const NAMED_ROW = new Map<string, string | null>(
     "sealed_care_case_files.before_id": "private.sealed_care_files:file_id",
     "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "change_bank_matches.reconciliation_id": "private.bank_reconciliations",
+    "change_bank_matches.undo": "private.bank_reconciliation_members:group_id",
+    "link_bank_ledger.bank_account_id": "private.tenant_bank_accounts:id",
+    "link_bank_ledger.chart_entry_id": "private.accounting_accounts:account_id",
+    "read_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
+    "read_bank_reconciliation_list.reconciliation_id":
+      "private.bank_reconciliations",
+    "read_finished_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
+    "save_bank_reconciliation.bank_account_id":
+      "private.tenant_bank_accounts:id",
+    "save_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
+    "settle_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
     "read_bank_evidence.before_observation_id":
       "private.bank_evidence_observations:observation_id",
     "read_bank_evidence.statement_id": "live bank statement:statement_id",
@@ -393,6 +409,12 @@ const NEW_ROW_ID = new Map(
     "confirm_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
     "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "change_bank_matches.command_id": "private.bank_reconciliations:command_id",
+    "link_bank_ledger.command_id": "private.bank_ledger_links:command_id",
+    "save_bank_reconciliation.command_id":
+      "private.bank_reconciliations:command_id",
+    "settle_bank_reconciliation.command_id":
+      "private.bank_reconciliation_events:command_id",
     "withdraw_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
     "withdraw_bank_statement.command_id":
@@ -726,6 +748,19 @@ const VALUES = new Map<string, Json>(
     "read_payout.limit": 50,
     "read_payouts.before_created_at": "2100-01-01",
     "read_payouts.limit": 50,
+    "read_bank_reconciliation_list.amount": null,
+    "read_bank_reconciliation_list.from": null,
+    "read_bank_reconciliation_list.limit": 50,
+    "read_bank_reconciliation_list.list": "books",
+    "read_bank_reconciliation_list.offset": 0,
+    "read_bank_reconciliation_list.only_open": false,
+    "read_bank_reconciliation_list.to": null,
+    "read_finished_bank_reconciliation.limit": 50,
+    "read_finished_bank_reconciliation.offset": 0,
+    "read_finished_bank_reconciliation.sequence": 1,
+    "save_bank_reconciliation.expected_revision": 1,
+    "settle_bank_reconciliation.action": "finish",
+    "settle_bank_reconciliation.expected_revision": 1,
     "change_accounting_account.action": "change",
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",

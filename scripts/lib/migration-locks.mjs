@@ -30,6 +30,8 @@ export const LOCK_RULE_LOCATION = 'supabase/AGENTS.md, "Locks on large tables"';
 export const LARGE_TABLES = Object.freeze({
   "private.bank_evidence_observations":
     "one row per line of every imported bank statement, kept for good",
+  "private.bank_reconciliation_members":
+    "one row per bank row and per line of the books in every bank reconciliation, kept for good",
   "private.bank_statement_repeats":
     "one row per statement line that was already here, kept for good",
   "private.processor_payouts":

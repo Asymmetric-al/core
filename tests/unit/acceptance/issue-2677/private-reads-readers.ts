@@ -586,6 +586,14 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   check_bank_statement:
     "how the rows of a bank statement the caller gives compare with what is here, never a gift or whom it is for",
+  read_bank_reconciliations:
+    "which bank accounts a legal entity has, their accounts in its books, and the days and closing balances of their reconciliations, never a gift",
+  read_bank_reconciliation:
+    "the balances of one reconciliation, each fund's share of them, the bank rows and book lines that may belong together, and who finished it; a book line can carry the reason and reference of an entry that comes from a gift, never a donor's name, and a bank row says what the bank wrote",
+  read_bank_reconciliation_list:
+    "the bank rows, book lines or matches of one reconciliation, with their dates, amounts and references, what the bank wrote on a row, and the entry of a line, which can come from a gift, never a donor's name from Giving",
+  read_finished_bank_reconciliation:
+    "what one reconciliation held when it was finished: its balances, each fund's share, its matches and what the bank didn't have yet, never a donor's name from Giving",
   read_accounting_connection:
     "which outside company keeps a legal entity's books and who connected it, never a credential",
   read_accounting_donor_terms:
@@ -740,6 +748,13 @@ export const CHANGES_SOMETHING = {
   keep_opening_file:
     "keeps a file that shows a balance a legal entity's books in Asym open with",
   import_bank_statement: "adds the rows of a bank statement",
+  link_bank_ledger:
+    "says which account of a legal entity's books a bank account is",
+  save_bank_reconciliation:
+    "keeps the days and balances of a bank statement a person reconciles",
+  change_bank_matches:
+    "matches bank rows with lines of a legal entity's books, or takes matches apart",
+  settle_bank_reconciliation: "finishes or reopens a bank reconciliation",
   withdraw_bank_evidence:
     "takes back a payment a staff member confirmed by hand",
   withdraw_bank_statement: "takes back an imported bank statement",

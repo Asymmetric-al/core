@@ -17,6 +17,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { plainAmount } from "./amounts";
 import { RadioQuestion, focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
 import { ChoiceField } from "./choice-field";
@@ -43,9 +44,33 @@ import type { DraftLine } from "./entries-words";
 import type { Sending } from "./use-change";
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 
+export interface EntryStart {
+  date: string;
+  accountId: string;
+  amountCents: number;
+}
+
 export interface Writing {
   correction: AskedEntry["correction"];
   original: EntryDetail | null;
+  start?: EntryStart;
+}
+
+function startingLines(start: EntryStart | undefined) {
+  if (!start) {
+    return [emptyLine(), emptyLine()];
+  }
+
+  const amount = plainAmount(Math.abs(start.amountCents));
+  const isIn = start.amountCents > 0;
+
+  return [
+    emptyLine({
+      accountId: start.accountId,
+      [isIn ? "debit" : "credit"]: amount,
+    }),
+    emptyLine({ [isIn ? "credit" : "debit"]: amount }),
+  ];
 }
 
 const TITLES = {
@@ -347,7 +372,7 @@ function LineFields({
 
 export function EntryForm({
   id,
-  writing: { correction, original },
+  writing: { correction, original, start },
   chart,
   entries,
   sending,
@@ -367,10 +392,10 @@ export function EntryForm({
   const linesId = useId();
   const originalId = useId();
   const addButton = useRef<HTMLButtonElement>(null);
-  const [date, setDate] = useState(entries.today);
+  const [date, setDate] = useState(start?.date ?? entries.today);
   const [kind, setKind] = useState<EntryKind>("ordinary");
   const [reference, setReference] = useState("");
-  const [lines, setLines] = useState(() => [emptyLine(), emptyLine()]);
+  const [lines, setLines] = useState(() => startingLines(start));
   const [added, setAdded] = useState<string | null>(null);
   const choices = useLineChoices(chart, entries);
   const form = correction ?? "entry";

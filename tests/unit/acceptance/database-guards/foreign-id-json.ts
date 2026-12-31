@@ -156,6 +156,25 @@ const jsonArguments = {
     namesNoRow: "Names of safety checks and of the switch each belongs to",
     value: [],
   },
+  "change_bank_matches.matches": {
+    names: (organization) => [
+      {
+        bank: [String(seededRow(organization, "live bank row").observation_id)],
+        books: [
+          {
+            entry_id: idOf(organization, "private.accounting_entries"),
+            ordinal: 1,
+          },
+          {
+            open_item_id: idOf(
+              organization,
+              "private.bank_reconciliation_open_items",
+            ),
+          },
+        ],
+      },
+    ],
+  },
   "check_bank_statement.rows": bankRows,
   "checkout_giving_config.targets": {
     names: (organization) => [{ fund_id: idOf(organization, "public.funds") }],
@@ -257,6 +276,24 @@ const jsonArguments = {
   "import_bank_statement.rows": bankRows,
   "preview_accounting_entry.entry": entryByHand,
   "read_accounting_policy.choices": accountingChoices,
+  "save_bank_reconciliation.statement": {
+    names: (organization) => ({
+      end_date: `${organization.year}-01-31`,
+      closing_balance: organization.cents,
+      opening_balance: null,
+      opening_list: [
+        {
+          open_item_id: idOf(
+            organization,
+            "private.bank_reconciliation_open_items",
+          ),
+          date: `${organization.year}-01-10`,
+          reference: "Check 104",
+          amount: organization.cents,
+        },
+      ],
+    }),
+  },
   "record_eve_governance_decision.record": {
     names: (organization) => ({
       id: idOf(organization, "public.eve_run_summaries"),
