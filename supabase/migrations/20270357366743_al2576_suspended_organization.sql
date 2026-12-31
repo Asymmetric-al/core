@@ -9,7 +9,7 @@
 --   'tenant_guard.hold_import(uuid,uuid,bigint,boolean)'::regprocedure),
 --   'organization_suspended') > 0;
 -- Check ends
--- Down: rollback_20270357366748_al2576_suspended_organization.sql
+-- Down: rollback_20270357366743_al2576_suspended_organization.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

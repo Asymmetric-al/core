@@ -46,7 +46,7 @@
 | `tenant_guard.stop_held_review(uuid, uuid, uuid, uuid, integer, uuid)`                                                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.store_held_review(public.imports_migration_imports, public.imports_migration_held_rows, jsonb)`           | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357366762_al2579_bring_held_rows_in.sql` lets a reviewer bring held rows of a confirmed People import in, one after another, by the job that writes an import. It adds fourteen functions in `tenant_guard`, six of them with a wrapper in `public`, and two helpers in `private`.
+Migration `20270357366757_al2579_bring_held_rows_in.sql` lets a reviewer bring held rows of a confirmed People import in, one after another, by the job that writes an import. It adds fourteen functions in `tenant_guard`, six of them with a wrapper in `public`, and two helpers in `private`.
 
 `bring_in_held_import_row` records the request, `stop_held_review` takes back the rows that are not written yet, and `read_held_review_status` says how far the request is. All three need `imports.view`, `imports.prepare` and `imports.run` together, which only Manage gives. A row that replaces a value needs `imports.replace_values` too. `authenticated` can execute none of them, because a request names the matched record of each row: whether the person may see that record is known to the server alone.
 

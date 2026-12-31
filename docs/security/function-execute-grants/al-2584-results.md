@@ -12,6 +12,6 @@
 | `tenant_guard.record_export_audit(uuid, uuid, uuid, text, text, text, jsonb, text, text)`                               | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.record_import_outcomes(uuid, uuid, bigint, jsonb)`                                                        | DEFINER  | `tenant_guard` (owner), `service_role`  |
 
-Migration `20270357366759_al2584_results.sql` adds `read_import_people` with its wrapper and the helper `import_people_saved`. The six other functions are replaced with their signatures, owners and grants unchanged.
+Migration `20270357366754_al2584_results.sql` adds `read_import_people` with its wrapper and the helper `import_people_saved`. The six other functions are replaced with their signatures, owners and grants unchanged.
 
 `authenticated` can't execute `read_import_people`, because its answer also names people whom the reader may not see: only the server knows whom this person may open.

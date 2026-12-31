@@ -15,6 +15,6 @@
 | `tenant_guard.read_import_review_records(uuid, uuid, uuid, uuid, integer, text, text)`                                  | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 
-Migration `20270357366758_al2579_held_review.sql` adds `read_held_import_rows` and `leave_out_held_import_row` with their wrappers. The eight other functions are replaced with their signatures, owners and grants unchanged.
+Migration `20270357366753_al2579_held_review.sql` adds `read_held_import_rows` and `leave_out_held_import_row` with their wrappers. The eight other functions are replaced with their signatures, owners and grants unchanged.
 
 Both new functions need `imports.view`, `imports.prepare` and `imports.run` together, which only Manage gives. `authenticated` can execute neither, because one gives the matched record and the other takes it: whether the person may see that record is known to the server alone. `read_held_import_rows` gives the rows of the confirmed plan that are still held while the review is open. `leave_out_held_import_row` stores one line in `public.imports_migration_held_reviews`, moves the row to `reviewed` and raises both counters. It writes no person. The guard gains `SELECT` and `INSERT` on that table and no `EXECUTE`.
