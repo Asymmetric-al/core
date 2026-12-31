@@ -23,7 +23,11 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { workersHref } from "@/features/mission-control/workers/worker-view";
+import { KindRowActions } from "./kind-selection";
+import {
+  crmRecordDestination,
+  rememberRecordLinkProps,
+} from "./record-destination";
 import {
   crmInitials,
   CrmStatusBadge,
@@ -145,10 +149,6 @@ export function sortColumn(field: string) {
   return fields.find((column) => sortField(column) === field) ?? field;
 }
 
-export function partyHref(row: PartyListRow): string | null {
-  return row.workerId ? workersHref("all", row.workerId) : null;
-}
-
 type OpenParty = (row: PartyListRow) => void;
 
 export function PartyIdentity({
@@ -161,10 +161,23 @@ export function PartyIdentity({
   secondary?: string | null;
 }) {
   const name = row.displayName;
-  const href = row.donorId ? null : partyHref(row);
+  const destination = crmRecordDestination(row);
+  const isDonor = destination.kind === "donor";
 
-  const identity = (
-    <>
+  const action =
+    destination.kind === "worker" ? "Open worker" : "Show relationships";
+
+  const remember = rememberRecordLinkProps(row.id);
+
+  return (
+    <DataGridRowPrimary
+      render={isDonor ? undefined : <TenantLink href={destination.href} />}
+      onClick={isDonor ? () => onOpen(row) : remember.onClick}
+      onAuxClick={isDonor ? undefined : remember.onAuxClick}
+      className="min-h-11 w-full"
+      title={name}
+    >
+      {isDonor ? null : <span className="sr-only">{action} for </span>}
       <Avatar aria-hidden="true" size="sm">
         <AvatarFallback>{crmInitials(name)}</AvatarFallback>
       </Avatar>
@@ -176,31 +189,6 @@ export function PartyIdentity({
           </span>
         ) : null}
       </span>
-    </>
-  );
-
-  if (!row.donorId && !href) {
-    return (
-      <div
-        data-grid-row-primary=""
-        tabIndex={-1}
-        className="inline-flex min-h-11 w-full max-w-full min-w-0 items-center gap-3 rounded-md text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        title={name}
-      >
-        {identity}
-      </div>
-    );
-  }
-
-  return (
-    <DataGridRowPrimary
-      render={href ? <TenantLink href={href} /> : undefined}
-      onClick={row.donorId ? () => onOpen(row) : undefined}
-      className="min-h-11 w-full"
-      title={name}
-    >
-      {href ? <span className="sr-only">Open worker for </span> : null}
-      {identity}
     </DataGridRowPrimary>
   );
 }
@@ -212,27 +200,8 @@ export function PartyActions({
   row: PartyListRow;
   onOpen: OpenParty;
 }) {
-  const href = row.donorId ? null : partyHref(row);
-
-  if (!row.donorId && !href && !row.email) {
-    return null;
-  }
-
-  let primaryAction = null;
-
-  if (row.donorId) {
-    primaryAction = (
-      <DropdownMenuItem onClick={() => onOpen(row)}>
-        Open details
-      </DropdownMenuItem>
-    );
-  } else if (href) {
-    primaryAction = (
-      <DropdownMenuItem render={<TenantLink href={href} />}>
-        Open worker
-      </DropdownMenuItem>
-    );
-  }
+  const destination = crmRecordDestination(row);
+  const remember = rememberRecordLinkProps(row.id);
 
   return (
     <DropdownMenu>
@@ -251,7 +220,21 @@ export function PartyActions({
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Actions</DropdownMenuLabel>
-          {primaryAction}
+          {destination.kind === "donor" ? (
+            <DropdownMenuItem onClick={() => onOpen(row)}>
+              Open details
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              render={<TenantLink href={destination.href} />}
+              onClick={remember.onClick}
+              onAuxClick={remember.onAuxClick}
+            >
+              {destination.kind === "worker"
+                ? "Open worker"
+                : "Show relationships"}
+            </DropdownMenuItem>
+          )}
           {row.email ? (
             <DropdownMenuItem
               onClick={() => {
@@ -266,6 +249,7 @@ export function PartyActions({
               Copy email
             </DropdownMenuItem>
           ) : null}
+          <KindRowActions row={row} />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -534,7 +534,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           ),
         ).toContain(leftPid);
         await db.query("commit");
-        await expect(other).resolves.toMatchObject({ outcome: "needs_review" });
+        await expect(other).resolves.toMatchObject({
+          outcome: second === "dispute" ? "applied" : "needs_review",
+        });
         await right.query("commit");
 
         const balance = await db.query(
@@ -544,7 +546,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
         expect(balance.rows[0]).toEqual(
           first === "refund"
-            ? { refunded: 4000, reserved: 0 }
+            ? { refunded: 4000, reserved: 6000 }
             : { refunded: 0, reserved: 6500 },
         );
       } finally {
@@ -678,12 +680,12 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       "signed",
       "pending and recorded",
     ].flatMap((evidence) => [
-      { evidence, excess: 0, outcome: "applied" },
-      { evidence, excess: 1, outcome: "needs_review" },
+      { evidence, excess: 0 },
+      { evidence, excess: 1 },
     ]),
   )(
     "counts a local_update_failed refund once with $evidence evidence and $excess excess cents",
-    ({ evidence, excess, outcome }) =>
+    ({ evidence, excess }) =>
       inTx(db, async () => {
         const f = await gift(false, false);
         const reference = `re_${randomUUID().replaceAll("-", "")}`;
@@ -754,7 +756,18 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           available + excess,
         );
 
-        await expect(drain(db, e.id)).resolves.toMatchObject({ outcome });
+        await expect(drain(db, e.id)).resolves.toMatchObject({
+          outcome: "applied",
+        });
+        await expect(db.query(read, [f.donation])).resolves.toMatchObject({
+          rows: [
+            {
+              status: "open",
+              amount_cents: available + excess,
+              reserved_cents: available,
+            },
+          ],
+        });
       }),
   );
 
@@ -1478,7 +1491,11 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   it("parks disputed exposure that needs finance review without a timer reclaim or a repeated direct attempt", () =>
     inTx(db, async () => {
       const f = await gift();
-      const e = await defer(f.A, f.pi, disputeId(), "under_review", 11_000);
+      const id = disputeId();
+
+      await drain(db, (await defer(f.A, f.pi, id, "under_review", 9000)).id);
+
+      const e = await defer(f.A, f.pi, id, "under_review", 9100);
 
       await expect(drain(db, e.id)).resolves.toMatchObject({
         outcome: "needs_review",

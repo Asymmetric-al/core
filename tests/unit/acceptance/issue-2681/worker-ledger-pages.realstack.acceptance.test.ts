@@ -793,8 +793,8 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         await db.query(
           `INSERT INTO public.gift_disputes(tenant_id, donation_id, provider_account_ref, livemode,
-             payment_intent_id, dispute_id, amount_cents, currency, status, loss_posted, last_event_id, observed_at)
-           VALUES($1, $2, $3, false, $4, $5, 4125, 'usd', 'lost', true, $6, now())`,
+             payment_intent_id, dispute_id, amount_cents, gift_cents, currency, status, loss_posted, last_event_id, observed_at)
+           VALUES($1, $2, $3, false, $4, $5, 4125, 4125, 'usd', 'lost', true, $6, now())`,
           [
             A.tenant,
             disputed.donation,

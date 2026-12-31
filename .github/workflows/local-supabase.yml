@@ -439,6 +439,8 @@ jobs:
           tests/e2e/auth-card-fee-setting.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-crm-lists.spec.ts
+          tests/e2e/auth-crm-relationships.spec.ts
+          tests/e2e/auth-crm-duplicates.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-missionary-statement.spec.ts
           tests/e2e/auth-resource-library.spec.ts

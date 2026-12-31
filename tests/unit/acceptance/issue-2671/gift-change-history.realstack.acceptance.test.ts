@@ -1024,7 +1024,22 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("keeps the order money moved in when a provider event began before the correction it waited for", () =>
+    async function datedByTheStartOfItsTransaction(gift: string) {
+      await db.query("set constraints all immediate");
+      await db.query(
+        "alter table public.posted_gift_entries disable trigger posted_gift_entries_no_mutate",
+      );
+      await db.query(
+        "update public.posted_gift_entries set created_at=now() where posted_gift_id=$1 and entry_kind='refund_reversal'",
+        [gift],
+      );
+      await db.query(
+        "alter table public.posted_gift_entries enable always trigger posted_gift_entries_no_mutate",
+      );
+      await db.query("set constraints all deferred");
+    }
+
+    it("keeps the order money moved in when an older entry of a provider event began before the correction it waited for", () =>
       inTx(db, async () => {
         const w = await world();
         await correct(
@@ -1035,6 +1050,7 @@ describe.skipIf(!ADMIN_URL)(
           "Bank showed 94.37",
         );
         await provider(w.gift, "refund", providerId("re"), "succeeded", 2050);
+        await datedByTheStartOfItsTransaction(w.gift.id);
 
         const stamps = await db.query(
           `select (select max(e.created_at) from public.posted_gift_entries e

@@ -276,6 +276,8 @@ function MappingContent({
       {mapping.books === "being_prepared" ? (
         <p className="text-sm">
           These books haven’t started yet. What you choose here waits for them.
+          Your opening balances use these funds too. A gift from before the
+          opening can need one, even if no gifts are waiting here.
         </p>
       ) : null}
       {activate.status === "success" &&

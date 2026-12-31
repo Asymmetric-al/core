@@ -2720,25 +2720,25 @@ describe("AL-3702: what the page says about an opening", () => {
     expect(view.queryByRole("link", { name: "Choose a fund" })).toBeNull();
   });
 
-  it("does not suggest changing the mapping for an unrelated fund", async () => {
+  it("says what a gift in another fund means, and where a missionary's fund is chosen", async () => {
     keep(COMPLETE);
     world.review = { findings: [finding("gift_of_other_fund", { line: 1 })] };
     const view = await opening();
     expect(
       view.getByRole("link", {
-        name: "Line 1: This gift didn’t go to this fund.",
+        name: "Line 1: This gift doesn’t count for this fund. If it was for a missionary, use the open fund you chose for them under “Funds for your missionaries”.",
       }),
     ).toBeTruthy();
     expect(view.queryByRole("link", { name: "Choose a fund" })).toBeNull();
   });
 
-  it("explains why the line on a missionary’s own fund cannot open", async () => {
+  it("sends a line on a missionary's own fund to the fund chosen for them", async () => {
     keep(COMPLETE);
     world.review = { findings: [finding("fund_of_one_worker", { line: 1 })] };
     const view = await opening();
     expect(
       view.getByRole("link", {
-        name: "Line 1: This fund serves one worker. These books can’t open with a balance in that fund.",
+        name: "Line 1: This fund serves one worker. Use the fund you chose for this person under “Funds for your missionaries”.",
       }),
     ).toBeTruthy();
   });

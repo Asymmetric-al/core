@@ -7834,6 +7834,7 @@ export type Database = {
           currency: string;
           dispute_id: string;
           donation_id: string;
+          gift_cents: number;
           id: string;
           last_event_id: string;
           livemode: boolean;
@@ -7853,6 +7854,7 @@ export type Database = {
           currency: string;
           dispute_id: string;
           donation_id: string;
+          gift_cents: number;
           id?: string;
           last_event_id: string;
           livemode: boolean;
@@ -7871,6 +7873,7 @@ export type Database = {
           currency?: string;
           dispute_id?: string;
           donation_id?: string;
+          gift_cents?: number;
           id?: string;
           last_event_id?: string;
           livemode?: boolean;
@@ -22301,6 +22304,43 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      crm_duplicate_pair: {
+        Args: { p_pair_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      crm_duplicate_pair_visible: {
+        Args: { p_pair_id: string | null };
+        Returns: boolean;
+      };
+      crm_duplicate_pairs: {
+        Args: {
+          p_after_created_at?: string | null;
+          p_after_id?: string | null;
+          p_after_rank?: number | null;
+          p_confidence?: string[] | null;
+          p_donor_id?: string | null;
+          p_kinds?: string[] | null;
+          p_limit?: number | null;
+          p_tenant_id: string;
+        };
+        Returns: {
+          confidence: string;
+          confidence_rank: number;
+          found_at: string;
+          left_display_name: string;
+          left_donor_id: string;
+          left_org_type: string;
+          left_party_id: string;
+          left_party_kind: string;
+          pair_id: string;
+          right_display_name: string;
+          right_donor_id: string;
+          right_org_type: string;
+          right_party_id: string;
+          right_party_kind: string;
+          signals: Json;
+        }[];
+      };
       crm_duplicate_scans_due: {
         Args: { p_limit: number | null };
         Returns: {
@@ -26321,6 +26361,14 @@ export type Database = {
           p_surface: string | null;
         };
         Returns: Json;
+      };
+      read_public_old_address: {
+        Args: { p_host: string | null; p_path: string | null };
+        Returns: {
+          generation: number;
+          path: string;
+          site_id: string;
+        }[];
       };
       read_public_project_frame: {
         Args: {

@@ -329,7 +329,9 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(view.getByText("1 without a fund")).toBeTruthy();
     expect(view.getByText("Needs a fund")).toBeTruthy();
     expect(view.getByText("4 gifts are waiting: $1,200.50")).toBeTruthy();
-    expect(view.getByText(/These books haven’t started yet/u)).toBeTruthy();
+    expect(view.getByText(/These books haven’t started yet/u).textContent).toBe(
+      "These books haven’t started yet. What you choose here waits for them. Your opening balances use these funds too. A gift from before the opening can need one, even if no gifts are waiting here.",
+    );
     expect(view.getByText(/waits until you have chosen one/u)).toBeTruthy();
   });
 
@@ -377,7 +379,7 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(view.getByText("No fund")).toBeTruthy();
     expect(view.getByText("Water Fund")).toBeTruthy();
     expect(view.getByText(/from the opening of these books/u).textContent).toBe(
-      "This counts from the opening of these books on January 1, 2027. You can change it again later.",
+      "This counts from the opening of these books on January 1, 2027, and for the opening balances too. You can change it again later.",
     );
     expect(view.getByText(/Every gift to a fund stays/u)).toBeTruthy();
     expect(view.queryByRole("textbox")).toBeNull();

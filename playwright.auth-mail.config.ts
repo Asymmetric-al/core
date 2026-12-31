@@ -178,6 +178,8 @@ export default defineConfig({
     "**/auth-request-scope-reads.spec.ts",
     "**/auth-crm-reads.spec.ts",
     "**/auth-crm-lists.spec.ts",
+    "**/auth-crm-relationships.spec.ts",
+    "**/auth-crm-duplicates.spec.ts",
     "**/auth-member-care.spec.ts",
     "**/auth-sealed-care.spec.ts",
     "**/auth-support-reply.spec.ts",

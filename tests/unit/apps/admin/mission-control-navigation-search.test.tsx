@@ -665,17 +665,23 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   expect(view.getByText("Archived people")).toBeDefined();
   expect(view.getByText("Households")).toBeDefined();
   const unavailable = view.getByRole("option", { name: "Orchid Team" });
-  expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+  expect(unavailable.getAttribute("aria-disabled")).not.toBe("true");
   fireEvent.click(unavailable);
-  expect(navigate).not.toHaveBeenCalled();
-  type("jo");
+  expect(navigate).toHaveBeenCalledWith(
+    `/crm/relationships?party=${assignmentId}`,
+  );
+  expect(localStorage.getItem(key)).toBe(JSON.stringify([assignmentId]));
+  localStorage.removeItem(key);
+  navigate.mockClear();
+  const reopened = await open();
+  fireEvent.change(reopened, { target: { value: "jo" } });
   expect(view.queryByText("John Vale")).toBeNull();
   await waitFor(() =>
     expect(requests.at(-1)?.url).toBe("/api/admin/crm/search?q=jo"),
   );
   expect(view.queryByText("John Vale")).toBeNull();
   expect(view.queryByText("Households")).toBeNull();
-  type("jhon");
+  fireEvent.change(reopened, { target: { value: "jhon" } });
   fireEvent.click(await view.findByRole("option", { name: /John Vale/ }));
   expect(navigate).toHaveBeenCalledWith(`/crm?donor=${donorId}`);
   expect(localStorage.getItem(key)).toBe(JSON.stringify([id]));
@@ -698,10 +704,7 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
   expect(matches.indexOf(promoted)).toBeLessThan(matches.indexOf(family));
   fireEvent.click(family);
   expect(navigate).toHaveBeenLastCalledWith(
-    `/crm?${new URLSearchParams({
-      q: familyPrefix,
-      filter: JSON.stringify({ and: [] }),
-    })}`,
+    `/crm/relationships?party=${otherId}`,
   );
   expect(localStorage.getItem(key)).toBe(JSON.stringify([otherId, id]));
   const archivedSearch = await open();
@@ -713,10 +716,7 @@ test("debounces record lookups, cancels stale reads and remembers only scoped ID
 
   fireEvent.click(archivedHousehold);
   expect(navigate).toHaveBeenLastCalledWith(
-    `/crm?${new URLSearchParams({
-      q: "Old Oak Household",
-      filter: JSON.stringify({ and: [] }),
-    })}`,
+    "/crm/relationships?party=99999999-9999-4999-8999-999999999999",
   );
   const aliasSearch = await open();
   fireEvent.change(aliasSearch, { target: { value: "orchid" } });

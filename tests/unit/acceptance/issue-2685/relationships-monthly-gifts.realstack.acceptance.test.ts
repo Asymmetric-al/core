@@ -23,6 +23,8 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
+const COMMITMENT_NAMES = "20270357366776_al625_commitment_names.sql";
+
 const FILE = defined(
   readdirSync("supabase/migrations").find((name) =>
     /^\d+_al2671_monthly_commitments\.sql$/.test(name),
@@ -321,11 +323,14 @@ describe.skipIf(!ADMIN_URL)(
           counts_twice: false,
         });
 
-        await db.query(
-          readFileSync(`supabase/migrations/rollback_${FILE}`, "utf-8")
-            .replace("\nBEGIN;\n", "\n")
-            .replace("\nCOMMIT;\n", "\n"),
-        );
+        for (const migration of [COMMITMENT_NAMES, FILE]) {
+          await db.query(
+            readFileSync(`supabase/migrations/rollback_${migration}`, "utf-8")
+              .replace("\nBEGIN;\n", "\n")
+              .replace("\nCOMMIT;\n", "\n"),
+          );
+        }
+
         await expect(catalog()).resolves.toEqual({
           acl: null,
           lists_gifts: false,

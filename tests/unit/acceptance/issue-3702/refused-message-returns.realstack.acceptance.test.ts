@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { settle } from "../issue-1041/accounting-release-harness";
 import {
   readInteger,
   readRow,
@@ -23,6 +24,9 @@ import {
   pidOf,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { filesFrom, undoing } from "./books-files";
+import { STEPS_MIGRATION } from "./dispute-steps-harness";
+import { sqlOf } from "./posted-gifts-harness";
 import { answerOf, reference, settleKit } from "./settle-message-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
@@ -307,13 +311,15 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const cases: {
+    type ReleaseCase = {
       name: string;
       post: boolean;
       held: Step[];
       refused: Step;
       released: Step[];
-    }[] = [
+    };
+
+    const cases: ReleaseCase[] = [
       {
         name: "an open dispute closes without a loss",
         post: true,
@@ -343,13 +349,6 @@ describe.skipIf(!ADMIN_URL)(
         released: ["failed"],
       },
       {
-        name: "a confirmed refund fails and a lost dispute was refused",
-        post: true,
-        held: ["refunded"],
-        refused: "lost",
-        released: ["failed"],
-      },
-      {
         name: "the provider declines a staff refund",
         post: true,
         held: ["requested"],
@@ -364,13 +363,6 @@ describe.skipIf(!ADMIN_URL)(
         released: ["ended"],
       },
       {
-        name: "a staff refund is withdrawn before it was sent",
-        post: false,
-        held: ["claimed"],
-        refused: "opened",
-        released: ["withdrawn"],
-      },
-      {
         name: "a correction is taken back",
         post: true,
         held: ["lowered"],
@@ -379,28 +371,90 @@ describe.skipIf(!ADMIN_URL)(
       },
     ];
 
+    const refusedDisputes: ReleaseCase[] = [
+      {
+        name: "a confirmed refund fails and a lost dispute was refused",
+        post: true,
+        held: ["refunded"],
+        refused: "lost",
+        released: ["failed"],
+      },
+      {
+        name: "a staff refund is withdrawn before it was sent",
+        post: false,
+        held: ["claimed"],
+        refused: "opened",
+        released: ["withdrawn"],
+      },
+    ];
+
+    async function comingLast({ post, held, refused, released }: ReleaseCase) {
+      const on = await started(post);
+      await take(on, [...held, ...released, refused]);
+      const state = await stateOf(on);
+      expect(state.messages).not.toContainEqual(
+        expect.objectContaining({ processing_status: "deferred" }),
+      );
+
+      return state;
+    }
+
+    async function refusedOnArrival({ post, held, refused }: ReleaseCase) {
+      const on = await started(post);
+      await take(on, held);
+      const [id] = await take(on, [refused]);
+      await expect(kit.event(id ?? "")).resolves.toMatchObject({
+        status: "deferred",
+        outcome: { outcome: "needs_review" },
+      });
+
+      return on;
+    }
+
+    async function migrate(files: readonly string[]) {
+      await settle(db);
+
+      for (const file of files) {
+        await db.query(sqlOf(file));
+        await db.query("reset search_path");
+      }
+    }
+
     it.each(cases)(
       "ends as if the refused message had come last when $name",
-      ({ post, held, refused, released }) =>
+      (one) =>
         inTransaction(async () => {
-          const plain = await started(post);
-          await take(plain, [...held, ...released, refused]);
-          const expected = await stateOf(plain);
-          expect(expected.messages).not.toContainEqual(
-            expect.objectContaining({ processing_status: "deferred" }),
-          );
+          const expected = await comingLast(one);
+          const on = await refusedOnArrival(one);
 
-          const on = await started(post);
-          await take(on, held);
-          const [id] = await take(on, [refused]);
-          await expect(kit.event(id ?? "")).resolves.toMatchObject({
-            status: "deferred",
-            outcome: { outcome: "needs_review" },
-          });
-
-          await take(on, released);
+          await take(on, one.released);
           await expect(stateOf(on)).resolves.toEqual(expected);
         }),
+    );
+
+    it(
+      "ends as if a dispute had come last that was refused before Core recorded disputes above the balance",
+      () =>
+        inTransaction(async () => {
+          const since = filesFrom(STEPS_MIGRATION);
+          const earlier: { one: ReleaseCase; on: Started }[] = [];
+
+          await migrate(undoing(since));
+
+          for (const one of refusedDisputes) {
+            earlier.push({ one, on: await refusedOnArrival(one) });
+          }
+
+          await migrate(since);
+
+          for (const { one, on } of earlier) {
+            await take(on, one.released);
+            await expect(stateOf(on), one.name).resolves.toEqual(
+              await comingLast(one),
+            );
+          }
+        }),
+      180_000,
     );
 
     it("books the smaller of two refused refunds when the larger one turns out to have failed", () =>
