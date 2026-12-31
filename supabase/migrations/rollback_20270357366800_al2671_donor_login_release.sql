@@ -1,5 +1,5 @@
--- Down for 20270357366796_al2671_donor_login_release.sql (AL-2671). Run it as the
--- migrating role, before the down file of 20270357366795.
+-- Down for 20270357366800_al2671_donor_login_release.sql (AL-2671). Run it as the
+-- migrating role, before the down file of 20270357366799.
 --
 -- It takes back one expression in each of two functions and the foreign key's
 -- ON DELETE CASCADE. Rows of deleted logins stay deleted. Owners and grants are

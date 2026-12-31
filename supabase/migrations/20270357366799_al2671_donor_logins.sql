@@ -89,10 +89,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regclass('private.donor_logins') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366795.
+-- Version: 20270357366799.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-donor-logins.md.
--- Down: rollback_20270357366795_al2671_donor_logins.sql.
+-- Down: rollback_20270357366799_al2671_donor_logins.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

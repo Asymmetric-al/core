@@ -41,8 +41,8 @@ export function migrationBody(file: string) {
 }
 
 const DONOR_MOVES_NEWEST_FIRST = [
-  "20270357366798_al2671_validate_donor_moves.sql",
-  "20270357366797_al2671_donor_account_move.sql",
+  "20270357366802_al2671_validate_donor_moves.sql",
+  "20270357366801_al2671_donor_account_move.sql",
 ];
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [

@@ -1,4 +1,4 @@
--- Down for 20270357366795_al2671_donor_logins.sql (AL-2671). Run it as the
+-- Down for 20270357366799_al2671_donor_logins.sql (AL-2671). Run it as the
 -- migrating role, after the apps that create donor logins are rolled back.
 --
 -- It stops while a donor login exists, because the auth server does not know

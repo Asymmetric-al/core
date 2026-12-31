@@ -6,7 +6,7 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('private.donor_move_plan(uuid,boolean,uuid)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366797.
+-- Version: 20270357366801.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

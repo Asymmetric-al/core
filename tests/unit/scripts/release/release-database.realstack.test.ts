@@ -728,17 +728,17 @@ describe.skipIf(!adminDatabaseUrl)(
     );
 
     const DONOR_LOGINS_SQL = extract(
-      migration("20270357366795_al2671_donor_logins.sql"),
+      migration("20270357366799_al2671_donor_logins.sql"),
       /CREATE TABLE private\.donor_logins \([\s\S]*?\n\);/,
     );
 
     const DONOR_LOGIN_TRIGGER_SQL = [
       extract(
-        migration("20270357366796_al2671_donor_login_release.sql"),
+        migration("20270357366800_al2671_donor_login_release.sql"),
         /CREATE OR REPLACE FUNCTION private\.keep_donor_login_address\(\)[\s\S]*?\n\$\$;/,
       ),
       extract(
-        migration("20270357366795_al2671_donor_logins.sql"),
+        migration("20270357366799_al2671_donor_logins.sql"),
         /CREATE TRIGGER keep_donor_login_address[\s\S]*?;/,
       ),
     ].join("\n");

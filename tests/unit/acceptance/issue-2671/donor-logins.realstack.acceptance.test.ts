@@ -20,10 +20,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const MIGRATION = "20270357366795_al2671_donor_logins.sql";
-const RELEASE = "20270357366796_al2671_donor_login_release.sql";
-const MOVE = "20270357366797_al2671_donor_account_move.sql";
-const VALIDATE = "20270357366798_al2671_validate_donor_moves.sql";
+const MIGRATION = "20270357366799_al2671_donor_logins.sql";
+const RELEASE = "20270357366800_al2671_donor_login_release.sql";
+const MOVE = "20270357366801_al2671_donor_account_move.sql";
+const VALIDATE = "20270357366802_al2671_validate_donor_moves.sql";
 const SHARED = "donor.logins.example.test";
 const ZONE = "give.logins.example.test";
 const GENERATED = /^[0-9a-f]{32}@donor-login\.invalid$/;

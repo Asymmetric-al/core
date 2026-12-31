@@ -879,7 +879,7 @@ previous login and reservation details on bound logins for reuse.
 ### 5.11 Auth server settings and donor logins
 
 A donor account may have a login of its own, with a generated address at the
-auth server that receives no mail (`20270357366795`). Core mails donors itself.
+auth server that receives no mail (`20270357366799`). Core mails donors itself.
 No donor login depends on one of these settings being right.
 
 Confirming a change of sign-in address, on any app, ends the person's other
@@ -912,7 +912,7 @@ created with one cannot.
 
 Deleting a donor login at the auth server, or marking it deleted there, also
 deletes the donor's email address from `private.donor_logins`
-(`20270357366796`). Both are refused while the login still has an account link or
+(`20270357366800`). Both are refused while the login still has an account link or
 an active membership: end those first. A donor's password at one organization does not
 work at another; the sign-in page there always offers a mail instead.
 

@@ -432,8 +432,8 @@ describe.skipIf(!ADMIN_URL)("the donor account command", () => {
         ).replaceAll(/^(?:BEGIN|COMMIT);$/gmu, ""),
       );
 
-    const up = "20270357366797_al2671_donor_account_move";
-    const validate = "20270357366798_al2671_validate_donor_moves";
+    const up = "20270357366801_al2671_donor_account_move";
+    const validate = "20270357366802_al2671_validate_donor_moves";
     await db.query("begin");
 
     try {

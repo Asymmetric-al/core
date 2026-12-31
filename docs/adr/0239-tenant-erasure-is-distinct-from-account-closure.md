@@ -77,7 +77,7 @@ nobody else. For such a login:
 - **The email address goes with the login.** `private.donor_logins` holds it. When
   the login is deleted at the auth server, softly or not, the database deletes
   that row in the same transaction
-  (`20270357366796_al2671_donor_login_release.sql`). A later sign-in with the same
+  (`20270357366800_al2671_donor_login_release.sql`). A later sign-in with the same
   address at that organization starts a new login that knows nothing of the old
   one. The database refuses either deletion while the login still has an account
   link or an active membership, so both commands end those first.

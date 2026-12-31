@@ -67,16 +67,16 @@ const JOINERS_ROLLBACK =
   "supabase/migrations/rollback_20270357366597_al620_name_joiners.sql";
 
 const LOGINS_FORWARD =
-  "supabase/migrations/20270357366797_al2671_donor_account_move.sql";
+  "supabase/migrations/20270357366801_al2671_donor_account_move.sql";
 
 const LOGINS_ROLLBACK =
-  "supabase/migrations/rollback_20270357366797_al2671_donor_account_move.sql";
+  "supabase/migrations/rollback_20270357366801_al2671_donor_account_move.sql";
 
 const LOGINS_VALID_FORWARD =
-  "supabase/migrations/20270357366798_al2671_validate_donor_moves.sql";
+  "supabase/migrations/20270357366802_al2671_validate_donor_moves.sql";
 
 const LOGINS_VALID_ROLLBACK =
-  "supabase/migrations/rollback_20270357366798_al2671_validate_donor_moves.sql";
+  "supabase/migrations/rollback_20270357366802_al2671_validate_donor_moves.sql";
 
 const PUBLISH_NAMES =
   "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";

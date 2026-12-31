@@ -1,6 +1,6 @@
 -- AL-2671 (FR-59, FR-87). The end of a donor login, and which login may claim.
 --
--- private.donor_logins (20270357366795) keeps a donor's email address, so its row
+-- private.donor_logins (20270357366799) keeps a donor's email address, so its row
 -- goes with the login:
 --   - deleting the login at the auth server deletes the row (the foreign key
 --     becomes ON DELETE CASCADE);
@@ -14,12 +14,12 @@
 -- next sign-in there reserves a new one.
 --
 -- With a zone, a link that claims a giving record now goes to the organization's own
--- login alone. 20270357366795 still accepted the login that several organizations
+-- login alone. 20270357366799 still accepted the login that several organizations
 -- share where the email address had none there. A registration link still accepts it.
 -- While no row of private.core_surface_hosts has an account_zone, the lookup
 -- answers the shared login, and nothing changes.
 --
--- Replaces private.keep_donor_login_address, from 20270357366795 with one branch
+-- Replaces private.keep_donor_login_address, from 20270357366799 with one branch
 -- more. Patches one expression of tenant_guard.issue_account_claim_link, from the
 -- definition in the database, and stops when that text is not there exactly once.
 -- Signature, owner, security and grants of both stay.
@@ -41,10 +41,10 @@
 --                 WHERE c.conrelid = pg_catalog.to_regclass('private.donor_logins')
 --                   AND c.conname = 'donor_logins_user_id_fkey' AND c.confdeltype = 'c') AS committed;
 -- Check ends
--- Version: 20270357366796.
+-- Version: 20270357366800.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-donor-logins.md.
--- Down: rollback_20270357366796_al2671_donor_login_release.sql.
+-- Down: rollback_20270357366800_al2671_donor_login_release.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

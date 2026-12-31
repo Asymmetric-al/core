@@ -287,7 +287,7 @@ below record the set as #2256 froze it, not current authorization:
     can read (only tenant administrators qualify through a restricted note),
     and `public.staff_donor_activities`, for the authors of the notes it
     returns.
-  - `transfer_donor_rights` (`private`; AL-2671, `20270357366797`): `SECURITY
+  - `transfer_donor_rights` (`private`; AL-2671, `20270357366801`): `SECURITY
     DEFINER` step of the operator's move of a donor account to a login of its
     own; only its owner may execute it. It copies a donor's names, telephone
     and picture from one profile to an empty one, both found by `id`, and

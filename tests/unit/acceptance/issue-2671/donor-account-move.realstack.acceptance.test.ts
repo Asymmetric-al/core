@@ -2114,8 +2114,8 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
           ).replaceAll(/^(?:BEGIN|COMMIT);$/gmu, ""),
         );
 
-      const up = "20270357366797_al2671_donor_account_move";
-      const validate = "20270357366798_al2671_validate_donor_moves";
+      const up = "20270357366801_al2671_donor_account_move";
+      const validate = "20270357366802_al2671_validate_donor_moves";
 
       for (const round of [1, 2]) {
         await db.query("SAVEPOINT cycle");
