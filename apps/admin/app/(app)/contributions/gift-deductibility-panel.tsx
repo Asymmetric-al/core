@@ -1,5 +1,6 @@
 "use client";
 
+import { PROCESSING_FEE_NAME } from "@asym/api/donate/fee-policy";
 import { formatMoney } from "@asym/api/money";
 import {
   giftDeductibilitySchema,
@@ -45,10 +46,9 @@ const SOURCE_TEXT = {
 } satisfies Record<GiftLine["facts"]["source"], string>;
 
 function lineName(line: GiftLine): string {
-  return (
-    line.designation_name ??
-    (line.is_fee_cover ? "Processing fee" : `Line ${line.line_number}`)
-  );
+  return line.is_fee_cover
+    ? PROCESSING_FEE_NAME
+    : (line.designation_name ?? `Line ${line.line_number}`);
 }
 
 function answerText({ facts }: GiftLine, currency: string): string {

@@ -105,7 +105,14 @@ function missedReplies(id: string, owner: string) {
 const wire = {
   dispatch:
     vi.fn<(call: WorkflowDispatchInput) => Promise<WorkflowDispatchResult>>(),
-  body: vi.fn(async () => ({ text: "Hello", html: null, headers: null })),
+  body: vi.fn(
+    async (): Promise<{
+      text: string;
+      html: null;
+      headers: null;
+      reply_to?: string[];
+    }> => ({ text: "Hello", html: null, headers: null }),
+  ),
   attachments: vi.fn(async () => []),
   list: vi.fn<() => Promise<ReturnType<typeof missedReplies>>>(),
   route:
@@ -942,21 +949,26 @@ describe.skipIf(!ADMIN_URL)(
       p_received_at: new Date().toISOString(),
     };
 
+    const bodyArguments = {
+      p_status: "available",
+      p_attempts: 1,
+      p_parsed_text: "Hello",
+      p_parsed_html: null,
+      p_message_id_header: null,
+      p_in_reply_to_header: null,
+      p_references_headers: [],
+      p_error: null,
+    };
+
+    const bodySaved = { status: "available", updated: true };
+
     it.each([
       ["inbound_email_dispatch_state", {}, { outcome: "current" }],
+      ["inbound_email_record_dispatch_body", bodyArguments, bodySaved],
       [
-        "inbound_email_record_dispatch_body",
-        {
-          p_status: "available",
-          p_attempts: 1,
-          p_parsed_text: "Hello",
-          p_parsed_html: null,
-          p_message_id_header: null,
-          p_in_reply_to_header: null,
-          p_references_headers: [],
-          p_error: null,
-        },
-        { status: "available", updated: true },
+        "inbound_email_record_dispatch_reply_body",
+        { ...bodyArguments, p_reply_to: ["reply@example.test"] },
+        bodySaved,
       ],
       [
         "inbound_email_review_dispatch",
@@ -969,7 +981,7 @@ describe.skipIf(!ADMIN_URL)(
         { outcome: "routed" },
       ],
     ])(
-      "%s changes nothing for another organization's email or request",
+      "%s changes nothing for another organization's email or request (case %#)",
       tracked(async (command, values, accepted) => {
         const { target, foreignRequest } = await mailInTwoOrganizations();
 
@@ -4684,17 +4696,28 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it(
-      "an older body retry cannot replace a newer result while its provider call is in flight",
+      "an older body retry cannot replace a newer result or its Reply-To while its provider call is in flight",
       tracked(async () => {
         const { body, session, mail, older } = await failedStaffRetry();
         wire.body.mockImplementationOnce(async () => {
           const newer = await requestStaffRetry(session, mail.id);
+          wire.body.mockResolvedValueOnce({
+            text: "Hello",
+            html: null,
+            headers: null,
+            reply_to: ["current@example.test"],
+          });
           expect((await work(newer)).result).toMatchObject({
             body: { status: "available", attempts: 3 },
           });
           await expect(body()).resolves.toMatchObject({ text: "Hello" });
 
-          return { text: "stale", html: null, headers: null };
+          return {
+            text: "stale",
+            html: null,
+            headers: null,
+            reply_to: ["stale@example.test"],
+          };
         });
 
         const replayed = await work(older);
@@ -4705,6 +4728,15 @@ describe.skipIf(!ADMIN_URL)(
           text: "Hello",
         });
         expect(replayed.result).toEqual({ superseded: true });
+
+        const saved = await db.query(
+          "SELECT reply_to_addresses FROM public.email_inbound_messages WHERE id = $1",
+          [mail.id],
+        );
+
+        expect(saved.rows).toEqual([
+          { reply_to_addresses: ["current@example.test"] },
+        ]);
       }),
     );
 

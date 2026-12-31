@@ -32,10 +32,10 @@ function Words({ set }: { set: DonorTermsSet }) {
   if (withoutWords(set)) {
     return (
       <>
-        <p className="font-medium">No words shown</p>
+        <p className="font-medium">No words recorded</p>
         <p className="text-muted-foreground">
-          Checkout shows no words with a gift toward a missionary yet. The
-          donors chose a missionary, and that is a preference. By itself, that
+          Asym has no record of any words shown with these gifts. The donors
+          chose a missionary, and that is a preference. By itself, that
           restricts nothing. Decide by what your organization told its donors.
         </p>
       </>
@@ -49,6 +49,18 @@ function Words({ set }: { set: DonorTermsSet }) {
         <p className="text-muted-foreground">
           Asym has no record of any words shown with these gifts. The donors may
           have known only the fund’s name.
+        </p>
+      </>
+    );
+  }
+
+  if (set.wordsKeptBack) {
+    return (
+      <>
+        <p className="font-medium">Words not shown here</p>
+        <p className="text-muted-foreground">
+          These words name somebody whose name Asym keeps back, so they aren’t
+          shown here. Decide from what your organization knows about them.
         </p>
       </>
     );
@@ -98,6 +110,7 @@ function Decision({ decision }: { decision: TermsDecision }) {
           {decision.decidedByName ? ` by ${decision.decidedByName}` : null}
         </p>
         {decision.reason ? <p>Why: {decision.reason}</p> : null}
+        {decision.reasonKeptBack ? <p>The reason isn’t shown here.</p> : null}
       </div>
     </div>
   );

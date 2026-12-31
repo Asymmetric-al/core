@@ -436,9 +436,13 @@ jobs:
           bun run test:e2e:auth-mail
           tests/e2e/auth-agents-settings.spec.ts
           tests/e2e/auth-approval-policy-settings.spec.ts
+          tests/e2e/auth-card-fee-setting.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-crm-lists.spec.ts
+          tests/e2e/auth-crm-relationships.spec.ts
+          tests/e2e/auth-crm-duplicates.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
+          tests/e2e/auth-missionary-statement.spec.ts
           tests/e2e/auth-resource-library.spec.ts
           tests/e2e/auth-starting-guide.spec.ts
           tests/e2e/auth-two-organizations.spec.ts
@@ -491,6 +495,7 @@ jobs:
           tests/e2e/auth-field-accounts-publication.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-sealed-care.spec.ts
+          tests/e2e/auth-support-reply.spec.ts
       - *auth-logs
       - name: Upload artifact on failure
         if: failure()

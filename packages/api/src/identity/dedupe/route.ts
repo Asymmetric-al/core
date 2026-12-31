@@ -1,7 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { scan, scanEnabled } from "./index";
 import type { Search } from "./index";
-import { ApiHttpError } from "../../shared/api-http-error";
 import { withOperation } from "../../shared/with-operation";
 import { dispatchWorkflowEvent } from "../../workflows/dispatch";
 import { DUPLICATE_SCAN_EVENT } from "../../workflows/events";
@@ -24,21 +23,13 @@ export async function searchNow(
     return unavailable();
   }
 
-  try {
-    const result = await scan({ tenantId, next });
+  const result = await scan({ tenantId, next });
 
-    if ("more" in result && result.more) {
-      wake();
-    }
-
-    return NextResponse.json(result, { headers });
-  } catch (error) {
-    if (error instanceof ApiHttpError) {
-      throw error;
-    }
-
-    return unavailable();
+  if ("more" in result && result.more) {
+    wake();
   }
+
+  return NextResponse.json(result, { headers });
 }
 
 export function createDuplicateSearch(

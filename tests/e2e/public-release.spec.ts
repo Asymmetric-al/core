@@ -20,13 +20,13 @@ import type { GivingWorld } from "./helpers/guest-giving";
 import { waitForOverlayOpen } from "./helpers/overlay";
 import {
   aboutBody,
-  pageBody,
   breakAdmission,
   databaseReads,
   EXTENSION_LIKE_PATHS,
   liveHeads,
   mendAdmission,
   onLocalServer,
+  pageBody,
   PUBLIC_RELEASE_PORT,
   publicReadCounts,
   publishPlainPage,
@@ -35,6 +35,7 @@ import {
   restrictWorker,
   SEED_WORKER_PAGES,
   seedReleaseWorld,
+  seedWorker,
   accountWayBackHost,
   withdrawPath,
   withFailingReleaseRead,
@@ -2080,4 +2081,178 @@ test("two Sites serve their own names, footer credit settings, and clean metadat
   expect(rawCore.body).toContain("og-image.png");
   expect(rawCore.body).toContain('name="twitter:creator"');
   expect(rawCore.body).toContain('name="application-name"');
+});
+
+test("a renamed page keeps the query on one private redirect and every ineligible target has the usual 404 body", async ({
+  page,
+}) => {
+  const suffix = randomUUID().slice(0, 8);
+  const original = `/former-partners-${suffix}`;
+  const path = `/current-partners-${suffix}`;
+  const title = "Our current partners";
+  const query = "?via=a%20b&go=%2f&flag&via=b+c&blank=";
+  const first = await publishPlainPage(db, world, original, title);
+
+  const owners = await db.query<{ doc_id: string }>(
+    "select doc_id from public.site_release_heads where tenant_id=$1 and release_id=$2",
+    [world.tenant, first],
+  );
+
+  const pageId = requireValue(owners.rows[0], "page").doc_id;
+
+  const move = (reach: "listed" | "link_only", heading = title) =>
+    insertRelease(db, world, {
+      tenant: world.tenant,
+      site: world.site,
+      pageId,
+      kind: "page",
+      path,
+      reach,
+      body: pageBody({ title: heading, path, blocks: [] }),
+    });
+
+  await move("listed");
+  const local = `http://127.0.0.1:${PUBLIC_RELEASE_PORT}${original}`;
+  const headers = { host: new URL(at(original)).host };
+
+  for (const port of [99_999, 8443]) {
+    const result = await page.request.get(local, {
+      headers: { host: `${world.host}:${port}`, "x-forwarded-proto": "https" },
+      maxRedirects: 0,
+    });
+
+    expect(result.status()).toBe(308);
+    expect(result.headers().location).toBe(path);
+  }
+
+  const answer = await rawGet(world.host, original + query);
+  expect(answer.status).toBe(308);
+  expect(answer.headers["cache-control"]).toBe("private, no-store");
+  const location = requireValue(answer.headers.location, "redirect");
+  expect(location.split("?")[0]).toBe(path);
+
+  const expectQuery = (url: URL) => {
+    const expected = new URLSearchParams(query);
+    expected.sort();
+    url.searchParams.sort();
+    expect([...url.searchParams]).toEqual([...expected]);
+  };
+
+  expectQuery(new URL(location, at("/")));
+
+  const head = await page.request.head(local + query, {
+    headers,
+    maxRedirects: 0,
+  });
+
+  expect(head.status()).toBe(308);
+  expect(head.headers().location).toBe(location);
+  expect(head.headers()["cache-control"]).toBe("private, no-store");
+  const post = await page.request.post(local, { headers, maxRedirects: 0 });
+  expect(post.headers().location).toBeUndefined();
+
+  const source = `/directory-${suffix}`;
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: source,
+    body: pageBody({
+      path: source,
+      title: "Directory",
+      blocks: [
+        {
+          blockType: "call-to-action",
+          headline: "Meet our partners",
+          buttonLabel: "Our partners",
+          buttonHref: original + query,
+          openInNewTab: false,
+        },
+      ],
+    }),
+  });
+
+  await page.goto(at(source));
+  await page.getByRole("link", { name: "Our partners" }).click();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  const landed = new URL(page.url());
+  expect(landed.origin + landed.pathname).toBe(at(path));
+  expectQuery(landed);
+
+  const notFoundBytes = async (requested: string) => {
+    const direct = await rawGet(world.host, requested);
+    expect(direct.status).toBe(404);
+    expect(direct.headers.location).toBeUndefined();
+    const response404 = await page.goto(at(requested));
+    expect(response404?.status()).toBe(404);
+    expect(response404?.headers().location).toBeUndefined();
+    expect(response404?.headers()["cache-control"]).toBe("no-store");
+    expect(response404?.headers()["x-robots-tag"]).toBe("noindex");
+
+    const main = page.locator("#main-content");
+    await expect(
+      main.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+
+    return Buffer.from(await main.innerHTML());
+  };
+
+  const unknown = await notFoundBytes("/never-here");
+  await move("link_only");
+  await expect(notFoundBytes(original)).resolves.toEqual(unknown);
+  await move("listed");
+  expect((await rawGet(world.host, original)).status).toBe(308);
+  await withdrawPath(db, world, path);
+  await expect(notFoundBytes(original)).resolves.toEqual(unknown);
+
+  const entity = await db.query<{ legal_entity_id: string }>(
+    "select legal_entity_id from public.missionaries where tenant_id=$1 and id=$2",
+    [world.tenant, world.restrictWorker],
+  );
+
+  const name = `Partner ${suffix}`;
+
+  const { party } = await seedWorker(
+    db,
+    world.tenant,
+    requireValue(entity.rows[0], "worker").legal_entity_id,
+    name,
+    "Partners",
+  );
+
+  await move("listed", name);
+  expect((await rawGet(world.host, original)).status).toBe(308);
+
+  const restricted = await db.query(
+    "update public.parties set security_level='restricted' where tenant_id=$1 and id=$2",
+    [world.tenant, party],
+  );
+
+  expect(restricted.rowCount).toBe(1);
+  await expect(notFoundBytes(original)).resolves.toEqual(unknown);
+  await move("listed");
+
+  const finalPath = `/new-partners-${suffix}`;
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    pageId,
+    kind: "page",
+    path: finalPath,
+    reach: "listed",
+    body: pageBody({ title, path: finalPath, blocks: [] }),
+  });
+
+  for (const former of [original, path]) {
+    const redirect = await rawGet(world.host, former);
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.location).toBe(finalPath);
+  }
+
+  await db.query("delete from public.site_release_heads where doc_id=$1", [
+    pageId,
+  ]);
+  await expect(notFoundBytes(path)).resolves.toEqual(unknown);
 });

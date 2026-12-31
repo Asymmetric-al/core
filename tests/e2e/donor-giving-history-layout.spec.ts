@@ -251,6 +251,66 @@ for (const viewport of [
       await verifyChartAxis(page, "x", months);
     });
 
+    test("a fee counts in the paid total and stays out of the ranking of funds", async ({
+      page,
+      storageState,
+    }) => {
+      await page.setViewportSize({
+        width: viewport.width,
+        height: viewport.height,
+      });
+      await ensureDonorSession(page, storageState);
+
+      const water = { id: "water", name: "Water Wells", type: "fund" } as const;
+
+      const relief = {
+        id: "relief",
+        name: "Winter Relief",
+        type: "fund",
+      } as const;
+
+      const gifts = [
+        {
+          ...donations[0],
+          id: "water-with-fee",
+          designation: { ...water, avatarUrl: null },
+          fund: water,
+          amount: 103.3,
+          amountCents: 10_330,
+          purposes: [{ ...water, amountCents: 10_000, keptCents: 10_000 }],
+          feeCoverCents: 330,
+        },
+        {
+          ...donations[0],
+          id: "relief-no-fee",
+          designation: { ...relief, avatarUrl: null },
+          fund: relief,
+          amount: 101,
+          amountCents: 10_100,
+        },
+      ];
+
+      await page.route("**/api/donor/portal", (route) =>
+        route.fulfill({ json: { portal: { donations: gifts } } }),
+      );
+      await page.goto("/donor-dashboard/history", {
+        waitUntil: "domcontentloaded",
+      });
+
+      const breakdown = page.getByRole("list", { name: "Gift to Water Wells" });
+      await expect(breakdown.getByRole("listitem")).toHaveText([
+        "Water Wells$100.00",
+        "Processing fee$3.30",
+      ]);
+      await expect(page.getByText("$103.30", { exact: true })).toBeVisible();
+      await expect(page.getByText("$204.30", { exact: true })).toBeVisible();
+      await expect(
+        page.getByText(
+          "2 gifts to Winter Relief and Water Wells so far this year.",
+        ),
+      ).toBeVisible();
+    });
+
     test("a split gift lists each purpose with its own amount", async ({
       page,
       storageState,
@@ -311,7 +371,7 @@ for (const viewport of [
       await expect(purposes.getByRole("listitem")).toHaveText([
         "Community outreach partnership fund$1,234.56",
         "Jordan Hale$1,134.56",
-        "Processing costs$100.00",
+        "Processing fee$100.00",
       ]);
       await expect(
         page.getByRole("paragraph").filter({ hasText: /^2 purposes$/u }),

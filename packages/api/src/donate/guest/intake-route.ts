@@ -115,6 +115,8 @@ const nameStartArgsSchema = z.object({
   p_user_id: z.string(),
 });
 
+const checkoutCardFeeArgsSchema = z.object({ p_host: z.string() });
+
 async function runGuestIntakeRpc(
   client: AdminSupabaseClient,
   fn: RecurringCommand,
@@ -176,6 +178,13 @@ async function runGuestIntakeRpc(
           "checkout_shown_terms",
           checkoutShownTermsArgsSchema.parse(args),
         ),
+      );
+    }
+
+    case "checkout_card_fee": {
+      return await client.rpc(
+        "checkout_card_fee",
+        checkoutCardFeeArgsSchema.parse(args),
       );
     }
 

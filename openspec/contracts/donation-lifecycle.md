@@ -274,26 +274,56 @@ and does not reopen tenant processor-cost attribution.
 
 <!-- prettier-ignore-start -->
 
-<a id="contract-f060530ad34ec363dff8"></a>
+<a id="contract-6564d58992083a247894"></a>
 
 ## Guest Giving Cover-Fees Use Gift Processing-Fee Policy
 
-<!-- BEGIN CONTRACT {"id":"f060530ad34ec363dff8","name":"Guest Giving Cover-Fees Use Gift Processing-Fee Policy"} -->
+<!-- BEGIN CONTRACT {"id":"6564d58992083a247894","name":"Guest Giving Cover-Fees Use Gift Processing-Fee Policy"} -->
 
 Guest Giving `POST /api/donate` MUST take the donor-entered gift as allocation lines in integer cents, never a client-grossed charge.
 
-A donor MAY choose to cover estimated processing costs. Every request MUST
-state that choice in `coverFees` and the payment method in `paymentMethod`. A
-request that omits either MUST be refused before a gift or a payment request
-exists; neither field has a default.
+A donor MAY choose to cover estimated processing costs where the organization
+offers it. Every request MUST state that choice in `coverFees` and the payment
+method in `paymentMethod`. A request that omits either MUST be refused before a
+gift or a payment request exists; neither field has a default.
+
+Each organization MUST be able to choose one of three answers for card gifts:
+donors don't pay the fee, donors can add it, or donors pay it unless they take
+it off. The last is the default of an organization that saved no answer. An
+answer that makes the fee required MUST NOT be offered. The organization also
+sets its card rate, above 0 and at most 5%, and 2.9% is the default. The fixed
+30 cents MUST stay a constant of the Core policy. Changing either value MUST
+need the capability to manage the organization's payment account, a fresh proof
+of identity and a reason, MUST be audited, and MUST be refused when somebody
+else saved another answer in between.
+
+Where the fee is not offered, checkout MUST show no choice and no fee. Otherwise
+the choice MUST start as the organization decided, unless the donor's link says
+how it starts. Before the donor pays, checkout MUST list the gift with what it
+is for, the card processing fee when the donor pays it, and the total. The list,
+the pay button and the charge MUST agree to the cent.
 
 Gift intake MUST compute the cover amount from the sum of the gift lines, the
-donor's choice and the payment method, through the Core Gift processing-fee
-policy, and MUST NEVER trust a total or a fee that a client sends. The charged
-amount MUST be the sum of the gift lines plus the cover amount. A cover amount
-MUST be recorded as its own fee-cover line, apart from the donor's gift lines.
-Checkout MUST remain a thin adapter over that policy and MUST NOT own Stripe
-rates or rounding.
+donor's choice, the payment method and the organization's card rate, through the
+Core Gift processing-fee policy, and MUST NEVER trust a total or a fee that a
+client sends. The charged amount MUST be the sum of the gift lines plus the
+cover amount. A cover amount MUST be recorded as its own fee-cover line in the
+organization's reserved fund for it, apart from the donor's gift lines, and MUST
+NOT be taken out of them. Checkout MUST remain a thin adapter over that policy
+and MUST NOT own Stripe rates or rounding.
+
+Gift intake MUST read the organization's answer and rate again for a new gift. A
+request with a fee that is not offered any more, or that was shown at another
+rate than the present one, MUST be refused before a gift or a payment request
+exists, with the present answer and rate, so that the donor sees the new total.
+Core MUST NEVER charge another amount than the donor saw. Before each
+confirmation checkout MUST compare the amount of the payment, as the server or
+the payment provider gives it, with the total on the pay button. If they differ,
+it MUST confirm nothing, show the amount of that payment and ask again.
+
+A change of the answer or the rate MUST NOT lead to a second payment of the same
+gift. While an earlier payment with the same details and the other choice about
+the fee may have been paid, checkout MUST put that one first.
 
 A retry of an accepted gift MUST send the payment request that was stored with
 it, with the same amount and fee metadata, and MUST NOT quote that request
@@ -305,9 +335,15 @@ the gift reaches the field. Core MAY quote ACH and wallet, and checkout MAY show
 those quotes. Live ACH and wallet gifts MUST remain blocked until those payment
 methods are enabled.
 
-This requirement covers one-time gifts. It does not change allocation-line
-conservation of a payment group's gross amount, does not apply cover-fees to
-gifts that staff enter, and does not reopen tenant processor-cost attribution.
+This requirement covers one-time gifts. The organization's answer and rate, the
+list of amounts and the refusal of a changed fee MUST apply to the sign-up of a
+monthly gift too. A later change of the answer or the rate MUST NOT change the
+amount of a monthly gift that already runs. When a donor changes the amount of
+such a gift, its fee follows the present rate, but MUST NOT rise while the
+organization doesn't offer the fee. This requirement does not change
+allocation-line conservation of a payment group's gross amount, does not apply
+cover-fees to gifts that staff enter, and does not reopen tenant processor-cost
+attribution.
 
 <!-- END CONTRACT -->
 

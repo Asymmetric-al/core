@@ -69,8 +69,8 @@ function InsertResponse({
       disabled={disabled}
       onClick={() =>
         onCannedResponseInsert?.({
-          html: "<p><strong>Canned answer</strong></p>",
-          text: "Canned answer",
+          html: "<p><strong>Canned answer</strong> for {{donor.name}}</p>",
+          text: "Canned answer for {{donor.name}}",
         })
       }
     >
@@ -111,6 +111,7 @@ function EditorFixture({
         send: state.send,
         saveDraft: vi.fn(() => Promise.resolve()),
         reset: vi.fn<() => void>(),
+        delivery: { status: "record" },
         agent: author,
         authorAgentId: author.id,
       }}
@@ -225,7 +226,7 @@ describe("Support composer editor", () => {
       screen.getByRole("button", { name: "Insert macro response" }),
     );
     expect(editor.getText()).toContain("My introduction.");
-    expect(editor.getText()).toContain("Canned answer");
+    expect(editor.getText()).toContain("Canned answer for Maria");
     expect(editor.getHTML()).toContain("<strong>Canned answer</strong>");
   });
 

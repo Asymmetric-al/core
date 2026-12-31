@@ -174,25 +174,34 @@ describe("AL-2671: the organization's mail in the auth email journeys", () => {
     ).toThrow(/did not report SECRET_KEY/);
   });
 
-  it("gives each run its own sender-sealing key and the mail catcher's port", () => {
+  it("gives each run its own sender-sealing key and webhook secret, and the mail catcher's port", () => {
     const first = authMailDeliveryEnv({});
     const second = authMailDeliveryEnv({});
     expect(first.AUTH_MAIL_RESEND_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
     expect(second.AUTH_MAIL_RESEND_ENCRYPTION_KEY).not.toBe(
       first.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
     );
+    expect(first.AUTH_MAIL_RESEND_WEBHOOK_SECRET).toMatch(
+      /^whsec_[A-Za-z0-9+/]{32}$/,
+    );
+    expect(second.AUTH_MAIL_RESEND_WEBHOOK_SECRET).not.toBe(
+      first.AUTH_MAIL_RESEND_WEBHOOK_SECRET,
+    );
     expect(first.AUTH_MAIL_MAIL_PORT).toBe("3199");
   });
 
-  it("keeps a key and a port the shell sets", () => {
+  it("keeps a key, a webhook secret and a port the shell sets", () => {
     const key = "k".repeat(40);
+    const secret = `whsec_${"c".repeat(32)}`;
     expect(
       authMailDeliveryEnv({
         AUTH_MAIL_RESEND_ENCRYPTION_KEY: key,
+        AUTH_MAIL_RESEND_WEBHOOK_SECRET: secret,
         AUTH_MAIL_MAIL_PORT: "34199",
       }),
     ).toEqual({
       AUTH_MAIL_RESEND_ENCRYPTION_KEY: key,
+      AUTH_MAIL_RESEND_WEBHOOK_SECRET: secret,
       AUTH_MAIL_MAIL_PORT: "34199",
     });
   });

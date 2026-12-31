@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_CARD_FEE,
   GiftProcessingFeePolicyError,
   quoteGiftProcessingFee,
 } from "../../src/donate/fee-policy";
@@ -53,6 +54,60 @@ describe("quoteGiftProcessingFee — card", () => {
     expect(quote.estimatedStripeFeeCents).toBe(320);
     expect(quote.coverFees).toBe(false);
   });
+});
+
+describe("quoteGiftProcessingFee — the organization's card rate", () => {
+  it.each([
+    { gift: 10_000, cardRateBps: 290, fee: 330 },
+    { gift: 10_000, cardRateBps: 220, fee: 256 },
+    { gift: 500, cardRateBps: 290, fee: 46 },
+    { gift: 500, cardRateBps: 220, fee: 42 },
+    { gift: 10_000, cardRateBps: 500, fee: 558 },
+    { gift: 10_000, cardRateBps: 1, fee: 31 },
+    { gift: 30, cardRateBps: 400, fee: 33 },
+  ])(
+    "adds $fee cents to $gift cents at $cardRateBps basis points",
+    ({ gift, cardRateBps, fee }) => {
+      const quote = quoteGiftProcessingFee({
+        giftAmountCents: gift,
+        coverFees: true,
+        paymentMethod: "card",
+        cardRateBps,
+      });
+
+      expect(quote.coverAmountCents).toBe(fee);
+      expect(quote.chargedAmountCents).toBe(gift + fee);
+    },
+  );
+
+  it("uses 2.9 % when no rate is given", () => {
+    expect(DEFAULT_CARD_FEE).toEqual({
+      choice: "optional_opt_out",
+      rateBps: 290,
+    });
+
+    const quote = quoteGiftProcessingFee({
+      giftAmountCents: 10_000,
+      coverFees: true,
+      paymentMethod: "card",
+    });
+
+    expect(quote.coverAmountCents).toBe(330);
+  });
+
+  it.each([0, -1, 501, 290.5, Number.NaN])(
+    "refuses a card rate of %s basis points",
+    (cardRateBps) => {
+      expect(() =>
+        quoteGiftProcessingFee({
+          giftAmountCents: 10_000,
+          coverFees: true,
+          paymentMethod: "card",
+          cardRateBps,
+        }),
+      ).toThrow(GiftProcessingFeePolicyError);
+    },
+  );
 });
 
 describe("quoteGiftProcessingFee — wallet", () => {

@@ -619,12 +619,11 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
-    "Import chunk, storage-hold, purge, and duplicate-donor commands under tenant_guard row security that require an active phase lease, purge-execute mode, or hold work item",
+    "Import chunk, storage-hold and purge commands under tenant_guard row security that require an active phase lease, purge-execute mode, or hold work item",
     [
       "public.apply_import_chunk(uuid, bigint)",
       "public.plan_import_storage_holds(uuid, bigint, integer, integer)",
       "public.purge_import_chunk(uuid, bigint, text)",
-      "public.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "public.record_import_storage_hold(uuid, bigint, uuid, text)",
       "public.stage_import_chunk(uuid, bigint, bigint, bigint, jsonb, boolean)",
       "public.write_imported_person(uuid, bigint, uuid, integer, integer, uuid, jsonb, uuid[])",
@@ -633,7 +632,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "tenant_guard.claim_import_purge(uuid, uuid)",
       "tenant_guard.plan_import_storage_holds(uuid, uuid, bigint, integer, integer)",
       "tenant_guard.purge_import_chunk(uuid, uuid, bigint, text)",
-      "tenant_guard.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "tenant_guard.record_import_storage_hold(uuid, uuid, bigint, uuid, text)",
       "tenant_guard.stage_import_chunk(uuid, uuid, bigint, bigint, bigint, jsonb, boolean)",
       "tenant_guard.write_imported_person(uuid, uuid, bigint, uuid, integer, integer, uuid, jsonb, uuid[])",
@@ -2139,6 +2137,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "inbound_email_record_attachments.status": "available",
       "inbound_email_record_body.status": "available",
       "inbound_email_record_dispatch_body.status": "available",
+      "inbound_email_record_dispatch_reply_body.status": "available",
       "inbound_email_review_dispatch.reason": "no_route",
       "inbound_email_route_dispatch.from_address": "sweep@example.test",
       "inbound_email_route_to_support_hub.from_address": "sweep@example.test",
@@ -3112,6 +3111,23 @@ const setupRecordMailSuppressionAudit: WorkerRoutineSetup = async (db) => {
 
 const setupEnsureRoutingReview: WorkerRoutineSetup = async (db) => {
   await db.query("DELETE FROM public.support_inbound_routing_reviews");
+};
+
+const setupAnsweredInbox: WorkerRoutineSetup = async (db, organizations) => {
+  const messageId = "<sweep-answered-message@example.test>";
+
+  for (const organization of [organizations.north, organizations.south]) {
+    await db.query(
+      `UPDATE public.support_messages
+          SET email_headers = jsonb_build_object('messageId', $2::text)
+        WHERE id = $1`,
+      [idOf(organization, "public.support_messages"), messageId],
+    );
+    await db.query(
+      "UPDATE public.email_inbound_messages SET in_reply_to_header = $2 WHERE id = $1",
+      [idOf(organization, "public.email_inbound_messages"), messageId],
+    );
+  }
 };
 
 const setupReleaseInboundDispatch: WorkerRoutineSetup = async (
@@ -4332,8 +4348,11 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         "UPDATE public.imports_migration_uploads SET state = 'clean' WHERE state = 'waiting'",
       );
     },
+    "public.inbound_email_answered_inbox": setupAnsweredInbox,
     "public.inbound_email_ensure_routing_review": setupEnsureRoutingReview,
     "public.inbound_email_record_dispatch_body": setupReleaseInboundDispatch,
+    "public.inbound_email_record_dispatch_reply_body":
+      setupReleaseInboundDispatch,
     "public.inbound_email_record_routing_failure": setupRecordRoutingFailure,
     "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "public.inbound_email_review_dispatch": setupReviewInboundDispatch,
@@ -4465,9 +4484,12 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         );
       }
     },
+    "tenant_guard.inbound_email_answered_inbox": setupAnsweredInbox,
     "tenant_guard.inbound_email_ensure_routing_review":
       setupEnsureRoutingReview,
     "tenant_guard.inbound_email_record_dispatch_body":
+      setupReleaseInboundDispatch,
+    "tenant_guard.inbound_email_record_dispatch_reply_body":
       setupReleaseInboundDispatch,
     "tenant_guard.inbound_email_record_routing_failure":
       setupRecordRoutingFailure,

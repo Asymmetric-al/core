@@ -397,6 +397,24 @@ const jsonArguments = {
     value: { alt: "River crossing", credit: null, folder: null },
   },
   "submit_ministry_update.media": { names: uploadedImage },
+  "support_admit_reply.message": {
+    namesNoRow: "The finished text of the reply, stored on the new message",
+    value: {
+      document: { type: "doc" },
+      subject: "Sweep reply",
+      html: "<p>Sweep reply</p>",
+      text: "Sweep reply",
+    },
+  },
+  "support_admit_reply.frozen": {
+    namesNoRow:
+      "The sealed mail with its digests, compared with the row that the draft names",
+    value: {},
+  },
+  "support_save_reply_draft.body": {
+    namesNoRow: "The text of the draft, stored on the draft",
+    value: { type: "doc" },
+  },
   "support_send_reply.attachments": {
     namesNoRow: "File name, type, size and address, stored on the new message",
     value: [],

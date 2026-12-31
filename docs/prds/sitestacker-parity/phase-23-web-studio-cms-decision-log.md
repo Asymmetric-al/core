@@ -272,6 +272,9 @@ the narrowed form.
   which may hold several segments, unique per Site and locale among live heads.
   There is no Page Placement Revision. A changed path leaves no redirect and the
   old path returns 404 (WP6, WP7; ADR-0119 first-release record).
+  **Owner decision, 28 December 2026.** Page trees and redirects may be built
+  now, in English only. This replaces the 17 November postponement for those
+  two features alone.
 - **D4 and D5 (Navigation).** Navigation is a release row of its own, published
   separately from pages; a page and a menu published separately can disagree
   until both are published (WP7).
@@ -300,6 +303,14 @@ the narrowed form.
 ## D2 — Staged hierarchical public paths under the D1 serving generation
 
 **Status:** Ratified and adversarially hardened on 2026-08-15.
+
+### Planned design, 28 December 2026
+
+Under [ADR-0229](../../adr/0229-per-page-releases-and-two-publish-commands.md),
+moving a page with its descendants (deferred to #1354, not yet built) is
+designed to create one release for each affected live page and advance all
+those page heads in one transaction. D2 originally described a single serving
+head for the whole generation.
 
 > **C-prime-amended-and-hardened (C-prime-R) — one locale-exact staged
 > hierarchical Public Path model for Phase-23-owned ordinary Pages, activated
@@ -437,7 +448,8 @@ the narrowed form.
   activation.
 - Large descendant fan-out is computed in private bounded chunks while the
   prior generation serves. Activation changes one small authority head, not
-  thousands of live route rows.
+  thousands of live route rows. For branch moves, see
+  [Planned design](#planned-design-28-december-2026).
 - Candidate preparation is side-effect-free. External cache, search, sitemap,
   and crawler work cannot run while the authority transaction is held and
   cannot make a partial candidate public.
