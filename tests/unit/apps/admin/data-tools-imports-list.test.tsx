@@ -176,6 +176,29 @@ afterEach(async () => {
 });
 
 describe("the Imports list page", () => {
+  it.each([false, true])(
+    "#2589 puts Reversal prepared beside the status, only where one is prepared (phone: %s)",
+    async (isPhone) => {
+      narrow(isPhone);
+      reply = () =>
+        Response.json({
+          ...LIST,
+          total: 2,
+          imports: [
+            { ...ROW, reversalLabel: "Reversal prepared" },
+            { ...ROW, id: "11111111-1111-4111-8111-111111111111" },
+          ],
+        });
+      await open();
+
+      expect(document.querySelectorAll("[data-status]")).toHaveLength(2);
+      expect(
+        screen.getByText("Reversal prepared").previousElementSibling
+          ?.textContent,
+      ).toBe("Needs attention");
+    },
+  );
+
   it("shows every column of an import, with the way back to it", async () => {
     await open();
 

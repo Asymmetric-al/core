@@ -13,6 +13,7 @@ import {
   PencilIcon,
   Trash2Icon,
   TriangleAlertIcon,
+  Undo2Icon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
@@ -53,6 +54,15 @@ export function StatusBadge({
     <Badge variant={variant} data-status={status.code}>
       <Icon aria-hidden="true" />
       {status.label}
+    </Badge>
+  );
+}
+
+export function ReversalBadge({ label }: { label: string | undefined }) {
+  return label === undefined ? null : (
+    <Badge variant="outline">
+      <Undo2Icon aria-hidden="true" />
+      {label}
     </Badge>
   );
 }

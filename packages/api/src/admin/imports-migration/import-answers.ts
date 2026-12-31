@@ -318,6 +318,7 @@ export const importAnswer = z.object({
   finishedAt: z.string().nullable().optional(),
   reversalDeadline: z.string().nullable().optional(),
   reversalHint: z.string().nullable().optional(),
+  reversal: z.literal(true).optional(),
   reviewDeadline: z.string().nullable().optional(),
   reviewEnded: z.boolean().optional(),
   notReviewedInTime: count.optional(),

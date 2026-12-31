@@ -1,32 +1,51 @@
 import type { AccessSubject } from "./access-subject";
 import type { SeenLink } from "./import-owners";
-import { LIVE_PEOPLE_CORRECTION } from "./people-reversal";
+import { LIVE_PEOPLE_CORRECTION, STAY_CODES } from "./people-reversal";
+import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
+import type { RecordFamily, ReversalBucket } from "./reversal-groups";
 
-export const RECORD_FAMILIES = [
-  "people",
-  "gift_batches",
-  "website_content",
-  "giving_history",
-  "recurring_gifts",
-  "notes_and_files",
-  "switch_fields",
-  "retired_designations",
-  "protections",
-] as const;
+export const FAMILY_REASONS = {
+  people: {
+    now: ["last_write", "unused", "untouched"],
+    owner: [],
+    stays: STAY_CODES,
+  },
+  gift_batches: { now: [], owner: ["batch"], stays: [] },
+  website: {
+    now: ["trash", "private_revision"],
+    owner: ["owner_correction"],
+    stays: ["edited", "referenced", "scheduled_or_candidate", "released"],
+  },
+  giving_history: { now: [], owner: ["history"], stays: [] },
+  recurring_tail: { now: [], owner: ["recurring"], stays: [] },
+  records: { now: [], owner: ["correction_run"], stays: [] },
+  created_fields: { now: [], owner: ["created_by_switch"], stays: [] },
+  retired_designations: { now: [], owner: [], stays: ["kept_for_history"] },
+  protections: {
+    now: [],
+    owner: [],
+    stays: ["never_removed", "evidence_kept"],
+  },
+} as const satisfies Readonly<
+  Record<RecordFamily, Readonly<Record<ReversalBucket, readonly string[]>>>
+>;
 
-export type RecordFamily = (typeof RECORD_FAMILIES)[number];
+type FamilyReasons = (typeof FAMILY_REASONS)[RecordFamily];
 
-export type ReversalBucket = "ready" | "owner" | "stays";
+export type ReversalReason = {
+  [Bucket in ReversalBucket]: FamilyReasons[Bucket][number];
+}[ReversalBucket];
 
-export const WEBSITE_BUCKETS = {
-  trash: "ready",
-  restoring_revision: "ready",
-  edited: "stays",
-  referenced: "stays",
-  scheduled: "stays",
-  released: "stays",
-  owner_domain: "owner",
-} as const satisfies Readonly<Record<string, ReversalBucket>>;
+export const reasonsIn = (
+  family: RecordFamily,
+  bucket: ReversalBucket,
+): readonly ReversalReason[] => FAMILY_REASONS[family][bucket];
+
+export const REVERSAL_REASONS: ReadonlySet<ReversalReason> = new Set(
+  RECORD_FAMILIES.flatMap((family) =>
+    REVERSAL_BUCKETS.flatMap((bucket) => reasonsIn(family, bucket)),
+  ),
+);
 
 export interface FamilyScope {
   readonly tenantId: string;
@@ -52,11 +71,11 @@ export type RecordKind =
 
 type PageOwner =
   | RecordKind
-  | "website_content"
+  | "website"
   | "gift_batches"
   | "giving_history"
-  | "recurring_gifts"
-  | "switch_fields";
+  | "recurring_tail"
+  | "created_fields";
 
 export type CorrectionOwners = {
   readonly people?: OwnerCorrection | undefined;
@@ -83,11 +102,11 @@ export type FamilyRoutes = ReadonlyMap<RecordFamily, FamilyRoute>;
 
 export type FamilyUse =
   | {
-      readonly family: Exclude<RecordFamily, "notes_and_files">;
+      readonly family: Exclude<RecordFamily, "records">;
       readonly records?: undefined;
     }
   | {
-      readonly family: "notes_and_files";
+      readonly family: "records";
       readonly records?: RecordKind | undefined;
     };
 
@@ -98,44 +117,43 @@ export type FamilyAnswer =
       readonly code: "unpublished" | "not_working";
     });
 
+const bucketsOf = (family: RecordFamily): readonly ReversalBucket[] =>
+  REVERSAL_BUCKETS.filter((bucket) => reasonsIn(family, bucket).length > 0);
+
 export function createFamilyRoutes(connected: CorrectionOwners): FamilyRoutes {
-  const linked = (...names: readonly PageOwner[]): FamilyRoute => ({
-    path: "link",
-    buckets: ["owner"],
-    owners: new Map(names.map((name) => [name, connected[name]])),
-  });
+  const ownersNamed = (...names: readonly PageOwner[]) =>
+    new Map(names.map((name) => [name, connected[name]]));
+
+  const linkedTo = (...names: readonly PageOwner[]) =>
+    ({ path: "link", owners: ownersNamed(...names) }) as const;
 
   const rows = {
     people: {
       path: "command",
-      buckets: ["ready", "stays"],
-      owners: new Map([["people", connected.people]]),
+      owners: new Map([["people", connected.people] as const]),
     },
-    gift_batches: linked("gift_batches"),
-    website_content: {
+    gift_batches: linkedTo("gift_batches"),
+    website: {
       path: "plan",
-      buckets: ["ready", "owner", "stays"],
-      owners: new Map([["website_content", connected.website_content]]),
+      owners: ownersNamed("website"),
     },
-    giving_history: linked("giving_history"),
-    recurring_gifts: linked("recurring_gifts"),
-    notes_and_files: linked(
-      "notes",
-      "interactions",
-      "files",
-      "applications",
-      "care",
-    ),
-    switch_fields: linked("switch_fields"),
+    giving_history: linkedTo("giving_history"),
+    recurring_tail: linkedTo("recurring_tail"),
+    records: linkedTo("notes", "interactions", "files", "applications", "care"),
+    created_fields: linkedTo("created_fields"),
     retired_designations: {
       path: "none",
-      buckets: ["stays"],
       reason: "kept_for_history",
     },
-    protections: { path: "none", buckets: ["stays"], reason: "never_removed" },
-  } as const satisfies Readonly<Record<RecordFamily, FamilyRoute>>;
+    protections: { path: "none", reason: "never_removed" },
+  } as const;
 
-  return new Map(RECORD_FAMILIES.map((family) => [family, rows[family]]));
+  return new Map(
+    RECORD_FAMILIES.map((family) => [
+      family,
+      { ...rows[family], buckets: bucketsOf(family) },
+    ]),
+  );
 }
 
 export const LIVE_FAMILY_ROUTES = createFamilyRoutes({

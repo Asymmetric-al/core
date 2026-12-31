@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
+
 export const REVERSAL_STATES = [
   "preparing",
   "prepared",
@@ -19,3 +21,67 @@ export const preparedReversalAnswer = z.object({
 });
 
 export type PreparedReversalAnswer = z.output<typeof preparedReversalAnswer>;
+
+const count = z.int().nonnegative();
+const nullableText = z.string().nullable();
+
+export const reversalAnswer = z.object({
+  valuesHidden: z.literal(true).optional(),
+  state: z.enum(["none", "preparing", "prepared", "closed", "confirmed"]),
+  label: nullableText,
+  problem: z.object({ happened: z.string(), nextStep: z.string() }).nullable(),
+  reversalId: z.guid().nullable(),
+  version: z.int().positive().nullable(),
+  revision: z.int().positive().nullable(),
+  expires: nullableText,
+  deadline: nullableText,
+  counts: z
+    .object({
+      total: count,
+      empties: count,
+      groups: z.array(
+        z.object({
+          bucket: z.enum(REVERSAL_BUCKETS),
+          label: z.string(),
+          count,
+          families: z.array(
+            z.object({
+              family: z.enum(RECORD_FAMILIES),
+              label: z.string(),
+              count: count.nullable(),
+              reasons: z.array(
+                z.object({ reason: z.string(), label: z.string() }),
+              ),
+            }),
+          ),
+        }),
+      ),
+    })
+    .nullable(),
+  steps: z.array(
+    z.object({ label: z.string(), when: z.string(), by: nullableText }),
+  ),
+  offers: z.object({ prepare: z.boolean(), items: z.boolean() }),
+});
+
+export type ReversalAnswer = z.output<typeof reversalAnswer>;
+
+export const reversalItemsAnswer = z.object({
+  valuesHidden: z.literal(true).optional(),
+  rows: z.array(
+    z.object({
+      bucket: z.enum(REVERSAL_BUCKETS),
+      record: nullableText,
+      change: z.string(),
+      happens: z.string(),
+      reason: z.string(),
+      link: z.object({ label: z.string(), path: z.string() }).nullable(),
+      tryAgain: z.boolean(),
+    }),
+  ),
+  nextAfterRow: nullableText,
+});
+
+export type ReversalItemsAnswer = z.output<typeof reversalItemsAnswer>;
+
+export type ReversalItem = ReversalItemsAnswer["rows"][number];

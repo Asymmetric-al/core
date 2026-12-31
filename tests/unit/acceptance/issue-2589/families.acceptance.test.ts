@@ -4,15 +4,16 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createFamilyRoutes,
+  FAMILY_REASONS,
   familyImportable,
   LIVE_FAMILY_ROUTES,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import {
   RECORD_FAMILIES,
-  WEBSITE_BUCKETS,
-} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
-import type {
-  FamilyUse,
-  RecordFamily,
-} from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+  REVERSAL_BUCKETS,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
+import type { FamilyUse } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import type { RecordFamily } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
 import {
   routesWith,
   routesWithout,
@@ -32,7 +33,7 @@ const TABLE: readonly {
   {
     family: "people",
     path: "command",
-    buckets: ["ready", "stays"],
+    buckets: ["now", "stays"],
     owners: ["people"],
   },
   {
@@ -42,10 +43,10 @@ const TABLE: readonly {
     owners: ["gift_batches"],
   },
   {
-    family: "website_content",
+    family: "website",
     path: "plan",
-    buckets: ["ready", "owner", "stays"],
-    owners: ["website_content"],
+    buckets: ["now", "owner", "stays"],
+    owners: ["website"],
   },
   {
     family: "giving_history",
@@ -54,22 +55,22 @@ const TABLE: readonly {
     owners: ["giving_history"],
   },
   {
-    family: "recurring_gifts",
+    family: "recurring_tail",
     path: "link",
     buckets: ["owner"],
-    owners: ["recurring_gifts"],
+    owners: ["recurring_tail"],
   },
   {
-    family: "notes_and_files",
+    family: "records",
     path: "link",
     buckets: ["owner"],
     owners: ["notes", "interactions", "files", "applications", "care"],
   },
   {
-    family: "switch_fields",
+    family: "created_fields",
     path: "link",
     buckets: ["owner"],
-    owners: ["switch_fields"],
+    owners: ["created_fields"],
   },
   {
     family: "retired_designations",
@@ -84,15 +85,15 @@ const USES: readonly { readonly owner: OwnerName; readonly use: FamilyUse }[] =
   [
     { owner: "people", use: { family: "people" } },
     { owner: "gift_batches", use: { family: "gift_batches" } },
-    { owner: "website_content", use: { family: "website_content" } },
+    { owner: "website", use: { family: "website" } },
     { owner: "giving_history", use: { family: "giving_history" } },
-    { owner: "recurring_gifts", use: { family: "recurring_gifts" } },
-    { owner: "switch_fields", use: { family: "switch_fields" } },
+    { owner: "recurring_tail", use: { family: "recurring_tail" } },
+    { owner: "created_fields", use: { family: "created_fields" } },
     ...(
       ["notes", "interactions", "files", "applications", "care"] as const
     ).map((records) => ({
       owner: records,
-      use: { family: "notes_and_files" as const, records },
+      use: { family: "records" as const, records },
     })),
   ];
 
@@ -125,15 +126,19 @@ describe("#2589 routing row of each record family", () => {
   });
 
   it("places the seven groupings of the website plan in the three groups", () => {
-    expect(WEBSITE_BUCKETS).toEqual({
-      trash: "ready",
-      restoring_revision: "ready",
-      edited: "stays",
-      referenced: "stays",
-      scheduled: "stays",
-      released: "stays",
-      owner_domain: "owner",
+    expect(FAMILY_REASONS.website).toEqual({
+      now: ["trash", "private_revision"],
+      owner: ["owner_correction"],
+      stays: ["edited", "referenced", "scheduled_or_candidate", "released"],
     });
+  });
+
+  it.each(TABLE)("has a reason in each group of $family", (row) => {
+    expect(
+      REVERSAL_BUCKETS.filter(
+        (bucket) => FAMILY_REASONS[row.family][bucket].length > 0,
+      ),
+    ).toEqual(row.buckets);
   });
 });
 
@@ -189,7 +194,7 @@ describe("#2589 one question whether a family may come in", () => {
       (["notes", "interactions", "files", "applications", "care"] as const).map(
         async (records) => {
           const { ok } = await familyImportable(routes, SCOPE, {
-            family: "notes_and_files",
+            family: "records",
             records,
           });
 

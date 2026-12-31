@@ -19,6 +19,11 @@ import {
   GROUP_WORDS,
   REASON_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import type {
+  PreparedReversalAnswer,
+  ReversalAnswer,
+  ReversalItemsAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-answers";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { REVIEW_GROUPS } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
@@ -191,7 +196,10 @@ type Body =
   | HeldRowsAnswer
   | ImportAnswer
   | OutcomesAnswer
+  | PreparedReversalAnswer
   | RefusalAnswer
+  | ReversalAnswer
+  | ReversalItemsAnswer
   | RowsAnswer
   | (SavedAnswer & { refused?: number[] });
 

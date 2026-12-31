@@ -35,6 +35,12 @@ import {
   PERSON,
   preparedOf,
 } from "../unit/acceptance/issue-2560/harness";
+import {
+  kept,
+  owned,
+  projectionWorld,
+  restored,
+} from "../unit/acceptance/issue-2589/projection-world";
 import { VALUES_TAB } from "./fixtures/data-tools-scenario";
 import { openAs } from "./helpers/data-tools";
 import { checkPartCors } from "./helpers/import-part-cors";
@@ -4503,3 +4509,93 @@ test("#2569 chooses a shared address by keyboard and sees another member change 
   await check(page);
   expect(own.failures).toEqual([]);
 });
+
+const DAY = 86_400_000;
+
+for (const width of [1280, 390]) {
+  test(`#2589 prepares an Import reversal and reads its items with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    await openAsAdmin(page);
+    imports().answers.sight = (id) => ({
+      sight: "seen",
+      label: `Person ${[...imports().people.values()].indexOf(id) + 1}`,
+      now: [],
+    });
+    await startImport(page);
+    await giveFile(page, "people.csv", manyPeople(3));
+    await confirmEach(page);
+    await button(page, "Add 3 people").click();
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(ending(page, "This import is finished.")).toBeVisible();
+
+    const { id: importId } = imports().startedImport();
+    const today = imports().permissions.ports.now().getTime();
+    await imports().world.finishAt(importId, new Date(today));
+
+    const world = projectionWorld({
+      importId,
+      tenantId: TENANTS.demo,
+      deadline: new Date(today + 30 * DAY).toISOString(),
+    });
+
+    imports().connectReversal(world.ports);
+    await page.reload();
+
+    const part = page.getByRole("region", { name: "Import reversal" });
+    await expect(part).toBeVisible();
+    await listen(page);
+    await shot(page, `reversal-offered-${width}`);
+    await press(page, button(page, "Prepare reversal"));
+    await expect(part).toContainText("Preparing the import reversal…");
+    await expect(heading(page, "Import reversal")).toBeFocused();
+    await check(page);
+    await shot(page, `reversal-preparing-${width}`);
+
+    const records = [...imports().people.values()];
+
+    const items = [
+      ...records.map((record) => restored(record)),
+      ...records.map((record) =>
+        restored(record, { field: "email", empties: true }),
+      ),
+      ...records.map((record) => kept(record, "edited")),
+      ...records.map((record) =>
+        kept(record, "never_removed", {
+          family: "protections",
+          target: "kept",
+        }),
+      ),
+      owned("gift_batches", "batch", "00000000-0000-4000-8000-0000000000b1"),
+    ];
+
+    world.prepared(items, {
+      expires_at: new Date(today + DAY).toISOString(),
+    });
+    await expect(part).toContainText("3 values will become empty again.");
+    await expect(
+      page.locator('[data-slot="badge"]', { hasText: "Reversal prepared" }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => (await heardOn(page)).join(" "))
+      .toContain("Reversal prepared. Can be reversed now: 6 items.");
+
+    await press(page, button(page, "Show each item"));
+    await expect(part.getByText("We never remove restrictions")).toHaveCount(3);
+    await expect(
+      part.getByRole("link", { name: "Open in Contributions" }),
+    ).toBeVisible();
+    await check(page);
+    await shot(page, `reversal-items-${width}`);
+
+    const group = part.getByRole("combobox", { name: "Group" });
+    await press(page, group);
+    await page.getByRole("option", { name: "Can be reversed now" }).click();
+    await expect(part.getByText("We never remove restrictions")).toHaveCount(0);
+    await expect(part.getByText("Becomes empty again")).toHaveCount(3);
+    await checkEachWidth(page, width);
+  });
+}

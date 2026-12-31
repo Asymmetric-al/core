@@ -29,7 +29,7 @@ const CHANGES_THE_PAGE: ReadonlySet<string | undefined> = new Set([
   "check_out_of_date",
 ]);
 
-export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
+export interface ImportChange<Answer = SavedAnswer> {
   readonly same: string;
   readonly resume?: boolean;
   readonly requestedRead?: {
@@ -45,7 +45,7 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
 export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
 
-export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
+export function useImportChange<Answer = SavedAnswer>({
   importId,
   onSaved,
   onOutOfDate,
