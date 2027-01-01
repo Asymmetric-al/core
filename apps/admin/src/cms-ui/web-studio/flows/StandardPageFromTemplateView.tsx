@@ -718,13 +718,16 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
     const restore = restoreSubmit.current;
     restoreSubmit.current = false;
     const button = submitButton.current;
+    const focused = document.activeElement;
 
     const leavingNotice =
-      retry && Boolean(document.activeElement?.closest('[role="alertdialog"]'));
+      retry && Boolean(focused?.closest('[role="alertdialog"]'));
+
+    const leavingField = Boolean(focused?.matches(":disabled"));
 
     if (
       (restore || retry) &&
-      (focusIsLost() || leavingNotice) &&
+      (focusIsLost() || leavingNotice || leavingField) &&
       !focusOn(button)
     ) {
       const retryFolder = elementById(document, FOLDER_RETRY_ID);

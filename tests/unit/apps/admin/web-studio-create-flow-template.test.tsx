@@ -2199,6 +2199,33 @@ describe("New page from an open folder", () => {
     },
   );
 
+  it.each(["Title", "URL slug"])(
+    "moves the keyboard from %s to Try again when the answer to Enter is lost",
+    async (name) => {
+      const { create } = await openFromFolder();
+      create.mockImplementation(
+        rememberedCreate(() =>
+          Promise.reject(new TypeError("Connection closed")),
+        ),
+      );
+
+      const field = screen.getByRole("textbox", { name });
+      const form = z.instanceof(HTMLFormElement).parse(field.closest("form"));
+      field.focus();
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.submit(form);
+        await act(() => vi.advanceTimersByTimeAsync(40_000));
+        const retry = screen.getByRole("button", { name: "Try again" });
+        expect(field.matches(":disabled")).toBe(true);
+        expect(document.activeElement).toBe(retry);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("keeps focus on Cancel if the draft needs another try after sign-in", async () => {
     const { create } = await openFromFolder();
     onTestFinished(dropFocusLikeABrowser());
