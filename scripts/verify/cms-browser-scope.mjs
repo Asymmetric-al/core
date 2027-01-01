@@ -44,6 +44,7 @@ export const CMS_BROWSER_INPUTS = Object.freeze([
   "tests/e2e/run-progress-reporter.ts",
   "tests/fixtures/existing-page-text.ts",
   "tests/fixtures/pg-results.ts",
+  "tests/unit/acceptance/issue-1133/field-files.ts",
   "tests/unit/acceptance/issue-2674/harness.ts",
   "tests/unit/acceptance/issue-2678/harness.ts",
   "tests/unit/acceptance/issue-2680/harness.ts",
