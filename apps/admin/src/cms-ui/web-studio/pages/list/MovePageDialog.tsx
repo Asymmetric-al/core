@@ -17,7 +17,7 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { formatAdminURL } from "payload/shared";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../lib/detached";
@@ -139,6 +139,7 @@ export function MovePageDialog({
   const [error, setError] = useState<string | null>(null);
   const [staleConflict, setStaleConflict] = useState(false);
   const [needsReconcile, setNeedsReconcile] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
   const pickerId = useId();
   const pickerLabelId = useId();
   const addressNoteId = useId();
@@ -357,9 +358,13 @@ export function MovePageDialog({
     return reconciled.kind;
   }
 
-  async function submitMove() {
+  async function submitMove(form: HTMLFormElement) {
     if (saving || unchanged) {
       return;
+    }
+
+    if (form.contains(document.activeElement)) {
+      title.current?.focus();
     }
 
     setSaving(true);
@@ -447,7 +452,7 @@ export function MovePageDialog({
     >
       <DialogContent finalFocus={false}>
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1}>
             <span className="wrap-anywhere">Move “{page.title}”</span>
           </DialogTitle>
           <DialogDescription>
@@ -460,7 +465,7 @@ export function MovePageDialog({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            runDetached(submitMove());
+            runDetached(submitMove(event.currentTarget));
           }}
         >
           <Field data-invalid={Boolean(error) || undefined}>

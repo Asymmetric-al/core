@@ -1121,6 +1121,24 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       const moveEndpoint = (url: URL) =>
         url.pathname === `/web-studio/api/pages/${childId}`;
 
+      const submitMove = moveDialog.getByRole("button", { name: "Move page" });
+      const refusal = "Choose a different parent.";
+
+      await page.route(
+        moveEndpoint,
+        (route) => route.fulfill({ status: 422, json: { error: refusal } }),
+        { times: 1 },
+      );
+      await submitMove.press("Enter");
+      await expect(moveDialog.getByRole("alert")).toContainText(refusal);
+      await expect(moveDialog.getByRole("heading")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(
+        moveDialog.getByRole("button", {
+          name: `New parent page ${destinationTitle} (/${destinationSlug})`,
+        }),
+      ).toBeFocused();
+
       const moveRequests: string[] = [];
       let savedStatus = 0;
 
@@ -1140,7 +1158,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         await route.continue();
       });
 
-      await moveDialog.getByRole("button", { name: "Move page" }).click();
+      await submitMove.click();
       await expect(moveDialog).toBeHidden();
       await page.unroute(moveEndpoint);
       expect(savedStatus).toBe(200);

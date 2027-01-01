@@ -1124,6 +1124,7 @@ describe("PageStructureWorkspace", () => {
     const reload = Promise.withResolvers<Response>();
     let reads = 0;
     let pages = initialPages;
+    let moveAnswer: Promise<Response> | undefined;
     let orderReads = 0;
     const reading = Promise.withResolvers<boolean>();
 
@@ -1192,6 +1193,12 @@ describe("PageStructureWorkspace", () => {
           return Response.json({ errors: [{ data }] }, { status: 409 });
         }
 
+        const answer = await moveAnswer?.catch(() => null);
+
+        if (answer) {
+          return answer;
+        }
+
         const { parentPage } = z
           .object({ parentPage: z.string() })
           .parse(JSON.parse(z.string().parse(init.body)));
@@ -1202,7 +1209,15 @@ describe("PageStructureWorkspace", () => {
           page === moved ? { ...page, parentPage } : page,
         );
 
+        if (answer === null) {
+          throw new TypeError("Lost the reply");
+        }
+
         return Response.json({ doc: { ...moved, parentPage } });
+      }
+
+      if (url.includes(`/pages/${TEAM_PAGE.id}?`)) {
+        return Response.json(pages.find((page) => page.id === TEAM_PAGE.id));
       }
 
       return Response.json({ states: {}, visibility: {}, paths: {} });
@@ -1218,6 +1233,12 @@ describe("PageStructureWorkspace", () => {
       container,
       client,
       reload,
+      holdMove() {
+        const answer = Promise.withResolvers<Response>();
+        moveAnswer = answer.promise;
+
+        return answer;
+      },
       reading: reading.promise,
       async finish(docs: readonly unknown[] = pages) {
         reload.resolve(Response.json({ docs, hasNextPage: false }));
@@ -1243,7 +1264,7 @@ describe("PageStructureWorkspace", () => {
     return within(await screen.findByRole("dialog"));
   }
 
-  async function submitMove(title: string, parent: string) {
+  async function chooseParent(title: string, parent: string) {
     const dialog = await openMove(title);
     fireEvent.click(dialog.getByRole("button", { name: /New parent page/ }));
     fireEvent.change(
@@ -1251,7 +1272,12 @@ describe("PageStructureWorkspace", () => {
       { target: { value: parent } },
     );
     fireEvent.click(screen.getByRole("option", { name: new RegExp(parent) }));
-    fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
+
+    return dialog.getByRole("button", { name: "Move page" });
+  }
+
+  async function submitMove(title: string, parent: string) {
+    fireEvent.click(await chooseParent(title, parent));
   }
 
   async function moveTeam() {
@@ -1528,6 +1554,56 @@ describe("PageStructureWorkspace", () => {
       onlyTeam.filter(({ id, parentPage }) => id !== "p-about" && !parentPage),
     );
     expect(document.activeElement).toBe(screen.getByText("Who we are"));
+  });
+
+  it.each(["disabled button", "browser tab"])(
+    "returns to the row when a move loses its reply after focusout from the %s",
+    async (from) => {
+      const pending = await renderWithPageReload();
+      const answer = pending.holdMove();
+      const submit = await chooseParent("Team", "Who we are");
+      await waitForFocusFrames();
+      submit.focus();
+      fireEvent.click(submit);
+      expect(submit.matches(":disabled")).toBe(true);
+
+      if (from === "browser tab") {
+        fireEvent.focusOut(document.activeElement ?? submit);
+      } else if (document.activeElement === submit) {
+        document.body.tabIndex = -1;
+        document.body.focus();
+        document.body.removeAttribute("tabindex");
+      }
+
+      answer.reject(new TypeError("Lost the reply"));
+      await screen.findByRole("region", { name: "Move result" });
+      await pending.reading;
+      await pending.finish();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Actions for Team" }),
+      );
+    },
+  );
+
+  it("keeps the keyboard inside a refused move and returns to the row on Escape", async () => {
+    const pending = await renderWithPageReload();
+    const answer = pending.holdMove();
+    const submit = await chooseParent("Team", "Who we are");
+    await waitForFocusFrames();
+    submit.focus();
+    fireEvent.click(submit);
+    const title = screen.getByRole("heading", { name: "Move “Team”" });
+    expect(document.activeElement).toBe(title);
+    answer.resolve(
+      Response.json({ error: "Choose a different parent." }, { status: 422 }),
+    );
+    await screen.findByText("Choose a different parent.");
+    expect(document.activeElement).toBe(title);
+    fireEvent.keyDown(title, { key: "Escape" });
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Actions for Team" }),
+    );
   });
 
   it.each(["moved row", "read error"])(
