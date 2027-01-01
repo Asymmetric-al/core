@@ -89,6 +89,35 @@ describe("createPageOrderEndpoint", () => {
     });
   });
 
+  it("accepts the full 10,000 pages Structure can load and refuses one more", async () => {
+    const orderedPageIds = Array.from({ length: 10_000 }, () => randomUUID());
+
+    const find = vi.fn(async () =>
+      orderedPageIds.map((id) => ({ id, site: SITE_ID, parentPage: null })),
+    );
+
+    const writeOrders = vi.fn<typeof writeSitePageOrders>(async () => ({
+      ok: true,
+      positions: {},
+    }));
+
+    const endpoint = createPageOrderEndpoint({ find, writeOrders });
+    const full = await makeReq({ siteId: SITE_ID, orderedPageIds });
+    await expect(endpoint.handler(full.req)).resolves.toMatchObject({
+      status: 200,
+    });
+
+    const over = await makeReq({
+      siteId: SITE_ID,
+      orderedPageIds: [...orderedPageIds, randomUUID()],
+    });
+
+    await expect(endpoint.handler(over.req)).resolves.toMatchObject({
+      status: 400,
+    });
+    expect(find).toHaveBeenCalledOnce();
+  });
+
   it("refuses pages that do not share the requested parent", async () => {
     const find = vi.fn(async () => [
       { id: CHILD_A, site: SITE_ID, parentPage: PARENT_ID },

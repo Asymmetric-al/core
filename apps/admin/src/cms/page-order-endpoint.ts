@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { MAX_SITE_PAGES } from "./page-limits";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { writeSitePageOrders } from "./ports/service-port";
@@ -26,7 +27,7 @@ const pageOrderBodySchema = z
   .strictObject({
     siteId: uuid,
     parentPage: uuid.nullable().optional().default(null),
-    orderedPageIds: z.array(uuid).min(1).max(2000),
+    orderedPageIds: z.array(uuid).min(1).max(MAX_SITE_PAGES),
   })
   .refine(
     (input) =>

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
+import { MAX_SITE_PAGES } from "../../../../cms/page-limits";
 import { buildPageAddressMap } from "../../../../cms/page-address";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
 
@@ -18,7 +19,7 @@ export const SITE_PAGE_ORDERS_QUERY_KEY = [
 ] as const;
 
 const PAGE_BATCH_LIMIT = 500;
-const MAX_BATCHES = 20;
+const MAX_BATCHES = MAX_SITE_PAGES / PAGE_BATCH_LIMIT;
 
 const rawPageSchema = z.object({
   id: z.union([z.string(), z.number().transform(String)]),
