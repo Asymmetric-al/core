@@ -30,7 +30,7 @@ function planRows(input: unknown): number {
   const node = readRow(input);
   const children = node.Plans;
 
-  const rows = node["Relation Name"]
+  const rows = Object.hasOwn(node, "Relation Name")
     ? (Number(node["Actual Rows"]) +
         Number(node["Rows Removed by Filter"] ?? 0)) *
       Number(node["Actual Loops"])
@@ -640,7 +640,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
         visit.rows += planRows(readColumn(plans[0], "Plan"));
 
-        return s.admin.query(sql, [...params]);
+        return await s.admin.query(sql, [...params]);
       },
     };
 

@@ -804,7 +804,7 @@ export function MenuHistory(status: MenuStatus) {
   const key = loadedSaveKey("navigation", id);
   const result = useSaveStatus(key)?.menuRestore;
   const restored = result === "restored";
-  const problem = result && result !== "restored" ? result : null;
+  const problem = result === "restored" ? null : result;
 
   const selectedProblem =
     problem && problem.version === version ? problem.message : undefined;

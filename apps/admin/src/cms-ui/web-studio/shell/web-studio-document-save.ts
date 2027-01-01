@@ -314,7 +314,10 @@ export function reportMenuRestore(
 export function resumeMenuRestore(key: string) {
   const away = readLoadedSave(key)?.whileAway;
 
-  if (away?.current?.key !== key || !away.current.result.menuRestore) {
+  if (
+    away?.current?.key !== key ||
+    away.current.result.menuRestore === undefined
+  ) {
     return false;
   }
 
