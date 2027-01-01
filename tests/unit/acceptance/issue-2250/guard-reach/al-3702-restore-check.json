@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-3702: the commands for the check of Native books after a restore read whether books wait, how far the check has come, what is wrong with entries and with the books as a whole, and the text of the result through postgres-owned private functions. Each answers for the entered organization. Those that read the audit log, a gift or the control record are definers, answer identifiers, dates, amounts and codes only, and leave no row behind."
+  ],
+  "entries": [
+    "private.database_identity() EXECUTE",
+    "private.native_book_check_progress(uuid,uuid,bigint) EXECUTE",
+    "private.native_book_check_result(uuid,uuid,bigint,jsonb) EXECUTE",
+    "private.native_book_check_shown(text,integer) EXECUTE",
+    "private.native_book_faults(uuid,uuid,bigint) EXECUTE",
+    "private.native_books_hold(uuid,uuid,bigint) EXECUTE",
+    "private.native_entry_faults(uuid,uuid,bigint,uuid,uuid) EXECUTE"
+  ]
+}

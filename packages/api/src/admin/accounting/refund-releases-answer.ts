@@ -1,7 +1,11 @@
 import { z } from "zod";
 
-import { policyBlockSchema } from "./answer";
-import { CORRECTION_TREATMENTS, REFUND_EVENTS } from "./corrections-answer";
+import { bookHoldSchema, policyBlockSchema } from "./answer";
+import {
+  CORRECTION_TREATMENTS,
+  REFUND_EVENTS,
+  disputeStepSchema,
+} from "./corrections-answer";
 import { PERIOD_STATES } from "./periods-answer";
 import {
   LEFT_OUT_REASONS,
@@ -29,6 +33,7 @@ export type RefundState = (typeof REFUND_STATES)[number];
 
 export const REFUND_REASONS = [
   ...LEFT_OUT_REASONS,
+  ...bookHoldSchema.options,
   "gift_not_released",
   "gift_not_in_the_books",
   "refund_not_released",
@@ -40,6 +45,13 @@ export const REFUND_REASONS = [
   "returned_after_the_opening",
   "nothing_left",
   "another_refund_first",
+  "dispute_rules_not_confirmed",
+  "dispute_loss_not_recorded",
+  "dispute_before_the_gift",
+  "dispute_in_the_opening",
+  "dispute_open_at_the_opening",
+  "dispute_above_the_gift",
+  "dispute_step_first",
   "refund_in_another_month",
   "refund_date_not_usable",
   "choice_needs_permission",
@@ -83,7 +95,7 @@ const reviewedRefundSchema = z.object({
   contributionId: z.string().nullable(),
   giftDate: z.iso.date(),
   giftEntryId: z.string().nullable(),
-  amount: cents.positive(),
+  amount: cents.nonnegative(),
   currency: z.string(),
   state: z.enum(REFUND_STATES),
   reason: z.enum(REFUND_REASONS).nullable(),
@@ -93,6 +105,7 @@ const reviewedRefundSchema = z.object({
   treatment: treatmentSchema.nullable(),
   treatments: z.array(treatmentSchema),
   firstOpenMonth: z.iso.date().nullable(),
+  dispute: disputeStepSchema.nullable(),
   recorded: z.array(
     z.object({
       accountRole: z.enum(RELEASE_ROLES),

@@ -19,7 +19,11 @@ import {
   POLICY_NOT_COVERED,
   policyChoicesSchema,
 } from "../../../../../packages/api/src/admin/accounting/answer";
-import type { PolicyChoices } from "../../../../../packages/api/src/admin/accounting/answer";
+import type {
+  CostFund,
+  PolicyChoices,
+} from "../../../../../packages/api/src/admin/accounting/answer";
+import type { NativeChoices } from "../../../../../packages/api/src/admin/accounting/native-choices";
 
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -46,6 +50,7 @@ export interface Server {
   words: string;
   newest: number;
   versions: Stored[];
+  costFunds: CostFund[];
   readable: boolean;
   blocked: boolean;
   write: () => Response | null;
@@ -69,6 +74,7 @@ export function createGiftRulesHarness() {
     words: ACCEPTANCE,
     newest: 2,
     versions: [],
+    costFunds: [],
     readable: true,
     blocked: false,
     write: () => null,
@@ -88,7 +94,9 @@ export function createGiftRulesHarness() {
       event,
       entry: { debit: "processor_clearing", credit: "contribution_income" },
     })),
-    notCovered: POLICY_NOT_COVERED,
+    notCovered: POLICY_NOT_COVERED.filter(
+      (name) => rulesVersion < 6 || name !== "open_dispute",
+    ),
     acceptance: server.words,
     contentSha256: digestOf(choices),
   });
@@ -148,6 +156,7 @@ export function createGiftRulesHarness() {
             confirmedByName: "Ada Finance",
           }))
           .toReversed(),
+        costFunds: server.costFunds,
       },
     });
   }
@@ -219,3 +228,32 @@ export const choose = (view: View, group: RegExp, answerName: string) => {
     }),
   );
 };
+
+export const NATIVE: NativeChoices = {
+  opening_restriction_evidence: "not_decided",
+  processor_fee_fund: "not_decided",
+  shared_cash: "by_fund_balance",
+  loans_between_funds: "each_authorized",
+  donor_preference: "accepted_terms_decide",
+  earlier_expense: "not_decided",
+  gifts_held_as_agent: "not_decided",
+  support_deficits_and_refunds: "not_decided",
+  promise_discount_rate: "not_decided",
+  wire_fee: "not_decided",
+  partial_return: "not_decided",
+  control_over_foreign_grants: "not_decided",
+  operations_in_usd: "not_decided",
+  field_and_partner_advances: "not_decided",
+  foreign_items: "held_until_known_in_usd",
+  foreign_activity_location: "not_decided",
+  cash_definition: "accepted",
+  liquidity_order: "not_decided",
+  part_year_statements: "not_decided",
+  year_end_exception: "none",
+  uncorrected_differences_referral: "not_decided",
+};
+
+export const withNative: PolicyChoices = { ...START, nativeBooks: NATIVE };
+
+export const accept = async (view: View) =>
+  fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));

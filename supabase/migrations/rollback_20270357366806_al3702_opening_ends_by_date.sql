@@ -9,6 +9,10 @@ SET LOCAL lock_timeout = '5s';
 
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.database_identity()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al3702: roll back 20270357366840 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT 1 FROM private.accounting_entries) THEN
     RAISE EXCEPTION 'the books hold entries; repair forward instead'
       USING ERRCODE = '23514';

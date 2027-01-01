@@ -9,11 +9,13 @@ import type {
   RefundReview,
   ReviewedRefund,
 } from "../../../../../packages/api/src/admin/accounting/refund-releases-answer";
+import type { ReleaseSummary } from "../../../../../packages/api/src/admin/accounting/releases-answer";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
   CHECKED,
   CHOOSING,
   CHOSEN,
+  DETAIL,
   MADE,
   NOTHING_LEFT,
   OTHER_SHA,
@@ -66,7 +68,7 @@ describe("AL-1091: the release of refunds", () => {
     answers.review = reviewed(NOTHING_LEFT);
     answers.list = listed(MADE);
     click(view, "Release and post");
-    await view.findByText("No refunds to release.");
+    await view.findByText("No refunds or disputes to release.");
     expect(sent.mock.calls).toEqual([
       [
         {
@@ -79,9 +81,9 @@ describe("AL-1091: the release of refunds", () => {
       ],
     ]);
     await waitFor(() => {
-      expect(document.activeElement?.textContent).toBe("Refunds");
+      expect(document.activeElement?.textContent).toBe("Refunds and disputes");
     });
-    expect(view.getByText("The refunds are posted")).toBeTruthy();
+    expect(view.getByText("The refunds and disputes are posted")).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
   });
 
@@ -90,7 +92,7 @@ describe("AL-1091: the release of refunds", () => {
     answers.review = lost;
     answers.list = lost;
     click(view, "Release and post");
-    await view.findByText("The refunds are posted");
+    await view.findByText("The refunds and disputes are posted");
     expect(view.getByText(/couldn’t load the change/u)).toBeTruthy();
   });
 
@@ -108,7 +110,7 @@ describe("AL-1091: the release of refunds", () => {
       { reviewSha256: OTHER_SHA },
       "Step 1 of 2: What happened",
     ],
-    ["no refund at all", NOTHING_LEFT, "No refunds to release."],
+    ["no refund at all", NOTHING_LEFT, "No refunds or disputes to release."],
   ] as const)(
     "keeps what a person wrote when the review changed to %s, asks them to look again and sends nothing",
     async (_, extra, place) => {
@@ -316,7 +318,7 @@ describe("AL-1091: the release of refunds", () => {
     expect(says(view)).not.toContain("$99.00");
     expect(view.queryByText("Changed since you looked")).toBeNull();
     answer(undefined);
-    await view.findByText("The refunds are posted");
+    await view.findByText("The refunds and disputes are posted");
   });
 
   it("forgets the choices of a person after their release", async () => {
@@ -335,7 +337,7 @@ describe("AL-1091: the release of refunds", () => {
     answers.review = reviewed(NOTHING_LEFT);
     answers.list = listed(MADE);
     click(view, "Release and post");
-    await view.findByText("No refunds to release.");
+    await view.findByText("No refunds or disputes to release.");
     await waitFor(() => {
       expect(asked.mock.lastCall?.[0]).toMatchObject({ refunds: [] });
     });
@@ -367,7 +369,7 @@ describe("AL-1091: the release of refunds", () => {
     answers.review = reviewed(NOTHING_LEFT);
     answers.list = listed(MADE);
     await refresh();
-    await view.findByText("The refunds are posted");
+    await view.findByText("The refunds and disputes are posted");
     expect(view.queryByRole("form")).toBeNull();
   });
 
@@ -382,7 +384,7 @@ describe("AL-1091: the release of refunds", () => {
       view.getByRole("heading", { name: /^Step 2 of 2/u }),
     );
     expect(says(view)).toContain(
-      "You can’t release refunds any more. Finance staff and administrators of this organization can.",
+      "You can’t release refunds and disputes any more. Finance staff and administrators of this organization can.",
     );
   });
 
@@ -391,7 +393,7 @@ describe("AL-1091: the release of refunds", () => {
     const view = await writing();
     expect(view.getByLabelText(CHECKED).hasAttribute("required")).toBe(true);
     expect(view.getByRole("form").textContent).toContain(
-      "February 2026 is soft closed. You may still release refunds into it.",
+      "February 2026 is soft closed. You may still release refunds and disputes into it.",
     );
   });
 });
@@ -405,6 +407,7 @@ describe("AL-1091: a release of refunds in the list", () => {
       refundTotals: {
         refunded: { refunds: 2, amount: 5000 },
         returned: { refunds: 1, amount: 3000 },
+        disputes: [],
       },
     });
 
@@ -432,7 +435,7 @@ describe("AL-1091: a release of refunds in the list", () => {
     fireEvent.click(
       await view.findByRole("button", { name: "Show release 2" }),
     );
-    await view.findByText(/^1 entry, one for each refund$/u);
+    await view.findByText(/^1 entry, one for each refund or dispute$/u);
     expect(says(view)).toContain("February 2026: 1 refund, $25.00Released");
     expect(says(view)).toContain("In this release: 1 refund, $25.00.");
     expect(says(view)).toContain(
@@ -448,5 +451,55 @@ describe("AL-1091: a release of refunds in the list", () => {
         name: "Show entry of February 1, 2026, refund of $25.00",
       }),
     ).toBeTruthy();
+  });
+
+  it("shows the steps of a dispute it holds, with what each one is", async () => {
+    const [first] = DETAIL.refunds;
+
+    if (!first) {
+      throw new Error("Expected a refund in the release");
+    }
+
+    const made: ReleaseSummary = {
+      ...MADE,
+      refundTotals: {
+        refunded: { refunds: 0, amount: 0 },
+        returned: { refunds: 0, amount: 0 },
+        disputes: [{ event: "dispute_lost", steps: 1, amount: 2500 }],
+      },
+    };
+
+    answers.list = listed(made);
+    answers.detail = {
+      ...DETAIL,
+      ...made,
+      refunds: [
+        {
+          ...first,
+          event: "dispute_lost",
+          dispute: {
+            id: "dispute-one",
+            step: 2,
+            disputed: 2500,
+            aboveTheGift: 0,
+          },
+        },
+      ],
+    };
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <Releases legalEntityId={ENTITY} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(
+      await view.findByRole("button", { name: "Show release 2" }),
+    );
+    await view.findByText(/^1 entry, one for each refund or dispute$/u);
+    expect(says(view)).toContain("In this release: 1 lost dispute, $25.00.");
+    expect(says(view)).toContain(
+      "Lost dispute of $25.00, from the gift of January 5, 2026: lost January 20, 2026, in the books February 1, 2026",
+    );
   });
 });

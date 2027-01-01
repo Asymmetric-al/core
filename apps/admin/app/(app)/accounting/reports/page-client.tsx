@@ -23,6 +23,7 @@ import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
 import { isNoAccess } from "../accounting-api";
+import { ReportsHeldNotice } from "../book-check";
 import { ACCOUNTING_BLOCKS, NoAccess } from "../doorway-states";
 import { Moment, useDayName, useMonthName } from "../moment";
 import { ReadingFailed } from "../reading-failed";
@@ -305,6 +306,7 @@ function Reports({
       }
     >
       <div className="flex flex-col gap-6">
+        <ReportsHeldNotice />
         <ReportLinks address={address} />
         {books ? (
           <ReportChoices

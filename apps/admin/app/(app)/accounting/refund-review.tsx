@@ -10,21 +10,17 @@ import type {
 import type { Shortfall } from "@asym/api/admin/accounting/releases-answer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
 import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { focusSoon } from "./books-form";
-import { ChangeForm } from "./change-form";
-import { ChangedNotice } from "./changed-notice";
 import { ChoiceField } from "./choice-field";
-import { oneLine } from "./entries-words";
 import { Day, useMonthName } from "./moment";
 import {
+  HAPPENED,
   REFUND_NAMES,
   STATE_WORDS,
   TREATMENT_WORDS,
+  aboveInWords,
   effectInWords,
   listedRefund,
   refundChanges,
@@ -34,8 +30,8 @@ import {
   whyLeftOut,
 } from "./refund-words";
 import { GiftOf, RecordedLines } from "./release-lines";
-import { Held } from "./release-review";
 import { inMoney } from "./release-words";
+import { ReviewSteps, isSettling } from "./review-steps";
 
 import type { RefundReleaseAsked } from "./releases-api";
 import type { Sending } from "./use-change";
@@ -137,6 +133,7 @@ function RefundItem({
   const { event, amount, currency, state, accountingDate } = refund;
   const { happenedOn, recordedOn } = refund;
   const why = state === "in" ? null : whyLeftOut(refund, openingDate);
+  const above = aboveInWords(refund);
   const asks = state === "choose" || chosen !== undefined;
 
   return (
@@ -154,8 +151,7 @@ function RefundItem({
         {happenedOn ? (
           <>
             {" "}
-            The money {event === "refund" ? "went" : "came"} back{" "}
-            <Day on={happenedOn} />.
+            {HAPPENED[event]} <Day on={happenedOn} />.
           </>
         ) : null}
         {recordedOn ? (
@@ -184,6 +180,7 @@ function RefundItem({
           </span>
         </p>
       ) : null}
+      {above ? <p>{above}</p> : null}
       {asks && mayChoose && refund.treatments.length > 0 ? (
         <MonthChoice
           refund={refund}
@@ -209,7 +206,7 @@ function RefundList({
 }) {
   return (
     <ul
-      aria-label="Refunds not released yet"
+      aria-label="Refunds and disputes not released yet"
       className="flex flex-col divide-y divide-border"
     >
       {review.refunds.map((refund) => (
@@ -227,19 +224,17 @@ function RefundList({
   );
 }
 
-function Recorded({
-  review,
-  currency,
-}: {
-  review: RefundReview;
-  currency: string;
-}) {
+const currencyOf = ({ refunds }: RefundReview) => refunds[0]?.currency ?? "usd";
+
+function Recorded({ review }: { review: RefundReview }) {
   const { policyVersion, correctionVersion, mappingVersion } = review;
+  const currency = currencyOf(review);
 
   return (
     <>
+      <Shortfalls shortfalls={review.shortfalls} currency={currency} />
       <p className="text-sm text-muted-foreground">
-        Each refund becomes one entry in your books, in the fund its gift went
+        Each of these becomes one entry in your books, in the fund its gift went
         to. The entry of the gift stays as it is.
       </p>
       <RecordedLines
@@ -257,20 +252,30 @@ function Recorded({
   );
 }
 
-const STEPS = ["What happened", "How it will be recorded"] as const;
+const WORDS = {
+  what: "refunds and disputes",
+  nothing: "No refunds or disputes to release.",
+  posts:
+    "It posts these refunds and disputes to your books, one entry for each, with the accounts and funds you see here.",
+  privacy:
+    "Your team and your accountant will see this. Don’t name a donor or a missionary here.",
+};
 
 const givenChoices = (refunds: readonly ReviewedRefund[]): RefundChoice[] =>
   refunds.map(({ refundId, treatment }) => ({ refundId, treatment }));
 
+function includedWords(review: RefundReview) {
+  const included = refundsIn(review);
+
+  return included.length === 0 ? null : refundsInWords(included);
+}
+
 export function RefundReviewSteps({
   review,
-  checking,
   choices,
   onChoose,
   onCheck,
-  sending,
-  onStartOver,
-  children,
+  ...steps
 }: {
   review: RefundReview;
   checking: boolean;
@@ -281,189 +286,41 @@ export function RefundReviewSteps({
   onStartOver: () => void;
   children?: ReactNode;
 }) {
-  const id = useId();
-  const monthName = useMonthName();
-  const heading = useRef<HTMLHeadingElement>(null);
-  const [seen, setSeen] = useState(review);
-  const [step, setStep] = useState<0 | 1>(0);
-  const [asking, setAsking] = useState(false);
-  const [reason, setReason] = useState("");
-  const settling = sending.pending || sending.stored !== null;
-  const atRecorded = step === 1;
-
-  const changed =
-    atRecorded && !settling && seen.reviewSha256 !== review.reviewSha256;
-
-  const shown = atRecorded && (settling || changed) ? seen : review;
-  const included = refundsIn(shown);
-  const { reviewSha256, periodStart } = shown;
-  const currency = shown.refunds[0]?.currency ?? "usd";
-  const month = periodStart ? monthName(periodStart) : "";
-  const chosen = included.some(({ refundId }) => choices.has(refundId));
-
-  const formOpen =
-    asking && atRecorded && shown.mayRelease && reviewSha256 !== null;
-
-  const mayNoLonger = asking && atRecorded && !shown.mayRelease;
-
-  useEffect(() => {
-    if (mayNoLonger) {
-      heading.current?.focus();
-    }
-  }, [mayNoLonger]);
-
-  const goTo = (next: 0 | 1) => {
-    onStartOver();
-    setStep(next);
-    setAsking(false);
-    focusSoon(heading);
-
-    if (step === 0) {
-      setSeen(review);
-      onCheck(review.periodStart);
-    }
-  };
-
-  const release = () => {
-    if (reviewSha256 === null || (changed && !asking)) {
-      return null;
-    }
-
-    if (!shown.mayRelease) {
-      return (
-        <p id={`${id}-who`} className="text-sm text-muted-foreground">
-          {asking
-            ? "You can’t release refunds any more. Finance staff and administrators of this organization can."
-            : "Finance staff and administrators of this organization can release refunds."}
-        </p>
-      );
-    }
-
-    return asking ? (
-      <ChangeForm
-        id={`${id}-release`}
-        title={`Release and post into ${month}: ${refundsInWords(included)}?`}
-        description={`${
-          shown.periodState === "soft_closed"
-            ? `${month} is soft closed. You may still release refunds into it. `
-            : ""
-        }You can’t undo this. It posts these refunds to your books, one entry for each, with the accounts and funds you see here.`}
-        reasonLabel={
-          chosen
-            ? "What did you check, and why do they go into this month?"
-            : "What did you check?"
-        }
-        reasonDescription="Your team and your accountant will see this. Don’t name a donor or a missionary here."
-        submitLabel="Release and post"
-        pendingLabel="Posting…"
-        held={changed}
-        reasonKept={[reason, setReason]}
-        sending={{ ...sending, stored: null }}
-        problems={[]}
-        changeOf={(checked) => ({
-          legalEntityId: shown.legalEntityId,
-          refunds: givenChoices(included),
-          reviewSha256,
-          reason: oneLine(checked),
-        })}
-        onCancel={() => goTo(1)}
-      >
-        {children}
-      </ChangeForm>
-    ) : (
-      <Button
-        className="self-start"
-        onClick={() => {
-          onStartOver();
-          setAsking(true);
-        }}
-      >
-        Release and post these refunds
-      </Button>
-    );
-  };
-
-  if (step === 0 && review.refunds.length === 0) {
-    return (
-      <>
-        {children}
-        <p ref={heading} tabIndex={-1} className="text-sm outline-none">
-          No refunds to release.
-        </p>
-      </>
-    );
-  }
-
   return (
-    <div className="flex flex-col gap-4">
-      <Held blocks={review.blocks} blocked={REFUND_RELEASE_BLOCKED} />
-      {changed ? (
-        <ChangedNotice
-          parts={refundChanges(seen, review)}
-          otherwise="Something about these refunds changed."
-          counted={refundsCounted}
-          takesFocus={asking}
-          quiet={Boolean(children)}
-          onReviewAgain={() => goTo(0)}
-        />
-      ) : null}
-      {formOpen ? null : children}
-      <h3
-        ref={heading}
-        tabIndex={-1}
-        aria-describedby={mayNoLonger ? `${id}-who` : undefined}
-        className="text-base font-medium outline-none"
-      >
-        <span className="text-muted-foreground">
-          Step {atRecorded ? 2 : 1} of 2:
-        </span>{" "}
-        {STEPS[step]}
-      </h3>
-      {atRecorded ? (
+    <ReviewSteps<RefundReview, RefundReleaseAsked>
+      {...steps}
+      review={review}
+      anything={review.refunds.length > 0}
+      included={includedWords}
+      words={WORDS}
+      checkedOf={(shown) =>
+        refundsIn(shown).some(({ refundId }) => choices.has(refundId))
+          ? "What did you check, and why do they go into this month?"
+          : "What did you check?"
+      }
+      blocked={REFUND_RELEASE_BLOCKED}
+      counted={refundsCounted}
+      changesOf={refundChanges}
+      happened={
         <>
-          {changed ? null : (
-            <>
-              <Shortfalls shortfalls={shown.shortfalls} currency={currency} />
-              <Recorded review={shown} currency={currency} />
-            </>
-          )}
-          {release()}
-          {formOpen || changed ? null : (
-            <Button
-              variant="outline"
-              className="self-start"
-              onClick={() => goTo(0)}
-            >
-              Back to what happened
-            </Button>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="text-sm">
-            {included.length > 0
-              ? `In this release, into ${month}: ${refundsInWords(included)}.`
-              : "None of these refunds can be released now."}
-          </p>
           <RefundList
             review={review}
             choices={choices}
-            disabled={settling}
+            disabled={isSettling(steps.sending)}
             onChoose={onChoose}
           />
-          <Shortfalls shortfalls={review.shortfalls} currency={currency} />
-          {included.length > 0 ? (
-            <Button
-              className="self-start"
-              disabled={checking}
-              focusableWhenDisabled
-              onClick={() => goTo(1)}
-            >
-              {checking ? "Checking…" : "Next: how it will be recorded"}
-            </Button>
-          ) : null}
+          <Shortfalls
+            shortfalls={review.shortfalls}
+            currency={currencyOf(review)}
+          />
         </>
-      )}
-    </div>
+      }
+      recorded={Recorded}
+      askedOf={(shown, reviewed) => ({
+        ...reviewed,
+        refunds: givenChoices(refundsIn(shown)),
+      })}
+      onCheck={({ periodStart }) => onCheck(periodStart)}
+    />
   );
 }

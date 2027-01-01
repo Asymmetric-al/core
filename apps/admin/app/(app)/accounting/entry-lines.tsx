@@ -14,11 +14,7 @@ import {
 import { inDollars } from "./amounts";
 import { RESTRICTION_WORDS, expenseWords } from "./entries-words";
 import { useDayName } from "./moment";
-import {
-  NAMELESS_FUND,
-  restrictionLabel,
-  wordsFor,
-} from "./restrictions-words";
+import { NAMELESS_FUND, restrictionLabel } from "./restrictions-words";
 import { useTermsShown } from "./use-restrictions";
 
 import type {
@@ -72,10 +68,7 @@ function LineRow({
   const which =
     fundId === null || restrictionKey === null
       ? null
-      : restrictionLabel(
-          { restrictionKey, purpose: null },
-          wordsFor(terms, { fundId, restrictionKey }),
-        );
+      : restrictionLabel({ fundId, restrictionKey, purpose: null }, terms);
 
   return (
     <TableRow>

@@ -343,7 +343,7 @@ export async function stored(db: Client, org: Pick<Org, "tenant">) {
   };
 }
 
-type PlantedLine = {
+export type PlantedLine = {
   account: { id: string; accountRole: string };
   fund: string;
   missionary?: string;

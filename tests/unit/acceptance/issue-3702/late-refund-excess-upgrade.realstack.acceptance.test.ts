@@ -8,14 +8,14 @@ import {
   inTx,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readRows } from "../issue-2681/postgres-result";
-import { undoing } from "./books-files";
+import { filesFrom, undoing } from "./books-files";
 import { upgradeKit } from "./dispute-upgrade-harness";
 import { reference } from "./settle-message-harness";
 import type { MessageGift } from "./settle-message-harness";
 
 const day = (number: number) => 1_760_000_000 + number * 86_400;
 
-const THIS = ["20270357366807_al3702_late_refund_excess.sql"];
+const SINCE = filesFrom("20270357366807_al3702_late_refund_excess.sql");
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -31,9 +31,9 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => endClean(db));
 
-    const older = () => kit.migrate(undoing(THIS));
+    const older = () => kit.migrate(undoing(SINCE));
 
-    const upgrade = () => kit.migrate(THIS);
+    const upgrade = () => kit.migrate(SINCE);
 
     const takes = async (f: MessageGift) =>
       readRows(

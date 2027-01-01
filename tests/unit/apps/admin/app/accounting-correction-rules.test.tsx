@@ -256,7 +256,7 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
     expect(
       view.getByText(/Review them with your accountant/u).textContent,
     ).toContain(
-      "Refunds and failed refunds follow these rules when you release them. Lost disputes, corrected gifts and late gifts aren’t recorded in your books yet.",
+      "Refunds and disputes follow these rules when you release them. Corrected gifts and late gifts aren’t recorded in your books yet.",
     );
 
     for (const words of [
