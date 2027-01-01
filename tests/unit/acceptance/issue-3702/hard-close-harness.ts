@@ -16,9 +16,9 @@ import { filesFrom } from "./books-files";
 import type { Org } from "./chart-of-accounts-harness";
 import { rowsIn } from "./openings-harness";
 
-export const HARD_CLOSE_MIGRATION = "20270357366894_al3702_hard_close.sql";
+export const HARD_CLOSE_MIGRATION = "20270357366908_al3702_hard_close.sql";
 
-export const YEAR_END_MIGRATION = "20270357366895_al3702_year_end_close.sql";
+export const YEAR_END_MIGRATION = "20270357366909_al3702_year_end_close.sql";
 
 export const CLOSE_MIGRATIONS = filesFrom(HARD_CLOSE_MIGRATION);
 
