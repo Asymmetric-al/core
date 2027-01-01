@@ -666,14 +666,23 @@ describe("PageStructureWorkspace", () => {
     expect(screen.getAllByRole("link")).toHaveLength(100);
     expect(screen.getByText("112 remaining")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    const next = screen.getByRole("button", { name: "Next results" });
+    next.focus();
+    fireEvent.click(next);
     await waitFor(() => expect(batches).toEqual([100, 100]));
+    expect(document.activeElement).toBe(screen.getAllByRole("link")[0]);
     expect(screen.getByText("24 remaining")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    next.focus();
+    fireEvent.click(next);
     await waitFor(() => expect(batches).toEqual([100, 100, 28]));
-    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Previous results" }));
+    expect(document.activeElement).toBe(screen.getAllByRole("link")[0]);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+
+    const previous = screen.getByRole("button", { name: "Previous results" });
+    previous.focus();
+    fireEvent.click(previous);
     expect(screen.getByText("24 remaining")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getAllByRole("link")[0]);
   });
 
   async function reorderUnderTeam() {
@@ -1466,6 +1475,44 @@ describe("PageStructureWorkspace", () => {
 });
 
 describe("PageStructureList", () => {
+  it("focuses the first page of each search window in both directions", async () => {
+    const pages = Array.from({ length: 150 }, (_, index) => ({
+      ...TEAM_PAGE,
+      id: String(index),
+      title: `Report ${String(index + 1).padStart(3, "0")}`,
+      slug: `report-${index + 1}`,
+      parentPage: null,
+    }));
+
+    render(
+      <PageStructureList
+        pages={pages}
+        positions={new Map()}
+        onMovePage={vi.fn<() => void>()}
+        onReorder={vi.fn<() => void>()}
+      />,
+    );
+
+    const search = screen.getByRole("searchbox");
+    search.focus();
+    fireEvent.change(search, { target: { value: "Report" } });
+    const next = await screen.findByRole("button", { name: "Next results" });
+    const previous = screen.getByRole("button", { name: "Previous results" });
+    expect(document.activeElement).toBe(search);
+    next.focus();
+    fireEvent.click(next);
+    expect(document.activeElement).toBe(screen.getByText("Report 101"));
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+    next.focus();
+    expect(document.activeElement).toBe(next);
+    previous.focus();
+    fireEvent.click(previous);
+    expect(document.activeElement).toBe(screen.getByText("Report 001"));
+    expect(previous.getAttribute("aria-disabled")).toBe("true");
+    previous.focus();
+    expect(document.activeElement).toBe(previous);
+  });
+
   it("finds titles and full addresses under collapsed ancestors, counts only hits and restores the tree", async () => {
     const people = ["North", "South"].map((title) => ({
       ...TEAM_PAGE,

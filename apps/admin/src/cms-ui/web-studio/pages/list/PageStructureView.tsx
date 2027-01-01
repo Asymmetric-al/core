@@ -202,6 +202,7 @@ function levelNavLabel(direction: "Previous" | "Next", count: number): string {
 }
 
 type StructureLevelProps = {
+  firstLink?: StructureLinkProps["ref"];
   levels?: ReadonlyMap<string | null, readonly PageTreeNode[]>;
   nodes: readonly PageTreeNode[];
   parentId: string | null;
@@ -228,6 +229,7 @@ type StructureLevelProps = {
 };
 
 function StructureLevel({
+  firstLink,
   levels,
   nodes,
   parentId,
@@ -302,6 +304,7 @@ function StructureLevel({
                   )}
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     {renderLink({
+                      ref: node === slice[0] ? firstLink : undefined,
                       href: `/web-studio/collections/pages/${encodeURIComponent(node.id)}`,
                       className:
                         "text-sm font-medium text-foreground underline-offset-4 wrap-anywhere hover:underline",
@@ -662,6 +665,21 @@ export function PageStructureList({
   const announce = useStatusAnnouncer();
   const result = useMemo(() => searchPageTree(roots, query), [roots, query]);
   const [searchPage, setSearchPage] = useState(0);
+  const firstResult = useRef<HTMLAnchorElement>(null);
+  const focusResults = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (focusResults.current === searchPage) {
+      focusResults.current = null;
+      firstResult.current?.focus();
+    }
+  }, [searchPage]);
+
+  function changeSearchPage(next: number) {
+    onSearchChange?.();
+    focusResults.current = next;
+    setSearchPage(next);
+  }
 
   const [searchExpanded, setSearchExpanded] = useState<Set<string> | null>(
     null,
@@ -830,6 +848,7 @@ export function PageStructureList({
         ) : null}
       </div>
       <StructureLevel
+        firstLink={firstResult}
         levels={result?.levels}
         nodes={nodes}
         parentId={null}
@@ -852,23 +871,24 @@ export function PageStructureList({
             variant="outline"
             size="sm"
             disabled={!index}
-            onClick={() => setSearchPage(index - 1)}
+            focusableWhenDisabled
+            onClick={() => changeSearchPage(index - 1)}
           >
             Previous results
           </Button>
           {batch.end < count ? (
-            <>
-              <span>{count - batch.end} remaining</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setSearchPage(index + 1)}
-              >
-                Show more
-              </Button>
-            </>
+            <span>{count - batch.end} remaining</span>
           ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={batch.end >= count}
+            focusableWhenDisabled
+            onClick={() => changeSearchPage(index + 1)}
+          >
+            Next results
+          </Button>
         </div>
       ) : null}
     </>

@@ -1241,6 +1241,11 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         parentPage: root,
       },
       { id: randomUUID(), title: "Events", slug: "events" },
+      ...Array.from({ length: 150 }, (_, index) => ({
+        id: randomUUID(),
+        title: `Report ${String(index + 1).padStart(3, "0")}`,
+        slug: `report-${index + 1}`,
+      })),
     ];
 
     await page.route("**/web-studio/api/pages?*", (route) => {
@@ -1251,10 +1256,15 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         return route.continue();
       }
 
+      const docs = site === main ? firstPages : otherPages;
+      const number = Number(params.get("page"));
+      const limit = Number(params.get("limit"));
+
       return route.fulfill({
         json: {
-          docs: site === main ? firstPages : otherPages,
-          hasNextPage: false,
+          docs: docs.slice((number - 1) * limit, number * limit),
+          hasNextPage: number * limit < docs.length,
+          nextPage: number + 1,
         },
       });
     });
@@ -1299,6 +1309,23 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
     await expect(page.getByRole("menuitem", { name: "Move up" })).toBeEnabled();
     await page.keyboard.press("Escape");
     await expect(child).toBeVisible();
+
+    const search = tree.getByRole("searchbox", {
+      name: "Search page structure",
+    });
+
+    await search.fill("Report");
+    const next = tree.getByRole("button", { name: "Next results" });
+    const previous = tree.getByRole("button", { name: "Previous results" });
+
+    await expect(tree.getByText("Showing 1–100 of 150 pages")).toBeVisible();
+    await expect(search).toBeFocused();
+    await next.press("Enter");
+    await expect(tree.getByRole("link", { name: "Report 101" })).toBeFocused();
+    await expect(next).toBeDisabled();
+    await previous.press("Enter");
+    await expect(tree.getByRole("link", { name: "Report 001" })).toBeFocused();
+    await expect(previous).toBeDisabled();
   });
 
   test("resumes a large SQL branch after reload and publishes by keyboard at 320px", async ({
