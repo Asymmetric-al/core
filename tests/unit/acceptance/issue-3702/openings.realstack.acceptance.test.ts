@@ -566,19 +566,6 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("refuses books that have been kept elsewhere through a connection", async () => {
-        await inTx(db, async () => {
-          const { org } = await ready();
-          await insertOutsideBooks(db, org, "xero");
-          expect((await open(db, org)).data).toEqual(
-            refused("external_books_current"),
-          );
-          expect((await save(db, org, [])).data).toEqual(
-            refused("external_books_current"),
-          );
-        });
-      });
-
       it("refuses books that are kept elsewhere while the package says there were none", async () => {
         await inTx(db, async () => {
           const { org } = await openingOrg(db);

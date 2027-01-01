@@ -25,9 +25,27 @@ export const UNCHANGED =
 export const SUPPORT_SOURCES = `${API}/support-sources`;
 export const PUBLICATION = `${API}/publication`;
 export const EXPENSE_PROGRAM = `${API}/expense-program`;
+export const SUBMITTED_EXPENSES = `${API}/expenses`;
+export const REIMBURSEMENTS = `${API}/reimbursements`;
+export const OWN_EXPENSES = "/api/missionary/expenses";
 export const NOT_STARTED = "Field Accounts haven’t started yet";
 
 export const TABLES = [
+  "reimbursement_payment_coverage",
+  "external_payment_occurrences",
+  "reimbursement_handoff_coverage",
+  "reimbursement_execution_claims",
+  "reimbursement_package_items",
+  "reimbursement_packages",
+  "reimbursement_obligations",
+  "approved_expense_snapshots",
+  "expense_card_findings",
+  "expense_decisions",
+  "expense_draft_closures",
+  "expense_submissions",
+  "expense_claim_items",
+  "expense_claim_versions",
+  "expense_claims",
   "field_support_update_choices",
   "field_account_publications",
   "expense_program_versions",

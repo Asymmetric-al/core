@@ -777,6 +777,36 @@ describe("AL-3702: the way into an opening with its own balances", () => {
     expect(view.getByText("Preparation not confirmed")).toBeTruthy();
   });
 
+  it("prepares and goes on while a company still keeps the books, and knows that there are other books", async () => {
+    world.books = {
+      state: "external",
+      kind: "xero",
+      refusal: "external_books_current",
+      earlierActivity: ["books"],
+    };
+    const view = await section();
+    click(view, "Prepare opening balances");
+    await view.findByRole("button", { name: "Save answers" });
+    choose(view, "Which accounting basis will the books use?", "Accrual");
+    choose(view, "Which currency will the books use?", "U.S. dollars");
+    choose(
+      view,
+      "Does it hold, owe or expect money in another currency?",
+      "No",
+    );
+    choose(view, "Does it have field offices?", "No field offices");
+    await pick(view, /month/iu, "January");
+    choose(view, "On which day should the books open?", "January 1, 2027");
+    click(view, "Save answers");
+
+    await view.findByRole("heading", { name: /^Balances on/u });
+    expect(lastSent()).toMatchObject({ answers: { outsideBooks: "exist" } });
+    expect(view.getByText("Kept in Xero")).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: "Abandon preparation" }),
+    ).toBeTruthy();
+  });
+
   it("isn't offered to a person who can only look, nor for books Core already holds", async () => {
     world.capabilities = ["accounting.view"];
     const looking = await section();

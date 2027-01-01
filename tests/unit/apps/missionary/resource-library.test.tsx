@@ -111,8 +111,16 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.stubGlobal("fetch", (route: string) => {
+  vi.stubGlobal("fetch", (route: string, init: RequestInit = {}) => {
     asked.push(route);
+
+    if (
+      route === "/api/missionary/expenses" &&
+      init.method === "GET" &&
+      new Headers(init.headers).get("x-asym-expense-view") === "entry"
+    ) {
+      return Promise.resolve(Response.json({ state: "not_found" }));
+    }
 
     if (route === "/api/missionary/starting-guide/entry") {
       return Promise.resolve(answers.guide());

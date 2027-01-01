@@ -38,6 +38,8 @@ const WIDTH = 4;
 
 const RELEASED = "Released from donor restrictions";
 
+const MOVED = "Moved between funds";
+
 const COLUMNS = [
   RESTRICTION_COLUMNS.without_donor_restrictions,
   RESTRICTION_COLUMNS.with_donor_restrictions,
@@ -81,6 +83,7 @@ function FundTable({
 }) {
   const funds = activitiesByFund(report);
   const showsReleases = funds.some(({ releases }) => releases.cents !== 0);
+  const showsTransfers = funds.some(({ transfers }) => transfers.cents !== 0);
 
   return (
     <ReportTable
@@ -89,47 +92,56 @@ function FundTable({
       columns={[
         "Income",
         ...(showsReleases ? [RELEASED] : []),
+        ...(showsTransfers ? [MOVED] : []),
         "Expenses",
         "Change",
         "Net assets at the end",
       ]}
     >
       <TableBody>
-        {funds.map(({ fund, income, releases, expenses, change, end }) => {
-          const name = names.get(fund.fundId) ?? "";
+        {funds.map(
+          ({ fund, income, releases, transfers, expenses, change, end }) => {
+            const name = names.get(fund.fundId) ?? "";
 
-          return (
-            <TableRow key={fund.fundId}>
-              <RowHead>
-                <Link
-                  href={hrefOf(fund.fundId)}
-                  className="inline-block py-1 underline underline-offset-4 print:no-underline"
-                >
-                  {name}
-                </Link>
-                {fund.closed ? (
-                  <>
-                    {" "}
-                    <Badge variant="outline">Closed</Badge>
-                  </>
+            return (
+              <TableRow key={fund.fundId}>
+                <RowHead>
+                  <Link
+                    href={hrefOf(fund.fundId)}
+                    className="inline-block py-1 underline underline-offset-4 print:no-underline"
+                  >
+                    {name}
+                  </Link>
+                  {fund.closed ? (
+                    <>
+                      {" "}
+                      <Badge variant="outline">Closed</Badge>
+                    </>
+                  ) : null}
+                </RowHead>
+                <FigureCell figure={income} label={`${name}, income`} />
+                {showsReleases ? (
+                  <FigureCell
+                    figure={releases}
+                    label={`${name}, ${inSentence(RELEASED)}`}
+                  />
                 ) : null}
-              </RowHead>
-              <FigureCell figure={income} label={`${name}, income`} />
-              {showsReleases ? (
+                {showsTransfers ? (
+                  <FigureCell
+                    figure={transfers}
+                    label={`${name}, ${inSentence(MOVED)}`}
+                  />
+                ) : null}
+                <FigureCell figure={expenses} label={`${name}, expenses`} />
+                <FigureCell figure={change} label={`${name}, change`} />
                 <FigureCell
-                  figure={releases}
-                  label={`${name}, ${inSentence(RELEASED)}`}
+                  figure={end}
+                  label={`${name}, net assets at the end`}
                 />
-              ) : null}
-              <FigureCell figure={expenses} label={`${name}, expenses`} />
-              <FigureCell figure={change} label={`${name}, change`} />
-              <FigureCell
-                figure={end}
-                label={`${name}, net assets at the end`}
-              />
-            </TableRow>
-          );
-        })}
+              </TableRow>
+            );
+          },
+        )}
       </TableBody>
       <TableFooter>
         <TableRow>
@@ -142,6 +154,12 @@ function FundTable({
             <FigureCell
               figure={shown.releasesTotal.total}
               label={`All funds, ${inSentence(RELEASED)}`}
+            />
+          ) : null}
+          {showsTransfers ? (
+            <FigureCell
+              figure={shown.transfersTotal.total}
+              label={`All funds, ${inSentence(MOVED)}`}
             />
           ) : null}
           <FigureCell
@@ -189,6 +207,11 @@ export function Activities({
         {shown.releases.length > 0 ? (
           <RowGroup title={RELEASED} width={WIDTH}>
             <Accounts rows={shown.releases} />
+          </RowGroup>
+        ) : null}
+        {shown.transfers.length > 0 ? (
+          <RowGroup title={MOVED} width={WIDTH}>
+            <Accounts rows={shown.transfers} />
           </RowGroup>
         ) : null}
         {shown.expenses.map(({ expenseFunction, accounts, columns }) => (

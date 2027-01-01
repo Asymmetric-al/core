@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-3702: moving money between two Funds asks under which key a restriction stands in the other Fund, whether a request is a transfer and which entry it is, whether its terms have to be compared, and what would refuse it, all through postgres-owned private invokers that write nothing. Each reads with the guard's own rights, so only the entered organization, and answers keys, ids, amounts and codes. None reads the text or the seal of an entry."
+  ],
+  "entries": [
+    "private.native_moved_restriction(uuid,text,uuid) EXECUTE",
+    "private.native_transfer_compares(uuid,uuid,bigint,jsonb) EXECUTE",
+    "private.native_transfer_entry(jsonb) EXECUTE",
+    "private.native_transfer_problems(private.accounting_entries,jsonb,boolean,tenant_guard.command_context) EXECUTE"
+  ]
+}

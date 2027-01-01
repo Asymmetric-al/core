@@ -11,14 +11,14 @@ import {
   outcomeOf,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readRows } from "../issue-2681/postgres-result";
-import { undoing } from "./books-files";
+import { filesFrom, undoing } from "./books-files";
 import { upgradeKit } from "./dispute-upgrade-harness";
 import { reference } from "./settle-message-harness";
 import type { MessageGift } from "./settle-message-harness";
 
 const day = (number: number) => 1_760_000_000 + number * 86_400;
 
-const THIS = ["20270357366807_al3702_late_refund_excess.sql"];
+const SINCE = filesFrom("20270357366807_al3702_late_refund_excess.sql");
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -270,14 +270,14 @@ describe.skipIf(!ADMIN_URL)(
       "goes to the dispute of an older gift whose refund failed %s the upgrade",
       (when) =>
         inTx(db, async () => {
-          await kit.migrate(undoing(THIS));
+          await kit.migrate(undoing(SINCE));
           const { f, dispute, message, fail } = await refused();
 
           if (when === "before") {
             await fail();
           }
 
-          await kit.migrate(THIS);
+          await kit.migrate(SINCE);
 
           if (when === "after") {
             await fail();

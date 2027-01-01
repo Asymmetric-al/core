@@ -22,6 +22,6 @@ A new "on" locks the Legal Entity row for update before reading the program time
 
 No request role reads or writes `private.expense_program_versions`, the service role included. Triggers that stay on in replica mode refuse every change and removal of a row for every role. No row means the program is off.
 
-The four `private` functions are read-only invokers that run under the caller's own row security: which version counts on a day, the time zone those days are in, whether a program may be turned on (never in production, while nobody can decide about a claim), and why a staff assignment can't review.
+The four `private` functions are read-only invokers that run under the caller's own row security: which version counts on a day, the time zone those days are in, whether a program may be turned on (never in production, while an approved expense does not lower the support balance), and why a staff assignment can't review.
 
 The migration also checks the definition hash, owner and grants of `authz.assignment_capabilities(uuid)` before replacing it whole with the five expense capabilities added to `staff_finance`; its marks, owner and grants are unchanged.

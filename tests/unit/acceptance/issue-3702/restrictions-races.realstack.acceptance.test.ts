@@ -12,15 +12,29 @@ import {
   pidOf,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { posting, reversing, send } from "./accounting-entries-harness";
+import {
+  line,
+  posted,
+  posting,
+  reversing,
+  send,
+} from "./accounting-entries-harness";
 import {
   changing,
   month,
   send as sendPeriod,
 } from "./accounting-periods-harness";
+import { addFund } from "./chart-of-accounts-harness";
+import {
+  movedKey,
+  sendTransfer,
+  transferOf,
+  transferring,
+} from "./fund-transfers-harness";
 import {
   centsHeld,
   decideTerms,
+  entryWith,
   heldIn,
   readEvidence,
   received,
@@ -194,6 +208,90 @@ describe.skipIf(!ADMIN_URL)(
           await expect(centsHeld(db, org, wells)).resolves.toBe(40_010);
         });
       }));
+
+    it("800.00 of one restriction: a release of 500.00 and a transfer of 400.00 at once, in both orders", async () => {
+      const prepared = async (at: Scene) => {
+        const { books } = at;
+        const { org, relief } = books;
+        await db.query("BEGIN");
+        const well = await decideTerms(db, org, relief, "One well", "purpose");
+        await received(db, books, well, 80_000);
+        await posted(
+          db,
+          org,
+          entryWith(books, {
+            entry_date: month(-3),
+            reason: "Interest of the bank.",
+            lines: [
+              line(books.bank, relief, "debit", 100_000),
+              line(books.income, relief, "credit", 100_000, {
+                donor_restriction: "without_donor_restrictions",
+              }),
+            ],
+          }),
+        );
+        const other = await addFund(db, org);
+        await decideTerms(db, org, other, "Wells of others", "purpose");
+        await role(db, null);
+        await db.query("COMMIT");
+
+        return {
+          well,
+          there: { fund: other, key: movedKey(well) },
+          release: await commandFor(at, well, at.cost, 50_000),
+          transfer: await transferring(
+            at.s1,
+            org,
+            transferOf(books, well, other, 40_000),
+          ),
+        };
+      };
+
+      await scene(async (at) => {
+        const { org } = at.books;
+        const { well, there, release, transfer } = await prepared(at);
+        await expect(
+          race(
+            at,
+            async () => await sendRelease(at.s1, org, release),
+            async () => await sendTransfer(at.s2, org, transfer),
+          ),
+        ).resolves.toMatchObject([
+          APPLIED,
+          {
+            ...refusedBy("restriction_short"),
+            refusals: [{ amount: 30_000 }],
+          },
+        ]);
+        await inTx(db, async () => {
+          await expect(centsHeld(db, org, well)).resolves.toBe(30_000);
+          await expect(centsHeld(db, org, there)).rejects.toThrow(
+            "Expected the restriction",
+          );
+        });
+      });
+      await scene(async (at) => {
+        const { org } = at.books;
+        const { well, there, release, transfer } = await prepared(at);
+        await expect(
+          race(
+            at,
+            async () => await sendTransfer(at.s1, org, transfer),
+            async () => await sendRelease(at.s2, org, release),
+          ),
+        ).resolves.toMatchObject([
+          APPLIED,
+          {
+            ...refusedBy("restriction_short"),
+            refusals: [{ amount: 40_000 }],
+          },
+        ]);
+        await inTx(db, async () => {
+          await expect(centsHeld(db, org, well)).resolves.toBe(40_000);
+          await expect(centsHeld(db, org, there)).resolves.toBe(40_000);
+        });
+      });
+    });
 
     it("a release and the reversal of the one before it, in both orders", async () => {
       const prepared = async (at: Scene) => {

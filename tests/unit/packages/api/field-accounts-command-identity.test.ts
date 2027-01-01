@@ -150,6 +150,137 @@ const COMMANDS: [string, string, Command][] = [
       }),
   ],
   [
+    "save an expense",
+    "save_expense_claim",
+    (service, commandId) =>
+      service.saveOwnExpense({
+        supportAssignmentId: randomUUID(),
+        expectedVersion: 0,
+        incurredOn: TODAY,
+        merchant: "Corner Hardware",
+        businessPurpose: "Tools for the clinic roof",
+        currency: "usd",
+        amountMinor: 13_742,
+        paidByClaimant: true,
+        commandId,
+      }),
+  ],
+  [
+    "send an expense",
+    "submit_expense_claim",
+    (service, commandId) =>
+      service.sendOwnExpense({
+        claimId: randomUUID(),
+        expectedVersion: 1,
+        commandId,
+      }),
+  ],
+  [
+    "put an expense away",
+    "close_expense_draft",
+    (service, commandId) =>
+      service.putAwayOwnExpense({
+        claimId: randomUUID(),
+        expectedVersion: 1,
+        commandId,
+      }),
+  ],
+  [
+    "approve an expense",
+    "decide_expense_claim",
+    (service, commandId) =>
+      service.decideExpense({
+        submissionId: randomUUID(),
+        disposition: "approved",
+        commandId,
+      }),
+  ],
+  [
+    "reject an expense",
+    "decide_expense_claim",
+    (service, commandId) =>
+      service.decideExpense({
+        submissionId: randomUUID(),
+        disposition: "rejected",
+        note: "This was a personal purchase",
+        commandId,
+      }),
+  ],
+  [
+    "record what the organization's card paid of an expense",
+    "record_expense_card_payment",
+    (service, commandId) =>
+      service.disputeExpensePayer({
+        submissionId: randomUUID(),
+        claimId: randomUUID(),
+        version: 1,
+        paidBy: "organization_card",
+        status: "posted",
+        currency: "usd",
+        amountMinor: 3601,
+        commandId,
+      }),
+  ],
+  [
+    "prepare a reimbursement package",
+    "prepare_reimbursement_package",
+    (service, commandId) =>
+      service.prepareReimbursementPackage({
+        legalEntityId: randomUUID(),
+        amountIds: [randomUUID()],
+        commandId,
+      }),
+  ],
+  [
+    "release a reimbursement package",
+    "release_reimbursement_package",
+    (service, commandId) =>
+      service.releaseReimbursementPackage({
+        packageId: randomUUID(),
+        handedTo: "Payroll office",
+        method: "sent_file",
+        handedOn: TODAY,
+        reference: null,
+        commandId,
+      }),
+  ],
+  [
+    "record a payment",
+    "record_reimbursement_payment",
+    (service, commandId) =>
+      service.recordReimbursementPayment({
+        kind: "payment",
+        amounts: [{ amountId: randomUUID(), amountMinor: 13_742 }],
+        overpaidMinor: 0,
+        happenedOn: TODAY,
+        reference: "Transfer 4471",
+        commandId,
+      }),
+  ],
+  [
+    "record a returned payment",
+    "record_reimbursement_payment",
+    (service, commandId) =>
+      service.recordReimbursementPayment({
+        kind: "return",
+        recordId: randomUUID(),
+        amounts: [{ amountId: randomUUID(), amountMinor: 13_742 }],
+        happenedOn: TODAY,
+        reference: "Returned 4471",
+        commandId,
+      }),
+  ],
+  [
+    "correct a payment record",
+    "record_reimbursement_payment",
+    (service, commandId) =>
+      service.recordReimbursementPayment({
+        kind: "correction",
+        recordId: randomUUID(),
+        commandId,
+      }),
+  ],
+  [
     "choose who gets updates",
     "save_field_support_updates",
     (service, commandId) =>

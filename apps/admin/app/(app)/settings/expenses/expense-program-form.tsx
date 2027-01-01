@@ -214,8 +214,8 @@ function WhoCanSubmit() {
         .
       </p>
       <p>
-        Each person sends only their own expenses. The page where they do that
-        isn’t there yet.
+        Each person sends only their own expenses, on the page Expenses of the
+        missionary app.
       </p>
       <p className="text-muted-foreground">
         Staff without a support assignment, such as staff at the home office,
