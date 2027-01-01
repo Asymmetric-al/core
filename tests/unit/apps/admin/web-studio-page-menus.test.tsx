@@ -47,7 +47,10 @@ const menu = (
   live: livePlaces && livePlaces.length > 0,
   draft,
   livePlaces,
-  draftPlaces,
+  draftPlaces: draftPlaces.map((place, index) => ({
+    id: `${index}`,
+    ...place,
+  })),
 });
 
 const { payload, i18n } = await dashboardRequest();

@@ -169,8 +169,14 @@ export function MenuPositions({
       {menus.map((position) => {
         const { id, purpose, draftPlaces, label } = position;
         const name = MENU_NAMES[purpose];
-        const isInDraft = draftPlaces.length > 0;
-        const action = isInDraft ? "Show in the menu" : "Add to a menu";
+        const [draftPlace] = draftPlaces;
+        const action = draftPlace ? "Show in the menu" : "Add to a menu";
+
+        const request = new URLSearchParams(
+          draftPlace
+            ? { showPage: pageId, showLink: draftPlace.id }
+            : { addPage: pageId },
+        );
 
         const duplicate = menus.some(
           (other) => other.id !== id && other.purpose === purpose,
@@ -194,7 +200,7 @@ export function MenuPositions({
               <Link
                 id={actionId(id)}
                 className={buttonVariants({ size: "sm", variant: "outline" })}
-                href={`/web-studio/collections/navigation/${id}?${isInDraft ? "showPage" : "addPage"}=${pageId}`}
+                href={`/web-studio/collections/navigation/${id}?${request}`}
                 aria-label={`${action} — ${title}`}
                 onClick={() => rememberMenu(id)}
               >

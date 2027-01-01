@@ -20,6 +20,7 @@ const label = z
   .transform((value) => value?.trim() ?? "");
 
 const link = z.object({
+  id: z.string(),
   label,
   page: z.guid().nullish(),
   href: z.string().trim().nullish(),
@@ -151,7 +152,11 @@ export function createMenuPlacementsEndpoint({
                 ? chosen === pageId
                 : Boolean(href && addresses?.has(href)),
             )
-            .map((item) => ({ group: item.group, label: item.label }));
+            .map((item) => ({
+              id: item.id,
+              group: item.group,
+              label: item.label,
+            }));
 
           const livePlaces = liveMenus
             ? (liveMenus.find((item) => item.menuId === doc.id)?.places ?? [])

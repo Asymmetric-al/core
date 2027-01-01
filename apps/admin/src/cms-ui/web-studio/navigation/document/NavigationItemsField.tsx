@@ -166,6 +166,10 @@ type Arrival = { notice: string; refused: boolean };
 
 const refuse = (notice: string): Arrival => ({ notice, refused: true });
 
+const unchecked = refuse(
+  "We couldn’t check this page and menu. Return to the page and try again.",
+);
+
 function PageArrival({
   href,
   title,
@@ -216,8 +220,11 @@ function clearRequest() {
 
   url.searchParams.delete("addPage");
   url.searchParams.delete("showPage");
+  url.searchParams.delete("showLink");
   window.history.replaceState(null, "", url);
 }
+
+type PageRequest = { pageId: string; linkId: string | null; add: boolean };
 
 function usePageShortcut(
   menuId: string | undefined,
@@ -225,16 +232,18 @@ function usePageShortcut(
   { ready, locked }: { ready: boolean; locked: boolean },
   onReady: (
     target: NonNullable<ReturnType<typeof useMenuPlacements>["data"]>,
-    add: boolean,
+    request: PageRequest,
   ) => Arrival,
 ) {
   const params = useSearchParams();
 
-  const [request] = useState(() => {
+  const [request] = useState<PageRequest | null>(() => {
     const add = params.has("addPage");
     const pageId = params.get(add ? "addPage" : "showPage");
 
-    return menuId && pageId ? { pageId, add } : null;
+    return menuId && pageId
+      ? { pageId, linkId: params.get("showLink"), add }
+      : null;
   });
 
   const [arrival, setArrival] = useState<Arrival | null>(null);
@@ -242,17 +251,15 @@ function usePageShortcut(
 
   const result = useMenuPlacements(siteId, request?.pageId ?? null, menuId);
 
-  const apply = useEffectEvent(
-    (target: Parameters<typeof onReady>[0], add: boolean) => {
-      const answer = onReady(target, add);
+  const apply = useEffectEvent((...arrived: Parameters<typeof onReady>) => {
+    const answer = onReady(...arrived);
 
-      setArrival(answer);
+    setArrival(answer);
 
-      if (!answer.refused) {
-        clearRequest();
-      }
-    },
-  );
+    if (!answer.refused) {
+      clearRequest();
+    }
+  });
 
   useEffect(() => {
     const target = result.data;
@@ -268,7 +275,7 @@ function usePageShortcut(
     ) {
       frame = requestAnimationFrame(() => {
         consumed.current = true;
-        apply(target, request.add);
+        apply(target, request);
       });
     }
 
@@ -290,11 +297,7 @@ function usePageShortcut(
         )
       : null;
 
-  const failed = result.isError
-    ? refuse(
-        "We couldn’t check this page and menu. Return to the page and try again.",
-      )
-    : waiting;
+  const failed = result.isError ? unchecked : waiting;
 
   return {
     arrival: arrival ?? failed,
@@ -403,7 +406,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
     isString(id) ? id : undefined,
     site,
     { ready: !disabled, locked },
-    (target, append) => {
+    (target, { linkId, add: append }) => {
       const chosen = target.menus[0];
 
       const updatedAt: unknown = data?.updatedAt;
@@ -416,12 +419,22 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
         return refuse("This menu changed. Reload before adding the page.");
       }
 
-      const existing = links.find((item) => item.page === target.page.id);
+      const found = links.filter(
+        (item) =>
+          item.page === target.page.id ||
+          chosen.draftPlaces.some((place) => place.id === item.id),
+      );
+
+      const existing = found.find((item) => item.id === linkId) ?? found[0];
 
       if (existing) {
         labelField(existing.id)?.focus();
 
         return { notice: "", refused: false };
+      }
+
+      if (chosen.draft === null) {
+        return unchecked;
       }
 
       if (!append || chosen.draft) {

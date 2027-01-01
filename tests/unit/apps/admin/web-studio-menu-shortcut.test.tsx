@@ -20,12 +20,15 @@ import {
 } from "vitest";
 
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { createPayloadRequest } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { isPlainObject } from "../../../../apps/admin/lib/value-guards";
+import { createMenuPlacementsEndpoint } from "../../../../apps/admin/src/cms/menu-placements-endpoint";
 import {
   createLink,
   fieldsWithRows,
 } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/menu-editor";
 import { NavigationItemsField } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationItemsField";
+import { fakePayload } from "./web-studio-dashboard-payload";
 import {
   closeStudio,
   connectStudio,
@@ -34,7 +37,9 @@ import {
   OPENED,
   pass,
   payloadForm,
+  PERSON,
   router,
+  TENANT,
 } from "./web-studio-payload-editor";
 
 import type { MenuRow } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/menu-editor";
@@ -44,9 +49,11 @@ configure({ defaultIgnore: "script, style, [data-ui-sdk-announcer]" });
 const SITE = "33333333-3333-4333-8333-333333333333";
 const PAGE = "55555555-5555-4555-8555-555555555555";
 const COLLEAGUE = "00000000-0000-4000-8000-0000000000c2";
+const TYPED = "https://hope.example/about/team";
 
 const page = {
   id: PAGE,
+  tenant: TENANT,
   site: SITE,
   title: "Team",
   slug: "team",
@@ -55,39 +62,74 @@ const page = {
   updatedAt: OPENED,
 };
 
-const server = { status: 200, updatedAt: OPENED, draft: false };
+type Server = {
+  status: number;
+  updatedAt: string;
+  rows: MenuRow[];
+  addresses: ReadonlySet<string> | null;
+};
+
+const working: Server = {
+  status: 200,
+  updatedAt: OPENED,
+  rows: [],
+  addresses: new Set(),
+};
+
+const server = { ...working };
+const { payload } = await fakePayload();
+
+const placements = createMenuPlacementsEndpoint({
+  live: async () => [],
+  typed: async () => server.addresses,
+  find: async (_req, { collection }) =>
+    collection === "pages"
+      ? [page]
+      : [
+          {
+            id: DOC,
+            tenant: TENANT,
+            site: SITE,
+            label: "Header",
+            purpose: "primary",
+            updatedAt: server.updatedAt,
+            items: server.rows,
+          },
+        ],
+});
+
 let network: ReturnType<typeof connectStudio>;
 
 beforeEach(() => {
-  Object.assign(server, { status: 200, updatedAt: OPENED, draft: false });
+  Object.assign(server, working);
   network = connectStudio();
   const studio = window.fetch;
 
   window.fetch = async (input, init) => {
-    const { pathname } = new URL(
+    const url = new URL(
       input instanceof Request ? input.url : input,
       window.location.href,
     );
 
+    const { pathname } = url;
+
     if (pathname.endsWith("/web-studio/menu-placements")) {
-      return Response.json(
-        {
-          page: { id: PAGE, title: page.title },
-          menus: [
-            {
-              id: DOC,
-              label: "Header",
-              purpose: "primary",
-              updatedAt: server.updatedAt,
-              draft: server.draft,
-              live: null,
-              draftPlaces: [],
-              livePlaces: null,
-            },
-          ],
-        },
-        { status: server.status },
-      );
+      return server.status === 200
+        ? await placements.handler(
+            await createPayloadRequest({
+              payload,
+              user: {
+                id: PERSON,
+                collection: "principal-links",
+                tenantId: TENANT,
+                siteId: SITE,
+                assignmentId: "assignment",
+                staffRole: "development",
+              },
+              req: new Request(url),
+            }),
+          )
+        : new Response(null, { status: server.status });
     }
 
     if (pathname.endsWith("/web-studio/page-publication")) {
@@ -119,6 +161,8 @@ const link = (
 });
 
 async function openMenu(search: string, rows: MenuRow[], lockedBy?: string) {
+  server.rows = rows;
+
   const value = (text: string) => ({
     initialValue: text,
     passesCondition: true,
@@ -278,7 +322,6 @@ describe("arriving in the menu editor from a page", () => {
   });
 
   it("finds a link inside a group and adds nothing", async () => {
-    server.draft = true;
     await openMenu(`showPage=${PAGE}`, [
       link("a", "Privacy"),
       {
@@ -294,6 +337,34 @@ describe("arriving in the menu editor from a page", () => {
     );
     expect(wayBack()).toBeTruthy();
   });
+
+  it.each([
+    ["the link that was chosen on the page’s card", "showPage", "b", 2],
+    ["another link once the chosen one is gone", "showPage", "gone", 0],
+    ["the link that is there instead of adding one", "addPage", null, 0],
+  ])(
+    "finds %s, also when its web address was typed",
+    async (_case, request, chosen, index) => {
+      server.addresses = new Set([TYPED]);
+
+      const rows = [
+        link("a", "Meet us", { href: TYPED, sitePath: null }),
+        link("b", "Our people", { href: TYPED, sitePath: null }),
+      ] as const;
+
+      await openMenu(
+        `${request}=${PAGE}${chosen ? `&showLink=${chosen}` : ""}`,
+        [rows[0], { kind: "group", id: "g", label: "About", links: [rows[1]] }],
+      );
+      expect(labels()).toEqual(["Meet us", "About", "Our people"]);
+      expect(document.activeElement).toBe(
+        screen.getAllByRole("textbox", { name: "Label" }).at(index),
+      );
+      expect(wayBack()).toBeTruthy();
+      expect(window.location.search).toBe("");
+      expect(payloadForm().modified).toBe(false);
+    },
+  );
 
   it.each([
     [
@@ -312,10 +383,31 @@ describe("arriving in the menu editor from a page", () => {
     ],
     [
       "no longer holds the page",
-      `showPage=${PAGE}`,
+      `showPage=${PAGE}&showLink=b`,
       {},
       [link("a", "Privacy")],
       "This page is no longer in the open draft. Check the menu before adding it.",
+    ],
+    [
+      "has a new destination for that link",
+      `showPage=${PAGE}&showLink=b`,
+      {},
+      [link("b", "Our people", { href: TYPED, sitePath: null })],
+      "This page is no longer in the open draft. Check the menu before adding it.",
+    ],
+    [
+      "may have the link behind an address that couldn’t be checked",
+      `showPage=${PAGE}&showLink=b`,
+      { addresses: null },
+      [link("b", "Our people", { href: TYPED, sitePath: null })],
+      "We couldn’t check this page and menu. Return to the page and try again.",
+    ],
+    [
+      "may already have the page behind an address that couldn’t be checked",
+      `addPage=${PAGE}`,
+      { addresses: null },
+      [link("b", "Our people", { href: TYPED, sitePath: null })],
+      "We couldn’t check this page and menu. Return to the page and try again.",
     ],
     [
       "couldn’t be checked",

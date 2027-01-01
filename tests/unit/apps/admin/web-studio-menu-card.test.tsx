@@ -34,7 +34,10 @@ const footer = {
   live: false,
   draft: true,
   livePlaces: [],
-  draftPlaces: [{ group: null, label: "Team" }],
+  draftPlaces: [
+    { id: "row 1", group: null, label: "Team" },
+    { id: "row 2", group: "About us", label: "Team" },
+  ],
 } satisfies MenuPosition;
 
 function renderCard(children: ReactNode) {
@@ -72,7 +75,9 @@ test("offers the same menu document for an unpublished addition or removal witho
   expect(html).toContain("Footer menu");
   expect(html).toContain("In the draft, not published yet");
   expect(html).toContain("/web-studio/collections/navigation/a?addPage=page");
-  expect(html).toContain("/web-studio/collections/navigation/b?showPage=page");
+  expect(html).toContain(
+    "/web-studio/collections/navigation/b?showPage=page&amp;showLink=row+1",
+  );
   expect(html).not.toContain("Not in a menu");
 });
 

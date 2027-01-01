@@ -593,7 +593,7 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
   });
 
   it("refreshes the open page’s menu positions after publishing without a reload", async () => {
-    const places = [{ group: null, label: "About" }];
+    const places = [{ id: "row", group: null, label: "About" }];
 
     const position = (live: boolean) => () =>
       Response.json({

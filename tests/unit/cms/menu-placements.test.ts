@@ -38,8 +38,8 @@ const main = {
   purpose: "primary",
   updatedAt: "2026-12-29T12:30:00Z",
   items: [
-    { label: "Home", sitePath: "/" },
-    { label: "Partners", page: otherPage },
+    { id: "home", label: "Home", sitePath: "/" },
+    { id: "partners", label: "Partners", page: otherPage },
   ],
 };
 
@@ -50,11 +50,12 @@ const footer = {
   purpose: "footer",
   items: [
     {
+      id: "about",
       kind: "group",
       label: " About us ",
       links: [
-        { label: "Partners", page: otherPage },
-        { label: "Our team ", page: pageId },
+        { id: "partners", label: "Partners", page: otherPage },
+        { id: "team", label: "Our team ", page: pageId },
       ],
     },
   ],
@@ -132,7 +133,7 @@ test("compares the two readable menu drafts with live links by page identity, in
         live: false,
         draft: true,
         livePlaces: [],
-        draftPlaces: [{ group: "About us", label: "Our team" }],
+        draftPlaces: [{ id: "team", group: "About us", label: "Our team" }],
       },
     ],
   });
@@ -294,7 +295,7 @@ test("lists each saved draft link to the page, so a button and a grouped link bo
     {
       ...main,
       items: [
-        { label: "Join us", page: pageId, prominent: true },
+        { id: "join", label: "Join us", page: pageId, prominent: true },
         ...footer.items,
       ],
     },
@@ -303,8 +304,8 @@ test("lists each saved draft link to the page, so a button and a grouped link bo
     menus: [
       {
         draftPlaces: [
-          { group: null, label: "Join us" },
-          { group: "About us", label: "Our team" },
+          { id: "join", group: null, label: "Join us" },
+          { id: "team", group: "About us", label: "Our team" },
         ],
       },
     ],

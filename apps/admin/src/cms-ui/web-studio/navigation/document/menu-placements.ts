@@ -19,7 +19,7 @@ const menu = z.object({
   updatedAt: z.string(),
   draft: z.boolean().nullable(),
   live: z.boolean().nullable(),
-  draftPlaces: z.array(place),
+  draftPlaces: z.array(place.extend({ id: z.string() })),
   livePlaces: z.array(place).nullable(),
 });
 
