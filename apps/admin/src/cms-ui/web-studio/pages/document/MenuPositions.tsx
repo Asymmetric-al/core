@@ -202,7 +202,7 @@ export function MenuPositions({
                   </>
                 )}
               </p>
-              {(!hasHome || draftPlace) && (
+              {(!position.draftUnchecked || draftPlace) && (
                 <Link
                   id={actionId(id)}
                   className={buttonVariants({ size: "sm", variant: "outline" })}
@@ -299,8 +299,9 @@ export function PageMenus({
 
   const partlyUnchecked = query.data?.menus.some(({ live }) => live === null)
     ? "We couldn’t check every live menu."
-    : query.data?.menus.some(({ draft }) => draft === null) &&
-      "We couldn’t check every draft.";
+    : query.data?.menus.some(
+        ({ draft, draftUnchecked }) => draft === null && !draftUnchecked,
+      ) && "We couldn’t check every draft.";
 
   const { failureView, ...readAgain } = useLoadRetry({
     retryRef: retryButton,

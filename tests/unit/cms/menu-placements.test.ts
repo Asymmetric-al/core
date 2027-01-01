@@ -73,6 +73,7 @@ type Ports = Parameters<typeof createMenuPlacementsEndpoint>[0];
 
 const ports = {
   head: vi.fn<Ports["head"]>(),
+  hosts: vi.fn<Ports["hosts"]>(),
   find: vi.fn<Ports["find"]>(),
   live: vi.fn<Ports["live"]>(),
   typed: vi.fn<Ports["typed"]>(),
@@ -105,6 +106,9 @@ async function read(
 }
 
 beforeEach(() => {
+  ports.hosts
+    .mockReset()
+    .mockResolvedValue(new Set(["hope.example", "also.example"]));
   ports.head.mockReset().mockResolvedValue({
     status: "live",
     path: "/team",
@@ -137,6 +141,7 @@ test("compares the two readable menu drafts with live links by page identity, in
         updatedAt: main.updatedAt,
         live: true,
         draft: false,
+        draftUnchecked: false,
         livePlaces: [{ group: "Who we are", label: "Team" }],
         draftPlaces: [],
       },
@@ -147,6 +152,7 @@ test("compares the two readable menu drafts with live links by page identity, in
         updatedAt: main.updatedAt,
         live: false,
         draft: true,
+        draftUnchecked: false,
         livePlaces: [],
         draftPlaces: [{ id: "team", group: "About us", label: "Our team" }],
       },
@@ -198,6 +204,107 @@ test("identifies Home in a group on the current home page and when reopening the
   }
 });
 
+test("recognizes the website’s own Home addresses in the draft", async () => {
+  ports.head.mockResolvedValue({
+    status: "live",
+    path: "/",
+    withdrawal_cause: null,
+  });
+  ports.typed.mockResolvedValue(new Set());
+  ports.find.mockResolvedValueOnce([page]).mockResolvedValueOnce([
+    {
+      ...main,
+      items: [
+        { id: "typed", href: "https://also.example/" },
+        { id: "query", href: "/?from=menu" },
+        { id: "other", href: "https://outside.example/" },
+        { id: "picked", page: pageId, href: "/" },
+      ],
+    },
+  ]);
+
+  const response = await read();
+
+  await expect(response.json()).resolves.toMatchObject({
+    menus: [
+      {
+        draft: true,
+        draftPlaces: [
+          { id: "typed", home: true },
+          { id: "query", home: true },
+          { id: "picked" },
+        ],
+      },
+    ],
+  });
+});
+
+test("keeps an unreadable publication state distinct from an unpublished page", async () => {
+  ports.head
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(null);
+  ports.typed.mockResolvedValue(new Set());
+
+  for (const expected of [null, false]) {
+    ports.find
+      .mockResolvedValueOnce([page])
+      .mockResolvedValueOnce([
+        main,
+        { ...footer, items: [{ id: "typed", href: "/team" }] },
+      ]);
+
+    await expect((await read()).json()).resolves.toMatchObject({
+      menus: [
+        { draft: expected, live: expected === null ? null : true },
+        { draft: expected, live: expected },
+      ],
+    });
+  }
+});
+
+test.each(["no address", "no public row", "different website", "error"])(
+  "finishes the public Home check according to the website answer: %s",
+  async (result) => {
+    const client = createFakeSupabaseClient(async (input) => {
+      const path = postgrestRequestUrl(input).pathname;
+
+      if (path.endsWith("/web_studio_site_live_host")) {
+        return Response.json(
+          result === "no address" ? [] : [{ host: "hope.example" }],
+        );
+      }
+
+      if (path.endsWith("/read_public_site")) {
+        if (result === "error") {
+          return Response.json({}, { status: 403 });
+        }
+
+        return Response.json(
+          result === "different website" ? [{ site_id: randomUUID() }] : [],
+        );
+      }
+
+      return Response.json([]);
+    });
+
+    await expect(
+      readLiveMenuPlacements(client, { tenantId, siteId, pageId, home: true }),
+    ).resolves.toEqual(
+      result === "different website" || result === "error" ? null : [],
+    );
+  },
+);
+
+test("distinguishes a failed page read from a successful read without a row", async () => {
+  const client = createFakeSupabaseClient(async () =>
+    Response.json({}, { status: 403 }),
+  );
+
+  await expect(
+    readMenuPageHead(client, { tenantId, siteId, pageId }),
+  ).resolves.toBeUndefined();
+});
+
 test("uses the selected website’s live page and the Home links visitors see in each menu", async () => {
   const scope = { tenantId, siteId, pageId };
 
@@ -233,16 +340,33 @@ test("uses the selected website’s live page and the Home links visitors see in
       return Response.json([{ host: "hope.example" }]);
     }
 
+    if (
+      postgrestRequestUrl(input).pathname.endsWith(
+        "/web_studio_menu_placements",
+      )
+    ) {
+      return Response.json([
+        liveMenu([
+          shown("Chosen", "/", true),
+          shown("Before", "https://hope.example/?old", true),
+        ]),
+      ]);
+    }
+
     return Response.json([
       {
         site_id: siteId,
         navigation: {
           items: [
+            { label: "Chosen", href: "/" },
+            { label: "Before", href: "https://hope.example/?old" },
+            { label: "Other", href: "https://away.example/" },
+            { label: "Own", href: "https://hope.example/" },
             {
               label: "Visit",
               items: [
-                { label: "Welcome", href: "/" },
-                { label: "Again", href: "/" },
+                { label: "Welcome", href: "/?from=menu" },
+                { label: "Again", href: "/?from=menu" },
               ],
             },
             { label: "People", href: "/team" },
@@ -260,7 +384,15 @@ test("uses the selected website’s live page and the Home links visitors see in
   await expect(
     readLiveMenuPlacements(client, { ...scope, home: true }),
   ).resolves.toEqual([
-    { menuId, places: [{ group: "Visit", label: "Welcome", home: true }] },
+    {
+      menuId,
+      places: [
+        { group: null, label: "Chosen" },
+        { group: null, label: "Before" },
+        { group: null, label: "Own", home: true },
+        { group: "Visit", label: "Welcome", home: true },
+      ],
+    },
   ]);
 });
 
@@ -353,7 +485,13 @@ test.each(["worker_restriction", null, "manual"])(
     ]);
 
     await expect((await read()).json()).resolves.toMatchObject({
-      menus: [{ draft: cause === "manual" ? false : null }, { draft: true }],
+      menus: [
+        {
+          draft: cause === "manual" ? false : null,
+          draftUnchecked: cause !== "manual",
+        },
+        { draft: true },
+      ],
     });
   },
 );

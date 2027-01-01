@@ -1,5 +1,6 @@
 import type { JsonBodyObject } from "../../lib/value-guards";
 import {
+  opensMenuHome,
   readLinksToPage,
   readLiveMenuPlacements,
   readMenuPageHead,
@@ -9,7 +10,11 @@ import { z } from "zod";
 import { outsideWebsite } from "./access/tenant-context";
 import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
-import { openCoreSession } from "./tenancy/core-session";
+import {
+  openCoreSession,
+  readLinkedSiteHosts,
+  readPublishHosts,
+} from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
 import type { Endpoint } from "payload";
@@ -63,7 +68,28 @@ async function head(pending: Session, siteId: string, pageId: string) {
         siteId,
         pageId,
       })
-    : null;
+    : undefined;
+}
+
+async function hosts(pending: Session, siteId: string, links: string[]) {
+  const session = await pending;
+
+  if (!session || !links.some((href) => !href.startsWith("/"))) {
+    return new Set<string>();
+  }
+
+  const resolved = await readLinkedSiteHosts(
+    session,
+    siteId,
+    links,
+    await readPublishHosts(session),
+  );
+
+  if (resolved.uncheckedHosts.size) {
+    throw new Error("Couldn’t check the website’s addresses.");
+  }
+
+  return resolved.siteHosts;
 }
 
 async function live(
@@ -75,12 +101,16 @@ async function live(
   const session = await pending;
 
   return session
-    ? await readLiveMenuPlacements(session.client, {
-        tenantId: session.tenantId,
-        siteId,
-        pageId,
-        home,
-      })
+    ? await readLiveMenuPlacements(
+        session.client,
+        {
+          tenantId: session.tenantId,
+          siteId,
+          pageId,
+          home,
+        },
+        (links) => hosts(pending, siteId, links),
+      )
     : null;
 }
 
@@ -102,7 +132,7 @@ async function typed(
     : null;
 }
 
-const ports = { head, live, typed, find: actorFind };
+const ports = { head, hosts, live, typed, find: actorFind };
 
 function answer(body: JsonBodyObject, status = 200) {
   return Response.json(body, {
@@ -114,6 +144,7 @@ function answer(body: JsonBodyObject, status = 200) {
 export function createMenuPlacementsEndpoint({
   find,
   head: readHead,
+  hosts: readHosts,
   live: readLive,
   typed: readTyped,
 }: typeof ports): Endpoint {
@@ -191,7 +222,7 @@ export function createMenuPlacementsEndpoint({
       const session = openCoreSession(req).catch(() => null);
 
       const pageHead = await readHead(session, siteId, pageId).catch(
-        () => null,
+        () => undefined,
       );
 
       const home = pageHead?.status === "live" && pageHead.path === "/";
@@ -200,13 +231,14 @@ export function createMenuPlacementsEndpoint({
         pageHead?.status === "withdrawn" &&
         pageHead.withdrawal_cause !== "manual";
 
-      const [liveMenus, addresses] = await Promise.all([
-        menuId
+      const [liveMenus, addresses, siteHosts] = await Promise.all([
+        menuId || pageHead === undefined
           ? null
           : readLive(session, siteId, pageId, home).catch(() => null),
-        typedLinks.length && !withdrawnAutomatically
+        typedLinks.length && !withdrawnAutomatically && pageHead !== undefined
           ? readTyped(session, siteId, pageId, typedLinks).catch(() => null)
           : null,
+        home ? readHosts(session, siteId, typedLinks).catch(() => null) : null,
       ]);
 
       const menus = drafts.map(({ summary, links, hrefs }) => {
@@ -214,7 +246,11 @@ export function createMenuPlacementsEndpoint({
           ({ page: chosen, href, sitePath, id, group, label }) => {
             const place = { id, group, label };
 
-            if (!chosen && home && (sitePath === "/" || href === "/")) {
+            if (
+              !chosen &&
+              siteHosts &&
+              opensMenuHome(href || sitePath, siteHosts)
+            ) {
               return [{ ...place, home: true }];
             }
 
@@ -230,9 +266,21 @@ export function createMenuPlacementsEndpoint({
           ? (liveMenus.find((item) => item.menuId === summary.id)?.places ?? [])
           : null;
 
+        const unknownHome =
+          pageHead === undefined &&
+          !draftPlaces.length &&
+          links.some(
+            ({ page: chosen, sitePath }) => !chosen && sitePath === "/",
+          );
+
+        const unchecked =
+          unknownHome ||
+          (hrefs.length > 0 && (!addresses || (home && !siteHosts)));
+
         return {
           ...summary,
-          draft: hrefs.length > 0 && !addresses ? null : draftPlaces.length > 0,
+          draftUnchecked: withdrawnAutomatically && hrefs.length > 0,
+          draft: unchecked ? null : draftPlaces.length > 0,
           live: livePlaces && livePlaces.length > 0,
           draftPlaces,
           livePlaces,

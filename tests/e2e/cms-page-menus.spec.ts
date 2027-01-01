@@ -308,7 +308,7 @@ test("@cms the Home link opens the current home page even when it is only in the
     await expect(
       card(page).getByText("The Home link in this menu opens this page."),
     ).toBeVisible();
-    await expect(action(page, "Add to a menu — Main menu")).toHaveCount(0);
+    await expect(action(page, "Add to a menu — Main menu")).toBeVisible();
   });
 });
 

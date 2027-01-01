@@ -96,6 +96,7 @@ const server = { ...working };
 const { payload } = await fakePayload();
 
 const placements = createMenuPlacementsEndpoint({
+  hosts: async () => new Set<string>(),
   head: async () =>
     server.withdrawn
       ? {
@@ -266,9 +267,12 @@ test.each(["draft", "live"])(
     expect(card.textContent).toContain(
       "The Home link in this menu opens this page.",
     );
-    expect(card.textContent).not.toMatch(
-      /No link to this page was found|Add to a menu/,
-    );
+    expect(card.textContent).not.toContain("No link to this page was found");
+    expect(
+      within(card).getByText(
+        where === "draft" ? "Show in the menu" : "Add to a menu",
+      ),
+    ).toBeTruthy();
     expect(within(card).getByText("Welcome")).toBeTruthy();
   },
 );
@@ -285,7 +289,9 @@ test("reports an incomplete draft check for a typed link after an automatic with
   expect(card.textContent).toContain(
     "We couldn’t check every link in the draft.",
   );
-  expect(card.textContent).not.toContain("No link to this page was found");
+  expect(card.textContent).not.toMatch(
+    /No link to this page was found|Check again|Add to a menu/,
+  );
 });
 
 test("shows the label for a typed link with a query on the page card", async () => {

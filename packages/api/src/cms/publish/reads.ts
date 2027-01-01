@@ -1,4 +1,5 @@
-import type { Database } from "@asym/database/types";
+import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
+import type { Database, Json } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -519,17 +520,54 @@ export async function readMenuPageHead(
     .eq("locale", "en")
     .maybeSingle();
 
-  return error ? null : data;
+  return error ? undefined : data;
 }
 
-const homeLink = z.object({ href: z.literal("/") });
+export function opensMenuHome(
+  href: string | null | undefined,
+  hosts: ReadonlySet<string>,
+) {
+  return readLinkedPageAddress(href, hosts) === "/";
+}
+
+const shownLink = z.object({
+  href: z.string(),
+  prominent: z.boolean().default(false),
+  placement: z.boolean().catch(false),
+});
+
+type ShownLink = z.output<typeof shownLink> & { place: MenuPlace };
+
+type LiveMenu = { menuId: string; links: ShownLink[] };
+
+type ReadHosts = (hrefs: string[]) => Promise<ReadonlySet<string>>;
+
 const footerBody = z.object({ footer: z.json() });
 
-async function homeMenuPlacements(client: PublishReadClient, input: MenuPage) {
+function shownLinks(body: Json, purpose: "primary" | "footer") {
+  const links: ShownLink[] = [];
+
+  menuOf(body, "", purpose, (source, place) => {
+    links.push({ ...shownLink.parse(source), place });
+  });
+
+  return links;
+}
+
+async function addHomeLinks(
+  client: PublishReadClient,
+  input: MenuPage,
+  menus: LiveMenu[],
+  readHosts?: ReadHosts,
+) {
   const host = await readSiteLiveHost(client, input);
 
-  if (!host.ok || !host.host) {
+  if (!host.ok) {
     return null;
+  }
+
+  if (!host.host) {
+    return menus;
   }
 
   const [heads, site] = await Promise.all([
@@ -548,25 +586,53 @@ async function homeMenuPlacements(client: PublishReadClient, input: MenuPage) {
 
   const row = site.data?.[0];
 
-  if (heads.error || site.error || !row || row.site_id !== input.siteId) {
+  if (heads.error || site.error || (row && row.site_id !== input.siteId)) {
     return null;
+  }
+
+  if (!row) {
+    return menus;
   }
 
   const footer = footerBody.safeParse(row.navigation).data?.footer;
 
-  return heads.data.map(({ doc_id, menu_purpose }) => {
+  const candidates = heads.data.map(({ doc_id, menu_purpose }) => {
     const purpose = menu_purpose === "footer" ? "footer" : "primary";
     const body = purpose === "footer" ? (footer ?? null) : row.navigation;
-    const places: MenuPlace[] = [];
 
-    menuOf(body, host.host ?? "", purpose, (source, place) => {
-      if (homeLink.safeParse(source).success) {
-        places.push({ ...place, home: true });
-      }
-    });
-
-    return { menuId: doc_id, places };
+    return { menuId: doc_id, links: shownLinks(body, purpose) };
   });
+
+  const hosts = readHosts
+    ? await readHosts(
+        candidates.flatMap(({ links }) => links.map(({ href }) => href)),
+      )
+    : new Set([host.host]);
+
+  for (const { menuId, links } of candidates) {
+    const existing = menus.find((menu) => menu.menuId === menuId);
+    const menu: LiveMenu = existing ?? { menuId, links: [] };
+
+    for (const link of links) {
+      const known = menu.links.some(
+        ({ href, prominent, place }) =>
+          href === link.href &&
+          prominent === link.prominent &&
+          place.label === link.place.label &&
+          place.group === link.place.group,
+      );
+
+      if (!known && opensMenuHome(link.href, hosts)) {
+        menu.links.push({ ...link, place: { ...link.place, home: true } });
+      }
+    }
+
+    if (!existing && menu.links.length) {
+      menus.push(menu);
+    }
+  }
+
+  return menus;
 }
 
 const liveMenuAnswer = z.array(
@@ -577,16 +643,11 @@ const liveMenuAnswer = z.array(
   }),
 );
 
-const linkToThePage = z.object({ placement: z.literal(true) });
-
 export async function readLiveMenuPlacements(
   client: PublishReadClient,
   input: MenuPage & { home?: boolean },
+  readHosts?: ReadHosts,
 ): Promise<{ menuId: string; places: MenuPlace[] }[] | null> {
-  if (input.home) {
-    return await homeMenuPlacements(client, input);
-  }
-
   const { data, error } = await client
     .rpc("web_studio_menu_placements", {
       p_tenant_id: input.tenantId,
@@ -601,17 +662,21 @@ export async function readLiveMenuPlacements(
     return null;
   }
 
-  return answer.data.map(({ menuId, purpose, body }) => {
-    const places: MenuPlace[] = [];
+  const matches = answer.data.map(({ menuId, purpose, body }) => ({
+    menuId,
+    links: shownLinks(body, purpose).filter((link) => link.placement),
+  }));
 
-    menuOf(body, "", purpose, (source, place) => {
-      if (linkToThePage.safeParse(source).success) {
-        places.push(place);
-      }
-    });
+  const menus = input.home
+    ? await addHomeLinks(client, input, matches, readHosts)
+    : matches;
 
-    return { menuId, places };
-  });
+  return (
+    menus?.map(({ menuId, links }) => ({
+      menuId,
+      places: links.map(({ place }) => place),
+    })) ?? null
+  );
 }
 
 export {

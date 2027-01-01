@@ -9,6 +9,7 @@ import { z } from "zod";
 import {
   createFakeSupabaseClient,
   parsePostgrestJsonBody,
+  postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readColumn, readText } from "../../../fixtures/pg-results";
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole, lit } from "./harness";
@@ -203,6 +204,117 @@ describe.skipIf(!ADMIN_URL)(
         }),
         { tenantId: tenant, siteId: site, pageId: page },
       );
+
+    it("keeps links to the chosen page and its former address beside Home while the website has an address", async () => {
+      await aside(async () => {
+        const host = id.hosts.a3;
+
+        await db.query(
+          "update public.sites set primary_domain = $2 where id = $1",
+          [at.site, host],
+        );
+
+        const { rows } = await db.query(
+          "select doc_id from public.site_release_heads where site_id = $1 and path = '/'",
+          [at.site],
+        );
+
+        await publishPage("/first", {
+          pageId: readText(readColumn(rows[0], "doc_id")),
+        });
+
+        const page = await publishPage("/welcome");
+
+        const menuId = await publishMenu([
+          link("Chosen", "/welcome", page),
+          link("Typed", `https://${host}/welcome`),
+          link("Home", "/?from=menu"),
+        ]);
+
+        await publishPage("/", { pageId: page });
+
+        const read = async () => {
+          const editorRead = async (statement: string) => {
+            const result = await asRole(db, people)(
+              "authenticated",
+              {
+                sub: "editorA",
+                headers: {
+                  "x-asym-tenant": id.TA,
+                  "x-asym-assignment": assignments.editorA,
+                  "x-asym-live-fund-links": "1",
+                },
+              },
+              statement,
+            );
+
+            expect(result.code, result.message).toBeNull();
+
+            return result.rows;
+          };
+
+          const answers = new Map<string, unknown>([
+            [
+              "web_studio_menu_placements",
+              readColumn((await ask(page)).rows[0], "res"),
+            ],
+            [
+              "web_studio_site_live_host",
+              await editorRead(
+                `select host from public.web_studio_site_live_host(${lit(id.TA)}, ${lit(at.site)})`,
+              ),
+            ],
+            [
+              "site_release_heads",
+              await editorRead(
+                `select doc_id, menu_purpose from public.site_release_heads where site_id = ${lit(at.site)} and doc_kind = 'navigation' and status = 'live'`,
+              ),
+            ],
+            [
+              "read_public_site",
+              await editorRead(
+                `select site_id, navigation from public.read_public_site(${lit(host)})`,
+              ),
+            ],
+          ]);
+
+          const client = createFakeSupabaseClient(async (input) =>
+            Response.json(
+              answers.get(
+                postgrestRequestUrl(input).pathname.split("/").at(-1) ?? "",
+              ),
+            ),
+          );
+
+          return await readLiveMenuPlacements(client, {
+            tenantId: id.TA,
+            siteId: at.site,
+            pageId: page,
+            home: true,
+          });
+        };
+
+        await expect(read()).resolves.toEqual([
+          {
+            menuId,
+            places: [
+              { group: null, label: "Chosen" },
+              { group: null, label: "Typed" },
+              { group: null, label: "Home", home: true },
+            ],
+          },
+        ]);
+
+        await db.query(
+          "update public.sites set primary_domain = null where id = $1",
+          [at.site],
+        );
+        await db.query("delete from public.site_domains where site_id = $1", [
+          at.site,
+        ]);
+        await expect(read()).resolves.toEqual([]);
+      });
+    });
 
     it("names the group and label of each live link in both menus, and never sends a hidden link's label or a page ID", async () => {
       await aside(async () => {

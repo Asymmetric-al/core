@@ -22,6 +22,7 @@ const menu = z.object({
   purpose: z.enum(["primary", "footer"]),
   updatedAt: z.string(),
   draft: z.boolean().nullable(),
+  draftUnchecked: z.boolean().optional(),
   live: z.boolean().nullable(),
   draftPlaces: z.array(place.extend({ id: z.string() })),
   livePlaces: z.array(place).nullable(),
