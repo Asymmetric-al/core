@@ -7,6 +7,7 @@ import {
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { MAX_BULK_MOVE_ITEMS } from "../../../apps/admin/src/cms/folders/name-rules";
 import { pagesBaseFilter } from "../../../apps/admin/src/cms/folders/base-filter";
 import { createFoldersEndpoints } from "../../../apps/admin/src/cms/folders/endpoints";
 import {
@@ -121,6 +122,35 @@ async function openFolders(website: Website, search = "") {
 }
 
 describe("opening the folders", () => {
+  it("refuses more than one request of distinct page IDs before reading the website", async () => {
+    const ids = Array.from({ length: MAX_BULK_MOVE_ITEMS }, () => randomUUID());
+
+    const reply = await openFolders(
+      { siteId: second },
+      `?siteId=${second}&pageId=${filedPage}&pageIds=${ids.join(",")}`,
+    );
+
+    expect(reply.status).toBe(400);
+    await expect(reply.json()).resolves.toMatchObject({
+      error: `Ask for up to ${MAX_BULK_MOVE_ITEMS} pages at a time.`,
+    });
+    expect(payload.find).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("counts a repeated page ID once and skips invalid IDs", async () => {
+    const ids = Array.from({ length: MAX_BULK_MOVE_ITEMS - 1 }, () =>
+      randomUUID(),
+    );
+
+    const reply = await openFolders(
+      { siteId: second },
+      `?pageId=${filedPage}&pageIds=${ids.join(",")},${filedPage.toUpperCase()},invalid`,
+    );
+
+    expect(reply.status).toBe(200);
+  });
+
   it("opens the selected website without being asked for it, not the oldest", async () => {
     const reply = await openFolders({ siteId: second });
 

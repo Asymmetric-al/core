@@ -414,6 +414,26 @@ export async function readFoldersState(
 ): Promise<FolderCommandResult> {
   const actor = requireEditingActor(req);
 
+  const pageIds = new Set<string>();
+
+  for (const rawId of input.pageIds ?? []) {
+    const id = rawId.toLowerCase();
+
+    if (HEX_UUID.test(id)) {
+      pageIds.add(id);
+    }
+
+    if (pageIds.size > MAX_BULK_MOVE_ITEMS) {
+      return {
+        status: 400,
+        body: {
+          code: "too_many_pages",
+          error: `Ask for up to ${MAX_BULK_MOVE_ITEMS} pages at a time.`,
+        },
+      };
+    }
+  }
+
   const sites = await actorFind(req, {
     collection: "site-presentations",
   });
@@ -457,21 +477,7 @@ export async function readFoldersState(
     };
   }
 
-  const normalizedPageIds: string[] = [];
-  const seenNormalizedIds = new Set<string>();
-
-  for (const rawId of input.pageIds ?? []) {
-    const id = rawId.toLowerCase();
-
-    if (
-      HEX_UUID.test(id) &&
-      !seenNormalizedIds.has(id) &&
-      normalizedPageIds.length < MAX_BULK_MOVE_ITEMS
-    ) {
-      seenNormalizedIds.add(id);
-      normalizedPageIds.push(id);
-    }
-  }
+  const normalizedPageIds = [...pageIds];
 
   return await withFolderCommandContext(req, actor, async () => {
     const folders = await readSiteFolders(req, siteId);
