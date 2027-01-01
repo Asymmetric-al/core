@@ -15,12 +15,7 @@ import { AlertCircle } from "lucide-react";
 
 import { inDollars } from "./amounts";
 import { Day, useDayName } from "./moment";
-import {
-  canRelease,
-  dueWords,
-  endWords,
-  kindWords,
-} from "./restrictions-words";
+import { canRelease, dueWords, endWords } from "./restrictions-words";
 
 const dueId = ({ entryId, ordinal }: DueRelease) =>
   entryId === null ? "date" : `${entryId}/${ordinal}`;
@@ -155,25 +150,30 @@ export function RestrictionItem({
   restriction,
   name,
   fundName,
+  kind,
   words,
   today,
   canManage,
+  waitsId,
   onRelease,
+  onMove,
   onSetAside,
 }: {
   restriction: Restriction;
   name: string;
   fundName: string;
+  kind: string;
   words: string | null;
   today: string;
   canManage: boolean;
+  waitsId: string | null;
   onRelease: () => void;
+  onMove: (() => void) | null;
   onSetAside: (due: DueRelease) => void;
 }) {
   const dayName = useDayName();
 
   const {
-    restrictionKey,
     purpose,
     endsBy,
     endsOn,
@@ -193,7 +193,7 @@ export function RestrictionItem({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
           <h3 className="text-base font-medium wrap-anywhere">{fundName}</h3>
-          <p className="text-muted-foreground">{kindWords(restrictionKey)}</p>
+          <p className="text-muted-foreground">{kind}</p>
         </div>
         <p className="text-base font-medium tabular-nums">
           <span className="sr-only">Holds </span>
@@ -240,16 +240,35 @@ export function RestrictionItem({
           onSetAside={canManage ? onSetAside : null}
         />
       ) : null}
-      {canManage && canRelease(restriction, today) ? (
-        <Button
-          variant={dueCount > 0 ? "default" : "outline"}
-          size="sm"
-          className="self-start"
-          aria-label={`Release from ${name}`}
-          onClick={onRelease}
-        >
-          Release
-        </Button>
+      {canManage ? (
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {canRelease(restriction, today) ? (
+            <Button
+              variant={dueCount > 0 ? "default" : "outline"}
+              size="sm"
+              disabled={waitsId !== null}
+              focusableWhenDisabled
+              aria-describedby={waitsId ?? undefined}
+              aria-label={`Release from ${name}`}
+              onClick={onRelease}
+            >
+              Release
+            </Button>
+          ) : null}
+          {onMove ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={waitsId !== null}
+              focusableWhenDisabled
+              aria-describedby={waitsId ?? undefined}
+              aria-label={`Move to another fund from ${name}`}
+              onClick={onMove}
+            >
+              Move to another fund
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );

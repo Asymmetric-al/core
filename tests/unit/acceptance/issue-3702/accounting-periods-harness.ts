@@ -26,7 +26,7 @@ import {
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { asGuard } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { BOOKS_TIME_ZONE, month, opensIn } from "./native-books-answers";
+import { BOOKS_TIME_ZONE, CHART, month, opensIn } from "./native-books-answers";
 import {
   confirmNativePolicy,
   prepare,
@@ -136,10 +136,12 @@ export async function booksSince(
   const books = org ?? (await startedOrg(db));
   await role(db, null);
 
-  const { tax_time_zone: storedZone } = readRow(
+  const { tax_time_zone: storedZone, transfers } = readRow(
     (
       await db.query(
-        "SELECT tax_time_zone FROM public.legal_entities WHERE id = $1",
+        `SELECT tax_time_zone,
+                to_regprocedure('private.native_moved_restriction(uuid,text,uuid)') IS NOT NULL AS transfers
+           FROM public.legal_entities WHERE id = $1`,
         [books.entity],
       )
     ).rows[0],
@@ -151,7 +153,12 @@ export async function booksSince(
     await setTaxTimeZone(db, books.entity, zone);
   }
 
-  const prepared = await prepare(db, books, opensIn(month(-monthsAgo, zone)));
+  const prepared = await prepare(db, books, {
+    ...opensIn(month(-monthsAgo, zone)),
+    ...(transfers === false && {
+      chart: CHART.filter((line) => line.account_role !== "fund_transfer"),
+    }),
+  });
 
   if (readRow(prepared.data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");
@@ -297,7 +304,21 @@ export async function insertChange(
   );
 }
 
+async function preparationOf(db: Client, org: Org) {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    `SELECT b.native_preparation::int AS preparation
+       FROM private.accounting_books_state($1, $2) AS b`,
+    [org.tenant, org.entity],
+  );
+
+  return readInteger(readRow(rows[0]).preparation);
+}
+
 export async function hardClose(db: Client, org: Org, ...starts: string[]) {
+  const preparation = await preparationOf(db, org);
+
   for (const start_ of starts) {
     const sequence = (await revisionOf(db, org)) + 1;
     const { state } = await periodAt(db, org, start_);
@@ -307,11 +328,34 @@ export async function hardClose(db: Client, org: Org, ...starts: string[]) {
       start: start_,
       from: readText(state),
       to: "hard_closed",
+      preparation,
     });
 
     if (!planted.ok) {
       throw new Error(`Expected a hard close: ${planted.message}`);
     }
+
+    await db.query(
+      `INSERT INTO public.audit_logs
+         (tenant_id, user_id, action, resource_type, resource_id, details)
+       SELECT c.tenant_id, c.changed_by, 'accounting_period_hard_closed', 'legal_entity',
+              c.legal_entity_id,
+              jsonb_build_object(
+                'assignment_id', c.changed_by_assignment_id,
+                'native_preparation', c.native_preparation,
+                'period_start', c.period_start,
+                'from_state', c.from_state,
+                'to_state', c.to_state,
+                'revision', c.sequence,
+                'reason', c.reason,
+                'changed_at', to_char(
+                  c.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                'command_id', c.command_id)
+         FROM ${CHANGES} AS c
+        WHERE c.tenant_id = $1 AND c.legal_entity_id = $2
+          AND c.native_preparation = $4 AND c.sequence = $3`,
+      [org.tenant, org.entity, sequence, preparation],
+    );
   }
 }
 

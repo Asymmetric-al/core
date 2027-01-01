@@ -2,12 +2,14 @@
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { WAITS_ON_ACCOUNTING } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import { signedCentsOf } from "../../../../../apps/admin/app/(app)/accounting/reconciliation/reconciliation-words";
 import {
   RECONCILIATION_BLOCKED,
   RECONCILIATION_CHANGED,
   RECONCILIATION_REFUSED,
 } from "../../../../../packages/api/src/admin/accounting/reconciliation-answer";
+import { HELD_BOOKS } from "./accounting-book-check-fixture";
 import { ACCOUNTS, ENTITY } from "./accounting-chart-fixture";
 import {
   ALL,
@@ -546,6 +548,28 @@ describe("AL-3702: finishing and reopening a reconciliation", () => {
       },
     });
   });
+
+  it.each([
+    [
+      "Finish reconciliation",
+      "Finish this reconciliation",
+      () => one({ figures: FINISHED.figures }),
+    ],
+    ["Reopen", "This one is finished", () => one({}, FINISHED)],
+  ])(
+    "keeps it readable and says why “%s” waits after a restore",
+    async (name, title, answer) => {
+      answers.bookCheck = json({ state: "found", check: HELD_BOOKS });
+      answers.one = answer();
+      const view = await work("finish", title);
+      const waits = await view.findByText(WAITS_ON_ACCOUNTING);
+      const button = view.getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.getAttribute("aria-describedby")).toBe(waits.id);
+      fireEvent.click(button);
+      expect(view.queryByRole("textbox")).toBeNull();
+    },
+  );
 
   it("doesn’t let one person finish where two are needed", async () => {
     answers.one = one({

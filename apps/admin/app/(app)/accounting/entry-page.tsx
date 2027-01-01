@@ -11,9 +11,12 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { inDollars } from "./amounts";
+import { WaitsForCheck } from "./book-check";
+import { costName, revisedInWords } from "./cost-words";
 import { CORRECTION_WORDS, KIND_WORDS, SOURCE_WORDS } from "./entries-words";
 import { EntryLines } from "./entry-lines";
 import { Day, Moment } from "./moment";
+import { useBookHold } from "./use-book-check";
 import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { Writing } from "./entry-form";
@@ -34,12 +37,15 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 }
 
 function Source({
-  source: { event, contributionId, releaseSequence },
+  source: { event, contributionId, cost, releaseSequence },
 }: {
   source: NonNullable<EntryDetail["source"]>;
 }) {
   const release = `release ${releaseSequence}`;
-  const what = `A ${SOURCE_WORDS[event]}`;
+
+  const what = cost
+    ? costName({ class: cost.class, event })
+    : `A ${SOURCE_WORDS[event]}`;
 
   return contributionId ? (
     <>
@@ -56,8 +62,18 @@ function Source({
   );
 }
 
+function dateTerm(source: EntryDetail["source"]) {
+  if (source?.cost) {
+    return "Date of the fee";
+  }
+
+  return source?.dispute ? "Date in the dispute" : "Money moved";
+}
+
 function EntryFacts({ entry }: { entry: EntryDetail }) {
   const dates = entry.source?.dates;
+  const cost = entry.source?.cost;
+  const revised = cost ? revisedInWords(cost) : null;
 
   return (
     <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
@@ -72,7 +88,7 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
       ) : null}
       {dates ? (
         <>
-          <Fact term="Money moved">
+          <Fact term={dateTerm(entry.source)}>
             <Day on={dates.happenedOn} />
           </Fact>
           <Fact term="Recorded in Asym">
@@ -86,6 +102,7 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
           </Fact>
         </>
       ) : null}
+      {revised ? <Fact term="What changed">{revised}</Fact> : null}
       {entry.reason ? <Fact term="Why">{entry.reason}</Fact> : null}
       {entry.reference ? <Fact term="Reference">{entry.reference}</Fact> : null}
       <Fact term="Posted">
@@ -106,7 +123,14 @@ function FromSource({
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-muted-foreground">{ENTRY_REFUSED.entry_from_source}</p>
-      {source?.dates && !giftEntryId ? (
+      {source?.dispute && source.dispute.aboveTheGift > 0 ? (
+        <p className="text-muted-foreground">
+          {inDollars(source.dispute.disputed)} was disputed.{" "}
+          {inDollars(source.dispute.aboveTheGift)} of it was above what was left
+          of this gift, and Asym hasn’t recorded that part in your books yet.
+        </p>
+      ) : null}
+      {source?.dates && !source.cost && !giftEntryId ? (
         <p className="text-muted-foreground">
           Its gift is from before your books opened, so it has no entry here.
         </p>
@@ -128,7 +152,9 @@ function FromSource({
               size="sm"
               onClick={() => onOpen(returnsEntryId)}
             >
-              Open the entry of the refund that failed
+              {source.event === "refund_returned"
+                ? "Open the entry of the refund that failed"
+                : "Open the entry before this one in the dispute"}
             </Button>
           ) : null}
         </div>
@@ -136,6 +162,22 @@ function FromSource({
     </div>
   );
 }
+
+const ONLY_REVERSED: Partial<
+  Record<EntryDetail["origin"], { before: string; once: string; after: string }>
+> = {
+  restriction_release: {
+    before: "A release can’t be changed.",
+    once: "Then the restriction holds the money again.",
+    after:
+      "This took a release back, so the restriction holds the money again.",
+  },
+  fund_transfer: {
+    before: "A move between funds can’t be changed.",
+    once: "Then the first fund has the money again.",
+    after: "This took a move back, so the first fund has the money again.",
+  },
+};
 
 function Corrections({
   entry,
@@ -148,7 +190,17 @@ function Corrections({
   onOpen: (entryId: string) => void;
   onCorrect?: (writing: Writing) => void;
 }) {
+  const waitsId = useId();
+  const held = useBookHold() !== null;
   const { correctsEntryId, correctedBy } = entry;
+  const undone = ONLY_REVERSED[entry.origin];
+  const correctable = canManage && onCorrect && !correctedBy;
+
+  const waiting = {
+    disabled: held,
+    focusableWhenDisabled: true,
+    "aria-describedby": held ? waitsId : undefined,
+  };
 
   if (entry.origin === "source_fact") {
     return <FromSource source={entry.source} onOpen={onOpen} />;
@@ -164,11 +216,11 @@ function Corrections({
 
   return (
     <div className="flex flex-col gap-3 text-sm">
-      {entry.origin === "restriction_release" && !correctedBy ? (
+      {undone && !correctedBy ? (
         <p className="text-muted-foreground">
           {correctsEntryId
-            ? "This took a release back, so the restriction holds the money again."
-            : `A release can’t be changed. To undo it, reverse it${onCorrect ? "" : " under Entries"}. Then the restriction holds the money again.`}
+            ? undone.after
+            : `${undone.before} To undo it, reverse it${onCorrect ? "" : " under Entries"}. ${undone.once}`}
         </p>
       ) : null}
       {correctedBy ? (
@@ -199,21 +251,23 @@ function Corrections({
               : "Open the correction"}
           </Button>
         ) : null}
-        {canManage && onCorrect && !correctedBy ? (
+        {correctable ? (
           <>
             <Button
               variant="outline"
               size="sm"
+              {...waiting}
               onClick={() =>
                 onCorrect({ correction: "reversal", original: entry })
               }
             >
               Reverse entry
             </Button>
-            {entry.origin === "restriction_release" ? null : (
+            {undone ? null : (
               <Button
                 variant="outline"
                 size="sm"
+                {...waiting}
                 onClick={() =>
                   onCorrect({ correction: "adjustment", original: entry })
                 }
@@ -224,6 +278,7 @@ function Corrections({
           </>
         ) : null}
       </div>
+      {correctable ? <WaitsForCheck id={waitsId} /> : null}
     </div>
   );
 }
@@ -231,8 +286,7 @@ function Corrections({
 export function EntryPage({
   legalEntityId,
   entryId,
-  justPosted,
-  postedTitle = "The entry was posted",
+  posted = null,
   canManage,
   onOpen,
   onCorrect,
@@ -241,8 +295,7 @@ export function EntryPage({
 }: {
   legalEntityId: string;
   entryId: string;
-  justPosted: boolean;
-  postedTitle?: string;
+  posted?: string | null;
   canManage: boolean;
   onOpen: (entryId: string) => void;
   onCorrect?: (writing: Writing) => void;
@@ -262,10 +315,10 @@ export function EntryPage({
       >
         {backLabel}
       </Button>
-      {justPosted ? (
+      {posted ? (
         <Alert role="status">
           <CircleCheck aria-hidden="true" />
-          <AlertTitle>{postedTitle}</AlertTitle>
+          <AlertTitle>{posted}</AlertTitle>
         </Alert>
       ) : null}
       <ReadingStatus

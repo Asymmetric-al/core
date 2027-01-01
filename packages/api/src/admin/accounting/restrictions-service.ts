@@ -5,7 +5,6 @@ import {
   entryPreviewRow,
   entryRefusedRow,
 } from "./entries-rows";
-import { setupNotStartedRow } from "./policy-rows";
 import { askedReleaseSchema, askedReviewSchema } from "./restrictions-answer";
 import {
   donorRestrictionsRow,
@@ -17,12 +16,10 @@ import {
 } from "./restrictions-rows";
 import {
   NOT_FOUND,
-  SETUP_NOT_STARTED,
   changeOf,
   commandOf,
   failureOf,
-  readFailureOf,
-  refusalOf,
+  readOf,
   scopeSchema,
 } from "./service-answers";
 
@@ -36,27 +33,15 @@ import type {
   ReviewSaved,
 } from "./restrictions-answer";
 import type { AccountingContext } from "./service";
-import type {
-  ChangeResult,
-  NotFound,
-  PolicyBlocked,
-  Unavailable,
-} from "./service-answers";
+import type { ChangeResult, FoundResult } from "./service-answers";
 
-type ReadFailed = PolicyBlocked | NotFound | Unavailable;
+export type RestrictionsResult = FoundResult<DonorRestrictions>;
 
-export type RestrictionsResult =
-  | { readonly outcome: "found"; readonly found: DonorRestrictions }
-  | ReadFailed;
-
-export type ReleaseEvidenceResult =
-  | { readonly outcome: "found"; readonly found: ReleaseEvidence }
-  | ReadFailed;
+export type ReleaseEvidenceResult = FoundResult<ReleaseEvidence>;
 
 export type ReleasePreviewResult =
-  | { readonly outcome: "found"; readonly found: EntryPreview }
-  | { readonly outcome: "invalid" }
-  | ReadFailed;
+  | FoundResult<EntryPreview>
+  | { readonly outcome: "invalid" };
 
 const wholeNumber = z
   .string()
@@ -91,33 +76,6 @@ const reviewCommandSchema = z.object({
   review: askedReviewSchema,
   commandId: z.guid(),
 });
-
-type Answered = {
-  data: Json;
-  error: { code: string; hint: string } | null;
-};
-
-function readOf<Found>({ data, error }: Answered, foundRow: z.ZodType<Found>) {
-  if (error) {
-    return readFailureOf(error);
-  }
-
-  const refusal = refusalOf(data);
-
-  if (refusal) {
-    return refusal;
-  }
-
-  if (setupNotStartedRow.safeParse(data).success) {
-    return SETUP_NOT_STARTED;
-  }
-
-  const row = foundRow.safeParse(data);
-
-  return row.success
-    ? ({ outcome: "found", found: row.data } as const)
-    : ({ outcome: "unavailable", cause: row.error } as const);
-}
 
 export function createRestrictionsService(
   context: AccountingContext,

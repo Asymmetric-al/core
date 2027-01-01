@@ -13,6 +13,7 @@ export const ACCOUNT_CLASSES = [
   "revenue",
   "reduction_of_contributions",
   "reclassification",
+  "transfer",
   "expense",
 ] as const;
 
@@ -253,6 +254,11 @@ export const reportGapsSchema = z.object({
     "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased.",
   ),
   sharedCostMonths: count.describe("Months with shared costs still to divide."),
+  feesNotReleased: count
+    .optional()
+    .describe(
+      "Processing fees still waiting for release to these books. Absent when the confirmed rules don't record fees.",
+    ),
   activityLocation:
     nativeChoicesSchema.shape.foreign_activity_location.describe(
       "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide.",

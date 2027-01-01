@@ -5,7 +5,6 @@ import {
   inTx,
   paymentIntent,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { sqlOf } from "./posted-gifts-harness";
 import { answerOf, reference } from "./settle-message-harness";
 
 import { AT, refundTotalKit } from "./refund-total-harness";
@@ -25,7 +24,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
     stop,
     ended,
     open,
-    migration,
+    downgrade,
     upgrade,
   } = refundTotalKit();
 
@@ -454,9 +453,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       (settledBeforeUpgrade) =>
         inTx(db, async () => {
           if (settledBeforeUpgrade) {
-            await db.query(
-              `${sqlOf(`rollback_${migration}`)}\nRESET search_path;`,
-            );
+            await downgrade();
           }
 
           const f = await charged();
@@ -493,7 +490,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
 
   it("excludes a success still waiting for reduction at a legacy decision", () =>
     inTx(db, async () => {
-      await db.query(`${sqlOf(`rollback_${migration}`)}\nRESET search_path;`);
+      await downgrade();
       const f = await charged();
       const pending = reference("re");
       const id = reference("re");

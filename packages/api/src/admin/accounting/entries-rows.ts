@@ -45,6 +45,20 @@ const expenseRow = z
     activityRegion: row.activity_region,
   }));
 
+const costOfEntryRow = z
+  .object({
+    component_id: z.string(),
+    class: z.string().nullable(),
+    booked_before: z.number(),
+    whole: z.number(),
+  })
+  .transform((row) => ({
+    componentId: row.component_id,
+    class: row.class,
+    bookedBefore: row.booked_before,
+    whole: row.whole,
+  }));
+
 const releasedGiftRow = z.strictObject({
   contribution_id: z.string().nullable(),
   release_id: z.string(),
@@ -63,14 +77,29 @@ const entrySourceRow = z
     ...releasedGiftRow.shape,
     gift_entry_id: z.string().nullish(),
     returns_entry_id: z.string().nullish(),
+    cost: costOfEntryRow.nullish(),
     dates: refundDatesRow.nullish(),
+    dispute: z
+      .object({
+        disputed: z.number(),
+        of_the_gift: z.number(),
+        above_the_gift: z.number(),
+      })
+      .transform((row) => ({
+        disputed: row.disputed,
+        ofTheGift: row.of_the_gift,
+        aboveTheGift: row.above_the_gift,
+      }))
+      .nullish(),
   })
   .transform((row) => ({
     ...releasedGiftOf(row),
     event: row.event,
     giftEntryId: row.gift_entry_id ?? null,
     returnsEntryId: row.returns_entry_id ?? null,
+    cost: row.cost ?? null,
     dates: row.dates ?? null,
+    dispute: row.dispute ?? null,
   }))
   .or(releasedGiftRow.transform(releasedGiftOf));
 

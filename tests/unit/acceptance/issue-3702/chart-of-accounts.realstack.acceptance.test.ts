@@ -267,6 +267,12 @@ describe.skipIf(!ADMIN_URL)(
               donor_restrictions: ["without_donor_restrictions"],
               roles: ["expense", "processor_fee", "dispute_fee"],
             },
+            {
+              account_class: "transfer",
+              normal_side: "credit",
+              donor_restrictions: either,
+              roles: ["fund_transfer"],
+            },
           ]);
         });
       });
@@ -1578,7 +1584,7 @@ describe.skipIf(!ADMIN_URL)(
           const confirmed = readRow(JSON.parse(readText(before?.content)));
           expect(confirmed.rules_version).toBe(2);
           expect(confirmed.not_covered_yet).toContain("gift_toward_missionary");
-          expect(proposed.rules_version).toBe(4);
+          expect(proposed.rules_version).toBe(6);
           expect(proposed.not_covered_yet).not.toContain(
             "gift_toward_missionary",
           );

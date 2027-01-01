@@ -2,7 +2,9 @@
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { WAITS } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import { reviewFate } from "../../../../../apps/admin/app/(app)/accounting/use-restrictions";
+import { HELD_BOOKS } from "./accounting-book-check-fixture";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
   FUND,
@@ -62,6 +64,18 @@ describe("AL-3702: what donors restricted, and what is left of it", () => {
     expect(text).toMatch(/March 5, 2026 · 5000 Expenses · INV-204\$300\.50/u);
     expect(text).toMatch(/April 2, 2026 · 5000 Expenses · INV-204\$10\.50/u);
     expect(view.getByText("2 to release")).toBeTruthy();
+  });
+
+  it("keeps everything readable and says why a release waits after a restore", async () => {
+    answers.bookCheck = json({ state: "found", check: HELD_BOOKS });
+    const view = await show();
+    const waits = view.getByText(WAITS);
+    const button = view.getByRole("button", { name: RELEASE });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-describedby")).toBe(waits.id);
+    fireEvent.click(button);
+    expect(view.queryByText("What it was spent on")).toBeNull();
+    expect(item(view).textContent).toContain("Can be released now: $311.00");
   });
 
   it("says that nobody decided how a restriction ends, and offers no release", async () => {

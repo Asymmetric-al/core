@@ -104,7 +104,9 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
       return STILL_THE_LAST;
     }
 
-    return shown ? "These refunds may be old" : "Your refunds couldn’t load";
+    return shown
+      ? "These refunds and disputes may be old"
+      : "Your refunds and disputes couldn’t load";
   };
 
   if (answer?.state === "books_not_started") {
@@ -120,11 +122,11 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
           tabIndex={-1}
           className="text-lg font-semibold tracking-tight outline-none"
         >
-          Refunds
+          Refunds and disputes
         </h2>
         <p className="text-sm text-muted-foreground">
-          When money of a released gift goes back, check the refund here, then
-          release it. It gets an entry of its own.
+          When money of a released gift goes back, or somebody disputes the
+          gift, check it here, then release it. It gets an entry of its own.
         </p>
       </div>
       {failed ? (
@@ -179,7 +181,7 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
                     disabled={change.sending.pending}
                     onClick={() => walkTo(null)}
                   >
-                    First refunds
+                    First part
                   </Button>
                 ) : null}
                 {review.nextAfter ? (
@@ -189,7 +191,7 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
                     disabled={change.sending.pending}
                     onClick={() => walkTo(review.nextAfter)}
                   >
-                    Next refunds
+                    Next part
                   </Button>
                 ) : null}
               </div>
@@ -198,7 +200,10 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
         </>
       ) : null}
       {answer || failed ? null : (
-        <div role="status" aria-label="Loading the refunds to release">
+        <div
+          role="status"
+          aria-label="Loading the refunds and disputes to release"
+        >
           <Skeleton className="h-24 rounded-lg" />
         </div>
       )}

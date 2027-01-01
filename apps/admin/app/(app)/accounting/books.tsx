@@ -42,6 +42,7 @@ import {
   BOOKS_REFUSED,
   booksAnswersSchema,
 } from "@asym/api/admin/accounting/answer";
+import { CONNECTION_REFUSED } from "@asym/api/admin/accounting/connection-answer";
 import type { BooksChange } from "./accounting-api";
 import type { Deciding } from "./books-preparation";
 import type {
@@ -279,12 +280,16 @@ function Started({
           </AlertDescription>
         </Alert>
       ) : null}
+      <p className="text-muted-foreground">
+        {CONNECTION_REFUSED.native_books_current}
+      </p>
     </div>
   );
 }
 
 const mayOpenWithBalances = ({ refusal, earlierActivity }: AccountingBooks) =>
   refusal === null ||
+  refusal === "external_books_current" ||
   (refusal === "earlier_activity" && !earlierActivity.includes("books"));
 
 function NothingChosen({
@@ -351,6 +356,43 @@ function NothingChosen({
   );
 }
 
+function MoveToAsym({
+  books,
+  canManage,
+  changePlanned,
+  onPrepare,
+}: {
+  books: AccountingBooks;
+  canManage: boolean;
+  changePlanned: boolean;
+  onPrepare: () => void;
+}) {
+  if (!canManage) {
+    return null;
+  }
+
+  if (changePlanned) {
+    return <p className="text-sm">{BOOKS_REFUSED.books_change_scheduled}</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm">
+        These books can move to Asym on the first day of a fiscal year. For
+        that, prepare opening balances from the books you have now. Nothing
+        moves until the opening is approved. You can stop and go on later, and a
+        colleague can take over.
+        {books.canStart
+          ? null
+          : " Asym can prepare them now, but it can’t start them yet."}
+      </p>
+      <Button variant="outline" className="self-start" onClick={onPrepare}>
+        Prepare opening balances
+      </Button>
+    </div>
+  );
+}
+
 function PrepareBooks(props: Omit<ComponentProps<typeof BooksForm>, "kinds">) {
   const reading = useChart();
 
@@ -375,10 +417,12 @@ function PrepareBooks(props: Omit<ComponentProps<typeof BooksForm>, "kinds">) {
 function BooksContent({
   books,
   canManage,
+  changePlanned,
   heading,
 }: {
   books: AccountingBooks;
   canManage: boolean;
+  changePlanned: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const [preparing, setPreparing] = useState<"at_zero" | "balances" | null>(
@@ -438,10 +482,14 @@ function BooksContent({
     );
   }
 
-  if (books.state === "external") {
+  if (books.state === "external" && open?.path === "from_nothing") {
     return (
       <>
         {problem}
+        <p className="text-sm">
+          These books can’t start at zero in Asym. They need the closing
+          balances from your current books.
+        </p>
         {past}
       </>
     );
@@ -484,6 +532,12 @@ function BooksContent({
       ? mayOpenWithBalances(books)
       : preparing !== null && !books.refusal;
 
+  const prepare = (how: "at_zero" | "balances") => {
+    change.reset();
+    setPreparing(how);
+    heading.current?.focus();
+  };
+
   return (
     <>
       {canManage && formOpen ? (
@@ -503,15 +557,22 @@ function BooksContent({
         <>
           {savedUnseen}
           {problem}
-          <NothingChosen
-            books={books}
-            canManage={canManage}
-            onPrepare={(withBalances) => {
-              change.reset();
-              setPreparing(withBalances ? "balances" : "at_zero");
-              heading.current?.focus();
-            }}
-          />
+          {books.state === "external" ? (
+            <MoveToAsym
+              books={books}
+              canManage={canManage}
+              changePlanned={changePlanned}
+              onPrepare={() => prepare("balances")}
+            />
+          ) : (
+            <NothingChosen
+              books={books}
+              canManage={canManage}
+              onPrepare={(withBalances) =>
+                prepare(withBalances ? "balances" : "at_zero")
+              }
+            />
+          )}
         </>
       )}
       {past}
@@ -529,9 +590,11 @@ const DESCRIPTIONS: Record<AccountingBooks["state"], string> = {
 export function Books({
   answer,
   canManage,
+  changePlanned,
 }: {
   answer: UseQueryResult<AccountingBooksAnswer>;
   canManage: boolean;
+  changePlanned: boolean;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -605,6 +668,7 @@ export function Books({
           <BooksContent
             books={data.books}
             canManage={canManage}
+            changePlanned={changePlanned}
             heading={heading}
           />
         </div>

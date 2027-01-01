@@ -9,7 +9,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { PolicyChoices } from "../../../../../packages/api/src/admin/accounting/answer";
-import type { NativeChoices } from "../../../../../packages/api/src/admin/accounting/native-choices";
 import {
   ACCEPTANCE,
   ENTITY,
@@ -17,15 +16,14 @@ import {
   SEPARATE,
   START,
   WITHIN,
+  NATIVE,
+  accept,
+  withNative,
   choose,
   confirmButton,
   createGiftRulesHarness,
 } from "./accounting-gift-rules-harness";
-import type {
-  GiftRulesHarness,
-  Stored,
-  View,
-} from "./accounting-gift-rules-harness";
+import type { GiftRulesHarness, Stored } from "./accounting-gift-rules-harness";
 
 let harness: GiftRulesHarness;
 let server: GiftRulesHarness["server"];
@@ -435,38 +433,9 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     await confirmButton(view);
   });
 
-  const NATIVE: NativeChoices = {
-    opening_restriction_evidence: "not_decided",
-    processor_fee_fund: "not_decided",
-    shared_cash: "by_fund_balance",
-    loans_between_funds: "each_authorized",
-    donor_preference: "accepted_terms_decide",
-    earlier_expense: "not_decided",
-    gifts_held_as_agent: "not_decided",
-    support_deficits_and_refunds: "not_decided",
-    promise_discount_rate: "not_decided",
-    wire_fee: "not_decided",
-    partial_return: "not_decided",
-    control_over_foreign_grants: "not_decided",
-    operations_in_usd: "not_decided",
-    field_and_partner_advances: "not_decided",
-    foreign_items: "held_until_known_in_usd",
-    foreign_activity_location: "not_decided",
-    cash_definition: "accepted",
-    liquidity_order: "not_decided",
-    part_year_statements: "not_decided",
-    year_end_exception: "none",
-    uncorrected_differences_referral: "not_decided",
-  };
-
-  const withNative = { ...START, nativeBooks: NATIVE };
-
   const DATES_IN_ASYM = /under “When something changes later”/u;
 
   const DATES_UNDECIDED = /date for refunds and disputes isn’t decided/u;
-
-  const accept = async (view: View) =>
-    fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
 
   it("sends people with books in Asym to the rules for dates, and tells the others the date isn't decided", async () => {
     const view = show();
@@ -481,11 +450,46 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const native = show();
     await confirmButton(native);
     expect(native.getByText(DATES_IN_ASYM).textContent).toContain(
-      "The dates for refunds, lost disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym records refunds under “Refunds”. It doesn’t record the others in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
+      "The dates for refunds, disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym records refunds under “Refunds and disputes”. Disputes wait there until you confirm the newest rules. It doesn’t record corrected gifts and late gifts in your books yet.",
     );
     expect(
       native.queryByText(/date for refunds and disputes isn’t decided/u),
     ).toBeNull();
+  });
+
+  it("says that disputes go into the books since the sixth rules, and how", async () => {
+    server.start = withNative;
+    server.versions = [{ choices: withNative, reason: null, rulesVersion: 4 }];
+    server.newest = 6;
+    const view = show();
+
+    const notice = (await view.findByText("There are newer rules")).closest(
+      '[role="note"]',
+    );
+
+    expect(notice?.textContent).toMatch(/Disputes now go into your books/u);
+    expect(notice?.textContent).not.toMatch(
+      /What your payment processor charges/u,
+    );
+    expect(view.queryByText("Open disputes", { selector: "dt" })).toBeNull();
+    expect(view.getByText(DATES_IN_ASYM).textContent).toContain(
+      "Disputes wait there until you confirm the newest rules.",
+    );
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    await view.findByRole("checkbox", { name: ACCEPTANCE });
+    expect(
+      view.getByText("Open disputes", { selector: "dt" }).nextElementSibling
+        ?.textContent,
+    ).toMatch(/owed by your payment processor, and income stays as it was/u);
+    expect(
+      view.getByText(/Asym records refunds and lost disputes this way\./u),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/What your payment processor charges is a cost/u),
+    ).toBeNull();
+    expect(view.getByText(DATES_IN_ASYM).textContent).toContain(
+      "Asym records refunds and disputes under “Refunds and disputes”. It doesn’t record corrected gifts and late gifts in your books yet.",
+    );
   });
 
   it.each([
@@ -690,7 +694,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const view = show();
     await confirmButton(view);
     choose(view, /yearly rate discounts/u, "A yearly rate");
-    expect(view.getByText(/Fill in the missing amounts/u)).toBeTruthy();
+    expect(view.getByText(/Fill in what’s missing/u)).toBeTruthy();
     fireEvent.click(await confirmButton(view));
     fireEvent.click(
       view.getByRole("link", { name: /Discount rate for promises: Enter/u }),
@@ -704,7 +708,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const view = show();
     await confirmButton(view);
     choose(view, /yearly rate discounts/u, "A yearly rate");
-    expect(view.getByText(/Fill in the missing amounts/u)).toBeTruthy();
+    expect(view.getByText(/Fill in what’s missing/u)).toBeTruthy();
     const box = () => view.getByRole("checkbox", { name: ACCEPTANCE });
     expect(box().getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(box());
