@@ -274,6 +274,33 @@ test("keeps one notice with a Reload action once the dialog is closed", async ()
   expect(reload).toHaveBeenCalledOnce();
 });
 
+test("asks the editor to copy unsaved text before signing in without a session hold", async () => {
+  const { holdUnsavedForm } =
+    await import("../../../../apps/admin/src/cms/web-studio-document-load");
+
+  const release = holdUnsavedForm();
+
+  try {
+    openDocument();
+    underlyingFetch.mockResolvedValueOnce(
+      Response.json(
+        {},
+        {
+          status: 401,
+          headers: { "x-asym-web-studio-refusal": "no_session" },
+        },
+      ),
+    );
+    await save();
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain("Copy your text first. Sign in again");
+    expect(dialog.textContent).not.toContain("Then save again here");
+  } finally {
+    act(release);
+  }
+});
+
 test("a second refusal updates the closed notice with the current reason", async () => {
   await dismissFirstRefusal();
   expect(screen.getByRole("status").textContent).toContain(

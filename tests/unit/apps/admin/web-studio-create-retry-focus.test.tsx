@@ -30,6 +30,7 @@ test.each(["forms", "navigation"] as const)(
     fireEvent.click(save);
     await pass(1500);
     expect(network.saves).toHaveLength(1);
+    const advice = screen.getByRole("alertdialog").textContent;
     const keep = screen.getByRole("button", { name: "Keep form open" });
     expect(document.activeElement).toBe(keep);
     fireEvent.click(keep);
@@ -38,6 +39,8 @@ test.each(["forms", "navigation"] as const)(
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Try again" }),
     );
+    expect(advice).toContain("Copy your text first. Sign in again");
+    expect(advice).not.toContain("Then try again here");
   },
 );
 

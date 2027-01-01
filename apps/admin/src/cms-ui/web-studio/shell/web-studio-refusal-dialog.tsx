@@ -1,5 +1,6 @@
 "use client";
 
+import { isSessionHeld } from "@asym/database/session-hold";
 import {
   Alert,
   AlertDescription,
@@ -49,9 +50,15 @@ const RECOVERY: Record<WebStudioRefusal, string> = {
     "Switch back to the original website in another tab, if it is still available.",
 };
 
+function recovery(refusal: WebStudioRefusal, action: "save" | "try") {
+  return refusal === "no_session" && !isSessionHeld()
+    ? `Copy your text first. ${RECOVERY[refusal]}`
+    : `${RECOVERY[refusal]} Then ${action} again here.`;
+}
+
 function refusalMessage(refusal: WebStudioRefusal, unsaved: boolean) {
   return unsaved
-    ? `Your changes are still here. ${RECOVERY[refusal]} Then save again here. Reloading will discard your changes.`
+    ? `Your changes are still here. ${recovery(refusal, "save")} Reloading will discard your changes.`
     : WEB_STUDIO_REFUSAL_MESSAGES[refusal];
 }
 
@@ -115,7 +122,7 @@ export function WebStudioRefusalDialog() {
           <AlertDialogTitle>{TITLES[refusal]}</AlertDialogTitle>
           <AlertDialogDescription>
             {unconfirmed
-              ? `Keep this form open. ${RECOVERY[refusal]} Then try again here. You won't get a second one.`
+              ? `Keep this form open. ${recovery(refusal, "try")} You won't get a second one.`
               : refusalMessage(refusal, unsaved)}
           </AlertDialogDescription>
         </AlertDialogHeader>
