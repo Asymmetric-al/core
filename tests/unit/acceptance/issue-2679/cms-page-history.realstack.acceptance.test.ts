@@ -1,6 +1,9 @@
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import { handleFormStateLocking } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
+import { withOrganizationLocks } from "../../../../apps/admin/src/cms/document-locks";
 import { loadWithLimits } from "../../../fixtures/cms-capacity";
 import { readColumn, readRowId, readText } from "../../../fixtures/pg-results";
 
@@ -104,7 +107,63 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       },
     );
 
-  it.each(["same person", "different person"])(
+  const editorCall = "x-asym-web-studio-editor-call";
+  const generationHeader = "x-asym-web-studio-lock-generation";
+
+  async function enterPage(person: Person, id: string, tab: string) {
+    const check = withOrganizationLocks(
+      async (
+        args: Parameters<typeof handleFormStateLocking>[0] & {
+          returnLockStatus: boolean;
+        },
+      ) => (args.returnLockStatus ? await handleFormStateLocking(args) : null),
+    );
+
+    return await check({
+      req: await s.reqFor(person, new Headers({ [editorCall]: `${tab}:1` })),
+      collectionSlug: "pages",
+      id,
+      returnLockStatus: true,
+      updateLastEdited: true,
+    });
+  }
+
+  it("shows a second tab who holds the page after a first autosave", async () => {
+    const { id } = await s.page(tenant, site);
+    const tab = randomUUID();
+    await enterPage(ana, id, tab);
+    const { saved } = await latest(id);
+
+    const reply = await s.restAs(
+      ana,
+      "PATCH",
+      `/web-studio/api/pages/${id}?depth=0&draft=true&autosave=true`,
+      { title: "In progress" },
+      {
+        headers: {
+          [loaded]: saved.toISOString(),
+          [saveKey]: randomUUID(),
+          [editorCall]: `${tab}:2`,
+        },
+      },
+    );
+
+    expect(reply.status, JSON.stringify(reply.json)).toBe(200);
+
+    const locks = await s.restAs(
+      ana,
+      "GET",
+      `/web-studio/api/payload-locked-documents?depth=0&where[document.value][equals]=${id}`,
+      undefined,
+      { headers: { [editorCall]: `${randomUUID()}:1` } },
+    );
+
+    expect(locks.json).toMatchObject({
+      docs: [{ anotherTab: true, editorGeneration: 0 }],
+    });
+  });
+
+  it.each(["same person", "different person", "departing person"])(
     "seals the current draft in the transfer transaction for a second tab of the %s",
     async (who) => {
       const { id } = await s.page(tenant, site);
@@ -226,7 +285,47 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         });
         await expect(edit(tab, 0)).resolves.toMatchObject({ status: 409 });
         await expect(edit(tab, 1)).resolves.toMatchObject({ status: 200 });
-        expect((await latest(id)).id).not.toBe(current.id);
+        const newest = await latest(id);
+        expect(newest.id).not.toBe(current.id);
+        const returning = randomUUID();
+        const status = await enterPage(ana, id, returning);
+        const holder: unknown = status?.user;
+        expect(isString(holder) ? holder : readRowId(holder)).toBe(editor.id);
+
+        const open = await s.restAs(ana, "GET", locks, undefined, {
+          headers: { [editorCall]: `${returning}:2` },
+        });
+
+        expect(open.json).toMatchObject({
+          docs: [
+            { id: lockId, editorGeneration: 1, anotherTab: editor === ana },
+          ],
+        });
+
+        const response =
+          who === "departing person"
+            ? await s.restAs(ben, "DELETE", locks, undefined, {
+                headers: { "x-asym-web-studio-editor-left": `${tab}:4` },
+              })
+            : await s.restAs(
+                ana,
+                "PATCH",
+                path,
+                {},
+                {
+                  headers: {
+                    [editorCall]: `${returning}:3`,
+                    [loaded]: newest.saved.toISOString(),
+                    [generationHeader]: "1",
+                  },
+                },
+              );
+
+        expect(response.status, JSON.stringify(response.json)).toBe(200);
+
+        if (who === "departing person") {
+          await save(ana, id, "Next writer");
+        }
       } finally {
         await s.admin.query(
           "delete from cms.payload_locked_documents where id=$1",

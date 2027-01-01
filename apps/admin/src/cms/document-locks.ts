@@ -280,6 +280,8 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
     return;
   }
 
+  args.where = { ...args.where, "user.value": { equals: req.user.id } };
+
   const departure = await lockEditorDeparture(req, document, call, !!left);
 
   if (

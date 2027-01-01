@@ -1514,9 +1514,14 @@ export async function lockEditorDeparture(
 
     const held = leaseSchema.nullish().parse(rows[0]?.data);
 
+    if (held && held.actor !== req.user.id) {
+      return departure;
+    }
+
     if (
       held?.session &&
-      (held.session !== call.page || held.actor !== req.user.id)
+      held.session !== call.page &&
+      held.until > Date.now()
     ) {
       return null;
     }
@@ -1717,12 +1722,14 @@ export async function checkEditorLease(
   const lease = leaseSchema.nullish().parse(rows[0]?.data);
   const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
 
+  if (!lease?.session || lease.until <= Date.now()) {
+    return;
+  }
+
   if (
-    lease?.session &&
-    lease.generation > 0 &&
-    lease.until > Date.now() &&
-    (lease.session !== call?.page ||
-      lease.actor !== req.user?.id ||
+    lease.session !== call?.page ||
+    lease.actor !== req.user?.id ||
+    (lease.generation > 0 &&
       req.headers.get(LOCK_GENERATION_HEADER) !== String(lease.generation))
   ) {
     throw new APIError(STALE_DOCUMENT_MESSAGE, 409, {
@@ -1732,6 +1739,22 @@ export async function checkEditorLease(
       savedAt: new Date(savedAt).toISOString(),
     });
   }
+
+  const lastEdited = new Date(
+    lease.until - budgetLimit("save.editLockSeconds") * 1000,
+  );
+
+  await db.execute(sql`
+    with kept as (
+      insert into cms.payload_locked_documents(id,updated_at)
+      values (${lease.lock},${lastEdited.toISOString()})
+      on conflict do nothing returning id
+    )
+    insert into cms.payload_locked_documents_rels(parent_id,path,principal_links_id,pages_id,navigation_id)
+    select id,'user',${lease.actor}::uuid,null::uuid,null::uuid from kept
+    union all
+    select id,'document',null::uuid,${document.collection === "pages" ? document.id : null}::uuid,
+      ${document.collection === "navigation" ? document.id : null}::uuid from kept`);
 }
 
 export async function protectPageDraft(

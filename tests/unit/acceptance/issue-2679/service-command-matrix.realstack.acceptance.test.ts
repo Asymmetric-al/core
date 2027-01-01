@@ -983,8 +983,9 @@ const matrix: Proof[] = [
   },
   {
     name: "A takeover, form placement, checkpoint and save receipt commit together",
-    reads: ["lockSaveReceipt", "checkEditorLease", "readEditorGeneration"],
+    reads: ["lockSaveReceipt", "readEditorGeneration"],
     writes: [
+      "checkEditorLease",
       "lockWebsiteForm",
       "insertSaveReceipt",
       "transferEditorLease",
