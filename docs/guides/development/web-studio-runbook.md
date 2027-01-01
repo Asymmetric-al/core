@@ -520,12 +520,13 @@ the saved order: each group is a column, and links next to each other share one.
 On a saved page, **Where visitors find this page** shows the menu, group and
 label of each link to the page, such as Main menu › About us › Our team. If
 visitors see something different from the draft, the card shows **Live** and
-**Draft** separately. If the live menu can’t be checked, the card says so and
-still shows the draft. **Show in the menu** takes you to an existing link.
+**Draft** separately. If the live menu or a web address in the draft can’t be
+checked, the card says so and still shows the links it found. **Show in the
+menu** takes you to an existing link, also when its web address was typed.
 **Add to a menu** opens the menu with a new link. Save the menu to keep the
 change. **Back to** the page, above the menu items, returns you to the same
-place on the card. If the menu is full or somebody else saved it, nothing is
-added and the menu says why.
+place on the card. If the menu is full, can’t be checked or was saved by
+somebody else, nothing is added and the menu says why.
 
 In the menu, each page link shows the page’s current title and full address. If
 visitors don’t get the link, the menu and the card say why and what to do next.
