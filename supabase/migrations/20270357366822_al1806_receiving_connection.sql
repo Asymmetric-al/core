@@ -186,7 +186,7 @@ CREATE TABLE private.tenant_resend_evidence (
   kind text NOT NULL CHECK (kind IN ('account', 'signed_address', 'domains', 'domain')),
   outcome text NOT NULL,
   receiving_key_id uuid NOT NULL,
-  provider_object_id text CHECK (pg_catalog.char_length(provider_object_id) BETWEEN 1 AND 256),
+  resend_object_id text CHECK (pg_catalog.char_length(resend_object_id) BETWEEN 1 AND 256),
   sending_verified_at timestamptz,
   sending_fingerprint text CHECK (sending_fingerprint ~ '^[0-9a-f]{64}$'),
   facts jsonb NOT NULL DEFAULT '{}'
@@ -207,7 +207,7 @@ CREATE TABLE private.tenant_resend_evidence (
     ELSE ARRAY['read', 'missing', 'not_receiving', 'in_use', 'unavailable'] END)),
   CHECK ((kind = 'account') = (sending_verified_at IS NOT NULL)),
   CHECK (kind <> 'account' OR outcome <> 'same'
-         OR (provider_object_id IS NOT NULL AND sending_fingerprint IS NOT NULL)),
+         OR (resend_object_id IS NOT NULL AND sending_fingerprint IS NOT NULL)),
   CHECK ((kind = 'domain') = (facts ->> 'name' IS NOT NULL)),
   CHECK (kind <> 'domain' OR (outcome = 'read') = (facts #>> '{item,name}' IS NOT NULL))
 );
@@ -216,7 +216,7 @@ CREATE INDEX tenant_resend_evidence_latest
 CREATE INDEX tenant_resend_evidence_key
   ON private.tenant_resend_evidence (tenant_id, receiving_key_id);
 CREATE INDEX tenant_resend_evidence_address
-  ON private.tenant_resend_evidence (provider_object_id) WHERE kind = 'signed_address';
+  ON private.tenant_resend_evidence (resend_object_id) WHERE kind = 'signed_address';
 COMMENT ON TABLE private.tenant_resend_evidence IS
   'AL-1806: what each check of the receiving connection found at Resend. checked_at is when the check began. Rows are only added, never changed. It holds no key, secret, personal address or message text.';
 
@@ -299,7 +299,7 @@ AS $$
          r.paused_at IS NULL AND proof.outcome IS NOT DISTINCT FROM 'same',
          k.id, k.hint, w.id, w.hint, x.id,
          answer.outcome, answer.checked_at,
-         a.outcome, a.checked_at, a.provider_object_id, a.facts -> 'missing_events',
+         a.outcome, a.checked_at, a.resend_object_id, a.facts -> 'missing_events',
          asked.outcome, d.checked_at, (d.facts ->> 'complete')::boolean
     FROM public.tenant_email_settings AS s
     LEFT JOIN private.tenant_resend_receiving AS r ON r.tenant_id = s.tenant_id
@@ -329,7 +329,7 @@ AS $$
        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1
     ) AS proof ON true
     LEFT JOIN LATERAL (
-      SELECT e.outcome, e.checked_at, e.provider_object_id, e.facts FROM private.tenant_resend_evidence AS e
+      SELECT e.outcome, e.checked_at, e.resend_object_id, e.facts FROM private.tenant_resend_evidence AS e
        WHERE up.live AND e.tenant_id = s.tenant_id AND e.generation = r.generation AND e.kind = 'signed_address'
          AND e.outcome <> 'unavailable'
        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1
@@ -495,7 +495,7 @@ BEGIN
   RETURN EXISTS (
     SELECT 1 FROM private.tenant_resend_evidence AS e
      WHERE e.kind = 'signed_address' AND e.outcome IN ('ready', 'events_missing', 'secret_stopped')
-       AND e.provider_object_id = ANY (p_webhook_ids) AND e.tenant_id <> p_tenant_id
+       AND e.resend_object_id = ANY (p_webhook_ids) AND e.tenant_id <> p_tenant_id
        AND private.receiving_account_in_use(e.tenant_id, e.generation)
   ) OR EXISTS (
     SELECT 1 FROM private.mail_domain_claims(p_domains) AS claim WHERE claim.tenant_id <> p_tenant_id
@@ -1243,11 +1243,11 @@ BEGIN
     'key_proved', v_now.waiting_key_id IS NULL AND v_now.key_proved,
     'sending_key', v_sender.sealed, 'sending_verified_at', v_sender.verified_at,
     'proved_sending_fingerprint', v_proof.sending_fingerprint,
-    'known_webhook', (SELECT e.provider_object_id FROM private.tenant_resend_evidence AS e
+    'known_webhook', (SELECT e.resend_object_id FROM private.tenant_resend_evidence AS e
                        WHERE e.tenant_id = p_tenant_id AND e.generation = v_now.generation
                          AND e.kind = 'signed_address' AND e.outcome IN ('ready', 'events_missing')
                        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1),
-    'known_message', (SELECT e.provider_object_id FROM private.tenant_resend_evidence AS e
+    'known_message', (SELECT e.resend_object_id FROM private.tenant_resend_evidence AS e
                        WHERE e.tenant_id = p_tenant_id AND e.generation = v_now.generation
                          AND e.kind = 'account' AND e.outcome = 'same' AND e.facts ->> 'basis' = 'message'
                        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1),
@@ -1326,12 +1326,12 @@ BEGIN
     ELSIF v_same_sender AND EXISTS (
         SELECT 1 FROM private.tenant_resend_evidence AS e
          WHERE e.tenant_id = p_tenant_id AND e.generation = v_row.generation AND e.kind = 'signed_address'
-           AND e.outcome IN ('ready', 'events_missing') AND e.provider_object_id = v_account ->> 'webhook_id') THEN
+           AND e.outcome IN ('ready', 'events_missing') AND e.resend_object_id = v_account ->> 'webhook_id') THEN
       v_basis := 'webhook';
       v_proved_by := v_account ->> 'webhook_id';
     ELSIF v_same_sender AND v_now.key_proved AND v_now.key_id = v_key.id THEN
       v_basis := 'keys';
-      v_proved_by := v_proof.provider_object_id;
+      v_proved_by := v_proof.resend_object_id;
     END IF;
     IF v_basis IS NULL THEN
       v_outcome := 'no_recent_message';
@@ -1384,7 +1384,7 @@ BEGIN
     v_address := NULL;
   END IF;
   INSERT INTO private.tenant_resend_evidence
-    (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, provider_object_id,
+    (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, resend_object_id,
      sending_verified_at, sending_fingerprint, facts, checked_by, checked_at)
   VALUES (p_tenant_id, v_row.connection_id, v_row.environment, v_row.generation, 'account', v_outcome, v_key.id,
           v_proved_by, v_verified_at, v_account ->> 'sending_fingerprint',
@@ -1417,7 +1417,7 @@ BEGIN
       END IF;
     END IF;
     INSERT INTO private.tenant_resend_evidence
-      (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, provider_object_id, facts,
+      (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, resend_object_id, facts,
        checked_by, checked_at)
     VALUES (p_tenant_id, v_row.connection_id, v_row.environment, v_row.generation, 'signed_address', v_address_outcome,
             v_key.id, v_address ->> 'webhook_id',

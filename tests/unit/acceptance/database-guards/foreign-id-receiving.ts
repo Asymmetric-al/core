@@ -231,7 +231,7 @@ async function proveReceivingConnection(
     await db.query(
       `INSERT INTO private.tenant_resend_evidence (
          tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id,
-         provider_object_id, sending_verified_at, sending_fingerprint, facts, checked_at)
+         resend_object_id, sending_verified_at, sending_fingerprint, facts, checked_at)
        SELECT x.tenant_id, x.connection_id, x.environment, x.generation, 'account', 'same', x.id,
               're_sweep', s.connection_verified_at, repeat('a', 64), '{"basis": "message"}',
               clock_timestamp() - interval '1 minute'
