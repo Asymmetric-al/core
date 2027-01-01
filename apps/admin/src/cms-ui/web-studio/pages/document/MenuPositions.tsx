@@ -95,13 +95,20 @@ export function PageMenus({
   const retryButton = useRef<HTMLButtonElement>(null);
   const query = useMenuPlacements(siteId, pageId);
 
+  const isPartlyUnchecked =
+    query.data?.menus.some(({ live }) => live === null) ?? false;
+
   const { failureView, ...readAgain } = useLoadRetry({
     retryRef: retryButton,
-    error: query.error,
+    error: query.error ?? isPartlyUnchecked,
     loading: query.isFetching,
     onRetry: query.refetch,
     landing: () => card.current,
   });
+
+  const hasFailed = readAgain.error !== null;
+  const checked = query.error ? undefined : query.data;
+  const isChecking = !hasFailed && (query.isFetching || !checked);
 
   return (
     <Card
@@ -113,14 +120,20 @@ export function PageMenus({
       <CardHeader>
         <CardTitle>Where visitors find this page</CardTitle>
       </CardHeader>
-      <CardContent>
-        {readAgain.error && (
+      <CardContent className="grid gap-4">
+        {isChecking && <p>Checking menus…</p>}
+        {checked && !isChecking && (
+          <MenuPositions pageId={pageId} menus={checked.menus} />
+        )}
+        {hasFailed && (
           <div
             ref={failureView}
             className="grid justify-items-start gap-2 text-sm"
           >
             <p key={readAgain.failedRetries} role="alert">
-              We couldn’t check the menus.
+              {readAgain.error === true
+                ? "We couldn’t check every live menu."
+                : "We couldn’t check the menus."}
             </p>
             <Button
               ref={retryButton}
@@ -135,12 +148,6 @@ export function PageMenus({
             </Button>
           </div>
         )}
-        {!readAgain.error &&
-          (query.isFetching || !query.data ? (
-            <p>Checking menus…</p>
-          ) : (
-            <MenuPositions pageId={pageId} menus={query.data.menus} />
-          ))}
       </CardContent>
     </Card>
   );

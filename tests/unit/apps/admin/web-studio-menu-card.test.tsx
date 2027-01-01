@@ -2,6 +2,7 @@
 
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -109,23 +110,27 @@ test("shows absence only when every placement was checked", () => {
   expect(show(null)).toContain("couldn’t check");
 });
 
-test("checks the menus again without loading the page again, and hands the keyboard to the card", async () => {
+function openCard() {
   const answers: PromiseWithResolvers<Response>[] = [];
 
-  const ask = vi.fn<() => Promise<Response>>(() => {
+  const save = vi.fn<(event: SubmitEvent) => void>((event) =>
+    event.preventDefault(),
+  );
+
+  vi.stubGlobal("fetch", () => {
     const answer: PromiseWithResolvers<Response> = Promise.withResolvers();
     answers.push(answer);
 
     return answer.promise;
   });
 
-  vi.stubGlobal("fetch", ask);
-
   render(
     inStudio(
-      <QueryClientProvider client={new QueryClient()}>
-        <PageMenus siteId={SITE} pageId={PAGE} />
-      </QueryClientProvider>,
+      <form onSubmit={save}>
+        <QueryClientProvider client={new QueryClient()}>
+          <PageMenus siteId={SITE} pageId={PAGE} />
+        </QueryClientProvider>
+      </form>,
     ),
   );
 
@@ -133,30 +138,75 @@ test("checks the menus again without loading the page again, and hands the keybo
     name: "Where visitors find this page",
   });
 
-  answers[0]?.resolve(new Response(null, { status: 503 }));
+  return { answers, save, card };
+}
+
+const unavailable = () => new Response(null, { status: 503 });
+
+const mainMenu = (live: boolean | null) =>
+  Response.json({
+    page: { id: PAGE, title: "Camp" },
+    menus: [{ ...main, id: MENU, live }],
+  });
+
+test("checks the menus again without loading or saving the page, and hands the keyboard to the card", async () => {
+  const { answers, save, card } = openCard();
+  answers[0]?.resolve(unavailable());
 
   const again = await within(card).findByRole("button", { name: "Try again" });
-  expect(within(card).getByRole("alert").textContent).toBe(
-    "We couldn’t check the menus.",
-  );
+  const firstAlert = within(card).getByRole("alert");
+  expect(firstAlert.textContent).toBe("We couldn’t check the menus.");
   again.focus();
   fireEvent.click(again);
   await within(card).findByRole("button", { name: "Trying again…" });
   expect(document.activeElement).toBe(again);
 
-  answers[1]?.resolve(new Response(null, { status: 503 }));
+  answers[1]?.resolve(unavailable());
   await within(card).findByRole("button", { name: "Try again" });
   expect(document.activeElement).toBe(again);
+  expect(within(card).getByRole("alert")).not.toBe(firstAlert);
 
   fireEvent.click(again);
-  answers[2]?.resolve(
-    Response.json({
-      page: { id: PAGE, title: "Camp" },
-      menus: [{ ...main, id: MENU }],
-    }),
-  );
+  answers[2]?.resolve(mainMenu(true));
   await within(card).findByText("Main menu");
   expect(within(card).queryByRole("alert")).toBeNull();
   expect(document.activeElement).toBe(card);
-  expect(ask).toHaveBeenCalledTimes(3);
+  expect(answers).toHaveLength(3);
+  expect(save).not.toHaveBeenCalled();
+});
+
+test("hands the keyboard to the card when the menus come back without a press", async () => {
+  const { answers, card } = openCard();
+  answers[0]?.resolve(unavailable());
+  (await within(card).findByRole("button", { name: "Try again" })).focus();
+
+  act(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1]?.resolve(mainMenu(true));
+  await within(card).findByText("Main menu");
+  expect(document.activeElement).toBe(card);
+});
+
+test("keeps what the drafts say and offers another try while a live menu is unknown", async () => {
+  const { answers, card } = openCard();
+  answers[0]?.resolve(mainMenu(null));
+
+  const again = await within(card).findByRole("button", { name: "Try again" });
+  const firstAlert = within(card).getByRole("alert");
+  expect(firstAlert.textContent).toBe("We couldn’t check every live menu.");
+  expect(within(card).getByText(/Outside the draft/)).toBeTruthy();
+
+  fireEvent.click(again);
+  await within(card).findByRole("button", { name: "Trying again…" });
+  expect(within(card).getByText(/Outside the draft/)).toBeTruthy();
+  answers[1]?.resolve(mainMenu(null));
+  await within(card).findByRole("button", { name: "Try again" });
+  expect(within(card).getByRole("alert")).not.toBe(firstAlert);
+
+  fireEvent.click(again);
+  answers[2]?.resolve(mainMenu(true));
+  await within(card).findByText(/Live, removed from the draft/);
+  expect(within(card).queryByRole("alert")).toBeNull();
 });
