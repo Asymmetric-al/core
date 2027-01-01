@@ -1028,23 +1028,25 @@ export function PageStructureWorkspace() {
 
   if (reload.error) {
     return (
-      <Alert variant="destructive" ref={loadErrorRef} tabIndex={-1}>
-        <AlertDescription ref={failureView}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>Couldn’t load the page structure.</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={reload.retry}
-              disabled={reload.retrying}
-              focusableWhenDisabled
-            >
-              {reload.retrying ? "Loading…" : "Try again"}
-            </Button>
-          </div>
-        </AlertDescription>
-      </Alert>
+      <div key="load-error" ref={failureView}>
+        <Alert variant="destructive" ref={loadErrorRef} tabIndex={-1}>
+          <AlertDescription>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>Couldn’t load the page structure.</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={reload.retry}
+                disabled={reload.retrying}
+                focusableWhenDisabled
+              >
+                {reload.retrying ? "Loading…" : "Try again"}
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      </div>
     );
   }
 

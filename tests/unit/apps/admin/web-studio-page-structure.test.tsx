@@ -690,23 +690,30 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
-  it("focuses the load error after a refused order and the structure on recovery", async () => {
-    const { reload, container } = await refuseReorder();
-    reload.resolve(Response.json({}, { status: 500 }));
-    await screen.findByText("Couldn’t load the page structure.");
-    const error = within(container).getByRole("alert");
-    await waitFor(() => expect(document.activeElement).toBe(error));
+  it.each(["the button", "the message"])(
+    "focuses the load error after a refused order and the structure on recovery from %s",
+    async (place) => {
+      const { reload, container } = await refuseReorder();
+      reload.resolve(Response.json({}, { status: 500 }));
+      await screen.findByText("Couldn’t load the page structure.");
+      const error = within(container).getByRole("alert");
+      await waitFor(() => expect(document.activeElement).toBe(error));
 
-    const retry = within(error).getByRole("button", { name: "Try again" });
-    retry.focus();
-    fireEvent.click(retry);
+      const retry = within(error).getByRole("button", { name: "Try again" });
 
-    const structure = await screen.findByRole("group", {
-      name: "Page structure",
-    });
+      if (place === "the button") {
+        retry.focus();
+      }
 
-    await waitFor(() => expect(document.activeElement).toBe(structure));
-  });
+      fireEvent.click(retry);
+
+      const structure = await screen.findByRole("group", {
+        name: "Page structure",
+      });
+
+      await waitFor(() => expect(document.activeElement).toBe(structure));
+    },
+  );
 
   it("waits for the page list after moving a page before allowing another reorder", async () => {
     const pending = await renderWithPageReload();
