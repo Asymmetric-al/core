@@ -1097,7 +1097,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.record_export_audit(p_tenant_id uuid, p_
  SET search_path TO ''
 AS $function$
 DECLARE
-  v_capabilities TEXT[];
+  v_capability TEXT;
   v_tenant_status TEXT;
   v_member RECORD;
   v_member_found BOOLEAN;
@@ -1106,14 +1106,15 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  v_capabilities := CASE p_action
-    WHEN 'import_rows_downloaded' THEN ARRAY['imports.prepare']
-    WHEN 'import_results_downloaded' THEN ARRAY['imports.prepare', 'imports.run']
-    WHEN 'crm_export_created' THEN ARRAY['admin.reports.view']
-    WHEN 'support_report_exported' THEN ARRAY['admin.dashboard.access']
-    WHEN 'receipt_file_downloaded' THEN ARRAY['admin.gifts.manage']
+  v_capability := CASE p_action
+    WHEN 'import_rows_downloaded' THEN 'imports.prepare'
+    WHEN 'import_results_downloaded' THEN 'imports.prepare'
+    WHEN 'crm_export_created' THEN 'admin.reports.view'
+    WHEN 'support_report_exported' THEN 'admin.dashboard.access'
+    WHEN 'receipt_file_downloaded' THEN 'admin.gifts.manage'
+    WHEN 'reimbursement_package_downloaded' THEN 'expenses.reimburse'
   END;
-  IF v_capabilities IS NULL
+  IF v_capability IS NULL
      OR pg_catalog.btrim(COALESCE(p_resource_type, '')) = ''
      OR (p_details IS NOT NULL AND pg_catalog.jsonb_typeof(p_details) <> 'object') THEN
     RAISE EXCEPTION 'The export audit entry is not valid.' USING ERRCODE = '22023';
@@ -1166,7 +1167,11 @@ BEGIN
        AND v_member.revoked_at IS NULL
        AND v_member.role = 'staff'
      ) IS NOT TRUE
-     OR (v_capabilities && authz.assignment_capabilities(p_membership_id)) IS NOT TRUE THEN
+     OR (
+       v_capability = ANY (authz.assignment_capabilities(p_membership_id))
+       OR (p_action = 'import_results_downloaded'
+           AND 'imports.run' = ANY (authz.assignment_capabilities(p_membership_id)))
+     ) IS NOT TRUE THEN
     RAISE EXCEPTION 'The exporting assignment does not hold the authority this export requires.'
       USING ERRCODE = '42501';
   END IF;

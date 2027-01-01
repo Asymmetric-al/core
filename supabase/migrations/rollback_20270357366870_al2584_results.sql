@@ -795,6 +795,7 @@ BEGIN
     WHEN 'crm_export_created' THEN 'admin.reports.view'
     WHEN 'support_report_exported' THEN 'admin.dashboard.access'
     WHEN 'receipt_file_downloaded' THEN 'admin.gifts.manage'
+    WHEN 'reimbursement_package_downloaded' THEN 'expenses.reimburse'
   END;
   IF v_capability IS NULL
      OR pg_catalog.btrim(COALESCE(p_resource_type, '')) = ''
