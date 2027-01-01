@@ -7,13 +7,13 @@ import {
 } from "./journal-draft";
 import { compareText, compareTexts } from "./journal-order";
 import { monthWords } from "./journal-reference";
-import { CLEARING, netOf } from "./journal-shares";
+import { STRIPE_BALANCE, netOf } from "./journal-shares";
 import { COST_EVENTS } from "./processor-costs";
 
 import type { FundPresentation, OpenBooks } from "./journal-books";
 import type { DraftLine, ProviderRules, WrittenJournal } from "./journal-draft";
 import type { JournalKind } from "./journal-entry";
-import type { ActivityEffect, JournalRole } from "./journal-input";
+import type { ActivityEffect, BoundRole } from "./journal-input";
 import type { FundLine } from "./journal-shares";
 
 const RESTRICTION_WORDS = {
@@ -22,7 +22,7 @@ const RESTRICTION_WORDS = {
   not_applicable: "",
 } as const;
 
-const RESTRICTED_ROLES: ReadonlySet<JournalRole> = new Set<JournalRole>([
+const RESTRICTED_ROLES: ReadonlySet<BoundRole> = new Set<BoundRole>([
   "contribution_income",
   "refund",
   "dispute",
@@ -30,7 +30,7 @@ const RESTRICTED_ROLES: ReadonlySet<JournalRole> = new Set<JournalRole>([
 
 const COSTS: ReadonlySet<string> = new Set(COST_EVENTS);
 
-const kindOf = ({ event }: ActivityEffect): JournalKind => {
+export const activityKindOf = ({ event }: ActivityEffect): JournalKind => {
   if (event === "gift_posted") {
     return "gifts";
   }
@@ -101,7 +101,11 @@ const groupOfFund = (
         }
 
         const role = first.accountRole;
-        const account = accountOf(role, role === CLEARING ? null : fundId);
+
+        const account = accountOf(
+          role,
+          role === STRIPE_BALANCE ? null : fundId,
+        );
 
         return account === null
           ? []
@@ -131,7 +135,7 @@ const inOneLine = (lines: readonly DraftLine[]): DraftLine[] => {
           fundId: null,
           dimensions: [],
           cents: lines.reduce((sum, { cents }) => sum + cents, 0),
-          description: wordsOf(CLEARING),
+          description: wordsOf(STRIPE_BALANCE),
         },
       ];
 };
@@ -146,23 +150,22 @@ const linesOfPart = (
     return inOrder(lines);
   }
 
-  const balance = lines.filter(({ role }) => role === CLEARING);
+  const balance = lines.filter(({ role }) => role === STRIPE_BALANCE);
 
   return inOrder([
     ...inOneLine(balance.filter(({ side }) => side === "debit")),
     ...inOneLine(balance.filter(({ side }) => side === "credit")),
-    ...lines.filter(({ role }) => role !== CLEARING),
+    ...lines.filter(({ role }) => role !== STRIPE_BALANCE),
   ]);
 };
 
-const STRIPE_BALANCE_LINES = 2;
+const BALANCE_LINES = 2;
 
 const partsOf = (
   funds: readonly FundGroup[],
   { linesPerJournal, stripeBalanceByFund }: ProviderRules,
 ): FundGroup[][] => {
-  const room =
-    linesPerJournal - (stripeBalanceByFund ? 0 : STRIPE_BALANCE_LINES);
+  const room = linesPerJournal - (stripeBalanceByFund ? 0 : BALANCE_LINES);
 
   const parts: FundGroup[][] = [];
   let used = room;
@@ -170,7 +173,7 @@ const partsOf = (
   for (const fund of funds) {
     const needed = stripeBalanceByFund
       ? fund.lines.length
-      : fund.lines.filter(({ role }) => role !== CLEARING).length;
+      : fund.lines.filter(({ role }) => role !== STRIPE_BALANCE).length;
 
     const part = parts.at(-1);
 
@@ -191,72 +194,55 @@ export const activityJournals = (
   books: OpenBooks,
   rules: ProviderRules,
 ): WrittenJournal[] => {
-  const groups = new Map<string, SharedEffect[]>();
+  const byFund = new Map<string, FundLine[]>();
 
-  for (const one of shared) {
-    pushTo(groups, kindOf(one.effect), one);
+  for (const { lines } of shared) {
+    for (const line of lines) {
+      pushTo(byFund, line.fundId, line);
+    }
   }
 
-  const presented = new Map<string, FundPresentation | null>();
+  const funds = [...byFund]
+    .map(([fundId, lines]) =>
+      groupOfFund(
+        fundId,
+        lines,
+        books,
+        books.fundOf(fundId) ?? { label: fundId, dimensions: [] },
+      ),
+    )
+    .sort((left, right) =>
+      compareTexts([left.label, left.fundId], [right.label, right.fundId]),
+    );
 
-  const fundOf = (fundId: string) => {
-    const known = presented.get(fundId);
+  const parts = partsOf(funds, rules);
 
-    if (known !== undefined) {
-      return known;
-    }
+  return parts.flatMap((part, index): WrittenJournal[] => {
+    const inPart = new Set(part.map(({ fundId }) => fundId));
 
-    const fund = books.fundOf(fundId);
+    const facts = shared.flatMap(({ effect, lines }) =>
+      lines.some(({ fundId }) => inPart.has(fundId)) ? [effect] : [],
+    );
 
-    presented.set(fundId, fund);
+    const [first] = facts;
 
-    return fund;
-  };
+    const date = facts
+      .map(({ accountingDate }) => accountingDate)
+      .sort(compareText)
+      .at(-1);
 
-  return [...groups.values()].flatMap((group): WrittenJournal[] => {
-    const byFund = new Map<string, FundLine[]>();
-
-    const dates = group
-      .map(({ effect }) => effect.accountingDate)
-      .sort(compareText);
-
-    const date = dates.at(-1);
-    const [first] = group;
-
-    if (date === undefined || first === undefined) {
+    if (first === undefined || date === undefined) {
       return [];
     }
 
-    for (const { lines } of group) {
-      for (const line of lines) {
-        pushTo(byFund, line.fundId, line);
-      }
-    }
-
-    const funds = [...byFund]
-      .map(([fundId, lines]) =>
-        groupOfFund(
-          fundId,
-          lines,
-          books,
-          fundOf(fundId) ?? { label: fundId, dimensions: [] },
-        ),
-      )
-      .sort((left, right) =>
-        compareTexts([left.label, left.fundId], [right.label, right.fundId]),
-      );
-
-    const parts = partsOf(funds, rules);
-    const kind = kindOf(first.effect);
+    const kind = activityKindOf(first);
     const month = monthOf(date);
 
-    return parts.map((part, index) => {
-      const inPart = new Set(part.map(({ fundId }) => fundId));
+    const place =
+      parts.length > 1 ? `, part ${index + 1} of ${parts.length}` : "";
 
-      const place =
-        parts.length > 1 ? `, part ${index + 1} of ${parts.length}` : "";
-
-      return {
+    return [
+      {
         kind,
         month,
         number: index + 1,
@@ -265,11 +251,8 @@ export const activityJournals = (
         title: `${KIND_WORDS[kind]}, ${monthWords(month)}${place}`,
         date,
         lines: linesOfPart(part, rules.stripeBalanceByFund),
-        sources: group
-          .filter(({ lines }) => lines.some(({ fundId }) => inPart.has(fundId)))
-          .map(({ effect }) => effect.factId)
-          .sort(compareText),
-      };
-    });
+        sources: facts.map(({ factId }) => factId).sort(compareText),
+      },
+    ];
   });
 };

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { compileQuickBooksJournals } from "../../../../../packages/api/src/admin/accounting/quickbooks-journal";
+import { stripeBalanceOn } from "../../../../../packages/api/src/admin/accounting/journal-stripe-balance";
 import { compileXeroJournals } from "../../../../../packages/api/src/admin/accounting/xero-journal";
 
 import {
   CHECKING,
   TRACKED,
   compiled,
-  december,
-  january,
+  monthOfReleases,
   quickBooks,
   release,
   xero,
@@ -17,15 +17,19 @@ import {
 const LINK = "https://admin.example.test/accounting/releases/12";
 
 const inQuickBooks = () =>
-  compiled(compileQuickBooksJournals(release(december), quickBooks()));
+  monthOfReleases.map(({ effects, sequence }) =>
+    compiled(
+      compileQuickBooksJournals(release(effects, sequence), quickBooks()),
+    ),
+  );
 
-const nextInQuickBooks = () =>
-  compiled(compileQuickBooksJournals(release(january, 13), quickBooks()));
+const inXero = () =>
+  monthOfReleases.map(({ effects, sequence }) =>
+    compiled(compileXeroJournals(release(effects, sequence), xero())),
+  );
 
-const inXero = () => compiled(compileXeroJournals(release(december), xero()));
-
-const nextInXero = () =>
-  compiled(compileXeroJournals(release(january, 13), xero()));
+const bodies = (outcomes: ReturnType<typeof inQuickBooks>) =>
+  outcomes.flatMap(({ journals }) => journals.map(({ body }) => body));
 
 const quickBooksLine = (
   type: "Debit" | "Credit",
@@ -43,9 +47,8 @@ const quickBooksEntry = (
   reference: string,
   title: string,
   lines: string[],
-  sequence = 12,
 ) =>
-  `{"TxnDate":"${date}","DocNumber":"${reference}","PrivateNote":"${title}. Asym release ${sequence}. ${LINK}","Line":[${lines.join(",")}]}`;
+  `{"TxnDate":"${date}","DocNumber":"${reference}","PrivateNote":"${title}. Asym release ${reference.split("-")[1]}. ${LINK}","Line":[${lines.join(",")}]}`;
 
 const xeroLine = (
   amount: string,
@@ -60,10 +63,10 @@ const xeroEntry = (date: string, narration: string, lines: string[]) =>
 
 describe("one month in QuickBooks", () => {
   it("writes exactly the entries a bookkeeper would write", () => {
-    expect(inQuickBooks().journals.map(({ body }) => body)).toEqual([
+    expect(bodies(inQuickBooks())).toEqual([
       quickBooksEntry(
         "2027-12-15",
-        "QNV6-12-2712F1",
+        "QNV6-11-2712F1",
         "Processing fees, December 2027",
         [
           quickBooksLine(
@@ -100,35 +103,11 @@ describe("one month in QuickBooks", () => {
           "502",
         ),
       ]),
-      quickBooksEntry("2027-12-16", "QNV6-12-2712P1", "Payout, December 2027", [
-        quickBooksLine("Debit", "60.00", "10", "Payout to the bank"),
-        quickBooksLine("Credit", "60.00", "90", "Stripe balance"),
-      ]),
-      quickBooksEntry("2027-12-18", "QNV6-12-2712P2", "Payout, December 2027", [
-        quickBooksLine("Debit", "20.05", "10", "Payout to the bank"),
-        quickBooksLine("Credit", "20.05", "90", "Stripe balance"),
-      ]),
-      quickBooksEntry(
-        "2027-12-21",
-        "QNV6-12-2712P3",
-        "Payout that came back, December 2027",
-        [
-          quickBooksLine("Debit", "20.05", "90", "Stripe balance"),
-          quickBooksLine("Credit", "20.05", "10", "Payout that came back"),
-        ],
-      ),
       quickBooksEntry(
         "2027-12-28",
-        "QNV6-12-2712R1",
+        "QNV6-13-2712R1",
         "Refunds and disputes, December 2027",
         [
-          quickBooksLine(
-            "Debit",
-            "100.50",
-            "91",
-            "Money held in disputes: Clean Water",
-            "501",
-          ),
           quickBooksLine(
             "Debit",
             "50.25",
@@ -144,72 +123,89 @@ describe("one month in QuickBooks", () => {
             "501",
           ),
           quickBooksLine("Credit", "150.75", "90", "Stripe balance"),
-          quickBooksLine(
-            "Credit",
-            "100.50",
-            "91",
-            "Money held in disputes: Clean Water",
-            "501",
-          ),
         ],
       ),
-    ]);
-  });
-
-  it("writes the payout over the month's end in the month it arrives", () => {
-    expect(nextInQuickBooks().journals.map(({ body }) => body)).toEqual([
+      quickBooksEntry("2027-12-16", "QNV6-14-2712P1", "Payout, December 2027", [
+        quickBooksLine("Debit", "60.00", "10", "Payout to the bank"),
+        quickBooksLine("Credit", "60.00", "90", "Stripe balance"),
+      ]),
+      quickBooksEntry("2027-12-18", "QNV6-15-2712P1", "Payout, December 2027", [
+        quickBooksLine("Debit", "20.05", "10", "Payout to the bank"),
+        quickBooksLine("Credit", "20.05", "90", "Stripe balance"),
+      ]),
       quickBooksEntry(
-        "2028-01-03",
-        "QNV6-13-2801P1",
-        "Payout, January 2028",
+        "2027-12-21",
+        "QNV6-16-2712P1",
+        "Payout that came back, December 2027",
         [
-          quickBooksLine("Debit", "177.89", "10", "Payout to the bank"),
-          quickBooksLine("Credit", "177.89", "90", "Stripe balance"),
+          quickBooksLine("Debit", "20.05", "90", "Stripe balance"),
+          quickBooksLine("Credit", "20.05", "10", "Payout that came back"),
         ],
-        13,
       ),
+      quickBooksEntry("2028-01-03", "QNV6-17-2801P1", "Payout, January 2028", [
+        quickBooksLine("Debit", "177.89", "10", "Payout to the bank"),
+        quickBooksLine("Credit", "177.89", "90", "Stripe balance"),
+      ]),
     ]);
   });
 
-  it("leaves in Stripe balance what is at Stripe and what is on its way", () => {
-    const balances = new Map<string, number>();
+  it("leaves in Stripe balance what Core's three accounts hold", () => {
+    const all = monthOfReleases.flatMap(({ effects }) => effects);
 
-    for (const { month, lines } of [
-      ...inQuickBooks().journals,
-      ...nextInQuickBooks().journals,
-    ]) {
-      for (const { accountId, side, cents } of lines) {
-        if (accountId === "90") {
-          balances.set(
-            month,
-            (balances.get(month) ?? 0) + (side === "debit" ? cents : -cents),
-          );
-        }
-      }
-    }
+    const inBooksOn = (day: string) =>
+      inQuickBooks()
+        .flatMap(({ journals }) => journals)
+        .filter(({ date }) => date <= day)
+        .flatMap(({ lines }) => lines)
+        .filter(({ accountId }) => accountId === "90")
+        .reduce(
+          (sum, { side, cents }) => sum + (side === "debit" ? cents : -cents),
+          0,
+        );
 
-    expect(Object.fromEntries(balances)).toEqual({
-      "2027-12": 2135 + 17_789,
-      "2028-01": -17_789,
+    expect(stripeBalanceOn(all, "2027-12-31")).toEqual({
+      atStripe: 2135,
+      onItsWay: 17_789,
+      inDisputes: 0,
+      total: 19_924,
     });
+    expect(stripeBalanceOn(all, "2028-01-31")).toEqual({
+      atStripe: 2135,
+      onItsWay: 0,
+      inDisputes: 0,
+      total: 2135,
+    });
+    expect(stripeBalanceOn(all, "2027-12-15")).toEqual({
+      atStripe: 23_204,
+      onItsWay: 0,
+      inDisputes: 10_050,
+      total: 33_254,
+    });
+    expect(inBooksOn("2027-12-31")).toBe(19_924);
+    expect(inBooksOn("2028-01-31")).toBe(2135);
   });
 
-  it("says which steps of a payout need no entry", () => {
-    expect(inQuickBooks().withoutJournal).toEqual([
-      { factId: "po-failed:payout_left", because: "bank_account_not_moved" },
-      { factId: "po-instant:payout_left", because: "bank_account_not_moved" },
-      { factId: "po-month-end:payout_left", because: "bank_account_not_moved" },
-    ]);
-    expect(inQuickBooks().bankLines).toEqual([]);
+  it("says what only moved inside Stripe balance", () => {
+    expect(
+      inQuickBooks().flatMap(({ withoutJournal }) => withoutJournal),
+    ).toEqual(
+      [
+        "dispute-1:1",
+        "po-instant:payout_left",
+        "po-failed:payout_left",
+        "po-month-end:payout_left",
+      ].map((factId) => ({ factId, because: "only_inside_stripe_balance" })),
+    );
+    expect(inQuickBooks().flatMap(({ bankLines }) => bankLines)).toEqual([]);
   });
 });
 
 describe("one month in Xero", () => {
   it("writes the entries with the same tracking on both sides and no payout", () => {
-    expect(inXero().journals.map(({ body }) => body)).toEqual([
+    expect(bodies(inXero())).toEqual([
       xeroEntry(
         "2027-12-15",
-        "QNV6-12-2712F1 Processing fees, December 2027. Asym release 12",
+        "QNV6-11-2712F1 Processing fees, December 2027. Asym release 11",
         [
           xeroLine("3.21", "600", "Processing fees: General", "502"),
           xeroLine("15.00", "610", "Dispute fees: General", "502"),
@@ -238,14 +234,8 @@ describe("one month in Xero", () => {
       ),
       xeroEntry(
         "2027-12-28",
-        "QNV6-12-2712R1 Refunds and disputes, December 2027. Asym release 12",
+        "QNV6-13-2712R1 Refunds and disputes, December 2027. Asym release 13",
         [
-          xeroLine(
-            "100.50",
-            "910",
-            "Money held in disputes: Clean Water",
-            "501",
-          ),
           xeroLine(
             "50.25",
             "410",
@@ -259,19 +249,13 @@ describe("one month in Xero", () => {
             "501",
           ),
           xeroLine("-150.75", "900", "Stripe balance: Clean Water", "501"),
-          xeroLine(
-            "-100.50",
-            "910",
-            "Money held in disputes: Clean Water",
-            "501",
-          ),
         ],
       ),
     ]);
   });
 
   it("names every bank line the bookkeeper will see instead", () => {
-    expect(inXero().bankLines).toEqual([
+    expect(inXero().flatMap(({ bankLines }) => bankLines)).toEqual([
       {
         factId: "po-instant:payout_arrived",
         payoutId: "po-instant",
@@ -293,9 +277,6 @@ describe("one month in Xero", () => {
         date: "2027-12-21",
         cents: -2005,
       },
-    ]);
-    expect(nextInXero().journals).toEqual([]);
-    expect(nextInXero().bankLines).toEqual([
       {
         factId: "po-month-end:payout_arrived",
         payoutId: "po-month-end",
@@ -307,13 +288,15 @@ describe("one month in Xero", () => {
   });
 
   it("accounts for every source once", () => {
-    const { journals, withoutJournal } = inXero();
-
-    expect(
-      [
-        ...journals.flatMap(({ sources }) => sources),
-        ...withoutJournal.map(({ factId }) => factId),
-      ].toSorted(),
-    ).toEqual(december.map(({ factId }) => factId).toSorted());
+    for (const [index, { journals, withoutJournal }] of inXero().entries()) {
+      expect(
+        [
+          ...journals.flatMap(({ sources }) => sources),
+          ...withoutJournal.map(({ factId }) => factId),
+        ].toSorted(),
+      ).toEqual(
+        monthOfReleases[index]?.effects.map(({ factId }) => factId).toSorted(),
+      );
+    }
   });
 });

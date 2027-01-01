@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { describeJournalChange } from "../../../../../packages/api/src/admin/accounting/journal-changes";
+import {
+  describeJournalChange,
+  findSentJournal,
+} from "../../../../../packages/api/src/admin/accounting/journal-changes";
 import { compareJournal } from "../../../../../packages/api/src/admin/accounting/journal-comparison";
 import {
   compileQuickBooksJournals,
@@ -15,7 +18,8 @@ import {
 import {
   TRACKED,
   compiled,
-  december,
+  gifts,
+  monthOfReleases,
   only,
   quickBooks,
   release,
@@ -29,9 +33,7 @@ import type {
   ObservedJournal,
 } from "../../../../../packages/api/src/admin/accounting/journal-entry";
 
-const giftsOnly = release(
-  december.filter(({ event }) => event === "gift_posted"),
-);
+const giftsOnly = release(gifts);
 
 const sentToQuickBooks = only(
   compileQuickBooksJournals(giftsOnly, quickBooks()),
@@ -352,8 +354,11 @@ describe("an entry read back", () => {
   });
 
   it("reads every compiled entry of the month back as equal", () => {
-    const { journals } = compiled(
-      compileQuickBooksJournals(release(december), quickBooks()),
+    const journals = monthOfReleases.flatMap(
+      ({ effects, sequence }) =>
+        compiled(
+          compileQuickBooksJournals(release(effects, sequence), quickBooks()),
+        ).journals,
     );
 
     for (const journal of journals) {
@@ -374,6 +379,54 @@ describe("an entry read back", () => {
         ),
       ).toEqual([]);
     }
+  });
+});
+
+describe("a search after an answer that never came", () => {
+  const OTHER = "ffffffff-0000-4000-8000-000000000002";
+
+  it("counts an entry only when day, lines and amounts agree", () => {
+    expect(findSentJournal(sentToXero, [fromXero()])).toMatchObject({
+      state: "found",
+      id: inXero.ManualJournalID,
+    });
+    expect(
+      findSentJournal(sentToXero, [fromXero({ Date: "2027-12-30" })]),
+    ).toMatchObject({
+      state: "differs",
+      found: [{ differences: [{ fact: "date", found: "2027-12-30" }] }],
+    });
+    expect(
+      findSentJournal(sentToQuickBooks, [
+        fromQuickBooks(
+          changedLine(0, qboLine("2", "Credit", 177.49, "40", "502")),
+        ),
+      ]),
+    ).toMatchObject({
+      state: "differs",
+      found: [{ differences: [{ changed: ["amount"] }] }],
+    });
+  });
+
+  it("does not count a draft, and never picks one of two", () => {
+    expect(
+      findSentJournal(sentToXero, [fromXero({ Status: "DRAFT" })]).state,
+    ).toBe("differs");
+    expect(
+      findSentJournal(sentToXero, [
+        fromXero(),
+        fromXero({ ManualJournalID: OTHER }),
+      ]).state,
+    ).toBe("there_twice");
+  });
+
+  it("finds nothing in voided entries or under another reference", () => {
+    expect(
+      findSentJournal(sentToXero, [
+        fromXero({ Status: "VOIDED" }),
+        fromXero({ Narration: "QNV6-12-2712G10 Gifts" }),
+      ]).state,
+    ).toBe("not_found");
   });
 });
 

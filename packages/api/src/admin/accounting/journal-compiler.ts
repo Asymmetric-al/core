@@ -1,10 +1,10 @@
-import { activityJournals } from "./journal-activity";
+import { activityJournals, activityKindOf } from "./journal-activity";
 import { openBooks } from "./journal-books";
 import { monthOf } from "./journal-draft";
 import { isPayout } from "./journal-input";
 import { LARGEST_TOTAL } from "./journal-limits";
 import { compareText, compareTexts } from "./journal-order";
-import { bankMovement, payoutJournals } from "./journal-payouts";
+import { bankMovement, payoutJournal } from "./journal-payouts";
 import { referenceFits, referenceOf } from "./journal-reference";
 import { linesByFund } from "./journal-shares";
 import { collectWaits } from "./journal-waits";
@@ -19,18 +19,18 @@ import type {
   JournalOutcome,
   SourceWithoutJournal,
 } from "./journal-entry";
-import type { JournalMapping, JournalRelease } from "./journal-input";
+import type {
+  JournalEffect,
+  JournalMapping,
+  JournalRelease,
+} from "./journal-input";
 import type { BankMove } from "./journal-payouts";
 import type { ReportWait } from "./journal-waits";
 
 const HALF_A_CHARACTER = /[\uD800-\uDBFF]$/u;
 
-const KIND_ORDER: readonly JournalKind[] = [
-  "fees",
-  "gifts",
-  "payouts",
-  "refunds",
-];
+const kindOf = (effect: JournalEffect): JournalKind =>
+  isPayout(effect) ? "payouts" : activityKindOf(effect);
 
 const checkEffects = (
   { effects, legalEntityId, sequence }: JournalRelease,
@@ -62,7 +62,16 @@ const checkEffects = (
     }
   }
 
-  if (new Set(effects.map((one) => monthOf(one.accountingDate))).size > 1) {
+  const payouts = effects.filter((one) => isPayout(one));
+
+  if (new Set(effects.map((one) => kindOf(one))).size > 1) {
+    report("several_kinds");
+  } else if (new Set(payouts.map(({ payoutId }) => payoutId)).size > 1) {
+    report("several_payouts");
+  } else if (
+    payouts.length === 0 &&
+    new Set(effects.map((one) => monthOf(one.accountingDate))).size > 1
+  ) {
     report("several_months");
   }
 
@@ -172,14 +181,21 @@ export const compileJournals = (
       ),
     );
 
-  const atBank = moves.filter(({ cents }) => cents !== 0);
+  const { bankFor } = rules;
+  const moved = moves.filter(({ cents }) => cents !== 0);
+  const cameBack = moved.reduce((sum, { cents }) => sum + cents, 0) === 0;
+  const atBank = cameBack ? [] : moved;
 
   const written = [
     ...activityJournals(shared, books, rules),
-    ...(rules.bankFor === null
+    ...(bankFor === null
       ? []
-      : payoutJournals(atBank, books, rules.bankFor, report)),
+      : atBank.flatMap((move) => payoutJournal(move, books, bankFor, report))),
   ];
+
+  if (atBank.length > 1) {
+    report("several_payouts");
+  }
 
   const waits = list();
 
@@ -188,7 +204,7 @@ export const compileJournals = (
   }
 
   const bankLines: ExpectedBankLine[] =
-    rules.bankFor === null
+    bankFor === null
       ? atBank.map(({ effect, cents }) => ({
           factId: effect.factId,
           payoutId: effect.payoutId,
@@ -199,12 +215,22 @@ export const compileJournals = (
       : [];
 
   const withoutJournal: SourceWithoutJournal[] = [
+    ...shared
+      .filter(({ lines }) => lines.length === 0)
+      .map(({ effect }) => ({
+        factId: effect.factId,
+        because: "only_inside_stripe_balance" as const,
+      })),
     ...moves
       .filter(({ cents }) => cents === 0)
       .map(({ effect }) => ({
         factId: effect.factId,
-        because: "bank_account_not_moved" as const,
+        because: "only_inside_stripe_balance" as const,
       })),
+    ...(cameBack ? moved : []).map(({ effect }) => ({
+      factId: effect.factId,
+      because: "payout_came_back" as const,
+    })),
     ...bankLines.map(({ factId }) => ({
       factId,
       because: "bank_line_is_the_entry" as const,
@@ -213,13 +239,9 @@ export const compileJournals = (
 
   return {
     outcome: "compiled",
-    journals: written
-      .sort(
-        (left, right) =>
-          KIND_ORDER.indexOf(left.kind) - KIND_ORDER.indexOf(right.kind) ||
-          left.number - right.number,
-      )
-      .map((one) => finished(one, release, mapping.currency, rules)),
+    journals: written.map((one) =>
+      finished(one, release, mapping.currency, rules),
+    ),
     bankLines,
     withoutJournal: withoutJournal.sort((left, right) =>
       compareText(left.factId, right.factId),

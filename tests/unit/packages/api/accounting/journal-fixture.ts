@@ -119,10 +119,6 @@ export const quickBooks = (
     fundsAre: "dimensions",
     accounts: [
       forAll("processor_clearing", account("90", "Other Current Asset")),
-      forAll(
-        "processor_dispute_receivable",
-        account("91", "Other Current Asset"),
-      ),
       forAll("contribution_income", account("40", "Income")),
       forAll("refund", account("41", "Income")),
       forAll("dispute", account("42", "Income")),
@@ -159,7 +155,6 @@ export const xero = (changes: Partial<XeroMapping> = {}): XeroMapping =>
     fundsAre: "dimensions",
     accounts: [
       forAll("processor_clearing", xeroAccount("900", "CURRENT")),
-      forAll("processor_dispute_receivable", xeroAccount("910", "CURRENT")),
       forAll("contribution_income", xeroAccount("400", "REVENUE")),
       forAll("refund", xeroAccount("410", "REVENUE")),
       forAll("dispute", xeroAccount("420", "REVENUE")),
@@ -194,7 +189,7 @@ export const xero = (changes: Partial<XeroMapping> = {}): XeroMapping =>
     ...changes,
   });
 
-export const december: JournalEffect[] = [
+export const gifts: JournalEffect[] = [
   effect("gift_posted", "gift-1", "2027-12-03", [
     debit("processor_clearing", WATER, 10_050),
     credit("contribution_income", WATER, 10_050, WITH),
@@ -209,6 +204,9 @@ export const december: JournalEffect[] = [
     credit("contribution_income", GENERAL, 7510, WITHOUT),
     credit("contribution_income", GENERAL, 235, WITHOUT),
   ]),
+];
+
+export const refunds: JournalEffect[] = [
   effect("dispute_opened", "dispute-1:1", "2027-12-10", [
     debit("processor_dispute_receivable", WATER, 10_050),
     credit("processor_clearing", WATER, 10_050),
@@ -221,6 +219,9 @@ export const december: JournalEffect[] = [
     debit("dispute", WATER, 10_050, WITH),
     credit("processor_dispute_receivable", WATER, 10_050),
   ]),
+];
+
+export const fees: JournalEffect[] = [
   effect("processor_cost", "cost-1", "2027-12-15", [
     debit("processor_fee", GENERAL, 321, WITHOUT),
     credit("processor_clearing", GENERAL, 321),
@@ -229,6 +230,9 @@ export const december: JournalEffect[] = [
     debit("dispute_fee", GENERAL, 1500, WITHOUT),
     credit("processor_clearing", GENERAL, 1500),
   ]),
+];
+
+export const instantPayout: JournalEffect[] = [
   payout("payout_left", "po-instant", "2027-12-16", 6000, [
     debit("payout_in_transit", GENERAL, 6000),
     credit("processor_clearing", GENERAL, 6000),
@@ -237,6 +241,9 @@ export const december: JournalEffect[] = [
     debit("bank", GENERAL, 6000),
     credit("payout_in_transit", GENERAL, 6000),
   ]),
+];
+
+export const failedPayout: JournalEffect[] = [
   payout("payout_left", "po-failed", "2027-12-17", 2005, [
     debit("payout_in_transit", GENERAL, 2005),
     credit("processor_clearing", GENERAL, 2005),
@@ -245,25 +252,38 @@ export const december: JournalEffect[] = [
     debit("bank", GENERAL, 2005),
     credit("payout_in_transit", GENERAL, 2005),
   ]),
+];
+
+export const failedPayoutBack: JournalEffect[] = [
   payout("payout_returned", "po-failed", "2027-12-21", 2005, [
     debit("processor_clearing", GENERAL, 2005),
     credit("bank", GENERAL, 2005),
   ]),
+];
+
+export const payoutOverMonthEnd: JournalEffect[] = [
   payout("payout_left", "po-month-end", "2027-12-30", 17_789, [
     debit("payout_in_transit", WATER, 16_000),
     debit("payout_in_transit", GENERAL, 1789),
     credit("processor_clearing", WATER, 16_000),
     credit("processor_clearing", GENERAL, 1789),
   ]),
-];
-
-export const january: JournalEffect[] = [
   payout("payout_arrived", "po-month-end", "2028-01-03", 17_789, [
     debit("bank", WATER, 16_000),
     debit("bank", GENERAL, 1789),
     credit("payout_in_transit", WATER, 16_000),
     credit("payout_in_transit", GENERAL, 1789),
   ]),
+];
+
+export const monthOfReleases = [
+  { sequence: 11, effects: fees },
+  { sequence: 12, effects: gifts },
+  { sequence: 13, effects: refunds },
+  { sequence: 14, effects: instantPayout },
+  { sequence: 15, effects: failedPayout },
+  { sequence: 16, effects: failedPayoutBack },
+  { sequence: 17, effects: payoutOverMonthEnd },
 ];
 
 export const compiled = (outcome: JournalOutcome) => {

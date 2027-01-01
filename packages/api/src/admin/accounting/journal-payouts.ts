@@ -1,18 +1,13 @@
 import { KIND_WORDS, inOrder, monthOf, wordsOf } from "./journal-draft";
 import { monthWords } from "./journal-reference";
-import { CLEARING, netOf } from "./journal-shares";
+import { STRIPE_BALANCE, isInsideStripeBalance, netOf } from "./journal-shares";
 
 import type { OpenBooks } from "./journal-books";
 import type { ProviderRules, WrittenJournal } from "./journal-draft";
-import type { JournalRole, PayoutEffect } from "./journal-input";
+import type { PayoutEffect } from "./journal-input";
 import type { ReportWait } from "./journal-waits";
 
 const CAME_BACK = "Payout that came back";
-
-const AT_STRIPE: ReadonlySet<JournalRole> = new Set<JournalRole>([
-  CLEARING,
-  "payout_in_transit",
-]);
 
 export const bankMovement = (
   { event, factId, lines, payoutAmount }: PayoutEffect,
@@ -22,9 +17,7 @@ export const bankMovement = (
     lines.filter(({ accountRole }) => accountRole === "bank"),
   );
 
-  const atStripe = netOf(
-    lines.filter(({ accountRole }) => AT_STRIPE.has(accountRole)),
-  );
+  const atStripe = netOf(lines.filter((line) => isInsideStripeBalance(line)));
 
   const expected = {
     payout_left: [0],
@@ -46,57 +39,49 @@ export interface BankMove {
   readonly cents: number;
 }
 
-export const payoutJournals = (
-  moves: readonly BankMove[],
+export const payoutJournal = (
+  { effect, cents }: BankMove,
   { accountOf }: OpenBooks,
   bankFor: NonNullable<ProviderRules["bankFor"]>,
   report: ReportWait,
-): WrittenJournal[] =>
-  moves.flatMap(({ effect, cents }, index): WrittenJournal[] => {
-    const bank = bankFor(effect.destinationId, report);
-    const balance = accountOf(CLEARING, null);
-    const month = monthOf(effect.accountingDate);
+): WrittenJournal[] => {
+  const bank = bankFor(effect.destinationId, report);
+  const balance = accountOf(STRIPE_BALANCE, null);
+  const month = monthOf(effect.accountingDate);
+  const cameBack = effect.event === "payout_returned";
 
-    const words =
-      effect.event === "payout_returned" ? CAME_BACK : KIND_WORDS.payouts;
+  if (bank === null || balance === null) {
+    return [];
+  }
 
-    if (bank === null || balance === null) {
-      return [];
-    }
+  const common = { fundId: null, dimensions: [], cents: Math.abs(cents) };
 
-    const common = {
-      fundId: null,
-      dimensions: [],
-      cents: Math.abs(cents),
-    };
-
-    return [
-      {
-        kind: "payouts",
-        month,
-        number: index + 1,
-        part: 1,
-        parts: 1,
-        title: `${words}, ${monthWords(month)}`,
-        date: effect.accountingDate,
-        lines: inOrder([
-          {
-            ...common,
-            side: cents > 0 ? "debit" : "credit",
-            role: "bank",
-            account: bank,
-            description:
-              effect.event === "payout_returned" ? CAME_BACK : wordsOf("bank"),
-          },
-          {
-            ...common,
-            side: cents > 0 ? "credit" : "debit",
-            role: CLEARING,
-            account: balance,
-            description: wordsOf(CLEARING),
-          },
-        ]),
-        sources: [effect.factId],
-      },
-    ];
-  });
+  return [
+    {
+      kind: "payouts",
+      month,
+      number: 1,
+      part: 1,
+      parts: 1,
+      title: `${cameBack ? CAME_BACK : KIND_WORDS.payouts}, ${monthWords(month)}`,
+      date: effect.accountingDate,
+      lines: inOrder([
+        {
+          ...common,
+          side: cents > 0 ? "debit" : "credit",
+          role: "bank",
+          account: bank,
+          description: cameBack ? CAME_BACK : wordsOf("bank"),
+        },
+        {
+          ...common,
+          side: cents > 0 ? "credit" : "debit",
+          role: STRIPE_BALANCE,
+          account: balance,
+          description: wordsOf(STRIPE_BALANCE),
+        },
+      ]),
+      sources: [effect.factId],
+    },
+  ];
+};

@@ -1,4 +1,4 @@
-import type { JournalRole } from "./journal-input";
+import type { OutsideRole } from "./journal-input";
 import type { JournalWait } from "./journal-waits";
 
 export type JournalProvider = "quickbooks" | "xero";
@@ -7,7 +7,7 @@ export type JournalKind = "gifts" | "refunds" | "fees" | "payouts";
 
 export interface JournalLine {
   readonly side: "debit" | "credit";
-  readonly role: JournalRole;
+  readonly role: OutsideRole;
   readonly fundId: string | null;
   readonly accountId: string;
   readonly dimensions: readonly string[];
@@ -42,7 +42,10 @@ export interface ExpectedBankLine {
 
 export interface SourceWithoutJournal {
   readonly factId: string;
-  readonly because: "bank_account_not_moved" | "bank_line_is_the_entry";
+  readonly because:
+    | "only_inside_stripe_balance"
+    | "payout_came_back"
+    | "bank_line_is_the_entry";
 }
 
 export type JournalOutcome =

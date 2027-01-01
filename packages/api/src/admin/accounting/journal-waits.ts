@@ -71,6 +71,15 @@ export const JOURNAL_WAITS = {
     repair: "source",
     words: "One release goes into one month.",
   },
+  several_kinds: {
+    repair: "source",
+    words:
+      "One release is for gifts, for refunds and disputes, for fees, or for one payout.",
+  },
+  several_payouts: {
+    repair: "source",
+    words: "Each payout goes in a release of its own.",
+  },
   effect_repeated: {
     repair: "source",
     words: "The same record is in this release twice.",

@@ -3,7 +3,7 @@ import { compareTexts } from "./journal-order";
 import type {
   ProviderAccount,
   JournalMapping,
-  JournalRole,
+  BoundRole,
 } from "./journal-input";
 import type { ReportWait } from "./journal-waits";
 
@@ -46,7 +46,7 @@ export const openBooks = (
   report: ReportWait,
 ) => {
   const accountOf = (
-    role: JournalRole,
+    role: BoundRole,
     fundId: string | null,
   ): ProviderAccount | null => {
     const bound = mapping.accounts.filter(

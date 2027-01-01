@@ -96,6 +96,7 @@ const ACCOUNTS = new Map<string, readonly [string, string]>([
   ["contribution_income", ["40", "400"]],
   ["refund", ["41", "410"]],
   ["processor_fee", ["60", "600"]],
+  ["dispute", ["42", "420"]],
 ]);
 
 const CLASSES = new Map([
@@ -103,12 +104,37 @@ const CLASSES = new Map([
   [GENERAL, "502"],
 ]);
 
+const INSIDE = new Set([
+  "processor_clearing",
+  "processor_dispute_receivable",
+  "payout_in_transit",
+]);
+
+const held = (effects: readonly JournalEffect[]) =>
+  effects
+    .flatMap(({ lines }) => lines)
+    .filter(({ accountRole }) => INSIDE.has(accountRole))
+    .reduce(
+      (sum, { side, amount }) =>
+        sum + BigInt(side === "debit" ? amount : -amount),
+      0n,
+    );
+
+const byKind = (effects: readonly JournalEffect[]) =>
+  [
+    effects.filter(({ event }) => event === "gift_posted"),
+    effects.filter(({ event }) => event === "processor_cost"),
+    effects.filter(
+      ({ event }) => event !== "gift_posted" && event !== "processor_cost",
+    ),
+  ].map((some, index) => release(some, index + 1));
+
 const given = (effects: readonly JournalEffect[], provider: 0 | 1) => {
   const all = new Map<string, bigint>();
 
   for (const { accountingDate, lines } of effects) {
     for (const { side, accountRole, fundId, amount } of lines) {
-      if (accountRole !== "processor_clearing") {
+      if (!INSIDE.has(accountRole)) {
         const key = [
           accountingDate.slice(0, 7),
           ACCOUNTS.get(accountRole)?.[provider],
@@ -152,6 +178,13 @@ const drawnFacts = fc.array(
       amount,
     }),
     fc.record({ kind: fc.constant("fee" as const), date: day, fund, amount }),
+    fc.record({
+      kind: fc.constant("opened" as const),
+      date: day,
+      fund,
+      amount,
+    }),
+    fc.record({ kind: fc.constant("lost" as const), date: day, fund, amount }),
   ),
   { minLength: 1, maxLength: 25 },
 );
@@ -195,6 +228,20 @@ const effectOf = (fact: Fact, index: number): JournalEffect => {
       ]);
     }
 
+    case "opened": {
+      return effect("dispute_opened", id, fact.date, [
+        debit("processor_dispute_receivable", fact.fund, fact.amount),
+        credit("processor_clearing", fact.fund, fact.amount),
+      ]);
+    }
+
+    case "lost": {
+      return effect("dispute_lost", id, fact.date, [
+        debit("dispute", fact.fund, fact.amount),
+        credit("processor_dispute_receivable", fact.fund, fact.amount),
+      ]);
+    }
+
     default: {
       return fact satisfies never;
     }
@@ -210,12 +257,16 @@ describe("any month", () => {
         const effects = drawn.map((fact, index) => effectOf(fact, index));
 
         const written = [
-          compiled(
-            compileQuickBooksJournals(release(effects), quickBooks()),
-          ).journals.flatMap(({ body }) => quickBooksLines(body)),
-          compiled(
-            compileXeroJournals(release(effects), xero()),
-          ).journals.flatMap(({ body }) => xeroLines(body)),
+          byKind(effects).flatMap((one) =>
+            compiled(
+              compileQuickBooksJournals(one, quickBooks()),
+            ).journals.flatMap(({ body }) => quickBooksLines(body)),
+          ),
+          byKind(effects).flatMap((one) =>
+            compiled(compileXeroJournals(one, xero())).journals.flatMap(
+              ({ body }) => xeroLines(body),
+            ),
+          ),
         ] as const;
 
         for (const provider of [0, 1] as const) {
@@ -230,6 +281,11 @@ describe("any month", () => {
                 [date.slice(0, 7), account, shown].join("|"),
             ),
           ).toEqual(given(effects, provider));
+          expect(
+            lines
+              .filter(({ account }) => account === clearing)
+              .reduce((sum, { cents }) => sum + cents, 0n),
+          ).toBe(held(effects));
         }
 
         expect(
@@ -247,7 +303,7 @@ describe("any month", () => {
           const effects = drawn.map((fact, index) => effectOf(fact, index));
 
           return fc.tuple(
-            fc.constant(effects),
+            fc.constant(byKind(effects)),
             fc.shuffledSubarray(effects, {
               minLength: effects.length,
               maxLength: effects.length,
@@ -255,15 +311,15 @@ describe("any month", () => {
           );
         }),
         ([effects, shuffled]) => {
-          expect(
+          const written = (releases: typeof effects) =>
             JSON.stringify(
-              compileQuickBooksJournals(release(shuffled), quickBooks()),
-            ),
-          ).toBe(
-            JSON.stringify(
-              compileQuickBooksJournals(release(effects), quickBooks()),
-            ),
-          );
+              releases.map((one) => [
+                compileQuickBooksJournals(one, quickBooks()),
+                compileXeroJournals(one, xero()),
+              ]),
+            );
+
+          expect(written(byKind(shuffled))).toBe(written(effects));
         },
       ),
       OPTIONS,

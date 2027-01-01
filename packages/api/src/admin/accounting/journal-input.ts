@@ -14,6 +14,23 @@ const JOURNAL_ROLES = [...RELEASE_ROLES, "payout_in_transit", "bank"] as const;
 
 export type JournalRole = (typeof JOURNAL_ROLES)[number];
 
+export const INSIDE_STRIPE_BALANCE = [
+  "processor_clearing",
+  "payout_in_transit",
+  "processor_dispute_receivable",
+] as const satisfies readonly JournalRole[];
+
+export type OutsideRole = Exclude<
+  JournalRole,
+  "payout_in_transit" | "processor_dispute_receivable"
+>;
+
+export type BoundRole = Exclude<OutsideRole, "bank">;
+
+const boundRoleSchema = z
+  .enum(JOURNAL_ROLES)
+  .exclude(["bank", "payout_in_transit", "processor_dispute_receivable"]);
+
 const id = z.string().min(1);
 
 const cents = z.number().int().positive();
@@ -92,7 +109,7 @@ const mappingFacts = {
   fundsAre: z.enum(["dimensions", "descriptions"]),
   accounts: z.array(
     z.object({
-      role: z.enum(JOURNAL_ROLES),
+      role: boundRoleSchema,
       fundId: id.nullable(),
       account: accountSchema,
     }),

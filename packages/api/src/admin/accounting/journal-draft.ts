@@ -3,12 +3,12 @@ import { compareTexts } from "./journal-order";
 import type { JsonText } from "./journal-amounts";
 import type { FundDimension } from "./journal-books";
 import type { JournalKind, JournalProvider } from "./journal-entry";
-import type { JournalRole, ProviderAccount } from "./journal-input";
+import type { OutsideRole, ProviderAccount } from "./journal-input";
 import type { ReportWait } from "./journal-waits";
 
 export interface DraftLine {
   readonly side: "debit" | "credit";
-  readonly role: JournalRole;
+  readonly role: OutsideRole;
   readonly fundId: string | null;
   readonly account: ProviderAccount;
   readonly dimensions: readonly FundDimension[];
@@ -60,11 +60,9 @@ export interface WrittenJournal {
   readonly sources: readonly string[];
 }
 
-const ROLE_WORDS: readonly (readonly [JournalRole, string])[] = [
+const ROLE_WORDS: readonly (readonly [OutsideRole, string])[] = [
   ["bank", "Payout to the bank"],
-  ["payout_in_transit", "Payout on its way"],
   ["processor_clearing", "Stripe balance"],
-  ["processor_dispute_receivable", "Money held in disputes"],
   ["promise_receivable", "Promised gifts"],
   ["conditional_gift_liability", "Conditional gifts"],
   ["agent_gift_liability", "Gifts held for others"],
@@ -75,10 +73,10 @@ const ROLE_WORDS: readonly (readonly [JournalRole, string])[] = [
   ["dispute_fee", "Dispute fees"],
 ];
 
-export const placeOf = (role: JournalRole) =>
+export const placeOf = (role: OutsideRole) =>
   String(ROLE_WORDS.findIndex(([name]) => name === role)).padStart(2, "0");
 
-export const wordsOf = (role: JournalRole) =>
+export const wordsOf = (role: OutsideRole) =>
   ROLE_WORDS.find(([name]) => name === role)?.[1] ?? role;
 
 export const KIND_WORDS: Record<JournalKind, string> = {

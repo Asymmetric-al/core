@@ -4,17 +4,23 @@ import {
   QUICKBOOKS_LIMITS,
   XERO_LIMITS,
 } from "../../../../../packages/api/src/admin/accounting/journal-limits";
+import { referenceFits } from "../../../../../packages/api/src/admin/accounting/journal-reference";
 import { compileQuickBooksJournals } from "../../../../../packages/api/src/admin/accounting/quickbooks-journal";
 import { compileXeroJournals } from "../../../../../packages/api/src/admin/accounting/xero-journal";
 
 import {
   CHECKING,
+  ENTITY,
   GENERAL,
   WATER,
   compiled,
   credit,
   debit,
-  december,
+  fees,
+  gifts,
+  instantPayout,
+  monthOfReleases,
+  refunds,
   effect,
   only,
   payout,
@@ -136,37 +142,72 @@ describe("months and dates", () => {
 
     expect(journal.date).toBe("2027-12-09");
   });
+
+  it("dates each part on the last day of its own gifts", () => {
+    const { effects, funds } = manyFunds(150);
+
+    const { journals } = compiled(
+      compileXeroJournals(
+        release([...effects, gift("late", "2027-12-31", "fund-0149")]),
+        xero({ funds }),
+      ),
+    );
+
+    expect(journals.map(({ date }) => date)).toEqual([
+      "2027-12-05",
+      "2027-12-31",
+    ]);
+  });
+
+  it("does not date an entry on a day when a dispute was only opened", () => {
+    const [opened, refund] = refunds;
+
+    if (opened === undefined || refund === undefined) {
+      throw new Error("the fixture has no dispute or refund");
+    }
+
+    expect(
+      only(
+        compileQuickBooksJournals(
+          release([{ ...opened, accountingDate: "2027-12-30" }, refund]),
+          quickBooks(),
+        ),
+      ).date,
+    ).toBe("2027-12-20");
+  });
 });
 
 describe("the same input in another order", () => {
   it("gives the same bytes", () => {
-    const turned = december
-      .toReversed()
-      .map((one) => ({ ...one, lines: one.lines.toReversed() }));
-
     const mapping = quickBooks();
     const tracked = xero();
 
-    expect(
-      JSON.stringify(
-        compileQuickBooksJournals(release(turned), {
-          ...mapping,
-          accounts: mapping.accounts.toReversed(),
-          funds: mapping.funds.toReversed(),
-        }),
-      ),
-    ).toBe(
-      JSON.stringify(compileQuickBooksJournals(release(december), mapping)),
-    );
-    expect(
-      JSON.stringify(
-        compileXeroJournals(release(turned), {
-          ...tracked,
-          accounts: tracked.accounts.toReversed(),
-          funds: tracked.funds.toReversed(),
-        }),
-      ),
-    ).toBe(JSON.stringify(compileXeroJournals(release(december), tracked)));
+    for (const { effects } of monthOfReleases) {
+      const turned = effects
+        .toReversed()
+        .map((one) => ({ ...one, lines: one.lines.toReversed() }));
+
+      expect(
+        JSON.stringify(
+          compileQuickBooksJournals(release(turned), {
+            ...mapping,
+            accounts: mapping.accounts.toReversed(),
+            funds: mapping.funds.toReversed(),
+          }),
+        ),
+      ).toBe(
+        JSON.stringify(compileQuickBooksJournals(release(effects), mapping)),
+      );
+      expect(
+        JSON.stringify(
+          compileXeroJournals(release(turned), {
+            ...tracked,
+            accounts: tracked.accounts.toReversed(),
+            funds: tracked.funds.toReversed(),
+          }),
+        ),
+      ).toBe(JSON.stringify(compileXeroJournals(release(effects), tracked)));
+    }
   });
 });
 
@@ -276,35 +317,35 @@ describe("more lines than one entry takes", () => {
 
 describe("references", () => {
   const references = (sequence: number, legalEntityId?: string) =>
-    compiled(
+    [gifts, refunds, fees, instantPayout].flatMap((effects) =>
+      compiled(
+        compileQuickBooksJournals(
+          {
+            ...release(effects, sequence),
+            ...(legalEntityId !== undefined && { legalEntityId }),
+          },
+          quickBooks(),
+        ),
+      ).journals.map(({ reference }) => reference),
+    );
+
+  it("stay within 21 characters at the largest release", () => {
+    const { effects, funds } = manyFunds(1000);
+
+    const all = compiled(
       compileQuickBooksJournals(
-        {
-          ...release(december, sequence),
-          ...(legalEntityId !== undefined && { legalEntityId }),
-        },
-        quickBooks(),
+        release(effects, 9_999_999),
+        quickBooks({ funds }),
       ),
     ).journals.map(({ reference }) => reference);
 
-  it("stay within 21 characters at the largest release", () => {
-    const effects = Array.from({ length: 100 }, (_, index) =>
-      payout("payout_arrived", `po-${1000 + index}`, "2027-12-05", 1050, [
-        debit("bank", GENERAL, 1050),
-        credit("payout_in_transit", GENERAL, 1050),
-      ]),
-    );
-
-    const { journals } = compiled(
-      compileQuickBooksJournals(release(effects, 9_999_999), quickBooks()),
-    );
-
-    expect(journals).toHaveLength(100);
-    expect(new Set(journals.map(({ reference }) => reference)).size).toBe(100);
-    expect(journals.at(-1)?.reference).toBe("QNV6-9999999-2712P100");
-    expect(journals.at(-1)?.reference).toHaveLength(21);
+    expect(new Set(all).size).toBe(11);
+    expect(all.at(-1)).toBe("QNV6-9999999-2712G11");
+    expect(referenceFits(ENTITY, 9_999_999)).toBe(true);
+    expect(referenceFits(ENTITY, 10_000_000)).toBe(false);
   });
 
-  it("never repeat between releases, months, kinds and legal entities", () => {
+  it("never repeat between releases, kinds and legal entities", () => {
     const all = [
       ...references(1),
       ...references(12),
@@ -312,25 +353,105 @@ describe("references", () => {
       ...references(1, "22222222-2222-4222-8222-222222222222"),
     ];
 
-    expect(all).toHaveLength(24);
-    expect(new Set(all).size).toBe(24);
+    expect(all).toHaveLength(16);
+    expect(new Set(all).size).toBe(16);
   });
 
   it("refuses a release number that no longer fits", () => {
     expect(
       reasons(
-        compileQuickBooksJournals(release(december, 10_000_000), quickBooks()),
+        compileQuickBooksJournals(release(gifts, 10_000_000), quickBooks()),
       ),
     ).toEqual(["release_number_too_long"]);
   });
 
   it("gives Xero a text that a search can hold in quotes", () => {
-    for (const { lookup } of compiled(
-      compileXeroJournals(release(december, 9_999_999), xero()),
-    ).journals) {
+    for (const effects of [gifts, refunds, fees]) {
+      const { lookup, reference } = only(
+        compileXeroJournals(release(effects, 9_999_999), xero()),
+      );
+
       expect(lookup).toMatch(/^[A-Za-z0-9 ,.-]+$/u);
+      expect(lookup.startsWith(`${reference} `)).toBe(true);
       expect(lookup.length).toBeLessThanOrEqual(XERO_LIMITS.narration.max);
     }
+  });
+});
+
+describe("one release", () => {
+  const inBoth = (effects: JournalEffect[]) => [
+    reasons(compileQuickBooksJournals(release(effects), quickBooks())),
+    reasons(compileXeroJournals(release(effects), xero())),
+  ];
+
+  it.each([
+    ["gifts and fees", [...gifts, ...fees]],
+    ["gifts and refunds", [...gifts, ...refunds]],
+    ["fees and a payout", [...fees, ...instantPayout]],
+  ])("is refused with %s together", (_, effects) => {
+    expect(inBoth(effects)).toEqual([["several_kinds"], ["several_kinds"]]);
+  });
+
+  it("is refused with two payouts, even of one day", () => {
+    expect(
+      inBoth(
+        ["po-a", "po-b"].map((id, index) =>
+          payout("payout_arrived", id, "2027-12-05", 1050 + index, [
+            debit("bank", GENERAL, 1050 + index),
+            credit("payout_in_transit", GENERAL, 1050 + index),
+          ]),
+        ),
+      ),
+    ).toEqual([["several_payouts"], ["several_payouts"]]);
+  });
+});
+
+describe("disputes", () => {
+  const dispute = (
+    event: "dispute_opened" | "dispute_won",
+    fundId: string | null,
+  ) =>
+    effect(event, event, "2027-12-05", [
+      debit("processor_dispute_receivable", WATER, 1050),
+      credit("processor_clearing", fundId, 1050),
+    ]);
+
+  it("need no entry and no mapping while nothing is lost", () => {
+    for (const fundId of [WATER, null]) {
+      const outcome = compiled(
+        compileXeroJournals(
+          release([dispute("dispute_opened", fundId)]),
+          xero({ accounts: [], funds: [] }),
+        ),
+      );
+
+      expect(outcome.journals).toEqual([]);
+      expect(outcome.withoutJournal).toEqual([
+        { factId: "dispute_opened", because: "only_inside_stripe_balance" },
+      ]);
+    }
+  });
+
+  it("write only what was lost when part of the money came back", () => {
+    const journal = only(
+      compileXeroJournals(
+        release([
+          effect("dispute_won", "won", "2027-12-05", [
+            debit("processor_clearing", WATER, 900),
+            debit("dispute", WATER, 150),
+            credit("processor_dispute_receivable", WATER, 1050),
+          ]),
+        ]),
+        xero(),
+      ),
+    );
+
+    expect(
+      journal.lines.map(({ side, role, cents }) => [side, role, cents]),
+    ).toEqual([
+      ["debit", "dispute", 150],
+      ["credit", "processor_clearing", 150],
+    ]);
   });
 });
 
@@ -406,27 +527,29 @@ describe("payouts", () => {
     expect(outcome.withoutJournal).toHaveLength(2);
   });
 
-  it("never adds two payouts of one day together", () => {
-    const { journals } = compiled(
-      compileQuickBooksJournals(
-        release(
-          ["po-a", "po-b"].map((id, index) =>
-            payout("payout_arrived", id, "2027-12-05", 1050 + index, [
-              debit("bank", GENERAL, 1050 + index),
-              credit("payout_in_transit", GENERAL, 1050 + index),
-            ]),
-          ),
-        ),
-        quickBooks(),
-      ),
-    );
-
-    expect(
-      journals.map(({ lines, sources }) => [lines[0]?.cents, sources]),
-    ).toEqual([
-      [1050, ["po-a:payout_arrived"]],
-      [1051, ["po-b:payout_arrived"]],
+  it("writes nothing when the payout came back before its entry was sent", () => {
+    const both = release([
+      payout("payout_arrived", "po-1", "2027-12-31", 1050, [
+        debit("bank", GENERAL, 1050),
+        credit("payout_in_transit", GENERAL, 1050),
+      ]),
+      payout("payout_returned", "po-1", "2028-01-04", 1050, [
+        debit("processor_clearing", GENERAL, 1050),
+        credit("bank", GENERAL, 1050),
+      ]),
     ]);
+
+    for (const outcome of [
+      compiled(compileQuickBooksJournals(both, quickBooks())),
+      compiled(compileXeroJournals(both, xero())),
+    ]) {
+      expect(outcome.journals).toEqual([]);
+      expect(outcome.bankLines).toEqual([]);
+      expect(outcome.withoutJournal).toEqual([
+        { factId: "po-1:payout_arrived", because: "payout_came_back" },
+        { factId: "po-1:payout_returned", because: "payout_came_back" },
+      ]);
+    }
   });
 });
 

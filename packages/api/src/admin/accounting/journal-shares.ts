@@ -1,23 +1,46 @@
-import type { ActivityEffect, JournalSourceLine } from "./journal-input";
+import { INSIDE_STRIPE_BALANCE } from "./journal-input";
+
+import type {
+  ActivityEffect,
+  BoundRole,
+  JournalRole,
+  JournalSourceLine,
+} from "./journal-input";
 import type { ReportWait } from "./journal-waits";
 
-export const CLEARING = "processor_clearing";
+export const STRIPE_BALANCE = "processor_clearing";
 
-export interface FundLine extends JournalSourceLine {
+export interface FundLine {
+  readonly side: "debit" | "credit";
+  readonly accountRole: BoundRole;
   readonly fundId: string;
+  readonly donorRestriction: JournalSourceLine["donorRestriction"];
+  readonly amount: number;
 }
 
-const signed = ({ side, amount }: Pick<JournalSourceLine, "side" | "amount">) =>
+type Signed = Pick<JournalSourceLine, "side" | "amount">;
+
+const INSIDE: ReadonlySet<JournalRole> = new Set(INSIDE_STRIPE_BALANCE);
+
+export const isInsideStripeBalance = ({ accountRole }: JournalSourceLine) =>
+  INSIDE.has(accountRole);
+
+const signed = ({ side, amount }: Signed) =>
   side === "debit" ? amount : -amount;
 
-export const netOf = (
-  lines: readonly Pick<JournalSourceLine, "side" | "amount">[],
-): number => lines.reduce((sum, line) => sum + signed(line), 0);
+export const netOf = (lines: readonly Signed[]): number =>
+  lines.reduce((sum, line) => sum + signed(line), 0);
 
-const hasFund = (line: JournalSourceLine): line is FundLine =>
-  line.fundId !== null;
+const hasFund = (
+  line: JournalSourceLine,
+): line is JournalSourceLine & { fundId: string } => line.fundId !== null;
 
-const openByFund = (lines: readonly FundLine[]) => {
+const isFundLine = (line: JournalSourceLine): line is FundLine =>
+  hasFund(line) && !isInsideStripeBalance(line) && line.accountRole !== "bank";
+
+const openByFund = (
+  lines: readonly (Signed & { readonly fundId: string })[],
+) => {
   const open = new Map<string, number>();
 
   for (const line of lines) {
@@ -37,38 +60,35 @@ export const linesByFund = (
     return [];
   }
 
-  const withFund = lines.filter((line) => hasFund(line));
-  const whole = lines.filter((line) => !hasFund(line));
-  const open = openByFund(withFund);
+  const inside = lines.filter((line) => isInsideStripeBalance(line));
+  const others = lines.filter((line) => isFundLine(line));
 
-  if (whole.length === 0) {
-    for (const [fundId] of open) {
-      report("tracking_on_one_side", { factId, fundId });
-    }
-
-    return withFund;
+  if (inside.length === lines.length) {
+    return [];
   }
 
-  const side = whole[0]?.side ?? "debit";
+  const insideWithFund = inside.filter((line) => hasFund(line));
 
-  const canBeShared =
-    whole.every(
-      (line) => line.accountRole === CLEARING && line.side === side,
-    ) &&
-    withFund.every(({ accountRole }) => accountRole !== CLEARING) &&
-    open.every(([, cents]) => cents < 0 === (side === "debit"));
-
-  if (!canBeShared) {
+  if (
+    inside.length + others.length < lines.length ||
+    (insideWithFund.length > 0 && insideWithFund.length < inside.length)
+  ) {
     report("effect_without_fund", { factId });
 
     return [];
   }
 
+  if (insideWithFund.length === inside.length) {
+    for (const [fundId] of openByFund([...others, ...insideWithFund])) {
+      report("tracking_on_one_side", { factId, fundId });
+    }
+  }
+
   return [
-    ...withFund,
-    ...open.map(([fundId, cents]): FundLine => ({
-      side,
-      accountRole: CLEARING,
+    ...others,
+    ...openByFund(others).map(([fundId, cents]): FundLine => ({
+      side: cents > 0 ? "credit" : "debit",
+      accountRole: STRIPE_BALANCE,
       fundId,
       donorRestriction: null,
       amount: Math.abs(cents),
