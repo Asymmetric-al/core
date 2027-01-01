@@ -8,6 +8,8 @@ import {
 import { useOpenEditor } from "./web-studio-open-editors";
 import {
   readFinalRefusal,
+  readSaveStatus,
+  showMenuRestore,
   resetSaveStatus,
   settleSave,
 } from "./web-studio-save-status";
@@ -73,6 +75,12 @@ function publish(key: string, next: LoadedSave | null) {
 }
 
 export function resumeEditing(key: string) {
+  const result = readSaveStatus(key)?.menuRestore;
+
+  if (result && result !== "restored" && result.reloadFrom) {
+    showMenuRestore(key, { ...result, message: null, reloadFrom: undefined });
+  }
+
   const current = loadedSaves.get(key);
 
   const stopped = readFinalRefusal(key)?.outcome;
@@ -262,6 +270,12 @@ export function takePageData(
 
   if (!current || instant === null) {
     return;
+  }
+
+  const restore = readSaveStatus(key)?.menuRestore;
+
+  if (restore) {
+    showMenuRestore(key, restore, savedAt);
   }
 
   if (

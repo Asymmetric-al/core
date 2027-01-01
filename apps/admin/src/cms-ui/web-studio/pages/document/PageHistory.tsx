@@ -304,12 +304,13 @@ function RestoreDraft({
       showMenuRestore(key, null);
     }
 
-    function report(reason: string, uncertain: boolean) {
+    function report(reason: string, uncertain: boolean, reloadFrom?: string) {
       if (menu) {
         reportMenuRestore(key, loaded, {
           version,
           title,
           message: reason,
+          reloadFrom,
           uncertain,
         });
       } else {
@@ -346,6 +347,7 @@ function RestoreDraft({
               unconfirmed: Boolean(result?.hasUnconfirmedSave),
             }),
             saveRetryDelay(response.status, response.headers) !== null,
+            response.status === 409 ? savedAt : undefined,
           );
         }
 
@@ -930,7 +932,9 @@ export function MenuHistory(status: MenuStatus) {
   const problemRef = useRef<HTMLParagraphElement>(null);
 
   const selectedProblem =
-    problem && problem.version === version ? problem.message : undefined;
+    problem && problem.version === version
+      ? (problem.message ?? `“${problem.title}” wasn’t restored.`)
+      : undefined;
 
   const [openedWithConflict, setOpenedWithConflict] = useState(false);
   const moved = !openedWithConflict && status.conflict === "editing_moved";
@@ -1025,7 +1029,11 @@ export function MenuHistory(status: MenuStatus) {
           version={version}
           actions={{
             select: setVersion,
-            problem: selectedProblem,
+            problem:
+              selectedProblem === NEWER_MENU &&
+              status.conflict === "stale_document"
+                ? undefined
+                : selectedProblem,
             problemRef,
           }}
           disabled={Boolean(advice) || selectedProblem === NEWER_MENU}

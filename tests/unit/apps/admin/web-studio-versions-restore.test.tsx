@@ -1394,7 +1394,7 @@ test("sends the reviewed draft and the tab's new generation only after takeover 
   );
 });
 
-function menuAnswers(version = VERSION) {
+function menuAnswers(version = VERSION, updatedAt = OPENED) {
   network.session = (pathname) =>
     pathname.endsWith("/menu-history")
       ? Response.json({
@@ -1412,7 +1412,7 @@ function menuAnswers(version = VERSION) {
           ],
           current: {
             label: "Menu today",
-            updatedAt: OPENED,
+            updatedAt,
             items: [{ label: "Home", sitePath: "/" }],
           },
           selected: {
@@ -1861,6 +1861,134 @@ const staleMenu = failed(409, {
   errors: [
     { message: "Changed", data: { ...stale, collection: "navigation" } },
   ],
+});
+
+async function expectRestoreAvailable() {
+  expect(pageAlerts().join(" ")).toContain("“Old menu” wasn’t restored.");
+  expect(pageAlerts().join(" ")).not.toMatch(/reload before restoring/i);
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+
+  const dialog = await chooseMenuVersion();
+
+  expect(dialog.queryByText(/reload before restoring/i)).toBeNull();
+  expect(
+    dialog
+      .getByRole("button", { name: "Restore as a new draft" })
+      .getAttribute("aria-disabled"),
+  ).not.toBe("true");
+  await closeMenuHistory();
+  expect(screen.queryByText(/wasn’t restored/)).toBeNull();
+}
+
+test.each(["on return", "before the refusal", "after the refusal"])(
+  "retires reload advice when newer menu data arrives %s",
+  async (when) => {
+    menuAnswers();
+    const editor = await openStudioEditor({ collection: "navigation" });
+    await chooseMenuVersion();
+    const gate = held();
+    network.answers.push(gate.answer);
+    await restoreMenu();
+    await closeMenuHistory();
+
+    const newer = { updatedAt: NEWER, values: { label: "Revised menu" } };
+    menuAnswers(VERSION, NEWER);
+
+    if (when === "on return") {
+      await editor.leave();
+    } else if (when === "before the refusal") {
+      await editor.pageDataArrives(newer);
+    }
+
+    gate.release(staleMenu);
+    await pass(200);
+
+    expect(pageAlerts().join(" ").includes("Reload before restoring")).toBe(
+      when === "after the refusal",
+    );
+
+    if (when === "on return") {
+      await editor.returnTo(newer);
+    } else if (when === "after the refusal") {
+      await editor.pageDataArrives(newer);
+    }
+
+    await pass(200);
+    expect(field("label").value).toBe("Revised menu");
+    await expectRestoreAvailable();
+  },
+);
+
+test("retires reload advice after taking over the same menu version", async () => {
+  const { editor, gate } = await leaveDuringRestore();
+  gate.release(movedMenu);
+  await pass(150);
+  const history = network.session;
+
+  network.session = (pathname, headers) => {
+    if (pathname.endsWith("/payload-locked-documents")) {
+      return Response.json({ docs: [menuLock] });
+    }
+
+    if (pathname.endsWith(`/payload-locked-documents/${VERSION}`)) {
+      return Response.json({
+        doc: { ...menuLock, editorGeneration: 2, anotherTab: false },
+      });
+    }
+
+    return history(pathname, headers);
+  };
+
+  await editor.returnTo();
+  await pass(200);
+  expect(pageAlerts().join(" ")).toContain("Old menu");
+  fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
+  await pass(200);
+  expect(field("label").readOnly).toBe(false);
+  expect(
+    screen.queryByRole("button", { name: "Take over editing" }),
+  ).toBeNull();
+  await expectRestoreAvailable();
+});
+
+test("drops the lost restore warning when the next save confirms the restore", async () => {
+  await openMenuVersion();
+  const gate = held();
+  network.answers.push(gate.answer, saved);
+  await restoreMenu();
+  await closeMenuHistory();
+  gate.release(disconnected);
+  await pass(200);
+  expect(screen.getByText(UNCONFIRMED)).toBeTruthy();
+  type("label", "My new label");
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(300);
+  expect(network.saves.map(({ body }) => body.restoreVersion)).toEqual([
+    VERSION,
+    VERSION,
+  ]);
+  expect(pageAlerts().join(" ")).toMatch(/saved somewhere else/i);
+  expect(field("label").value).toBe("My new label");
+  expect(screen.queryByText(UNCONFIRMED)).toBeNull();
+});
+
+test("shows one newer menu notice after both restore and save are refused", async () => {
+  await openMenuVersion();
+  network.answers.push(staleMenu, staleMenu);
+  await restoreMenu();
+  await closeMenuHistory();
+  type("label", "My new label");
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(300);
+  const dialog = await chooseMenuVersion();
+
+  expect(dialog.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+  expect(
+    dialog.getAllByText(/A newer version of this menu was saved/),
+  ).toHaveLength(1);
+  expect(dialog.getAllByRole("button", { name: "Reload" })).toHaveLength(1);
 });
 
 test.each([

@@ -13,6 +13,7 @@ import {
   isSaveCheckedCollection,
   staleDocumentAnswer,
   readInstant,
+  sameInstant,
 } from "../../../cms/stale-document";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
@@ -299,8 +300,10 @@ export function reportMenuRestore(
   loaded: ReturnType<typeof readLoadedSave>,
   result: MenuRestoreResult,
 ) {
-  if (loaded?.owner && readLoadedSave(key)?.owner === loaded.owner) {
-    showMenuRestore(key, result);
+  const current = readLoadedSave(key);
+
+  if (loaded?.owner && current?.owner === loaded.owner) {
+    showMenuRestore(key, result, current.loadedAt);
 
     return;
   }
@@ -329,7 +332,18 @@ export function resumeMenuRestore(key: string, hasTypedText: boolean) {
   return true;
 }
 
-function menuChanged(key: string, sent: FormState | null) {
+function needsMenuComparison(
+  key: string,
+  command: PendingSave,
+  savedAt: string,
+) {
+  const shownAt = readLoadedSave(key)?.loadedAt;
+
+  if (isOutdatedRestore(command, shownAt) && sameInstant(savedAt, shownAt)) {
+    return false;
+  }
+
+  const sent = command.sentForm;
   const current = readForm(key);
 
   return (
@@ -550,6 +564,7 @@ export function sendDocumentSave(
       }
 
       if (replayedRestore && savedAt && stale) {
+        showMenuRestore(key, null);
         refuseLoadedSave(key, stale);
         settle({ ...STALE_SAVE, acknowledged: true });
 
@@ -583,7 +598,7 @@ export function sendDocumentSave(
           (command.menuRestore &&
             !replayedRestore &&
             stale.code === "stale_document" &&
-            !menuChanged(key, command.sentForm)))
+            !needsMenuComparison(key, command, stale.savedAt)))
       ) {
         dismissRestoreRefusal(key, attempt);
 

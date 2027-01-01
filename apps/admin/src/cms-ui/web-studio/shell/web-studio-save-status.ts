@@ -50,7 +50,8 @@ export type MenuRestoreResult =
   | {
       version: string;
       title: string;
-      message: string;
+      message: string | null;
+      reloadFrom?: string;
       uncertain: boolean;
     };
 
@@ -138,11 +139,25 @@ function subscribe(listener: () => void) {
 
 export function showMenuRestore(
   key: string,
-  menuRestore: MenuRestoreResult | null,
+  result: MenuRestoreResult | null,
+  loadedAt?: string | null,
 ) {
   const current = statuses.get(key);
 
-  if (current && current.menuRestore !== menuRestore) {
+  if (!current) {
+    return;
+  }
+
+  const menuRestore =
+    result &&
+    result !== "restored" &&
+    result.reloadFrom &&
+    loadedAt &&
+    Date.parse(loadedAt) > Date.parse(result.reloadFrom)
+      ? { ...result, message: null, reloadFrom: undefined }
+      : result;
+
+  if (current.menuRestore !== menuRestore) {
     publish(key, { ...current, menuRestore });
   }
 }
