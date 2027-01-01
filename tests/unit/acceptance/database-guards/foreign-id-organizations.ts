@@ -545,6 +545,18 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       ordinal: null,
       open_item_id: rows.get("private.bank_reconciliation_open_items")?.id,
     }),
+    "private.bank_evidence_exceptions": ({ rows, marker }) => ({
+      sequence: 1,
+      revision: 1,
+      changes: JSON.stringify([
+        {
+          change: "gone",
+          observation_id: rows.get("private.bank_evidence_observations")
+            ?.observation_id,
+        },
+      ]),
+      reason: `${marker} accepted the change`,
+    }),
     "private.bank_reconciliation_events": ({ marker, cents }) => {
       const content = JSON.stringify({
         note: `${marker} finished work`,
@@ -670,6 +682,20 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         last_entry_id: entry,
         entry_count: 1,
         findings: "[]",
+      };
+    },
+    "private.accounting_closes": ({ marker, year }) => {
+      const content = JSON.stringify({ note: `${marker} closed the month` });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        sequence: 1,
+        period_start: `${year}-01-01`,
+        entry_count: 1,
+        entries_sha256: hexDigest(),
+        chain_sha256: hexDigest(),
+        content,
+        content_sha256: digest,
       };
     },
     "private.accounting_connection_attempts": () => ({

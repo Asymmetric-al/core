@@ -610,6 +610,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   check_bank_statement:
     "how the rows of a bank statement the caller gives compare with what is here, never a gift or whom it is for",
+  read_bank_evidence_changes:
+    "which bank rows a finished reconciliation lost or gained, with their dates, amounts and IDs, and who accepted the changes and why, never a gift or the bank’s description",
   read_bank_reconciliations:
     "which bank accounts a legal entity has, their accounts in its books, and the days and closing balances of their reconciliations, never a gift",
   read_bank_reconciliation:
@@ -640,6 +642,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "one entry of a legal entity's books, its accounts, funds and amounts, what each expense was for and in which region, who posted it, and the contribution ID and release when it comes from a gift, never a donor's name",
   read_accounting_fund_mapping:
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
+  read_accounting_close:
+    "what a legal entity still needs to close a month, including amounts, dates, IDs, counts and attestations, never a donor’s or a worker’s name",
   read_accounting_periods:
     "the months of a legal entity's books, which are closed, the shared costs each has still to divide by fund, account and region, and who closed or reopened each and why, never another balance or a gift",
   read_payout_destinations:
@@ -745,6 +749,8 @@ export const CHANGES_SOMETHING = {
   cancel_recurring_staff: RECURRING,
   change_accounting_account:
     "adds, changes or retires an account of a legal entity's books in Asym",
+  hard_close_accounting_period:
+    "closes a month of a legal entity’s books for good and records what the person saw and confirmed",
   change_accounting_period:
     "soft closes or reopens a month of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
@@ -810,6 +816,8 @@ export const CHANGES_SOMETHING = {
     "says which bank account the payment processor's payouts to one destination go to",
   link_bank_ledger:
     "says which account of a legal entity's books a bank account is",
+  accept_bank_evidence_change:
+    "accepts a change to the bank evidence of a closed month and records the reason",
   save_bank_reconciliation:
     "keeps the days and balances of a bank statement a person reconciles",
   change_bank_matches:

@@ -6,6 +6,14 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DO $$
+BEGIN
+  IF pg_catalog.to_regclass('private.accounting_closes') IS NOT NULL THEN
+    RAISE EXCEPTION 'al3702: roll back 20270357366864 first' USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
+
 LOCK TABLE private.accounting_posting_intents IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN

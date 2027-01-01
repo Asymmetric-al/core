@@ -80,6 +80,7 @@ export const reconciliationsSchema = z.object({
           closingCents: cents,
           state: reconciliationStateSchema,
           evidenceChanged: z.boolean(),
+          evidenceAccepted: z.boolean().optional(),
           earlierChangedTo: z.iso.date().nullable(),
           changedAt: z.string(),
           changedByName: z.string().nullable(),
@@ -359,6 +360,35 @@ export const finishedReconciliationAnswerSchema = z.discriminatedUnion(
   ],
 );
 
+export const bankEvidenceSchema = z.object({
+  legalEntityId: z.string(),
+  reconciliationId: z.string(),
+  revision: z.number().int().positive(),
+  state: reconciliationStateSchema,
+  closedMonth: z.iso.date().nullable(),
+  mayAccept: z.boolean(),
+  isAccepted: z.boolean(),
+  changesSha256: z.string(),
+  found: count,
+  exceptions: z.array(
+    z.object({
+      sequence: z.number().int().positive(),
+      reason: z.string(),
+      acceptedAt: z.string(),
+      acceptedByName: z.string().nullable(),
+      commandId: z.string(),
+      countsNow: z.boolean(),
+    }),
+  ),
+});
+
+export type BankEvidence = z.infer<typeof bankEvidenceSchema>;
+
+export const bankEvidenceAnswerSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("found"), found: bankEvidenceSchema }),
+  blocked,
+]);
+
 const settled = { outcome: z.enum(["applied", "exact_replay"]) };
 
 export const bankLedgerLinkedSchema = z.object({
@@ -403,6 +433,9 @@ export const reconciliationRefusalSchema = z.enum([
   "is_not_finished",
   "later_is_finished",
   "period_hard_closed",
+  "nothing_changed",
+  "month_not_closed",
+  "already_accepted",
   "reason_missing",
   "reason_too_long",
 ]);
@@ -463,12 +496,19 @@ export const RECONCILIATION_REFUSED: Record<ReconciliationRefusal, string> = {
     "A later reconciliation is finished. Reopen that one first.",
   period_hard_closed:
     "A month it covers is hard closed. Reopen that month first under “Periods”, then this reconciliation.",
+  nothing_changed: "The bank evidence is what this one was finished with.",
+  month_not_closed:
+    "No month it covers is closed for good. Reopen this reconciliation and put it right.",
+  already_accepted: "Somebody already accepted this change.",
   reason_missing: "Give a reason.",
   reason_too_long: `Keep the reason to ${RECONCILIATION_REASON_LIMIT} characters or fewer.`,
 };
 
 export const RECONCILIATION_CHANGED =
   "Somebody else changed this reconciliation, so nothing was saved. Check what it says now.";
+
+export const EVIDENCE_CHANGED_AGAIN =
+  "The bank evidence or this reconciliation changed in the meantime, so nothing was accepted. Check what changed and accept it again.";
 
 export const openingItemInputSchema = z.strictObject({
   openItemId: z.guid().nullable(),

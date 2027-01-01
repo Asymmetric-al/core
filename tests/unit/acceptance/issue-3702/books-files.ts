@@ -17,6 +17,8 @@ const FILES = [
   "20270357366861_al3702_payouts_month_end.sql",
   "20270357366862_al3702_payouts_by_balance.sql",
   "20270357366863_al3702_payout_own_costs.sql",
+  "20270357366864_al3702_hard_close.sql",
+  "20270357366865_al3702_year_end_close.sql",
 ] as const;
 
 export type BooksFile = (typeof FILES)[number];

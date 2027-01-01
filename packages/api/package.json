@@ -184,6 +184,8 @@
     "./admin/accounting/evidence-review-answer": "./src/admin/accounting/evidence-review-answer.ts",
     "./admin/accounting/expense-answers": "./src/admin/accounting/expense-answers.ts",
     "./admin/accounting/native-choices": "./src/admin/accounting/native-choices.ts",
+    "./admin/accounting/close": "./src/admin/accounting/close.ts",
+    "./admin/accounting/close-answer": "./src/admin/accounting/close-answer.ts",
     "./admin/accounting/connection": "./src/admin/accounting/connection.ts",
     "./admin/accounting/connection-answer": "./src/admin/accounting/connection-answer.ts",
     "./admin/accounting/connection-return": "./src/admin/accounting/connection-return.ts",

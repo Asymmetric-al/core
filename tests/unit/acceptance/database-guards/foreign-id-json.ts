@@ -354,6 +354,25 @@ const jsonArguments = {
       { refund_id: idOf(organization, "recorded refund"), treatment: null },
     ],
   },
+  "hard_close_accounting_period.attestation": {
+    names: (organization) => ({
+      confirmed: [],
+      cards: [
+        String(
+          seededRow(organization, "private.accounting_accounts").account_id,
+        ),
+      ],
+      cards_text: "The card statement agrees.",
+      exceptions: [
+        {
+          account_id: String(
+            seededRow(organization, "private.accounting_accounts").account_id,
+          ),
+          reason: "The bank owes us an answer.",
+        },
+      ],
+    }),
+  },
   "save_bank_reconciliation.statement": {
     names: (organization) => ({
       end_date: `${organization.year}-01-31`,

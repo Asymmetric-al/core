@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { WaitsForCheck } from "./book-check";
 import { RadioQuestion } from "./books-form";
 import { ChangeForm } from "./change-form";
+import { CloseMonth } from "./close";
 import { inDollars } from "./amounts";
 import { REGION_WORDS } from "./entries-words";
 import { Day, Moment, useMonthName } from "./moment";
@@ -16,10 +17,13 @@ import {
   STEP_WORDS,
   changeWords,
   fiscalYears,
+  lastCloseOf,
   nextSteps,
   waitWords,
 } from "./periods-words";
+import { SECTIONS } from "./section-ids";
 import { useBookHold } from "./use-book-check";
+import { useCloseChange } from "./use-close";
 import { PeriodsStatus, usePeriodChange, usePeriods } from "./use-periods";
 
 import type {
@@ -131,7 +135,7 @@ function SharedCosts({ costs }: { costs: readonly SharedCost[] }) {
   return (
     <div className="flex flex-col gap-0.5 text-muted-foreground">
       <p>
-        Shared costs still to divide before this month can be hard closed. Post
+        Shared costs still to divide before this month can close for good. Post
         an entry that moves them to program, management or fundraising, on the
         same account and fund.
       </p>
@@ -219,12 +223,20 @@ function FiscalYear({
   children: (period: Period) => ReactNode;
 }) {
   const headingId = useId();
+  const lastClose = lastCloseOf(periods);
 
   return (
     <div className="flex flex-col">
       <h3 id={headingId} className="text-sm font-medium">
         Fiscal year from <Day on={start} />
       </h3>
+      {lastClose ? (
+        <p className="pt-1 text-sm text-muted-foreground wrap-anywhere">
+          This fiscal year is closed. The last month was closed for good{" "}
+          <Moment at={lastClose.changedAt} />
+          {lastClose.changedByName ? ` by ${lastClose.changedByName}` : null}.
+        </p>
+      ) : null}
       <ul
         aria-labelledby={headingId}
         className="flex flex-col divide-y divide-border"
@@ -277,6 +289,40 @@ function StepButtons({
   ) : null;
 }
 
+function TaskForm({
+  task,
+  shown,
+  change,
+  forGood,
+  onCancel,
+}: {
+  task: Task;
+  shown: AccountingPeriods;
+  change: ReturnType<typeof usePeriodChange>;
+  forGood: ReturnType<typeof useCloseChange>;
+  onCancel: () => void;
+}) {
+  return task.step === "close_for_good" ? (
+    <CloseMonth
+      legalEntityId={shown.legalEntityId}
+      periodStart={task.period.periodStart}
+      sending={forGood.sending}
+      onCancel={onCancel}
+    >
+      {forGood.problem}
+    </CloseMonth>
+  ) : (
+    <PeriodForm
+      task={task}
+      shown={shown}
+      sending={change.sending}
+      onCancel={onCancel}
+    >
+      {change.problem}
+    </PeriodForm>
+  );
+}
+
 function PeriodList({
   shown,
   canManage,
@@ -284,17 +330,23 @@ function PeriodList({
   shown: AccountingPeriods;
   canManage: boolean;
 }) {
-  const headingId = useId();
+  const headingId = SECTIONS.periods;
   const heading = useRef<HTMLHeadingElement>(null);
   const [task, setTask] = useState<Task | null>(null);
   const change = usePeriodChange(shown, heading, () => setTask(null));
+  const forGood = useCloseChange(shown, heading, () => setTask(null));
   const { current, earlier, needsWork } = fiscalYears(shown);
   const waitsId = useId();
   const held = useBookHold() !== null;
 
+  const startAgain = () => {
+    change.reset();
+    forGood.reset();
+  };
+
   const leave = () => {
     setTask(null);
-    change.reset();
+    startAgain();
     heading.current?.focus();
   };
 
@@ -307,7 +359,7 @@ function PeriodList({
         mayOpenFully={shown.mayOpenFully}
         waitsId={held ? waitsId : null}
         onStep={(step) => {
-          change.reset();
+          startAgain();
           setTask({
             step,
             period,
@@ -333,10 +385,10 @@ function PeriodList({
           Periods
         </h2>
         <p className="text-sm text-muted-foreground">
-          Soft close each month once you’ve checked it, in order. The hard
-          close, which lets nothing more in, isn’t available yet.
+          Soft close each month once you’ve checked it, in order. Then close it
+          for good. That is the hard close: nothing more goes in.
           {shown.twoPeople
-            ? " When it is, someone other than the person who soft closed the month will have to do it."
+            ? " Your organization asks for a second person: someone other than the one who last soft closed or reopened the month closes it for good."
             : null}
         </p>
         {canManage ? (
@@ -349,18 +401,21 @@ function PeriodList({
         )}
       </div>
       {change.saved}
+      {forGood.saved}
       {writing ? (
-        <PeriodForm
+        <TaskForm
           key={task.period.periodStart}
           task={task}
           shown={shown}
-          sending={change.sending}
+          change={change}
+          forGood={forGood}
           onCancel={leave}
-        >
-          {change.problem}
-        </PeriodForm>
+        />
       ) : (
-        change.problem
+        <>
+          {change.problem}
+          {forGood.problem}
+        </>
       )}
       {current ? (
         <FiscalYear {...current} mayOpenFully={shown.mayOpenFully}>

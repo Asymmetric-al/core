@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  bankEvidenceSchema,
   bankLedgerLinkedSchema,
   bankMatchSchema,
   bankSideSchema,
@@ -39,6 +40,7 @@ const listedRow = z
     closing_balance: z.number(),
     state: z.string(),
     evidence_changed: z.boolean(),
+    evidence_accepted: z.boolean().optional(),
     earlier_changed_to: z.string().nullable(),
     changed_at: z.string(),
     changed_by_name: z.string().nullable(),
@@ -50,6 +52,9 @@ const listedRow = z
     closingCents: row.closing_balance,
     state: row.state,
     evidenceChanged: row.evidence_changed,
+    ...(row.evidence_accepted !== undefined && {
+      evidenceAccepted: row.evidence_accepted,
+    }),
     earlierChangedTo: row.earlier_changed_to,
     changedAt: row.changed_at,
     changedByName: row.changed_by_name,
@@ -500,6 +505,52 @@ export const bankLedgerLinkedRow = z
     revision: row.revision,
   }))
   .pipe(bankLedgerLinkedSchema);
+
+export const bankEvidenceRow = z
+  .object({
+    outcome: z.literal("found"),
+    legal_entity_id: z.string(),
+    reconciliation_id: z.string(),
+    revision: z.number(),
+    state: z.string(),
+    closed_month: z.string().nullable(),
+    may_accept: z.boolean(),
+    is_accepted: z.boolean(),
+    changes_sha256: z.string(),
+    found: z.number(),
+    exceptions: z.array(
+      z
+        .object({
+          sequence: z.number(),
+          reason: z.string(),
+          accepted_at: z.string(),
+          accepted_by_name: z.string().nullable(),
+          command_id: z.string(),
+          counts_now: z.boolean(),
+        })
+        .transform((row) => ({
+          sequence: row.sequence,
+          reason: row.reason,
+          acceptedAt: row.accepted_at,
+          acceptedByName: row.accepted_by_name,
+          commandId: row.command_id,
+          countsNow: row.counts_now,
+        })),
+    ),
+  })
+  .transform((row) => ({
+    legalEntityId: row.legal_entity_id,
+    reconciliationId: row.reconciliation_id,
+    revision: row.revision,
+    state: row.state,
+    closedMonth: row.closed_month,
+    mayAccept: row.may_accept,
+    isAccepted: row.is_accepted,
+    changesSha256: row.changes_sha256,
+    found: row.found,
+    exceptions: row.exceptions,
+  }))
+  .pipe(bankEvidenceSchema);
 
 export const reconciliationChangedRow = z
   .object({

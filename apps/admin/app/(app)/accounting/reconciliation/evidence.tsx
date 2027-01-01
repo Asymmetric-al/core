@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 
 import { counted } from "../bank-words";
 import { Day, useDayName } from "../moment";
+import { AcceptEvidence } from "./accept-evidence";
 import { VIEW_TITLES, moneyWords } from "./reconciliation-words";
 import { useReconciliations } from "./use-reconciliation";
 
@@ -159,12 +160,18 @@ function FinishedEvidence({ shown }: { shown: Reconciliation }) {
   return (
     <>
       {shown.evidenceChanges.length > 0 ? (
-        <Changed shown={shown} title="The bank evidence changed">
-          <p>
-            It’s no longer what this reconciliation was finished with, so it
-            doesn’t count as reconciled. {howToReopen()}
-          </p>
-        </Changed>
+        <>
+          <Changed shown={shown} title="The bank evidence changed">
+            <p>
+              It’s no longer what this reconciliation was finished with, so it
+              doesn’t count as reconciled. {howToReopen()}
+            </p>
+          </Changed>
+          <AcceptEvidence
+            key={shown.reconciliationId}
+            reconciliationId={shown.reconciliationId}
+          />
+        </>
       ) : null}
       <EarlierChanged shown={shown} />
     </>
