@@ -3195,20 +3195,20 @@ describe("#2566 a session that ends with a value or a column choice", () => {
     },
   ].flatMap((choice) =>
     (["before", "after"] as const).flatMap((when) =>
-      [false, true].flatMap((isAlone) => [
+      (
+        ["alone", "beside an earlier one", "before another one"] as const
+      ).flatMap((beside) => [
         {
           ...choice,
           when,
-          isAlone,
-          beside: isAlone ? "alone" : "beside another one",
+          beside,
           how: "is",
           reply: () => Response.json({ importId: ID, revision: 8 }),
         },
         {
           ...choice,
           when,
-          isAlone,
-          beside: isAlone ? "alone" : "beside another one",
+          beside,
           how: "isn't",
           reply: () => refuse("changed_elsewhere"),
         },
@@ -3232,19 +3232,24 @@ describe("#2566 a session that ends with a value or a column choice", () => {
 
   it.each(ON_THEIR_WAY)(
     "says above whether a choice about $what that $how saved may be lost when it was made $beside, the file was read again and its answer comes $when the sign-in",
-    async ({ address, shown, make, when, isAlone, how, reply }) => {
+    async ({ address, shown, make, when, beside, how, reply }) => {
       await openUploadScope();
       const { readsAgain } = await open(shown);
       const finish = slowly(address, reply);
       await make();
       expect(sent(address)).toHaveLength(1);
+      await goTo("Columns");
 
-      if (!isAlone) {
-        await goTo("Columns");
+      if (beside === "beside an earlier one") {
         await leaveOut("Given name");
       }
 
       await readsAgain(readOtherwise(shown));
+
+      if (beside === "before another one") {
+        await leaveOut("Given name");
+      }
+
       expect(toldAbove()).toEqual([]);
       signOut();
       await readsAgain(view);
@@ -3265,19 +3270,24 @@ describe("#2566 a session that ends with a value or a column choice", () => {
 
       expect(seen).toEqual([]);
       expect(toldAbove()).toEqual(how === "is" ? [] : [PAGE_WORDS.maybeLost]);
-      expect(asksToStay()).toBe(!isAlone);
+      expect(asksToStay()).toBe(beside !== "alone");
       expect(sent(address)).toHaveLength(1);
     },
   );
 
-  it.each(ON_THEIR_WAY.filter(({ when }) => when === "before"))(
+  it.each(
+    ON_THEIR_WAY.filter(
+      ({ when, beside }) =>
+        when === "before" && beside !== "before another one",
+    ),
+  )(
     "says once whether a choice about $what that $how saved may be lost when it was made $beside and the file was read again",
-    async ({ address, shown, make, isAlone, how, reply }) => {
+    async ({ address, shown, make, beside, how, reply }) => {
       const { readsAgain } = await open(shown);
       const finish = slowly(address, reply);
       await make();
 
-      if (!isAlone) {
+      if (beside !== "alone") {
         await goTo("Columns");
         await leaveOut("Given name");
       }
@@ -3287,7 +3297,7 @@ describe("#2566 a session that ends with a value or a column choice", () => {
       await finish();
 
       expect(toldAbove()).toEqual(how === "is" ? [] : [NO_LONGER_FITS]);
-      expect(asksToStay()).toBe(!isAlone);
+      expect(asksToStay()).toBe(beside !== "alone");
     },
   );
 

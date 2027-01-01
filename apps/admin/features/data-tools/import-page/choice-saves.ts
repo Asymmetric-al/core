@@ -422,7 +422,7 @@ export function useChoiceSaves({
   const [access] = useState(() => new AbortController());
   const isReplaced = useRef(false);
   const isTaken = useRef(false);
-  const staysBehind = useRef(false);
+  const behind = useRef<symbol>(undefined);
   const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
@@ -496,7 +496,11 @@ export function useChoiceSaves({
       }
 
       isReplaced.current = !current;
-      staysBehind.current = !current && offered.current?.staysBehind === true;
+
+      behind.current =
+        !current && offered.current?.staysBehind === true
+          ? sent.current
+          : undefined;
 
       if (!current && error && isWithdrawn(error)) {
         access.abort();
@@ -583,7 +587,7 @@ export function useChoiceSaves({
       save.setAside?.();
     }
 
-    if (staysBehind.current) {
+    if (behind.current === save.act) {
       tellAbove(client, importId);
     } else if (isLeft.current && !isTaken.current) {
       lose();

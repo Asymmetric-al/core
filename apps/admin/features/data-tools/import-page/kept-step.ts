@@ -1046,14 +1046,16 @@ function useColumnDraft(
         const typed = new Map(before.typed);
 
         for (const each of fitting.columns) {
-          const now = stored.get(each.column);
+          if (each.act !== undefined) {
+            const now = stored.get(each.column);
 
-          own.set(each.column, {
-            ...again,
-            base: now && savedState(now, hidden),
-            decision: each.decision,
-            rules: each.rules,
-          });
+            own.set(each.column, {
+              ...again,
+              base: now && savedState(now, hidden),
+              decision: each.decision,
+              rules: each.rules,
+            });
+          }
 
           if (each.typed !== "") {
             typed.set(each.column, each.typed);

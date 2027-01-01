@@ -2193,6 +2193,29 @@ describe("#2566 a page that is left while it saves", () => {
         expect(listed()).not.toContain("unknown");
       });
 
+      it("keeps a later choice for the column when only its text is used again", async () => {
+        const { client } = await open(CHECKED);
+        await goTo("Columns");
+        await writesText();
+        await readsAgain(client, withOtherRow(CHECKED));
+        expect(listed()).toContain(`Mail${LEFT_TEXT}`);
+        answerNext("PATCH columns", ...repeated(isRefused, 2));
+        await leaveOut("Mail");
+        await press(COLUMN_WORDS.takeBack);
+
+        expect(isChosen("Mail", "Leave out")).toBe(true);
+        expect(isChosen("Mail", NOT_NEEDED)).toBe(true);
+        expect(asksToStay()).toBe(true);
+        expect(sentIn()).toEqual([
+          [9, [2]],
+          [9, [2]],
+        ]);
+
+        await choose("Mail", "Use as Email");
+        await readsAgain(client, { ...CHECKED, revision: 12 });
+        expect(listed()).toContain(LEFT_TEXT);
+      });
+
       it("leaves the text with its own column when the columns stand in another order", async () => {
         const { client } = await open();
         await choose("Mail", "Use as Email");
