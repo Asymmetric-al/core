@@ -20,6 +20,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { Item } from "@asym/ui/components/shadcn/item";
 import { Label } from "@asym/ui/components/shadcn/label";
 import {
   useAllFormFields,
@@ -414,154 +415,158 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
       <fieldset
         key={row.id}
         aria-label={`${type} ${index + 1} — ${name}`}
-        className="grid min-w-0 gap-3 rounded-lg border p-3"
+        className="min-w-0"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium">
-            {type}
-            {row.kind === "group" &&
-              ` with ${count} ${count === 1 ? "link" : "links"}`}
-          </span>
-          <div className="flex flex-wrap gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label={`Move ${name} up`}
-              disabled={index === 0}
-              onClick={() => run(row.id, "up")}
-            >
-              <ArrowUp aria-hidden />
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label={`Move ${name} down`}
-              disabled={index === (parent?.links ?? items).length - 1}
-              onClick={() => run(row.id, "down")}
-            >
-              <ArrowDown aria-hidden />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Remove ${name}`}
-              onClick={() => {
-                if (row.kind === "group" && row.links.length) {
-                  confirm({ type: "remove", group: row });
-                } else {
-                  run(row.id, "remove");
-                }
-              }}
-            >
-              <Trash2 aria-hidden />
-            </Button>
-          </div>
-        </div>
-        <Field>
-          <FieldLabel htmlFor={labelId}>Label</FieldLabel>
-          <Input
-            id={labelId}
-            value={row.label}
-            aria-describedby={issue ? issueId : undefined}
-            aria-invalid={issue?.path === `${path}.label`}
-            onChange={(event) =>
-              write(updateRow(items, { ...row, label: event.target.value }))
-            }
-          />
-        </Field>
-        {row.kind === "link" && (
-          <>
-            <MenuDestination
-              link={row}
-              pages={pages}
-              publication={publication}
-              site={site}
-              disabled={disabled}
-              change={(link) => write(updateRow(items, link))}
-            />
-            {!parent && (purpose === "primary" || row.prominent) && (
-              <Label>
-                <Checkbox
-                  disabled={disabled}
-                  checked={row.prominent}
-                  onCheckedChange={() => {
-                    if (button && button.id !== row.id) {
-                      confirm({ type: "replace", row, previous: button });
+        <Item variant="outline" size="sm" render={<div />}>
+          <div className="grid w-full min-w-0 gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium">
+                {type}
+                {row.kind === "group" &&
+                  ` with ${count} ${count === 1 ? "link" : "links"}`}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={`Move ${name} up`}
+                  disabled={index === 0}
+                  onClick={() => run(row.id, "up")}
+                >
+                  <ArrowUp aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={`Move ${name} down`}
+                  disabled={index === (parent?.links ?? items).length - 1}
+                  onClick={() => run(row.id, "down")}
+                >
+                  <ArrowDown aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Remove ${name}`}
+                  onClick={() => {
+                    if (row.kind === "group" && row.links.length) {
+                      confirm({ type: "remove", group: row });
                     } else {
-                      run(row.id, "button");
+                      run(row.id, "remove");
                     }
                   }}
-                />{" "}
-                Show as a button
-              </Label>
+                >
+                  <Trash2 aria-hidden />
+                </Button>
+              </div>
+            </div>
+            <Field>
+              <FieldLabel htmlFor={labelId}>Label</FieldLabel>
+              <Input
+                id={labelId}
+                value={row.label}
+                aria-describedby={issue ? issueId : undefined}
+                aria-invalid={issue?.path === `${path}.label`}
+                onChange={(event) =>
+                  write(updateRow(items, { ...row, label: event.target.value }))
+                }
+              />
+            </Field>
+            {row.kind === "link" && (
+              <>
+                <MenuDestination
+                  link={row}
+                  pages={pages}
+                  publication={publication}
+                  site={site}
+                  disabled={disabled}
+                  change={(link) => write(updateRow(items, link))}
+                />
+                {!parent && (purpose === "primary" || row.prominent) && (
+                  <Label>
+                    <Checkbox
+                      disabled={disabled}
+                      checked={row.prominent}
+                      onCheckedChange={() => {
+                        if (button && button.id !== row.id) {
+                          confirm({ type: "replace", row, previous: button });
+                        } else {
+                          run(row.id, "button");
+                        }
+                      }}
+                    />{" "}
+                    Show as a button
+                  </Label>
+                )}
+                {parent ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={full}
+                    onClick={() => run(row.id, "out")}
+                  >
+                    <CornerUpLeft aria-hidden />
+                    Move out of group
+                  </Button>
+                ) : (
+                  groups.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {groups.map((group) => (
+                        <Button
+                          type="button"
+                          key={group.id}
+                          size="multiline"
+                          variant="outline"
+                          disabled={
+                            row.prominent || group.links.length >= GROUP_LIMIT
+                          }
+                          onClick={() => run(row.id, { into: group.id })}
+                        >
+                          <CornerDownRight aria-hidden />
+                          <span className="min-w-0 text-left">
+                            Move into{" "}
+                            {group.label || `group ${items.indexOf(group) + 1}`}
+                          </span>
+                        </Button>
+                      ))}
+                      {row.prominent && (
+                        <p className="text-sm text-muted-foreground">
+                          Turn off the button to move this link into a group.
+                        </p>
+                      )}
+                    </div>
+                  )
+                )}
+              </>
             )}
-            {parent ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={full}
-                onClick={() => run(row.id, "out")}
-              >
-                <CornerUpLeft aria-hidden />
-                Move out of group
-              </Button>
-            ) : (
-              groups.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {groups.map((group) => (
-                    <Button
-                      type="button"
-                      key={group.id}
-                      size="multiline"
-                      variant="outline"
-                      disabled={
-                        row.prominent || group.links.length >= GROUP_LIMIT
-                      }
-                      onClick={() => run(row.id, { into: group.id })}
-                    >
-                      <CornerDownRight aria-hidden />
-                      <span className="min-w-0 text-left">
-                        Move into{" "}
-                        {group.label || `group ${items.indexOf(group) + 1}`}
-                      </span>
-                    </Button>
-                  ))}
-                  {row.prominent && (
-                    <p className="text-sm text-muted-foreground">
-                      Turn off the button to move this link into a group.
-                    </p>
-                  )}
-                </div>
-              )
+            {row.kind === "group" && (
+              <>
+                {row.links.map((link, i) => renderRow(link, i, row))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={linkLimit || count >= GROUP_LIMIT}
+                  onClick={() => add(createLink(crypto.randomUUID()), row)}
+                >
+                  <Plus aria-hidden />
+                  Add link to group
+                </Button>
+                <p className="text-sm text-muted-foreground">
+                  {count} of {GROUP_LIMIT} links
+                </p>
+              </>
             )}
-          </>
-        )}
-        {row.kind === "group" && (
-          <>
-            {row.links.map((link, i) => renderRow(link, i, row))}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={linkLimit || count >= GROUP_LIMIT}
-              onClick={() => add(createLink(crypto.randomUUID()), row)}
-            >
-              <Plus aria-hidden />
-              Add link to group
-            </Button>
-            <p className="text-sm text-muted-foreground">
-              {count} of {GROUP_LIMIT} links
-            </p>
-          </>
-        )}
-        {issue && (
-          <p id={issueId} className="text-sm text-destructive">
-            {issue.message}
-          </p>
-        )}
+            {issue && (
+              <p id={issueId} className="text-sm text-destructive">
+                {issue.message}
+              </p>
+            )}
+          </div>
+        </Item>
       </fieldset>
     );
   }
