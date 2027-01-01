@@ -99,9 +99,10 @@ names of variables, never a key.
 - `stateDirectory` must survive a restart, and each environment needs its own. It
   remembers who was told what, so a job runner with a fresh disk cannot host it.
 - `remindAfterHours` is 24 unless you set it.
-- The mail service is the one Core already uses, Resend: the script speaks its
-  `/emails` interface, with a key for each message so that a repeat is not a second
-  mail.
+- The monitor uses Resend's `/emails` endpoint. Resend keeps
+  [idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)
+  for 24 hours. A later retry can send a duplicate. Keep `channel.from` stable
+  while messages are pending so a retry sends the same request.
 - The database login must see every record: a superuser or a role that bypasses
   row security. A narrower read-only role does not exist yet.
 
@@ -134,15 +135,24 @@ Both people get an alert when a problem opens, when its size doubles and
 when a check that failed to run confirms a problem. They get reminders daily
 by default. Two consecutive clear results trigger recovery notices. If a
 reminder bounces, anyone who received the earlier alert still gets a recovery
-notice once their mailbox can receive mail again.
+notice once their mailbox can receive mail again. The monitor tracks pending
+alerts from separate occurrences independently. A late delivery still gets
+its recovery even if an earlier alert failed.
 
-The `confirm` command sends only its two test messages. The next check
-compares unsent mail with current findings before it retries. If a problem
-has returned, the check holds its recovery and rebuilds the other notices
-in that email. Messages already accepted by the provider cannot be recalled.
+The `confirm` command sends only its two test messages. The next check compares
+queued mail with current findings. If a problem returns, it holds the recovery.
+What happens to the rest of that message depends on the previous send.
+
+- If the message never went out or the provider rejected it, the monitor
+  rebuilds the notices still needed. That attempt creates no recovery duty.
+- If the answer was lost or unclear, the monitor never resends an obsolete
+  message. It sends a fresh alert for open problems and still sends a recovery
+  for an opening that might have arrived. A contact may see a duplicate or a
+  recovery without the original alert. Check the history with the contact.
 
 Keep the state directory when updating. The new monitor can read earlier
-state. Older versions cannot read outstanding recoveries. For a rollback,
+state. Older versions may reject queued messages and outstanding recoveries.
+To roll back with either present,
 stop the job, preserve the state separately and use a new empty directory
 for the old monitor. Confirm both contacts again and reconcile missed
 notices with them before resuming the schedule.
@@ -155,6 +165,7 @@ problem is open again. To retry sooner, repair the mailbox and run `confirm`,
 then `check --apply`. A contact without a confirmed delivery, with a later
 failure or with mail unconfirmed for over 30 minutes cannot establish health.
 After three days without confirmation, the monitor starts another attempt.
+An opening with an uncertain outcome still gets a recovery.
 Check again after delivery. A new send alone cannot restore contact health.
 
 `list` prints organization and record IDs for the person at the keyboard. Do not

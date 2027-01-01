@@ -11,6 +11,8 @@ const AGENT = "operational-alerts/1";
 const accepted = z.object({ id: z.string().regex(/^[\w-]{1,100}$/) });
 const delivery = z.object({ last_event: z.string() });
 
+const MAY_HAVE_ACCEPTED = new Set([408, 409]);
+
 const DELIVERED = new Set(["delivered", "opened", "clicked"]);
 
 const FAILED = new Set([
@@ -49,15 +51,18 @@ export function openChannel(config: AlertConfig, env: NodeJS.ProcessEnv) {
         signal: AbortSignal.timeout(ANSWER_LIMIT),
       });
 
-      return answer.ok ? schema.parse(await answer.json()) : null;
+      return {
+        status: answer.status,
+        body: answer.ok ? schema.parse(await answer.json()) : null,
+      };
     } catch {
-      return null;
+      return { status: null, body: null };
     }
   };
 
   return {
     async send({ id, subject, text }: Message, to: string) {
-      const answer = await ask(accepted, "/emails", {
+      const { status, body } = await ask(accepted, "/emails", {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": id },
         body: JSON.stringify({
@@ -68,23 +73,30 @@ export function openChannel(config: AlertConfig, env: NodeJS.ProcessEnv) {
         }),
       });
 
-      return answer?.id ?? null;
+      return {
+        providerId: body?.id ?? null,
+        rejected:
+          status !== null &&
+          status >= 300 &&
+          status < 500 &&
+          !MAY_HAVE_ACCEPTED.has(status),
+      };
     },
     async delivery(providerId: string) {
-      const answer = await ask(
+      const { body } = await ask(
         delivery,
         `/emails/${encodeURIComponent(providerId)}`,
       );
 
-      if (answer === null) {
+      if (body === null) {
         return "pending";
       }
 
-      if (DELIVERED.has(answer.last_event)) {
+      if (DELIVERED.has(body.last_event)) {
         return "delivered";
       }
 
-      return FAILED.has(answer.last_event) ? "failed" : "pending";
+      return FAILED.has(body.last_event) ? "failed" : "pending";
     },
   };
 }

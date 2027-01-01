@@ -37,6 +37,7 @@ const message = z.strictObject({
   codes: z.array(code),
   queuedAt: time,
   providerId: z.string().nullable(),
+  attempted: z.boolean().optional(),
 });
 
 const contact = z.strictObject({

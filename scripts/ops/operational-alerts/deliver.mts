@@ -21,7 +21,11 @@ export const newMessage = (
   address,
   queuedAt: now.toISOString(),
   providerId: null,
+  attempted: false,
 });
+
+const mayHaveArrived = ({ providerId, attempted }: Message) =>
+  providerId === null && attempted !== false;
 
 function forget(state: State, { role, address, codes, queuedAt }: Message) {
   for (const code of codes) {
@@ -32,6 +36,69 @@ function forget(state: State, { role, address, codes, queuedAt }: Message) {
     if (incident && told?.address === address && told.at <= queuedAt) {
       const { [role]: _forgotten, ...others } = incident.told;
       incident.told = others;
+    }
+  }
+}
+
+function settleLateOpening(
+  state: State,
+  { id, role, address, codes }: Message,
+  outcome: Outcome,
+) {
+  for (const code of codes) {
+    const { [role]: recovery, ...others } = state.recoveries[code] ?? {};
+
+    if (recovery?.address !== address || !recovery.awaiting?.includes(id)) {
+      continue;
+    }
+
+    const awaiting = recovery.awaiting.filter((pending) => pending !== id);
+
+    if (outcome === "delivered") {
+      state.recoveries[code] = {
+        ...others,
+        [role]: { address, queuedAt: null },
+      };
+    } else if (awaiting.length > 0) {
+      recovery.awaiting = awaiting;
+    } else if (recovery.queuedAt === null) {
+      state.recoveries[code] = others;
+    } else {
+      state.recoveries[code] = {
+        ...others,
+        [role]: { address, queuedAt: recovery.queuedAt },
+      };
+    }
+  }
+}
+
+function recordReached(
+  state: State,
+  { role, address, codes, queuedAt }: Message,
+) {
+  for (const code of codes) {
+    const incident = state.incidents[code];
+
+    if (incident && queuedAt >= incident.openedAt) {
+      incident.reached = { ...incident.reached, [role]: address };
+    }
+  }
+}
+
+function recordDelivery(state: State, message: Message) {
+  const { role, address, codes, queuedAt } = message;
+  recordReached(state, message);
+
+  for (const code of codes) {
+    const { [role]: recovery, ...others } = state.recoveries[code] ?? {};
+
+    if (recovery?.address === address && recovery.queuedAt === queuedAt) {
+      state.recoveries[code] = recovery.awaiting
+        ? {
+            ...others,
+            [role]: { address, queuedAt: null, awaiting: recovery.awaiting },
+          }
+        : others;
     }
   }
 }
@@ -55,57 +122,18 @@ export function dropSupersededMail(state: State, findings: Findings) {
     });
 
     if (superseded) {
+      if (mayHaveArrived(message)) {
+        settleLateOpening(state, message, "delivered");
+        recordReached(state, message);
+      } else {
+        settleLateOpening(state, message, "failed");
+      }
+
       forget(state, message);
     }
 
     return !superseded;
   });
-}
-
-function settleLateOpening(
-  state: State,
-  { id, role, address, codes }: Message,
-  outcome: Outcome,
-) {
-  for (const code of codes) {
-    const { [role]: recovery, ...others } = state.recoveries[code] ?? {};
-
-    if (recovery?.address !== address || !recovery.awaiting?.includes(id)) {
-      continue;
-    }
-
-    const awaiting = recovery.awaiting.filter((pending) => pending !== id);
-
-    if (outcome === "delivered") {
-      state.recoveries[code] = {
-        ...others,
-        [role]: { address, queuedAt: null },
-      };
-    } else if (awaiting.length === 0) {
-      state.recoveries[code] = others;
-    } else {
-      recovery.awaiting = awaiting;
-    }
-  }
-}
-
-function recordDelivery(
-  state: State,
-  { role, address, codes, queuedAt }: Message,
-) {
-  for (const code of codes) {
-    const incident = state.incidents[code];
-
-    if (incident && queuedAt >= incident.openedAt) {
-      incident.reached = { ...incident.reached, [role]: address };
-    }
-
-    const { [role]: recovery, ...others } = state.recoveries[code] ?? {};
-
-    if (recovery?.address === address && recovery.queuedAt === queuedAt) {
-      state.recoveries[code] = others;
-    }
-  }
 }
 
 const later = (one: string | null, other: string) =>
@@ -159,10 +187,18 @@ export async function readDeliveries(
     }
 
     settle(state, message, outcome);
-    settleLateOpening(state, message, outcome);
+    settleLateOpening(
+      state,
+      message,
+      mayHaveArrived(message) ? "delivered" : outcome,
+    );
     outcomes.set(message.id, outcome);
 
     if (outcome === "failed") {
+      if (mayHaveArrived(message)) {
+        recordReached(state, message);
+      }
+
       forget(state, message);
     } else {
       recordDelivery(state, message);
@@ -182,10 +218,21 @@ export async function sendWaiting(
 ) {
   for (const message of state.messages) {
     if (message.providerId === null) {
-      message.providerId = await channel.send(
+      const { attempted } = message;
+      message.attempted = true;
+      await save();
+
+      const { providerId, rejected } = await channel.send(
         message,
         recipients[message.role],
       );
+
+      message.providerId = providerId;
+
+      if (rejected) {
+        message.attempted = attempted;
+      }
+
       await save();
     }
   }

@@ -184,7 +184,9 @@ export function decide(
         owed[role] = { address, queuedAt: null };
       }
 
-      if (incident && !owed[role]) {
+      const known = owed[role]?.address === address ? owed[role] : undefined;
+
+      if (incident && (!known || known.awaiting || known.queuedAt !== null)) {
         const awaiting = state.messages
           .filter(
             (message) =>
@@ -196,7 +198,11 @@ export function decide(
           .map((message) => message.id);
 
         if (awaiting.length > 0) {
-          owed[role] = { address, queuedAt: null, awaiting };
+          owed[role] = {
+            address,
+            queuedAt: known?.queuedAt ?? null,
+            awaiting: [...new Set([...(known?.awaiting ?? []), ...awaiting])],
+          };
         }
       }
 
@@ -204,7 +210,7 @@ export function decide(
 
       if (
         recovery?.address === address &&
-        !recovery.awaiting &&
+        (!recovery.awaiting || recovery.queuedAt !== null) &&
         reachable.includes(role) &&
         !isWaiting(state, role, code, recovery.queuedAt)
       ) {

@@ -33,6 +33,7 @@ export async function startCapture() {
     send: "accept" as
       | "accept"
       | "refuse"
+      | "reject"
       | "accept and hang up"
       | "accept and stall"
       | "redirect",
@@ -56,6 +57,12 @@ export async function startCapture() {
 
         if (answers.send === "refuse") {
           reply(503, JSON.stringify({ message: "secret provider detail" }));
+
+          return;
+        }
+
+        if (answers.send === "reject") {
+          reply(422, JSON.stringify({ name: "validation_error" }));
 
           return;
         }
