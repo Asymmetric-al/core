@@ -624,7 +624,7 @@ describe("opening the first save", () => {
       await create("First");
       expect(network.saves).toHaveLength(1);
       await view.leave();
-      await view.returnTo(collection === "pages" ? undefined : {});
+      await view.returnTo();
       await create("Second");
       expect(
         network.saves.map(({ method, body }) => [method, body[name]]),

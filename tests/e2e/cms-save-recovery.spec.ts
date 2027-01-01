@@ -54,6 +54,13 @@ const KINDS = {
 
 type Kind = keyof typeof KINDS;
 
+const GROUP_LINKS = ["Giving", "Privacy", "Terms", "Cookies"];
+
+const unnamedLink = (place: number) => ({
+  name: `Link ${place} — Link ${place}`,
+  exact: true,
+});
+
 const names = (page: Page, kind: Kind) =>
   page.getByRole("textbox", { name: KINDS[kind].name });
 
@@ -319,6 +326,27 @@ async function stay(
   await expect(field).toBeFocused();
 }
 
+async function lengthenMenu(page: Page) {
+  await page.getByRole("button", { name: "Add group", exact: true }).click();
+  const group = page.getByRole("group", { name: /^Group 2/ });
+  await group.getByRole("textbox", { name: "Label", exact: true }).fill("More");
+
+  for (const [index, choice] of GROUP_LINKS.entries()) {
+    const place = index + 1;
+    await group
+      .getByRole("button", { name: "Add link to group", exact: true })
+      .click();
+    await group
+      .getByRole("group", unnamedLink(place))
+      .getByRole("combobox", { name: "Destination" })
+      .click();
+    await page.getByRole("option", { name: choice, exact: true }).click();
+    await expect(
+      group.getByRole("group", { name: `Link ${place} — ${choice}` }),
+    ).toBeVisible();
+  }
+}
+
 const failureMessage = (kind: Kind) =>
   kind === "menu"
     ? "We couldn’t confirm the save. Check your connection and save the menu again."
@@ -326,13 +354,13 @@ const failureMessage = (kind: Kind) =>
 
 async function offlineEdit(page: Page, kind: Kind, cdp: CDPSession) {
   const menu = kind === "menu";
-  const field = names(page, kind).nth(menu ? 2 : 0);
+  const field = menu ? names(page, kind).last() : names(page, kind).first();
   const value = menu ? "New link offline" : "Offline title";
   await connection(cdp, true);
 
   if (menu) {
     await page.getByRole("button", { name: "Add link", exact: true }).click();
-    const row = page.getByRole("group", { name: /^Link 2/ });
+    const row = page.getByRole("group", unnamedLink(3));
     await row.getByRole("combobox", { name: "Destination" }).click();
     await page.getByRole("option", { name: "Web address" }).click();
     await row
@@ -368,6 +396,10 @@ async function offlineEdit(page: Page, kind: Kind, cdp: CDPSession) {
 }
 
 async function recover(page: Page, kind: Kind, db: Client, id: string) {
+  if (kind === "menu") {
+    await lengthenMenu(page);
+  }
+
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Network.enable");
   await connection(cdp, false);
@@ -385,7 +417,8 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
     );
     await name.fill("Busy server");
     const busy = await page.evaluateHandle(observeAnnouncements);
-    await name.press("ControlOrMeta+s");
+    const farDown = names(page, kind).last();
+    await farDown.press("ControlOrMeta+s");
 
     const message =
       "We couldn’t confirm the save. The server is busy. Save the menu again in a moment.";
@@ -397,14 +430,17 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
     );
 
     await expect(advice).toHaveText(message);
+    await expect(name).not.toBeInViewport();
     await expect(advice).toBeInViewport();
     const size = page.viewportSize();
     await page.setViewportSize({ width: 375, height: 740 });
-    await name.press("ControlOrMeta+s");
+    await farDown.scrollIntoViewIfNeeded();
+    await farDown.press("ControlOrMeta+s");
 
     await expect
       .poll(() => busy.evaluate(({ messages }) => messages))
       .toEqual([message, message]);
+    await expect(name).not.toBeInViewport();
     await expect(advice).toBeInViewport();
 
     if (size) {
