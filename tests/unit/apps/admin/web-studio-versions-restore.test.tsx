@@ -1707,38 +1707,68 @@ test.each([
   },
 );
 
+function twoMenuVersions() {
+  menuAnswers();
+  const history = network.session;
+  network.session = (path, headers) => {
+    if (!path.endsWith("/menu-history")) {
+      return history(path, headers);
+    }
+
+    const another = network.historyRequests.at(-1)?.get("version") === DOC;
+
+    const row = {
+      by: null,
+      savedAt: OLDER,
+      cause: "Saved",
+      published: false,
+      live: false,
+      current: false,
+    };
+
+    return Response.json({
+      entries: [
+        { ...row, id: VERSION, title: "Old menu" },
+        { ...row, id: DOC, title: "Winter menu" },
+      ],
+      current: { updatedAt: OPENED },
+      selected: { label: another ? "Winter menu" : "Old menu" },
+      publicationKnown: true,
+    });
+  };
+}
+
+test.each([400, 404, 423, 500])(
+  "keeps the unseen answer %i when closing a different comparison",
+  async (status) => {
+    twoMenuVersions();
+    await openStudioEditor({ collection: "navigation" });
+    const dialog = await chooseMenuVersion();
+    const gate = held();
+    network.answers.push(gate.answer);
+    await restoreMenu();
+    fireEvent.click(dialog.getByRole("button", { name: "All versions" }));
+    await pass(100);
+    fireEvent.click(
+      dialog.getByRole("button", { name: /^Compare Winter menu/ }),
+    );
+    await pass(150);
+    gate.release(failed(status));
+    await pass(150);
+    expect(dialog.queryByRole("alert")).toBeNull();
+    await closeMenuHistory();
+    expect(pageAlerts()).toEqual([expect.stringContaining("Old menu")]);
+    const again = await chooseMenuVersion();
+    expect(again.getByRole("alert")).toBeTruthy();
+    await closeMenuHistory();
+    expect(pageAlerts()).toEqual([]);
+  },
+);
+
 test.each([400, 404])(
   "refusal %i remains beside the restore action for its own version only",
   async (status) => {
-    menuAnswers();
-    const history = network.session;
-    network.session = (path, headers) => {
-      if (!path.endsWith("/menu-history")) {
-        return history(path, headers);
-      }
-
-      const another = network.historyRequests.at(-1)?.get("version") === DOC;
-
-      const row = {
-        by: null,
-        savedAt: OLDER,
-        cause: "Saved",
-        published: false,
-        live: false,
-        current: false,
-      };
-
-      return Response.json({
-        entries: [
-          { ...row, id: VERSION, title: "Old menu" },
-          { ...row, id: DOC, title: "Winter menu" },
-        ],
-        current: { updatedAt: OPENED },
-        selected: { label: another ? "Winter menu" : "Old menu" },
-        publicationKnown: true,
-      });
-    };
-
+    twoMenuVersions();
     await openStudioEditor({ collection: "navigation" });
     const dialog = await chooseMenuVersion();
     network.answers.push(failed(status));
@@ -1799,6 +1829,31 @@ test.each([
     expect(pageAlerts()[0]).toContain("Old menu");
     expect(asksBeforeUnload()).toBe(false);
     expect(network.saves).toHaveLength(1);
+  },
+);
+
+test.each([400, 404, 423])(
+  "keeps refusal %i once when another editor has saved by the time of return",
+  async (status) => {
+    const { editor, gate } = await leaveDuringRestore();
+    gate.release(failed(status));
+    await pass(200);
+
+    const newer = {
+      updatedAt: NEWER,
+      values: { label: "Another editor's menu" },
+    };
+
+    await editor.returnTo(newer);
+    await pass(200);
+    expect(field("label").value).toBe("Another editor's menu");
+    expect(pageAlerts()).toEqual([expect.stringContaining("Old menu")]);
+    await chooseMenuVersion();
+    await closeMenuHistory();
+    await editor.leave();
+    await editor.returnTo(newer);
+    await pass(150);
+    expect(pageAlerts()).toEqual([]);
   },
 );
 
@@ -1988,6 +2043,43 @@ test("resolves an unconfirmed menu restore before accepting more edits", async (
   expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
   expect(field("label").value).toBe("An unsent menu");
   expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+});
+
+test.each([408, 425, 429, 503])(
+  "leaves restore status %i uncertain at the closed trigger",
+  async (status) => {
+    await openMenuVersion();
+    const gate = held();
+    network.answers.push(gate.answer);
+    await restoreMenu();
+    await closeMenuHistory();
+    gate.release(failed(status));
+    await pass(150);
+    const reason = screen.getByText(/Old menu/).textContent;
+
+    expect(reason).toMatch(/couldn’t confirm/i);
+    expect(reason).not.toMatch(/wasn’t restored/i);
+  },
+);
+
+test("clears a late restore refusal only when the next menu save succeeds", async () => {
+  await openMenuVersion();
+  const refusing = held();
+  const saving = held();
+  network.answers.push(refusing.answer, saving.answer);
+  await restoreMenu();
+  await closeMenuHistory();
+  refusing.release(failed(423));
+  await pass(150);
+  type("label", "Updated after refusal");
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(100);
+  expect(screen.getByText(/Someone else is editing this menu/)).toBeTruthy();
+  saving.release(saved);
+  await pass(250);
+  expect(state().badge).toBe("Saved");
+  expect(screen.queryByText(/Someone else is editing this menu/)).toBeNull();
 });
 
 test.each([400, 404, 423])(

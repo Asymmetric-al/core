@@ -405,6 +405,7 @@ function decide(
 
   return {
     ...current,
+    ...(answered.kind === "saved" && { menuRestore: null }),
     decidedBy: attempt,
     lastExplicit: explicit ? attempt : current.lastExplicit,
     failures,
@@ -561,6 +562,8 @@ export function resetSaveStatus(key: string, hasUnconfirmedSave = false): void {
   if (current) {
     publish(key, {
       ...NEVER_SAVED,
+      menuRestore:
+        current.menuRestore === "restored" ? null : current.menuRestore,
       attempt: current.attempt,
       decidedBy: current.decidedBy,
       hasUnconfirmedSave,

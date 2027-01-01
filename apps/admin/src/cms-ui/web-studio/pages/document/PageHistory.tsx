@@ -37,6 +37,7 @@ import { useWebStudioRefusalNotice } from "../../shell/web-studio-refusal-notice
 import { saveAdvice } from "../../shell/web-studio-save-message";
 import {
   readSaveStatus,
+  saveRetryDelay,
   saveStopReason,
   showMenuRestore,
   useSaveStatus,
@@ -249,6 +250,7 @@ function focusReload(button: HTMLButtonElement | null) {
 type MenuActions = {
   select: (id?: string) => void;
   problem?: string;
+  problemRef: React.RefObject<HTMLParagraphElement | null>;
 };
 
 function RestoreDraft({
@@ -340,7 +342,7 @@ function RestoreDraft({
               busy: result?.outcome.kind === "retrying",
               unconfirmed: Boolean(result?.hasUnconfirmedSave),
             }),
-            response.status >= 500,
+            saveRetryDelay(response.status, response.headers) !== null,
           );
         }
 
@@ -416,7 +418,11 @@ function RestoreDraft({
         </DialogContent>
       </Dialog>
       {message ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          ref={menu?.problemRef}
+          className="text-sm text-destructive"
+        >
           {isWebStudioRefusal(message)
             ? saveAdvice({
                 action: "restore",
@@ -803,6 +809,8 @@ export function MenuHistory(status: MenuStatus) {
   const restored = result === "restored";
   const problem = result === "restored" ? null : result;
 
+  const problemRef = useRef<HTMLParagraphElement>(null);
+
   const selectedProblem =
     problem && problem.version === version ? problem.message : undefined;
 
@@ -838,7 +846,11 @@ export function MenuHistory(status: MenuStatus) {
         } else {
           setVersion(undefined);
 
-          if (problem && problem.message !== NEWER_MENU) {
+          if (
+            selectedProblem &&
+            selectedProblem !== NEWER_MENU &&
+            problemRef.current
+          ) {
             showMenuRestore(key, null);
           }
         }
@@ -889,6 +901,7 @@ export function MenuHistory(status: MenuStatus) {
           actions={{
             select: setVersion,
             problem: selectedProblem,
+            problemRef,
           }}
           disabled={Boolean(advice) || selectedProblem === NEWER_MENU}
         />
