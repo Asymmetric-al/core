@@ -11,11 +11,11 @@ import { inTx } from "../issue-2681/wp8a-rest1-harness";
 import { copyOfDatabase } from "../shared/database-copy";
 
 const oldestFirst = [
-  "20270357366835_al2683_identity_ledgers.sql",
-  "20270357366836_al2683_erase_person.sql",
-  "20270357366837_al2683_close_account.sql",
-  "20270357366838_al2683_lock_login.sql",
-  "20270357366839_al2683_identity_image_keys.sql",
+  "20270357366870_al2683_identity_ledgers.sql",
+  "20270357366871_al2683_erase_person.sql",
+  "20270357366872_al2683_close_account.sql",
+  "20270357366873_al2683_lock_login.sql",
+  "20270357366874_al2683_identity_image_keys.sql",
 ];
 
 const down = (file: string) =>

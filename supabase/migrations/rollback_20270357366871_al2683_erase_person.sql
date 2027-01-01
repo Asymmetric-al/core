@@ -1,6 +1,6 @@
--- Down for 20270357366836_al2683_erase_person.sql (AL-2683).
+-- Down for 20270357366871_al2683_erase_person.sql (AL-2683).
 -- Functions only. What an erasure emptied doesn't come back, and the guards and records of
--- 20270357366835 keep it final.
+-- 20270357366870 keep it final.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

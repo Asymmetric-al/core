@@ -2,7 +2,7 @@
 --
 -- platform.lock_login is an operator's command: it needs the operator list, a session
 -- with the second factor and a reason. It ends the login's sessions at once and owes a
--- ban at the auth server (20270357366835). A ban, not a deletion: the login, its
+-- ban at the auth server (20270357366870). A ban, not a deletion: the login, its
 -- profile, links and memberships all stay. Until the ban is through, the login can
 -- sign in again, so the server carries it out straight away and the obligation stays
 -- open until the database sees the ban.
@@ -23,10 +23,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.lock_login(uuid,text)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366838.
+-- Version: 20270357366873.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-identity-lifecycle.md.
--- Down: rollback_20270357366838_al2683_lock_login.sql.
+-- Down: rollback_20270357366873_al2683_lock_login.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

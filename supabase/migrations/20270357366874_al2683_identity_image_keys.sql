@@ -10,8 +10,8 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.identity_image_keys(uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366839.
--- Down: rollback_20270357366839_al2683_identity_image_keys.sql.
+-- Version: 20270357366874.
+-- Down: rollback_20270357366874_al2683_identity_image_keys.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

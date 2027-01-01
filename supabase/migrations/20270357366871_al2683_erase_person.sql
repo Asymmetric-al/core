@@ -5,7 +5,7 @@
 -- people.erase, a reason, a request key and the fresh password proof that the other
 -- commands on people need. In one transaction it:
 --   1. records a stop on each live monthly gift of the person. The provider's ids
---      stay, and a stop that can't be recorded yet is owed (20270357366835);
+--      stay, and a stop that can't be recorded yet is owed (20270357366870);
 --   2. withdraws a worker's pages, profile and updates, while the names that find
 --      them are still there;
 --   3. empties the Party and the changeable records about it;
@@ -37,10 +37,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.erase_person(uuid,uuid,uuid,text)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366836.
+-- Version: 20270357366871.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-identity-lifecycle.md.
--- Down: rollback_20270357366836_al2683_erase_person.sql.
+-- Down: rollback_20270357366871_al2683_erase_person.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

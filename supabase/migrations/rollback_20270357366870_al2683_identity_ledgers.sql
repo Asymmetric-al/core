@@ -1,4 +1,4 @@
--- Down for 20270357366835_al2683_identity_ledgers.sql (AL-2683).
+-- Down for 20270357366870_al2683_identity_ledgers.sql (AL-2683).
 -- It stops once a person was erased, a profile was closed or any work is on record. Without
 -- the guards, what was erased could be published again, and work still owed would be lost.
 
