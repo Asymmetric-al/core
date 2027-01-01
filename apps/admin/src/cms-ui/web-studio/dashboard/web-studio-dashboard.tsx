@@ -485,7 +485,7 @@ export function WebStudioDashboard({
     <StudioLayout>
       <PageShell
         title="Web Studio"
-        description="Create, edit and publish your public site."
+        description="Create, edit and publish your public website."
         density="compact"
         actions={
           <>

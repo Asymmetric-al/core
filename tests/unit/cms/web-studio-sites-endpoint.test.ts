@@ -26,27 +26,21 @@ const ports = {
   find: vi.fn<Ports["find"]>(),
 };
 
-const hosts = new Map<string, string>();
-const unreadableHosts = new Set<string>();
+const active = new Map<string, string | null>();
 const hostReads: unknown[] = [];
 
 const transport: typeof fetch = async (input, init) => {
   expect(postgrestRequestUrl(input).pathname).toBe(
-    "/rest/v1/rpc/web_studio_site_live_host",
+    "/rest/v1/rpc/web_studio_active_sites",
   );
 
   const args = z
-    .object({ p_tenant_id: z.string(), p_site_id: z.string() })
+    .strictObject({ p_tenant_id: z.guid() })
     .parse(await new Response(init?.body).json());
 
   hostReads.push(args);
-  const host = hosts.get(args.p_site_id);
 
-  if (unreadableHosts.has(args.p_site_id)) {
-    return Response.json({ message: "unavailable" }, { status: 400 });
-  }
-
-  return Response.json(host === undefined ? [] : [{ host }]);
+  return Response.json([...active].map(([id, host]) => ({ id, host })));
 };
 
 const staff = {
@@ -81,8 +75,10 @@ async function readSites() {
 }
 
 beforeEach(() => {
-  hosts.clear();
-  unreadableHosts.clear();
+  active.clear();
+  active.set(THIRD, null);
+  active.set(FIRST, null);
+  active.set(SECOND, "give.example.org");
   hostReads.length = 0;
   ports.open.mockReset().mockResolvedValue({
     tenantId: TENANT,
@@ -97,7 +93,6 @@ beforeEach(() => {
 
 describe("GET /web-studio/sites names each Site of the organization", () => {
   it("labels a Site with its live web address and numbers the others by age", async () => {
-    hosts.set(SECOND, "give.example.org");
     await expect(readSites()).resolves.toEqual({
       sites: [
         { id: FIRST, label: "Site 1" },
@@ -105,29 +100,49 @@ describe("GET /web-studio/sites names each Site of the organization", () => {
         { id: THIRD, label: "Site 3" },
       ],
     });
-    expect(hostReads).toEqual(
-      expect.arrayContaining([
-        { p_tenant_id: TENANT, p_site_id: FIRST },
-        { p_tenant_id: TENANT, p_site_id: SECOND },
-        { p_tenant_id: TENANT, p_site_id: THIRD },
-      ]),
-    );
+    expect(hostReads).toEqual([{ p_tenant_id: TENANT }]);
     expect(ports.find).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
       collection: "site-presentations",
     });
   });
 
-  it("falls back to the number when an address cannot be read, or without a Core session", async () => {
-    unreadableHosts.add(FIRST);
-    hosts.set(SECOND, "give.example.org");
-    await expect(readSites()).resolves.toMatchObject({
-      sites: [{ label: "Site 1" }, { label: "give.example.org" }, {}],
-    });
-    ports.open.mockResolvedValue(null);
-    await expect(readSites()).resolves.toMatchObject({
-      sites: [{ label: "Site 1" }, { label: "Site 2" }, { label: "Site 3" }],
+  it("leaves out inactive websites and active websites without a presentation", async () => {
+    active.delete(FIRST);
+    active.set(randomUUID(), "not-ready.example.org");
+
+    await expect(readSites()).resolves.toEqual({
+      sites: [
+        { id: SECOND, label: "give.example.org" },
+        { id: THIRD, label: "Site 3" },
+      ],
     });
   });
+
+  it.each(["session", "websites", "presentations"])(
+    "reports missing %s instead of guessing website names or showing an empty list",
+    async (missing) => {
+      if (missing === "session") {
+        ports.open.mockResolvedValue(null);
+      } else if (missing === "websites") {
+        ports.open.mockResolvedValue({
+          tenantId: TENANT,
+          client: createFakeSupabaseClient(async () => Response.json(null)),
+        });
+      } else {
+        ports.find.mockRejectedValue(new Error("Offline"));
+      }
+
+      const response = await createSitesEndpoint(ports).handler(
+        await requestAs(),
+      );
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      await expect(response.json()).resolves.toEqual({
+        error: "Web Studio couldn't check your websites. Try again.",
+      });
+    },
+  );
 
   it("refuses a caller who may not edit in Web Studio", async () => {
     await expect(

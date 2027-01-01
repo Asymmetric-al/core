@@ -481,6 +481,51 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
+    it("offers editors only active websites in their organization, even before a live address exists", async () => {
+      const query = "select public.web_studio_active_sites($1) as websites";
+
+      const options = (caller: Caller) =>
+        asRole("authenticated", caller, query, [id.TA]);
+
+      await db.query("savepoint website_options");
+
+      try {
+        await db.query(
+          "update public.sites set primary_domain = null where id = $1",
+          [id.siteA2],
+        );
+
+        const read = await options(staffNoCapA);
+        expect(read.code, read.message).toBeNull();
+
+        expect(read.rows).toEqual([
+          {
+            websites: [
+              { id: id.siteA1, host: hosts.a1 },
+              { id: id.siteA2, host: null },
+            ],
+          },
+        ]);
+
+        await db.query(
+          "update public.sites set status = 'inactive' where id = $1",
+          [id.siteA2],
+        );
+
+        expect((await options(adminA)).rows).toEqual([
+          { websites: [{ id: id.siteA1, host: hosts.a1 }] },
+        ]);
+
+        for (const denied of [adminB, donorA, missionaryA]) {
+          expect((await options(denied)).rows).toEqual([{ websites: null }]);
+        }
+
+        expect((await asRole("anon", null, query, [id.TA])).code).toBe("42501");
+      } finally {
+        await db.query("rollback to savepoint website_options");
+      }
+    });
+
     it("keeps tenant_site_settings, create_site, and set_site_status compatible with the previous build's strict schemas while exposing footer_credit via tenant_site_settings_v2", async () => {
       const baseSiteFields = {
         id: z.guid(),

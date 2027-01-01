@@ -315,6 +315,7 @@
     "./health/db": "./src/health/db.ts",
     "./security/error-tunnel": "./src/security/error-tunnel.ts",
     "./security/policy-report": "./src/security/policy-report.ts",
+    "./cms/studio-sites": "./src/cms/studio-sites.ts",
     "./cms/public": "./src/cms/public/index.ts",
     "./cms/public/old-address": "./src/cms/public/old-address.ts",
     "./cms/media/start": "./src/cms/media/start.ts",

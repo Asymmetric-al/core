@@ -32,11 +32,13 @@ type TenantDocument = {
 
 const LOADED_SAVE_KEY = "webStudioLoadedSave";
 
+const placementField = z.enum(["slug", "parentPage", "family"]);
+
 const loadedSaveSchema = z.object({
   autosave: z.boolean(),
   instant: z.number().nullable(),
   stated: z.boolean(),
-  placementSupplied: z.boolean(),
+  placement: z.array(placementField),
 });
 
 type LoadedSave = z.infer<typeof loadedSaveSchema>;
@@ -65,22 +67,22 @@ function isUpdateOperation(
   return op.operation === "update";
 }
 
-function hasSuppliedPlacement(hook: BeforeOperationHookArg): boolean {
+function suppliedPlacement(hook: BeforeOperationHookArg) {
   if (!isUpdateOperation(hook) || !isObjectValue(hook.args.data)) {
-    return false;
+    return [];
   }
 
-  return Object.entries(hook.args.data).some(
-    ([key, value]) =>
-      (key === "slug" || key === "parentPage" || key === "family") &&
-      value !== undefined,
+  const supplied = new Map(Object.entries(hook.args.data));
+
+  return placementField.options.filter(
+    (field) => supplied.get(field) !== undefined,
   );
 }
 
 function readLoadedSave(
   req: PayloadRequest,
   args: z.infer<typeof recordedOperationSchema>["args"],
-  placementSupplied: boolean,
+  placement: LoadedSave["placement"],
 ): LoadedSave {
   const overRest = req.payloadAPI === "REST";
 
@@ -92,7 +94,7 @@ function readLoadedSave(
     autosave: overRest && args.autosave === true,
     instant: readInstant(stated),
     stated: stated !== null,
-    placementSupplied,
+    placement,
   };
 }
 
@@ -104,7 +106,7 @@ export const recordLoadedSave: CollectionBeforeOperationHook = (hookArg) => {
     req.context[LOADED_SAVE_KEY] = readLoadedSave(
       req,
       recorded.data.args,
-      hasSuppliedPlacement(hookArg),
+      suppliedPlacement(hookArg),
     );
   }
 
@@ -162,23 +164,21 @@ export function refuseStaleSave(
         idOf(originalDoc.parentPage)?.toLowerCase() ?? null;
 
       const currentParent = current.parentPage?.toLowerCase() ?? null;
+      const renamed = current.slug !== originalDoc.slug;
+      const moved = currentParent !== originalParent;
 
-      const placementChanged =
-        current.slug !== originalDoc.slug || currentParent !== originalParent;
+      const overwritesUnseenChange = wasPageTreeLocked(req, id)
+        ? (renamed && !loaded.placement.includes("slug")) ||
+          (moved && !loaded.placement.includes("parentPage"))
+        : (renamed || moved) && loaded.placement.length > 0;
 
-      if (placementChanged && !wasPageTreeLocked(req, id)) {
-        if (loaded.placementSupplied) {
-          throw new APIError(STALE_DOCUMENT_MESSAGE, 409, stale);
-        }
-
-        return {
-          ...data,
-          slug: current.slug,
-          parentPage: current.parentPage,
-        };
+      if (overwritesUnseenChange) {
+        throw new APIError(STALE_DOCUMENT_MESSAGE, 409, stale);
       }
 
-      return data;
+      return (renamed || moved) && loaded.placement.length === 0
+        ? { ...data, slug: current.slug, parentPage: current.parentPage }
+        : data;
     }
 
     const newest = await lockNewestSave(req, collection, id);

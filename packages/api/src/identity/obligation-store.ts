@@ -44,6 +44,8 @@ export function identityService(
     deleteUser: async (id, soft) =>
       await client.auth.admin.deleteUser(id, soft),
     updateUserById: async (id, update) =>
-      await client.auth.admin.updateUserById(id, update),
+      await client.auth.admin.updateUserById(id, {
+        ban_duration: update.ban_duration,
+      }),
   };
 }

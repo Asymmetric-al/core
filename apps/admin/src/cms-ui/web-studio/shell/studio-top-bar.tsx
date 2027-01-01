@@ -2,7 +2,10 @@
 
 import { signOutClientSession } from "@asym/auth/client-session";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
-import { WEB_STUDIO_CHOOSER_PATH } from "@asym/auth/web-studio";
+import {
+  WEB_STUDIO_CHOOSER_PATH,
+  webStudioWebsiteChooserAddress,
+} from "@asym/auth/web-studio";
 import { withAppBasePath } from "@asym/database/document-reload";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
@@ -72,12 +75,33 @@ function StudioOrganizationName() {
   }
 
   return (
-    <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground max-sm:order-last max-sm:basis-full max-sm:px-1 max-sm:text-xs sm:max-w-56">
+    <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground max-sm:order-last max-sm:basis-full max-sm:px-1 max-sm:text-xs sm:max-w-80">
       <Building2 aria-hidden="true" className="size-4 shrink-0" />
       <span className="sr-only">Working in </span>
       <span className="truncate" title={organization.name}>
         {organization.name}
       </span>
+      {organization.website ? (
+        <>
+          <span aria-hidden="true">/</span>
+          <span className="sr-only">Website </span>
+          <span
+            className="truncate font-medium text-foreground"
+            title={organization.website.label}
+          >
+            {organization.website.label}
+          </span>
+        </>
+      ) : (
+        <span className="shrink-0 font-medium text-foreground">
+          No website to edit
+        </span>
+      )}
+      {organization.testSystem ? (
+        <Badge variant="outline" className="shrink-0">
+          Test system
+        </Badge>
+      ) : null}
     </p>
   );
 }
@@ -128,6 +152,23 @@ function StudioUserMenu() {
               </span>
             ) : null}
           </DropdownMenuLabel>
+          {organization?.website?.canSwitch ? (
+            <DropdownMenuItem
+              render={({ children, ...props }) => (
+                <a
+                  {...props}
+                  href={withAppBasePath(
+                    webStudioWebsiteChooserAddress("/web-studio"),
+                  )}
+                >
+                  {children}
+                </a>
+              )}
+            >
+              <ArrowLeftRight aria-hidden="true" />
+              Switch website
+            </DropdownMenuItem>
+          ) : null}
           {organization?.canSwitch ? (
             // A full document load: nothing of this organization's page
             // stays behind.

@@ -73,7 +73,11 @@ is scoped to a document, so changing organization means loading a new one.
 
 5. **The cookie only narrows. Live staff rows decide for real sessions.**
    `WebStudioSelection` in `packages/auth/web-studio.ts` holds a tenant ID and
-   the ID of the chosen membership row, and nothing else. `webStudioResolveInput`
+   the ID of the chosen membership row. A website choice also carries its Site ID
+   in the same signed cookie (AL-1410, 29 December 2026). Only the organization
+   and membership take part in resolving staff access. Web Studio must check the
+   selected website against the active websites of that organization before use.
+   `webStudioResolveInput`
    hands them to the principal resolver as the proposed assignment and the
    expected tenant, and `decideWebStudioAccess` judges them with
    `selectAssignment` in `packages/auth/principal/assignment.ts`, the same rule
@@ -118,8 +122,11 @@ is scoped to a document, so changing organization means loading a new one.
    throws. An empty signing key is a configuration error and throws when
    `readWebStudioCookie` reaches `cookieKey` (decision 7), after absent or
    structurally invalid input has already returned; the admin wrapper also
-   throws up front when `resolvePayloadSecret()` fails. The value is
-   `v1.<tenant id>.<membership id>.<base64url HMAC>`, and
+   throws up front when `resolvePayloadSecret()` fails. The organization-only
+   value stays `v1.<tenant id>.<membership id>.<base64url HMAC>`. The website
+   choice uses `v2.<tenant id>.<membership id>.<site id>.<base64url HMAC>`.
+   Both use the same dedicated key. The signature covers every preceding field.
+   Both forms are read during the transition and
    `signWebStudioSelection` refuses to sign IDs that are not canonical
    lower-case UUIDs. `webStudioResolveInput` turns an unusable cookie into
    `{ ok: false }`, and `decideWebStudioAccess` then sends a person with staff

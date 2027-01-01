@@ -2,17 +2,16 @@ import type { JsonBodyObject } from "../../lib/value-guards";
 import { readLiveMenuPlacements } from "@asym/api/cms/publish/reads";
 import { z } from "zod";
 
+import { outsideWebsite } from "./access/tenant-context";
+import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { openCoreSession } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
 import type { PayloadRequest, Endpoint } from "payload";
 
-const query = z.object({
-  siteId: z.guid(),
-  pageId: z.guid(),
-  menuId: z.guid().optional(),
-});
+const id = z.guid().toLowerCase();
+const query = z.object({ siteId: id, pageId: id, menuId: id.optional() });
 
 const link = z.object({ page: z.guid().nullish() });
 const items = z.array(link.extend({ links: z.array(link).nullish() }));
@@ -54,7 +53,8 @@ export function createMenuPlacementsEndpoint({
     method: "get",
     path: "/web-studio/menu-placements",
     handler: async (req) => {
-      const { tenantId } = requireEditingActor(req);
+      const actor = requireEditingActor(req);
+      const { tenantId } = actor;
 
       const parsed = query.safeParse(
         Object.fromEntries(
@@ -67,6 +67,10 @@ export function createMenuPlacementsEndpoint({
       }
 
       const { siteId, pageId, menuId } = parsed.data;
+
+      if (outsideWebsite(actor, siteId)) {
+        return webStudioRefusalResponse("site_mismatch");
+      }
 
       const [page] = await find(req, {
         collection: "pages",

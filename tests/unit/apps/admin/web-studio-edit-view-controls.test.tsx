@@ -203,6 +203,13 @@ function editorElement() {
 const editor = () => render(editorElement());
 
 describe("the edit view offers nothing the server refuses (WP6 rest, pull request 2, invariant 7)", () => {
+  it("names the publication language beside the page address", () => {
+    editor();
+    const subtitle = screen.getByText("/about").closest("p");
+    expect(subtitle?.textContent).toContain("English");
+    expect(screen.queryByRole("combobox", { name: /language/i })).toBeNull();
+  });
+
   it("shows no Publish and no Unpublish, even to a person Payload would let publish, and keeps Save draft", () => {
     editor();
     expect(screen.queryAllByRole("button", { name: /publish/i })).toEqual([]);

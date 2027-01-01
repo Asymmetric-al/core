@@ -70,7 +70,30 @@ const SIGN_IN_OUTCOMES = new Set(["accepted", "refused", "provider_failed"]);
 const IDLE_MS = 60 * 60_000;
 const ABSOLUTE_MS = 12 * 60 * 60_000;
 
-const { tenantNames } = loadFixtures();
+const { tenantNames, tenants } = loadFixtures();
+
+const seededWebsites = new Map([
+  [
+    tenants.demo,
+    [
+      {
+        id: "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8",
+        host: "give-hope-demo.localhost",
+      },
+    ],
+  ],
+  [
+    tenants.second,
+    [
+      {
+        id: "5b53f899-8988-6455-fb3d-bb9fe896184c",
+        host: "harbor-light-mission.localhost",
+      },
+      { id: "fb579386-29aa-f665-03e5-84adfaaff133", host: null },
+    ],
+  ],
+]);
+
 let USERS = new Map();
 let STAFF_SESSIONS = new Map();
 let stoppedAt = null;
@@ -521,11 +544,16 @@ const server = http.createServer((req, res) => {
       return send(res, 200, assignmentRows(person));
     }
 
-    if (url.pathname === "/rest/v1/rpc/current_tenant_shell") {
+    const wantsWebsites =
+      url.pathname === "/rest/v1/rpc/web_studio_active_sites";
+
+    if (wantsWebsites || url.pathname === "/rest/v1/rpc/current_tenant_shell") {
+      const denied = wantsWebsites ? null : [];
+
       if (!person) {
         return send(res, 403, {
           code: "42501",
-          message: "permission denied for function current_tenant_shell",
+          message: `permission denied for function ${wantsWebsites ? "web_studio_active_sites" : "current_tenant_shell"}`,
         });
       }
 
@@ -536,7 +564,7 @@ const server = http.createServer((req, res) => {
       ).trim();
 
       if (!headerTenant) {
-        return send(res, 200, []);
+        return send(res, 200, denied);
       }
 
       const matches = person.memberships.filter(
@@ -546,13 +574,13 @@ const server = http.createServer((req, res) => {
       );
 
       if (matches.length !== 1) {
-        return send(res, 200, []);
+        return send(res, 200, denied);
       }
 
       const selected = matches[0];
 
       if (selected.role !== "staff") {
-        return send(res, 200, []);
+        return send(res, 200, denied);
       }
 
       const sessionState = staffSessionState(
@@ -563,13 +591,25 @@ const server = http.createServer((req, res) => {
       );
 
       if (sessionState.state !== "active") {
-        return send(res, 200, []);
+        return send(res, 200, denied);
+      }
+
+      if (wantsWebsites) {
+        const body = raw ? JSON.parse(raw) : null;
+
+        return send(
+          res,
+          200,
+          body?.p_tenant_id === headerTenant
+            ? (seededWebsites.get(headerTenant) ?? [])
+            : null,
+        );
       }
 
       const name = tenantNames[headerTenant];
 
       if (!name) {
-        return send(res, 200, []);
+        return send(res, 200, denied);
       }
 
       return send(res, 200, [{ id: headerTenant, name, slug: slugOf(name) }]);

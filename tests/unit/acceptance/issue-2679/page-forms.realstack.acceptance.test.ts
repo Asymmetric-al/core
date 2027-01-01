@@ -33,9 +33,9 @@ describe.skipIf(!ADMIN_URL)("Private website forms", () => {
 
   beforeAll(async () => {
     s = await bootCmsStack();
-    ana = await s.person(tenant);
-    ben = await s.person(tenant);
-    other = await s.person(otherTenant);
+    ana = { ...(await s.person(tenant)), selectedWebsite: site };
+    ben = { ...(await s.person(tenant)), selectedWebsite: site };
+    other = { ...(await s.person(otherTenant)), selectedWebsite: foreign };
     await s.site(tenant, site);
     await s.site(tenant, sister);
     await s.site(otherTenant, foreign);
@@ -51,7 +51,10 @@ describe.skipIf(!ADMIN_URL)("Private website forms", () => {
       "POST",
       path,
       { title: "Ask us", site: website, definition },
-      { headers: { "x-asym-web-studio-save-key": key } },
+      {
+        selectedWebsite: website,
+        headers: { "x-asym-web-studio-save-key": key },
+      },
     );
 
     expect(response.status, JSON.stringify(response.json)).toBe(201);
@@ -66,7 +69,11 @@ describe.skipIf(!ADMIN_URL)("Private website forms", () => {
     const form = await create(ana, site, key);
     expect((await create(ana, site, key)).id).toBe(form.id);
     const address = `${path}/${form.id}`;
-    expect((await s.restAs(other, "GET", address)).status).not.toBe(200);
+    const own = await s.providerRestAs(ana, "GET", address);
+    expect(own.status).toBe(200);
+    expect(own.json?.id).toBe(form.id);
+    const foreignRead = await s.providerRestAs(other, "GET", address);
+    expect([403, 404]).toContain(foreignRead.status);
     expect(
       (
         await s.restAs(
@@ -97,7 +104,7 @@ describe.skipIf(!ADMIN_URL)("Private website forms", () => {
   });
 
   it("refuses a viewer, unknown purpose, extra delivery instructions and a confirmation on another site", async () => {
-    const viewer = await s.person(tenant, null);
+    const viewer = { ...(await s.person(tenant, null)), selectedWebsite: site };
     const page = await s.page(tenant, sister);
     const data = { title: "Contact", site, definition };
     expect((await s.restAs(viewer, "POST", path, data)).status).not.toBe(201);

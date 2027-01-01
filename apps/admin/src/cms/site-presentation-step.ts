@@ -1,5 +1,8 @@
 import { isString } from "../../lib/value-guards";
-import { createSitePresentation, serviceFind } from "./ports/service-port";
+import {
+  createSitePresentation,
+  readSitePresentation,
+} from "./ports/service-port";
 
 import type { JsonBodyValue } from "../../lib/value-guards";
 import type { BasePayload } from "payload";
@@ -95,10 +98,7 @@ export async function ensureSitePresentation(
     throw createSitePresentationRefusal(id, "other-organization");
   }
 
-  const [existing] = await serviceFind(payload, {
-    collection: "site-presentations",
-    where: { id: { equals: id } },
-  });
+  const existing = await readSitePresentation(payload, id);
 
   if (existing) {
     const existingTenant = existing.tenant;

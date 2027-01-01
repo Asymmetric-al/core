@@ -19,19 +19,26 @@ import {
 import {
   decideWebStudioAccess,
   webStudioChooserAddress,
-  WEB_STUDIO_CHOOSER_PATH,
-  WEB_STUDIO_REFUSED_PARAM,
+  webStudioWebsiteChooserAddress,
+  safeWebStudioNext,
   WEB_STUDIO_ROLE_CLASS,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
+import { isProductionDeployment } from "@asym/env/target-env";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
+import { chooseStudioWebsite } from "./studio-websites";
+import type { StudioWebsite } from "./studio-websites";
+import { readServerWebsites } from "./website-directory";
+import type { OtherWebsites, StudioDirectory } from "./website-directory";
 import { readWebStudioTenantCookie } from "./web-studio-tenant-cookie";
 
 import type { DocumentScope } from "@asym/database/document-scope";
 
 export interface WebStudioOrganization {
+  testSystem?: boolean;
+  website?: StudioWebsite & { canSwitch: boolean };
   /** The organization's name, as its own members see it (D-26). */
   name: string;
   /** Whether the person holds staff rows in more than one place to switch to. */
@@ -58,6 +65,13 @@ export type WebStudioSelectionState =
       tenantId: string;
       assignmentId: string;
       generation?: number;
+      siteId?: string;
+    }
+  | {
+      kind: "choose_website";
+      tenantId: string;
+      assignmentId: string;
+      generation?: number;
     }
   | { kind: "signed_out" }
   | { kind: "none" }
@@ -68,6 +82,7 @@ export interface WebStudioAccess {
   /** What the document was rendered for; Web Studio's REST calls send it back. */
   scope: DocumentScope;
   organization: WebStudioOrganization;
+  otherWebsites?: OtherWebsites;
 }
 
 function fallbackName(tenantId: string) {
@@ -78,7 +93,7 @@ function fallbackName(tenantId: string) {
  * The person's live rows and the cookie's decision, read once per request:
  * the layout and the page both ask (council C1), and they must agree.
  */
-const decideWebStudioRequest = cache(async () => {
+export const decideWebStudioRequest = cache(async () => {
   const signedIn = await getSignedInAssignments();
 
   if (signedIn.kind !== "signed_in") {
@@ -114,7 +129,10 @@ const decideWebStudioRequest = cache(async () => {
     nameTenantId,
   });
 
-  return { signedIn, decision, nameTenantId, generation };
+  const siteId =
+    cookie.kind === "selected" ? cookie.selection.siteId : undefined;
+
+  return { signedIn, decision, nameTenantId, generation, siteId };
 });
 
 /**
@@ -134,10 +152,13 @@ const decideWebStudioRequest = cache(async () => {
  * no link in Web Studio is prefixed.
  */
 export async function requireWebStudioAccess(
-  pathname: string,
+  address: string,
+  directory: StudioDirectory = readServerWebsites,
 ): Promise<WebStudioAccess> {
-  const { signedIn, decision, nameTenantId, generation } =
+  const { signedIn, decision, nameTenantId, generation, siteId } =
     await decideWebStudioRequest();
+
+  const pathname = safeWebStudioNext(address);
 
   // Slice A's tenant-safe redirect: Web Studio's addresses carry no tenant
   // prefix, so each one is sent unchanged.
@@ -157,13 +178,23 @@ export async function requireWebStudioAccess(
 
   if (decision.kind === "choose") {
     return await redirectInTenant(
-      `${WEB_STUDIO_CHOOSER_PATH}?next=${encodeURIComponent(pathname)}${
-        decision.refused ? `&${WEB_STUDIO_REFUSED_PARAM}=1` : ""
-      }`,
+      webStudioChooserAddress(pathname, { refused: decision.refused }),
     );
   }
 
   const { assignment } = decision;
+
+  const websites = await directory(assignment);
+  const choice = chooseStudioWebsite(websites, siteId);
+
+  if (choice.kind === "choose" || choice.kind === "unavailable") {
+    return await redirectInTenant(
+      webStudioWebsiteChooserAddress(
+        pathname,
+        choice.kind === "choose" && choice.refused === true,
+      ),
+    );
+  }
 
   const staffRows = signedIn.assignments.filter(
     (row) =>
@@ -178,13 +209,13 @@ export async function requireWebStudioAccess(
           assignments: signedIn.assignments,
           roleClass: WEB_STUDIO_ROLE_CLASS,
           tenantId: assignment.tenantId,
-        }).find((choice) => choice.assignmentId === assignment.assignmentId)
+        }).find((row) => row.assignmentId === assignment.assignmentId)
           ?.prefix ?? buildTenantPrefix(assignment.tenantId, null))
       : listNameAddressChoices({
           assignments: signedIn.assignments,
           roleClass: WEB_STUDIO_ROLE_CLASS,
           nameTenantId,
-        }).find((choice) => choice.assignmentId === assignment.assignmentId)
+        }).find((row) => row.assignmentId === assignment.assignmentId)
           ?.prefix || "/";
 
   const baseScope: DocumentScope = {
@@ -192,6 +223,9 @@ export async function requireWebStudioAccess(
     tenantId: assignment.tenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix: "",
+    ...(choice.kind === "selected"
+      ? { webStudioSiteId: choice.website.id }
+      : undefined),
     sessionSignal: await readServerSessionSignal(),
     ...administratorScope(assignment),
   };
@@ -201,7 +235,22 @@ export async function requireWebStudioAccess(
 
   return {
     scope,
+    ...(choice.kind === "selected" && choice.canSwitch && websites
+      ? {
+          otherWebsites: {
+            assignment,
+            websites: websites.filter(({ id }) => id !== choice.website.id),
+          },
+        }
+      : undefined),
     organization: {
+      testSystem: !isProductionDeployment({
+        VERCEL_ENV: process.env.VERCEL_ENV,
+        VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,
+      }),
+      ...(choice.kind === "selected"
+        ? { website: { ...choice.website, canSwitch: choice.canSwitch } }
+        : undefined),
       name:
         signedIn.organizationNames.get(assignment.tenantId) ??
         fallbackName(assignment.tenantId),
@@ -216,8 +265,11 @@ export async function requireWebStudioAccess(
  * what a server function of Payload's must have been rendered for (council
  * on the joined release, JC2).
  */
-export async function readWebStudioSelection(): Promise<WebStudioSelectionState> {
-  const { signedIn, decision, generation } = await decideWebStudioRequest();
+export async function readWebStudioSelection(
+  directory: StudioDirectory = readServerWebsites,
+): Promise<WebStudioSelectionState> {
+  const { signedIn, decision, generation, siteId } =
+    await decideWebStudioRequest();
 
   if (signedIn.kind === "signed_out") {
     return { kind: "signed_out" };
@@ -231,10 +283,37 @@ export async function readWebStudioSelection(): Promise<WebStudioSelectionState>
     return { kind: "none" };
   }
 
+  const choice = chooseStudioWebsite(
+    await directory(decision.assignment),
+    siteId,
+  );
+
+  if (choice.kind === "unavailable") {
+    return { kind: "unavailable" };
+  }
+
+  if (choice.kind === "choose") {
+    const choosing: Extract<
+      WebStudioSelectionState,
+      { kind: "choose_website" }
+    > = {
+      kind: "choose_website",
+      tenantId: decision.assignment.tenantId,
+      assignmentId: decision.assignment.assignmentId,
+    };
+
+    if (generation !== null) {
+      choosing.generation = generation;
+    }
+
+    return choosing;
+  }
+
   const selected: Extract<WebStudioSelectionState, { kind: "selected" }> = {
     kind: "selected",
     tenantId: decision.assignment.tenantId,
     assignmentId: decision.assignment.assignmentId,
+    ...(choice.kind === "selected" ? { siteId: choice.website.id } : undefined),
   };
 
   if (generation !== null) {

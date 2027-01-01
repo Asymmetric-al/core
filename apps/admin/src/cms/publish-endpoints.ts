@@ -7,6 +7,7 @@ import {
 } from "@asym/api/cms/publish/fulfil";
 import {
   readBlockedPagePictures,
+  withdrawToPage,
   readGivingListEmpty,
   readSitePageBranch,
   readSitePublishResult,
@@ -29,21 +30,32 @@ import { z } from "zod";
 import { isCallable, isJsonBodyRecord, isString } from "../../lib/value-guards";
 import {
   canPublishWebStudio,
+  outsideWebsite,
   readPublishingActor,
 } from "./access/tenant-context";
-import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import {
+  markWebStudioRefusal,
+  webStudioRefusalResponse,
+} from "./auth/web-studio-refusal";
+import { addressEndpoints } from "./address-endpoints";
 import {
   ParentPageRequiredError,
+  plannedPageAddress,
   publicationAddresses,
+  refusedAddressAdvice,
 } from "./publication-addresses";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
-import { actorFind, requireEditingActor } from "./ports/actor-port";
+import {
+  actorFind,
+  actorLatestPageVersions,
+  requireEditingActor,
+} from "./ports/actor-port";
 import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
-  normalizeSitePagePath,
+  PageAddressRefusalError,
   readLinkAddresses,
   serializeNavigationForPublish,
   serializePageForPublish,
@@ -188,6 +200,7 @@ const withdrawBodySchema = z
     locale: z.string().trim().min(1).max(32).optional(),
     reason: z.string().min(1).max(500),
     expectedReleaseId: uuid,
+    replacementReleaseId: uuid.optional(),
   })
   .strict();
 
@@ -312,9 +325,15 @@ function prefixItemSource(
 }
 
 function publishConflict(
-  code: "live_release_changed" | "request_key_used" | "intent_expired",
+  code:
+    | "live_release_changed"
+    | "request_key_used"
+    | "intent_expired"
+    | "destination_changed",
 ) {
   const messages = {
+    destination_changed:
+      "The destination changed or is unavailable. Choose another listed page or withdraw without a replacement.",
     request_key_used:
       "This confirmation has already been used. Review your choices and confirm again.",
     intent_expired:
@@ -422,7 +441,7 @@ function mapReadRefusal(
 ): Response {
   switch (reason) {
     case "page_not_found": {
-      return json({ error: "Page version not found on this Site." }, 404);
+      return json({ error: "Page version not found on this website." }, 404);
     }
 
     case "page_version_moved": {
@@ -436,7 +455,7 @@ function mapReadRefusal(
     }
 
     case "navigation_not_found": {
-      return json({ error: "Navigation menu not found on this Site." }, 404);
+      return json({ error: "Navigation menu not found on this website." }, 404);
     }
 
     case "navigation_moved": {
@@ -460,11 +479,14 @@ function mapReadRefusal(
   }
 }
 
-const resultBody = z.strictObject({
-  siteId: uuid,
-  requestKey: uuid,
-  withdrawal: z.boolean().optional(),
-});
+const resultBody = z
+  .strictObject({
+    siteId: uuid,
+    requestKey: uuid,
+    withdrawal: z.boolean().optional(),
+    replacementReleaseId: uuid.optional(),
+  })
+  .refine((value) => !value.replacementReleaseId || value.withdrawal === true);
 
 function unconfirmed() {
   return json(
@@ -503,6 +525,10 @@ function resultHandler(open: typeof openCoreSession): Endpoint["handler"] {
       return body.response;
     }
 
+    if (outsideWebsite(actor, body.value.siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     const session = await openSession(req, open);
 
     try {
@@ -511,6 +537,7 @@ function resultHandler(open: typeof openCoreSession): Endpoint["handler"] {
         siteId: body.value.siteId,
         requestKey: body.value.requestKey,
         withdrawal: body.value.withdrawal ?? false,
+        fingerprint: body.value.replacementReleaseId,
       });
 
       if (error) {
@@ -619,6 +646,10 @@ function publishHandler({
     const { siteId, page, navigation, reach } = body.value;
     const locale = body.value.locale || "en";
 
+    if (outsideWebsite(actor, siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     if (!page && !navigation) {
       return json(
         { error: "Choose a page, a navigation menu, or both to publish." },
@@ -656,7 +687,10 @@ function publishHandler({
       ]);
     } catch {
       return json(
-        { error: "Could not read site publication state; retry safely." },
+        {
+          error:
+            "Couldn't check the website's addresses and live pages. Try again.",
+        },
         503,
       );
     }
@@ -842,7 +876,10 @@ function publishHandler({
       verifiedLiveSitePages = await readLiveSitePages(session, siteId, locale);
     } catch {
       return json(
-        { error: "Could not read site publication state; retry safely." },
+        {
+          error:
+            "Couldn't check the website's addresses and live pages. Try again.",
+        },
         503,
       );
     }
@@ -990,6 +1027,10 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
       return body.response;
     }
 
+    if (outsideWebsite(actor, body.value.siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     if (normalizesToNothing(body.value.reason)) {
       return json(
         { error: "A reason is required to withdraw a published document." },
@@ -999,15 +1040,34 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 
     const session = await openSession(req, open);
 
-    const { data, error } = await session.client.rpc("withdraw_site_release", {
-      p_tenant_id: actor.tenantId,
-      p_site_id: body.value.siteId,
-      p_doc_kind: body.value.docKind,
-      p_doc_id: body.value.docId,
-      p_locale: body.value.locale || "en",
-      p_reason: body.value.reason,
-      p_expected_release_id: body.value.expectedReleaseId,
-    });
+    const { replacementReleaseId, docKind, locale } = body.value;
+
+    if (
+      replacementReleaseId &&
+      (docKind !== "page" || (locale && locale !== "en"))
+    ) {
+      return json({ error: "Choose a page on this website." }, 400);
+    }
+
+    const { data, error } = replacementReleaseId
+      ? await withdrawToPage(session.client, {
+          tenantId: actor.tenantId,
+          ...body.value,
+          replacementReleaseId,
+        })
+      : await session.client.rpc("withdraw_site_release", {
+          p_tenant_id: actor.tenantId,
+          p_site_id: body.value.siteId,
+          p_doc_kind: body.value.docKind,
+          p_doc_id: body.value.docId,
+          p_locale: body.value.locale || "en",
+          p_reason: body.value.reason,
+          p_expected_release_id: body.value.expectedReleaseId,
+        });
+
+    if (replacementReleaseId && error?.hint === "destination_changed") {
+      return publishConflict("destination_changed");
+    }
 
     if (error) {
       return mapRpcError(error);
@@ -1027,9 +1087,12 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 }
 
 type DraftLinkChecks = {
+  addressBlockingMessage?: string;
+  parentBlockingMessage?: string;
   plannedPath?: string;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
+  replacedMenuPaths?: string[];
   linksToEmptyGivingList?: boolean | null;
 };
 
@@ -1072,7 +1135,7 @@ async function readHiddenPagePaths(
     : [];
 }
 
-async function checkDraftLinks(
+async function readDraftChecks(
   session: CoreSession,
   input: {
     siteId: string;
@@ -1084,34 +1147,73 @@ async function checkDraftLinks(
     find: typeof actorFind;
   },
 ): Promise<DraftLinkChecks> {
-  try {
-    const [ownHosts, livePages, saved] = await Promise.all([
-      readPublishHosts(session),
-      readLiveSitePages(session, input.siteId, input.locale),
-      input.saved,
-    ]);
+  const [livePages, saved] = await Promise.all([
+    readLiveSitePages(session, input.siteId, input.locale).catch(() => null),
+    input.saved.catch(() => null),
+  ]);
 
-    if (!isJsonBodyRecord(saved)) {
+  const isPage = input.docKind === "page";
+
+  if (
+    !isJsonBodyRecord(saved) ||
+    (!livePages &&
+      (!isPage ||
+        (saved.parentPage !== null && saved.parentPage !== undefined)))
+  ) {
+    return { missingPagePaths: null };
+  }
+
+  const addressInput = {
+    req: input.req,
+    find: input.find,
+    session,
+    siteId: input.siteId,
+    livePages: livePages ?? new Map<string, string>(),
+    pageId: isPage ? input.docId : undefined,
+    page: isPage ? saved : null,
+  };
+
+  let plan: Awaited<ReturnType<typeof plannedPageAddress>>;
+
+  try {
+    plan = await plannedPageAddress(addressInput);
+  } catch (error) {
+    if (error instanceof ParentPageRequiredError) {
+      return { parentBlockingMessage: error.message };
+    }
+
+    if (!(error instanceof PageAddressRefusalError)) {
       return { missingPagePaths: null };
     }
 
-    const isPage = input.docKind === "page";
+    const advice = await refusedAddressAdvice(addressInput, error).catch(
+      () => error.advice,
+    );
 
-    const resolved = await publicationAddresses({
-      req: input.req,
-      find: input.find,
-      session,
-      siteId: input.siteId,
-      livePages,
-      pageId: isPage ? input.docId : undefined,
-      page: isPage ? saved : null,
-      navigation: isPage ? null : saved,
-      ownHosts,
-    });
+    return { addressBlockingMessage: `${error.reason} ${advice}` };
+  }
 
-    if (isPage && firstFormSection(saved) !== undefined) {
-      return { plannedPath: resolved.path };
-    }
+  const plannedPath = plan.path;
+
+  if (isPage && firstFormSection(saved) !== undefined) {
+    return { plannedPath };
+  }
+
+  if (!livePages) {
+    return { plannedPath, missingPagePaths: null };
+  }
+
+  try {
+    const ownHosts = await readPublishHosts(session);
+
+    const resolved = await publicationAddresses(
+      {
+        ...addressInput,
+        navigation: isPage ? null : saved,
+        ownHosts,
+      },
+      plan,
+    );
 
     const pagePath = resolved.path ?? "/";
     const sitePagePaths = new Map(livePages);
@@ -1141,15 +1243,23 @@ async function checkDraftLinks(
 
     const { siteHosts, uncheckedHosts } = resolved.linkedHosts;
 
-    const openPaths = new Set(
-      [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
-    );
+    const openPaths = new Set([
+      ...[...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
+      ...resolved.redirects,
+    ]);
 
-    const missing = new Set(
-      links.flatMap(
-        (href) => readUnopenedPage(href, siteHosts, openPaths) ?? [],
-      ),
-    );
+    const missing = new Set<string>();
+    const replacedMenuPaths = new Set<string>();
+
+    for (const href of links) {
+      const path = readUnopenedPage(href, siteHosts, openPaths);
+
+      if (path && resolved.replacedMenuPaths.has(path)) {
+        replacedMenuPaths.add(path);
+      } else if (path) {
+        missing.add(path);
+      }
+    }
 
     const hasUncheckedPage = links.some(
       (href) =>
@@ -1187,8 +1297,9 @@ async function checkDraftLinks(
     ]);
 
     return {
-      plannedPath: resolved.path,
+      plannedPath,
       hiddenPagePaths: hiddenPagePaths.sort(),
+      replacedMenuPaths: [...replacedMenuPaths].sort(),
       missingPagePaths:
         hasUncheckedPage && missing.size === 0
           ? null
@@ -1197,45 +1308,30 @@ async function checkDraftLinks(
         isGivingListEmpty && !linksToGivingList ? null : isGivingListEmpty,
     };
   } catch {
-    return { missingPagePaths: null };
+    return { plannedPath, missingPagePaths: null };
   }
 }
 
 function addressChange(
+  ordinary: boolean | undefined,
   livePath: string | null,
   saved: JsonBodyObject | undefined,
   plannedPath?: string,
 ) {
-  const unchanged = { addressChanging: false, oldLinksCanFollow: false };
-
-  if (!livePath || !saved) {
-    return unchanged;
+  if (!livePath || !saved || !plannedPath || plannedPath === livePath) {
+    return { addressChanging: false, oldLinksCanFollow: false };
   }
 
-  try {
-    const slug =
-      saved.parentPage === undefined || saved.parentPage === null
-        ? saved.slug
-        : undefined;
+  const family = saved.family ?? "standard";
 
-    const next = plannedPath ?? normalizeSitePagePath(slug);
-
-    if (next === livePath) {
-      return unchanged;
-    }
-
-    const family = saved.family ?? "standard";
-
-    return {
-      addressChanging: true,
-      oldLinksCanFollow:
-        (family === "standard" || family === "article") &&
-        livePath !== "/" &&
-        next !== "/",
-    };
-  } catch {
-    return unchanged;
-  }
+  return {
+    addressChanging: true,
+    oldLinksCanFollow:
+      ordinary &&
+      (family === "standard" || family === "article") &&
+      livePath !== "/" &&
+      plannedPath !== "/",
+  };
 }
 
 function headsHandler({
@@ -1269,6 +1365,11 @@ function headsHandler({
 
     const docId = docIdRaw.toLowerCase();
     const siteId = siteIdRaw.toLowerCase();
+
+    if (outsideWebsite(actor, siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     const session = await open(req);
 
     if (!session) {
@@ -1283,25 +1384,7 @@ function headsHandler({
 
     const latestVersion =
       docKind === "page" && isCallable(req.payload?.findVersions)
-        ? req.payload
-            .findVersions({
-              collection: "pages",
-              depth: 0,
-              limit: 1,
-              overrideAccess: false,
-              pagination: false,
-              req,
-              sort: "-updatedAt",
-              user: req.user,
-              where: {
-                and: [
-                  { parent: { equals: docId } },
-                  { latest: { equals: true } },
-                  { "version.tenant": { equals: actor.tenantId } },
-                  { "version.site": { equals: siteId } },
-                ],
-              },
-            })
+        ? actorLatestPageVersions(req, { id: docId, siteId })
             .then((result) => {
               const newest = result.docs[0];
 
@@ -1320,9 +1403,10 @@ function headsHandler({
 
     const canPublish = canPublishWebStudio(actor);
 
-    const [headRead, navDocs, latestPageVersion, linkChecks] =
+    const [headRead, navDocs, latestPageVersion, draftChecks] =
       await Promise.all([
         readWebStudioReleaseHead(session.client, {
+          checkAddressSource: canPublish,
           tenantId: actor.tenantId,
           siteId,
           docKind,
@@ -1337,7 +1421,7 @@ function headsHandler({
           : Promise.resolve([]),
         latestVersion,
         canPublish
-          ? checkDraftLinks(session, {
+          ? readDraftChecks(session, {
               req,
               find,
               siteId,
@@ -1368,12 +1452,14 @@ function headsHandler({
       canPublish,
       ...(canPublish
         ? {
+            canReplace: headRead.value.canReplace,
             ...addressChange(
+              headRead.value.canReplace,
               headRead.value.head?.status === "live"
                 ? headRead.value.head.path
                 : null,
               latestPageVersion?.version,
-              linkChecks?.plannedPath,
+              draftChecks?.plannedPath,
             ),
             confirmationScope: createHash("sha256")
               .update(
@@ -1386,7 +1472,7 @@ function headsHandler({
       formSection: firstFormSection(latestPageVersion?.version),
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
-      ...linkChecks,
+      ...draftChecks,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => {
@@ -1572,6 +1658,11 @@ function pageBranchHandler({
     }
 
     const { siteId, docId } = parsed.data;
+
+    if (outsideWebsite(actor, siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     const session = await openSession(req, open);
 
     try {
@@ -1590,7 +1681,7 @@ function pageBranchHandler({
 
       const livePages = await readLiveSitePages(session, siteId, "en");
 
-      const { path } = await publicationAddresses({
+      const { path } = await plannedPageAddress({
         req,
         find,
         session,
@@ -1684,6 +1775,26 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
   };
 
   return {
+    ...addressEndpoints(
+      async (req) => {
+        const actor = requirePublishingActor(req);
+        const session = await openSession(req, ports.open);
+
+        if (session.tenantId !== actor.tenantId) {
+          throw new Forbidden(req.t);
+        }
+
+        return {
+          ...session,
+          refuseWebsite: (siteId: string) =>
+            outsideWebsite(actor, siteId)
+              ? webStudioRefusalResponse("site_mismatch")
+              : null,
+        };
+      },
+      json,
+      mapRpcError,
+    ),
     webStudioPublishEndpoint,
     webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
@@ -1694,6 +1805,9 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
 }
 
 export const {
+  webStudioAddressesEndpoint,
+  webStudioAddressTargetsEndpoint,
+  webStudioRepairEndpoint,
   webStudioPublishEndpoint,
   webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,

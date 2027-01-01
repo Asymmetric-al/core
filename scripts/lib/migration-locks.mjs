@@ -238,6 +238,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per message that arrives at an organization's own signed address, for each Resend account it came through",
   "private.mail_receiving_origins":
     "one row per message that arrived at an organization's own signed address and was read",
+  "private.site_address_receipts":
+    "one row per confirmed repair or replacement of a page address, kept as evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({
