@@ -12,7 +12,7 @@
 -- 1. tenant_guard.mail_gateway_anchors, from 20270357366765: the purpose, for a membership.
 -- 2. email_send_logs_purpose_check, email_send_logs_gateway_record_check and
 --    communication_events_reason_check allow it. All three are NOT VALID here;
---    20270357366902 validates them. Every row they allowed, they allow.
+--    20270357366955 validates them. Every row they allowed, they allow.
 -- 3. private.record_mail_communication(): account_access, operational, like auth_recovery.
 -- 4. private.require_mail_source(uuid, uuid, jsonb): the source above.
 -- Owners, attributes and grants do not change.
@@ -31,10 +31,10 @@
 -- SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef(
 --          'private.require_mail_source(uuid,uuid,jsonb)'::regprocedure), 'auth_account_closure') > 0 AS committed;
 -- Check ends
--- Version: 20270357366901.
+-- Version: 20270357366954.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-account-closure-mail.md.
--- Down: rollback_20270357366901_al2683_account_closure_mail.sql.
+-- Down: rollback_20270357366954_al2683_account_closure_mail.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

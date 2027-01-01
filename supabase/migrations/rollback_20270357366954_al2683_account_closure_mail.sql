@@ -1,4 +1,4 @@
--- Down for 20270357366901_al2683_account_closure_mail.sql (AL-2683). Turn
+-- Down for 20270357366954_al2683_account_closure_mail.sql (AL-2683). Turn
 -- ACCOUNT_CLOSURE_ENABLED off first: that alone stops the mail. Run this as the migrating
 -- role, before the down file of the migration that adds private.closure_codes.
 --
@@ -10,7 +10,7 @@
 -- Lock, until COMMIT: ACCESS EXCLUSIVE on tenant_guard.mail_gateway_anchors, which live mail
 -- reads. Nothing is scanned. The wait is at most five seconds.
 --
--- 20270357366901 can run again after this file. It leaves the three checks as they are.
+-- 20270357366954 can run again after this file. It leaves the three checks as they are.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

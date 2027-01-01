@@ -49,10 +49,10 @@ vi.hoisted(() => {
 });
 
 const ORIGIN = "https://app.asymmetric.al";
-const MIGRATION = "20270357366901_al2683_account_closure_mail.sql";
+const MIGRATION = "20270357366954_al2683_account_closure_mail.sql";
 
 const VALIDATION =
-  "20270357366902_al2683_validate_account_closure_mail_checks.sql";
+  "20270357366955_al2683_validate_account_closure_mail_checks.sql";
 
 const PURPOSE = "auth_account_closure";
 

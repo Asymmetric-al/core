@@ -1,4 +1,4 @@
--- AL-2683. Validates the three checks that 20270357366901 added NOT VALID with the mail
+-- AL-2683. Validates the three checks that 20270357366954 added NOT VALID with the mail
 -- purpose auth_account_closure. Every row the older checks allowed, these allow, so
 -- validation finds none that fails. It reads each table under SHARE UPDATE EXCLUSIVE, which
 -- holds back no reader and no writer, and waits at most five seconds for each lock.
@@ -15,9 +15,9 @@
 --      ('public.email_send_logs'::regclass, 'email_send_logs_gateway_record_check'),
 --      ('public.communication_events'::regclass, 'communication_events_reason_check'));
 -- Check ends
--- Version: 20270357366902.
+-- Version: 20270357366955.
 --
--- Down: none needed; rollback_20270357366901_al2683_account_closure_mail.sql keeps the checks.
+-- Down: none needed; rollback_20270357366954_al2683_account_closure_mail.sql keeps the checks.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
