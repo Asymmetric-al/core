@@ -45,7 +45,9 @@ together (ADR-0229; merged by WP6 and WP7, public serving held at Gate 18). The
 generation compiler and head in 2.5 and 2.6 are the later target.
 
 For 2.2–2.4, #1349 covers page and menu takeover checkpoints, private restore
-with a save receipt and three-way comparison. Menu versions use private
+with a save receipt and three-way comparison. A second session of a page, menu,
+image or page form opens read-only, shows who is editing and their last
+activity, and takes over in place. Menu versions use private
 snapshots keyed to the saved menu time. Page versions use the saved Payload
 version. Page history shows the recorded schema and fields changed since
 the prior retained version. Comparison includes text formatting and heading

@@ -586,11 +586,26 @@ its questions, choose another picture or remove the section again.
 
 ### Recover a page or menu
 
-Choose **Compare changes** after a conflicting save. Check **Started from**,
-**Current draft** and **Your unsaved work**. Copy what you want to keep before
-you reload. Only this tab has the unsaved text. **Take over editing** saves a
-checkpoint of the acknowledged draft and transfers editing in one transaction,
-including when you switch tabs.
+One person edits a page, menu, image or page form at a time. Anyone else who
+opens it can read it. A notice above the form says who is editing and when they
+were last active. Everybody who may edit the document can choose **Take over
+editing**. On a page or menu this also keeps the last saved draft as a
+checkpoint in the history. The other person can no longer save. Their tab says
+so when they next type, save or come back to it, and what they had not saved
+stays in that tab only. Publishing and withdrawing keep working while somebody
+else edits, with the saved draft.
+
+Reading alone does not keep a document. The lock ends when the person leaves, or
+five minutes after their last change. A tab that was waiting then offers
+**Continue editing**. On a page or menu your own second tab has to take over
+too. Images and page forms count all your tabs as one, so there only a save
+from an older version is refused.
+
+Choose **Compare changes** to check **Started from**, **Current draft** and
+**Your unsaved work**, also after a conflicting save. An image or page form
+shows only your unsaved work. Copy what you want to keep before you reload. If
+somebody saved a newer version while you still have unsaved text, taking over
+waits until you have reloaded.
 
 Open **Menu history** on a saved menu or the versions list on a page. Compare
 the earlier version with the current draft, then choose **Restore as a new
