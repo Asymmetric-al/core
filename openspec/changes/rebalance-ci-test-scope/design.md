@@ -637,18 +637,27 @@ move from `b-2` to `b-4`, which runs with the same settings. By those times
 
 #### The largest mail job is split (1 January 2027)
 
-`b-3` had grown to 13 specs. In the eight runs that passed between 30 December
-and 1 January its test step took 23 to 32 minutes, with a median of 30. The
-medians of the other jobs were 13 (`b-1`), 17 (`-a`), 21 (`b-4`) and 23 (`b-2`).
-On 1 January it also lost its runner in three runs: 53097347221, 53104902763 and
-53105278423. Each time no test failure was reported, and GitHub skipped the
-artifact upload and every clean-up step. No other mail job did that. One job
-compiles the pages of three development servers in one machine, so the likely
-cause is memory. GitHub gave no reason, so this is not proved.
+`b-3` had grown to 13 specs, and its test step to twice its length. Over the 101
+passing runs from 30 December to 1 January the median was 15 minutes. Over the 13
+passing runs of 1 January alone it was 29, between 23 and 31.
+
+In the same three days the job lost its runner six times: in runs 52997603543,
+53018695395 and 53033043709 on 31 December, and in 53097347221, 53104902763 and
+53105278423 on 1 January. No other mail job did. In none of them did GitHub report
+a failed test. Two of the six still have a log. Both end with "The runner has
+received a shutdown signal" during `auth-sealed-care`. The other four logs are
+gone.
+
+One machine compiles the pages of three development servers, so the likely cause
+is memory. This is not proved. Length alone explains little: the runner was lost
+after 13 to 22 minutes, and other runs passed after 31.
 
 `b-5` takes accounting-doorway, bank-evidence, the two field-accounts specs,
 member-care and sealed-care. `b-3` keeps the three donor login specs, which need
-the donor app's own address zone, and the Support specs. The queue starts one
+the donor app's own address zone, and the Support specs. So the Member Care specs
+no longer run after the donor specs on the same machine. They do still run
+together, so `b-5` can lose its runner too. The required check then fails as
+before, and the next step is to measure memory in that job. The queue starts one
 more job for each merge group.
 
 ### 12. The slow program database jobs are split into four shards (AL-3450)
