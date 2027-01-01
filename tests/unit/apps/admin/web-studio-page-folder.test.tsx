@@ -74,7 +74,9 @@ test("shows the folder of a page in the side column and moves the page from ther
   move.focus();
   fireEvent.click(move);
   await pass(50);
-  expect(screen.getByText("Web address: /about")).toBeTruthy();
+  expect(
+    within(screen.getByRole("dialog")).queryByText(/^Web address:/),
+  ).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "Spring" }));
   fireEvent.click(screen.getByRole("button", { name: "Move" }));
   await pass(500);

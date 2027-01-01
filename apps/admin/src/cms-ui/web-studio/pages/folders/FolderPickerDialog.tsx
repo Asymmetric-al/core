@@ -21,9 +21,10 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { cn } from "@asym/ui/lib/utils";
 import { Folder, Inbox, Search } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
 import { runDetached } from "../../../../../lib/detached";
+import { PageAddressContext } from "../../collections/shared/list-workspace/page-addresses";
 import { filterFolderNodes } from "./folder-api";
 import type { FolderTreeNode } from "./folder-api";
 import { FolderCommandMessages } from "./folder-dialog-parts";
@@ -34,8 +35,6 @@ import { useFolderCommand } from "./use-folder-command";
 import type { LibraryFolders } from "./use-library-folders";
 
 import type { ReactNode } from "react";
-
-export type PickerPage = { id: string; slug: string | null };
 
 const placeId = (place: FolderTreeNode | null) => place?.id ?? null;
 
@@ -73,21 +72,21 @@ function PlaceRow({
   );
 }
 
-function usePagesNow(library: LibraryFolders, pages: readonly PickerPage[]) {
+function usePagesNow(library: LibraryFolders, pages: readonly string[]) {
   const [atOpening] = useState(
-    () => new Map(pages.map(({ id }) => [id, library.placeOf(id)])),
+    () => new Map(pages.map((id) => [id, library.placeOf(id)])),
   );
 
   const placed = library.failure
     ? []
-    : pages.flatMap((page) => {
-        const place = library.placeOf(page.id);
+    : pages.flatMap((pageId) => {
+        const place = library.placeOf(pageId);
 
-        return place === undefined ? [] : [{ page, place }];
+        return place === undefined ? [] : [{ pageId, place }];
       });
 
-  const moved = placed.filter(({ page, place }) => {
-    const before = atOpening.get(page.id);
+  const moved = placed.filter(({ pageId, place }) => {
+    const before = atOpening.get(pageId);
 
     return before !== undefined && placeId(before) !== placeId(place);
   });
@@ -135,9 +134,10 @@ export function FolderPickerDialog({
   onClose,
   onMoved,
 }: FolderDialogProps & {
-  pages: readonly PickerPage[];
+  pages: readonly string[];
   onMoved: (result: { folder: FolderTreeNode | null; count: number }) => void;
 }) {
+  const addresses = use(PageAddressContext);
   const command = useFolderCommand(library.refresh);
   const { placed, changes, count, current } = usePagesNow(library, pages);
   const [picked, setPicked] = useState<string | null>(null);
@@ -151,7 +151,10 @@ export function FolderPickerDialog({
   const showUnfiled =
     !searching || UNFILED_VIEW.includes(query.trim().toLowerCase());
 
-  const slug = pages.length === 1 ? pages[0]?.slug : null;
+  const address =
+    pages.length === 1 && pages[0]
+      ? addresses?.get(pages[0].toLowerCase())
+      : null;
 
   async function move() {
     const answer = await command.send((requestKey) => ({
@@ -159,8 +162,8 @@ export function FolderPickerDialog({
       siteId,
       requestKey,
       targetFolderId: target?.id ?? null,
-      items: placed.map(({ page, place }) => ({
-        pageId: page.id,
+      items: placed.map(({ pageId, place }) => ({
+        pageId,
         expectedFolderId: placeId(place),
       })),
     }));
@@ -193,9 +196,9 @@ export function FolderPickerDialog({
           <DialogDescription>
             This won’t change the page address or what is published.
           </DialogDescription>
-          {slug ? (
+          {address ? (
             <p className="text-xs break-all text-muted-foreground">
-              Web address: /{slug.replace(/^\/+/, "")}
+              Web address: {address}
             </p>
           ) : null}
         </DialogHeader>

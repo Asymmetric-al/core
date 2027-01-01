@@ -164,9 +164,7 @@ export function PageFolderCard({
         <FolderPickerDialog
           siteId={library.siteId}
           library={library}
-          pages={[
-            { id: pageId, slug: isString(page?.slug) ? page.slug : null },
-          ]}
+          pages={[pageId]}
           returnFocus={() => button.current}
           onClose={() => setIsChoosing(false)}
           onMoved={({ folder }) => {

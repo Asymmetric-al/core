@@ -316,8 +316,9 @@ export function openLibrary(
       return Response.json({
         docs: server.pages
           .filter((page) => page.site === site)
-          .map(({ id, title, slug, family }) => ({
+          .map(({ id, title, slug, family, parentPage }) => ({
             id,
+            parentPage,
             title,
             slug,
             family,

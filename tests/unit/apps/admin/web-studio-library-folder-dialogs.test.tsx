@@ -589,6 +589,26 @@ describe("the keyboard", () => {
 });
 
 describe("choosing a place", () => {
+  it.each([
+    ["Camp", "/north/camp"],
+    ["Home", "/"],
+  ])("shows the whole address of %s when moving it", async (title, path) => {
+    const server = createLibraryServer({
+      sites,
+      folders: [{ id: CAMPAIGN, name: "Campaign", parentId: null }],
+      pages: [
+        pageRow(1, "North"),
+        pageRow(2, "Camp", null, { parentPage: idOf(1) }),
+        pageRow(3, "Home"),
+      ],
+    });
+
+    openLibrary(server);
+    const dialog = await openDialog(`Actions for ${title}`, "Move to folder");
+
+    expect(dialog.getByText(`Web address: ${path}`)).toBeTruthy();
+  });
+
   it("says that a move changes neither the address nor what is published", async () => {
     openLibrary(campaignLibrary());
 

@@ -19,6 +19,7 @@ export type LibraryPage = {
   id: string;
   title: string;
   slug: string;
+  parentPage?: string;
   family: string;
   site: string;
   folder: string | null;

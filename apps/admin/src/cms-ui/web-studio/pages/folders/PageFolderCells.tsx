@@ -21,8 +21,8 @@ import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 
 const idOf = (doc: JsonBodyObject) => (isString(doc.id) ? doc.id : "");
 
-const textOf = (doc: JsonBodyObject, field: "slug" | "title") => {
-  const value = doc[field];
+const titleOf = (doc: JsonBodyObject) => {
+  const value = doc.title;
 
   return isString(value) && value.trim() !== "" ? value : null;
 };
@@ -90,7 +90,7 @@ export function PageRowMenu({ doc }: { doc: JsonBodyObject }) {
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={`Actions for ${textOf(doc, "title") ?? "Untitled"}`}
+            aria-label={`Actions for ${titleOf(doc) ?? "Untitled"}`}
           >
             <MoreHorizontal aria-hidden="true" className="size-4" />
           </Button>
@@ -98,12 +98,7 @@ export function PageRowMenu({ doc }: { doc: JsonBodyObject }) {
       />
       <DropdownMenuContent align="end">
         <DropdownMenuItem
-          onClick={() =>
-            begin(
-              { kind: "place", pages: [{ id, slug: textOf(doc, "slug") }] },
-              trigger.current,
-            )
-          }
+          onClick={() => begin({ kind: "place", pages: [id] }, trigger.current)}
         >
           Move to folder
         </DropdownMenuItem>

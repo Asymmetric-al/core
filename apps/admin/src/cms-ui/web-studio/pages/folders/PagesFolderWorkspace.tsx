@@ -76,7 +76,7 @@ export function usePagesFolderWorkspace({
     view: address.view,
     pageIds:
       task?.kind === "place"
-        ? [...listedPageIds, ...task.pages.map(({ id }) => id)]
+        ? [...listedPageIds, ...task.pages]
         : listedPageIds,
     enabled: !isTrash,
   });

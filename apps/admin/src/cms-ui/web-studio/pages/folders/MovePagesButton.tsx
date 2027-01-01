@@ -43,7 +43,7 @@ export function MovePagesButton() {
         begin(
           {
             kind: "place",
-            pages: movable.map((id) => ({ id, slug: null })),
+            pages: movable,
             clearSelection: () => selection.toggleAll(),
           },
           event.currentTarget,

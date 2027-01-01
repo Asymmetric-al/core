@@ -6,7 +6,6 @@ import type { RefObject } from "react";
 
 import type { StudioSite } from "../../sites/studio-sites";
 import type { SelectedFolderView } from "./folder-view";
-import type { PickerPage } from "./FolderPickerDialog";
 import type { FolderAddress } from "./use-folder-address";
 import type { FolderColumnState } from "./use-folder-column";
 import type { FolderExpansion } from "./use-folder-expansion";
@@ -20,7 +19,7 @@ export type FolderTask =
   | { kind: "rename"; folderId: string }
   | {
       kind: "place";
-      pages: readonly PickerPage[];
+      pages: readonly string[];
       clearSelection?: () => void;
     };
 
