@@ -441,29 +441,38 @@ const orgFundLink = (page: Page) =>
 
 async function whileGivingListIsOnItsWay(
   page: Page,
-  work: () => Promise<void>,
+  openPlace: () => Promise<void>,
+  checkPlace?: (rest: { timeout: number }) => Promise<void>,
 ) {
   const activeDb = requireDb();
 
-  await expect(async () => {
+  for (let visit = 1; visit <= 5; visit += 1) {
     await page.goto("about:blank");
+    const siteWaitsUntil = performance.now() + VERIFIED_NAME_TIMEOUT_MS;
+    const timeLeft = () => siteWaitsUntil - performance.now();
     await activeDb.query("BEGIN");
-    const heldSince = performance.now();
 
     try {
       await activeDb.query(
         "LOCK TABLE public.payment_account_bindings IN ACCESS EXCLUSIVE MODE",
       );
-      await work();
+      await openPlace();
+
+      if (timeLeft() < VERIFIED_NAME_TIMEOUT_MS / 3) {
+        continue;
+      }
+
+      await checkPlace?.({ timeout: timeLeft() });
     } finally {
       await activeDb.query("ROLLBACK");
     }
 
-    expect(
-      performance.now() - heldSince,
-      "the site had stopped waiting for the list",
-    ).toBeLessThan(VERIFIED_NAME_TIMEOUT_MS);
-  }).toPass({ timeout: 60_000 });
+    if (timeLeft() > 0) {
+      return;
+    }
+  }
+
+  throw new Error("Every visit took longer than the site waits for the list");
 }
 
 async function whileNoFundTakesAGift(work: () => Promise<void>) {
@@ -531,14 +540,19 @@ test("AL-1356: a visitor sent to Support our ministry rests there, though its li
 test("AL-1356: a visitor who opens the home page sees no empty room where its giving list is still missing", async ({
   page,
 }) => {
-  await whileGivingListIsOnItsWay(page, async () => {
-    await page.goto(at("/"), { waitUntil: "commit" });
-    await page.getByRole("heading", { name: "Home", level: 1 }).waitFor();
-    await expect(page.locator("#main-content #support-our-ministry")).toHaveCSS(
-      "height",
-      "0px",
-    );
-  });
+  await whileGivingListIsOnItsWay(
+    page,
+    async () => {
+      await page.goto(at("/"), { waitUntil: "commit" });
+      await page.getByRole("heading", { name: "Home", level: 1 }).waitFor();
+    },
+    (rest) =>
+      expect(page.locator("#main-content #support-our-ministry")).toHaveCSS(
+        "height",
+        "0px",
+        rest,
+      ),
+  );
   await expect(orgFundLink(page)).toBeVisible();
 });
 
@@ -786,21 +800,27 @@ test("AL-1356: Give pressed before the page's own code arrives finds a whole scr
   await page.setViewportSize({ width: 390, height: 844 });
   const sendCode = await holdThePagesCode(page);
 
-  await whileGivingListIsOnItsWay(page, async () => {
-    await page.goto(at("/"), { waitUntil: "commit" });
-    await giveButton(page).click();
-    await expect(page).toHaveURL(at("/#support-our-ministry"));
-    await expect
-      .poll(() =>
-        page
-          .locator("#main-content #support-our-ministry")
-          .evaluate(
-            (place) =>
-              place.getBoundingClientRect().height >= window.innerHeight,
-          ),
-      )
-      .toBe(true);
-  });
+  await whileGivingListIsOnItsWay(
+    page,
+    async () => {
+      await page.goto(at("/"), { waitUntil: "commit" });
+      await giveButton(page).click();
+      await expect(page).toHaveURL(at("/#support-our-ministry"));
+    },
+    (rest) =>
+      expect
+        .poll(
+          () =>
+            page
+              .locator("#main-content #support-our-ministry")
+              .evaluate(
+                (place) =>
+                  place.getBoundingClientRect().height >= window.innerHeight,
+              ),
+          rest,
+        )
+        .toBe(true),
+  );
   await expect(orgFundLink(page)).toBeVisible();
   await expectPageRestsAtSupportPlace(page);
   sendCode();
