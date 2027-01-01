@@ -461,10 +461,10 @@ describe("Web Studio editor state adapter", () => {
       ["a save failed", failing],
       ["a save was refused", stopped],
     ])(
-      "says Locked to a reader and Not saved to an editor with own words when %s",
+      "says Read only to a reader and Not saved to an editor with own words when %s",
       (_name, other) => {
         expect(labels({ ...other, isHeld: true, modified: false })).toEqual([
-          "Locked",
+          "Read only",
           "Stopped",
         ]);
         expect(labels({ ...other, isHeld: true })).toEqual([

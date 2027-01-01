@@ -519,7 +519,7 @@ export function resolveNativeDocumentPrimaryState(
 
     return input.modified || input.saveOutcomeUnknown
       ? { description, label, tone: "danger" }
-      : { description, label: "Locked", tone: "warning" };
+      : { description, label: "Read only", tone: "warning" };
   }
 
   const stopped = describeStoppedSave(input);

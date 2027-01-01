@@ -646,6 +646,7 @@ describe("taking over", () => {
       expect(noticeText()).toBe(
         `You’re editing this ${KIND[collection].name} in another tab. If you take over, that tab can no longer save.Take over editing`,
       );
+      expect(state().badge).toBe("Read only");
       await press(button("Take over editing"));
       await pass(1500);
       type(name, "From this tab");

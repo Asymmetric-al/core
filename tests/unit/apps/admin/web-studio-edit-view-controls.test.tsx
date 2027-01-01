@@ -314,7 +314,7 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
     fixture.editing = { ...NOBODY_EDITS, state: "mine", holder: ME };
     editor();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(screen.queryAllByText("Locked")).toEqual([]);
+    expect(screen.queryAllByText("Read only")).toEqual([]);
     expect(screen.queryAllByRole("group", { name: /is editing this/ })).toEqual(
       [],
     );
@@ -329,14 +329,14 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
     fixture.modified = true;
     editor();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(screen.queryAllByText("Locked")).toEqual([]);
+    expect(screen.queryAllByText("Read only")).toEqual([]);
     expect(screen.getAllByText("Unsaved changes").length).toBeGreaterThan(0);
   });
 
-  it("says Locked when another person holds the lock", async () => {
+  it("says Read only when another person holds the lock", async () => {
     fixture.editing = COLLEAGUE_EDITS;
     editor();
-    expect((await screen.findAllByText("Locked")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Read only")).length).toBeGreaterThan(0);
   });
 });
 
@@ -413,7 +413,7 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
   it("asks nothing when the person only read, whoever holds the lock", async () => {
     fixture.editing = COLLEAGUE_EDITS;
     const held = editor();
-    await screen.findAllByText("Locked");
+    await screen.findAllByText("Read only");
     leaveFor("/web-studio/collections/pages");
     held.unmount();
 
