@@ -63,6 +63,8 @@ import {
   ComparisonGuide,
 } from "./page-comparison";
 
+import type { InfiniteData } from "@tanstack/react-query";
+
 const entry = z.object({
   id: z.guid(),
   title: z.string(),
@@ -464,7 +466,7 @@ function HistoryList({
   const hasMore = query.hasNextPage;
   const list = useRef<HTMLOListElement>(null);
   const announce = useStatusAnnouncer();
-  const shown = useRef({ count: entries.length, hasMore });
+  const requestedFrom = useRef<number | null>(null);
   const total = hasMore ? "" : ` of ${entries.length}`;
 
   const { error, failureView, retry, retrying, failedRetries } = useLoadRetry({
@@ -489,23 +491,39 @@ function HistoryList({
   }, [returnTo, select]);
 
   useEffect(() => {
-    const { count: start, hasMore: hadMore } = shown.current;
-    shown.current = { count: entries.length, hasMore };
+    const start = requestedFrom.current;
+
+    if (start === null || query.isFetchingNextPage) {
+      return;
+    }
+
+    requestedFrom.current = null;
+
+    if (query.isFetchNextPageError) {
+      return;
+    }
+
     const added = entries.length - start;
 
     if (added > 0) {
       const noun = added === 1 ? "version" : "versions";
       announce(`Loaded ${added} older ${noun}. Showing ${entries.length}.`);
-    } else if (hadMore && !hasMore) {
+    } else if (!hasMore) {
       announce("No older versions.");
     }
 
-    if (hadMore && !hasMore && document.activeElement === document.body) {
+    if (!hasMore && document.activeElement === document.body) {
       list.current?.children[Math.min(start, entries.length - 1)]
         ?.querySelector<HTMLElement>("a, button")
         ?.focus();
     }
-  }, [announce, entries.length, hasMore]);
+  }, [
+    announce,
+    entries.length,
+    hasMore,
+    query.isFetchingNextPage,
+    query.isFetchNextPageError,
+  ]);
 
   return (
     <>
@@ -561,6 +579,27 @@ function HistoryList({
           </li>
         ))}
       </ol>
+      {query.isFetchNextPageError && !query.isFetchingNextPage ? (
+        <p role="alert">We couldn’t load older versions. Try again.</p>
+      ) : null}
+      {query.hasNextPage ? (
+        <Button
+          type="button"
+          className="w-fit"
+          variant="outline"
+          focusableWhenDisabled
+          aria-busy={query.isFetchingNextPage}
+          disabled={query.isFetching || query.isRefetchError}
+          onClick={() => {
+            requestedFrom.current = entries.length;
+            runDetached(query.fetchNextPage());
+          }}
+        >
+          {query.isFetchingNextPage
+            ? "Loading older versions…"
+            : "Show older versions"}
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -574,6 +613,38 @@ function historyKey(
   return ["web-studio", endpoint, id, version, menu];
 }
 
+type HistoryBatch = z.infer<typeof historyAnswer>;
+
+async function readHistoryBatch(
+  endpoint: string,
+  id: string,
+  menu: boolean,
+  version: string | undefined,
+  before: string,
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams(menu ? { menu: id } : { page: id });
+
+  if (version) {
+    params.set("version", version);
+  }
+
+  if (before) {
+    params.set("before", before);
+  }
+
+  const response = await fetch(
+    `${WEB_STUDIO_API_PATH}/web-studio/${endpoint}?${params}`,
+    { signal, cache: "no-store" },
+  );
+
+  if (!response.ok) {
+    throw new Error("Page history unavailable");
+  }
+
+  return historyAnswer.parse((await readJsonBody(response)).body);
+}
+
 function useHistoryQuery(
   id: string,
   menu: boolean,
@@ -584,7 +655,7 @@ function useHistoryQuery(
 
   return useInfiniteQuery({
     enabled,
-    initialPageParam: "",
+    initialPageParam: { before: "", index: 0 },
     queryKey: historyKey(endpoint, id, menu, version),
     gcTime: menu || version ? 0 : 60_000,
     staleTime: 0,
@@ -592,29 +663,47 @@ function useHistoryQuery(
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    queryFn: async ({ signal, pageParam }) => {
-      const params = new URLSearchParams(menu ? { menu: id } : { page: id });
+    queryFn: async ({ client, queryKey, signal, pageParam }) => {
+      const previous =
+        client.getQueryData<InfiniteData<HistoryBatch>>(queryKey)?.pages;
 
-      if (version) {
-        params.set("version", version);
+      const edge =
+        previous?.length === pageParam.index + 1 ? previous.at(-1) : undefined;
+
+      const read = (before: string) =>
+        readHistoryBatch(endpoint, id, menu, version, before, signal);
+
+      const batch = await read(pageParam.before);
+      const oldest = edge?.entries.at(-1)?.id;
+
+      let lastRead = batch.entries;
+
+      while (batch.before) {
+        if (
+          !oldest ||
+          (edge?.before && batch.before <= edge.before) ||
+          lastRead.some((item) => item.id === oldest)
+        ) {
+          break;
+        }
+
+        const next = await read(batch.before);
+
+        if (next.before && next.before >= batch.before) {
+          throw new Error("History cursor did not advance");
+        }
+
+        lastRead = next.entries;
+        batch.entries.push(...next.entries);
+        batch.before = next.before;
+        batch.liveBeforeHistory = next.liveBeforeHistory;
+        batch.publicationKnown &&= next.publicationKnown;
       }
 
-      if (pageParam) {
-        params.set("before", pageParam);
-      }
-
-      const response = await fetch(
-        `${WEB_STUDIO_API_PATH}/web-studio/${endpoint}?${params}`,
-        { signal, cache: "no-store" },
-      );
-
-      if (!response.ok) {
-        throw new Error("Page history unavailable");
-      }
-
-      return historyAnswer.parse((await readJsonBody(response)).body);
+      return batch;
     },
-    getNextPageParam: (last) => last.before,
+    getNextPageParam: (last, pages) =>
+      last.before ? { before: last.before, index: pages.length } : null,
   });
 }
 
@@ -760,24 +849,6 @@ function History({
         select={select}
         url={url}
       />
-      {query.isFetchNextPageError && !query.isFetchingNextPage ? (
-        <p role="alert">We couldn’t load older versions. Try again.</p>
-      ) : null}
-      {query.hasNextPage ? (
-        <Button
-          type="button"
-          className="w-fit"
-          variant="outline"
-          focusableWhenDisabled
-          aria-busy={query.isFetchingNextPage}
-          disabled={query.isFetching || query.isRefetchError}
-          onClick={() => runDetached(query.fetchNextPage())}
-        >
-          {query.isFetchingNextPage
-            ? "Loading older versions…"
-            : "Show older versions"}
-        </Button>
-      ) : null}
     </>
   );
 }

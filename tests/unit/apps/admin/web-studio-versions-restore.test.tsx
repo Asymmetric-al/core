@@ -2433,6 +2433,113 @@ test.each([
   },
 );
 
+async function openHistoryList(menu: boolean) {
+  const editor = await openStudioEditor(
+    menu ? { collection: "navigation" } : { versionView: <PageHistory /> },
+  );
+
+  if (menu) {
+    fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+    await pass(100);
+  }
+
+  return async (name: RegExp) => {
+    if (menu) {
+      fireEvent.click(screen.getByRole("button", { name }));
+    } else {
+      const link = screen.getByRole("link", { name });
+      window.history.replaceState(null, "", link.getAttribute("href"));
+      await editor.pageDataArrives({ updatedAt: OPENED });
+    }
+
+    await pass(150);
+  };
+}
+
+test.each([
+  ["page", 20, 4],
+  ["menu", 20, 4],
+  ["page", 40, 6],
+  ["menu", 40, 6],
+  ["page", 4, 3],
+  ["menu", 4, 3],
+] as const)(
+  "keeps the last loaded %s entry of %i through a new save without announcing older versions",
+  async (kind, count, reads) => {
+    const menu = kind === "menu";
+
+    const entries = Array.from(
+      { length: count === 4 ? 5 : count + 11 },
+      (_, index) => ({
+        id: `77777777-7777-4777-8777-${String(index).padStart(12, "0")}`,
+        title: `Entry ${index}`,
+        by: null,
+        savedAt: new Date(Date.parse(OPENED) - index * 1000).toISOString(),
+        cause: "Saved",
+        published: false,
+        live: false,
+        current: false,
+      }),
+    );
+
+    let savedNew = false;
+
+    network.session = (path) => {
+      if (!path.endsWith("-history")) {
+        return null;
+      }
+
+      const params = network.historyRequests.at(-1);
+      const selected = params?.get("version");
+      const before = params?.get("before")?.split(",")[1];
+
+      const start = before
+        ? entries.findIndex((item) => item.id === before) + 1
+        : Number(!savedNew);
+
+      const batch = selected
+        ? entries.filter((item) => item.id === selected)
+        : entries.slice(start, start + 20);
+
+      const last = batch.at(-1);
+
+      return Response.json({
+        before:
+          !selected && last && start + batch.length < entries.length
+            ? `${last.savedAt},${last.id}`
+            : null,
+        entries: batch,
+        selected: selected ? { title: "Previous", label: "Previous" } : null,
+        current: { updatedAt: savedNew ? NEWER : OPENED },
+        publicationKnown: true,
+      });
+    };
+
+    const follow = await openHistoryList(menu);
+
+    if (count === 40) {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show older versions" }),
+      );
+      await pass(1400);
+    }
+
+    const name = new RegExp(`^Compare Entry ${count},`);
+    await follow(name);
+    const heard = observeAnnouncements();
+    savedNew = true;
+    await follow(/^All versions/);
+    await pass(1400);
+    heard.disconnect();
+    expect(screen.getByText("Entry 0")).toBeTruthy();
+    expect(heard.messages.join(" ")).not.toMatch(/older version/);
+    expect(screen.getByRole(menu ? "button" : "link", { name })).toBe(
+      document.activeElement,
+    );
+    expect(network.historyRequests).toHaveLength(reads);
+  },
+);
+
 test.each([
   ["menu", false],
   ["page", false],
@@ -2491,26 +2598,7 @@ test.each([
       });
     };
 
-    const editor = await openStudioEditor(
-      menu ? { collection: "navigation" } : { versionView: <PageHistory /> },
-    );
-
-    if (menu) {
-      fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
-      await pass(100);
-    }
-
-    const follow = async (name: RegExp) => {
-      if (menu) {
-        fireEvent.click(screen.getByRole("button", { name }));
-      } else {
-        const link = screen.getByRole("link", { name });
-        window.history.replaceState(null, "", link.getAttribute("href"));
-        await editor.pageDataArrives({ updatedAt: OPENED });
-      }
-
-      await pass(150);
-    };
+    const follow = await openHistoryList(menu);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Show older versions" }),
