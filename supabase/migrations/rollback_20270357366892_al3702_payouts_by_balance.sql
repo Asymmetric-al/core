@@ -1,4 +1,4 @@
--- Rollback of 20270357366862_al3702_payouts_by_balance.sql. Operator use only; the migration
+-- Rollback of 20270357366892_al3702_payouts_by_balance.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. It refuses
 -- while an admitted gift or an entry exists. From the functions that the migration changed in
 -- named places it takes only the lines that the migration added, and stops when it doesn't find
@@ -11,7 +11,7 @@ BEGIN
   IF pg_catalog.pg_get_functiondef(
        'private.settlement_costs_at(uuid,uuid,text[],integer[])'::REGPROCEDURE)
        LIKE '%on the movement of the payout%' THEN
-    RAISE EXCEPTION 'al3702: roll back 20270357366863 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al3702: roll back 20270357366893 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;

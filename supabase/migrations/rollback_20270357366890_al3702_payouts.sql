@@ -1,4 +1,4 @@
--- Rollback of 20270357366860_al3702_payouts.sql. Operator use only; the migration runner never
+-- Rollback of 20270357366890_al3702_payouts.sql. Operator use only; the migration runner never
 -- applies it. Run it only while that migration is the newest applied and after the application
 -- that calls these functions is rolled back. It refuses while an admitted gift, an entry or a
 -- linked destination exists, or while rules that name payouts are confirmed. From the functions
@@ -10,7 +10,7 @@ SET LOCAL lock_timeout = '5s';
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('private.close_payouts(uuid,uuid,bigint,date)') IS NOT NULL THEN
-    RAISE EXCEPTION 'al3702: roll back 20270357366861 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al3702: roll back 20270357366891 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;
