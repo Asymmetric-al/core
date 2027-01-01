@@ -4,11 +4,8 @@ export const WEB_STUDIO_LOADED_AT_HEADER = "x-asym-web-studio-loaded-at";
 
 export const EDITING_MOVED_CODE = "editing_moved";
 
-export const PAGE_OPEN_IN_ANOTHER_TAB =
-  "You have this page open for editing in another tab. Save and close it there, then try again.";
-
-export const EDITING_MOVED_MESSAGE =
-  "Editing moved to another tab. Your unsaved changes are still here. Compare or copy them before you reload.";
+export const PAGE_HELD_BY_ANOTHER =
+  "Someone else is editing this page. Wait until they finish, then try again.";
 
 export const STALE_DOCUMENT_CODE = "stale_document";
 
@@ -33,6 +30,9 @@ export const DOCUMENT_NAMES: Record<SaveCheckedCollection, string> = {
   navigation: "menu",
   pages: "page",
 };
+
+export const openSomewhereElse = (name: string) =>
+  `You have this ${name} open for editing somewhere else. Save and close it there, or open the ${name} and take over editing.`;
 
 export function isSaveCheckedCollection(
   value: unknown,

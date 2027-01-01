@@ -26,9 +26,9 @@ import {
 } from "../editor-calls";
 import {
   WEB_STUDIO_LOADED_AT_HEADER,
+  DOCUMENT_NAMES,
   EDITING_MOVED_CODE,
-  EDITING_MOVED_MESSAGE,
-  PAGE_OPEN_IN_ANOTHER_TAB,
+  openSomewhereElse,
   pageVersionSave,
   sameInstant,
 } from "../stale-document";
@@ -1844,10 +1844,7 @@ export async function checkEditorLease(
     (lease.generation > 0 &&
       req.headers.get(LOCK_GENERATION_HEADER) !== String(lease.generation))
   ) {
-    const message =
-      document.collection === "pages"
-        ? PAGE_OPEN_IN_ANOTHER_TAB
-        : EDITING_MOVED_MESSAGE;
+    const message = openSomewhereElse(DOCUMENT_NAMES[document.collection]);
 
     throw new APIError(message, 409, {
       ...document,

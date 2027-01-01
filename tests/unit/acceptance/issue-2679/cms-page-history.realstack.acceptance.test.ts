@@ -292,7 +292,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     );
 
     expect(reply.status, JSON.stringify(reply.json)).toBe(423);
-    expect(JSON.stringify(reply.json)).not.toContain("another tab");
+    expect(JSON.stringify(reply.json)).not.toContain("somewhere else");
     await expect(latest(id)).resolves.toEqual(before);
   });
 
@@ -319,7 +319,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       errors: [
         {
           message:
-            "You have this page open for editing in another tab. Save and close it there, then try again.",
+            "You have this page open for editing somewhere else. Save and close it there, or open the page and take over editing.",
           data: { code: "editing_moved" },
         },
       ],

@@ -44,7 +44,8 @@ import {
   useSaveStatus,
 } from "../../shell/web-studio-save-status";
 import {
-  PAGE_OPEN_IN_ANOTHER_TAB,
+  openSomewhereElse,
+  PAGE_HELD_BY_ANOTHER,
   sameInstant,
   staleDocumentAnswer,
 } from "../../../../cms/stale-document";
@@ -219,9 +220,7 @@ async function restoreProblem(
   }
 
   if (response.status === 423) {
-    return menu
-      ? "Someone else was editing this menu."
-      : "Someone else is editing this page. Wait until they finish, then try again.";
+    return menu ? "Someone else was editing this menu." : PAGE_HELD_BY_ANOTHER;
   }
 
   if (response.status === 409) {
@@ -230,7 +229,7 @@ async function restoreProblem(
     );
 
     if (conflict?.code === "editing_moved") {
-      return menu ? MENU_MOVED : PAGE_OPEN_IN_ANOTHER_TAB;
+      return menu ? MENU_MOVED : openSomewhereElse("page");
     }
 
     return menu && conflict?.code === "stale_document"

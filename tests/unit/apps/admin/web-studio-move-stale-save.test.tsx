@@ -117,6 +117,11 @@ const moved = {
   updatedAt: "2026-12-01T09:00:00.000Z",
 };
 
+type RefusedMove = {
+  message: string;
+  data?: Record<"code" | "collection" | "id" | "loadedAt" | "savedAt", string>;
+};
+
 async function moveToTopLevel(fetchMock: typeof fetch) {
   const onMoved = vi.fn<() => void>();
 
@@ -194,34 +199,70 @@ describe("page moves through the Studio save wrapper", () => {
     ).toEqual(["PATCH", "GET", "GET"]);
   });
 
-  it("guides a move back to the editing tab without asking for a list reload", async () => {
-    const network = vi.fn<typeof fetch>(async () =>
-      Response.json(
-        {
-          errors: [
-            {
-              message: "Editing moved",
-              data: {
-                code: "editing_moved",
-                collection: "pages",
-                id: PAGE_ID,
-                loadedAt: draft.updatedAt,
-                savedAt: draft.updatedAt,
-              },
-            },
-          ],
-        },
-        { status: 409 },
-      ),
+  const refused = (status: number, error: RefusedMove) =>
+    vi.fn<typeof fetch>(async () =>
+      Response.json({ errors: [error] }, { status }),
     );
 
-    const { dialog, onMoved } = await moveToTopLevel(network);
-    expect(dialog.getByRole("alert").textContent).toContain(
-      "You have this page open for editing in another tab. Save and close it there, then try again.",
+  const conflict = (code: "editing_moved" | "stale_document") => ({
+    message: "The server's own words",
+    data: {
+      code,
+      collection: "pages",
+      id: PAGE_ID,
+      loadedAt: draft.updatedAt,
+      savedAt: draft.updatedAt,
+    },
+  });
+
+  it.each([
+    [
+      "I edit the page somewhere else",
+      409,
+      conflict("editing_moved"),
+      "You have this page open for editing somewhere else. Save and close it there, or open the page and take over editing.",
+    ],
+    [
+      "another person edits the page",
+      423,
+      {
+        message: `Document with ID ${PAGE_ID} is currently locked by another user and cannot be updated.`,
+      },
+      "Someone else is editing this page. Wait until they finish, then try again.",
+    ],
+  ])(
+    "says what to do when %s, without asking for a list reload",
+    async (_when, status, error, sentence) => {
+      const { dialog, onMoved } = await moveToTopLevel(refused(status, error));
+      expect(dialog.getByRole("alert").textContent).toBe(sentence);
+      expect(dialog.queryByRole("button", { name: "Reload list" })).toBeNull();
+      expect(onMoved).not.toHaveBeenCalled();
+    },
+  );
+
+  const SAVED_SINCE =
+    "This page was saved since you opened the list. Reload the list and try again.";
+
+  it("names nobody when the page was saved after the list was opened", async () => {
+    const { dialog } = await moveToTopLevel(
+      refused(409, conflict("stale_document")),
     );
-    expect(dialog.queryByText(/Somebody else saved/)).toBeNull();
-    expect(dialog.queryByRole("button", { name: "Reload list" })).toBeNull();
-    expect(onMoved).not.toHaveBeenCalled();
+
+    expect(dialog.getByRole("alert").textContent).toContain(SAVED_SINCE);
+    expect(dialog.getByRole("button", { name: "Reload list" })).toBeTruthy();
+  });
+
+  it("names nobody when a lost move turns out to be stale", async () => {
+    const network = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("lost"))
+      .mockResolvedValueOnce(
+        Response.json({ ...draft, updatedAt: moved.updatedAt }),
+      );
+
+    const { dialog } = await moveToTopLevel(network);
+    expect(dialog.getByRole("alert").textContent).toContain(SAVED_SINCE);
+    expect(dialog.getByRole("button", { name: "Reload list" })).toBeTruthy();
   });
 
   it("keeps the lock-wait refusal visible when the original draft is unchanged", async () => {
