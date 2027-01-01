@@ -26,6 +26,7 @@ import {
   chargeOf,
   correctedAt,
   dayIn,
+  disputedInParts,
   disputeMoved,
   giftOn,
   movedTo,
@@ -125,33 +126,13 @@ describe.skipIf(!ADMIN_URL)(
         { amount: 10_000, fund: org.fund },
       ]);
 
-      const giving = givingKit(db);
-      const created = noonOf("2026-11-14");
-
-      const { id } = await giving.dispute(org, gift.stage, {
-        status: "lost",
-        cents: 6000,
-        created,
-        at: created,
-      });
-
+      const { loseMore } = await disputedInParts(db, org, gift);
+      await flush(db);
       await flush(db);
 
       const more = async () => {
-        await behindTheGuards(
-          db,
-          ["private.gift_dispute_steps"],
-          `INSERT INTO private.gift_dispute_steps
-            (tenant_id,gift_dispute_id,step,kind,amount_cents,gift_cents,line_shares,event_id,happened_at,recorded_at,returned_by)
-           SELECT tenant_id,id,2,'lost_more',8000,8000,'{}',last_event_id,'2026-12-10 12:00Z',now(),'re_test'
-             FROM public.gift_disputes WHERE tenant_id=$1 AND dispute_id=$2`,
-          [org.tenant, id],
-        );
-        await db.query(
-          `SELECT private.book_gift_effect(tenant_id,id,donation_id,$2,2000,NULL,'dispute',FALSE)
-           FROM public.posted_gifts WHERE id=$1`,
-          [gift.gift, `${id}/2`],
-        );
+        await loseMore();
+        await flush(db);
         await flush(db);
       };
 
@@ -191,8 +172,10 @@ describe.skipIf(!ADMIN_URL)(
         await more();
         await behindTheGuards(
           db,
-          ["private.gift_dispute_steps"],
-          "UPDATE private.gift_dispute_steps SET happened_at=happened_at + interval '1 day' WHERE tenant_id=(SELECT tenant_id FROM public.posted_gifts WHERE id=$1) AND kind='lost_more'",
+          ["private.field_account_occurrences"],
+          `UPDATE private.field_account_occurrences AS o SET occurred_on = o.occurred_on + 1
+             FROM private.field_account_provider_dates AS d
+            WHERE d.posted_gift_id = $1 AND d.occurrence_id = o.id AND d.provider_source LIKE '%/%'`,
           [gift.gift],
         );
         await expect(cycles.review()).resolves.toMatchObject({

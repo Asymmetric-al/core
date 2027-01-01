@@ -101,18 +101,19 @@ describe.skipIf(!ADMIN_URL)(
           const elapsed = performance.now() - reading;
 
           expect(elapsed).toBeLessThan(2000);
-          expect(page).toMatchObject({
-            answer: {
-              statements: expect.arrayContaining([
-                expect.objectContaining({
-                  closing: expect.any(String),
-                  balanceNow: null,
-                  pendingNow: null,
-                }),
-              ]),
-              hasMore: true,
-            },
-          });
+
+          if (page.outcome !== "found") {
+            throw new Error(`Statements unavailable: ${page.outcome}`);
+          }
+
+          expect(page.answer.hasMore).toBe(true);
+          expect(page.answer.statements).toHaveLength(50);
+
+          for (const line of page.answer.statements) {
+            expect(line.closing).toMatch(/^\d+$/u);
+            expect(line.balanceNow).toBeNull();
+            expect(line.pendingNow).toBeNull();
+          }
         }),
       120_000,
     );

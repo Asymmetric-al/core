@@ -43,6 +43,27 @@ export const giftOn = async (
   lines: Parameters<PostGift>[2] = [{ amount: 10_000 }],
 ): Promise<Gift> => await givingKit(db).posted(org, noonOf(date), lines);
 
+export async function disputedInParts(db: Client, org: Books, gift: Gift) {
+  const giving = givingKit(db);
+
+  const tell = (status: string, cents: number, date: string, id?: string) =>
+    giving.dispute(org, gift.stage, {
+      status,
+      cents,
+      at: noonOf(date),
+      created: noonOf(date),
+      id,
+    });
+
+  const other = await tell("needs_response", 4000, "2026-11-06");
+  const lost = await tell("lost", 8000, "2026-11-14");
+
+  return {
+    dispute: lost.id,
+    loseMore: () => tell("prevented", 4000, "2026-12-10", other.id),
+  };
+}
+
 export async function refunded(
   db: Client,
   org: Books,

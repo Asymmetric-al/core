@@ -95,7 +95,9 @@ function Hold({
         <dl className="flex max-w-prose flex-col gap-3">
           <Fact term="What it affects">
             {words.affects}
-            {accounts?.length ? ` — ${accounts.join(", ")}.` : null}
+            {accounts && accounts.length > 0
+              ? ` — ${accounts.join(", ")}.`
+              : null}
           </Fact>
           <Fact term="Why it matters">{words.matters}</Fact>
           <Fact term="What to do next">

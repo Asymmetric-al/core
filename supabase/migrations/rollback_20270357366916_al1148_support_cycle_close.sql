@@ -34,7 +34,7 @@ DECLARE
     'field_account_opening_positions', 'field_account_cycle_family', 'field_account_cycle_end',
     'field_account_cycle_cadence', 'field_account_digest', 'capture_field_account_ingestion',
     'field_account_opening_sha256', 'field_account_opening_history', 'field_account_opening_faults',
-    'field_account_late_sources', 'field_account_uncounted_gifts', 'field_account_gift_gaps',
+    'field_account_late_sources', 'field_account_misplaced_gifts', 'field_account_uncounted_gifts', 'field_account_gift_gaps',
     'field_account_settlement', 'field_account_cycle_unlinked',
     'field_account_occurrence_holds', 'field_account_open_occurrences',
     'field_account_unbalanced', 'field_account_close_faults', 'field_account_cycle_review',

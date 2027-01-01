@@ -754,17 +754,12 @@ AS $$
         WHERE b.tenant_id = g.tenant_id AND b.id = g.payment_account_binding_id AND NOT b.livemode));
 $$;
 
--- Why each of those gifts is missing. The opening holds an earlier gift as it stood then.
--- So of such a gift only what came later can be missing, and only if it moves support: a
--- move inside one account or a refund that no account holds is no gap. The rows of the
--- work list say why. They never say that all is there: a gift that the list does not know
--- either is gift_missing. What can't be worked out holds as well.
 -- The gifts that break the rule that the posting applies to its own work: each line stands
 -- whole on the account it is for now, and nowhere else. Asked for all of them at once: one
 -- by one, a changed account with twenty thousand gifts took longer than a check may.
 CREATE FUNCTION private.field_account_misplaced_gifts(p_tenant_id UUID, p_gift_ids UUID[])
 RETURNS SETOF UUID LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
-SET enable_seqscan = off SET enable_nestloop = on SET jit = off
+SET enable_seqscan = off SET enable_nestloop = on SET enable_sort = off SET jit = off
 AS $$
   SELECT g.id
     FROM (SELECT p_tenant_id AS tenant_id, u.id FROM pg_catalog.unnest(p_gift_ids) AS u(id) OFFSET 0) AS g
@@ -773,8 +768,9 @@ AS $$
               (COALESCE(h.here, 0) = w.minor AND COALESCE(h.control, 0) = -w.minor
                AND h.elsewhere = 0) IS TRUE)
        FROM (
-         -- Only a successor can move or void a gift, and only historic entries
-         -- need apportionment. For ordinary gifts sum the deltas on their own line.
+         -- Use Giving's full history for successors and historic apportionment.
+         -- Otherwise a line stands at its signed sum, even when a correction
+         -- took a carried balance below zero.
          WITH ledger AS MATERIALIZED (
            SELECT e.posted_gift_line_id AS line, e.amount_delta_cents AS delta
              FROM public.posted_gift_entries AS e
@@ -785,9 +781,7 @@ AS $$
                            WHERE s.tenant_id = g.tenant_id AND s.posted_gift_id = g.id) AS yes
          )
          SELECT l.id AS line_id, a.id AS account_id,
-                CASE WHEN p.amount + COALESCE((SELECT pg_catalog.sum(delta) FROM ledger), 0) <= 0 THEN 0
-                     ELSE GREATEST(0, l.amount + COALESCE((
-                       SELECT pg_catalog.sum(delta) FROM ledger WHERE line = l.id), 0)) END AS amount
+                l.amount + COALESCE((SELECT pg_catalog.sum(delta) FROM ledger WHERE line = l.id), 0) AS amount
            FROM public.posted_gifts AS p
            JOIN public.posted_gift_lines AS l
              ON l.tenant_id = p.tenant_id AND l.posted_gift_id = p.id AND NOT l.is_fee_cover
@@ -801,10 +795,11 @@ AS $$
                 AND s.effective_from <= p.posted_at
               ORDER BY s.version DESC LIMIT 1) AS m ON l.fund_id IS NULL
            LEFT JOIN LATERAL (
-             SELECT a.id FROM private.field_accounts AS a WHERE a.tenant_id = p.tenant_id
-               AND a.legal_entity_id = p.legal_entity_id AND a.currency = p.currency
-               AND a.support_assignment_id = CASE WHEN l.fund_id IS NULL
-                 THEN m.support_assignment_id ELSE f.support_assignment_id END OFFSET 0) AS a ON TRUE
+             SELECT a.id, a.currency FROM private.field_accounts AS a WHERE a.tenant_id = p.tenant_id
+               AND a.legal_entity_id = p.legal_entity_id
+               AND a.support_assignment_id = ANY (ARRAY[CASE WHEN l.fund_id IS NULL
+                 THEN m.support_assignment_id ELSE f.support_assignment_id END])
+             ORDER BY a.support_assignment_id, a.currency OFFSET 0) AS a ON a.currency = p.currency
           WHERE p.tenant_id = g.tenant_id AND p.id = g.id AND NOT (SELECT yes FROM changed)
          UNION ALL
          SELECT f.line_id, f.account_id, l.effective_amount_cents
@@ -822,16 +817,25 @@ AS $$
                  AND k.account IS DISTINCT FROM t.account_id AND k.minor <> 0) AS elsewhere
           FROM (
             SELECT e.field_account_id AS account, pg_catalog.sum(e.amount_minor) AS minor
-              FROM private.field_account_occurrences AS o
-              JOIN private.field_account_entries AS e ON e.tenant_id = o.tenant_id AND e.occurrence_id = o.id
-             WHERE o.tenant_id = g.tenant_id AND o.posted_gift_id = g.id
-               AND e.posted_gift_line_id = t.line_id
+              FROM (
+                SELECT o.id, o.tenant_id FROM private.field_account_occurrences AS o
+                 WHERE o.tenant_id = g.tenant_id AND o.posted_gift_id = g.id
+                 ORDER BY o.legal_entity_id, o.currency, o.id OFFSET 0) AS o
+             CROSS JOIN LATERAL (
+               SELECT e.field_account_id, e.amount_minor FROM private.field_account_entries AS e
+                WHERE e.tenant_id = o.tenant_id AND e.occurrence_id = o.id
+                  AND e.posted_gift_line_id = t.line_id OFFSET 0) AS e
              GROUP BY e.field_account_id
           ) AS k
       ) AS h
    ) IS NOT TRUE;
 $$;
 
+-- Why each of those gifts is missing. The opening holds an earlier gift as it stood then.
+-- So of such a gift only what came later can be missing, and only if it moves support: a
+-- move inside one account or a refund that no account holds is no gap. The rows of the
+-- work list say why. They never say that all is there: a gift that the list does not know
+-- either is gift_missing. What can't be worked out holds as well.
 CREATE FUNCTION private.field_account_gift_gaps(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_started_at TIMESTAMPTZ, p_zone TEXT
 )
@@ -1062,12 +1066,14 @@ BEGIN
           AND c.effective_amount_cents > 0
           AND COALESCE((
             SELECT pg_catalog.sum(e.amount_minor)
-              FROM private.field_account_occurrences AS o
+              FROM (
+                SELECT o.tenant_id, o.id, o.occurred_on FROM private.field_account_occurrences AS o
+                 WHERE o.tenant_id = g.tenant_id AND o.posted_gift_id = g.id OFFSET 0) AS o
              CROSS JOIN LATERAL (
                SELECT e.amount_minor FROM private.field_account_entries AS e
                 WHERE e.tenant_id = o.tenant_id AND e.occurrence_id = o.id AND e.side = 'account'
                   AND e.posted_gift_line_id = c.posted_gift_line_id OFFSET 0) AS e
-             WHERE o.tenant_id = g.tenant_id AND o.posted_gift_id = g.id AND o.occurred_on < p_to), 0) = 0
+             WHERE o.occurred_on < p_to), 0) = 0
      ) AS x
      WHERE COALESCE(x.fund_id, x.missionary_id) NOT IN (SELECT k.target FROM linked AS k));
 END;
@@ -1463,6 +1469,7 @@ DECLARE
   v_advisories JSONB;
   v_items_sha256 TEXT;
   v_gaps JSONB;
+  v_unbalanced UUID[];
   v_gifts UUID[];
   v_moved UUID[];
   v_labels TEXT[];
@@ -1541,7 +1548,8 @@ BEGIN
   v_kinds := COALESCE(v_kinds, '{}');
   v_due := COALESCE(v_due, '{}');
 
-  IF EXISTS (SELECT 1 FROM private.field_account_unbalanced(p_tenant_id, v_due)) THEN
+  v_unbalanced := ARRAY(SELECT private.field_account_unbalanced(p_tenant_id, v_due));
+  IF v_unbalanced <> '{}' THEN
     v_faults := v_faults || 'occurrence_unbalanced'::TEXT;
   END IF;
 
@@ -1671,7 +1679,9 @@ BEGIN
          -- Each refund or dispute once, however many of its items are in the cycle.
          pg_catalog.count(DISTINCT (t.posted_gift_id, t.provider_kind, t.provider_source))
            FILTER (WHERE t.day_differs),
-         pg_catalog.array_agg(DISTINCT t.posted_gift_id) FILTER (WHERE t.posted_gift_id IS NOT NULL)
+         ARRAY(SELECT DISTINCT s.posted_gift_id FROM shown AS s WHERE s.posted_gift_id IS NOT NULL
+                EXCEPT SELECT s.posted_gift_id FROM shown AS s
+                        WHERE s.occurrence_id IN (SELECT pg_catalog.unnest(v_unbalanced)))
     INTO v_settlement, items, v_items_sha256, v_days_differ, v_gifts
     FROM shown AS t;
 
