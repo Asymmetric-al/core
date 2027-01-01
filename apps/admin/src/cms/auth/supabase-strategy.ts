@@ -62,6 +62,7 @@ import {
 } from "./web-studio-refusal";
 import type { WebStudioRefusal } from "./web-studio-refusal";
 
+import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database, StaffSubrole } from "@asym/database/types";
 import type { AuthStrategy, BasePayload } from "payload";
 
@@ -92,7 +93,7 @@ function createDefaultSupabaseClient(
   supabaseUrl: string,
   supabaseKey: string,
   options: SupabaseCookieClientOptions,
-) {
+): ServerSupabaseClient {
   return createServerClient<Database>(supabaseUrl, supabaseKey, options);
 }
 
