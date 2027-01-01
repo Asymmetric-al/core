@@ -471,7 +471,7 @@ const DATA: WebStudioDashboardData = {
         {
           slug: "pages",
           title: "Pages",
-          description: "Site pages with drafts and publishing.",
+          description: "Website pages with drafts and publishing.",
           href: "/web-studio/collections/pages",
           total: 14,
           editorsOnly: 2,
@@ -481,7 +481,7 @@ const DATA: WebStudioDashboardData = {
     },
     {
       id: "site",
-      label: "Site",
+      label: "Website",
       collections: [
         {
           slug: "media",

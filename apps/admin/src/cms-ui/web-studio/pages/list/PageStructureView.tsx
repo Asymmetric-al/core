@@ -1064,7 +1064,7 @@ export function PageStructureWorkspace() {
             htmlFor={siteSelectId}
             className="text-sm font-medium text-foreground"
           >
-            Site
+            Website
           </label>
           <div className="w-full max-w-64">
             <Select

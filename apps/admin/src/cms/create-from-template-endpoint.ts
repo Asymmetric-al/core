@@ -63,7 +63,7 @@ const bodySchema = z.object({
 type ParsedBody = z.infer<typeof bodySchema>;
 
 export const NO_PRESENTATION_MESSAGE =
-  "This organization has no Site in Web Studio yet, so pages cannot be created.";
+  "This organization has no website in Web Studio yet, so pages cannot be created.";
 
 const NO_SESSION_MESSAGE =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
@@ -100,7 +100,7 @@ async function chooseSite(
 
     return {
       ok: false,
-      response: jsonResponse({ error: "Choose a Site for this page." }, 400),
+      response: jsonResponse({ error: "Choose a website for this page." }, 400),
     };
   }
 
@@ -232,7 +232,7 @@ async function resolveTarget(
         ok: false,
         response: jsonResponse(
           {
-            error: "A missionary page already exists for this missionary",
+            error: "This missionary already has a page on this website.",
             existingId: duplicate.id,
           },
           409,
@@ -271,7 +271,7 @@ async function resolveTarget(
       ok: false,
       response: jsonResponse(
         {
-          error: "A project page already exists for this fund",
+          error: "This fund already has a page on this website.",
           existingId: duplicate.id,
         },
         409,

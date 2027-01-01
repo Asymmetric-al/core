@@ -199,7 +199,8 @@ function visitNode(
         ) {
           out.refusals.push({
             path,
-            message: "An internal link may point only at a page of this Site.",
+            message:
+              "An internal link may point only at a page of this website.",
           });
         } else {
           out.references.push({ path, relationTo: "pages", id });
@@ -561,14 +562,14 @@ export function refusalsAtTextFields(
 
 function textRefusalMessageFor(relationTo: FieldTarget): string {
   return relationTo === "pages"
-    ? "A linked page was deleted or is not on this Site. Change the link."
+    ? "A linked page was deleted or is not on this website. Change the link."
     : "Media was deleted or is not in this organization. Remove it.";
 }
 
 function refusalMessageFor(relationTo: string): string {
   switch (relationTo) {
     case "site-presentations": {
-      return "Choose a Site of this organization.";
+      return "Choose a website of this organization.";
     }
 
     case "media": {
@@ -580,7 +581,7 @@ function refusalMessageFor(relationTo: string): string {
     }
 
     case "pages": {
-      return "Choose a page of this organization's Site.";
+      return "Choose a page of this organization's website.";
     }
 
     default: {

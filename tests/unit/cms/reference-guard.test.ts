@@ -396,7 +396,7 @@ describe("the guard refuses a reference to another organization or another Site"
     expect(refusals).toEqual(
       refusedPaths.map((path) => ({
         path,
-        message: "Choose a page of this organization's Site.",
+        message: "Choose a page of this organization's website.",
       })),
     );
   });
@@ -405,7 +405,7 @@ describe("the guard refuses a reference to another organization or another Site"
     [
       "pages" as const,
       PAGE,
-      "A linked page was deleted or is not on this Site. Change the link.",
+      "A linked page was deleted or is not on this website. Change the link.",
     ],
     [
       "media" as const,

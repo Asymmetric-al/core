@@ -153,6 +153,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
       [
         "review_site_page_branch",
         "read_cms_picture_uses",
+        "record_cms_picture_use",
         "request_site_publish",
         "read_site_publish_result",
         "withdraw_site_release",
@@ -534,6 +535,110 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
     expect(open).toHaveBeenCalledWith(req);
     expect(transport).not.toHaveBeenCalled();
+  });
+
+  describe("the name of a website in the picture answers", () => {
+    const SECOND = randomUUID();
+    const PICTURE = randomUUID();
+
+    const use = (siteId: string, website: string) => ({
+      siteId,
+      website,
+      assetId: PICTURE,
+      revision: 1,
+      source: null,
+      safety: null,
+      lastDay: null,
+      state: "needs_review",
+      reason: "unanswered",
+    });
+
+    const ask = async (
+      body: JsonBodyObject,
+      websites: { id: string; label: string }[] | null,
+    ) => {
+      const req = await makeReq(
+        "https://admin.test/web-studio/api/web-studio/media/answers",
+        "POST",
+        body,
+      );
+
+      vi.spyOn(req.payload, "find").mockImplementation(
+        async ({ collection }) => {
+          const docs =
+            collection === "media"
+              ? [{ id: PICTURE }]
+              : [{ id: SITE }, { id: SECOND }];
+
+          return {
+            docs,
+            hasNextPage: false,
+            hasPrevPage: false,
+            limit: 0,
+            pagingCounter: 1,
+            totalDocs: docs.length,
+            totalPages: 1,
+          };
+        },
+      );
+
+      const handler = createPictureHandler(mocks.open, async () => websites);
+      const response = await handler(req);
+
+      const answer: unknown = await response.json();
+
+      return { status: response.status, body: answer };
+    };
+
+    const LABELS = [
+      { id: SITE, label: "www.hope.example" },
+      { id: SECOND, label: "Site 2" },
+    ];
+
+    it("is the one from the top bar, in the same order", async () => {
+      mocks.rpc.mockResolvedValue({
+        data: [use(SECOND, "Main"), use(SITE, "Partners")],
+        error: null,
+      });
+
+      await expect(
+        ask({ siteId: null, assetIds: [PICTURE] }, LABELS),
+      ).resolves.toEqual({
+        status: 200,
+        body: [use(SITE, "www.hope.example"), use(SECOND, "Site 2")],
+      });
+    });
+
+    it("stays the same after an answer was saved", async () => {
+      mocks.rpc.mockResolvedValue({ data: use(SECOND, "Main"), error: null });
+
+      await expect(
+        ask(
+          {
+            siteId: SECOND,
+            assetId: PICTURE,
+            revision: 1,
+            action: "save",
+            source: "own",
+            safety: "no",
+            lastDay: null,
+          },
+          LABELS,
+        ),
+      ).resolves.toEqual({ status: 200, body: use(SECOND, "Site 2") });
+      expect(mocks.rpc).toHaveBeenCalledWith(
+        "record_cms_picture_use",
+        expect.objectContaining({ p_site_id: SECOND }),
+      );
+    });
+
+    it("is the stored one while the list of websites can't be read", async () => {
+      mocks.rpc.mockResolvedValue({ data: [use(SITE, "Main")], error: null });
+
+      await expect(
+        ask({ siteId: SITE, assetIds: [PICTURE] }, null),
+      ).resolves.toEqual({ status: 200, body: [use(SITE, "Main")] });
+    });
   });
 
   it.each([

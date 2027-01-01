@@ -2401,7 +2401,7 @@ test("@cms Switch website in a second tab refuses a pending page save, then offe
     );
 
     const notice = page.getByRole("alertdialog", {
-      name: "This page belongs to another website",
+      name: "This page is for a website that isn't open now",
     });
 
     await expect(notice).toContainText("changes here can't be saved");

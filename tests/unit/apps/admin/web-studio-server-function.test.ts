@@ -216,7 +216,7 @@ describe("which server function a Web Studio document may run", () => {
       await expect(call).rejects.toMatchObject({
         digest: "ASYM_WEB_STUDIO_REFUSAL;site_mismatch",
       });
-      await expect(call).rejects.toThrow(/different website.*reload/i);
+      await expect(call).rejects.toThrow(/isn't open now.*reload/i);
       expect(handler).not.toHaveBeenCalled();
     },
   );

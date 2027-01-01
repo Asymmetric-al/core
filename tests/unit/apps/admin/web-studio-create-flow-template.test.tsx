@@ -278,7 +278,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
     });
 
-    await screen.findByText(/This organization has no Site/);
+    await screen.findByText(/This organization has no website/);
     fireEvent.click(retry);
     await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
     expect(deliver).toHaveBeenCalledTimes(2);
@@ -500,7 +500,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await act(async () => {
         await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
       });
-      await screen.findByRole("combobox", { name: "Site" });
+      await screen.findByRole("combobox", { name: "Website" });
       expect(field.textContent).toContain("Grace");
       expect(field.hasAttribute("disabled")).toBe(true);
 
@@ -947,7 +947,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       </QueryClientProvider>,
     );
 
-    const site = await screen.findByRole("combobox", { name: "Site" });
+    const site = await screen.findByRole("combobox", { name: "Website" });
 
     await act(async () => {
       await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
@@ -956,13 +956,13 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await waitFor(() =>
       expect(
         screen.getByText(
-          "Couldn't refresh Sites. The choices shown may be out of date.",
+          "Couldn't refresh the websites. The choices shown may be out of date.",
         ),
       ).toBeTruthy(),
     );
-    expect(screen.queryByText("Sites didn't load. Try again.")).toBeNull();
+    expect(screen.queryByText("Websites didn't load. Try again.")).toBeNull();
     expect(site.hasAttribute("disabled")).toBe(false);
-    const retry = screen.getByRole("button", { name: "Retry sites" });
+    const retry = screen.getByRole("button", { name: "Retry websites" });
     retry.focus();
     fireEvent.click(retry);
     await waitFor(() => expect(retry.isConnected).toBe(false));
@@ -974,7 +974,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     ["refuses access", 403],
     ["returns no Sites", 200],
   ] as const)(
-    "returns focus to New page when Retry sites %s",
+    "returns focus to New page when Retry websites %s",
     async (_, status) => {
       const { client, fetchMock } = renderFlow();
       const queryKey = ["web-studio", "sites", "/api/cms"];
@@ -990,12 +990,16 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await act(async () => {
         await client.refetchQueries({ queryKey });
       });
-      const site = await screen.findByRole("combobox", { name: "Site" });
+      const site = await screen.findByRole("combobox", { name: "Website" });
       fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
       await act(async () => {
         await client.refetchQueries({ queryKey });
       });
-      const retry = await screen.findByRole("button", { name: "Retry sites" });
+
+      const retry = await screen.findByRole("button", {
+        name: "Retry websites",
+      });
+
       fetchMock.mockResolvedValueOnce(Response.json({ sites: [] }, { status }));
       retry.focus();
       fireEvent.click(retry);
@@ -1009,9 +1013,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   );
 
   it.each([
-    ["Site", "refused", "standard", "sites"],
-    ["Site", "empty", "standard", "sites"],
-    ["Site", "single", "standard", "sites"],
+    ["Website", "refused", "standard", "sites"],
+    ["Website", "empty", "standard", "sites"],
+    ["Website", "single", "standard", "sites"],
     ["Fund", "refused", "project", "funds"],
     ["Missionary", "refused", "missionary-giving", "missionaries"],
   ] as const)(
@@ -1046,7 +1050,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       });
 
       const retry = await screen.findByRole("button", {
-        name: `Retry ${directory}`,
+        name: `Retry ${directory === "sites" ? "websites" : directory}`,
       });
 
       const picker = screen.getByRole("combobox", { name });
@@ -1074,9 +1078,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   );
 
   it.each([
-    ["Site", "refused", "standard", "sites"],
-    ["Site", "empty", "standard", "sites"],
-    ["Site", "single", "standard", "sites"],
+    ["Website", "refused", "standard", "sites"],
+    ["Website", "empty", "standard", "sites"],
+    ["Website", "single", "standard", "sites"],
     ["Fund", "refused", "project", "funds"],
     ["Missionary", "refused", "missionary-giving", "missionaries"],
   ] as const)(
@@ -1111,7 +1115,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       });
 
       const retry = await screen.findByRole("button", {
-        name: `Retry ${directory}`,
+        name: `Retry ${directory === "sites" ? "websites" : directory}`,
       });
 
       const picker = screen.getByRole("combobox", { name });
@@ -1181,7 +1185,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await client.refetchQueries({ queryKey: sitesKey });
     });
 
-    const sitePicker = await screen.findByRole("combobox", { name: "Site" });
+    const sitePicker = await screen.findByRole("combobox", { name: "Website" });
     fireEvent.click(sitePicker);
     fireEvent.click(await screen.findByRole("option", { name: "Site 2" }));
     expect(sitePicker.textContent).toContain("Site 2");
@@ -1191,7 +1195,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await client.refetchQueries({ queryKey: sitesKey });
     });
     await waitFor(() =>
-      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull(),
+      expect(screen.queryByRole("combobox", { name: "Website" })).toBeNull(),
     );
 
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
@@ -1299,7 +1303,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   });
 
   it.each([
-    ["standard", "sites", "Retry sites", "heading", "New page"],
+    ["standard", "sites", "Retry websites", "heading", "New page"],
     [
       "missionary-giving",
       "admin-missionaries",
@@ -1322,7 +1326,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         expect(client.getQueriesData({ queryKey })[0]?.[1]).toBeDefined(),
       );
       await waitFor(() => expect(client.isFetching()).toBe(0));
-      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+      expect(screen.queryByRole("combobox", { name: "Website" })).toBeNull();
       fetchMock.mockResolvedValueOnce(
         Response.json({ error: "Offline" }, { status: 500 }),
       );
@@ -1522,7 +1526,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         </QueryProvider>,
       );
 
-      const siteCombo = await screen.findByRole("combobox", { name: "Site" });
+      const siteCombo = await screen.findByRole("combobox", {
+        name: "Website",
+      });
 
       const missionaryCombo = await screen.findByRole("combobox", {
         name: "Missionary",
@@ -1569,7 +1575,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       ).toBeNull();
       expect(
         screen.queryByText(
-          "Couldn't refresh Sites. The choices shown may be out of date.",
+          "Couldn't refresh the websites. The choices shown may be out of date.",
         ),
       ).toBeNull();
     } finally {

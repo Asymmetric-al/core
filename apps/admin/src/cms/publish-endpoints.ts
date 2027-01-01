@@ -441,7 +441,7 @@ function mapReadRefusal(
 ): Response {
   switch (reason) {
     case "page_not_found": {
-      return json({ error: "Page version not found on this Site." }, 404);
+      return json({ error: "Page version not found on this website." }, 404);
     }
 
     case "page_version_moved": {
@@ -455,7 +455,7 @@ function mapReadRefusal(
     }
 
     case "navigation_not_found": {
-      return json({ error: "Navigation menu not found on this Site." }, 404);
+      return json({ error: "Navigation menu not found on this website." }, 404);
     }
 
     case "navigation_moved": {

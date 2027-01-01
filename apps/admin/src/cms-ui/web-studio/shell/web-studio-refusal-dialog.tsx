@@ -31,7 +31,7 @@ import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 const TITLES: Record<WebStudioRefusal, string> = {
   no_session: "Your session has ended",
   no_selection: "Choose an organization first",
-  site_mismatch: "This page belongs to another website",
+  site_mismatch: "This page is for a website that isn't open now",
   scope_mismatch: "This page belongs to another organization",
 };
 
@@ -39,7 +39,8 @@ const RECOVERY: Record<WebStudioRefusal, string> = {
   no_session: "Sign in again as the same person in another tab.",
   no_selection: "Choose the original organization and website in another tab.",
   scope_mismatch: "Switch back to the original organization in another tab.",
-  site_mismatch: "Switch back to the original website in another tab.",
+  site_mismatch:
+    "Switch back to the original website in another tab, if it is still available.",
 };
 
 /**

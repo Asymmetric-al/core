@@ -83,7 +83,7 @@ const FIELD_IDS = {
 } as const;
 
 export const NO_SITE_NOTE =
-  "This organization has no Site in Web Studio yet, so pages cannot be created.";
+  "This organization has no website in Web Studio yet, so pages cannot be created.";
 
 type LoadFailurePair = {
   blocking: Error | null;
@@ -482,7 +482,7 @@ function StandardPageFromTemplateViewContent() {
 
     const valid = fieldErrors.report({
       template: template ? undefined : "Choose a template to start from.",
-      site: siteId ? undefined : "Choose a Site for this page.",
+      site: siteId ? undefined : "Choose a website for this page.",
       reference: referenceError,
       title: ordinary ? titleIssue : undefined,
       slug: ordinary ? slugIssue : undefined,
@@ -636,8 +636,8 @@ function StandardPageFromTemplateViewContent() {
     siteFieldNote = (
       <RefreshChoices
         ref={siteHandoff}
-        message="Couldn't refresh Sites. The choices shown may be out of date."
-        label="Retry sites"
+        message="Couldn't refresh the websites. The choices shown may be out of date."
+        label="Retry websites"
         query={sites}
       />
     );
@@ -707,7 +707,7 @@ function StandardPageFromTemplateViewContent() {
         <StudioSelectField
           ref={siteHandoff}
           id={FIELD_IDS.site}
-          label="Site"
+          label="Website"
           items={(sitesData ?? []).map(({ id, label }) => ({
             value: id,
             label,
@@ -722,7 +722,7 @@ function StandardPageFromTemplateViewContent() {
           required
           error={fieldErrors.errors.site}
           disabled={siteDisabled || retry || isSubmitting}
-          placeholder="Choose a Site"
+          placeholder="Choose a website"
         >
           {siteFieldNote}
         </StudioSelectField>

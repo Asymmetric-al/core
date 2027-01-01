@@ -97,7 +97,7 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   pages: {
     createLabel: "New page",
     createHref: "/web-studio/pages/new-from-template",
-    description: "Site pages with drafts and publishing.",
+    description: "Website pages with drafts and publishing.",
     hasDrafts: true,
     hasVersions: true,
     icon: FileText,
@@ -151,7 +151,7 @@ export const WEB_STUDIO_COLLECTION_GROUPS: readonly {
   },
   {
     id: "site",
-    label: "Site",
+    label: "Website",
     slugs: ["navigation", "media"],
   },
 ];

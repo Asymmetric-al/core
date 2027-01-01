@@ -34,13 +34,15 @@ test("a website switch stops autosave and explains the website change in both th
   expect(state().badge).toBe("Not saved");
   const [label, description] = state().autosave;
   expect(label).toBe("Stopped");
-  expect(description).toContain("This page belongs to another website.");
+  expect(description).toContain(
+    "This page is for a website that isn't open now.",
+  );
   expect(description).not.toContain("organization");
   expect(description).toContain("Copy anything you want to keep, then reload.");
   expect(asksBeforeUnload()).toBe(true);
   expect(
     screen.getByRole("alertdialog", {
-      name: "This page belongs to another website",
+      name: "This page is for a website that isn't open now",
     }),
   ).toBeTruthy();
 });

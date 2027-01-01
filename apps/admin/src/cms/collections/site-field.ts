@@ -26,7 +26,7 @@ async function onlySiteId(req: PayloadRequest): Promise<string | undefined> {
 export function siteField(): Field {
   return {
     name: "site",
-    label: "Site",
+    label: "Website",
     type: "relationship",
     relationTo: "site-presentations",
     required: true,

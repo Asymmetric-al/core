@@ -366,7 +366,7 @@ const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
   session: "Your session ended before your latest changes were saved.",
   stale: "Autosave stopped because a newer version was saved somewhere else.",
   too_large: "This is too large to save.",
-  website: "This page belongs to another website.",
+  website: "This page is for a website that isn't open now.",
 };
 
 type SaveStateInput = Pick<

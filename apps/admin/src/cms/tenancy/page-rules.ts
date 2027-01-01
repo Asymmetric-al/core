@@ -281,7 +281,12 @@ export const pageKeepsSiteRule: DocumentRule = ({
   operation === "update" &&
   data.site !== undefined &&
   idOf(data.site) !== idOf(originalDoc?.site)
-    ? [{ path: "site", message: "A page stays on the Site it was made for." }]
+    ? [
+        {
+          path: "site",
+          message: "A page stays on the website it was made for.",
+        },
+      ]
     : [];
 
 const isSet = (value: JsonBodyValue) => value !== null && value !== undefined;

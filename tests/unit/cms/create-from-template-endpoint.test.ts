@@ -536,7 +536,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     });
 
     expect(status).toBe(409);
-    expect(body.error).toMatch(/no Site/);
+    expect(body.error).toMatch(/no website/);
     expect(create).not.toHaveBeenCalled();
   });
 
