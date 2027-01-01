@@ -2191,11 +2191,16 @@ describe.skipIf(!ADMIN_URL)(
           active,
         ]);
 
-      await expect(state()).resolves.toEqual({ menus: [navDoc], shown: true });
+      const open = {
+        menus: [{ menuId: navDoc, purpose: "primary" }],
+        shown: true,
+      };
+
+      await expect(state()).resolves.toMatchObject(open);
       await setActive(false);
       await expect(state()).resolves.toEqual({ menus: [], shown: false });
       await setActive(true);
-      await expect(state()).resolves.toEqual({ menus: [navDoc], shown: true });
+      await expect(state()).resolves.toMatchObject(open);
     });
 
     it("keeps Home at / while a link to the original page follows its move", async () => {

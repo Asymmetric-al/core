@@ -409,5 +409,25 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
     });
+
+    it("leaves out a link that names a closed fund, also after it is rolled back", async () => {
+      await aside(async () => {
+        const page = await publishPage("/wells");
+        await publishMenu([
+          link(
+            "Wells",
+            `https://${id.hosts.a3}/wells?fund_id=${id.funds.closed}`,
+            page,
+          ),
+        ]);
+
+        expect((await ask(page)).rows).toEqual([{ res: [] }]);
+
+        await db.query(inTransaction(ROLLBACK));
+        await db.query("set local search_path = public");
+
+        expect((await ask(page)).rows).toEqual([{ res: [] }]);
+      });
+    });
   },
 );
