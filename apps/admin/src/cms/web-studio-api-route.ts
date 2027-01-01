@@ -245,35 +245,47 @@ function lowerReadById(address: string): string | null {
   return namesIds && isBoundedList(url.href) ? url.href : null;
 }
 
+async function readOf(request: Request): Promise<Request | null> {
+  if (request.method === "GET") {
+    return request;
+  }
+
+  if (!isReadSentAsPost(request)) {
+    return null;
+  }
+
+  const url = new URL(request.url);
+
+  for (const [name, value] of new URLSearchParams(await request.text())) {
+    url.searchParams.append(name, value);
+  }
+
+  return new Request(url, { headers: request.headers, signal: request.signal });
+}
+
 export function boundedLists<Args>(
   handler: RouteHandler<Args>,
 ): RouteHandler<Args> {
   return async (request, args) => {
-    const isPost = isReadSentAsPost(request);
+    const read = await readOf(request);
 
-    if (request.method === "GET" || isPost) {
-      const address = isPost
-        ? `${request.url}?${await request.clone().text()}`
-        : request.url;
-
-      if (!isBoundedList(address)) {
-        const lowered = lowerReadById(address);
-
-        if (lowered) {
-          return await handler(
-            new Request(lowered, { headers: request.headers }),
-            args,
-          );
-        }
-
-        return Response.json(
-          { errors: [{ message: LIST_LIMIT_MESSAGE }] },
-          { status: 400, headers: { "cache-control": "no-store" } },
-        );
-      }
+    if (!read || isBoundedList(read.url)) {
+      return await handler(read ?? request, args);
     }
 
-    return await handler(request, args);
+    const lowered = lowerReadById(read.url);
+
+    if (lowered) {
+      return await handler(
+        new Request(lowered, { headers: read.headers, signal: read.signal }),
+        args,
+      );
+    }
+
+    return Response.json(
+      { errors: [{ message: LIST_LIMIT_MESSAGE }] },
+      { status: 400, headers: { "cache-control": "no-store" } },
+    );
   };
 }
 

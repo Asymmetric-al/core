@@ -174,24 +174,61 @@ describe("a Web Studio list", () => {
     },
   );
 
-  it("holds for a read sent as a POST, and passes the body on", async () => {
-    const refused = await post("pages", "limit=0&depth=0", OVERRIDE);
+  it.each([
+    ["pages", "limit=0&depth=0", OVERRIDE],
+    [
+      "pages",
+      "pagination=false",
+      {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-HTTP-Method-Override": "GET",
+      },
+    ],
+    ["pages?depth=0", "limit=0", OVERRIDE],
+    ["pages?depth=0", "pagination=false", OVERRIDE],
+    ["pages?limit=1", `limit=${MOST + 1}`, OVERRIDE],
+  ])(
+    "holds for a read sent as a POST, with its address and its body together: %s and %s",
+    async (path, body, headers) => {
+      const { asked, response } = await post(path, body, headers);
 
-    const alias = await post("pages", "pagination=false", {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "X-HTTP-Method-Override": "GET",
-    });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual(REFUSAL);
+      expect(asked).toBe(0);
+    },
+  );
 
-    const answered = await post("pages", `limit=${MOST}`, OVERRIDE);
+  it.each([
+    {
+      type: "application/x-www-form-urlencoded",
+      body: `limit=${MOST}&where[title][like]=a+b%26c`,
+      limit: String(MOST),
+    },
+    {
+      type: "application/json",
+      body: String.raw`{"locale":"en\u0026limit=0"}`,
+      limit: null,
+    },
+  ])(
+    "passes on the read it has checked and never the POST itself: $type",
+    async ({ type, body, limit }) => {
+      const { response, sent } = await post("pages?draft=true", body, {
+        ...OVERRIDE,
+        "Content-Type": type,
+        Cookie: "session=1",
+      });
 
-    expect(refused.response.status).toBe(400);
-    expect(refused.asked).toBe(0);
-    expect(alias.response.status).toBe(400);
-    expect(answered.response.status).toBe(200);
-    await expect(answered.response.json()).resolves.toEqual({
-      body: `limit=${MOST}`,
-    });
-  });
+      const asked = new URL(sent?.url ?? API).searchParams;
+
+      expect(response.status).toBe(200);
+      expect(sent?.method).toBe("GET");
+      await expect(response.json()).resolves.toEqual({ body: "" });
+      expect(sent?.headers.get("cookie")).toBe("session=1");
+      expect(asked.get("draft")).toBe("true");
+      expect(asked.get("limit")).toBe(limit);
+      expect([...asked].slice(1)).toEqual([...new URLSearchParams(body)]);
+    },
+  );
 
   it("leaves a save alone", async () => {
     const { response } = await post("pages?limit=0", "{}", {
