@@ -1,5 +1,5 @@
 import { decimalText } from "./journal-amounts";
-import { compareText } from "./journal-order";
+import { compareText, isSameCurrency } from "./journal-order";
 import { NO_TAX } from "./journal-reading";
 
 import type {
@@ -154,67 +154,68 @@ const withSidesSwapped = (lines: readonly ObservedLine[]): ObservedLine[] =>
     side: line.side === "debit" ? "credit" : "debit",
   }));
 
-const sumsBy = (
-  lines: readonly ObservedLine[],
-  keyOf: (line: ObservedLine) => string,
-) => {
-  const sums = new Map<string, bigint>();
+export interface AccountSum {
+  readonly accountId: string | null;
+  readonly cents: number;
+}
 
-  for (const line of lines) {
-    const key = keyOf(line);
-    const cents = BigInt(line.side === "debit" ? line.cents : -line.cents);
+export const accountSums = (lines: readonly ObservedLine[]): AccountSum[] => {
+  const sums = new Map<string | null, number>();
 
-    sums.set(key, (sums.get(key) ?? 0n) + cents);
+  for (const { accountId, cents, side } of lines) {
+    const before = sums.get(accountId) ?? 0;
+
+    sums.set(accountId, before + (side === "debit" ? cents : -cents));
   }
 
-  return sums;
-};
-
-const LINE_KEYS: readonly ((line: ObservedLine) => string)[] = [
-  ({ accountId }) => accountId ?? "",
-  ({ accountId, dimensions }) =>
-    JSON.stringify([accountId, [...dimensions].sort(compareText)]),
-];
-
-const pullAgainst = (
-  lines: readonly ObservedLine[],
-  found: readonly ObservedLine[],
-): boolean => {
-  for (const keyOf of LINE_KEYS) {
-    const sums = sumsBy(lines, keyOf);
-
-    const together = [...sumsBy(found, keyOf)].reduce(
-      (sum, [key, cents]) => sum + cents * (sums.get(key) ?? 0n),
-      0n,
+  return [...sums]
+    .map(([accountId, cents]) => ({ accountId, cents }))
+    .sort((left, right) =>
+      compareText(left.accountId ?? "", right.accountId ?? ""),
     );
-
-    if (together !== 0n) {
-      return together < 0n;
-    }
-  }
-
-  return false;
 };
 
-export const directionOf = (
-  expected: CompiledJournal,
-  current: ObservedJournal | null,
-  found: ObservedJournal,
-): "mirror" | "against" | "along" => {
+const ownLines = (expected: CompiledJournal, { lines }: ObservedJournal) => {
   const isFromProvider = addedBy(expected);
 
-  const ownLines = ({ lines }: ObservedJournal) =>
-    lines.filter((line) => !isFromProvider(line));
-
-  const before = current === null ? expected.lines : ownLines(current);
-  const after = ownLines(found);
-
-  if (!hasLines(before, after) && hasLines(withSidesSwapped(before), after)) {
-    return "mirror";
-  }
-
-  return pullAgainst(before, after) ? "against" : "along";
+  return lines.filter((line) => !isFromProvider(line));
 };
+
+export const hasSameLines = (
+  expected: CompiledJournal,
+  own: ObservedJournal | null,
+  found: ObservedJournal,
+): boolean => {
+  const lines = ownLines(expected, found);
+
+  return (
+    hasLines(expected.lines, lines) ||
+    (own !== null && hasLines(ownLines(expected, own), lines))
+  );
+};
+
+export const isExactReversal = (
+  expected: CompiledJournal,
+  own: ObservedJournal,
+  found: ObservedJournal,
+): boolean =>
+  isSameCurrency(
+    own.currency ?? expected.currency,
+    found.currency ?? expected.currency,
+  ) &&
+  hasLines(
+    withSidesSwapped(ownLines(expected, own)),
+    ownLines(expected, found),
+  );
+
+export const isSameEntry = (
+  expected: CompiledJournal,
+  found: ObservedJournal,
+): boolean =>
+  found.date === expected.date &&
+  (found.currency === null ||
+    isSameCurrency(found.currency, expected.currency)) &&
+  hasSameLines(expected, null, found);
 
 export const compareJournal = (
   expected: CompiledJournal,
@@ -224,7 +225,7 @@ export const compareJournal = (
 
   const { added, changed, missing } = pairLines(
     expected.lines,
-    found.lines.filter((line) => !isFromProvider(line)),
+    ownLines(expected, found),
   );
 
   return [

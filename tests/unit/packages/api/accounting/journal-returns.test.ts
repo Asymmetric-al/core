@@ -216,6 +216,22 @@ describe("a fact that was moved to an open month", () => {
     expect(inQuickBooks?.body).toContain("17 December 2027, 18 December 2027");
   });
 
+  it("says in the short form too that only some were moved", () => {
+    const [, inXero] = inBoth([
+      gift("not moved", "2028-01-05"),
+      ...Array.from({ length: 31 }, (_, index) =>
+        moved(
+          gift(`gift-${index}`, "2028-01-01"),
+          `2027-12-${String(index + 1).padStart(2, "0")}`,
+        ),
+      ),
+    ]);
+
+    expect(inXero?.lookup).toMatch(
+      /Includes records of 31 days from 1 December 2027 to 31 December 2027$/u,
+    );
+  });
+
   it("says that only some records were moved, in both providers", () => {
     const [inQuickBooks, inXero] = inBoth([
       taken("refund", "refund", 5025, "2028-01-20"),

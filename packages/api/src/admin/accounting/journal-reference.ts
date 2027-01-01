@@ -37,6 +37,13 @@ const entityCode = (legalEntityId: string): string => {
     .join("");
 };
 
+const CORE_NUMBER = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])[${LETTERS}]{4}-\d+-\d{4}[${Object.values(KIND_LETTERS).join("")}]\d+`,
+  "iu",
+);
+
+export const holdsCoreNumber = (text: string) => CORE_NUMBER.test(text);
+
 interface ReferenceParts {
   readonly legalEntityId: string;
   readonly sequence: number;

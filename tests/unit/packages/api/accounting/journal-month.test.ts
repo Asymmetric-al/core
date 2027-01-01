@@ -171,6 +171,7 @@ describe("one month in QuickBooks", () => {
       inDisputes: 0,
       total: 19_924,
       assumedNotOnStatement: [],
+      beforeTheStart: [],
     });
     expect(figureOn("2028-01-31")).toEqual({
       outcome: "counted",
@@ -179,6 +180,7 @@ describe("one month in QuickBooks", () => {
       inDisputes: 0,
       total: 9135,
       assumedNotOnStatement: [],
+      beforeTheStart: [],
     });
     expect(figureOn("2027-12-15")).toEqual({
       outcome: "counted",
@@ -187,6 +189,7 @@ describe("one month in QuickBooks", () => {
       inDisputes: 10_050,
       total: 33_254,
       assumedNotOnStatement: [],
+      beforeTheStart: [],
     });
     expect(inBooksOn("2027-12-31")).toBe(19_924);
     expect(inBooksOn("2028-01-31")).toBe(9135);

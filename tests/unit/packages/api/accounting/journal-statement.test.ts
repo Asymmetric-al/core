@@ -265,6 +265,14 @@ describe("a return in a later release", () => {
     )) {
       expect(reasons(outcome)).toEqual(["withdrawal_arrival_entry_repeated"]);
     }
+
+    for (const outcome of inBoth(
+      release([left(), arrived()], 13, {
+        arrivalEntry: "booked_by_other_owner",
+      }),
+    )) {
+      expect(reasons(outcome)).toEqual(["payout_arrival_entry_repeated"]);
+    }
   });
 });
 
@@ -290,6 +298,14 @@ describe("the steps of one payout", () => {
       ],
       [[arrived(), cameBack(1050, "2027-12-30")], ["payout_days_out_of_order"]],
       [[left(), arrived(1050, "2027-12-29")], ["payout_days_out_of_order"]],
+      [
+        [
+          left(1050, "2027-10-29"),
+          arrived(1050, "2027-11-06"),
+          cameBack(1050, "2027-10-31"),
+        ],
+        ["payout_days_out_of_order"],
+      ],
       [
         [
           cameBack(1050, "2027-12-31"),
@@ -323,6 +339,25 @@ describe("an expected bank line of a payout that was moved", () => {
       compiled(compileXeroJournals(release([moved]), xero())).bankLines,
     ).toMatchObject([
       { date: "2027-12-31", countedOn: "2028-01-01", cents: 1050 },
+    ]);
+
+    const movedBack = {
+      ...cameBack(1050, "2028-02-01"),
+      happenedOn: "2028-01-31",
+    };
+
+    expect(
+      compiled(
+        compileXeroJournals(
+          release([movedBack], 13, {
+            arrivalEntry: "sent_by_core",
+            onBankStatement: "yes",
+          }),
+          xero(),
+        ),
+      ).bankLines,
+    ).toMatchObject([
+      { date: "2028-01-31", countedOn: "2028-02-01", cents: -1050 },
     ]);
   });
 });

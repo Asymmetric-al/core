@@ -23,6 +23,7 @@ export interface CompiledJournal {
   readonly parts: number;
   readonly reference: string;
   readonly lookup: string;
+  readonly link: string;
   readonly date: string;
   readonly currency: string;
   readonly currencyStated: boolean;
@@ -69,6 +70,7 @@ export interface ObservedJournal {
   readonly id: string;
   readonly revision: string | null;
   readonly reference: string | null;
+  readonly link: string | null;
   readonly date: string;
   readonly currency: string | null;
   readonly status: string;
@@ -81,6 +83,7 @@ export interface ObservedJournal {
 export interface UnreadableJournal {
   readonly id: string | null;
   readonly reference: string | null;
+  readonly link: string | null;
   readonly revision: string | null;
   readonly at: readonly string[];
 }

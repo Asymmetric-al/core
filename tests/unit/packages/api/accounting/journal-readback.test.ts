@@ -330,6 +330,7 @@ describe("an answer that is not a booked entry", () => {
       state: "unreadable",
       id: inXero.ManualJournalID,
       reference: inXero.Narration,
+      link: null,
       revision: inXero.UpdatedDateUTC,
       at: ["JournalLines"],
     });
@@ -337,6 +338,7 @@ describe("an answer that is not a booked entry", () => {
       state: "unreadable",
       id: "145",
       reference: "QNV6-12-2712G1",
+      link: null,
       revision: "0",
       at: ["Line.0.DetailType"],
     });

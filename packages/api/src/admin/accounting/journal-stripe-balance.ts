@@ -26,6 +26,7 @@ export type StripeBalance =
       readonly inDisputes: number;
       readonly total: number;
       readonly assumedNotOnStatement: readonly string[];
+      readonly beforeTheStart: readonly string[];
     }
   | { readonly outcome: "waits"; readonly waits: readonly JournalWait[] };
 
@@ -99,7 +100,6 @@ const checkReleases = (
 
   for (const release of releases) {
     checkKind(release.effects, report);
-    checkPayout(release, report);
 
     for (const effect of release.effects) {
       if (isPayout(effect)) {
@@ -111,7 +111,13 @@ const checkReleases = (
   }
 
   for (const [, same] of groupsBy(parts, ({ payoutId }) => payoutId)) {
-    checkSteps(stepsOf(same), report);
+    const steps = stepsOf(same);
+
+    checkSteps(steps, report);
+
+    for (const { release } of same) {
+      checkPayout(release, steps, report);
+    }
   }
 };
 
@@ -130,10 +136,6 @@ const countPayout = (
 
   const isAssumed = payout.standing === "not_answered";
 
-  if (isAssumed && payout.isContradicted) {
-    report(payout.question, { factId: payout.factId });
-  }
-
   const inTime = steps.filter(
     ({ accountingDate }) => accountingDate <= lastDay,
   );
@@ -142,6 +144,10 @@ const countPayout = (
     payout.standing !== "as_booked" &&
     inTime.some(({ event }) => event === "payout_arrived") &&
     inTime.every(({ event }) => event !== "payout_returned");
+
+  if (isAssumed && isStillOut && payout.isContradicted) {
+    report(payout.question, { factId: payout.factId });
+  }
 
   return {
     isAssumed: isAssumed && isStillOut,
@@ -211,5 +217,11 @@ export const stripeBalanceOn = (
         ),
       ),
     ].sort(compareText),
+    beforeTheStart: known
+      .flatMap(({ effects }) => effects)
+      .flatMap(({ accountingDate, factId }) =>
+        accountingDate <= start.day ? [factId] : [],
+      )
+      .sort(compareText),
   };
 };

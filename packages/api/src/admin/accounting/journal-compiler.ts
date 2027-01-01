@@ -66,6 +66,7 @@ const finished = (
     parts,
     reference,
     lookup,
+    link,
     date,
     currency: currency.toUpperCase(),
     currencyStated: rules.currencyStated,
@@ -153,7 +154,7 @@ export const compileJournals = (
   const cameBack = payout.standing === "never_on_statement";
 
   checkSteps(steps, report);
-  checkPayout(release, report);
+  checkPayout(release, steps, report);
 
   if (payout.standing === "not_answered") {
     report(payout.question, { factId: payout.factId });

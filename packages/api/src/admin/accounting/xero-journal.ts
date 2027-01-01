@@ -194,6 +194,7 @@ const journalRow = z
     LineAmountTypes: z.string().nullish(),
     UpdatedDateUTC: z.string().nullish(),
     Narration: z.string().nullish(),
+    Url: z.string().nullish(),
     Date: daySchema,
     Status: z.string(),
     JournalLines: z
@@ -220,6 +221,7 @@ export const readXeroJournal = (
         id: row.ManualJournalID.toLowerCase(),
         revision: row.UpdatedDateUTC ?? null,
         reference: row.Narration ?? null,
+        link: row.Url ?? null,
         date: row.Date,
         currency,
         status: row.Status.toLowerCase(),
@@ -238,6 +240,7 @@ export const readXeroJournal = (
     {
       id: id === null || NO_JOURNAL.test(id) ? null : id.toLowerCase(),
       reference: textIn(answer, "Narration"),
+      link: textIn(answer, "Url"),
       revision: textIn(answer, "UpdatedDateUTC"),
     },
   );

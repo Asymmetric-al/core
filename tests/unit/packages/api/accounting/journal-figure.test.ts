@@ -69,6 +69,7 @@ const counted = (
   inDisputes: 0,
   total: atStripe + onItsWay,
   assumedNotOnStatement,
+  beforeTheStart: [],
 });
 
 describe("the figure for the month's end", () => {
@@ -157,6 +158,58 @@ describe("the figure for the month's end", () => {
     ).toEqual(["payout_answer_missing"]);
   });
 
+  it("does not wait for answers that can't change the day", () => {
+    const contradicted = [
+      givenGift,
+      release([left(), arrived()], 12, { onBankStatement: "yes" }),
+      ...apart("no").slice(2),
+    ];
+
+    const asked = { provider: "xero" as const };
+
+    expect(figure(contradicted, { ...asked, lastDay: "2027-12-10" })).toEqual(
+      counted(1050, 0),
+    );
+    expect(figure(contradicted, { ...asked, lastDay: "2028-03-31" })).toEqual(
+      counted(1050, 0),
+    );
+    expect(why(contradicted, { ...asked, lastDay: "2028-01-03" })).toEqual([
+      "payout_answer_missing",
+    ]);
+  });
+
+  it("takes the same answer on both releases for one answer", () => {
+    const answered = (onBankStatement: "no" | "yes") => [
+      givenGift,
+      release([left(), arrived()], 12, { onBankStatement }),
+      ...apart(onBankStatement).slice(2),
+    ];
+
+    expect(figure(answered("no"), { provider: "xero" })).toEqual(
+      counted(0, 1050),
+    );
+    expect(figure(answered("no"))).toEqual(counted(0, 0));
+
+    for (const provider of BOTH) {
+      expect(figure(answered("yes"), { provider })).toEqual(counted(0, 0));
+      expect(
+        figure(answered("no"), { provider, lastDay: "2028-06-30" }),
+      ).toEqual(counted(1050, 0));
+    }
+  });
+
+  it("names a withdrawal without an answer too", () => {
+    const taken = [left(), arrived(), cameBack()].map((step) =>
+      takenFromBank(step),
+    );
+
+    for (const provider of BOTH) {
+      expect(figure([release(taken)], { provider })).toEqual(
+        counted(1050, -1050, ["po-1"]),
+      );
+    }
+  });
+
   it("follows the accounting day of a payout that was moved", () => {
     const moved = [
       givenGift,
@@ -190,11 +243,36 @@ describe("the start of the figure", () => {
         inDisputes: 30,
         total: 230,
         assumedNotOnStatement: [],
+        beforeTheStart: [],
       },
     );
     expect(figure([], { start, lastDay: start.day })).toMatchObject({
       total: 1280,
     });
+  });
+
+  it("names the facts that it may hold already", () => {
+    expect(
+      figure(
+        [release([left(1050, "2027-11-29"), arrived(1050, "2027-12-02")])],
+        {
+          start: { ...start, atStripe: 0, inDisputes: 0 },
+        },
+      ),
+    ).toMatchObject({
+      atStripe: -1050,
+      onItsWay: 1050,
+      beforeTheStart: ["po-1:payout_left"],
+    });
+    expect(
+      figure(
+        [
+          { effects: [gift("on the day", "2027-11-30")] },
+          { effects: [gift("after it", "2027-12-01")] },
+        ],
+        { start },
+      ),
+    ).toMatchObject({ beforeTheStart: ["on the day"] });
   });
 
   it("waits for a day before it", () => {
@@ -267,6 +345,44 @@ describe("what the figure refuses", () => {
         }),
       ]),
     ).toEqual(["payout_amount_differs"]);
+  });
+
+  it("waits when a payout arrived at the bank and came back from inside, over its releases", () => {
+    for (const provider of BOTH) {
+      for (const releases of [
+        [
+          release([left(), neverArrived()], 12),
+          release([arrived()], 13, { onBankStatement: "yes" }),
+        ],
+        [release([left(), arrived()], 12), release([neverArrived()], 13)],
+        [
+          release([left(), arrived()], 12),
+          release([neverArrived()], 13, { onBankStatement: "no" }),
+        ],
+      ]) {
+        expect(why([givenGift, ...releases], { provider })).toEqual([
+          "payout_arrival_missing",
+        ]);
+      }
+    }
+  });
+
+  it("compares a step inside Stripe with the payout's amount and direction", () => {
+    const less = { ...left(400), payoutAmount: 1050 };
+    const turned = { ...left(), lines: takenFromBank(left()).lines };
+    const back = { ...neverArrived(400), payoutAmount: 1050 };
+
+    for (const steps of [[less], [turned], [left(), back]]) {
+      for (const provider of BOTH) {
+        expect(why([release(steps)], { provider })).toEqual([
+          "payout_amount_differs",
+        ]);
+      }
+
+      expect(
+        reasons(compileQuickBooksJournals(release(steps), quickBooks())),
+      ).toEqual(["payout_amount_differs"]);
+    }
   });
 
   it("is a day that is none", () => {

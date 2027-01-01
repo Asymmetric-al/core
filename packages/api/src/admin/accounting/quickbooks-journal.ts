@@ -189,6 +189,7 @@ const journalRow = z
     SyncToken: z.string(),
     TxnDate: z.iso.date(),
     DocNumber: z.string().nullish(),
+    PrivateNote: z.string().nullish(),
     CurrencyRef: reference.nullish(),
     TxnTaxDetail: z.object({ TotalTax: centsSchema.nullish() }).nullish(),
     Line: z.array(lineRow),
@@ -197,6 +198,7 @@ const journalRow = z
     id: row.Id,
     revision: row.SyncToken,
     reference: row.DocNumber ?? null,
+    link: row.PrivateNote ?? null,
     date: row.TxnDate,
     currency: row.CurrencyRef?.value ?? null,
     status: "posted",
@@ -214,6 +216,7 @@ export const readQuickBooksJournal = (answer: Json): JournalReading => {
     : readingOf(journalRow.safeParse(answer), {
         id: textIn(answer, "Id"),
         reference: textIn(answer, "DocNumber"),
+        link: textIn(answer, "PrivateNote"),
         revision: textIn(answer, "SyncToken"),
       });
 };

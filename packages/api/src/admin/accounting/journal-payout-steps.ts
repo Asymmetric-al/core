@@ -74,39 +74,44 @@ export const checkSteps = (
 
 export const checkPayout = (
   { arrivalEntry, effects, onBankStatement }: ReleasedEffects,
+  stepsOfPayout: readonly PayoutEffect[],
   report: ReportWait,
 ) => {
-  const { arrival, arrivedAtBank, comeBack, returnedFromBank, steps } =
-    stepsIn(effects);
+  const here = stepsIn(effects);
+  const all = stepsIn(stepsOfPayout);
+  const last = all.comeBack ?? all.arrival ?? all.steps[0];
 
-  const last = comeBack ?? arrival ?? steps[0];
-
-  if (last === undefined || payoutsIn(steps) > 1) {
+  if (last === undefined || payoutsIn(here.steps) > 1) {
     return;
   }
 
   const subject = { factId: last.factId };
-  const isAtBank = arrivedAtBank !== undefined;
-  const isFromBank = returnedFromBank !== undefined;
+  const isAtBank = all.arrivedAtBank !== undefined;
+  const isFromBank = all.returnedFromBank !== undefined;
+  const arrivesHere = here.arrivedAtBank !== undefined;
 
   const isSaidAtBank = onBankStatement === "yes" || arrivalEntry !== undefined;
 
   if (
-    (isAtBank && comeBack !== undefined && !isFromBank) ||
+    (isAtBank && all.comeBack !== undefined && !isFromBank) ||
     (isSaidAtBank && !isAtBank && !isFromBank)
   ) {
     report(reasonFor(last, "arrival_missing"), subject);
   }
 
-  if (isFromBank && arrival === undefined && arrivalEntry === undefined) {
+  if (
+    here.returnedFromBank !== undefined &&
+    here.arrival === undefined &&
+    arrivalEntry === undefined
+  ) {
     report(reasonFor(last, "arrival_entry_missing"), subject);
   }
 
-  if (isAtBank && arrivalEntry !== undefined) {
+  if (arrivesHere && arrivalEntry !== undefined) {
     report(reasonFor(last, "arrival_entry_repeated"), subject);
   }
 
-  if (isAtBank && comeBack === undefined && onBankStatement === "no") {
+  if (arrivesHere && all.comeBack === undefined && onBankStatement === "no") {
     report(reasonFor(last, "return_missing"), subject);
   }
 };

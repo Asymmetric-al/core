@@ -45,6 +45,15 @@ export const bankMovement = (
 
   const atStripe = netOf(lines.filter((line) => isInsideStripeBalance(line)));
 
+  const onItsWay = netOf(
+    lines.filter(({ accountRole }) => accountRole === "payout_in_transit"),
+  );
+
+  const isInsideStep = event !== "payout_arrived" && atBank === 0;
+
+  const expectedOnItsWay =
+    event === "payout_left" ? payoutAmount : -payoutAmount;
+
   const expected = {
     payout_left: [0],
     payout_arrived: [payoutAmount],
@@ -59,7 +68,11 @@ export const bankMovement = (
     report("payout_other_lines", { factId });
   } else if (netOf(lines) !== 0) {
     report("effect_unbalanced", { factId });
-  } else if (atBank + atStripe !== 0 || !expected.includes(atBank)) {
+  } else if (
+    atBank + atStripe !== 0 ||
+    !expected.includes(atBank) ||
+    (isInsideStep && onItsWay !== expectedOnItsWay)
+  ) {
     report("payout_amount_differs", { factId });
   }
 
