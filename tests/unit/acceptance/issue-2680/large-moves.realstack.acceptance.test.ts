@@ -75,7 +75,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
     });
   });
 
-  it("ignores expired work below the limit and clears only the publisher's preparation on a small move", async () => {
+  it("ignores expired work below the limit, and a small move clears only the preparation of its own page, person and website", async () => {
     await withFixture(async (f, [writer, other, db]) => {
       const root = await publishPage(db, f, "about");
       await seedChildren(db, f, 251);
@@ -120,17 +120,59 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       const small = await reviewBranch(db, f, root, "/work");
       expect(small).toMatchObject({ count: 250, changed: true });
       const current = z.object({ digest: z.string() }).parse(small);
+
+      const secondSite = randomUUID();
+      await db.query(
+        "insert into public.sites(id,tenant_id,name,status) values($1,$2,'Second','active')",
+        [secondSite, f.tenant],
+      );
+
+      const own = {
+        site_id: f.site,
+        actor_id: f.publisher,
+        assignment_id: f.devAssignment,
+        page_id: root,
+      };
+
+      const others = [
+        {
+          ...own,
+          destination: "assignment",
+          assignment_id: f.financeAssignment,
+        },
+        { ...own, destination: "page", page_id: child.doc_id },
+        { ...own, destination: "person", actor_id: f.admin },
+        { ...own, destination: "website", site_id: secondSite },
+      ];
+
+      await db.query(
+        `insert into private.site_branch_preparations
+           (tenant_id,locale,digest,members,destination,site_id,actor_id,assignment_id,page_id)
+         select $1,'en',$2,'[]',o.* from jsonb_to_recordset($3::jsonb)
+           o(destination text,site_id uuid,actor_id uuid,assignment_id uuid,page_id uuid)`,
+        [f.tenant, digest, JSON.stringify(others)],
+      );
+
       const move = await preparePage(writer, f, root, "work", current.digest);
       await beginAsService(writer);
       await fulfilQuery(writer, move);
       await writer.query("commit");
 
-      const rows = await db.query(
-        "select actor_id from private.site_branch_preparations where site_id=$1 and used_at is null",
-        [f.site],
+      const left = await db.query(
+        `select destination,site_id,actor_id,assignment_id,page_id from private.site_branch_preparations
+          where tenant_id=$1 and used_at is null order by destination collate "C"`,
+        [f.tenant],
       );
 
-      expect(rows.rows).toEqual([{ actor_id: f.admin }]);
+      expect(left.rows).toEqual([
+        {
+          ...own,
+          destination: "/work",
+          actor_id: f.admin,
+          assignment_id: f.adminAssignment,
+        },
+        ...others,
+      ]);
       await expect(
         reviewBranch(db, f, root, "/work"),
       ).resolves.not.toMatchObject({ changed: true });
