@@ -249,10 +249,16 @@ describe("the marks of our entry", () => {
     });
   });
 
-  it("are not the link of another release", () => {
+  it("are not the link of another release, unless all else is equal", () => {
+    const withOtherLink = (more: JsonObject = {}) =>
+      xeroReading({ Narration: "December gifts", Url: `${LINK}3`, ...more });
+
+    expect(search(withOtherLink())).toMatchObject({
+      state: "look",
+      entries: [{ id: ID, because: "perhaps_equal" }],
+    });
     expect(
-      search(xeroReading({ Narration: "December gifts", Url: `${LINK}3` }))
-        .state,
+      search(withOtherLink({ JournalLines: withGeneral(187.5) })).state,
     ).toBe("not_found");
   });
 
@@ -323,10 +329,6 @@ describe("another journal that names our number", () => {
         alsoNamed: named(0),
       });
       expect(change(edited, [correction(amount)]).state).toBe("edited");
-      expect(change(voided, [correction(amount)])).toMatchObject({
-        state: "voided",
-        alsoNamed: named(0),
-      });
     }
   });
 
@@ -404,6 +406,31 @@ describe("another journal that names our number", () => {
     }
   });
 
+  it("is for a person when ours is gone or only a draft", () => {
+    for (const own of [voided, xeroReading({ Status: "DRAFT" })]) {
+      expect(search(own, correction(50)).state).toBe("look");
+      expect(change(own, [correction(50)])).toMatchObject({
+        state: "look",
+        entries: [{ id: ID }, { id: OTHER, because: "names_our_number" }],
+      });
+      expect(search(own, correction(50, { Status: "VOIDED" })).state).toBe(
+        own === voided ? "voided" : "differs",
+      );
+    }
+
+    const twice = qboReading({
+      Id: "146",
+      DocNumber: `${NUMBER}R`,
+      Line: [
+        qboLine("0", "Credit", 856.4, "90"),
+        qboLine("1", "Debit", 501.4, "40", "501"),
+        qboLine("2", "Debit", 355, "40", "502"),
+      ],
+    });
+
+    expect(change(null, [twice], sentToQuickBooks, "145").state).toBe("look");
+  });
+
   it("is for a person when ours is not there", () => {
     expect(search(correction(50))).toMatchObject({
       state: "look",
@@ -417,6 +444,90 @@ describe("another journal that names our number", () => {
       entries: [{ because: "names_our_number" }],
     });
     expect(searchInQuickBooks(reversalInQuickBooks()).state).toBe("look");
+  });
+});
+
+describe("our number in the memo of a QuickBooks journal", () => {
+  const byHand = (words: string, more: JsonObject = {}) =>
+    qboReading({
+      Id: "200",
+      DocNumber: "1046",
+      TxnDate: "2028-01-10",
+      PrivateNote: `${words} ${NUMBER}`,
+      ...more,
+    });
+
+  const swapped = {
+    Line: [
+      qboLine("2", "Debit", 177.5, "40", "502"),
+      qboLine("0", "Credit", 428.2, "90"),
+      qboLine("1", "Debit", 250.7, "40", "501"),
+    ],
+  };
+
+  const now = (current: JournalReading | null, ...others: JournalReading[]) =>
+    change(current, others, sentToQuickBooks, "145");
+
+  it("shows a reversal by hand", () => {
+    const reversal = byHand("Reversal of", swapped);
+
+    expect(searchInQuickBooks(qboReading(), reversal)).toMatchObject({
+      state: "reversed",
+      alsoNamed: [{ id: "200", number: "1046" }],
+    });
+    expect(now(qboReading(), reversal).state).toBe("reversed");
+    expect(now(null, reversal).state).toBe("look");
+  });
+
+  it("shows a copy on another day", () => {
+    const copy = byHand("Again");
+
+    expect(searchInQuickBooks(qboReading(), copy)).toMatchObject({
+      state: "look",
+      entries: [{ id: "145" }, { id: "200", because: "names_our_number" }],
+    });
+    expect(now(qboReading(), copy).state).toBe("look");
+  });
+
+  it("shows an entry that someone entered again", () => {
+    const again = byHand("Re-entry of");
+
+    const both = {
+      state: "look",
+      entries: [{ id: "145", status: "deleted" }, { id: "200" }],
+    };
+
+    expect(searchInQuickBooks(again)).toMatchObject({
+      state: "look",
+      entries: [{ id: "200", because: "names_our_number" }],
+    });
+    expect(
+      searchInQuickBooks({ state: "deleted", id: "145" }, again),
+    ).toMatchObject(both);
+    expect(now(null, again)).toMatchObject(both);
+  });
+
+  it("leaves ours as it is beside a correction", () => {
+    const correctionByHand = byHand("Correction of", {
+      Line: [
+        qboLine("0", "Debit", 50, "40", "502"),
+        qboLine("1", "Credit", 50, "40", "501"),
+      ],
+    });
+
+    expect(now(qboReading(), correctionByHand)).toMatchObject({
+      state: "unchanged",
+      alsoNamed: [{ id: "200" }],
+    });
+  });
+
+  it("counts only as a whole", () => {
+    expect(
+      searchInQuickBooks(
+        qboReading(),
+        byHand("Again", { PrivateNote: `Again ${NUMBER}2` }),
+      ),
+    ).toMatchObject({ state: "found", alsoNamed: [] });
   });
 });
 

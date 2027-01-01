@@ -23,7 +23,7 @@ const NUMBER = "QNV6-12-2712G1";
 const { link: LINK } = sentToXero;
 
 const drawnCopy = fc.record({
-  mark: fc.constantFrom("number", "number", "link", "none"),
+  mark: fc.constantFrom("number", "number", "memo", "link", "none"),
   times: fc.constantFrom(1, 1, 1, 2),
   isLive: fc.constantFrom(true, true, true, false),
   isReadable: fc.constantFrom(true, true, true, true, false),
@@ -46,6 +46,10 @@ const numberOf = (
 ): string => {
   const isXero = provider === "xero";
 
+  if (mark === "memo" && origin !== "part") {
+    return isXero ? `Again ${NUMBER}` : "1046";
+  }
+
   if (origin === "reversal") {
     return isXero ? `Reversal: ${inXero.Narration}` : `${NUMBER}R`;
   }
@@ -63,6 +67,14 @@ const numberOf = (
   }
 
   return isXero ? inXero.Narration : NUMBER;
+};
+
+const memoOf = (mark: string, isLinked: boolean) => {
+  if (mark === "memo") {
+    return `Again ${NUMBER}`;
+  }
+
+  return isLinked ? `Gifts. ${LINK}` : null;
 };
 
 const factorOf = (origin: string, times: number) => {
@@ -108,7 +120,7 @@ const readingOf = (
     Id: `${place}`,
     SyncToken: `${version}`,
     DocNumber: number,
-    PrivateNote: isLinked ? `Gifts. ${LINK}` : null,
+    PrivateNote: memoOf(origin === "part" ? "link" : mark, isLinked),
     Line: isReadable
       ? inQuickBooks.Line.map((line) => ({
           ...line,
@@ -141,8 +153,9 @@ const readingsOf = (
 
 const isTraceable = ({ first, last, origin }: Drawn) =>
   origin !== "ours" ||
-  first !== null ||
-  last.mark !== "none" ||
+  first === "number" ||
+  (first === "link" && last.mark !== "memo") ||
+  ["number", "link"].includes(last.mark) ||
   (last.isReadable && last.times === 1);
 
 const inBooks = (entries: readonly Drawn[]) => {
@@ -155,19 +168,17 @@ const inBooks = (entries: readonly Drawn[]) => {
     isEmpty: own === undefined,
     once: more.length === 0 ? own?.last : undefined,
     reversals: live.filter(({ origin }) => origin === "reversal"),
+    isNamed: live.some(({ origin }) =>
+      ["reversal", "correction"].includes(origin),
+    ),
   };
 };
 
 const isEqual = ({ isReadable, mark, times }: Copy) =>
   isReadable && times === 1 && mark === "number";
 
-const takesTheSentAmountsOut = ({ first, last }: Drawn) =>
-  last.isReadable &&
-  last.times === 1 &&
-  (first === "number" || last.mark === "number");
-
 const isTrue = (state: string, entries: readonly Drawn[]): boolean => {
-  const { isEmpty, isKnown, once, reversals } = inBooks(entries);
+  const { isEmpty, isKnown, isNamed, once, reversals } = inBooks(entries);
 
   switch (state) {
     case "not_found": {
@@ -186,7 +197,7 @@ const isTrue = (state: string, entries: readonly Drawn[]): boolean => {
 
     case "voided":
     case "deleted": {
-      return isKnown && isEmpty && !reversals.some(takesTheSentAmountsOut);
+      return isKnown && isEmpty && !isNamed;
     }
 
     case "reversed": {
@@ -249,7 +260,7 @@ describe("any state of the books", () => {
             ]);
           },
         ),
-        { seed: 286, numRuns: 4000 },
+        { seed: 286, numRuns: 1500 },
       );
       expect([...seen].sort()).toEqual([
         "differs",

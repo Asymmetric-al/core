@@ -56,7 +56,7 @@ export const claimOf = (
     return "carries_our_number";
   }
 
-  if (numbers.some((text) => namesNumber(expected, text))) {
+  if ([...numbers, ...links].some((text) => namesNumber(expected, text))) {
     return "names_our_number";
   }
 
@@ -72,12 +72,12 @@ export const claimOf = (
     return isEqual ? "carries_our_link" : "perhaps_our_link";
   }
 
-  if (links.some((text) => text.includes(new URL(expected.link).origin))) {
-    return null;
-  }
-
   if (isEqual) {
     return "perhaps_equal";
+  }
+
+  if (links.some((text) => text.includes(new URL(expected.link).origin))) {
+    return null;
   }
 
   if (

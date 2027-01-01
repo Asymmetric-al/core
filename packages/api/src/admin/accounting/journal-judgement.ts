@@ -64,6 +64,11 @@ const statusOf = ({ copies, isDeleted, journal }: EntryReadings) => {
 const isGone = (entry: EntryReadings) =>
   ["deleted", "voided"].includes(statusOf(entry));
 
+const liveJournalOf = (entry: EntryReadings) =>
+  entry.journal !== null && !isGone(entry) && isBooked(entry.journal)
+    ? entry.journal
+    : null;
+
 const listed = (entry: EntryReadings): ListedJournal => {
   const { copies, id, journal } = entry;
 
@@ -168,19 +173,18 @@ export const judgeEntries = (
     alsoNamed: named.map((one) => listed(one.entry)).sort(byId),
   };
 
-  const isLive = journal !== null && !isDeleted && isBooked(journal);
+  const now = liveJournalOf(entry);
+  const others = named.flatMap((one) => liveJournalOf(one.entry) ?? []);
 
-  const reversals = named.filter(
-    ({ entry: { isDeleted: gone, journal: now } }) =>
-      !gone &&
-      now !== null &&
-      isBooked(now) &&
-      (isExactReversal(expected, journal, now) ||
-        (!isLive && isExactReversal(expected, null, now))),
-  );
+  if (now === null && others.length > 0) {
+    return lookAt(claimed);
+  }
 
-  if (reversals.length > 0) {
-    return isLive && named.length === 1
+  if (
+    now !== null &&
+    others.some((other) => isExactReversal(expected, now, other))
+  ) {
+    return named.length === 1
       ? { state: "reversed", ...facts }
       : lookAt(claimed);
   }
