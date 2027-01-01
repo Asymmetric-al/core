@@ -3,6 +3,7 @@
 import { WEB_STUDIO_API_PATH, WEB_STUDIO_PATH } from "@asym/auth/web-studio";
 import { MISSING_FORM } from "@asym/lib/cms/public-form";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
@@ -17,7 +18,7 @@ import {
 } from "@asym/ui/components/shadcn/dialog";
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { PageConflict } from "./PageConflict";
@@ -370,6 +371,79 @@ function RestoreDraft({
   );
 }
 
+function HistoryList({
+  entries,
+  hasMore,
+  select,
+  url,
+}: {
+  entries: z.infer<typeof entry>[];
+  hasMore: boolean;
+  select: ((id: string) => void) | undefined;
+  url: string;
+}) {
+  const list = useRef<HTMLOListElement>(null);
+  const announce = useStatusAnnouncer();
+  const shown = useRef(entries.length);
+  const total = hasMore ? "" : ` of ${entries.length}`;
+
+  useEffect(() => {
+    const start = shown.current;
+    shown.current = entries.length;
+    const added = entries.length - start;
+
+    if (added <= 0) {
+      return;
+    }
+
+    const noun = added === 1 ? "version" : "versions";
+    announce(`Loaded ${added} older ${noun}. Showing ${entries.length}.`);
+
+    if (!hasMore && document.activeElement === document.body) {
+      list.current?.children[start]
+        ?.querySelector<HTMLElement>("a, button")
+        ?.focus();
+    }
+  }, [announce, entries.length, hasMore]);
+
+  return (
+    <ol ref={list} className="grid list-none gap-2 p-0">
+      {entries.map((item, index) => (
+        <li key={item.id} className="min-w-0">
+          <Item variant="outline" render={<div />}>
+            <ItemContent>
+              <SavedEntry item={item} />
+            </ItemContent>
+            {select ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`${item.current ? "View" : "Compare"} ${item.title}, ${savedTime.format(new Date(item.savedAt))}, entry ${index + 1}${total}`}
+                onClick={() => select(item.id)}
+              >
+                {item.current ? "View" : "Compare"}
+              </Button>
+            ) : (
+              <Link
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                href={`${url}/${item.id}`}
+              >
+                {item.current ? "View" : "Compare"}{" "}
+                <span className="sr-only">
+                  {item.title}, {savedTime.format(new Date(item.savedAt))},
+                  entry {index + 1}
+                  {total}
+                </span>
+              </Link>
+            )}
+          </Item>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function History({
   id,
   version,
@@ -519,39 +593,12 @@ function History({
         </p>
       ) : null}
       {!menu && entries.length === 0 ? <p>No saved versions yet.</p> : null}
-      <ol className="grid list-none gap-2 p-0">
-        {entries.map((item, index) => (
-          <li key={item.id} className="min-w-0">
-            <Item variant="outline" render={<div />}>
-              <ItemContent>
-                <SavedEntry item={item} />
-              </ItemContent>
-              {select ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`${item.current ? "View" : "Compare"} ${item.title}, ${savedTime.format(new Date(item.savedAt))}, entry ${index + 1} of ${entries.length}`}
-                  onClick={() => select(item.id)}
-                >
-                  {item.current ? "View" : "Compare"}
-                </Button>
-              ) : (
-                <Link
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  href={`${url}/${item.id}`}
-                >
-                  {item.current ? "View" : "Compare"}{" "}
-                  <span className="sr-only">
-                    {item.title}, {savedTime.format(new Date(item.savedAt))},
-                    entry {index + 1} of {entries.length}
-                  </span>
-                </Link>
-              )}
-            </Item>
-          </li>
-        ))}
-      </ol>
+      <HistoryList
+        entries={entries}
+        hasMore={query.hasNextPage}
+        select={select}
+        url={url}
+      />
       {query.isFetchNextPageError ? (
         <p role="alert">We couldn’t load older versions. Try again.</p>
       ) : null}
@@ -560,6 +607,8 @@ function History({
           type="button"
           className="w-fit"
           variant="outline"
+          focusableWhenDisabled
+          aria-busy={query.isFetchingNextPage}
           disabled={query.isFetchingNextPage}
           onClick={() => runDetached(query.fetchNextPage())}
         >

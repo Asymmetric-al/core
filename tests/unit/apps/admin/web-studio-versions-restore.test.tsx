@@ -1742,29 +1742,42 @@ test("opens menu history, compares ordered links and restores through one checke
   expect(screen.getByText(/The draft has changed/)).toBeTruthy();
 });
 
-test("shows older versions on demand without losing the first batch", async () => {
+test("keeps focus through a failed second batch and announces older versions on retry", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const cursor = `${OLDER},${VERSION}`;
+  let retry = false;
+
   network.session = (pathname) => {
     if (!pathname.endsWith("/page-history")) {
       return null;
     }
 
-    const cursor = `${OLDER},${VERSION}`;
     const next = network.historyRequests.at(-1)?.get("before") === cursor;
+
+    if (next && !retry) {
+      retry = true;
+
+      return pending.promise;
+    }
+
+    const entries = next
+      ? [
+          { id: PERSON, title: "Earlier" },
+          { id: DOC, title: "Oldest" },
+        ]
+      : [{ id: VERSION, title: "Most recent" }];
 
     return Response.json({
       before: next ? null : cursor,
-      entries: [
-        {
-          id: next ? PERSON : VERSION,
-          title: next ? "Oldest" : "Most recent",
-          cause: "Saved",
-          by: null,
-          savedAt: OLDER,
-          published: false,
-          live: false,
-          current: false,
-        },
-      ],
+      entries: entries.map((entry) => ({
+        ...entry,
+        cause: "Saved",
+        by: null,
+        savedAt: OLDER,
+        published: false,
+        live: false,
+        current: false,
+      })),
       current: { updatedAt: OPENED },
       selected: null,
       publicationKnown: true,
@@ -1773,13 +1786,38 @@ test("shows older versions on demand without losing the first batch", async () =
 
   await openStudioEditor({ versionView: <PageHistory /> });
   await pass(100);
-  fireEvent.click(screen.getByRole("button", { name: "Show older versions" }));
+  const older = screen.getByRole("button", { name: "Show older versions" });
+  older.focus();
+  fireEvent.click(older);
   await pass(100);
+  expect(older.matches(":disabled")).toBe(false);
+  expect(older.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(older);
+  expect(
+    screen.getByRole("link", { name: /^Compare Most recent/ }).textContent,
+  ).not.toContain("of 1");
+  pending.resolve(new Response(null, { status: 503 }));
+  await pass(100);
+  expect(
+    screen.getByText(/couldn’t load older versions/).getAttribute("role"),
+  ).toBe("alert");
+  expect(screen.getByText("Most recent")).toBeTruthy();
+  expect(older.textContent).toBe("Show older versions");
+  expect(document.activeElement).toBe(older);
+  fireEvent.click(older);
+  await pass(1400);
+  expect(screen.queryByText(/couldn’t load older versions/)).toBeNull();
   expect(screen.getByText("Most recent")).toBeTruthy();
   expect(screen.getByText("Oldest")).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Show older versions" }),
   ).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("link", { name: /^Compare Earlier.*entry 2 of 3$/ }),
+  );
+  expect(
+    document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
+  ).toContain("2 older versions");
 });
 
 test("keeps the three menu drafts separate for copying after a refused save", async () => {

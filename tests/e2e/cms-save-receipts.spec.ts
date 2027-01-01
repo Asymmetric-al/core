@@ -274,6 +274,40 @@ async function loseAnswer(
   }
 }
 
+async function loadOlderVersions(page: Page) {
+  const more = page.getByRole("button", { name: "Show older versions" });
+  const release = Promise.withResolvers<boolean>();
+  await page.route(
+    (url) =>
+      url.pathname.endsWith("/page-history") && url.searchParams.has("before"),
+    async (route) => {
+      await release.promise;
+      await route.fulfill({ status: 503 });
+    },
+    { times: 1 },
+  );
+
+  try {
+    await more.press("Enter");
+    await expect(
+      page.getByRole("button", { name: "Loading older versions…" }),
+    ).toBeFocused();
+  } finally {
+    release.resolve(true);
+  }
+
+  await expect(page.getByText(/couldn’t load older versions/)).toBeVisible();
+  await expect(more).toBeFocused();
+  await more.press("Enter");
+  await expect(
+    page.getByRole("link", { name: /, entry 21 of [0-9]+$/ }),
+  ).toBeFocused();
+  await expect(page.locator('[data-ui-sdk-announcer=""]')).toContainText(
+    /Loaded [1-9][0-9]* older version/,
+  );
+  await expect(page.getByText(/couldn’t load older versions/)).toHaveCount(0);
+}
+
 async function exerciseEditor(
   page: Page,
   db: Client,
@@ -328,6 +362,14 @@ async function exerciseEditor(
     return;
   }
 
+  await db.query(
+    `insert into cms._pages_v (parent_id, version_tenant, version_site_id, version_title, updated_at)
+     select parent_id, version_tenant, version_site_id, 'Earlier draft ' || i,
+       updated_at + i * interval '1 millisecond'
+     from cms._pages_v cross join generate_series(1,19) i where id=$1 and parent_id=$2`,
+    [before, id],
+  );
+
   const address = `${adminBaseURL}/web-studio/collections/${path}`;
   await page.goto(`${address}/versions`);
   await expect(
@@ -336,6 +378,7 @@ async function exerciseEditor(
   await expect(
     page.getByText("Saved by you", { exact: true }).first(),
   ).toBeVisible();
+  await loadOlderVersions(page);
   await expect(
     page.getByText("Earliest saved version", { exact: true }),
   ).toBeVisible();
