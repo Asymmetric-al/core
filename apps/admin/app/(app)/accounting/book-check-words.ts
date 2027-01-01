@@ -58,15 +58,16 @@ const FAULTS: Record<BookFault, string> = {
     "This entry corrects an entry that these books don’t have.",
   entry_in_other_books:
     "This entry belongs to these books but is stored under other books.",
-  gift_posted_twice: "This gift or refund was posted more than once.",
+  gift_posted_twice:
+    "This gift, refund, dispute or fee was posted more than once.",
   opening_missing:
     "The opening balances of these books are approved, but their entry is missing.",
   opening_posted_twice: "The opening balances were posted more than once.",
   lines_without_entry: "Lines of this entry are here, but the entry isn’t.",
   gift_entry_missing:
-    "A gift or refund was released, but its entry is missing.",
+    "A gift, refund, dispute or fee was released, but its entry is missing.",
   release_incomplete:
-    "A release doesn’t match its own gifts or refunds, or its record.",
+    "A release doesn’t match its own gifts, refunds, disputes or fees, or its record.",
   entry_missing: "The audit log names an entry that these books don’t have.",
   source_entry_missing:
     "The audit log names a posted entry that these books don’t have, and it wasn’t entered by hand.",

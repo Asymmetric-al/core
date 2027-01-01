@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { activityRegionSchema, expenseFunctionSchema } from "./expense-answers";
+
 const NOT_DECIDED = "not_decided";
 
 export const CENTS_LIMIT = 99_999_999_999_999;
@@ -12,9 +14,11 @@ const answered = <const Answers extends readonly [string, ...string[]]>(
 
 const wholeUpTo = (limit: number) => z.number().int().nonnegative().max(limit);
 
-export const nativeChoicesSchema = z.strictObject({
+const formerFeeAnswerSchema = answered("fund_of_the_gift", "general_fund");
+
+const choicesWithAnAnswer = z.strictObject({
   opening_restriction_evidence: answered("donor_terms", "accountant_schedule"),
-  processor_fee_fund: answered("fund_of_the_gift", "general_fund"),
+  processor_fee_fund: formerFeeAnswerSchema,
   shared_cash: answered("by_fund_balance"),
   loans_between_funds: answered("each_authorized", "none_allowed"),
   donor_preference: answered("accepted_terms_decide"),
@@ -51,9 +55,23 @@ export const nativeChoicesSchema = z.strictObject({
   ]),
 });
 
+export const costRuleSchema = z.strictObject({
+  fund_id: z.guid(),
+  expense_function: expenseFunctionSchema.exclude(["shared_cost_pool"]),
+  activity_region: activityRegionSchema,
+});
+
+export type CostRule = z.infer<typeof costRuleSchema>;
+
+export type FormerFeeAnswer = z.infer<typeof formerFeeAnswerSchema>;
+
+export const nativeChoicesSchema = choicesWithAnAnswer.extend({
+  processor_costs: costRuleSchema.optional(),
+});
+
 export type NativeChoices = z.infer<typeof nativeChoicesSchema>;
 
-export const nativeChoiceSchema = nativeChoicesSchema.keyof();
+export const nativeChoiceSchema = choicesWithAnAnswer.keyof();
 
 export type NativeChoice = z.infer<typeof nativeChoiceSchema>;
 

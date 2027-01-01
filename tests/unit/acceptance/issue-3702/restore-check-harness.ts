@@ -206,7 +206,7 @@ export async function readCheck(db: Client, org: Org, who = org.finance) {
   );
 
   if (error) {
-    throw new Error(`${error.code} ${error.message}`);
+    throw new Error(`Accounting request failed (${error.code})`);
   }
 
   return readRow(data);
@@ -257,7 +257,7 @@ export async function checkAll(db: Client, org: Org) {
     );
 
     if (part.outcome !== "applied") {
-      throw new Error(`Expected a part: ${JSON.stringify(part)}`);
+      throw new Error("Expected a part");
     }
 
     after = readText(part.last_entry_id);
@@ -542,7 +542,7 @@ export async function underEachHold(
   const held = await holdBooks(db, org);
 
   if (!held.ok) {
-    throw new Error(`Expected the books to wait: ${JSON.stringify(held)}`);
+    throw new Error("Expected the books to wait");
   }
 
   await refuses(DUE);
@@ -556,7 +556,7 @@ export async function underEachHold(
   const answer = await confirmCheck(db, org);
 
   if (answer.ended !== "failed") {
-    throw new Error(`Expected a failed check: ${JSON.stringify(answer)}`);
+    throw new Error("Expected a failed check");
   }
 
   await refuses(FAILED);

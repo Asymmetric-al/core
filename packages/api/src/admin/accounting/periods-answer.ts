@@ -7,7 +7,7 @@ import {
   bookHoldSchema,
   policyBlockSchema,
 } from "./answer";
-import { activityRegionSchema } from "./entries-answer";
+import { activityRegionSchema } from "./expense-answers";
 
 export const PERIOD_STATES = ["open", "soft_closed", "hard_closed"] as const;
 

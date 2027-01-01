@@ -15,6 +15,10 @@ LOCK TABLE private.accounting_destinations, private.accounting_connection_attemp
   IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.accounting_cost_fact_id(uuid,text,integer)') IS NOT NULL THEN
+    RAISE EXCEPTION 'al3702: roll back 20270357366843 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT 1 FROM private.accounting_destinations WHERE sequence > 1)
      OR EXISTS (
        SELECT 1 FROM private.accounting_connection_attempts

@@ -47,4 +47,32 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the facts behind the ledger", () => {
       { tagged: true, preserved: true, returned: true, opening: true },
     ]);
   });
+
+  it("keeps a disputed line with its Fund and tracks revisions to processor costs separately", async () => {
+    const { rows } = await db.query(
+      `WITH ids AS (SELECT gen_random_uuid() AS line, gen_random_uuid() AS fund, gen_random_uuid() AS account),
+       parts AS (
+         SELECT *, private.accounting_dispute_parts(
+           gen_random_uuid(), gen_random_uuid(),
+           jsonb_build_array(jsonb_build_object('posted_gift_line_id', line, 'amount', 375)),
+           jsonb_build_array(jsonb_build_object('posted_gift_line_id', line, 'fund_id', fund))
+         ) AS dispute FROM ids
+       )
+       SELECT dispute #>> '{0,fund_id}' = fund::text AS original_fund,
+              dispute #>> '{0,amount}' = '375' AS cents,
+              dispute #>> '{0,account_role}' = 'processor_dispute_receivable' AS receivable,
+              private.accounting_cost_fact_id(account, 'fee', 1)
+              <> private.accounting_cost_fact_id(account, 'fee', 2) AS distinct_costs
+         FROM parts`,
+    );
+
+    expect(rows).toEqual([
+      {
+        original_fund: true,
+        cents: true,
+        receivable: true,
+        distinct_costs: true,
+      },
+    ]);
+  });
 });

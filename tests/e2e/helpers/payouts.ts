@@ -71,6 +71,7 @@ type Movement = readonly [
 
 interface StoryPayout {
   id: string;
+  automatic?: boolean;
   amount: number;
   created: string;
   arrives: string;
@@ -79,6 +80,15 @@ interface StoryPayout {
 }
 
 export const PAYOUTS = {
+  manual: {
+    id: "po_journey_manual",
+    automatic: false,
+    amount: 3800,
+    created: "2026-03-04T10:00:00Z",
+    arrives: "2026-03-06",
+    problems: [],
+    movements: [["charge", 5000, 175, "pi_journey_unlisted"]],
+  },
   first: {
     id: "po_journey_first",
     amount: 16_702,
@@ -129,6 +139,8 @@ const TYPES: Record<Kind, readonly [type: string, category: string]> = {
 };
 
 const KEPT = [
+  "private.settlement_balance_windows",
+  "private.settlement_balance_pages",
   "private.settlement_snapshot_members",
   "private.settlement_snapshots",
   "private.processor_payouts",
@@ -291,7 +303,15 @@ function balanceTransaction(
 async function placePayout(
   db: Client,
   account: string,
-  { id, amount, created, arrives, problems, movements }: StoryPayout,
+  {
+    id,
+    amount,
+    created,
+    arrives,
+    problems,
+    movements,
+    automatic = true,
+  }: StoryPayout,
 ) {
   const arrival = `${arrives}T00:00:00Z`;
 
@@ -302,14 +322,16 @@ async function placePayout(
     arrival,
   );
 
-  const members = movements.map((movement, place) =>
+  const activity = movements.map((movement, place) =>
     balanceTransaction(`${debit.id}_${place + 1}`, created, movement),
   );
+
+  const balance = [debit, ...activity];
 
   await db.query("select private.keep_settlement_components($1, $2, $3, $4)", [
     DEMO,
     account,
-    JSON.stringify([debit, ...members]),
+    JSON.stringify(balance),
     `req_balance_${id}`,
   ]);
   await insert(db, "private.processor_payouts", {
@@ -320,20 +342,25 @@ async function placePayout(
     amount,
     currency: "usd",
     status: "paid",
-    automatic: true,
+    automatic,
     method: "standard",
     type: "bank_account",
     source_type: "card",
-    reconciliation_status: "completed",
+    reconciliation_status: automatic ? "completed" : "not_applicable",
     provider_created_at: created,
     arrival_date: arrival,
     balance_transaction_id: debit.id,
     evidence_sha256: sha(id),
     recorded_at: created,
   });
+
+  if (!automatic) {
+    return balance;
+  }
+
   await db.query(
     "select private.keep_settlement_snapshot($1, $2, $3, $4, 1, clock_timestamp())",
-    [DEMO, account, id, members.map((member) => member.id)],
+    [DEMO, account, id, activity.map((member) => member.id)],
   );
 
   const { rowCount } = await db.query(
@@ -348,6 +375,8 @@ async function placePayout(
       `Expected a current snapshot for ${id} with problems [${problems.join(", ")}]`,
     );
   }
+
+  return balance;
 }
 
 async function placeBankRows(db: Client, entity: string, person: Person) {
@@ -522,9 +551,23 @@ export async function placePayouts(env: AuthMailEnv, person: Person) {
       await placeGift(db, entity.id, funds, gift);
     }
 
+    const items = [];
+
     for (const payout of Object.values(PAYOUTS)) {
-      await placePayout(db, account, payout);
+      items.push(...(await placePayout(db, account, payout)));
     }
+
+    await db.query(
+      `select private.keep_settlement_balance_page(a, $2::jsonb, clock_timestamp())
+         from private.settlement_accounts as a where a.id = $1`,
+      [
+        account,
+        JSON.stringify({
+          has_more: false,
+          items: items.toSorted((a, b) => b.created - a.created),
+        }),
+      ],
+    );
 
     await db.query(
       `update private.settlement_accounts

@@ -7,6 +7,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
 import { runDetached } from "../_lib/route-guards";
+import {
+  costLineInWords,
+  costTotalsInWords,
+  costsCounted,
+  listedCost,
+} from "./cost-words";
 import { ReadingFailed } from "./reading-failed";
 import { Moment, useMonthName } from "./moment";
 import { Shortfalls } from "./refund-review";
@@ -15,7 +21,12 @@ import {
   refundTotalsInWords,
   refundsCounted,
 } from "./refund-words";
-import { RecordedLines, RefundEntries, ReleaseEntries } from "./release-lines";
+import {
+  CostEntries,
+  RecordedLines,
+  RefundEntries,
+  ReleaseEntries,
+} from "./release-lines";
 import { giftsInWords, inMoney } from "./release-words";
 import { loadRelease, releaseQueryKey } from "./releases-api";
 
@@ -24,62 +35,115 @@ import type {
   ReleaseSummary,
 } from "@asym/api/admin/accounting/releases-answer";
 
-function Contents({ release }: { release: ReleaseDetail }) {
-  const { currency, refunds } = release;
-  const ofRefunds = release.holds === "refunds";
+function GiftContents({ release }: { release: ReleaseDetail }) {
+  const { currency, legalEntityId, sequence } = release;
   const gifts = release.gifts.map((gift) => ({ ...gift, currency }));
 
   return (
-    <div className="flex flex-col gap-4 pt-2">
-      {release.refundTotals ? (
-        <p>
-          In this release: {refundTotalsInWords(release.refundTotals, currency)}
-          .
-        </p>
-      ) : null}
+    <>
       <RecordedLines
         lines={release.recorded}
-        gifts={
-          ofRefunds
-            ? refunds.map((refund) =>
-                listedRefund({
-                  ...refund,
-                  currency,
-                  happenedOn: refund.dates.happenedOn,
-                }),
-              )
-            : gifts
-        }
+        gifts={gifts}
         currency={currency}
-        counted={ofRefunds ? refundsCounted : undefined}
       />
-      {ofRefunds ? (
-        <>
-          <Shortfalls
-            shortfalls={release.shortfalls}
-            currency={currency}
-            released
-          />
-          <RefundEntries
-            legalEntityId={release.legalEntityId}
-            sequence={release.sequence}
-            refunds={refunds}
-            currency={currency}
-          />
-        </>
-      ) : (
-        <ReleaseEntries
-          legalEntityId={release.legalEntityId}
-          sequence={release.sequence}
-          gifts={gifts}
-        />
-      )}
+      <ReleaseEntries
+        legalEntityId={legalEntityId}
+        sequence={sequence}
+        gifts={gifts}
+      />
+    </>
+  );
+}
+
+function RefundContents({ release }: { release: ReleaseDetail }) {
+  const { currency, legalEntityId, refunds, sequence } = release;
+
+  return (
+    <>
+      <RecordedLines
+        lines={release.recorded}
+        gifts={refunds.map((refund) =>
+          listedRefund({
+            ...refund,
+            currency,
+            happenedOn: refund.dates.happenedOn,
+          }),
+        )}
+        currency={currency}
+        counted={refundsCounted}
+      />
+      <Shortfalls
+        shortfalls={release.shortfalls}
+        currency={currency}
+        released
+      />
+      <RefundEntries
+        legalEntityId={legalEntityId}
+        sequence={sequence}
+        refunds={refunds}
+        currency={currency}
+      />
+    </>
+  );
+}
+
+function CostContents({ release }: { release: ReleaseDetail }) {
+  const { costs, legalEntityId, sequence } = release;
+
+  return (
+    <>
+      <RecordedLines
+        lines={release.recorded}
+        gifts={costs.map((cost) =>
+          listedCost({ ...cost, happenedOn: cost.dates.happenedOn }),
+        )}
+        currency={release.currency}
+        counted={costsCounted}
+        wordsOf={costLineInWords}
+      />
+      <CostEntries
+        legalEntityId={legalEntityId}
+        sequence={sequence}
+        costs={costs}
+      />
+    </>
+  );
+}
+
+const CONTENTS = {
+  gifts: GiftContents,
+  refunds: RefundContents,
+  costs: CostContents,
+};
+
+function totalsInWords({
+  refundTotals,
+  costTotals,
+  currency,
+}: Pick<ReleaseSummary, "refundTotals" | "costTotals" | "currency">) {
+  if (costTotals) {
+    return costTotalsInWords(costTotals);
+  }
+
+  return refundTotals ? refundTotalsInWords(refundTotals, currency) : null;
+}
+
+function Contents({ release }: { release: ReleaseDetail }) {
+  const Held = CONTENTS[release.holds];
+  const totals = totalsInWords(release);
+
+  return (
+    <div className="flex flex-col gap-4 pt-2">
+      {totals ? <p>In this release: {totals}.</p> : null}
+      <Held release={release} />
       <dl className="flex flex-col gap-1 text-muted-foreground">
         <div>
           <dt className="inline">Rules and funds: </dt>
           <dd className="inline">
-            version {release.policyVersion} of your rules, version{" "}
-            {release.mappingVersion} of the funds for your missionaries
+            version {release.policyVersion} of your rules
+            {release.mappingVersion === null
+              ? null
+              : `, version ${release.mappingVersion} of the funds for your missionaries`}
           </dd>
         </div>
         <div>
@@ -161,9 +225,8 @@ function ReleaseItem({
       <div className="flex flex-col gap-0.5 text-muted-foreground">
         <p>
           {month}:{" "}
-          {release.refundTotals
-            ? refundTotalsInWords(release.refundTotals, release.currency)
-            : `${giftsInWords(release.giftCount)}, ${inMoney(release.amount, release.currency)}`}
+          {totalsInWords(release) ??
+            `${giftsInWords(release.giftCount)}, ${inMoney(release.amount, release.currency)}`}
         </p>
         <p className="wrap-anywhere">
           Released <Moment at={release.releasedAt} />

@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import { inDollars } from "./amounts";
 import { WaitsForCheck } from "./book-check";
+import { costName, revisedInWords } from "./cost-words";
 import { CORRECTION_WORDS, KIND_WORDS, SOURCE_WORDS } from "./entries-words";
 import { EntryLines } from "./entry-lines";
 import { Day, Moment } from "./moment";
@@ -36,12 +37,15 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 }
 
 function Source({
-  source: { event, contributionId, releaseSequence },
+  source: { event, contributionId, cost, releaseSequence },
 }: {
   source: NonNullable<EntryDetail["source"]>;
 }) {
   const release = `release ${releaseSequence}`;
-  const what = `A ${SOURCE_WORDS[event]}`;
+
+  const what = cost
+    ? costName({ class: cost.class, event })
+    : `A ${SOURCE_WORDS[event]}`;
 
   return contributionId ? (
     <>
@@ -58,8 +62,18 @@ function Source({
   );
 }
 
+function dateTerm(source: EntryDetail["source"]) {
+  if (source?.cost) {
+    return "Date of the fee";
+  }
+
+  return source?.dispute ? "Date in the dispute" : "Money moved";
+}
+
 function EntryFacts({ entry }: { entry: EntryDetail }) {
   const dates = entry.source?.dates;
+  const cost = entry.source?.cost;
+  const revised = cost ? revisedInWords(cost) : null;
 
   return (
     <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
@@ -74,7 +88,7 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
       ) : null}
       {dates ? (
         <>
-          <Fact term="Money moved">
+          <Fact term={dateTerm(entry.source)}>
             <Day on={dates.happenedOn} />
           </Fact>
           <Fact term="Recorded in Asym">
@@ -88,6 +102,7 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
           </Fact>
         </>
       ) : null}
+      {revised ? <Fact term="What changed">{revised}</Fact> : null}
       {entry.reason ? <Fact term="Why">{entry.reason}</Fact> : null}
       {entry.reference ? <Fact term="Reference">{entry.reference}</Fact> : null}
       <Fact term="Posted">
@@ -108,7 +123,14 @@ function FromSource({
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-muted-foreground">{ENTRY_REFUSED.entry_from_source}</p>
-      {source?.dates && !giftEntryId ? (
+      {source?.dispute && source.dispute.aboveTheGift > 0 ? (
+        <p className="text-muted-foreground">
+          {inDollars(source.dispute.disputed)} was disputed.{" "}
+          {inDollars(source.dispute.aboveTheGift)} of it was above what was left
+          of this gift, and Asym hasn’t recorded that part in your books yet.
+        </p>
+      ) : null}
+      {source?.dates && !source.cost && !giftEntryId ? (
         <p className="text-muted-foreground">
           Its gift is from before your books opened, so it has no entry here.
         </p>
@@ -130,7 +152,9 @@ function FromSource({
               size="sm"
               onClick={() => onOpen(returnsEntryId)}
             >
-              Open the entry of the refund that failed
+              {source.event === "refund_returned"
+                ? "Open the entry of the refund that failed"
+                : "Open the entry before this one in the dispute"}
             </Button>
           ) : null}
         </div>

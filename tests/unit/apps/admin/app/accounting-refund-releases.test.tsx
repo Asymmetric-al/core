@@ -29,6 +29,7 @@ import {
   toStepTwo,
   waiting,
 } from "./accounting-refund-releases-harness";
+import type { ReviewedRefund } from "../../../../../packages/api/src/admin/accounting/refund-releases-answer";
 import type { RefundReleasesHarness } from "./accounting-refund-releases-harness";
 
 let harness: RefundReleasesHarness;
@@ -90,7 +91,9 @@ describe("AL-1091: the review of refunds", () => {
     const view = await show();
     expect(itemsOf(view)).toHaveLength(REFUND_REASONS.length);
     expect(says(view)).not.toMatch(/[a-z]_[a-z]|undefined/u);
-    expect(says(view)).toContain("None of these refunds can be released now.");
+    expect(says(view)).toContain(
+      "None of these refunds and disputes can be released now.",
+    );
     expect(view.queryByRole("button", { name: NEXT })).toBeNull();
   });
 
@@ -102,7 +105,7 @@ describe("AL-1091: the review of refunds", () => {
     const view = await show();
     const [item] = itemsOf(view);
     expect(item?.textContent).toContain(
-      "Your books hold too little of this gift. This refund waits for a decision. Asym can’t book it yet.",
+      "Your books hold too little of this gift. This waits for a decision. Asym can’t book it yet.",
     );
     expect(item?.textContent).not.toMatch(/by hand|enter|accountant/iu);
     expect(
@@ -132,7 +135,7 @@ describe("AL-1091: the review of refunds", () => {
     const view = await show();
     const [item] = itemsOf(view);
     expect(item?.textContent).toContain(
-      "Its gift is in your opening balances, under a donor restriction. Asym doesn’t know which one, and never guesses. So this refund waits for a decision.",
+      "Its gift is in your opening balances, under a donor restriction. Asym doesn’t know which one, and never guesses. So this waits for a decision.",
     );
     expect(
       within(view.container).queryAllByRole("button", { hidden: true }),
@@ -149,7 +152,7 @@ describe("AL-1091: the review of refunds", () => {
     });
     const [, item] = itemsOf(await show());
     expect(item?.textContent).toContain(
-      "Another change to this gift comes first. The other refund or failed refund of this gift goes in first. While that one waits, this one waits with it.",
+      "Another change to this gift comes first. The other refund or dispute of this gift goes in first. While that one waits, this one waits with it.",
     );
     expect(item?.textContent).not.toMatch(/release the|release that/iu);
   });
@@ -171,7 +174,7 @@ describe("AL-1091: the review of refunds", () => {
     });
     const [item] = itemsOf(await show());
     expect(item?.textContent).toContain(
-      "This gift reached Asym after your books opened. Its refund waits until the gift itself is in your books.",
+      "This gift reached Asym after your books opened. This waits until the gift itself is in your books.",
     );
   });
 
@@ -344,23 +347,23 @@ describe("AL-1091: the review of refunds", () => {
     answers.review = reviewed({ stoppedBy: "refunds", nextAfter: idOf(2) });
     const view = await show();
     expect(says(view)).toContain(
-      "One release takes up to 100 refunds, so this part stops there. A month counts only the refunds of this part. Other parts can hold more for the same month.",
+      "One release takes up to 100 refunds and disputes, so this part stops there. A month counts only what is in this part. Other parts can hold more for the same month.",
     );
     answers.review = reviewed();
-    click(view, "Next refunds");
-    await view.findByRole("button", { name: "First refunds" });
+    click(view, "Next part");
+    await view.findByRole("button", { name: "First part" });
     expect(asked.mock.lastCall?.[0]).toMatchObject({ after: idOf(2) });
-    await view.findByText(/^These are the last refunds\./u);
+    await view.findByText(/^This is the last part\./u);
     await waitFor(() => {
-      expect(document.activeElement?.textContent).toBe("Refunds");
+      expect(document.activeElement?.textContent).toBe("Refunds and disputes");
     });
-    click(view, "First refunds");
+    click(view, "First part");
     fireEvent.focus(document.body);
     await waitFor(() => {
-      expect(view.queryByRole("button", { name: "First refunds" })).toBeNull();
+      expect(view.queryByRole("button", { name: "First part" })).toBeNull();
     });
     await waitFor(() => {
-      expect(document.activeElement?.textContent).toBe("Refunds");
+      expect(document.activeElement?.textContent).toBe("Refunds and disputes");
     });
   });
 
@@ -450,7 +453,7 @@ describe("AL-1091: the review of refunds", () => {
     ).getAllByRole("row");
 
     expect(rows[1]?.textContent).toMatch(
-      /^4000 ContributionsLess from gifts with donor restrictions1 refund or failed refund.*\$25\.00$/u,
+      /^4000 ContributionsLess from gifts with donor restrictions1 refund or dispute.*\$25\.00$/u,
     );
     expect(rows[2]?.textContent).toMatch(
       /^1100 ClearingMoney going back through the payment processor.*\$25\.00$/u,
@@ -463,7 +466,7 @@ describe("AL-1091: the review of refunds", () => {
   it("says that there is nothing to release, and what the opening holds already", async () => {
     answers.review = reviewed({ ...NOTHING_LEFT, inTheOpening: 2 });
     const view = mount();
-    await view.findByText("No refunds to release.");
+    await view.findByText("No refunds or disputes to release.");
     expect(says(view)).toContain(
       "2 refunds from before your books opened are already in your opening balances, so they aren’t released here.",
     );
@@ -473,13 +476,17 @@ describe("AL-1091: the review of refunds", () => {
     answers.review = lost;
     const view = mount();
     expect(
-      view.getByRole("status", { name: "Loading the refunds to release" }),
+      view.getByRole("status", {
+        name: "Loading the refunds and disputes to release",
+      }),
     ).toBeTruthy();
-    await view.findByText("Your refunds couldn’t load");
+    await view.findByText("Your refunds and disputes couldn’t load");
     answers.review = json({ state: "books_not_started" });
     click(view, "Try again");
     await waitFor(() => {
-      expect(view.queryByRole("heading", { name: "Refunds" })).toBeNull();
+      expect(
+        view.queryByRole("heading", { name: "Refunds and disputes" }),
+      ).toBeNull();
     });
   });
 
@@ -487,7 +494,209 @@ describe("AL-1091: the review of refunds", () => {
     const view = await show();
     answers.review = lost;
     await refresh();
-    await view.findByText("These refunds may be old");
+    await view.findByText("These refunds and disputes may be old");
     expect(itemsOf(view)).toHaveLength(2);
+  });
+});
+
+const held = (
+  event: ReviewedRefund["event"],
+  place: number,
+  amount: number,
+  extra: Partial<ReviewedRefund> = {},
+) =>
+  refund(place, amount, {
+    event,
+    dispute: { id: "dispute-one", step: 1, disputed: amount, aboveTheGift: 0 },
+    recorded: [
+      {
+        accountRole: "processor_dispute_receivable",
+        fundId: "fund-one",
+        amount,
+      },
+    ],
+    ...extra,
+  });
+
+describe("AL-3702: the steps of a dispute in the same review", () => {
+  it("says for each step what happened, when, and what it does to the books", async () => {
+    answers.review = reviewed({
+      refunds: [
+        held("dispute_opened", 1, 10_000),
+        held("dispute_won", 2, 10_000),
+        held("dispute_called_off", 3, 10_000),
+        held("dispute_lost", 4, 10_000, {
+          recorded: [
+            { accountRole: "dispute", fundId: "fund-one", amount: 10_000 },
+          ],
+        }),
+        held("dispute_won_after_loss", 5, 10_000, {
+          recorded: [
+            { accountRole: "dispute", fundId: "fund-one", amount: 10_000 },
+          ],
+        }),
+        held("dispute_lost_more", 6, 2500, {
+          recorded: [
+            { accountRole: "dispute", fundId: "fund-one", amount: 2500 },
+          ],
+        }),
+      ],
+    });
+    const view = await show();
+    const items = itemsOf(view).map((item) => item.textContent);
+    const from = "In this releaseFrom the gift of January 5, 2026.";
+
+    const recorded =
+      "Asym recorded it February 11, 2026.It goes into your books on February 10, 2026.";
+
+    const back =
+      "The payment processor gives $100.00 back, so your books no longer show it as owed. Income stays as it was.";
+
+    expect(items).toStrictEqual([
+      `New dispute of $100.00${from} The dispute opened February 10, 2026. ${recorded} Until the dispute is decided, your books show $100.00 as owed by the payment processor. Income stays as it was.`,
+      `Won dispute of $100.00${from} You won it February 10, 2026. ${recorded} ${back}`,
+      `Called-off dispute of $100.00${from} It was called off February 10, 2026. ${recorded} ${back}`,
+      `Lost dispute of $100.00${from} You lost it February 10, 2026. ${recorded} It lowers contribution income, on the line for lost disputes by $100.00.`,
+      `Won-back dispute of $100.00${from} You won it back February 10, 2026. ${recorded} It raises again contribution income, on the line for lost disputes by $100.00.`,
+      `Later part of a lost dispute of $25.00${from} It took money that came back February 10, 2026. ${recorded} It lowers contribution income, on the line for lost disputes by $25.00.`,
+    ]);
+  });
+
+  it("counts each kind of step apart, after the refunds", async () => {
+    answers.review = reviewed({
+      refunds: [
+        refund(1, 2500),
+        held("dispute_opened", 2, 4000),
+        held("dispute_opened", 3, 1000),
+        held("dispute_lost", 4, 4000),
+      ],
+    });
+    const view = await show();
+    expect(says(view)).toContain(
+      "In this release, into February 2026: 1 refund, $25.00; 2 new disputes, $50.00; 1 lost dispute, $40.00.",
+    );
+  });
+
+  it("says what of a dispute is above its gift", async () => {
+    const above = {
+      id: "dispute-one",
+      step: 1,
+      disputed: 10_000,
+      aboveTheGift: 4000,
+    };
+
+    answers.review = reviewed({
+      refunds: [
+        held("dispute_opened", 1, 6000, { dispute: above }),
+        held("dispute_opened", 2, 6000),
+        waiting(3, "dispute_above_the_gift", {
+          event: "dispute_opened",
+          state: "excluded",
+          amount: 0,
+          dispute: { ...above, aboveTheGift: 10_000 },
+        }),
+      ],
+    });
+    const items = itemsOf(await show()).map((item) => item.textContent);
+    expect(items[0]).toContain("New dispute of $60.00");
+    expect(items[0]).toContain(
+      "$40.00 of this dispute was above what was left of this gift. Asym hasn’t recorded that part in your books yet.",
+    );
+    expect(items[1]).not.toContain("above what was left");
+    expect(items[2]).toContain(
+      "None of it falls on what was left of this gift.",
+    );
+    expect(items[2]).toContain(
+      "$100.00 of this dispute was above what was left of this gift.",
+    );
+  });
+
+  it("says that a loss lowers nothing when refunds took the gift while it was open", async () => {
+    answers.review = reviewed({
+      refunds: [
+        held("dispute_lost", 1, 0, {
+          recorded: [],
+          dispute: { id: "one", step: 2, disputed: 2500, aboveTheGift: 0 },
+        }),
+      ],
+    });
+    const [item] = itemsOf(await show());
+    expect(item?.textContent).toContain(
+      "Refunds already took what was left of this gift, so it lowers nothing.",
+    );
+    expect(item?.textContent).not.toMatch(/It lowers/u);
+  });
+
+  it.each([
+    [
+      "dispute_rules_not_confirmed",
+      "Your rules don’t cover disputes yet. Your team confirms the newest rules under “How your books record gifts”.",
+    ],
+    [
+      "dispute_step_first",
+      "What happened before in this dispute comes first. While that waits, this one waits with it.",
+    ],
+    [
+      "dispute_open_at_the_opening",
+      "This dispute was open when your books opened. Your opening balances hold its money. Asym can’t book yet how it ended, so this waits. Nothing for your team to do.",
+    ],
+    [
+      "dispute_before_the_gift",
+      "No record of which part of the gift was held back. Asym never guesses it. If you lose the dispute, the loss comes in here.",
+    ],
+    [
+      "dispute_loss_not_recorded",
+      "Asym has no record that you lost this dispute first. So there is nothing to put back. Nothing for your team to do.",
+    ],
+  ] as const)("says why a step waits (%s)", async (reason, words) => {
+    answers.review = reviewed({
+      ...NOTHING_LEFT,
+      refunds: [waiting(1, reason, { event: "dispute_won" })],
+    });
+    const [item] = itemsOf(await show());
+    expect(item?.textContent).toContain(words);
+  });
+
+  it("shows what the payment processor owes on its own line of the entry", async () => {
+    const receivable = {
+      accountRole: "processor_dispute_receivable" as const,
+      account: { accountId: "six", number: "1150", name: "Disputed money" },
+      donorRestriction: null,
+      purpose: null,
+    };
+
+    answers.review = reviewed({
+      refunds: [held("dispute_opened", 1, 2500), held("dispute_lost", 2, 900)],
+      recorded: [
+        line("debit", 2500, receivable),
+        line("credit", 900, { ...receivable, gifts: [idOf(2)] }),
+        line("debit", 900, {
+          accountRole: "dispute",
+          account: { accountId: "five", number: "4910", name: "Disputes" },
+          gifts: [idOf(2)],
+        }),
+        line("credit", 2500),
+      ],
+    });
+    const view = await show();
+    await toStepTwo(view);
+
+    const rows = within(view.getByRole("table"))
+      .getAllByRole("row")
+      .map((row) => row.textContent);
+
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^1150 Disputed moneyOwed by the payment processor for a dispute1 refund or dispute/u,
+        ),
+        expect.stringMatching(
+          /^1150 Disputed moneyNo longer owed by the payment processor for a dispute/u,
+        ),
+        expect.stringMatching(
+          /^4910 DisputesLost disputes, shown under contribution income/u,
+        ),
+      ]),
+    );
   });
 });

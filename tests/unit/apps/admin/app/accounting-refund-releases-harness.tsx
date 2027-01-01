@@ -38,7 +38,7 @@ export const CHECKED = "What did you check?";
 
 export const NEXT = "Next: how it will be recorded";
 
-export const START = "Release and post these refunds";
+export const START = "Release and post these refunds and disputes";
 
 export const idOf = (place: number) =>
   `11111111-1111-4111-8111-${String(place).padStart(12, "0")}`;
@@ -64,6 +64,7 @@ export const refund = (
   treatment: "own_date",
   treatments: ["own_date"],
   firstOpenMonth: null,
+  dispute: null,
   recorded: [
     { accountRole: "contribution_income", fundId: "fund-one", amount },
   ],
@@ -137,7 +138,9 @@ export const MADE: ReleaseSummary = {
   refundTotals: {
     refunded: { refunds: 1, amount: 2500 },
     returned: { refunds: 0, amount: 0 },
+    disputes: [],
   },
+  costTotals: null,
   reason: "All checked.",
   releasedAt: "2026-03-03T10:00:00Z",
   releasedByName: "Ada Finance",
@@ -167,8 +170,10 @@ export const DETAIL: ReleaseDetail = {
         accountingDate: "2026-02-01",
         treatment: "first_open_month",
       },
+      dispute: null,
     },
   ],
+  costs: [],
   shortfalls: [{ fundId: "fund-one", fundName: "Water wells", amount: 700 }],
   recorded: REVIEW.recorded,
 };
@@ -249,7 +254,7 @@ export const click = (view: View, name: string | RegExp) =>
 
 export const itemsOf = (view: View) =>
   within(
-    view.getByRole("list", { name: "Refunds not released yet" }),
+    view.getByRole("list", { name: "Refunds and disputes not released yet" }),
   ).getAllByRole("listitem");
 
 export async function pick(view: View, label: string, name: string) {
@@ -269,7 +274,12 @@ export async function toStepTwo(view: View) {
 }
 
 export function createRefundReleasesHarness() {
-  const answers = { review: reviewed(), list: listed(), write: applied };
+  const answers = {
+    review: reviewed(),
+    list: listed(),
+    write: applied,
+    detail: DETAIL,
+  };
 
   const asked = vi.fn<(body: RequestBody) => void>();
 
@@ -299,7 +309,7 @@ export function createRefundReleasesHarness() {
     }
 
     if (address.startsWith(`${ROUTE}/release?`)) {
-      return json({ state: "found", release: DETAIL })();
+      return json({ state: "found", release: answers.detail })();
     }
 
     return address.startsWith(`${ROUTE}/review`)

@@ -5,17 +5,19 @@ import {
 } from "@asym/api/admin/accounting/entries-answer";
 import type {
   ActivityLocation,
-  ActivityRegion,
   Correction,
   DonorRestriction,
   EntryKind,
   EntryOrigin,
   EntryPreview,
-  ExpenseFunction,
   FoundRefusal,
   ListedEntry,
   ShownLine,
 } from "@asym/api/admin/accounting/entries-answer";
+import type {
+  ActivityRegion,
+  ExpenseFunction,
+} from "@asym/api/admin/accounting/expense-answers";
 
 import { centsOf, inDollars } from "./amounts";
 
@@ -41,7 +43,7 @@ export const KIND_OPTIONS: readonly { value: EntryKind; title: string }[] = [
 export const ORIGIN_OPTIONS: readonly { value: EntryOrigin; label: string }[] =
   [
     { value: "by_hand", label: "Made by hand" },
-    { value: "source_fact", label: "From gifts and refunds" },
+    { value: "source_fact", label: "From gifts, refunds, disputes and fees" },
     { value: "opening", label: "Opening balances" },
     { value: "restriction_release", label: "Releases from restriction" },
     { value: "fund_transfer", label: "Moves between funds" },
@@ -54,6 +56,14 @@ export const SOURCE_WORDS: Record<
   gift_posted: "gift",
   refund: "refund",
   refund_returned: "failed refund",
+  dispute_opened: "new dispute",
+  dispute_won: "won dispute",
+  dispute_called_off: "called-off dispute",
+  dispute_lost: "lost dispute",
+  dispute_lost_more: "later part of a lost dispute",
+  dispute_won_after_loss: "won-back dispute",
+  processor_cost: "fee of the payment processor",
+  processor_cost_returned: "fee the payment processor gave back",
 };
 
 export const CORRECTION_WORDS: Record<Correction, string> = {

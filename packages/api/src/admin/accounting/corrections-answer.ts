@@ -42,7 +42,22 @@ export const CORRECTION_TREATMENTS = [
   "reopen_own_month",
 ] as const;
 
-export const REFUND_EVENTS = ["refund", "refund_returned"] as const;
+export const DISPUTE_EVENTS = [
+  "dispute_opened",
+  "dispute_won",
+  "dispute_called_off",
+  "dispute_lost",
+  "dispute_lost_more",
+  "dispute_won_after_loss",
+] as const;
+
+export type DisputeEvent = (typeof DISPUTE_EVENTS)[number];
+
+export const REFUND_EVENTS = [
+  "refund",
+  "refund_returned",
+  ...DISPUTE_EVENTS,
+] as const;
 
 export type RefundEvent = (typeof REFUND_EVENTS)[number];
 
@@ -54,6 +69,15 @@ export const refundDatesSchema = z.object({
 });
 
 export type RefundDates = z.infer<typeof refundDatesSchema>;
+
+export const disputeStepSchema = z.object({
+  id: z.string(),
+  step: z.number().int().positive(),
+  disputed: z.number().int().positive(),
+  aboveTheGift: z.number().int().nonnegative(),
+});
+
+export type DisputeStep = z.infer<typeof disputeStepSchema>;
 
 export const CORRECTION_STATUSES = [
   "recommended",

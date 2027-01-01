@@ -14,7 +14,6 @@
     "private.accounting_refund_facts(uuid,uuid,date,timestamp with time zone,uuid[],uuid,uuid) EXECUTE",
     "private.accounting_refund_parts(uuid,uuid,jsonb,text,jsonb,jsonb) EXECUTE",
     "private.accounting_refund_totals(jsonb) EXECUTE",
-    "private.accounting_refund_turns(uuid,uuid,date,timestamp with time zone,uuid,text,jsonb,boolean) EXECUTE",
     "private.accounting_store_refund(uuid,uuid,bigint,text,jsonb,uuid) EXECUTE"
   ]
 }

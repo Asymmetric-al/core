@@ -96,6 +96,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_accounting_book_check",
   "read_accounting_books",
   "read_accounting_chart",
+  "read_accounting_cost_review",
   "read_accounting_donor_terms",
   "read_accounting_entries",
   "read_accounting_entry",

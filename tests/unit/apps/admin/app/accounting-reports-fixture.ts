@@ -179,6 +179,7 @@ export const GAPS: ReportGaps = {
   termsNotDecided: 2,
   giftsWithoutTerms: 1,
   sharedCostMonths: 1,
+  feesNotReleased: 2,
   activityLocation: "not_decided",
 };
 

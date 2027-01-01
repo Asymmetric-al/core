@@ -166,9 +166,13 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("agrees with the opening about which gifts belong to the books in Asym", async () => {
+    it("gives the books in Asym exactly what their opening leaves to them", async () => {
       await inConnected(async (world) => {
         await giftOn(db, world, on(-1), [{ amount: 100 }]);
+        await readFees(db, world, [
+          chargeOn(on(-1), 100, 1),
+          chargeOn(on(0), 100, 2),
+        ]);
         await readyToOpen(world);
         await opened(db, world);
         const late = await giftOn(db, world, on(-1), [{ amount: 200 }]);
@@ -188,6 +192,11 @@ describe.skipIf(!ADMIN_URL)(
                     NOT private.accounting_opening_covers_gift($1, g.id, o.day, o.at) AS in_asym
                FROM opening AS o CROSS JOIN public.posted_gifts AS g
               WHERE g.tenant_id = $1
+              UNION ALL
+             SELECT 'processing_fee', c.settlement_account_id || '/' || c.component_id,
+                    c.kept_out IS DISTINCT FROM 'cost_in_the_opening'
+               FROM opening AS o
+              CROSS JOIN LATERAL private.accounting_costs_open($1, $2, o.day, NULL, NULL) AS c
            )
            SELECT t.family, count(*)::int AS asked,
                   count(*) FILTER (WHERE t.in_asym)::int AS in_asym,
@@ -201,6 +210,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows).toEqual([
           { family: "gift", asked: 3, in_asym: 2, agrees: true },
+          { family: "processing_fee", asked: 2, in_asym: 1, agrees: true },
         ]);
       });
     });

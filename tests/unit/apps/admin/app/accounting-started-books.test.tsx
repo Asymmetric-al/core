@@ -149,6 +149,33 @@ const noRefunds = json({
   },
 });
 
+const noCosts = json({
+  state: "found",
+  review: {
+    legalEntityId: ENTITY,
+    openingDate: "2026-10-01",
+    inTheOpening: 0,
+    inOtherCurrency: 0,
+    evidence: { accounts: 0, knownUntil: null },
+    limit: 100,
+    stoppedBy: null,
+    nextAfter: null,
+    mayRelease: true,
+    mayChoose: true,
+    months: [],
+    monthStart: null,
+    periodStart: null,
+    periodState: null,
+    decision: null,
+    policyVersion: null,
+    correctionVersion: null,
+    blocks: [],
+    costs: [],
+    recorded: [],
+    reviewSha256: null,
+  },
+});
+
 const nothingPosted = json({
   state: "nothing_posted",
   openingDate: "2026-10-01",
@@ -216,6 +243,10 @@ const besideTheChart = (url: string) => {
 
   if (url.includes("/releases/refunds/review")) {
     return noRefunds;
+  }
+
+  if (url.includes("/releases/costs/review")) {
+    return noCosts;
   }
 
   if (url.includes("/releases/review")) {
