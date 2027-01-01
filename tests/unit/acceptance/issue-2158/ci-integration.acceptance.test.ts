@@ -64,7 +64,12 @@ const MOVED_JOB_EXACT_TIMEOUT_MINUTES: Record<
   (typeof MOVED_JOBS)[number],
   number
 > = {
-  ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, 50])),
+  ...Object.fromEntries(
+    MIGRATION_JOBS.map((id) => [
+      id,
+      id.startsWith("migrate-program-") ? 60 : 50,
+    ]),
+  ),
   smoke: 10,
   "test-e2e-smoke": 25,
   // D-18 / #2874 item 36: normal runs take 24-29m; the 45-minute job cap leaves headroom for slower hosted runners.
@@ -133,7 +138,9 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
             { ...jobFor(id), "timeout-minutes": 6 },
             MOVED_JOB_EXACT_TIMEOUT_MINUTES,
           ),
-        ).toThrow(/must be 50/);
+        ).toThrow(
+          `must be ${MOVED_JOB_EXACT_TIMEOUT_MINUTES[id]} per spec rev 3; got 6`,
+        );
       },
     );
 
