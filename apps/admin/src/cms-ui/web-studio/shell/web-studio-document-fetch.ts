@@ -49,7 +49,11 @@ import {
   refuseDocumentSave,
   sendDocumentSave,
 } from "./web-studio-document-save";
-import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
+import { endpoint } from "./web-studio-create-command";
+import {
+  clearStaleRefusalAfterSave,
+  noticeWebStudioRefusal,
+} from "./web-studio-refusal-notice";
 
 /**
  * Every call a Web Studio document makes to Payload's REST routes names the
@@ -245,21 +249,23 @@ export function installWebStudioDocumentFetch(
     );
 
     const pathname = appPathname(url.pathname);
+    const method = requestMethod(input, init);
+    const pagePath = target.location.pathname;
 
     // A server function of Payload's, posted from a Web Studio page (JC2).
     const serverFunction =
       isWebStudioPagePath(pathname) &&
-      requestMethod(input, init) === "POST" &&
+      method === "POST" &&
       headers.has("next-action");
 
     const isChange =
       isWebStudioApiPath(pathname) &&
-      isPersonsChange(requestMethod(input, init), pathname, headers);
+      isPersonsChange(method, pathname, headers);
 
     const save = isWebStudioApiPath(pathname)
       ? documentSaveOf({
-          method: requestMethod(input, init),
-          pagePath: target.location.pathname,
+          method,
+          pagePath,
           pathname,
           searchParams: url.searchParams,
         })
@@ -322,11 +328,7 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    const isRelease = leavesWithThePage(
-      requestMethod(input, init),
-      pathname,
-      init,
-    );
+    const isRelease = leavesWithThePage(method, pathname, init);
 
     if (isRelease) {
       headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
@@ -338,15 +340,20 @@ export function installWebStudioDocumentFetch(
         headers,
       });
 
-    const sendOther = () => {
-      const method = requestMethod(input, init);
+    const create =
+      isChange && isDocumentCreate(method, pathname) ? request() : null;
 
-      if (!isChange || !isDocumentCreate(method, pathname)) {
+    const createKey = create
+      ? JSON.stringify([pagePath, endpoint(create)])
+      : undefined;
+
+    const sendOther = () => {
+      if (!create) {
         return (isRelease ? original : send)(input, { ...init, headers });
       }
 
       return sendDocumentCreate({
-        request: request(),
+        request: create,
         location: target.location,
         scope,
         send,
@@ -378,7 +385,11 @@ export function installWebStudioDocumentFetch(
 
     return settled.then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
-      const first = noticeWebStudioRefusal(refusal);
+      const first = noticeWebStudioRefusal(refusal, save?.key ?? createKey);
+
+      if (createKey && response.ok && target.location.pathname === pagePath) {
+        clearStaleRefusalAfterSave(createKey);
+      }
 
       // Payload toasts a refused autosave on every pause; the document's
       // notice already says nothing is saved, so later ones reach Payload

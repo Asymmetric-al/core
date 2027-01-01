@@ -40,3 +40,31 @@ test.each(["forms", "navigation"] as const)(
     );
   },
 );
+
+test("a confirmed first save clears the website notice on a new menu", async () => {
+  const network = connectStudio();
+  await openStudioEditor({ collection: "navigation", isNew: true });
+  type("label", "Main");
+  await pass(200);
+  network.answers.push(
+    failed(409, undefined, { "x-asym-web-studio-refusal": "site_mismatch" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(1500);
+  fireEvent.click(screen.getByRole("button", { name: "Keep form open" }));
+  await pass(100);
+  expect(screen.getByText(/original website in another tab/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(3000);
+  expect(network.saves.map(({ method, body }) => [method, body.label])).toEqual(
+    [
+      ["POST", "Main"],
+      ["POST", "Main"],
+    ],
+  );
+  expect(
+    screen.queryByText(/This page is for a website that isn't open now/),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Reload/ })).toBeNull();
+});

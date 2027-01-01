@@ -392,7 +392,7 @@ export function sendDocumentSave(
       }
 
       if (savedAt) {
-        clearStaleRefusalAfterSave();
+        clearStaleRefusalAfterSave(key);
         advanceLoadedSave(key, loaded, savedAt);
         keepSavedForm(key, savedAt, command.sentForm);
       }

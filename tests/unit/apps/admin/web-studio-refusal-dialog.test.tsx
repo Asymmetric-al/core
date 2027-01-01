@@ -121,10 +121,10 @@ function openDocument() {
   );
 }
 
-async function save() {
+async function save(id = "7") {
   let response: Response | undefined;
   await act(async () => {
-    response = await window.fetch("/web-studio/api/pages/7", {
+    response = await window.fetch(`/web-studio/api/pages/${id}`, {
       method: "PATCH",
       body: "{}",
     });
@@ -272,6 +272,40 @@ test("keeps one notice with a Reload action once the dialog is closed", async ()
   expect(notice.textContent).toContain(MESSAGE);
   fireEvent.click(within(notice).getByRole("button", { name: "Reload" }));
   expect(reload).toHaveBeenCalledOnce();
+});
+
+test("a second refusal updates the closed notice with the current reason", async () => {
+  await dismissFirstRefusal();
+  expect(screen.getByRole("status").textContent).toContain(
+    "different organization",
+  );
+  underlyingFetch.mockResolvedValueOnce(changedWebsite());
+  await save();
+
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("status").textContent).toContain(
+    "website that isn't open now",
+  );
+  expect(screen.getByRole("status").textContent).not.toContain(
+    "different organization",
+  );
+});
+
+test("only a confirmed save of the refused document clears its notice", async () => {
+  await dismissFirstRefusal();
+
+  const confirmed = () =>
+    Response.json({
+      doc: { updatedAt: "2026-12-01T08:01:00.000Z" },
+    });
+
+  underlyingFetch.mockResolvedValueOnce(confirmed());
+  expect((await save("8")).ok).toBe(true);
+  expect(screen.getByRole("status").textContent).toContain(MESSAGE);
+
+  underlyingFetch.mockResolvedValueOnce(confirmed());
+  expect((await save("7")).ok).toBe(true);
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("hands Payload a refused autosave without a message, so it raises no toast per pause; an explicit save keeps it", async () => {

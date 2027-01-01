@@ -5,10 +5,9 @@ import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
 import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
-let asked = false;
 let openRefusal: WebStudioRefusal | null = null;
 
-let staleRefusal: WebStudioRefusal | null = null;
+const refusals = new Map<string | undefined, WebStudioRefusal>();
 const listeners = new Set<() => void>();
 
 function publish() {
@@ -17,18 +16,29 @@ function publish() {
   }
 }
 
-export function noticeWebStudioRefusal(header: string | null): boolean {
-  if (asked || !isWebStudioRefusal(header)) {
+export function noticeWebStudioRefusal(
+  header: string | null,
+  key?: string,
+): boolean {
+  if (!isWebStudioRefusal(header) || documentCreates.keptOpen()) {
     return false;
   }
 
-  if (documentCreates.keptOpen()) {
+  if (refusals.size > 0) {
+    if (
+      openRefusal === null &&
+      key !== undefined &&
+      refusals.get(key) !== header
+    ) {
+      refusals.set(key, header);
+      publish();
+    }
+
     return false;
   }
 
-  asked = true;
   openRefusal = header;
-  staleRefusal = header;
+  refusals.set(key, header);
   publish();
 
   return true;
@@ -40,19 +50,16 @@ export function dismissWebStudioRefusal(retryCreate = false): void {
   }
 
   if (retryCreate) {
-    asked = false;
     documentCreates.keepOpen();
-    staleRefusal = null;
+    refusals.clear();
   }
 
   openRefusal = null;
   publish();
 }
 
-export function clearStaleRefusalAfterSave() {
-  if (openRefusal === null && staleRefusal !== null) {
-    asked = false;
-    staleRefusal = null;
+export function clearStaleRefusalAfterSave(key: string) {
+  if (openRefusal === null && refusals.delete(key)) {
     publish();
   }
 }
@@ -77,7 +84,8 @@ export function useWebStudioRefusalNotice(): WebStudioRefusal | null {
 export function useWebStudioStaleRefusal(): WebStudioRefusal | null {
   return useSyncExternalStore(
     subscribe,
-    () => (openRefusal === null ? staleRefusal : null),
+    () =>
+      openRefusal === null ? (refusals.values().next().value ?? null) : null,
     () => null,
   );
 }
