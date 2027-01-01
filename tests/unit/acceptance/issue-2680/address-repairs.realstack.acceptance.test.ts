@@ -741,7 +741,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
           run(
             "authenticated",
             actor,
-            `select jsonb_path_query_array(public.web_studio_menu_placements(${scope},${lit(page.pageId)}),
+            `select jsonb_path_query_array(public.web_studio_menu_placements_v2(${scope},${lit(page.pageId)}),
               'strict $[*].body.items.** ? (@.placement == true).label') as result`,
           ),
         ),

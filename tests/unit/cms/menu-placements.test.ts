@@ -342,7 +342,7 @@ test("uses the selected website’s live page and the Home links visitors see in
 
     if (
       postgrestRequestUrl(input).pathname.endsWith(
-        "/web_studio_menu_placements",
+        "/web_studio_menu_placements_v2",
       )
     ) {
       return Response.json([

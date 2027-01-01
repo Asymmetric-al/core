@@ -1080,6 +1080,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.web_studio_links_to_page(uuid,uuid,uuid,text[])":
     "the editor's own links to one page, with matching stored former paths screened for withheld names, covered by issue-2680/menu-preview.realstack",
   "public.web_studio_menu_placements(uuid,uuid,uuid)":
+    "only the IDs of menus that link to the page",
+  "public.web_studio_menu_placements_v2(uuid,uuid,uuid)":
     "the visitor menus that link to the page, with every link to a withheld or unlisted page removed, covered by issue-2680/menu-placements.realstack",
   "public.web_studio_menu_preview(uuid,uuid,jsonb)":
     "a Site's name and address and the menu it was given, with only links the public site would show, covered by issue-2680/menu-preview.realstack",

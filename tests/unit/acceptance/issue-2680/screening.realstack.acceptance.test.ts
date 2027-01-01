@@ -276,6 +276,28 @@ describe.skipIf(!ADMIN_URL)(
 
     const resOf = (outcome: Outcome) => outcome.row?.res ?? {};
 
+    const menusWithPage = async (
+      person: Who,
+      tenant: string,
+      site: string,
+      page: string,
+    ) => {
+      const result = await runAs(
+        person,
+        `select jsonb_build_object(
+                  'menus', menus,
+                  'same', public.web_studio_menu_placements($1,$2,$3)
+                    is not distinct from jsonb_path_query_array(menus, '$[*].menuId')) as res
+           from public.web_studio_menu_placements_v2($1,$2,$3) as menus`,
+        [tenant, site, page],
+      );
+
+      expect(result.ok, result.message).toBe(true);
+      expect(resOf(result).same).toBe(true);
+
+      return resOf(result).menus;
+    };
+
     const request = async (input: PublishInput): Promise<Requested> => {
       const { reach = "listed" } = input;
       const page = input.page;
@@ -1969,17 +1991,7 @@ describe.skipIf(!ADMIN_URL)(
         website = site,
         doc = page.doc,
         person = dev,
-      ) => {
-        const result = await runAs(
-          person,
-          "select public.web_studio_menu_placements($1,$2,$3) as res",
-          [tenant, website, doc],
-        );
-
-        expect(result.ok, result.message).toBe(true);
-
-        return result.row?.res;
-      };
+      ) => await menusWithPage(person, tenant, website, doc);
 
       const footerMenu = [{ menuId: footer.doc, purpose: "footer" }];
       await expect(read()).resolves.toMatchObject(footerMenu);
@@ -2026,13 +2038,7 @@ describe.skipIf(!ADMIN_URL)(
         await published({ site, nav });
 
         const seen = async () => {
-          const places = await runAs(
-            dev,
-            "select public.web_studio_menu_placements($1,$2,$3) as res",
-            [id.TA, site, page.doc],
-          );
-
-          expect(places.ok, places.message).toBe(true);
+          const menus = await menusWithPage(dev, id.TA, site, page.doc);
 
           const { rows } = await db.query<{ navigation: unknown }>(
             "select navigation from public.read_public_site($1)",
@@ -2040,7 +2046,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           return {
-            menus: places.row?.res,
+            menus,
             shown: rows.map(({ navigation }) => navigation),
           };
         };
@@ -2102,17 +2108,8 @@ describe.skipIf(!ADMIN_URL)(
         nav: { body: menu.body, paths: menu.referencedPagePaths },
       });
 
-      const placements = async (person: Who) => {
-        const result = await runAs(
-          person,
-          "select public.web_studio_menu_placements($1,$2,$3) as res",
-          [id.TA, site, doc],
-        );
-
-        expect(result.ok, result.message).toBe(true);
-
-        return result.row?.res;
-      };
+      const placements = async (person: Who) =>
+        await menusWithPage(person, id.TA, site, doc);
 
       const mainMenu = [{ menuId: navDoc, purpose: "primary" }];
       await expect(placements(dev)).resolves.toMatchObject(mainMenu);
@@ -2176,21 +2173,15 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const state = async () => {
-        const placements = await runAs(
-          dev,
-          "select public.web_studio_menu_placements($1,$2,$3) as res",
-          [id.TA, site, page.doc],
-        );
+        const menus = await menusWithPage(dev, id.TA, site, page.doc);
 
         const shown = await db.query<{ links: string[] }>(
           "select jsonb_path_query_array(navigation, '$.items[*].href') as links from public.read_public_site($1)",
           [host],
         );
 
-        expect(placements.ok, placements.message).toBe(true);
-
         return {
-          menus: placements.row?.res,
+          menus,
           shown: shown.rows[0]?.links.includes(href),
         };
       };

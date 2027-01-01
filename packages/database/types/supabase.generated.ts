@@ -30564,6 +30564,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      web_studio_menu_placements_v2: {
+        Args: {
+          p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       web_studio_menu_preview: {
         Args: {
           p_body: Json | null;

@@ -28,7 +28,9 @@ const FORWARD = "supabase/migrations/20270357366866_al1357_menu_places.sql";
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366866_al1357_menu_places.sql";
 
-const PLACEMENTS = "public.web_studio_menu_placements(uuid,uuid,uuid)";
+const PLACEMENTS = "public.web_studio_menu_placements_v2(uuid,uuid,uuid)";
+
+const EARLIER = "public.web_studio_menu_placements(uuid,uuid,uuid)";
 
 const LINKS = "public.web_studio_links_to_page(uuid,uuid,uuid,text[])";
 
@@ -167,6 +169,7 @@ describe.skipIf(!ADMIN_URL)(
       person: Person = "editorA",
       site: string = at.site,
       tenant: string = tenantOf[person],
+      command = "web_studio_menu_placements_v2",
     ) =>
       asRole(db, people)(
         "authenticated",
@@ -178,8 +181,11 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-live-fund-links": "1",
           },
         },
-        `select public.web_studio_menu_placements(${lit(tenant)}, ${lit(site)}, ${lit(page)}) as res`,
+        `select public.${command}(${lit(tenant)}, ${lit(site)}, ${lit(page)}) as res`,
       );
+
+    const askEarlier = (page: string) =>
+      ask(page, "editorA", at.site, id.TA, "web_studio_menu_placements");
 
     const places = (
       page: string,
@@ -255,7 +261,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const answers = new Map<string, unknown>([
             [
-              "web_studio_menu_placements",
+              "web_studio_menu_placements_v2",
               readColumn((await ask(page)).rows[0], "res"),
             ],
             [
@@ -479,7 +485,7 @@ describe.skipIf(!ADMIN_URL)(
           const scope = `${lit(id.TA)}, ${lit(at.site)}, ${lit(page)}`;
 
           for (const call of [
-            `web_studio_menu_placements(${scope})`,
+            `web_studio_menu_placements_v2(${scope})`,
             `web_studio_links_to_page(${scope}, array['/about'])`,
           ]) {
             const refused = await asRole(db, {})(
@@ -494,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("rolls back to the ID-only answer, which the editor reads as a failed check, and applies again with the same owner and grants", async () => {
+    it("leaves the earlier function and its answer alone when it is added, taken back and added again", async () => {
       await aside(async () => {
         const page = await publishPage("/about");
         const menuId = await publishMenu([link("About", "/about", page)]);
@@ -512,46 +518,42 @@ describe.skipIf(!ADMIN_URL)(
           return rows as unknown[];
         };
 
-        const definition = async (signature = PLACEMENTS) => {
+        const definitions = async () => {
           const { rows } = await db.query(
-            `select pg_get_functiondef(oid) as source, proowner::regrole::text as owner, proacl::text as grants
-               from pg_proc where oid = to_regprocedure($1)`,
-            [signature],
+            `select signature, pg_get_functiondef(oid) as source, proowner::regrole::text as owner, proacl::text as grants
+               from unnest($1::text[]) with ordinality as wanted(signature, position)
+               join pg_proc on oid = to_regprocedure(signature)
+              order by position`,
+            [[EARLIER, PLACEMENTS, LINKS]],
           );
 
-          return rows[0] as unknown;
+          return rows as unknown[];
         };
 
-        const before = await definition();
-        const links = await definition(LINKS);
+        const before = await definitions();
+
+        expect(before).toHaveLength(3);
         await expect(committed()).resolves.toEqual([[true]]);
+        expect((await askEarlier(page)).rows).toEqual([{ res: [menuId] }]);
+
         await db.query(inTransaction(ROLLBACK));
         await db.query("set local search_path = public");
-        const older = await definition();
-
         await expect(committed()).resolves.toEqual([[false]]);
-        expect(links).toBeDefined();
-        await expect(definition(LINKS)).resolves.toBeUndefined();
-        expect(readColumn(older, "source")).not.toBe(
-          readColumn(before, "source"),
-        );
-        expect(readColumn(older, "owner")).toBe(readColumn(before, "owner"));
-        expect(readColumn(older, "grants")).toBe(readColumn(before, "grants"));
-        expect((await ask(page)).rows).toEqual([{ res: [menuId] }]);
+        await expect(definitions()).resolves.toEqual([before[0]]);
+        expect((await askEarlier(page)).rows).toEqual([{ res: [menuId] }]);
         await expect(places(page)).resolves.toBeNull();
 
         await db.query(inTransaction(FORWARD));
         await db.query("set local search_path = public");
         await expect(committed()).resolves.toEqual([[true]]);
-        await expect(definition(LINKS)).resolves.toEqual(links);
-        await expect(definition()).resolves.toEqual(before);
+        await expect(definitions()).resolves.toEqual(before);
         await expect(places(page)).resolves.toEqual([
           { menuId, places: [{ group: null, label: "About" }] },
         ]);
       });
     });
 
-    it("leaves out a link that names a closed fund, also after it is rolled back", async () => {
+    it("leaves out a link that names a closed fund, as the earlier answer does", async () => {
       await aside(async () => {
         const page = await publishPage("/wells");
         await publishMenu([
@@ -563,15 +565,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         expect((await ask(page)).rows).toEqual([{ res: [] }]);
-
-        await db.query(inTransaction(ROLLBACK));
-        await db.query("set local search_path = public");
-
-        expect((await ask(page)).rows).toEqual([{ res: [] }]);
+        expect((await askEarlier(page)).rows).toEqual([{ res: [] }]);
       });
     });
 
-    it("counts no place for a typed link that names a closed fund, also after it is rolled back", async () => {
+    it("counts no place for a typed link that names a closed fund, as the earlier answer does", async () => {
       await aside(async () => {
         const page = await publishPage("/wells");
 
@@ -585,11 +583,7 @@ describe.skipIf(!ADMIN_URL)(
         const live = await places(page);
 
         expect(live?.flatMap((menu) => menu.places)).toEqual([]);
-
-        await db.query(inTransaction(ROLLBACK));
-        await db.query("set local search_path = public");
-
-        expect((await ask(page)).rows).toEqual([{ res: [] }]);
+        expect((await askEarlier(page)).rows).toEqual([{ res: [] }]);
       });
     });
   },

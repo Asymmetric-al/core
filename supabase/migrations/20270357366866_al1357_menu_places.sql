@@ -2,13 +2,16 @@
 -- The database marks live links to this page and removes page IDs. A typed
 -- top-level link to a closed fund can keep its label with an empty address.
 -- The API reader applies the public display rules and drops that link.
--- The signature, owner and grants from AL-1356 stay as they are.
 -- Draft menus use the same rule to follow typed links to this page.
+--
+-- The answer about live menus has a new shape, so it gets a function of its
+-- own. web_studio_menu_placements from AL-1356 stays as it is and keeps giving
+-- menu IDs to the release that still runs. It can go once nobody asks it.
 --
 -- Recovery. Every statement can run again. Repair a missing ledger entry only
 -- if the following is true.
 -- Check begins
--- SELECT strpos(pg_get_functiondef('public.web_studio_menu_placements(uuid,uuid,uuid)'::regprocedure), '@.placement == true') > 0
+-- SELECT to_regprocedure('public.web_studio_menu_placements_v2(uuid,uuid,uuid)') IS NOT NULL
 --    AND to_regprocedure('public.web_studio_links_to_page(uuid,uuid,uuid,text[])') IS NOT NULL;
 -- Check ends
 
@@ -16,7 +19,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-CREATE OR REPLACE FUNCTION public.web_studio_menu_placements(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid)
+CREATE OR REPLACE FUNCTION public.web_studio_menu_placements_v2(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid)
 RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $placements$
@@ -84,6 +87,9 @@ AS $placements$
   WHERE p_tenant_id = authz.current_tenant_id() AND authz.assignment_holds('web_studio.edit')
     AND EXISTS (SELECT FROM public.sites WHERE tenant_id = p_tenant_id AND id = p_site_id);
 $placements$;
+REVOKE ALL ON FUNCTION public.web_studio_menu_placements_v2(uuid, uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_menu_placements_v2(uuid, uuid, uuid) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.web_studio_links_to_page(
   p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_hrefs text[]
