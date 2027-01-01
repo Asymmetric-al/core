@@ -1609,12 +1609,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       reason: `${marker} plans a visit`,
       requested_days: 7,
     }),
-    "private.sensitive_read_audit": ({ finance, marker }) => ({
+    "private.sensitive_read_audit": ({ rows, finance, marker }) => ({
       sensitivity_category: "security",
       actor_user_id: finance.user,
       membership_id: finance.assignment,
       action: "view",
-      access_basis: "clearance",
+      access_basis: "requested",
+      grant_id: rows.get("authz.identity_access_grants")?.id,
       reason: `${marker} checked a visa`,
       origin: "reveal_worker_identity",
     }),
