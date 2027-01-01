@@ -36,7 +36,15 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../lib/detached";
@@ -918,6 +926,12 @@ export function PageStructureWorkspace() {
     siteList.at(0)?.id ||
     null;
 
+  const currentSite = useRef(activeSiteId);
+
+  useLayoutEffect(() => {
+    currentSite.current = activeSiteId;
+  }, [activeSiteId]);
+
   const sitePages = useSitePages(activeSiteId);
   const siteOrders = useSitePageOrders(activeSiteId);
 
@@ -1129,6 +1143,10 @@ export function PageStructureWorkspace() {
         await response.json().catch(() => null),
       ).data;
 
+      if (currentSite.current !== activeSiteId) {
+        return;
+      }
+
       if (!response.ok) {
         setReorderError({
           siteId: activeSiteId,
@@ -1153,6 +1171,10 @@ export function PageStructureWorkspace() {
       }
 
       const refreshed = await siteOrders.refetch();
+
+      if (currentSite.current !== activeSiteId) {
+        return;
+      }
 
       const roots = buildPageTree(
         sitePages.data ?? EMPTY_PAGES,

@@ -696,7 +696,23 @@ describe("PageStructureWorkspace", () => {
       const url = input instanceof Request ? input.url : String(input);
 
       if (url.includes("/web-studio/sites")) {
-        return Response.json({ sites: [{ id: "main", label: "Main" }] });
+        return Response.json({
+          sites: [
+            { id: "main", label: "Main" },
+            { id: "other", label: "Other" },
+          ],
+        });
+      }
+
+      if (url.includes("/pages?") && url.includes("=other")) {
+        return Response.json({
+          docs: [
+            { id: "root", title: "Other root" },
+            { id: "child", title: "Other child", parentPage: "root" },
+            { id: "sibling", title: "Other sibling" },
+          ],
+          hasNextPage: false,
+        });
       }
 
       if (url.includes("/pages?")) {
@@ -738,10 +754,13 @@ describe("PageStructureWorkspace", () => {
     fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
     await started.promise;
 
+    const release = () => post.resolve(Response.json({ positions: {} }));
+
     return {
       search,
+      release,
       finish: async () => {
-        post.resolve(Response.json({ positions: {} }));
+        release();
         await waitFor(() => {
           expect(orderReads).toBe(2);
           expect(client.isFetching()).toBe(0);
@@ -773,6 +792,33 @@ describe("PageStructureWorkspace", () => {
     await expect(screen.findByText("Who we are")).resolves.toBeTruthy();
     expect(screen.getByDisplayValue("who")).toBe(search);
     expect(document.activeElement).toBe(search);
+  });
+
+  async function chooseOtherWebsite() {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Website/ }), {
+      key: "ArrowDown",
+      keyCode: 40,
+    });
+    const option = await screen.findByRole("option", { name: "Other" });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+  }
+
+  it("keeps the other website's branches open when a saved order arrives late", async () => {
+    const { release } = await reorderUnderTeam();
+    await chooseOtherWebsite();
+    await screen.findByText("Other child");
+    release();
+    const actions = await openActions("Other sibling");
+
+    await waitFor(() =>
+      expect(
+        actions
+          .getByRole("menuitem", { name: "Move up" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+    expect(screen.queryByText("Other child")).toBeTruthy();
   });
 
   async function renderWithPageReload() {
@@ -938,13 +984,7 @@ describe("PageStructureWorkspace", () => {
   it("clears a refused order when changing websites", async () => {
     const pending = await refuseReorder();
     await pending.finish();
-    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Website/ }), {
-      key: "ArrowDown",
-      keyCode: 40,
-    });
-    const option = await screen.findByRole("option", { name: "Other" });
-    fireEvent.pointerDown(option, { pointerType: "mouse" });
-    fireEvent.click(option);
+    await chooseOtherWebsite();
     await screen.findByText("Another page");
     expect(screen.queryByText(conflict)).toBeNull();
   });

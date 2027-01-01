@@ -1206,6 +1206,101 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
     }
   });
 
+  test("keeps the new website's structure when a previous order finishes", async ({
+    page,
+  }) => {
+    const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
+    await signInAs(page, "admin", "demoAdmin", adminBaseURL);
+    const main = randomUUID();
+    const other = randomUUID();
+    const root = randomUUID();
+    const pending = Promise.withResolvers<boolean>();
+
+    await page.route("**/web-studio/api/web-studio/sites", (route) =>
+      route.fulfill({
+        json: {
+          sites: [
+            { id: main, label: "Main" },
+            { id: other, label: "Other" },
+          ],
+        },
+      }),
+    );
+
+    const firstPages = [
+      { id: randomUUID(), title: "About", slug: "about" },
+      { id: randomUUID(), title: "Team", slug: "team" },
+    ];
+
+    const otherPages = [
+      { id: root, title: "Directory", slug: "directory" },
+      {
+        id: randomUUID(),
+        title: "Directory child",
+        slug: "child",
+        parentPage: root,
+      },
+      { id: randomUUID(), title: "Events", slug: "events" },
+    ];
+
+    await page.route("**/web-studio/api/pages?*", (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const site = params.get("where[site][equals]");
+
+      if (site !== main && site !== other) {
+        return route.continue();
+      }
+
+      return route.fulfill({
+        json: {
+          docs: site === main ? firstPages : otherPages,
+          hasNextPage: false,
+        },
+      });
+    });
+    await page.route("**/web-studio/api/page-orders?*", (route) =>
+      route.fulfill({ json: { docs: [], hasNextPage: false } }),
+    );
+    await page.route(
+      "**/web-studio/api/web-studio/page-publication*",
+      (route) =>
+        route.fulfill({ json: { states: {}, visibility: {}, paths: {} } }),
+    );
+
+    const order = "**/web-studio/api/web-studio/page-order";
+
+    await page.route(order, async (route) => {
+      await pending.promise;
+      await route.fulfill({ json: { positions: {} } });
+    });
+    await switchOrganization(
+      page,
+      adminBaseURL,
+      requireDemoAdminTenantId(),
+      "/web-studio/collections/pages",
+    );
+    await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
+    await page.getByRole("button", { name: "Structure", exact: true }).click();
+
+    const tree = page.getByRole("group", { name: "Page structure" });
+
+    await tree.getByRole("button", { name: "Actions for Team" }).press("Enter");
+    const saving = page.waitForRequest(order);
+    await page.getByRole("menuitem", { name: "Move up" }).press("Enter");
+    await saving;
+    await tree.getByRole("combobox", { name: /^Website/ }).click();
+    await page.getByRole("option", { name: "Other" }).click();
+    const child = tree.getByRole("link", { name: "Directory child" });
+    await expect(child).toBeVisible();
+    pending.resolve(true);
+    await tree
+      .getByRole("button", { name: "Actions for Events" })
+      .press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Move up" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(child).toBeVisible();
+  });
+
   test("resumes a large SQL branch after reload and publishes by keyboard at 320px", async ({
     page,
   }, info) => {
