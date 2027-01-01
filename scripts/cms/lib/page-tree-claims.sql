@@ -3,6 +3,10 @@ WITH drafts AS (
   SELECT p.id AS page, CASE WHEN p.id IS NULL THEN v.version_tenant ELSE p.tenant END AS tenant,
          p.site_id AS site, p.slug AS stored, v.id AS version,
          CASE WHEN v.id IS NULL THEN p.slug ELSE nullif(v.version_slug,'') END AS slug,
+         -- Payload's tree migration gives a stored spelling priority when the latest slug is null.
+         v.version_slug IS NOT NULL AND bool_or(v.id IS NOT NULL AND v.version_slug IS NULL) OVER (
+           PARTITION BY p.tenant, p.site_id, coalesce(v.version_slug,p.slug)
+         ) AS displaced,
          CASE
            WHEN p.id IS NULL THEN 'missing page'
            WHEN v.id IS NULL THEN 'missing latest version'
@@ -84,7 +88,8 @@ WITH drafts AS (
       WITH ORDINALITY AS link(entry, ordinal)
    WHERE d.menu AND (link.entry ->> 'pageId' ~ '[^[:space:]]' OR link.entry ->> 'href' ~ '[^[:space:]]')
 ), scoped AS (
-  SELECT c.*, s.id IS NOT NULL AS known, p.path AS "currentPath"
+  SELECT c.*, s.id IS NOT NULL AS known, p.path AS "currentPath",
+         c.kind = 'draft' AND c.source IN (SELECT version::text FROM drafts WHERE displaced) AS displaced
     FROM claims c LEFT JOIN public.sites s ON s.id = c.site AND s.tenant_id::text = c.tenant
     LEFT JOIN current_paths p ON c.kind = 'draft' AND p.tenant_id = s.tenant_id
       AND p.site_id = s.id AND p.doc_id::text = c.page

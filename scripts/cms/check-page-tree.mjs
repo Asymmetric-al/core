@@ -37,6 +37,7 @@ const inventorySchema = z.object({
       path: z.string().nullable(),
       live: z.boolean(),
       currentPath: z.string().nullish(),
+      displaced: z.boolean().optional(),
       subjectKind: z.string().nullable().default("standard"),
       known: z.boolean(),
       issue: z.string().nullable(),
@@ -230,6 +231,10 @@ function routeDisposition(row, routes, existingPages) {
 
   if (reservedPath(row.path)) {
     return invalid("reserved or source-owned route");
+  }
+
+  if (row.displaced) {
+    return quarantine("stored address of a page with no draft address");
   }
 
   if (past && row.path === "/") {

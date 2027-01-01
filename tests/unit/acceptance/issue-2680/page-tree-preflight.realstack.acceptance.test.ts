@@ -273,13 +273,30 @@ test.skipIf(!ADMIN_URL)(
         [id.sites.a3, tenant],
       );
 
+      const absent = await insertRelease(db, id, {
+        ...pageRelease,
+        site: id.sites.a3,
+        path: "/absent",
+      });
+
+      const livePage = await db.query<{ doc_id: string }>(
+        "select doc_id from public.site_releases where id=$1",
+        [absent],
+      );
+
+      const owner = z.guid().parse(livePage.rows[0]?.doc_id);
+
       for (const [stored, latest] of [
         ["home", "home"],
         ["blank", ""],
+        ["old-blank", "blank"],
+        ["visit", null],
+        ["login", null],
+        ["old-login", "login"],
         ["absent", null],
         ["current", "absent"],
       ] as const) {
-        const page = randomUUID();
+        const page = stored === "current" ? owner : randomUUID();
 
         await db.query(
           "insert into cms.pages(id,tenant,site_id,title,slug,family,_status) values($1,$2,$3,'Page',$4,'standard','draft')",
@@ -394,13 +411,39 @@ test.skipIf(!ADMIN_URL)(
         (row) => row.reason === "missing draft address",
       );
 
-      expect(missing).toHaveLength(2);
+      expect(missing).toHaveLength(4);
 
       for (const row of missing) {
         expect(row).toMatchObject({ path: null, disposition: "unassigned" });
       }
 
-      for (const path of ["/", "/absent"]) {
+      expect(incomplete).toContainEqual(
+        expect.objectContaining({
+          kind: "draft",
+          path: "/login",
+          disposition: "unassigned",
+          reason: "reserved or source-owned route",
+        }),
+      );
+      expect(report.blocking).toContainEqual(
+        expect.objectContaining({
+          site: id.sites.a3,
+          page: owner,
+          kind: "draft",
+          path: "/absent",
+          reason: "stored address of a page with no draft address",
+        }),
+      );
+      expect(incomplete).toContainEqual(
+        expect.objectContaining({
+          page: owner,
+          kind: "release",
+          path: "/absent",
+          disposition: "mapped",
+        }),
+      );
+
+      for (const path of ["/", "/blank"]) {
         expect(incomplete).toContainEqual(
           expect.objectContaining({
             kind: "draft",
