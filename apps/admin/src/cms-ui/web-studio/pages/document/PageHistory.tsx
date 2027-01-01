@@ -405,23 +405,23 @@ function HistoryList({
 }) {
   const list = useRef<HTMLOListElement>(null);
   const announce = useStatusAnnouncer();
-  const shown = useRef(entries.length);
+  const shown = useRef({ count: entries.length, hasMore });
   const total = hasMore ? "" : ` of ${entries.length}`;
 
   useEffect(() => {
-    const start = shown.current;
-    shown.current = entries.length;
+    const { count: start, hasMore: hadMore } = shown.current;
+    shown.current = { count: entries.length, hasMore };
     const added = entries.length - start;
 
-    if (added <= 0) {
-      return;
+    if (added > 0) {
+      const noun = added === 1 ? "version" : "versions";
+      announce(`Loaded ${added} older ${noun}. Showing ${entries.length}.`);
+    } else if (hadMore && !hasMore) {
+      announce("No older versions.");
     }
 
-    const noun = added === 1 ? "version" : "versions";
-    announce(`Loaded ${added} older ${noun}. Showing ${entries.length}.`);
-
-    if (!hasMore && document.activeElement === document.body) {
-      list.current?.children[start]
+    if (hadMore && !hasMore && document.activeElement === document.body) {
+      list.current?.children[Math.min(start, entries.length - 1)]
         ?.querySelector<HTMLElement>("a, button")
         ?.focus();
     }
@@ -538,7 +538,12 @@ function History({
     );
   }
 
-  const { current, selected, publicationKnown } = first;
+  const { current, selected } = first;
+
+  const publicationKnown = query.data.pages.every(
+    (page) => page.publicationKnown,
+  );
+
   const entries = query.data.pages.flatMap((page) => page.entries);
   const chosen = entries.find((item) => item.id === version);
   const url = `${documentUrl(id)}/versions`;
@@ -621,7 +626,7 @@ function History({
         select={select}
         url={url}
       />
-      {query.isFetchNextPageError ? (
+      {query.isFetchNextPageError && !query.isFetchingNextPage ? (
         <p role="alert">We couldn’t load older versions. Try again.</p>
       ) : null}
       {query.hasNextPage ? (

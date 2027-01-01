@@ -1990,10 +1990,78 @@ test("opens menu history, compares ordered links and restores through one checke
   expect(screen.getByText(/The draft has changed/)).toBeTruthy();
 });
 
+test.each([true, false])(
+  "explains an empty last batch and respects focus moved away %s",
+  async (moved) => {
+    const last = Promise.withResolvers<Response>();
+
+    network.session = (pathname) => {
+      if (!pathname.endsWith("/page-history")) {
+        return null;
+      }
+
+      if (network.historyRequests.at(-1)?.has("before")) {
+        return last.promise;
+      }
+
+      return Response.json({
+        before: `${OLDER},${VERSION}`,
+        entries: [
+          {
+            id: VERSION,
+            title: "Only remaining",
+            by: null,
+            savedAt: OLDER,
+            cause: "Saved",
+            published: false,
+            live: false,
+            current: false,
+          },
+        ],
+        current: { updatedAt: OPENED },
+        selected: null,
+        publicationKnown: true,
+      });
+    };
+
+    await openStudioEditor({ versionView: <PageHistory /> });
+    await pass(100);
+    const older = screen.getByRole("button", { name: "Show older versions" });
+    const entry = screen.getByRole("link", { name: /^Compare Only remaining/ });
+    const away = screen.getByRole("link", { name: "Another page" });
+    older.focus();
+    fireEvent.click(older);
+    await pass(100);
+
+    if (moved) {
+      away.focus();
+    }
+
+    last.resolve(
+      Response.json({
+        before: null,
+        entries: [],
+        current: { updatedAt: OPENED },
+        selected: null,
+        publicationKnown: false,
+      }),
+    );
+    await pass(1400);
+    expect.soft(document.activeElement).toBe(moved ? away : entry);
+    expect
+      .soft(document.querySelector('[data-ui-sdk-announcer=""]')?.textContent)
+      .toContain("No older versions");
+    expect(
+      screen.getByText(/Publication details are unavailable/),
+    ).toBeTruthy();
+  },
+);
+
 test("keeps focus through a failed second batch and announces older versions on retry", async () => {
   const pending = Promise.withResolvers<Response>();
   const cursor = `${OLDER},${VERSION}`;
-  let retry = false;
+  const again = Promise.withResolvers<Response>();
+  const failures = [pending, again];
 
   network.session = (pathname) => {
     if (!pathname.endsWith("/page-history")) {
@@ -2002,10 +2070,10 @@ test("keeps focus through a failed second batch and announces older versions on 
 
     const next = network.historyRequests.at(-1)?.get("before") === cursor;
 
-    if (next && !retry) {
-      retry = true;
+    const failure = next ? failures.shift() : null;
 
-      return pending.promise;
+    if (failure) {
+      return failure.promise;
     }
 
     const entries = next
@@ -2039,6 +2107,7 @@ test("keeps focus through a failed second batch and announces older versions on 
   fireEvent.click(older);
   await pass(100);
   expect(older.matches(":disabled")).toBe(false);
+  expect(older.getAttribute("aria-busy")).toBe("true");
   expect(older.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(older);
   expect(
@@ -2051,6 +2120,15 @@ test("keeps focus through a failed second batch and announces older versions on 
   ).toBe("alert");
   expect(screen.getByText("Most recent")).toBeTruthy();
   expect(older.textContent).toBe("Show older versions");
+  expect(document.activeElement).toBe(older);
+  fireEvent.click(older);
+  await pass(100);
+  expect(screen.queryByText(/couldn’t load older versions/)).toBeNull();
+  again.resolve(new Response(null, { status: 503 }));
+  await pass(100);
+  expect(
+    screen.getByText(/couldn’t load older versions/).getAttribute("role"),
+  ).toBe("alert");
   expect(document.activeElement).toBe(older);
   fireEvent.click(older);
   await pass(1400);

@@ -289,9 +289,13 @@ async function loadOlderVersions(page: Page) {
 
   try {
     await more.press("Enter");
-    await expect(
-      page.getByRole("button", { name: "Loading older versions…" }),
-    ).toBeFocused();
+
+    const loading = page.getByRole("button", {
+      name: "Loading older versions…",
+    });
+
+    await expect(loading).toBeFocused();
+    await expect(loading).toHaveAttribute("aria-busy", "true");
   } finally {
     release.resolve(true);
   }
