@@ -1,3 +1,5 @@
+-- LOCK-REVIEWED: issue=AL-1184 The two DO blocks that name public.account_links and authz.memberships replace functions whose text reads those tables when they are called. The blocks themselves read and lock no table.
+--
 -- AL-1184 (Phase 21, P21-52, second part): a missionary writes down one expense
 -- they paid themselves, saves it and sends it to the reviewer (D10, D13,
 -- ADR-0099, ADR-0102). It ends at sent: nobody decides, nothing is owed, and

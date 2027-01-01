@@ -9,6 +9,7 @@ import { once } from "node:events";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
+import { expenseClaims } from "../issue-2674/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./n5-2-signed-in-checkout-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -437,6 +438,7 @@ describe.skipIf(!ADMIN_URL)("the donor account command", () => {
     await db.query("begin");
 
     try {
+      await db.query(expenseClaims.back);
       await migrate(`rollback_${validate}`);
       await migrate(`rollback_${up}`);
       await db.query("delete from authz.memberships where user_id=$1", [
@@ -445,6 +447,7 @@ describe.skipIf(!ADMIN_URL)("the donor account command", () => {
       await db.query("delete from auth.users where id=$1", [original]);
       await migrate(up);
       await migrate(validate);
+      await db.query(expenseClaims.forward);
       await db.query("commit");
     } catch (error) {
       await db.query("rollback");
