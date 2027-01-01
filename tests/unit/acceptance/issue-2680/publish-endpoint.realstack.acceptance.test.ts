@@ -28,6 +28,7 @@ import {
   typedLink,
 } from "../issue-2679/cms-harness";
 import type { CmsStack } from "../issue-2679/cms-harness";
+import { releaseState } from "./public-admission-fixture";
 import { removePictureEvidence } from "./picture-fixture";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
@@ -1557,7 +1558,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       expect(redirect.rows).toEqual([{ path: "/summer" }]);
     });
 
-    describe("AL-1355: links to a repaired or replaced address", () => {
+    describe("AL-1355: links to a repaired, replaced or withdrawn address", () => {
       const ask = async (
         selectedWebsite: string,
         method: "GET" | "POST",
@@ -1783,6 +1784,166 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         headline,
         buttonLabel: "Open",
         buttonHref,
+      });
+
+      it("AL-1357: withdrawing a page hides it in both menus and restoring a private draft leaves the menus and releases alone", async () => {
+        const site = await openWebsite();
+        const { siteId } = site;
+        await site.publishPage("Home");
+        const page = await site.publishPage("Letters");
+        const original = await pageSave(page.id);
+
+        const publishMenu = async (
+          purpose: "primary" | "footer",
+          label: string,
+        ) => {
+          const menu = await s.service.serviceCreate(s.payload, {
+            collection: "navigation",
+            data: {
+              tenant: A,
+              site: siteId,
+              purpose,
+              label: purpose,
+              items: [
+                { label: "Home", sitePath: "/" },
+                { label, page: page.id },
+              ],
+            },
+          });
+
+          s.created.push(["navigation", menu.id]);
+          const receipt = await site.publish(null, { menu });
+          const { body } = await site.stored(receipt.navigationReleaseId);
+          expect(body.items).toMatchObject([
+            { label: "Home", href: "/" },
+            { label, pageId: page.id, href: "/letters" },
+          ]);
+
+          return body;
+        };
+
+        const primary = await publishMenu("primary", "Latest letters");
+        const footer = await publishMenu("footer", "Read our news");
+
+        const editor = { ...publisherA, selectedWebsite: siteId };
+
+        const caller = createRealPgSupabaseClient(ADMIN_URL, {
+          role: "authenticated",
+          session: readRequiredRow(SESSION_SPECS.get("pub-a")),
+        });
+
+        const menus = async () => {
+          const drafts = await s.actor.actorFind(await s.reqFor(editor), {
+            collection: "navigation",
+            where: { site: { equals: siteId } },
+            sort: "purpose",
+          });
+
+          const heads = await s.admin.query(
+            "select * from public.site_release_heads where site_id=$1 and doc_kind='navigation' order by id",
+            [siteId],
+          );
+
+          return { drafts, heads: heads.rows };
+        };
+
+        const preview = async (body: unknown) => {
+          const answer = await caller.rpc("web_studio_menu_preview", {
+            p_tenant_id: A,
+            p_site_id: siteId,
+            p_body: body,
+          });
+
+          expect(answer.error).toBeNull();
+
+          return readColumn(answer.data, "menu", "items");
+        };
+
+        const checkMenus = async (visible: boolean) => {
+          const links = (label: string) => [
+            { label: "Home", href: "/" },
+            ...(visible ? [{ label, href: "/letters" }] : []),
+          ];
+
+          const top = links("Latest letters");
+          const bottom = links("Read our news");
+
+          await expect(site.visitorMenu()).resolves.toMatchObject({
+            items: top,
+            footer: { items: bottom },
+          });
+          await expect(preview(primary)).resolves.toMatchObject(top);
+          await expect(preview(footer)).resolves.toMatchObject(bottom);
+          await expect(site.follow(["/letters"])).resolves.toEqual([
+            visible ? "Letters at /letters" : "",
+          ]);
+        };
+
+        const saved = await menus();
+        expect(saved.drafts).toHaveLength(2);
+        expect(saved.heads).toHaveLength(2);
+        const live = await releaseState(s.admin, A);
+        await checkMenus(true);
+
+        await site.withdrawTo(page);
+        await checkMenus(false);
+        await expect(menus()).resolves.toEqual(saved);
+        const offline = await releaseState(s.admin, A);
+
+        expect(readColumn(offline, "releases")).toEqual(
+          readColumn(live, "releases"),
+        );
+        expect(readColumn(offline, "intents")).toEqual(
+          readColumn(live, "intents"),
+        );
+
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id: page.id,
+          data: { title: "Working copy" },
+        });
+
+        const working = await pageSave(page.id);
+        expect(working.title).toBe("Working copy");
+
+        const restored = await s.restAs(
+          editor,
+          "POST",
+          `/web-studio/api/pages/versions/${original.versionId}?draft=true`,
+          undefined,
+          {
+            extraCookie: "sb-test-user=pub-a",
+            headers: { "x-asym-web-studio-loaded-at": working.updatedAt },
+          },
+        );
+
+        expect(restored.status, JSON.stringify(restored.json)).toBe(200);
+        const current = await pageSave(page.id);
+        expect(current.title).toBe("Letters");
+        expect([original.versionId, working.versionId]).not.toContain(
+          current.versionId,
+        );
+
+        const draft = await s.restAs(
+          editor,
+          "GET",
+          `/web-studio/api/pages/${page.id}?draft=true&depth=0`,
+          undefined,
+          { extraCookie: "sb-test-user=pub-a" },
+        );
+
+        expect(draft.status, JSON.stringify(draft.json)).toBe(200);
+
+        expect(draft.json).toMatchObject({
+          id: page.id,
+          _status: "draft",
+          title: "Letters",
+        });
+
+        await checkMenus(false);
+        await expect(menus()).resolves.toEqual(saved);
+        await expect(releaseState(s.admin, A)).resolves.toEqual(offline);
       });
 
       it("a page that returns after its replacement keeps its own links and its paired menu, also from the address before its parent moved", async () => {
