@@ -22,10 +22,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const FORWARD = "supabase/migrations/20270357480560_al1357_menu_places.sql";
+const FORWARD = "supabase/migrations/20270357366835_al1357_menu_places.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357480560_al1357_menu_places.sql";
+  "supabase/migrations/rollback_20270357366835_al1357_menu_places.sql";
 
 const PLACEMENTS = "public.web_studio_menu_placements(uuid,uuid,uuid)";
 
