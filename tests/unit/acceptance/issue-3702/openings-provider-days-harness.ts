@@ -5,9 +5,9 @@ import { readRows } from "../issue-2681/postgres-result";
 import { role } from "../issue-2681/wp8a-rest2a-harness";
 import {
   GIVEN,
-  OPENING,
   disputed,
   disputesKit,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import {
   packageAt,
@@ -18,14 +18,11 @@ import {
 } from "./openings-harness";
 import { settleKit } from "./settle-message-harness";
 
-const year = Number(OPENING.slice(0, 4));
-
-export const LAST_YEAR = year - 1;
-export const BEGAN = `${year - 1}-12-20T12:00:00Z`;
-export const DECEMBER_21 = `${year - 1}-12-21T12:00:00Z`;
-export const PREVENTED = `${year - 1}-12-27T12:00:00Z`;
-export const JANUARY_2 = `${year}-01-02T12:00:00Z`;
-export const JANUARY_3 = `${year}-01-03T12:00:00Z`;
+export const BEGAN = noonFromOpening(-12);
+export const DAY_AFTER_IT_BEGAN = noonFromOpening(-11);
+export const PREVENTED = noonFromOpening(-5);
+export const SECOND_DAY = noonFromOpening(1);
+export const THIRD_DAY = noonFromOpening(2);
 
 export const withdrawn = (...days: string[]) => ({
   status: "under_review",
