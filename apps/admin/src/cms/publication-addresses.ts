@@ -97,44 +97,25 @@ export async function publicationAddresses(input: {
     }
   }
 
-  const links = new Map<string, string>();
+  const lookup =
+    paths.size > 0 || (parentId && !parentPath && current)
+      ? await readSitePageLinks(session.client, {
+          tenantId: session.tenantId,
+          siteId,
+          pageId,
+          parentId,
+          paths: [...new Set(paths.values())],
+        })
+      : undefined;
 
-  const lead = (href: string, destination: string | undefined) => {
-    const trimmed = href.trim();
-
-    const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
-      trimmed,
-    );
-
-    if (destination && parts) {
-      const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
-      links.set(href, replaced);
-      links.set(trimmed, replaced);
-    }
-  };
-
-  if (paths.size > 0 || (parentId && !parentPath && current)) {
-    const lookup = await readSitePageLinks(session.client, {
-      tenantId: session.tenantId,
-      siteId,
-      pageId,
-      parentId,
-      paths: [...new Set(paths.values())],
-    });
-
-    if (
-      parentId &&
-      !parentPath &&
-      current &&
-      lookup.unchangedParent &&
-      current.slice(current.lastIndexOf("/") + 1) === page?.slug
-    ) {
-      parentPath = current.slice(0, current.lastIndexOf("/"));
-    }
-
-    for (const [href, path] of paths) {
-      lead(href, lookup.links[path]);
-    }
+  if (
+    parentId &&
+    !parentPath &&
+    current &&
+    lookup?.unchangedParent &&
+    current.slice(current.lastIndexOf("/") + 1) === page?.slug
+  ) {
+    parentPath = current.slice(0, current.lastIndexOf("/"));
   }
 
   if (parentId && (!parentPath || parentPath === "/")) {
@@ -155,6 +136,27 @@ export async function publicationAddresses(input: {
   }
 
   const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
+  const links = new Map<string, string>();
+
+  const lead = (href: string, destination: string | undefined) => {
+    const trimmed = href.trim();
+
+    const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
+      trimmed,
+    );
+
+    if (destination && parts) {
+      const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
+      links.set(href, replaced);
+      links.set(trimmed, replaced);
+    }
+  };
+
+  for (const [href, spelling] of paths) {
+    const destination = lookup?.links[spelling];
+    const isThisPage = destination !== undefined && destination === current;
+    lead(href, isThisPage ? (path ?? destination) : destination);
+  }
 
   if (current !== "/" && path !== current) {
     for (const href of ownLinks) {

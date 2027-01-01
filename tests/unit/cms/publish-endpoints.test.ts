@@ -2756,15 +2756,17 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
   });
 
   it.each([
-    { leaves: "/old", missing: [] },
-    { leaves: "/", missing: ["/"] },
+    { leaves: "/old", link: "/old", missing: [] },
+    { leaves: "/old", link: "/first", missing: [] },
+    { leaves: "/", link: "/", missing: ["/"] },
   ])(
-    "AL-1356: a page whose own address changes takes its links to $leaves along, except links to Home",
-    async ({ leaves, missing }) => {
+    "AL-1356: a page that leaves $leaves takes its links to $link along, except links to Home",
+    async ({ leaves, link, missing }) => {
       mocks.livePages.mockReturnValue([{ doc_id: PAGE_DOC, path: leaves }]);
+      mocks.links.mockReturnValue({ "/first": "/old" });
 
       await expect(
-        heads({ version: draft([button(`${leaves}?day=one#map`)], "new") }),
+        heads({ version: draft([button(`${link}?day=one#map`)], "new") }),
       ).resolves.toMatchObject({
         plannedPath: "/new",
         missingPagePaths: missing,
