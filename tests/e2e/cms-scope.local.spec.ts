@@ -25,6 +25,8 @@ import {
   storedState,
   writeHeaders,
 } from "./helpers/cms-scope";
+import { storedNavigation } from "./helpers/web-studio-records";
+import { chooseNamedOrganization, webStudioScope } from "./helpers/web-studio";
 import { adminBaseURL } from "./base-urls";
 
 test.use({ trace: "off", serviceWorkers: "block" });
@@ -185,5 +187,61 @@ test(
       await donor.close();
       await staffB.close();
     }
+  },
+);
+
+test(
+  "a signed-in editor can stay with unsaved words or leave them behind on a website switch",
+  { tag: "@cms-local" },
+  async ({ page }) => {
+    const { A1, A2 } = scopeSites();
+    await signInToStudio(page, "staffA");
+    const original = await webStudioScope(page);
+    expect(original.website).toBe(A1.siteId);
+
+    const address = (id: string) =>
+      `${adminBaseURL}/web-studio/collections/navigation/${id}`;
+
+    const first = await storedNavigation(A1.menuId);
+    const second = await storedNavigation(A2.menuId);
+    const words = `Field letters ${randomUUID()}`;
+    await page.goto(address(A1.menuId));
+    const label = page.getByRole("textbox", { name: /^Label/ }).first();
+    await expect(label).toHaveValue(first.label);
+    await label.fill(words);
+
+    const requestSwitch = async () => {
+      await page.getByRole("button", { name: /account menu/ }).click();
+      await page.getByRole("menuitem", { name: "Switch website" }).click();
+
+      return page.getByRole("dialog").filter({
+        has: page.getByRole("heading", { name: "Leave without saving" }),
+      });
+    };
+
+    const stay = await requestSwitch();
+    await stay.getByRole("button", { name: "Stay on this page" }).click();
+    await expect(stay).toBeHidden();
+    await expect(label).toHaveValue(words);
+    expect(await webStudioScope(page)).toEqual(original);
+    const leave = await requestSwitch();
+    await leave.getByRole("button", { name: "Leave anyway" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Choose a website" }),
+    ).toBeVisible();
+    await chooseNamedOrganization(page, /Site 2|scope-partners\.localhost/);
+    expect(await webStudioScope(page)).toEqual({
+      ...original,
+      website: A2.siteId,
+    });
+    await expectNoCarryOver(page, A1, words, "website");
+    await page.goto(address(A2.menuId));
+    await expect(label).toHaveValue(second.label);
+    expect(await page.content()).not.toContain(words);
+    expect(await storedNavigation(A1.menuId)).toEqual(first);
+    expect(await storedNavigation(A2.menuId)).toEqual(second);
+    await openWebsite(page, A1);
+    await page.goto(address(A1.menuId));
+    await expect(label).toHaveValue(first.label);
   },
 );

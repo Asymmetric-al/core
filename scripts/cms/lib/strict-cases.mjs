@@ -20,6 +20,10 @@ export const requiredCases = [
     file: scopeFile,
     name: "staff edit, publish, switch organizations and lose access",
   },
+  {
+    file: scopeFile,
+    name: "a signed-in editor can stay with unsaved words or leave them behind on a website switch",
+  },
   ...[
     "copies a live page into an article draft",
     "bodyless browser deletes",
