@@ -1636,6 +1636,33 @@ test.each([true, false])(
   },
 );
 
+test.each([
+  [400, "can no longer be restored"],
+  [404, "version is no longer available"],
+  [423, "Someone else is editing this menu"],
+] as const)(
+  "keeps refusal %i readable when menu history closed before the answer",
+  async (status, message) => {
+    await openMenuVersion();
+    const gate = held();
+    network.answers.push(gate.answer);
+    await restoreMenu();
+    await closeMenuHistory();
+    gate.release(failed(status));
+    await pass(200);
+    expect(screen.getByText(new RegExp(message)).getAttribute("role")).toBe(
+      "alert",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+    await pass(100);
+    expect(
+      within(screen.getByRole("dialog")).getByRole("alert").textContent,
+    ).toContain(message);
+    await closeMenuHistory();
+    expect(screen.queryByText(new RegExp(message))).toBeNull();
+  },
+);
+
 test("returns to the original saved status when the server refuses both restores", async () => {
   await openMenuVersion();
   network.answers.push(disconnected, failed(423), failed(423));

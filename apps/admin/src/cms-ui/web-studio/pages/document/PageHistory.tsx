@@ -229,6 +229,7 @@ function focusReload(button: HTMLButtonElement | null) {
 type MenuActions = {
   select: (id?: string) => void;
   restored: () => void;
+  report: (message: string) => void;
 };
 
 function RestoreDraft({
@@ -270,6 +271,7 @@ function RestoreDraft({
     setOpen(false);
     setSaving(true);
     setError("");
+    menu?.report("");
 
     try {
       const response = menu
@@ -294,7 +296,8 @@ function RestoreDraft({
           (menu ||
             !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave))
         ) {
-          setError(
+          const report = menu?.report ?? setError;
+          report(
             await restoreProblem(response, Boolean(menu), selected, {
               busy: result?.outcome.kind === "retrying",
               unconfirmed: Boolean(result?.hasUnconfirmedSave),
@@ -311,7 +314,8 @@ function RestoreDraft({
         loadDocument(documentUrl(id), { replace: true });
       }
     } catch {
-      setError(
+      const report = menu?.report ?? setError;
+      report(
         saveAdvice({
           action: "restore",
           reason: "connection",
@@ -706,6 +710,8 @@ export function MenuHistory(status: MenuStatus) {
   const { id } = status;
   const advice = menuAdvice(status);
   const [version, setVersion] = useState<string>();
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState("");
   const [restored, setRestored] = useState(false);
   const [openedWithConflict, setOpenedWithConflict] = useState(false);
   const moved = !openedWithConflict && status.conflict === "editing_moved";
@@ -718,11 +724,15 @@ export function MenuHistory(status: MenuStatus) {
 
   return (
     <Dialog
-      onOpenChange={(open) => {
-        if (open) {
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+
+        if (next) {
           setOpenedWithConflict(Boolean(status.conflict));
         } else {
           setVersion(undefined);
+          setProblem("");
         }
       }}
     >
@@ -733,6 +743,7 @@ export function MenuHistory(status: MenuStatus) {
           </Button>
         }
       />
+      {!open && problem ? <p role="alert">{problem}</p> : null}
       {restored && status.modified && !status.conflict ? (
         <div role="alert" className="flex flex-wrap items-center gap-2">
           <p>
@@ -759,6 +770,7 @@ export function MenuHistory(status: MenuStatus) {
               "Restoring a version creates a private draft. Visitors will still see the published menu."}
           </DialogDescription>
         </DialogHeader>
+        {problem ? <p role="alert">{problem}</p> : null}
         {moved ? <p role="alert">{advice}</p> : null}
         {status.conflict === "stale_document" ? (
           <div role="alert" className="flex flex-wrap items-center gap-2">
@@ -778,7 +790,11 @@ export function MenuHistory(status: MenuStatus) {
         <History
           id={id}
           version={version}
-          actions={{ select: setVersion, restored: () => setRestored(true) }}
+          actions={{
+            select: setVersion,
+            report: setProblem,
+            restored: () => setRestored(true),
+          }}
           disabled={Boolean(advice)}
         />
       </DialogContent>
