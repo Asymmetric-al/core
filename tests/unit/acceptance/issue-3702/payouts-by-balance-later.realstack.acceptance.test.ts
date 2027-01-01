@@ -599,26 +599,19 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
       });
 
-      it("counts money that the provider keeps back as there, and shares none of it", async () => {
+      it("keeps the month open for a processor hold the books cannot explain yet", async () => {
         const books = await payoutBooks(db);
         const { org } = books;
         const { processor } = await waterAndMeals(db, books);
-        await processor.counts(heldBack(LEFT, -1000));
+        const hold = heldBack(LEFT, -1000);
+        await processor.counts(hold);
         await releaseAll(db, org);
-        await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
-        const part = byHand(ARRIVED, 5000, { status: "in_transit" });
-        await processor.pays(part, []);
-        expect(stepsIn(await payoutReview(db, org))).toStrictEqual([
-          [part.id, "payout_left", "in", null, 5000, ARRIVED],
-        ]);
-
-        await processor.counts({
-          ...heldBack(LEFT, 1000),
-          created: secondsOn(LEFT, 60),
+        await expect(atTheEndOf(db, org)).resolves.toMatchObject({
+          state: "open",
+          found: 1,
+          amount: 1000,
+          items: [{ id: hold.id, state: "movement_not_ready", amount: -1000 }],
         });
-        await releaseAll(db, org);
-        expect(stepsIn(await payoutReview(db, org))).toStrictEqual([]);
-        await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
       });
     });
   },

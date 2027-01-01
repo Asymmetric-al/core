@@ -489,7 +489,7 @@ BEGIN
                pg_catalog.bool_or(o.over) AS over
           FROM (
             SELECT c.*, c.amount = n.amount AS agrees, n.disputed,
-                   EXISTS (
+                   NOT c.of_the_cost AND EXISTS (
                      SELECT 1 FROM private.settlement_snapshot_members AS m
                       WHERE m.settlement_account_id = c.account_id
                         AND m.component_id = c.id
