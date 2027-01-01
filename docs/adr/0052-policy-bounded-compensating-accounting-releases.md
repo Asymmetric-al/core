@@ -1,7 +1,8 @@
 # Policy-bounded compensating Accounting Releases
 
 **Status:** Accepted (founder ruling, Phase 20 grill session — D11; amended 2026-12-22 by
-[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md) and 2027-01-01 by
+[ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md))
 
 Phase 20 corrects released accounting only through a new, source- and
 cause-linked **Compensating Accounting Release**. The original Accounting
@@ -31,6 +32,12 @@ retains the artifact lane when direct delivery is unavailable. Asym never
 changes provider lock settings, stores a close password, or determines GAAP
 materiality. Unless the books are Native it also never prepares financial-statement
 restatements or becomes the general ledger.
+
+**Amendment, 2027-01-01 ([ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md)).**
+For online giving, an operation keeps its provider key only for a limited time. After a
+definite refusal, and in Xero after 5 minutes, it needs a new one. The OpenSpec change
+[`add-accounting-exports-reconciliation`](../../openspec/changes/add-accounting-exports-reconciliation/proposal.md)
+has the rules.
 
 **Amendment, 2026-12-22 ([ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md)).**
 For a Legal Entity whose books are Native, Core's ledger holds the period locks

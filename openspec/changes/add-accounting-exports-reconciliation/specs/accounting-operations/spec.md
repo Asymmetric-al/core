@@ -621,7 +621,7 @@ Every entry MUST carry a reference of at most 21 characters that is unique in th
 
 ### Requirement: An Online Giving Entry With Too Many Lines Is Split By Whole Funds
 
-Work with more lines than the certified limit MUST be split by whole Funds before the plan is frozen, and each part MUST balance by itself.
+Work with more lines than the certified limit MUST be split by whole Funds before the plan is frozen. Each part MUST balance by itself, and all parts MUST carry the same day.
 
 #### Scenario: An entry would have too many lines
 
@@ -629,6 +629,7 @@ Work with more lines than the certified limit MUST be split by whole Funds befor
 - WHEN its plan is compiled
 - THEN it becomes several numbered entries, and no Fund is divided between them
 - AND each entry balances by itself, and together they equal the whole
+- AND all of them are dated the day of the latest fact in the whole
 
 ### Requirement: A Xero Entry Is Sent As Posted
 
@@ -742,15 +743,15 @@ In QuickBooks Online, a payout that fails or is reversed after its entry was sen
 
 ### Requirement: Setup Confirms What Stripe Balance Holds
 
-Before Core posts online giving to an outside company, and at every change of books, an authorized person MUST confirm the amount of Stripe balance in its three parts: at the processor, on its way, and open disputes. Setup MUST list the gifts that the other owner has already booked, and Core MUST leave them out.
+Before Core posts online giving to an outside company, and at every change of books, an authorized person MUST confirm the amount of Stripe balance in its three parts: at the processor, on its way, and open disputes. This amount MUST NOT hold anything that the other owner books.
 
-#### Scenario: The other owner booked the first payout
+#### Scenario: The other owner books the first payout
 
-- GIVEN Core starts on 1 November, and the other connector has booked the payout
-  of 2 November with its gifts of 300.00 from 31 October and 200.00 from 1
-  November
+- GIVEN Core starts on 1 November, the processor holds 300.00 on 31 October, and
+  the other connector books that money only with the payout of 2 November
 - WHEN setup is confirmed
-- THEN both gifts stand on the list, and Core sends neither them nor that payout
+- THEN the confirmed amount does not hold the 300.00, because no entry from Core
+  would ever clear it
 
 #### Scenario: The other owner did not book the first payout
 
@@ -767,6 +768,25 @@ Before Core posts online giving to an outside company, and at every change of bo
 - WHEN the amount of Stripe balance is confirmed
 - THEN the 500.00 stands as on its way and not as at the processor
 - AND the arrival on 2 October brings on its way to zero
+
+### Requirement: Core Leaves Out What The Other Owner Books
+
+Setup MUST list everything that the other owner has booked or will book with its payouts: gifts, fees, refunds, dispute results, and the payouts themselves. Core MUST NOT send any of it, and the amount that Stripe balance should hold at the end of a month MUST leave it out.
+
+#### Scenario: The other owner's payout has gifts and a fee
+
+- GIVEN Core starts on 1 November, and the other connector books the payout of 2
+  November with gifts of 300.00 from 31 October and 200.00 from 1 November, and
+  with the fee of 6.10 for the second gift
+- WHEN November is released
+- THEN Core sends neither of the gifts, nor the fee, nor that payout
+
+#### Scenario: The other owner's last payout crosses the end of a month
+
+- GIVEN Core starts on 28 November, and the other connector books its last payout
+  on 2 December with 80.00 from gifts of 29 November
+- WHEN staff open the page for November
+- THEN what Stripe balance should hold on 30 November does not include the 80.00
 
 ### Requirement: A Lost Answer Is Looked Up First
 
@@ -867,7 +887,7 @@ The check for later changes in Xero MUST recognize that a journal Core sent was 
 
 ### Requirement: Provider Data Is Deleted After A Disconnect
 
-After a disconnect Core MUST revoke the access first and then delete the key. Within 30 days it MUST delete the names, lists and texts that came from the provider. It MUST keep the company's ID or its fingerprint, the IDs inside what it sent and inside pinned versions, and its own record of each entry. This is a working default, to be confirmed by a lawyer before the first real customer.
+After a disconnect Core MUST revoke the access first and then delete the key. Within 30 days it MUST delete the names, lists and texts that came from the provider. It MUST keep the company's ID or its fingerprint, the IDs inside pinned versions, and its own record of what it sent, packages for import with the names inside them included. This is a working default, to be confirmed by a lawyer before the first real customer.
 
 #### Scenario: The provider cannot be reached
 
@@ -880,8 +900,8 @@ After a disconnect Core MUST revoke the access first and then delete the key. Wi
 #### Scenario: Thirty days have passed
 
 - WHEN a search runs over all tables 30 days after the disconnect
-- THEN it finds no company name, no list of accounts, classes or tracking, and no
-  text read back
+- THEN outside the packages that Core made, it finds no company name from the
+  provider, no list of accounts, classes or tracking, and no text read back
 - AND Core still has what it sent, the entry's number, the time, the result
   "agreed", and a fingerprint of what it read
 

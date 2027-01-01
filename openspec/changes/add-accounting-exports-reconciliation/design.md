@@ -396,7 +396,7 @@ read-before-retry after uncertainty, exact provider identity, exact readback,
 and later drift detection. An HTTP success or batch response is not sufficient
 proof. Reading from a provider stops after 10 seconds. A write waits longer than the
 provider's own limit, which is
-[45 seconds at QuickBooks Online](https://developer.intuit.com/app/developer/qbo/docs/learn/limits-and-throttles),
+[45 seconds at QuickBooks Online](https://developer.intuit.com/app/developer/qbo/docs/release-notes/general-release-notes),
 because a write can still succeed after Core stops waiting. Staff-mediated packages
 derive from the same plan, have immutable exact bytes and control totals while
 retained, and are Ready to import only for a current, unquarantined

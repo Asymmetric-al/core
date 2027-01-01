@@ -62,7 +62,8 @@ change has each of them with amounts.
    bookkeeper's bank line, coded to Stripe balance, is the entry and the named posting
    owner. The month's page lists the expected deposits and returns.
 7. **Start and change of books.** A person confirms the three parts of Stripe balance
-   and the gifts that the other owner has already booked.
+   and everything that the other owner books: gifts, fees, refunds, dispute results and
+   payouts. Core leaves all of it out.
 8. **Sending.** Each entry has a short unique reference and a link to the release, and
    no donor's name. Xero journals are sent as posted. After a lost answer Core looks for
    the entry first. When the facts stay unclear, a person decides.
@@ -117,3 +118,4 @@ Each clause below is edited in its own file. The rest of each record stands.
 | [ADR-0046](./0046-bounded-provider-native-posting-profiles.md)             | Journal entries are the recipe for online giving, and not only for exceptional work    |
 | [ADR-0048](./0048-tenant-owned-capability-certified-qbo-carrier-plans.md)  | A journal entry is a certified recipe for online giving. Falling back to one is barred |
 | [ADR-0049](./0049-tenant-owned-capability-certified-xero-carrier-plans.md) | The same for the Manual Journal                                                        |
+| [ADR-0052](./0052-policy-bounded-compensating-accounting-releases.md)      | For online giving, a provider key is kept for a limited time only                      |
