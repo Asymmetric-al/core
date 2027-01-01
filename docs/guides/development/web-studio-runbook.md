@@ -179,37 +179,52 @@ umask 077
 node scripts/cms/check-page-tree.mjs "$inventory" > "$report"
 ```
 
-The read-only snapshot lists every flat Page and its latest claim, replaced
-stored spellings, release history, reserved routes, literal links in stored
-pages, latest versions and releases, and draft and released menu references.
-A link source includes its document or release and occurrence. Full external
-URLs and query strings stay out of the report. Matching is exact within each
-tenant, website and locale. A mapped claim records ownership for review and
-grants no permission to serve or redirect it.
+The check asks whether each address will have one owner on its website, in
+its organization and language. It reads all organizations in one snapshot,
+including closed ones. It lists the latest draft for each Page, replaced
+stored spellings, released addresses, reserved routes and the static or
+legacy addresses you supplied. A mapping grants no permission to serve or
+redirect a page.
+
+**Links never stop the upgrade.** The report lists nonblank links from
+stored pages, latest versions, draft menus and live releases. It skips links
+in past releases but keeps their page addresses. It counts external, email,
+phone and same-page links separately. It matches other links to a page ID
+or an exact address on the list, ignoring queries and fragments. An
+`unassigned` link can point to a file, a screen or a missing page. Have the
+editor check it separately. The check does not test where a visitor lands.
+External URLs and query strings stay out of the report.
 
 Compare `pages` with the Page count and `counts` by kind with the source
 inventory. The disposition counts in `totals` must sum to `totals.total` and
-the length of `claims`. External websites, email, telephone, same-page
-fragments and fixed screens count separately. Internal links are matched
-without queries or fragments.
+the length of `claims`. Stop if the counts disagree.
 
-- Exit 0 means no blocking findings. Keep the full `unassigned` list with
-  the report. It includes disputed history with no live owner and unresolved
-  links in past releases. Leave those claims unassigned. Never edit immutable
-  releases or infer a redirect.
-- Exit 1 means stop. The full `blocking` list contains the quarantined claims.
-  Resolve competing drafts, multiple live owners, unknown scope, missing or
-  conflicting latest versions and broken links in current drafts, menus or
-  live releases. Correct names and links through the owning editor or publish
-  a corrected release. Never choose by row age or ID. Repeat the paused check.
-- Exit 2 means the inventory could not be proved. Check the target, read
-  privileges, migration state and input file. An incomplete report cannot
-  authorize an upgrade.
+- **Exit 0** allows the upgrade. Keep the `unassigned` list. Past addresses
+  can appear there for deleted pages, disputed ownership without a live
+  owner, another language, invalid or reserved paths, former home pages and
+  page kinds other than standard pages and articles. Never edit a past
+  release or infer a redirect. History alone cannot reserve `/`.
+- **Exit 1** means stop. Resolve every address in `blocking` using the steps
+  below, then repeat the check with writes paused.
+- **Exit 2** means there is no complete inventory. Verify the target, read
+  access, flat schema and legacy JSON. If the upgrade has started, use the
+  pre-upgrade backup for rehearsal. If the inventory exceeds the output
+  limit, have the release engineer arrange a complete read before retrying.
+  Never trim the input or accept a partial report.
 
-Keep writes paused through the release job. Compare resulting addresses and
-menu destinations with the saved report before resuming writes. If they
-disagree, stop and use the release recovery procedure. The tree rollback
-does not undo renamed addresses.
+| Reason for stopping                                                                            | What to do                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Competing drafts, another live owner or disputed history                                       | Keep the live owner's address. Have editors choose distinct unused addresses for competing drafts. If several pages held the address and none is live, leave it unused.                  |
+| Another page reserved the address, or this page already left it                                | Give the draft a fresh address or keep its current one. The head path takes precedence, then the last eligible release if the head has no path. Withdrawal does not free an old address. |
+| Missing, invalid or reserved address                                                           | Save a valid, unused flat address through the editor. Publish the correction if the bad address is live.                                                                                 |
+| No declared legacy owner or conflicting destination                                            | Verify the website, exact path and Page ID in the input. Declare retirement only for a valid unused route that the website owner has retired.                                            |
+| Unknown website, wrong language or version from another website                                | Correct the input or have the data owner verify the organization, website and English page records. Resolve live releases in other languages before retrying.                            |
+| Missing page, missing or multiple latest versions, multiple live owners or unmatched live head | Have the data owner reconcile the page, versions and live release with the backup. Never pick a winner by age or ID.                                                                     |
+
+Keep writes paused through the release job. Compare the resulting address
+owners with the saved report before resuming writes. If they disagree, stop
+and use the release recovery procedure. The tree rollback does not undo
+renamed addresses.
 
 #### Reversing the media upgrade
 
