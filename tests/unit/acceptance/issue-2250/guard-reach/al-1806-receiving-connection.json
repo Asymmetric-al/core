@@ -1,0 +1,27 @@
+{
+  "reasons": [
+    "AL-1806 (20270357366822): the receiving side of an organization's Resend connection is kept by commands of the guard, which run only for an administrator of that organization. The functions listed here are postgres-owned invokers with an empty search path, except private.mail_receiving_elsewhere and private.mail_receiving_held. They run with the guard's rights, on the six new receiving tables, whose policies admit the entered organization only, on private.mail_receiving_sources, which names no organization, and on tables the guard already reads. private.mail_receiving_elsewhere is a postgres-owned SECURITY DEFINER function with an empty search path, because one Resend account may take the mail of one organization only, and the guard cannot see another organization. It refuses any organization but the entered one, answers true or false and names nobody. private.mail_receiving_held is one too, because the guard does not read private.mail_event_holds: it refuses any organization but the entered one and answers how many messages of that organization are on hold and since when."
+  ],
+  "entries": [
+    "private.asked_in_time(timestamp with time zone) EXECUTE",
+    "private.drop_receiving_lookups(uuid) EXECUTE",
+    "private.end_receiving_lookup(uuid,integer,uuid) EXECUTE",
+    "private.end_receiving_secrets(uuid,text,text,text,integer) EXECUTE",
+    "private.last_good_receiving_check(uuid,integer) EXECUTE",
+    "private.lock_mail_receiving(uuid) EXECUTE",
+    "private.mail_on_shared_path(uuid,text) EXECUTE",
+    "private.mail_receiving_connections(uuid) EXECUTE",
+    "private.mail_receiving_domain_records(uuid,uuid,text) EXECUTE",
+    "private.mail_receiving_domains(uuid,integer) EXECUTE",
+    "private.mail_receiving_elsewhere(uuid,text[],text[]) EXECUTE",
+    "private.mail_receiving_held(uuid) EXECUTE",
+    "private.mail_receiving_impact(uuid) EXECUTE",
+    "private.mail_receiving_now(uuid) EXECUTE",
+    "private.mail_receiving_reviewed(uuid,jsonb) EXECUTE",
+    "private.mail_receiving_sent(uuid,text) EXECUTE",
+    "private.note_moved_domains(uuid,uuid,text) EXECUTE",
+    "private.note_receiving_change(uuid,uuid,text,jsonb) EXECUTE",
+    "private.owe_receiving_lookup(uuid,integer,timestamp with time zone) EXECUTE",
+    "tenant_guard.require_receiving_administrator(uuid,uuid,uuid) EXECUTE"
+  ]
+}

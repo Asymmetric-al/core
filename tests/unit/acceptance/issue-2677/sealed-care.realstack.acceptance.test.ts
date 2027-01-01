@@ -22,6 +22,7 @@ import {
   leftovers,
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
+import { RECEIVING_NEWEST_FIRST } from "../issue-2681/support-address-migrations";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   actAs,
@@ -55,6 +56,8 @@ const LATEST_SUPPORT = [
   "20270357366795_al1668_support_cover.sql",
   "20270357366796_al1835_recorded_requests.sql",
   "20270357366798_al1668_unassigned_conversations.sql",
+  "20270357366811_al1668_cover_refuses_first.sql",
+  ...RECEIVING_NEWEST_FIRST.toReversed(),
 ];
 
 const TABLES = [

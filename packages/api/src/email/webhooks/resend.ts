@@ -15,11 +15,17 @@ import { z } from "zod";
 
 import type { requestWorkflowDispatch } from "../../workflows/ledger";
 import { withoutAddress } from "../address";
-import { MAIL_RECORD_MARK, mailClient } from "../gateway";
+import { mailClient } from "../gateway";
 import {
   dispatchInboundMessage,
   storeInboundMessage,
 } from "../inbound-delivery";
+import {
+  deliveryEventOf,
+  isRecordMarked,
+  messageIdOf,
+  tagValue,
+} from "./mail-event";
 
 type JsonRecord = JsonObject;
 
@@ -271,36 +277,6 @@ function extractTenantId(event: ResendWebhookEnvelope): string | null {
   return null;
 }
 
-function tagValue(eventData: JsonRecord, name: string): string | null {
-  const tags = eventData.tags;
-
-  if (Array.isArray(tags)) {
-    for (const tag of tags) {
-      if (isJsonRecord(tag) && asString(tag.name) === name) {
-        return asString(tag.value);
-      }
-    }
-
-    return null;
-  }
-
-  return isJsonRecord(tags) ? asString(tags[name]) : null;
-}
-
-function isRecordMarked(eventData: JsonRecord): boolean {
-  return tagValue(eventData, MAIL_RECORD_MARK.name) === MAIL_RECORD_MARK.value;
-}
-
-function eventRecipients(eventData: JsonRecord): string[] {
-  if (Array.isArray(eventData.to) && eventData.to.length > 0) {
-    return eventData.to.map((entry) => asString(entry) ?? "");
-  }
-
-  const email = asString(eventData.email);
-
-  return email ? [email] : [];
-}
-
 async function applyEvent(
   supabaseAdmin: AdminSupabaseClient,
   event: JsonRecord,
@@ -339,42 +315,18 @@ async function applyOutboundEvent(
   },
 ): Promise<NextResponse> {
   const { event, eventData, messageId } = input;
-  const bounce = isJsonRecord(eventData.bounce) ? eventData.bounce : {};
   const context = { eventType: event.type, messageId };
 
-  const eventPayload: JsonRecord = {
-    message_id: messageId,
-    type: event.type,
-    occurred_at: input.occurredAt,
-    event_id: input.eventId,
-    legacy_event_id: input.olderEventId,
-    recipients: eventRecipients(eventData),
-    bounce_type: asString(bounce.type) ?? asString(eventData.type),
-    bounce_sub_type: asString(bounce.subType),
-    reason: withoutAddress(
-      asString(bounce.message) ??
-        (Array.isArray(bounce.diagnosticCode)
-          ? asString(
-              bounce.diagnosticCode
-                .filter((code): code is string => typeof code === "string")
-                .join(" "),
-            )
-          : null) ??
-        asString(eventData.reason),
-    ),
-  };
-
-  const rfcMessageId = asString(eventData.message_id);
-
-  if (rfcMessageId) {
-    eventPayload.rfc_message_id = rfcMessageId;
-  }
-
-  if (event.type === "email.failed" && isJsonRecord(eventData.failed)) {
-    eventPayload.failure_reason = asString(eventData.failed.reason);
-  }
-
-  const answer = await applyEvent(supabaseAdmin, eventPayload, context);
+  const answer = await applyEvent(
+    supabaseAdmin,
+    {
+      ...deliveryEventOf(event),
+      occurred_at: input.occurredAt,
+      event_id: input.eventId,
+      legacy_event_id: input.olderEventId,
+    },
+    context,
+  );
 
   if (answer.held === true) {
     if (messageId && isRecordMarked(eventData)) {
@@ -451,17 +403,6 @@ async function applyOutboundEvent(
       resolutionSource: "record",
     },
     { status: 200 },
-  );
-}
-
-function extractMessageId(event: ResendWebhookEnvelope): string | null {
-  const data = getEventData(event);
-
-  return (
-    asString(data.resend_message_id) ??
-    asString(data.email_id) ??
-    asString(data.message_id) ??
-    null
   );
 }
 
@@ -786,7 +727,7 @@ export async function processResendWebhook(
   }
 
   const eventData = getEventData(event);
-  const messageId = extractMessageId(event);
+  const messageId = messageIdOf(eventData);
 
   const olderEventId =
     extractEventId(event) ??

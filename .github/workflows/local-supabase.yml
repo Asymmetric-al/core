@@ -488,6 +488,7 @@ jobs:
           tests/e2e/auth-donor-account-addresses.spec.ts
           tests/e2e/auth-donor-email-sign-in.spec.ts
           tests/e2e/auth-separate-donor-logins.spec.ts
+          tests/e2e/auth-support-address.spec.ts
           tests/e2e/auth-support-reply.spec.ts
           tests/e2e/auth-support-cover.spec.ts
           tests/e2e/auth-support-request.spec.ts

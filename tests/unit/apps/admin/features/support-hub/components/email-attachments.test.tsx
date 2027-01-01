@@ -87,6 +87,46 @@ test("shows sizes but never opens unverified attachment destinations", () => {
   expect(screen.queryByRole("link")).toBeNull();
 });
 
+test.each([
+  [1, "1 attachment found"],
+  [3, "3 attachments found"],
+  [null, "Attachments found"],
+])(
+  "says that a received message has no text and how many files came: %s",
+  (inboundAttachmentCount, found) => {
+    render(
+      <EmailMessage
+        message={message({
+          body: { json: null, html: "<div>&nbsp;<br></div>", text: " " },
+          inboundEmailId: "inbound-1",
+          inboundAttachmentStatus: "available",
+          inboundAttachmentCount,
+        })}
+      />,
+      { wrapper: supportQueries().staffWrapper },
+    );
+
+    expect(screen.getByText("This message has no text.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(found);
+  },
+);
+
+test.each([
+  [
+    "words only in its HTML",
+    { body: { json: null, html: "<p>See the photo</p>", text: "" } },
+  ],
+  [
+    "words only in its plain text",
+    { body: { json: null, html: "<p></p>", text: "See the photo" } },
+  ],
+  ["been written here", { direction: "outbound" as const }],
+])("does not say so of a message that has %s", (_case, overrides) => {
+  showMessage(<EmailMessage message={message(overrides)} />);
+
+  expect(screen.queryByText("This message has no text.")).toBeNull();
+});
+
 function threadWith(status: SupportMessage["inboundAttachmentStatus"]) {
   return Response.json({
     messages: [

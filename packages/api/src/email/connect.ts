@@ -15,12 +15,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { extractEmailAddress } from "./address";
-import { encryptResendApiKey } from "./crypto";
+import { encryptResendApiKey, fingerprintOf } from "./crypto";
+import { KEY_READS_MAIL, receivingCaller } from "./receiving/administrator";
+import { disconnectDecisionSchema, NO_RECEIVING } from "./receiving/answers";
+import type { ReceivingCaller } from "./receiving/administrator";
 import type {
   ResendConnectAnswer,
   ResendConnectionStateAnswer,
 } from "./resend-answers";
-import { recordVerifiedProviderFacts } from "./sender-secrets";
+import { receivingMail, recordVerifiedProviderFacts } from "./sender-secrets";
 import {
   disconnectTenantEmailSettings,
   isTenantEmailSettingsStorageUnavailable,
@@ -28,7 +31,12 @@ import {
   upsertTenantEmailSettings,
 } from "./settings-store";
 import type { TenantEmailSettingsRow } from "./settings-store";
-import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
+import {
+  ApiHttpError,
+  ensureJsonBody,
+  logApiError,
+  readJsonBodyOrNull,
+} from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 function provenInboundDomain(
@@ -164,6 +172,14 @@ function warningsForInboundRecovery(
   return [];
 }
 
+async function checkReceivingAgain(caller: ReceivingCaller): Promise<void> {
+  try {
+    await receivingMail.check(caller);
+  } catch (error) {
+    logApiError("email.connect.check_receiving", error);
+  }
+}
+
 const ADMINISTRATOR = { tenantAdministrator: true } as const;
 
 export const GET = withOperation(async ({ sessionClient }) => {
@@ -265,6 +281,18 @@ export const GET = withOperation(async ({ sessionClient }) => {
 export function createConnectHandler(validate: typeof validateResendApiKey) {
   return withOperation(async ({ auth, request, sessionClient }) => {
     const body = connectResendSchema.parse(await ensureJsonBody(request));
+    const caller = receivingCaller(auth);
+
+    if (await receivingMail.isReceivingKey(caller, body.apiKey)) {
+      return NextResponse.json(
+        {
+          success: false,
+          sendReady: false,
+          error: KEY_READS_MAIL,
+        } satisfies ResendConnectAnswer,
+        { status: 422 },
+      );
+    }
 
     const validation = await validate(body.apiKey, {
       defaultFromEmail: body.defaultFromEmail,
@@ -311,6 +339,7 @@ export function createConnectHandler(validate: typeof validateResendApiKey) {
         replyToEmail: body.replyToEmail,
         encryptedApiKey: encryptResendApiKey(body.apiKey),
         apiKeyHint: getApiKeyHint(body.apiKey),
+        apiKeyFingerprint: fingerprintOf(body.apiKey.trim()),
       });
 
       if (!saved.connection_verified_at) {
@@ -352,6 +381,10 @@ export function createConnectHandler(validate: typeof validateResendApiKey) {
       warnings = [...warnings, getStorageUnavailableWarning()];
     }
 
+    if (persisted) {
+      await checkReceivingAgain(caller);
+    }
+
     return NextResponse.json(
       {
         success: true,
@@ -376,26 +409,37 @@ export function createConnectHandler(validate: typeof validateResendApiKey) {
 
 export const POST = createConnectHandler(validateResendApiKey);
 
-export const DELETE = withOperation(async ({ auth, sessionClient }) => {
-  let persisted = true;
+export const DELETE = withOperation(
+  async ({ auth, sessionClient, request }) => {
+    const decision = disconnectDecisionSchema.parse(
+      (await readJsonBodyOrNull(request)) ?? NO_RECEIVING,
+    );
 
-  try {
-    await disconnectTenantEmailSettings(sessionClient, auth.tenantId);
-  } catch (error) {
-    if (!isTenantEmailSettingsStorageUnavailable(error)) {
-      throw error;
+    let persisted = true;
+
+    try {
+      await disconnectTenantEmailSettings(
+        sessionClient,
+        auth.tenantId,
+        decision,
+      );
+    } catch (error) {
+      if (!isTenantEmailSettingsStorageUnavailable(error)) {
+        throw error;
+      }
+
+      persisted = false;
     }
 
-    persisted = false;
-  }
-
-  return NextResponse.json(
-    {
-      success: true,
-      connected: false,
-      sendReady: false,
-      persisted,
-    } satisfies ResendConnectionStateAnswer,
-    { status: 200 },
-  );
-}, ADMINISTRATOR);
+    return NextResponse.json(
+      {
+        success: true,
+        connected: false,
+        sendReady: false,
+        persisted,
+      } satisfies ResendConnectionStateAnswer,
+      { status: 200 },
+    );
+  },
+  { ...ADMINISTRATOR, freshProof: true },
+);

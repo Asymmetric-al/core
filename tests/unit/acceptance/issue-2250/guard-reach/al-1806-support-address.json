@@ -1,0 +1,36 @@
+{
+  "reasons": [
+    "AL-1806 (20270357366828): a tenant administrator sets up an email address for a Support inbox. Five helpers are postgres-owned invokers: they run with the guard's rights and read or lock only what the guard already reads or locks, and the two new private tables. private.hold_support_settings checks again, under the lock, that the caller is still a tenant administrator. private.support_address_signs_in runs as its owner, because the guard may not read logins: it refuses every organization but the one entered and answers only yes or no about one address.",
+    "AL-1806 (20270357366829): the address is registered and its mail is kept. The nine helpers are postgres-owned invokers over the private setup tables, the inboxes and the answers of the owners of the email connection, the proofs and the older routes. private.support_address_reserved, listed with 20270357366820, gets its real body here: it runs as its owner, filters on the organization in its argument and answers only yes or no.",
+    "AL-1806 (20270357366830): Support keeps mail that has no certain place yet. The seven helpers are postgres-owned invokers: they run with the guard's rights over the new private table, the setup tables, the Support messages and the answers of the owners of the signed address, the reply checks and the older routes, and each filters on the organization in its argument.",
+    "AL-1806 (20270357366831): an address goes live. The four helpers are postgres-owned invokers: they run with the guard's rights over the setup tables, the cover, the sender settings, the mail in review and the answers of the owners of the email connection and the proofs, and each filters on the organization in its argument. The guard may now change the address and the sender of an inbox, and nothing else of it, through a policy that keeps it inside the organization entered. private.keep_live_support_address refuses to change the address of an inbox that a setup made live."
+  ],
+  "entries": [
+    "private.hold_support_settings(tenant_guard.command_context) EXECUTE",
+    "private.support_address_asked(uuid,uuid,jsonb) EXECUTE",
+    "private.support_address_conflict(uuid,uuid,text,text) EXECUTE",
+    "private.support_address_forwards(uuid,text,text) EXECUTE",
+    "private.support_address_generation(uuid,uuid) EXECUTE",
+    "private.support_address_goes_to(uuid,text) EXECUTE",
+    "private.support_address_inbox(uuid,text) EXECUTE",
+    "private.support_address_is_canonical(text) EXECUTE",
+    "private.support_address_plan(private.support_address_setups,text) EXECUTE",
+    "private.support_address_proof(uuid,text,text,uuid,integer) EXECUTE",
+    "private.support_address_setup_list(uuid,uuid) EXECUTE",
+    "private.support_address_signs_in(uuid,text) EXECUTE",
+    "private.support_address_target(uuid,text) EXECUTE",
+    "private.support_address_unmet(private.support_address_setups) EXECUTE",
+    "private.support_default_sender(uuid) EXECUTE",
+    "private.support_held_mail(uuid) EXECUTE",
+    "private.support_mail_check(uuid,uuid) EXECUTE",
+    "private.support_mail_evidence(uuid,uuid) EXECUTE",
+    "private.support_mail_repeats(public.email_inbound_messages,text) EXECUTE",
+    "private.support_older_addresses(uuid) EXECUTE",
+    "private.support_older_mail(private.support_address_setups,timestamp with time zone) EXECUTE",
+    "private.support_older_mail_inboxes(uuid,text[],timestamp with time zone,text[]) EXECUTE",
+    "private.support_owns_address(uuid,text) EXECUTE",
+    "private.support_receiving_domains(uuid) EXECUTE",
+    "private.support_reserved_addresses(uuid) EXECUTE",
+    "private.support_route_proof_problem(uuid,uuid,text) EXECUTE"
+  ]
+}

@@ -368,6 +368,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "partners",
     source: "code",
   },
+  "system_messages.reply.manage": {
+    label: "Check reply addresses",
+    description:
+      "Confirm a mailbox with a code, and test an address that people answer to. This right does not change where mail goes.",
+    domain: "system_messages",
+    source: "code",
+  },
 } as const satisfies Record<string, CapabilityMeta>);
 
 export type Capability = keyof typeof CAPABILITY_REGISTRY;

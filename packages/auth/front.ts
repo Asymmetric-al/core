@@ -47,6 +47,7 @@ export const STAFF_EXEMPT_PATHS = [
   "/api/webhooks/stripe-connect",
   "/api/webhooks/stripe-payment-events",
   "/api/email/webhooks/resend",
+  "/api/email/webhooks/resend/connection",
   "/api/inngest",
   "/eve/v1/github",
 ] as const;

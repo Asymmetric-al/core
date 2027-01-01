@@ -442,6 +442,7 @@ describe.skipIf(!ADMIN_URL)(
         const org = await oneEntityTenant(db);
         await publish(db, org.finance, org.entity, "activity_only");
         const kept = await versionsOf(org.tenant);
+        await db.query("SET LOCAL search_path = ''");
         const before = await catalogOf(db);
 
         for (const name of undoing(filesFrom(FILE))) {

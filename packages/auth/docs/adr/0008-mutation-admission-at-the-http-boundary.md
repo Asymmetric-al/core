@@ -62,3 +62,15 @@ routes answer `{ error }`.
    the exception for a file sent to the import route in
    [#2557](https://github.com/Asymmetric-al/core/issues/2557)
    ([#2558](https://github.com/Asymmetric-al/core/issues/2558), 2026-12-26).
+
+5. **All receiving connections share one exact address, and the id of the
+   connection stands in the query.** An organization's own Resend account calls
+   `/api/email/webhooks/resend/connection?id=<id>`. `signedRoutes` in
+   `mutation-admission.ts`, `STAFF_EXEMPT_PATHS` in `front.ts` and the rewrites
+   in `apps/admin/vercel.json` hold exact paths only. With the id in the path,
+   each of the three would need a pattern, and a pattern also admits addresses
+   that nobody wrote down. The id is no secret and proves nothing: it says whose
+   signing secret to try, and the signature over the raw body decides
+   (`packages/api/src/email/receiving/ingress.ts`). As at the other signed
+   routes, a call without an origin passes only when it carries no cookie
+   ([#1806](https://github.com/Asymmetric-al/core/issues/1806), 2026-12-30).

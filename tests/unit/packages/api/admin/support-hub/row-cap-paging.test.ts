@@ -1739,6 +1739,7 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
       tenant_id: TENANT,
       id: message.inbound_email_id,
       attachment_retrieval_status: "available",
+      attachment_count: 2,
     }));
 
     const listed = await inTenant(
@@ -1763,7 +1764,9 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     );
     expect(
       listed.filter(
-        (message) => message.inboundAttachmentStatus === "available",
+        (message) =>
+          message.inboundAttachmentStatus === "available" &&
+          message.inboundAttachmentCount === 2,
       ),
     ).toHaveLength(1100);
   });

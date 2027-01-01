@@ -9,6 +9,8 @@ import { cleanup, render } from "@testing-library/react";
 import { Activity } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import type { UnreadMailReason } from "@asym/api/admin/workflows/summaries-answers";
+
 import WorkflowsPageClient from "../../../../../apps/admin/app/(app)/workflows/page-client";
 
 export const navigation = { params: new URLSearchParams(), replace: vi.fn() };
@@ -132,6 +134,7 @@ export function workflowAnswer(
   tenantId = "tenant-1",
   history?: unknown[],
   routingUnavailable?: true,
+  reason?: UnreadMailReason,
 ) {
   const { inboundRetry, ...row } = email;
   const summaries = history ?? [row];
@@ -146,6 +149,7 @@ export function workflowAnswer(
               inboundEmailRowId: email.subjectId,
               failedDispatchRequestId: email.dispatchRequestId,
               kind: inboundRetry,
+              reason,
             },
           ]
         : [],

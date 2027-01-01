@@ -349,7 +349,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     });
   });
 
-  it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator of each organization; the route can neither read the stored key nor call the service-role store, so it answers that recovery is pending and the dispatch recovery scan recovers the replies, which the fixture runs after each connect, and the incomplete notice is read from the connection's next read; since fix W7 the scan runs at the current time, with no grace period to step past)", async () => {
+  it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator of each organization; the route can neither read the stored key nor call the service-role store, so it answers that recovery is pending and the dispatch recovery scan recovers the replies, which the fixture runs after each connect, and the incomplete notice is read from the connection's next read; since fix W7 the scan runs at the current time, with no grace period to step past; since AL-1806 the route first asks the service-role store whether the typed key is one that reads arriving mail, so that one more command is allowed)", async () => {
     const mine = randomUUID();
     const theirs = randomUUID();
     const separate = randomUUID();

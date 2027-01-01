@@ -81,6 +81,7 @@ error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 | `imports.reverse`                        | imports             | Phase 30, P30-F05 (AL-2548)          |
 | `imports.switch`                         | imports             | Phase 30, P30-F05 (AL-2548)          |
 | `partners.add`                           | partners            | D-16 ruling on Add Partner (AL-2678) |
+| `system_messages.reply.manage`           | system_messages     | Phase 17, reply challenge (AL-1806)  |
 | `eve.manage`                             | eve                 | No holder since AL-2910 (ADR-0241)   |
 
 ## Bundles
@@ -101,7 +102,7 @@ reproduces the incumbent tiers less the retired CRM posting atom (3 / 5 / 8 /
 | `staff_development`     | `web_studio.edit`, `updates.review` + `donor_care` + `web_studio.publish`                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `staff_hr`              | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `staff_member_care`     | `web_studio.edit`, `updates.review` + `donor_care` + `care.access`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `tenant_administration` | `people.manage_members`, `people.erase`, `sites.manage`, `payments.manage_account`, `web_studio.publish`, `safety.restrict_publication`, `imports.commit`, `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `accounting.release`, `accounting.adjust_closed_periods`, `accounting.open_closed_periods`, `workspace_guide.manage`, `workspace_resources.manage`, `field_accounts.view`, `field_accounts.view_assignments`, `field_accounts.manage_assignments`                                                 |
+| `tenant_administration` | `people.manage_members`, `people.erase`, `sites.manage`, `payments.manage_account`, `web_studio.publish`, `safety.restrict_publication`, `imports.commit`, `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `accounting.release`, `accounting.adjust_closed_periods`, `accounting.open_closed_periods`, `workspace_guide.manage`, `workspace_resources.manage`, `system_messages.reply.manage`, `field_accounts.view`, `field_accounts.view_assignments`, `field_accounts.manage_assignments`                 |
 | `permissions_viewer`    | `permissions.view`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `permissions_proposer`  | `permissions_viewer` + `permissions.propose_widening`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `permissions_approver`  | `permissions_proposer` + `permissions.approve_widening`; held by no subject until Phase 12                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -256,6 +257,14 @@ withdraw the resources in the organization's library), with
 `20270357296000_al2145_resource_library.sql`. Tenant administrators hold it. A
 missionary needs no capability to find or open a published resource, only the
 missionary role in the same organization.
+
+AL-1806 added `system_messages.reply.manage` (confirm a mailbox outside Asym
+with a code, and test an address whose mail arrives in Asym), with
+`20270357366825_al1806_reply_mailboxes.sql` and
+`20270357366827_al1806_reply_route_checks.sql`. A tenant administrator holds it. The
+commands that use it ask again whether the caller is a tenant administrator, so
+the key alone, given to somebody else later, opens nothing. It changes neither
+an address nor where mail goes.
 
 AL-2548 added the seven Data Tools keys: `imports.view`, `imports.prepare`,
 `imports.run`, `imports.replace_values`, `imports.clear_values`,

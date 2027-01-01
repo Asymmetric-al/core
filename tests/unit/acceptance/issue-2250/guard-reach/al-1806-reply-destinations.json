@@ -1,0 +1,31 @@
+{
+  "reasons": [
+    "AL-1806 (20270357366825): a person proves, with a code by mail, that they read a mailbox outside Asym. private.hold_reply_manager, private.mail_source_reply_mailbox_check, private.reply_address_is_canonical, private.reply_address_key, private.reply_mailbox_problem and private.reply_manager_is_live are postgres-owned invokers: they run with the guard's rights on the new tables. private.reply_mailbox_signals and private.reply_mailbox_wait are postgres-owned definers, because the sending limits and the alerts count the checks of every organization, which the guard may not read. Each refuses any organization but the one entered. They answer the time of the next check, or the names of the alerts, and never a number, an address or another organization.",
+    "AL-1806 (20270357366827): a person proves that mail to a public Support address, and an answer to it, arrive in Asym. private.reply_route_wait is a postgres-owned definer for the same reason as private.reply_mailbox_wait: it counts the checks of every organization, refuses any organization but the one entered, and answers a time and never a number, an address or another organization. All the others are postgres-owned invokers that run with the guard's rights on the new table, on the tables of 20270357366825 and on the stored messages of the organization entered. private.mail_reply_check_match, private.mail_reply_destination_state and private.mail_reply_proof_current are the answers that the commands for incoming mail and for the setup of a public address read."
+  ],
+  "entries": [
+    "private.hold_reply_manager(tenant_guard.command_context) EXECUTE",
+    "private.hold_reply_route_receiving(uuid) EXECUTE",
+    "private.mail_reply_check_match(uuid,uuid) EXECUTE",
+    "private.mail_reply_destination_state(uuid,text,text,uuid,integer) EXECUTE",
+    "private.mail_reply_proof_current(uuid,uuid) EXECUTE",
+    "private.mail_source_reply_mailbox_check(uuid,uuid,uuid) EXECUTE",
+    "private.mail_source_reply_route_check(uuid,uuid,uuid) EXECUTE",
+    "private.reply_address_is_canonical(text) EXECUTE",
+    "private.reply_address_key(text) EXECUTE",
+    "private.reply_check_mail(uuid,text) EXECUTE",
+    "private.reply_check_mail_is_unnamed(uuid,text,uuid) EXECUTE",
+    "private.reply_mailbox_problem(uuid,text) EXECUTE",
+    "private.reply_mailbox_proof(uuid,uuid,uuid) EXECUTE",
+    "private.reply_mailbox_proof_problem(private.reply_destination_revisions,text) EXECUTE",
+    "private.reply_mailbox_signals(uuid,uuid,text) EXECUTE",
+    "private.reply_mailbox_wait(uuid,uuid,text) EXECUTE",
+    "private.reply_manager_is_live(uuid,uuid) EXECUTE",
+    "private.reply_route_is_set_up(private.reply_route_checks) EXECUTE",
+    "private.reply_route_problem(private.reply_route_checks,boolean) EXECUTE",
+    "private.reply_route_receiving(uuid) EXECUTE",
+    "private.reply_route_setup(uuid,uuid) EXECUTE",
+    "private.reply_route_unmet(private.reply_route_checks) EXECUTE",
+    "private.reply_route_wait(uuid,uuid,text,uuid) EXECUTE"
+  ]
+}
