@@ -830,6 +830,14 @@ describe("PageStructureWorkspace", () => {
     expect(screen.queryByText("Other child")).toBeTruthy();
   });
 
+  function waitForFocusFrames() {
+    return new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => resolve());
+      });
+    });
+  }
+
   async function renderWithPageReload() {
     const reload = Promise.withResolvers<Response>();
     let reads = 0;
@@ -1149,12 +1157,17 @@ describe("PageStructureWorkspace", () => {
     await waitFor(() => expect(document.activeElement).toBe(movedTrigger));
   });
 
-  it("stops waiting and focuses the result notice when the moved row disappears after refetch", async () => {
+  async function moveVanishingPage() {
     const siteId = "11111111-1111-4111-8111-111111111111";
 
+    const publication = Promise.withResolvers<Response>();
+    let held = false;
+    let ordered = false;
+
     let serverPages: SitePageSummary[] = [
+      { ...TEAM_PAGE, parentPage: null },
       {
-        id: "p-about",
+        id: "22222222-2222-4222-8222-222222222222",
         title: "About",
         slug: "about",
         family: "standard",
@@ -1188,6 +1201,21 @@ describe("PageStructureWorkspace", () => {
 
       if (url.includes("/page-orders?")) {
         return Response.json({ docs: [], hasNextPage: false, nextPage: null });
+      }
+
+      if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+        ordered = true;
+
+        return Response.json({ positions: {} });
+      }
+
+      if (
+        url.includes("/page-publication") &&
+        !serverPages.some(({ id }) => id === "p-gone")
+      ) {
+        held = true;
+
+        return await publication.promise;
       }
 
       if (url.includes("/pages/p-gone") && init?.method === "PATCH") {
@@ -1224,6 +1252,40 @@ describe("PageStructureWorkspace", () => {
 
     const notice = await screen.findByRole("region", { name: "Move result" });
 
+    await waitFor(() => expect(held).toBe(true));
+    await waitFor(() =>
+      expect(screen.queryByText("Vanishing Page")).toBeNull(),
+    );
+
+    return {
+      notice,
+      ordered: () => ordered,
+      finish: async () => {
+        publication.resolve(
+          Response.json({ states: {}, visibility: {}, paths: {} }),
+        );
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        await waitForFocusFrames();
+      },
+    };
+  }
+
+  it("keeps the newer reorder focus when the earlier move loses its row", async () => {
+    const pending = await moveVanishingPage();
+    const actions = await openActions("Team");
+    fireEvent.click(actions.getByRole("menuitem", { name: "Move up" }));
+    await waitFor(() => expect(pending.ordered()).toBe(true));
+
+    const trigger = screen.getByRole("button", { name: "Actions for Team" });
+
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await pending.finish();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("stops waiting and focuses the result notice when the moved row disappears after refetch", async () => {
+    const { notice, finish } = await moveVanishingPage();
+    await finish();
     await waitFor(() => expect(document.activeElement).toBe(notice));
     fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
     await waitFor(() =>

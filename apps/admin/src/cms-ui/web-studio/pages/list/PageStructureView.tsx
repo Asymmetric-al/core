@@ -931,7 +931,7 @@ export function PageStructureWorkspace() {
     | null
   >(null);
 
-  const searchRevision = useRef(0);
+  const focusRevision = useRef(0);
   const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
   const loadErrorRef = useRef<HTMLDivElement>(null);
   const reorderErrorRef = useRef<HTMLDivElement>(null);
@@ -1085,7 +1085,7 @@ export function PageStructureWorkspace() {
   ]);
 
   function cancelReveal() {
-    searchRevision.current += 1;
+    focusRevision.current += 1;
     setPendingFocus(null);
   }
 
@@ -1126,7 +1126,8 @@ export function PageStructureWorkspace() {
       return;
     }
 
-    const revision = searchRevision.current;
+    cancelReveal();
+    const revision = focusRevision.current;
     const refusedFrom = actionTriggers.current.get(page.id) ?? null;
     setReordering(true);
     setReorderError(null);
@@ -1176,7 +1177,7 @@ export function PageStructureWorkspace() {
         if (response.status === 409) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
 
-          if (revision !== searchRevision.current) {
+          if (revision !== focusRevision.current) {
             return;
           }
 
@@ -1207,7 +1208,7 @@ export function PageStructureWorkspace() {
           : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`,
       );
 
-      if (!openBranch(roots, page.id) || revision !== searchRevision.current) {
+      if (!openBranch(roots, page.id) || revision !== focusRevision.current) {
         return;
       }
 
@@ -1226,15 +1227,23 @@ export function PageStructureWorkspace() {
     setMoveNotice(result);
     announceAction(result.message);
 
-    setPendingFocus({
+    const revision = focusRevision.current;
+
+    const request = {
       pageId: result.page.id,
       expectedParent: result.parentPage?.trim().toLowerCase() ?? null,
-    });
+    };
+
+    setPendingFocus(request);
 
     const [refreshedPages] = await Promise.all([
       sitePages.refetch(),
       queryClient.invalidateQueries({ queryKey: PAGE_PUBLICATION_QUERY_KEY }),
     ]);
+
+    if (currentSite.current !== activeSiteId) {
+      return;
+    }
 
     const freshRoots = buildPageTree(
       refreshedPages.data ?? EMPTY_PAGES,
@@ -1242,9 +1251,14 @@ export function PageStructureWorkspace() {
     );
 
     if (!openBranch(freshRoots, result.page.id)) {
-      setPendingFocus(null);
+      setPendingFocus((current) => (current === request ? null : current));
       requestAnimationFrame(() => {
-        moveNoticeRef.current?.focus();
+        if (
+          revision === focusRevision.current &&
+          currentSite.current === activeSiteId
+        ) {
+          moveNoticeRef.current?.focus();
+        }
       });
     }
   }
@@ -1377,6 +1391,7 @@ export function PageStructureWorkspace() {
                   onClick={() => {
                     const targetPageId = moveNotice.page.id;
                     setMoveNotice(null);
+                    cancelReveal();
                     restoreTriggerFocus(targetPageId);
                   }}
                 >
@@ -1416,6 +1431,7 @@ export function PageStructureWorkspace() {
             });
           }}
           onMovePage={(page) => {
+            cancelReveal();
             returnFocusPageId.current = page.id;
             setMoveChosenParent(page.parentPage);
             setMovingPage(page);
