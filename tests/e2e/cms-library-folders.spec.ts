@@ -153,6 +153,8 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(resultLine(page)).toHaveText(`Moved 2 items to “${renamed}”.`);
     await expect(resultLine(page)).toBeFocused();
     await expect(clearSelection(page)).toHaveCount(0);
+    await expect(tick(page, pageTitle)).not.toBeChecked();
+    await expect(tick(page, storyTitle)).not.toBeChecked();
 
     await column.getByRole("button", { name: renamed, exact: true }).click();
     await expect(page).toHaveURL(/[?&]folder=/u);

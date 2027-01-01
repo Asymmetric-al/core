@@ -476,6 +476,11 @@ export async function fetchFoldersState({
   };
 }
 
+const moveReceipt = z.object({
+  action: z.literal("moveItems"),
+  pageIds: z.array(z.string()),
+});
+
 export async function postFolderCommand({
   apiRoute,
   payload,
@@ -484,7 +489,10 @@ export async function postFolderCommand({
   apiRoute: string;
   payload: FolderCommandPayload;
   signal?: AbortSignal;
-}): Promise<{ ok: true; body: z.infer<typeof z.json> } | FolderCommandFailure> {
+}): Promise<
+  | { ok: true; body: z.infer<typeof z.json>; movedPageIds?: string[] }
+  | FolderCommandFailure
+> {
   const response = await fetch(buildFoldersEndpointUrl(apiRoute), {
     method: "POST",
     credentials: "include",
@@ -513,7 +521,24 @@ export async function postFolderCommand({
     });
   }
 
-  return { ok: true, body: z.json().safeParse(answer.body).data ?? null };
+  const body = z.json().safeParse(answer.body).data ?? null;
+
+  if (payload.action === "moveItems") {
+    const receipt = moveReceipt.safeParse(body);
+    const sent = new Set(payload.items.map(({ pageId }) => pageId));
+
+    if (!receipt.success || !receipt.data.pageIds.every((id) => sent.has(id))) {
+      return failed({
+        status: 500,
+        code: "unavailable",
+        error: "Couldn’t confirm which pages moved. Refresh and try again.",
+      });
+    }
+
+    return { ok: true, body, movedPageIds: receipt.data.pageIds };
+  }
+
+  return { ok: true, body };
 }
 
 export async function fetchRemovalPreview({

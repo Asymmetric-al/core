@@ -241,7 +241,13 @@ export function createLibraryServer(start: {
 
     return {
       status: 200,
-      body: { action: "moveItems", siteId, movedCount: found.length },
+      body: {
+        action: "moveItems",
+        siteId,
+        targetFolderId,
+        movedCount: found.length,
+        pageIds: found.map(({ id }) => id),
+      },
     };
   }
 

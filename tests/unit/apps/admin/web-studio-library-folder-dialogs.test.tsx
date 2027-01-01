@@ -546,7 +546,7 @@ describe("the keyboard", () => {
     await waitFor(() => expect(document.activeElement).toBe(resultLine()));
   });
 
-  it("goes to the result after several pages moved", async () => {
+  it("clears the selection and goes to the result after several pages moved", async () => {
     openLibrary(campaignLibrary());
 
     await screen.findByRole("button", { name: "Actions for Loose page" });
@@ -565,7 +565,72 @@ describe("the keyboard", () => {
     );
     await waitFor(() => expect(document.activeElement).toBe(resultLine()));
     expect(
-      screen.queryByRole("group", { name: "2 pages selected" }),
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+
+    for (const name of ["Select Loose page", "Select Other page"]) {
+      expect(
+        screen.getByRole("checkbox", { name, checked: false }),
+      ).toBeTruthy();
+    }
+  });
+
+  it("keeps only the pages outside the move receipt selected", async () => {
+    const server = campaignLibrary();
+    openLibrary(server);
+
+    for (const name of ["Select Loose page", "Select Other page"]) {
+      fireEvent.click(await screen.findByRole("checkbox", { name }));
+    }
+
+    press("Move 2 items");
+    fireEvent.click(await screen.findByRole("radio", { name: "Campaign" }));
+
+    server.control.intercept = ({ command }, answer) => {
+      if (command?.action === "moveItems") {
+        command.items = command.items.filter(
+          ({ pageId }) => pageId === idOf(2),
+        );
+      }
+
+      return answer();
+    };
+
+    press("Move");
+    await waitFor(() =>
+      expect(resultLine().textContent).toBe("Moved 1 item to “Campaign”."),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(resultLine()));
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select Loose page",
+        checked: false,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select Other page",
+        checked: true,
+      }),
+    ).toBeTruthy();
+  });
+
+  it("leaves the other ticks alone when moving from the row menu", async () => {
+    openLibrary(campaignLibrary());
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Other page" }),
+    );
+    await openDialog("Actions for Loose page", "Move to folder");
+    fireEvent.click(screen.getByRole("radio", { name: "Campaign" }));
+    press("Move");
+    await waitFor(() =>
+      expect(resultLine().textContent).toBe("Moved 1 item to “Campaign”."),
+    );
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select Other page",
+        checked: true,
+      }),
     ).toBeTruthy();
   });
 

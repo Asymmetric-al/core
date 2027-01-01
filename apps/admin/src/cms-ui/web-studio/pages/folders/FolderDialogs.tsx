@@ -122,14 +122,14 @@ export function FolderDialogs({
       {...shared}
       address={row ? pageListAddress(row, publication, drafts).path : null}
       pages={task.pages}
-      onMoved={({ folder, count }) => {
+      onMoved={({ folder, pageIds }) => {
         const place = folder ? `“${folder.name}”` : "Unfiled";
 
         const staysInView =
           showsAllFolders || address.view === (folder?.id ?? UNFILED_VIEW);
 
-        if (!staysInView) {
-          for (const id of task.pages) {
+        if (task.fromSelection || !staysInView) {
+          for (const id of pageIds) {
             if (selected.get(id)) {
               setSelection(id);
             }
@@ -137,7 +137,7 @@ export function FolderDialogs({
         }
 
         onChanged({
-          text: `Moved ${itemsInWords(count)} to ${place}.`,
+          text: `Moved ${itemsInWords(pageIds.length)} to ${place}.`,
           focus: task.fromSelection || !staysInView ? "result" : "invoker",
         });
       }}

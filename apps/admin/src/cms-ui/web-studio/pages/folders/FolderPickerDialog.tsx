@@ -136,7 +136,10 @@ export function FolderPickerDialog({
 }: FolderDialogProps & {
   address?: string | null;
   pages: readonly string[];
-  onMoved: (result: { folder: FolderTreeNode | null; count: number }) => void;
+  onMoved: (result: {
+    folder: FolderTreeNode | null;
+    pageIds: readonly string[];
+  }) => void;
 }) {
   const command = useFolderCommand(library.refresh);
   const { placed, changes, count, current } = usePagesNow(library, pages);
@@ -163,8 +166,8 @@ export function FolderPickerDialog({
       })),
     }));
 
-    if (answer.ok) {
-      onMoved({ folder: target ?? null, count: placed.length });
+    if (answer.ok && answer.movedPageIds) {
+      onMoved({ folder: target ?? null, pageIds: answer.movedPageIds });
       onClose();
     }
   }
