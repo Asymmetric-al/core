@@ -138,7 +138,7 @@ const readingOf = (
   });
 };
 
-const FIRST = { times: 1, isLive: true, isReadable: true };
+const FIRST = { times: 1, isLive: true, isReadable: true } as const;
 
 const readingsOf = (
   provider: JournalProvider,

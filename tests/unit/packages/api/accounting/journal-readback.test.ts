@@ -236,7 +236,9 @@ describe("an entry read back", () => {
     expect(
       compareJournal(
         sentToQuickBooks,
-        fromQuickBooks({ Line: [...inQuickBooks.Line, inQuickBooks.Line[0]] }),
+        fromQuickBooks({
+          Line: [...inQuickBooks.Line, ...inQuickBooks.Line.slice(0, 1)],
+        }),
       ),
     ).toMatchObject([{ what: "line_added", found: { cents: 17_750 } }]);
   });
