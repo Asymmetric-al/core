@@ -129,6 +129,7 @@ vi.mock("next/server", () => ({ connection: async () => undefined }));
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise signed-in and signed-out choices and record cookie writes without a Next action request store.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    get: () => undefined,
     getAll: () =>
       signedIn.kind === "signed_in"
         ? [{ name: "__Host-sb-example-auth-token", value: session }]
@@ -554,5 +555,123 @@ describe("the chooser's Web Studio form", () => {
     expect(action).toHaveBeenCalledOnce();
     fireEvent.click(bravo);
     expect(action).toHaveBeenCalledOnce();
+  });
+});
+
+const { WebsiteChooser } =
+  await import("../../../../apps/admin/app/(auth)/web-studio/organization/website-chooser");
+
+describe("the website step inside the Studio chooser", () => {
+  const options = {
+    organization: "Alpha Mission",
+    tenantId: TA,
+    assignmentId: A,
+    next: "/web-studio/collections/pages?limit=20",
+    refused: false,
+    canSwitchOrganization: true,
+  };
+
+  it("goes back to organization choice when the website step has no current membership", async () => {
+    await expect(
+      openChooserPage({ website: "1", next: options.next }),
+    ).resolves.toBe(
+      "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages%3Flimit%3D20&refused=1",
+    );
+    expect(cookiesSet).toEqual([]);
+  });
+
+  it("offers one named button for each website and sends the choice only in the form", () => {
+    const websites = [
+      { id: "first", label: "alpha.example.org" },
+      { id: "second", label: "Site 2" },
+    ];
+
+    render(<WebsiteChooser {...options} websites={websites} />);
+    expect(
+      screen.getByRole("heading", { name: "Choose a website" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/Alpha Mission/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    for (const { id, label } of websites) {
+      const button = screen.getByRole("button", { name: `Open ${label}` });
+      const container = button.closest("form");
+      assert.isNotNull(container);
+      const data = new FormData(container);
+      expect(data.get("website")).toBe(id);
+      expect(data.get("tenant")).toBe(TA);
+      expect(data.get("assignment")).toBe(A);
+      expect(data.get("next")).toBe(options.next);
+    }
+  });
+
+  it("identifies the current website and skips a redundant organization choice", () => {
+    const { rerender } = render(
+      <WebsiteChooser
+        {...options}
+        canSwitchOrganization={false}
+        currentWebsite="second"
+        websites={[
+          { id: "first", label: "Site 1" },
+          { id: "second", label: "Site 2" },
+        ]}
+      />,
+    );
+
+    const current = screen.getByText("Current website").closest("li");
+    assert.isNotNull(current);
+    expect(
+      within(current).getByRole("button", { name: "Open Site 2" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Back to organizations" }),
+    ).toBeNull();
+
+    rerender(
+      <WebsiteChooser
+        {...options}
+        websites={[]}
+        canSwitchOrganization={false}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Open Web Studio" })
+        .getAttribute("href"),
+    ).toBe("/web-studio");
+  });
+
+  it("names no former website when a choice is refused and asks for confirmation", () => {
+    render(
+      <WebsiteChooser
+        {...options}
+        websites={[{ id: "first", label: "Site 1" }]}
+        refused
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toMatch(/Choose again/);
+    expect(screen.getByRole("button", { name: "Open Site 1" })).toBeTruthy();
+  });
+
+  it("offers a retry on a failed read, with a safe way back on an empty list", () => {
+    const { rerender } = render(
+      <WebsiteChooser {...options} websites={null} />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn’t check/);
+    expect(
+      screen.getByRole("link", { name: "Try again" }).getAttribute("href"),
+    ).toBe(options.next);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<WebsiteChooser {...options} websites={[]} />);
+    expect(screen.getByText(/no websites/i)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to organizations" })
+        .getAttribute("href"),
+    ).toBe(
+      "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages%3Flimit%3D20",
+    );
   });
 });

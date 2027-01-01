@@ -4,6 +4,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { partnerListPageAt } from "@asym/database/partner-gift";
+
 import { defined, entryAt } from "../fixtures/defined";
 import { createDonorListClient } from "../fixtures/missionary-donors-client";
 import type {
@@ -851,6 +853,61 @@ describe("getMissionaryDonorRows", () => {
       { p_donor_ids: ["donor-B", "donor-C"] },
     ]);
   });
+
+  it.each([
+    { rows: 0, hasMore: false, nextOffset: null },
+    { rows: 2, hasMore: false, nextOffset: null },
+    { rows: 3, hasMore: true, nextOffset: 2 },
+  ])(
+    "answers $rows rows with a page the browser reads unchanged",
+    async ({ rows: count, hasMore, nextOffset }) => {
+      const fake = createFakeSupabaseAdmin({
+        donors: {
+          data: [
+            { ...namedDonor, own_partner: true, can_edit: true },
+            {
+              ...namedDonor,
+              id: "donor-C",
+              named_to_worker: false,
+              own_partner: true,
+              can_edit: true,
+            },
+            { ...namedDonor, id: "donor-D" },
+          ].slice(0, count),
+          error: null,
+        },
+        donor_activities: { data: [], error: null },
+        donor_pledges: { data: [], error: null },
+      });
+
+      const page = await getMissionaryDonorRows({
+        sessionClient: fake.client,
+        assignmentId: "assignment-1",
+        profileId: missionaryProfileId,
+        tenantId: "tenant-1",
+        limit: 2,
+        offset: 0,
+      });
+
+      const sent: unknown = await Response.json(page).json();
+      const read = partnerListPageAt(0).parse(sent);
+
+      expect(read).toEqual(sent);
+      expect(read).toMatchObject({ hasMore, nextOffset });
+      expect(
+        read.donors.map(({ id, is_anonymous, can_edit }) => ({
+          id,
+          is_anonymous,
+          can_edit,
+        })),
+      ).toEqual(
+        [
+          { id: "donor-C", is_anonymous: true, can_edit: false },
+          { id: "donor-B", is_anonymous: false, can_edit: true },
+        ].slice(0, count),
+      );
+    },
+  );
 
   it("lists a partner's pledges newest first, then by id, whatever order the reader pages them in", async () => {
     const pledge = (id: string, created_at: string | null) => ({

@@ -10,7 +10,7 @@ import { actorFind } from "../ports/actor-port";
 import {
   isServicePortRequest,
   lockPageTree,
-  serviceFind,
+  readPagesToPlace,
 } from "../ports/service-port";
 import { CANONICAL_UUID, idOf } from "./reference-guard";
 
@@ -162,12 +162,7 @@ export const onePagePlacement: CollectionBeforeOperationHook = async (hook) => {
   const draft = args.draft === true;
 
   const matches = isServicePortRequest(req)
-    ? await serviceFind(req.payload, {
-        collection: "pages",
-        where,
-        draft,
-        req,
-      })
+    ? await readPagesToPlace(req, where, draft)
     : await actorFind(req, {
         collection: "pages",
         where,

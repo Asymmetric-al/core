@@ -60,6 +60,10 @@ const mocks = vi.hoisted(() => ({
   transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
 
+function wholeList(donors: Donor[]) {
+  return { donors, hasMore: false, nextOffset: null };
+}
+
 function donor(change: Partial<Donor> = {}): Donor {
   return {
     id: "donor-1",
@@ -85,6 +89,8 @@ function donor(change: Partial<Donor> = {}): Donor {
     recurring_donations: [],
     has_active_pledge: false,
     is_anonymous: false,
+    own_partner: true,
+    can_edit: true,
     ...change,
   };
 }
@@ -385,7 +391,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       });
 
       await act(async () =>
-        refresh.resolve(Response.json({ donors: [current] })),
+        refresh.resolve(Response.json(wholeList([current]))),
       );
       await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
       await screen.findByRole("heading", { name: "Checked Partner" });
@@ -428,7 +434,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       await expectNobodyShown();
       expect(success).toHaveBeenCalledExactlyOnceWith(said);
 
-      mocks.read.mockImplementation((rows) => Response.json({ donors: rows }));
+      mocks.read.mockImplementation((rows) => Response.json(wholeList(rows)));
       await act(() => client.refetchQueries({ queryKey: ["donors"] }));
       const { menu } = await openMenu();
       expect(
@@ -462,7 +468,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
 
     await act(async () => {
       refresh.resolve(
-        Response.json({ donors: [donor({ name: "Updated Partner" })] }),
+        Response.json(wholeList([donor({ name: "Updated Partner" })])),
       );
     });
     await screen.findByRole("heading", { name: "Updated Partner" });
@@ -496,7 +502,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       expect(screen.getByText(STANDING)).toBeDefined();
       const updated = donor({ name: "Updated Partner", updates_removed: true });
       await act(async () =>
-        recheck.resolve(Response.json({ donors: [updated] }, { status })),
+        recheck.resolve(Response.json(wholeList([updated]), { status })),
       );
       await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
@@ -540,7 +546,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     await screen.findByText(/\$42\.35 a month/);
 
     const updated = donor({ name: "Updated Partner", updates_removed: true });
-    mocks.read.mockReturnValueOnce(Response.json({ donors: [updated] }));
+    mocks.read.mockReturnValueOnce(Response.json(wholeList([updated])));
     answer(200, { ok: true });
     await startChange("remove");
     await screen.findByRole("heading", { name: "Updated Partner" });
@@ -587,7 +593,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       });
 
       mocks.read
-        .mockReturnValueOnce(Response.json({ donors: [recovered] }))
+        .mockReturnValueOnce(Response.json(wholeList([recovered])))
         .mockReturnValueOnce(check.promise);
       answer(503, { error: "Removal uncertain" });
       await startChange("remove");
@@ -647,11 +653,13 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       expect(screen.queryByText(STANDING)).toBeNull();
 
       await act(async () => {
-        prior.resolve(Response.json({ donors: [] }));
+        prior.resolve(Response.json(wholeList([])));
         check.resolve(
-          Response.json({
-            donors: [donor({ name: "Checked Partner", updates_removed: true })],
-          }),
+          Response.json(
+            wholeList([
+              donor({ name: "Checked Partner", updates_removed: true }),
+            ]),
+          ),
         );
         await reading;
       });
@@ -808,7 +816,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     mocks.rows[0] = donor({ updates_removed: true });
     await act(async () => first.resolve(Response.json({ ok: true })));
     await act(async () =>
-      beforeSave.resolve(Response.json({ donors: [donor()] })),
+      beforeSave.resolve(Response.json(wholeList([donor()]))),
     );
     expect(mocks.read).toHaveBeenCalledTimes(3);
     await screen.findByText(STANDING);
@@ -867,7 +875,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     expect(screen.getByText(STANDING)).toBeDefined();
     expect(success).not.toHaveBeenCalled();
     await act(async () => {
-      fresh.resolve(Response.json({ donors: [donor()] }));
+      fresh.resolve(Response.json(wholeList([donor()])));
       await reading;
     });
     await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
@@ -914,7 +922,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     expect(signal?.aborted).toBe(false);
 
     await act(async () => save.resolve(Response.json({ ok: true })));
-    await act(async () => retry.resolve(Response.json({ donors: [donor()] })));
+    await act(async () => retry.resolve(Response.json(wholeList([donor()]))));
     expect(signal?.aborted).toBe(true);
     expect(mocks.read).toHaveBeenCalledTimes(4);
     expect(client.getQueryData(key)).toBeUndefined();
@@ -923,7 +931,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     ).toBeNull();
     await act(async () =>
       fresh.resolve(
-        Response.json({ donors: [donor({ updates_removed: true })] }),
+        Response.json(wholeList([donor({ updates_removed: true })])),
       ),
     );
     await screen.findByText(STANDING);
@@ -981,7 +989,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
 
   it("reports the saved removal without a name while the refresh waits offline, and follows a contrary read on reconnect", async () => {
     const { success } = await reconnectAfterChange(
-      Response.json({ donors: [donor({ name: "Checked Partner" })] }),
+      Response.json(wholeList([donor({ name: "Checked Partner" })])),
     );
 
     await screen.findByRole("heading", { name: "Checked Partner" });
@@ -993,7 +1001,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
 
   it("reports the saved restore without a name while the refresh waits offline, and names the partner again on reconnect", async () => {
     const { success } = await reconnectAfterChange(
-      Response.json({ donors: [donor({ name: "Checked Partner" })] }),
+      Response.json(wholeList([donor({ name: "Checked Partner" })])),
       "restore",
     );
 
@@ -1052,14 +1060,14 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(3));
     await act(async () =>
       resumed.resolve(
-        Response.json({ donors: [donor({ updates_removed: true })] }),
+        Response.json(wholeList([donor({ updates_removed: true })])),
       ),
     );
     expect(result.current.data).toEqual([]);
     expect(result.current.isOutdated).toBe(true);
     await act(async () =>
       replacement.resolve(
-        Response.json({ donors: [donor({ name: "Fresh Partner" })] }),
+        Response.json(wholeList([donor({ name: "Fresh Partner" })])),
       ),
     );
     await waitFor(() =>
@@ -1087,7 +1095,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     await act(async () => save.resolve(Response.json({ ok: true })));
     expect(signal?.aborted).toBe(true);
     await act(async () => {
-      prior.resolve(Response.json({ donors: [donor()] }));
+      prior.resolve(Response.json(wholeList([donor()])));
       await reading;
     });
     const reads = holdReads();
@@ -1151,7 +1159,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     const earlier = Promise.withResolvers<Response>();
     const later = Promise.withResolvers<Response>();
     mocks.rows[0] = donor({ updates_removed: true });
-    const oldList = Response.json({ donors: mocks.rows });
+    const oldList = Response.json(wholeList(mocks.rows));
     const { client } = await renderPage();
     mocks.read
       .mockReturnValueOnce(earlier.promise)
@@ -1170,7 +1178,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     await act(async () => {
       const current = donor({ name: "Updated Partner", updates_removed: true });
 
-      later.resolve(Response.json({ donors: [current] }));
+      later.resolve(Response.json(wholeList([current])));
       await refetch;
     });
     await screen.findByRole("heading", { name: "Updated Partner" });

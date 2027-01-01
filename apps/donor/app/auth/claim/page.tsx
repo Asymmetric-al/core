@@ -4,6 +4,7 @@ import { readEntryGiving } from "@asym/api/auth/website-hand-off";
 import { getAuthContext } from "@asym/auth/context";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { readPortalDocumentScope } from "@asym/auth/tenant-server";
+import { appBasePath } from "@asym/database/app-base-path";
 import { SignedInNotice } from "@asym/ui/components/auth/SignedInNotice";
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -52,6 +53,23 @@ async function ClaimState() {
   const requestHeaders = await headers();
   const organization = await readRequestOrganization();
   const state = await readClaimPageState(requestHeaders);
+
+  if (state === "unavailable") {
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <p role="alert" className="text-sm text-muted-foreground">
+          We can’t check your account right now. Wait a few minutes, then try
+          again.
+        </p>
+        <a
+          href={`${appBasePath()}/auth/claim`}
+          className={buttonVariants({ variant: "default" })}
+        >
+          Try again
+        </a>
+      </div>
+    );
+  }
 
   if (state === "signed_out") {
     return (
@@ -112,6 +130,8 @@ async function ClaimState() {
       </div>
     );
   }
+
+  state satisfies "claim";
 
   const giving = await readEntryGiving(
     new Request("http://localhost/auth/claim", { headers: requestHeaders }),

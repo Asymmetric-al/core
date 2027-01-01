@@ -143,7 +143,6 @@ describe("Studio document tabs", () => {
   it.each([
     ["/", "Edit", "/web-studio/doc"],
     ["/versions", "Versions", "/web-studio/doc/versions"],
-    ["/api", "API", "/web-studio/doc/api"],
   ])(
     "renders the %s tab as a list item holding its link",
     (viewPath, label, href) => {
@@ -161,6 +160,7 @@ describe("Studio document tabs", () => {
     expect(screen.getByTestId("versions-pill")).toBeTruthy();
     cleanup();
     renderInTabList("/api");
+    expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByTestId("versions-pill")).toBeNull();
   });
 

@@ -1,3 +1,4 @@
+import { newPublicForm } from "@asym/lib/cms/public-form";
 import {
   existingPageText,
   textWithPageLink,
@@ -70,7 +71,7 @@ async function verifyDraftPublicationRow(publicationRow: Locator) {
     ).toBeVisible();
     await expect(
       publicationRow.getByText(
-        "The site can't show this until it is published.",
+        "The website can't show this until it is published.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -230,6 +231,137 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     await expect(
       page.getByRole("heading", { name: /pages/i }).first(),
     ).toBeVisible();
+  });
+
+  test("a service worker cannot use a listed Web Studio operation", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+
+    const response = await page.request.get(
+      `${adminBaseURL}/web-studio/api/pages`,
+      {
+        headers: { "service-worker": "script", ...NO_IDLE_CONNECTION },
+      },
+    );
+
+    expect(response.status()).toBe(403);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+  });
+
+  test("a provider sign-in view leads to Web Studio recovery", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    await page.goto(`${adminBaseURL}/web-studio/forgot`);
+    await expect(
+      page.getByRole("heading", { name: "This page isn’t here" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Back to Web Studio" }),
+    ).toHaveAttribute("href", "/web-studio");
+  });
+
+  test("the rows, total and bulk deletion use both bookmarked filter groups", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    const stamp = `groups-${Date.now()}`;
+    const match = `Both ${stamp}`;
+    const moved = `Moved ${stamp}`;
+    const changed = `Changed ${stamp}`;
+    const kept = `Kept ${stamp}`;
+    const first = `First ${stamp}`;
+    const second = `Second ${stamp}`;
+    const ids: string[] = [];
+    const api = `${adminBaseURL}/web-studio/api/forms`;
+
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
+
+    const site = await siteOf(page, adminBaseURL);
+
+    const remaining = z.object({
+      docs: z.array(z.object({ title: z.string() })),
+    });
+
+    try {
+      for (const title of [match, moved, kept, first, second]) {
+        const created = await page.request.post(api, {
+          headers,
+          data: { title, site, definition: newPublicForm("general_inquiry") },
+        });
+
+        expect(created.status()).toBe(201);
+        ids.push(String(createdPageSchema.parse(await created.json()).doc.id));
+      }
+
+      const query = new URLSearchParams({
+        "where[and][0][id][in]": ids.slice(0, 4).join(","),
+        "where[or][0][title][equals]": match,
+        "where[or][1][title][equals]": second,
+        "where[or][2][title][equals]": moved,
+        "where[or][3][title][equals]": kept,
+        sort: "title",
+      });
+
+      await page.goto(`${adminBaseURL}/web-studio/collections/forms?${query}`);
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${match}` }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${first}` }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${second}` }),
+      ).toHaveCount(0);
+      await expect(
+        page.locator('[data-slot="data-grid-panel-pagination"]'),
+      ).toContainText("1 - 3 of 3");
+      await page.getByRole("checkbox", { name: `Select ${match}` }).check();
+      await page.getByRole("checkbox", { name: `Select ${moved}` }).check();
+      await page
+        .locator("[data-web-studio-bulk-delete]")
+        .getByRole("button", { name: "Delete" })
+        .click();
+
+      await expect(page.getByText(/about to delete 2 forms/i)).toBeVisible();
+
+      const renamed = await page.request.patch(`${api}/${ids[1]}`, {
+        headers,
+        data: { title: changed },
+      });
+
+      expect(renamed.status()).toBe(200);
+
+      const deleted = page.waitForResponse(
+        (response) =>
+          response.request().method() === "DELETE" &&
+          response.url().startsWith(`${api}?`),
+      );
+
+      await page.getByRole("button", { name: "Confirm", exact: true }).click();
+      expect((await deleted).status()).toBe(200);
+
+      const result = await page.request.get(
+        `${api}?where[title][like]=${stamp}&sort=title`,
+        { headers },
+      );
+
+      const { docs } = remaining.parse(await result.json());
+      expect(docs.map((doc) => doc.title)).toEqual([
+        changed,
+        first,
+        kept,
+        second,
+      ]);
+    } finally {
+      for (const id of ids) {
+        await page.request.delete(`${api}/${id}`, { headers });
+      }
+    }
   });
 
   test("Pages clears a saved draft grouping and sort while keeping the bookmarked title filter", async ({
@@ -1212,7 +1344,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         await expect(select).toBeChecked();
         await select.tap();
         await expect(select).not.toBeChecked();
-        const address = cards.getByText(slug, { exact: true });
+        const address = cards.getByText(`/${slug}`, { exact: true });
         await expect(address).toBeVisible();
         expect(
           await address.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
@@ -1252,7 +1384,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         expect
           .soft((await details.boundingBox())?.height)
           .toBeGreaterThanOrEqual(44);
-        const currentSlug = page.getByText(`/${slug}`, { exact: true });
+
+        const currentSlug = page
+          .getByText(`/${slug}`, { exact: true })
+          .filter({ visible: true });
+
         await expect(currentSlug).toBeVisible();
         expect
           .soft(
@@ -1300,7 +1436,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           .tap();
 
         const tableAddress = page
-          .getByText(slug, { exact: true })
+          .getByText(`/${slug}`, { exact: true })
           .filter({ visible: true })
           .first();
 

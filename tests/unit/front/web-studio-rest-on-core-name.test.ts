@@ -29,6 +29,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const ROW_A = "00000000-0000-4000-8000-000000000201";
 const ROW_B = "00000000-0000-4000-8000-000000000202";
+const PAGE = "00000000-0000-4000-8000-000000000301";
 const SECRET = "unit-test-web-studio-core-name-secret";
 const FRONT_ORIGIN = "https://one.asymmetric.al";
 const ADMIN_INTERNAL = "https://admin-internal.asymmetric.al";
@@ -235,7 +236,7 @@ describe("with paths on, Web Studio's REST calls on Core's name pass the real ga
       expect(read.status).toBe(200);
       await expect(read.text()).resolves.toBe("served");
 
-      const write = await throughProxy("PATCH", "/pages/1", cookie, {
+      const write = await throughProxy("PATCH", `/pages/${PAGE}`, cookie, {
         "x-asym-tenant": tenantId,
         "x-asym-assignment": rowId,
       });
@@ -250,7 +251,7 @@ describe("with paths on, Web Studio's REST calls on Core's name pass the real ga
   it("a write that names another organization than the cookie's is refused and Payload never runs", async () => {
     const cookie = await selection(TA, ROW_A);
 
-    const write = await throughProxy("PATCH", "/pages/1", cookie, {
+    const write = await throughProxy("PATCH", `/pages/${PAGE}`, cookie, {
       "x-asym-tenant": TB,
       "x-asym-assignment": ROW_B,
     });

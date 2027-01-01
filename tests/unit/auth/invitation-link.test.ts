@@ -1,3 +1,4 @@
+import { providerAddress } from "./provider-address";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
 import {
@@ -331,7 +332,7 @@ beforeEach(() => {
   h.release.mockResolvedValue(undefined);
   h.token.mockResolvedValue({
     userId: USER,
-    email: ADDRESS,
+    email: providerAddress(ADDRESS),
     tokenHash: HASH,
     verificationType: "recovery",
   });

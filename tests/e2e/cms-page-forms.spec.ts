@@ -76,7 +76,7 @@ async function chooseSite(page: Page) {
     );
 
   if (sites.sites.length > 1) {
-    const site = page.getByRole("combobox", { name: /Site/ });
+    const site = page.getByRole("combobox", { name: /Website/ });
     await site.press("ArrowDown");
     await site.press("Enter");
   }

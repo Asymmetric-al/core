@@ -10,6 +10,7 @@ import {
 import { useLayoutEffect } from "react";
 
 import { useCreateMessage } from "../../../shell/web-studio-document-create";
+import { useWebStudioRefusalNotice } from "../../../shell/web-studio-refusal-notice";
 import { NativeCollectionEditView } from "./NativeCollectionEditView";
 
 import type { DocumentViewClientProps } from "payload";
@@ -17,14 +18,21 @@ import type { DocumentViewClientProps } from "payload";
 function RetrySave() {
   const { formRef } = useForm();
   const processing = useFormProcessing();
+  const openRefusal = useWebStudioRefusalNotice();
 
   useLayoutEffect(() => {
-    if (!processing) {
+    if (processing || openRefusal !== null) {
+      return () => undefined;
+    }
+
+    const afterDialog = window.requestAnimationFrame(() => {
       formRef.current
         ?.querySelector<HTMLButtonElement>("#action-save")
         ?.focus();
-    }
-  }, [formRef, processing]);
+    });
+
+    return () => window.cancelAnimationFrame(afterDialog);
+  }, [formRef, processing, openRefusal]);
 
   return <SaveButton label="Try again" />;
 }

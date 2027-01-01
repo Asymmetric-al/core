@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-1355 (D-18): tenant_guard.repair_site_address and tenant_guard.withdraw_site_page_to call private.apply_site_address after checking the publisher’s current assignment. It records an address repair or a replacement on withdrawal for that website. The guard receives no direct access to the address receipts."
+  ],
+  "entries": [
+    "private.apply_site_address(tenant_guard.command_context,uuid,text,uuid,uuid,text,uuid,uuid,text) EXECUTE"
+  ]
+}

@@ -36,6 +36,7 @@ const request = vi.hoisted(() => ({ headers: new Headers(), selection: "" }));
 let unexpected: Error | undefined;
 const userId = "00000000-0000-4000-8000-0000000000c1";
 let unavailable = false;
+let includeSecondOrg = false;
 
 function sessionCookies() {
   return [
@@ -88,6 +89,7 @@ function claims(tenant?: string, assignment?: string): Headers {
 
 beforeEach(async () => {
   unavailable = false;
+  includeSecondOrg = false;
   request.headers = claims(TA, ROW_A);
   request.selection = await signWebStudioSelection(
     { tenantId: TA, assignmentId: ROW_A },
@@ -125,6 +127,19 @@ beforeEach(async () => {
             is_tenant_admin: false,
             updated_at: "1",
           },
+          ...(includeSecondOrg
+            ? [
+                {
+                  id: ROW_B,
+                  user_id: userId,
+                  tenant_id: TB,
+                  role: "staff",
+                  staff_role: "development",
+                  is_tenant_admin: false,
+                  updated_at: "1",
+                },
+              ]
+            : []),
         ]);
       }
 
@@ -132,7 +147,12 @@ beforeEach(async () => {
         method === "POST" &&
         url === `${project}/rest/v1/rpc/current_user_organizations`
       ) {
-        return Response.json([{ tenant_id: TA, name: "Alpha Mission" }]);
+        return Response.json([
+          { tenant_id: TA, name: "Alpha Mission" },
+          ...(includeSecondOrg
+            ? [{ tenant_id: TB, name: "Bravo Mission" }]
+            : []),
+        ]);
       }
 
       unexpected = new Error(`Unexpected request: ${method} ${url}`);
@@ -160,7 +180,7 @@ describe("which server function a Web Studio document may run", () => {
     unavailable = true;
     const handler = vi.fn();
 
-    const failed = await runForWebStudioDocument(handler).catch(
+    const failed = await runForWebStudioDocument(handler, async () => []).catch(
       (error: unknown) => error,
     );
 
@@ -172,9 +192,47 @@ describe("which server function a Web Studio document may run", () => {
     expect(failed.message).toMatch(/try again/i);
   });
 
+  const selectedWebsites = async () => [{ id: TB, label: "Site 1" }];
+
+  async function chooseWebsite(site?: string) {
+    request.selection = await signWebStudioSelection(
+      { tenantId: TA, assignmentId: ROW_A, siteId: TB },
+      "unit-test-payload-secret",
+    );
+
+    if (site) {
+      request.headers.set("x-asym-web-studio-site", site);
+    }
+  }
+
+  it.each([undefined, TA])(
+    "refuses a missing or stale website claim %s before the action",
+    async (site) => {
+      await chooseWebsite(site);
+      const handler = vi.fn();
+
+      const call = runForWebStudioDocument(handler, selectedWebsites);
+
+      await expect(call).rejects.toMatchObject({
+        digest: "ASYM_WEB_STUDIO_REFUSAL;site_mismatch",
+      });
+      await expect(call).rejects.toThrow(/isn't open now.*reload/i);
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it("runs a server action on the website selected in this document", async () => {
+    await chooseWebsite(TB);
+    await expect(
+      runForWebStudioDocument(async () => "ran", selectedWebsites),
+    ).resolves.toBe("ran");
+  });
+
   it("runs one from a document rendered for the row the cookie selects", async () => {
     const handler = vi.fn(async () => ({ state: "ok" }));
-    await expect(runForWebStudioDocument(handler)).resolves.toEqual({
+    await expect(
+      runForWebStudioDocument(handler, async () => []),
+    ).resolves.toEqual({
       state: "ok",
     });
     expect(handler).toHaveBeenCalledOnce();
@@ -192,9 +250,10 @@ describe("which server function a Web Studio document may run", () => {
       request.headers = headers;
       const handler = vi.fn();
 
-      const refused = await runForWebStudioDocument(handler).catch(
-        (error: unknown) => error,
-      );
+      const refused = await runForWebStudioDocument(
+        handler,
+        async () => [],
+      ).catch((error: unknown) => error);
 
       expect(handler).not.toHaveBeenCalled();
       expect(refused).toBeInstanceOf(Error);
@@ -224,12 +283,47 @@ describe("which server function a Web Studio document may run", () => {
       }),
     ).toBeNull();
   });
+
+  it("reports a scope mismatch when another tab switched to an organization with several websites before choosing one", async () => {
+    includeSecondOrg = true;
+
+    request.selection = await signWebStudioSelection(
+      { tenantId: TB, assignmentId: ROW_B },
+      "unit-test-payload-secret",
+    );
+
+    const twoSites = async () => [
+      { id: "00000000-0000-4000-8000-0000000000d1", label: "Site 1" },
+      { id: "00000000-0000-4000-8000-0000000000d2", label: "Site 2" },
+    ];
+
+    const run = vi.fn(async () => "ran");
+
+    await expect(runForWebStudioDocument(run, twoSites)).rejects.toMatchObject({
+      refusal: "scope_mismatch",
+    });
+
+    request.headers = claims(TB, ROW_B);
+    request.headers.set(
+      "x-asym-web-studio-site",
+      "00000000-0000-4000-8000-0000000000d1",
+    );
+
+    await expect(runForWebStudioDocument(run, twoSites)).rejects.toMatchObject({
+      refusal: "site_mismatch",
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
 });
 
 describe("the server functions Web Studio uses", () => {
   it.each([...WEB_STUDIO_SERVER_FUNCTIONS])("runs %s", async (name) => {
     await expect(
-      runNamedServerFunction({ name, args: {} }, async () => "ran"),
+      runNamedServerFunction(
+        { name, args: {} },
+        async () => "ran",
+        async () => [],
+      ),
     ).resolves.toBe("ran");
   });
 
@@ -247,9 +341,9 @@ describe("the server functions Web Studio uses", () => {
   ])("runs nothing else (%j)", async (args) => {
     const run = vi.fn(async () => "ran");
 
-    await expect(runNamedServerFunction(args, run)).rejects.toThrow(
-      "Web Studio has no server function of that name.",
-    );
+    await expect(
+      runNamedServerFunction(args, run, async () => []),
+    ).rejects.toThrow("Web Studio has no server function of that name.");
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -259,7 +353,9 @@ describe("the server functions Web Studio uses", () => {
       request.headers = claims(TB, ROW_B);
       const run = vi.fn(async () => "ran");
 
-      await expect(runNamedServerFunction(args, run)).rejects.toMatchObject({
+      await expect(
+        runNamedServerFunction(args, run, async () => []),
+      ).rejects.toMatchObject({
         refusal: "scope_mismatch",
       });
       expect(run).not.toHaveBeenCalled();

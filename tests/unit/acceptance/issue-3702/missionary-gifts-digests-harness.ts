@@ -191,6 +191,8 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "read_import_batch",
   "read_payout",
   "read_public_old_address",
+  "read_public_release",
+  "read_public_site",
   "read_tenant_domain_onboarding",
   "record_data_import_columns",
   "record_data_import_upload_part",
@@ -201,6 +203,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "register_support_address_setup",
   "relink_staged_gift_donor",
   "rename_data_import",
+  "repair_site_address",
   "request_data_import_file_read",
   "request_data_import_plan",
   "request_gift_refund",
@@ -244,8 +247,10 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "support_prepare_reply",
   "support_reply_desk",
   "update_organization_fund",
+  "web_studio_menu_placements",
   "web_studio_page_links",
   "withdraw_bank_statement",
+  "withdraw_site_page_to",
 ]);
 
 export const rowsOfOn = async (

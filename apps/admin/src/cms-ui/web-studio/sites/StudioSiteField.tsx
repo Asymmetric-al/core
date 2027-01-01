@@ -36,10 +36,10 @@ export function StudioSiteField({
   let description: string | undefined;
 
   if (sites.isError) {
-    description = "Sites didn't load. Reload the page to try again.";
+    description = "Websites didn't load. Reload the page to try again.";
   } else if (options.length === 0) {
     description =
-      "This organization has no Site in Web Studio yet, so this cannot be saved.";
+      "This organization has no website in Web Studio yet, so this cannot be saved.";
   }
 
   return (

@@ -7,6 +7,7 @@ import type { KeptTerms } from "./checkout-fund-terms";
 
 export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 export const GIFT_PAYMENT_STORAGE = "asym.checkout.gift-payment.v2";
+const KEPT_KEY = "kept";
 
 export type GiftKeyInputs = {
   monthly?: boolean;
@@ -116,6 +117,14 @@ export type StoredPayment = {
   restartOf?: string;
 };
 
+export type MatchedPayment = StoredPayment & {
+  target: NonNullable<StoredPayment["target"]>;
+};
+
+export const isMatchedPayment = (
+  stored: StoredPayment,
+): stored is MatchedPayment => stored.target !== null;
+
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 type ListedStorage = StorageLike & Pick<Storage, "key" | "length">;
@@ -194,6 +203,9 @@ function isStoredJsonRecordValue(
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const TARGET_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function isStoredTarget(
   value: StoredJsonValue,
 ): value is { kind: "fund" | "missionary"; id: string } {
@@ -203,7 +215,8 @@ function isStoredTarget(
 
   return (
     (value.kind === "fund" || value.kind === "missionary") &&
-    isStoredString(value.id)
+    isStoredString(value.id) &&
+    TARGET_ID.test(value.id)
   );
 }
 
@@ -361,6 +374,29 @@ export function rememberedPayment(
   }
 
   return payment;
+}
+
+function holdsKeptKey(tab: StorageLike | null): boolean {
+  const kept = readJsonRecord(tab, GIFT_PAYMENT_STORAGE);
+
+  return (
+    kept?.[KEPT_KEY] === true &&
+    isStoredString(kept.key) &&
+    kept.key !== "" &&
+    isStoredString(kept.digest)
+  );
+}
+
+export function hasUnreadablePayment(tab: StorageLike | null): boolean {
+  try {
+    return (
+      Boolean(tab?.getItem(GIFT_PAYMENT_STORAGE)) &&
+      !rememberedPayment(tab) &&
+      !holdsKeptKey(tab)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function rememberPayment(
@@ -605,8 +641,6 @@ function acquire(
     }
   });
 }
-
-const KEPT_KEY = "kept";
 
 export function canRestoreHeldPayment(
   stored: StoredPayment | null,

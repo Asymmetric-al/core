@@ -13,7 +13,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -25,11 +24,16 @@ import {
   readKeptLoad,
   useListLoadOptions,
 } from "../load-failure";
+import { partnerListPageAt } from "../partner-page";
 import {
   isWorkerRecordNotSetUpError,
   readRouteRefusal,
 } from "../worker-record-state";
 
+import type {
+  PartnerListPage as MissionaryDonorRowsPage,
+  PartnerRow as MissionaryDonorRow,
+} from "../partner-page";
 import type {
   FetchNextPageOptions,
   InfiniteData,
@@ -45,174 +49,13 @@ import type {
  * stripped server-side before data reaches the browser.
  */
 
-export interface MissionaryDonorActivity {
-  id: string;
-  type: string;
-  date: string | null;
-  title: string;
-  description?: string;
-  amount?: number | null;
-  currency: string | null;
-  status?: string;
-  gift_type?: string;
-  note?: string;
-}
-
-export interface MissionaryRecurringDonation {
-  id: string;
-  amount: number;
-  currency: string | null;
-  frequency: string;
-  status: string;
-  start_date: string | null;
-  end_date?: string;
-  next_payment_date?: string;
-  total_paid: number;
-  total_expected: number;
-  payments_completed: number;
-  payments_remaining: number;
-}
-
-export interface MissionaryDonorAddress {
-  street?: string;
-  street2?: string;
-  city?: string;
-  state?: string;
-  zip?: string;
-  country?: string;
-}
-
-export interface MissionaryDonorRow {
-  id: string;
-  name: string;
-  initials: string;
-  type: "Person" | "Household" | "Organization" | "Church" | null;
-  status: "Active" | "Lapsed" | "New" | "At Risk";
-  total_given: number | null;
-  last_gift_date: string | null;
-  last_gift_amount: number | null;
-  has_gift_history?: boolean | null;
-  updates_removed?: boolean | null;
-  frequency: string;
-  email: string;
-  phone: string;
-  mobile?: string;
-  work_phone?: string;
-  preferred_contact: "email" | "phone" | "text" | null;
-  avatar_url?: string;
-  location: string;
-  address: MissionaryDonorAddress;
-  work_address?: MissionaryDonorAddress;
-  website?: string;
-  legal_name?: string;
-  org_type?: string;
-  title?: string;
-  joined_date: string;
-  birthday?: string;
-  anniversary?: string;
-  notes?: string;
-  tags: string[];
-  score: number;
-  activities: MissionaryDonorActivity[];
-  recurring_donations: MissionaryRecurringDonation[];
-  has_active_pledge: boolean;
-  own_partner?: boolean;
-  can_edit?: boolean;
-  contact_wish?: "no_contact" | "no_email" | null;
-  /** True when the row is redacted because the donor is anonymous to this missionary. */
-  is_anonymous?: boolean;
-}
-
-interface MissionaryDonorRowsPage {
-  donors: MissionaryDonorRow[];
-  hasMore: boolean;
-  nextOffset: number | null;
-  listMark?: string | null;
-}
-
-const addressSchema = z.looseObject({
-  street: z.string().optional(),
-  street2: z.string().optional(),
-  city: z.string().optional(),
-  state: z.string().optional(),
-  zip: z.string().optional(),
-  country: z.string().optional(),
-});
-
-const activitySchema = z.looseObject({
-  id: z.string(),
-  type: z.string(),
-  date: z.string().nullable(),
-  title: z.string(),
-  description: z.string().optional(),
-  amount: z.number().nullish(),
-  currency: z.string().nullable(),
-  status: z.string().optional(),
-  gift_type: z.string().optional(),
-  note: z.string().optional(),
-});
-
-const recurringDonationSchema = z.looseObject({
-  id: z.string(),
-  amount: z.number(),
-  currency: z.string().nullable(),
-  frequency: z.string(),
-  status: z.string(),
-  start_date: z.string().nullable(),
-  end_date: z.string().optional(),
-  next_payment_date: z.string().optional(),
-  total_paid: z.number(),
-  total_expected: z.number(),
-  payments_completed: z.number(),
-  payments_remaining: z.number(),
-});
-
-const partnerSchema = z.looseObject({
-  id: z.string(),
-  name: z.string(),
-  initials: z.string(),
-  type: z.enum(["Person", "Household", "Organization", "Church"]).nullable(),
-  status: z.enum(["Active", "Lapsed", "New", "At Risk"]),
-  total_given: z.number().nullable(),
-  last_gift_date: z.string().nullable(),
-  last_gift_amount: z.number().nullable(),
-  has_gift_history: z.boolean().nullish(),
-  updates_removed: z.boolean().nullish(),
-  frequency: z.string(),
-  email: z.string(),
-  phone: z.string(),
-  mobile: z.string().optional(),
-  work_phone: z.string().optional(),
-  preferred_contact: z.enum(["email", "phone", "text"]).nullable(),
-  avatar_url: z.string().optional(),
-  location: z.string(),
-  address: addressSchema,
-  work_address: addressSchema.optional(),
-  website: z.string().optional(),
-  legal_name: z.string().optional(),
-  org_type: z.string().optional(),
-  title: z.string().optional(),
-  joined_date: z.string(),
-  birthday: z.string().optional(),
-  anniversary: z.string().optional(),
-  notes: z.string().optional(),
-  tags: z.array(z.string()),
-  score: z.number(),
-  activities: z.array(activitySchema),
-  recurring_donations: z.array(recurringDonationSchema),
-  has_active_pledge: z.boolean(),
-  own_partner: z.boolean().optional(),
-  can_edit: z.boolean().optional(),
-  contact_wish: z.enum(["no_contact", "no_email"]).nullish(),
-  is_anonymous: z.boolean().optional(),
-});
-
-const partnersPageSchema = z.looseObject({
-  donors: z.array(partnerSchema).nullish(),
-  hasMore: z.boolean().nullish(),
-  nextOffset: z.number().nullable().catch(null),
-  listMark: z.string().nullish(),
-});
+export type {
+  NamedPartnerRow as MissionaryNamedDonorRow,
+  PartnerActivity as MissionaryDonorActivity,
+  PartnerAddress as MissionaryDonorAddress,
+  PartnerRecurringGift as MissionaryRecurringDonation,
+  PartnerRow as MissionaryDonorRow,
+} from "../partner-page";
 
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
 const MISSIONARY_DONOR_STALE_MS = 30_000;
@@ -311,7 +154,7 @@ async function fetchMissionaryDonorRowsPage(
     });
   }
 
-  const body = partnersPageSchema.safeParse(
+  const body = partnerListPageAt(offset).safeParse(
     await response.json().catch(() => null),
   );
 
@@ -319,12 +162,7 @@ async function fetchMissionaryDonorRowsPage(
     throw new Error("Could not read your partners.", { cause: body.error });
   }
 
-  return {
-    donors: body.data.donors ?? [],
-    hasMore: body.data.hasMore ?? false,
-    nextOffset: body.data.nextOffset,
-    listMark: body.data.listMark,
-  };
+  return body.data;
 }
 
 export function useMissionaryDonorRows(

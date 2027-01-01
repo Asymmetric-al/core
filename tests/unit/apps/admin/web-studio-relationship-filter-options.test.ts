@@ -95,6 +95,37 @@ describe("loadRelationshipFilterOptions", () => {
     });
   });
 
+  it("names pages with their full address so siblings with the same title stay distinct", async () => {
+    const ABOUT = "11111111-1111-4111-8111-111111111111";
+    const TEAM = "22222222-2222-4222-8222-222222222222";
+    const HOME = "33333333-3333-4333-8333-333333333333";
+
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      json({
+        docs: [
+          { id: HOME, title: "Home", slug: "home", parentPage: null },
+          { id: ABOUT, title: "About", slug: "about", parentPage: null },
+          { id: TEAM, title: "Team", slug: "team", parentPage: ABOUT },
+        ],
+      }),
+    );
+
+    const options = await loadRelationshipFilterOptions({
+      relationships: [{ name: "page", relationTo: "pages" }],
+      apiURL: "/api",
+      titleFieldOf: () => "title",
+      fetcher,
+    });
+
+    expect(options).toEqual({
+      page: [
+        { label: "Home (/)", value: HOME },
+        { label: "About (/about)", value: ABOUT },
+        { label: "Team (/about/team)", value: TEAM },
+      ],
+    });
+  });
+
   it("offers no options for a collection that fails to load", async () => {
     const options = await loadRelationshipFilterOptions({
       relationships: [{ name: "tenant", relationTo: "tenants" }],
