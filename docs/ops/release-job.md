@@ -2147,10 +2147,12 @@ deleted, and a name of one word is still not withheld.
    characters. Staff who type such a name again put them back, and the live
    pages are then compared again, so more of them can go offline.
 
-While `20270357366876` runs, publishing and restricting wait in every
-organization that has a live page and a protected worker. If a publish already
-holds the lock for more than five seconds, the migration stops and changes
-nothing. Start the release again.
+While `20270357366876` compares the live pages again, publishing and restricting
+a worker wait across all organizations, including those with no live page or no
+protected worker, until it commits. A publish or restriction that began earlier
+finishes first, and its result is then compared. If one holds the lock for more
+than five seconds, the migration stops and changes nothing. Start the release
+again.
 
 **Rolling back.** Run the rollback of `20270357366877`, then that of
 `20270357366876`, and do both before the rollback of any earlier migration for

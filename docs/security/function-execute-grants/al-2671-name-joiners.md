@@ -7,7 +7,7 @@
 | `private.plain_screened_line(text)`                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`  |
 | `private.release_names_withheld(text, text, jsonb, text, text[])`                                               | INVOKER  | `postgres` (owner)                  |
 | `private.same_screened_name(text, text, text)`                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`  |
-| `private.screened_line_names_any(text, text[])`                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`  |
+| `private.screened_line_names_any(text, text[])`                                                                 | INVOKER  | `postgres` (owner)                  |
 | `private.screened_line_names(text, text)`                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`  |
 | `private.web_address_segment_with_joints(text)`                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`  |
 | `private.alias_is_confirmable(text, text)`                                                                      | INVOKER  | `postgres` (owner), `tenant_guard`  |
@@ -36,7 +36,7 @@
 | `tenant_guard.describe_import_rejection(uuid, uuid, bigint, text, text, jsonb, jsonb)`                          | INVOKER  | `postgres` (owner), `tenant_guard`  |
 | `tenant_guard.validate_import_row(uuid, uuid, bigint, jsonb)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`  |
 
-Migration `20270357366876_al2671_protected_name_joiners.sql` adds the first eight functions. They compare a protected name with a text, whether a joining character (U+200C or U+200D) in either is written, left out, or written as a space or a hyphen. No request role can run them. `tenant_guard` can run the ones that its commands reach. `private.release_names_withheld` is reached only from functions that `postgres` owns. The same migration replaces the next 21 functions in place, so that each uses the one comparison.
+Migration `20270357366876_al2671_protected_name_joiners.sql` adds the first eight functions. They compare a protected name with a text, whether a joining character (U+200C or U+200D) in either is written, left out, or written as a space or a hyphen. No request role can run them. `tenant_guard` can run the ones that its commands reach. `private.release_names_withheld` and `private.screened_line_names_any` run only inside functions that run as `postgres`. The same migration replaces the next 21 functions in place, so that each uses the one comparison.
 
 Migration `20270357366877_al2671_legal_name_joiners.sql` replaces the last four in place. They keep the joining characters of a worker's legal name when it is saved or imported.
 

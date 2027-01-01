@@ -1,7 +1,18 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   readColumn,
@@ -11,6 +22,7 @@ import {
 } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
 import { insertRelease } from "../issue-2680/public-admission-fixture";
+import { copyOfDatabase } from "../shared/database-copy";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -78,6 +90,177 @@ type PageBody = {
 
 const encoded = (text: string) =>
   `https://news.example.test/people/${encodeURIComponent(text)}`;
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 FR-226: the re-screen waits for work that began before it (real database copy, two sessions)",
+  { timeout: 60_000 },
+  () => {
+    const id = fixtureIds();
+    const site = randomUUID();
+    const party = randomUUID();
+    let copy: Awaited<ReturnType<typeof copyOfDatabase>> | undefined;
+    let earlier: Client;
+    let release: Client;
+    let observer: Client;
+
+    async function pidOf(db: Client) {
+      return Number(
+        readColumn(
+          (await db.query("select pg_backend_pid() as pid")).rows[0],
+          "pid",
+        ),
+      );
+    }
+
+    async function addWorker(level: "standard" | "restricted") {
+      await observer.query(
+        `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, public_alias)
+         values ($1, $2, $3, $4, 'manual', 'North Friend')`,
+        [party, id.TA, PERSIAN, level],
+      );
+      await observer.query(
+        "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
+        [id.TA, party],
+      );
+    }
+
+    const publish = (db: Client) =>
+      insertRelease(
+        db,
+        { user: id.US, assignment: id.mS },
+        {
+          kind: "page",
+          path: "/team",
+          tenant: id.TA,
+          site,
+          body: { title: PERSIAN_SPACED },
+        },
+      );
+
+    async function releaseWhileEarlierWorkIsOpen() {
+      const [waiting, holding] = await Promise.all([
+        pidOf(release),
+        pidOf(earlier),
+      ]);
+
+      let settled = false;
+
+      const migrating = release
+        .query(readFileSync(forward(COMPARE), "utf-8"))
+        .finally(() => {
+          settled = true;
+        });
+
+      const waitsForEarlierWork = async () =>
+        readColumn(
+          (
+            await observer.query(
+              "select $2::int = any (pg_blocking_pids($1)) as waits",
+              [waiting, holding],
+            )
+          ).rows[0],
+          "waits",
+        ) === true;
+
+      const finishEarlierWork = async () => {
+        const waited = await vi.waitFor(
+          async () => {
+            const waits = await waitsForEarlierWork();
+            expect(waits || settled).toBe(true);
+
+            return waits;
+          },
+          { timeout: 20_000, interval: 10 },
+        );
+
+        await earlier.query("commit");
+
+        return waited;
+      };
+
+      const [waited] = await Promise.all([finishEarlierWork(), migrating]);
+
+      const { rows: heads } = await observer.query(
+        "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1",
+        [id.TA],
+      );
+
+      const { rows: audits } = await observer.query(
+        `select a.details->>'cause' as cause, a.details->>'migration' as migration
+           from public.audit_logs a
+           join public.site_release_heads h on h.tenant_id = a.tenant_id and h.id::text = a.resource_id
+          where a.tenant_id = $1 and a.action = 'site_release.withdrawn_on_rescreen'`,
+        [id.TA],
+      );
+
+      const { rows: workers } = await observer.query(
+        "select party_id, basis from private.site_release_withdrawals where tenant_id = $1",
+        [id.TA],
+      );
+
+      return { waited, heads, audits, workers };
+    }
+
+    const WITHDRAWN = {
+      waited: true,
+      heads: [{ status: "withdrawn", withdrawal_cause: "worker_restriction" }],
+      audits: [{ cause: "worker_restriction", migration: "20270357366876" }],
+      workers: [{ party_id: party, basis: "name" }],
+    };
+
+    beforeEach(async () => {
+      copy = await copyOfDatabase();
+      earlier = new Client({ connectionString: copy.url });
+      release = new Client({ connectionString: copy.url });
+      observer = new Client({ connectionString: copy.url });
+      await Promise.all([
+        earlier.connect(),
+        release.connect(),
+        observer.connect(),
+      ]);
+      await observer.query(readFileSync(rollback(LEGAL_NAMES), "utf-8"));
+      await observer.query(readFileSync(rollback(COMPARE), "utf-8"));
+      await observer.query(fixtureSql(id));
+      await observer.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'A pages', false, 'active')",
+        [site, id.TA],
+      );
+    });
+
+    afterEach(async () => {
+      try {
+        await Promise.all([earlier?.end(), release?.end(), observer?.end()]);
+      } finally {
+        await copy?.drop();
+        copy = undefined;
+      }
+    });
+
+    it("withdraws the page when an organization's first restriction is not committed yet", async () => {
+      await addWorker("standard");
+      await publish(observer);
+      await earlier.query("begin");
+      await earlier.query(
+        "update public.parties set security_level = 'restricted' where id = $1",
+        [party],
+      );
+
+      await expect(releaseWhileEarlierWorkIsOpen()).resolves.toEqual(WITHDRAWN);
+    });
+
+    it("withdraws the page when an organization's first publish is not committed yet", async () => {
+      await addWorker("restricted");
+      await earlier.query("begin");
+      await earlier.query(
+        "select pg_advisory_xact_lock_shared(hashtextextended('site_publish_screen:' || $1::text, 0))",
+        [id.TA],
+      );
+      await publish(earlier);
+
+      await expect(releaseWhileEarlierWorkIsOpen()).resolves.toEqual(WITHDRAWN);
+    });
+  },
+);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 FR-226: a protected name is one name however its joining characters are written (real database, rolled back)",

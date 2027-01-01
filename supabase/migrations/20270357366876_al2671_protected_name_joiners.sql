@@ -41,11 +41,13 @@
 -- organization, and the query that lists the pages, are in
 -- docs/ops/release-job.md, "Joining characters in protected names".
 --
--- Locks. Catalog locks on the replaced functions. For each organization with a
--- live page and a withheld worker, the lock that publishing and restricting take
--- ('site_publish_screen:'), in the order of their ids, until the commit: a
--- publish that began earlier is finished first and then compared, and a later
--- one uses the new comparison. Only the heads that go down are locked as rows.
+-- Locks. Catalog locks on the replaced functions. For every organization, the
+-- lock that publishing and restricting a worker take ('site_publish_screen:'),
+-- in the order of their ids, until the commit. So both wait across organizations
+-- while the live pages are compared. Every organization is locked, because a
+-- first publish or a first restriction that is not committed yet cannot be seen:
+-- one that began earlier is finished first and then compared, and a later one
+-- uses the new comparison. Only the heads that go down are locked as rows.
 -- lock_timeout = '5s' stops rather than queue behind traffic.
 --
 -- Recovery. This file runs in one transaction. A second run stops at its first
@@ -280,7 +282,6 @@ GRANT EXECUTE ON FUNCTION
   private.plain_screened_line(text),
   private.line_names_with_joints(text, text),
   private.screened_line_names(text, text),
-  private.screened_line_names_any(text, text[]),
   private.same_screened_name(text, text, text)
   TO tenant_guard;
 
@@ -589,16 +590,21 @@ DECLARE
   v_party UUID;
 BEGIN
   FOR v_tenant IN
-    SELECT DISTINCT h.tenant_id
-      FROM public.site_release_heads AS h
-      JOIN public.missionaries AS m ON m.tenant_id = h.tenant_id
-      JOIN public.parties AS p ON p.tenant_id = m.tenant_id AND p.id = m.party_id
-     WHERE h.status = 'live'
-       AND (p.do_not_publish IS TRUE OR p.security_level IN ('restricted', 'high_risk'))
-     ORDER BY h.tenant_id
+    SELECT t.id
+      FROM public.tenants AS t
+     ORDER BY t.id
   LOOP
     PERFORM pg_catalog.pg_advisory_xact_lock(
       pg_catalog.hashtextextended('site_publish_screen:' || v_tenant::TEXT, 0)
+    );
+
+    -- Read only under the lock: an uncommitted first publish or first
+    -- restriction is not visible before it.
+    CONTINUE WHEN NOT EXISTS (
+      SELECT 1
+        FROM public.site_release_heads AS h
+       WHERE h.tenant_id = v_tenant
+         AND h.status = 'live'
     );
 
     FOR v_head IN
