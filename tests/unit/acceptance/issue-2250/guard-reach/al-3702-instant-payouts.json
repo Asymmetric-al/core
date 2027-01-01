@@ -1,8 +1,12 @@
 {
   "reasons": [
-    "AL-3702: review and release use the same check of an automatic payout as the restore check. This overload of the private invoker function compares the amount with the balance less what is still unavailable. It reads no rows."
+    "AL-3702: review and release use the same check of an automatic payout as the restore check. This overload of the private invoker function compares the amount with the balance less what is still unavailable. It reads no rows.",
+    "AL-3702: a payout with a list shares the remaining balance when an earlier payout already counted one of its movements. Review passes the movements of earlier payouts in the same release. The invoker can see only the settlement account and releases available to the caller.",
+    "AL-3702: both sides of an advance are before a payout in the same second. This private comparison runs as its caller and reads no tables."
   ],
   "entries": [
-    "private.accounting_balance_shares(jsonb,bigint,boolean,bigint) EXECUTE"
+    "private.accounting_balance_shares(jsonb,bigint,boolean,bigint,jsonb) EXECUTE",
+    "private.accounting_before_payout(timestamp with time zone,text,text,timestamp with time zone,text) EXECUTE",
+    "private.accounting_payout_goes_by_balance(uuid,text,text,integer,jsonb) EXECUTE"
   ]
 }

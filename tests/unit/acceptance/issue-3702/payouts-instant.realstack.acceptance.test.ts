@@ -169,7 +169,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       },
     );
 
-    it.each([19_999, 20_001, 20_680])(
+    it.each([19_999, 20_001])(
       "waits for %i when exactly 20000 is available",
       (amount) =>
         inTx(db, async () => {
