@@ -307,3 +307,43 @@ test.each([false, true])(
     );
   },
 );
+
+test.each([false, true])(
+  "keeps missing pages in address history (another former owner %s)",
+  (disputed) => {
+    const address = { ...draft, path: "/news" };
+    const release = { ...address, kind: "release", source: "existing" };
+
+    const claims = [
+      address,
+      { ...release, page: rival, source: "deleted" },
+      ...(disputed ? [release] : []),
+      { ...address, kind: "literal", page: null, source: "link" },
+    ];
+
+    const report = reconcilePageTree({
+      ...inventory,
+      total: claims.length,
+      claims,
+    });
+
+    expect(report.exitCode).toBe(1);
+    expect(report.blocking).toContainEqual(
+      expect.objectContaining({ source: "link" }),
+    );
+    expect(report.unassigned).toContainEqual(
+      expect.objectContaining({
+        source: "deleted",
+        reason: "page no longer exists",
+      }),
+    );
+
+    expect(disputed ? report.unassigned : report.blocking).toContainEqual(
+      expect.objectContaining(
+        disputed
+          ? { source: "existing", reason: "disputed history" }
+          : { source: page, reason: "reserved by another page's history" },
+      ),
+    );
+  },
+);

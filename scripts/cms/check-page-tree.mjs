@@ -102,14 +102,11 @@ function missingPage(row, existingPages) {
   return row.kind === "release" && !existingPages.has(key(row, row.page));
 }
 
-function routeIndex(rows, existingPages) {
+function routeIndex(rows) {
   const routes = new Map();
 
   for (const row of rows) {
-    if (
-      (row.kind !== "draft" && row.kind !== "release") ||
-      missingPage(row, existingPages)
-    ) {
+    if (row.kind !== "draft" && row.kind !== "release") {
       continue;
     }
 
@@ -307,7 +304,7 @@ export function reconcilePageTree(input, extra = []) {
       .map((row) => key(row, row.page)),
   );
 
-  const routes = routeIndex(inventory.claims, existingPages);
+  const routes = routeIndex(inventory.claims);
   const pages = new Set();
   const seenPages = new Set();
   const targets = new Map();
