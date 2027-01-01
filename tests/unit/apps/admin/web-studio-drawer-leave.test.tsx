@@ -729,6 +729,34 @@ describe("opening the first save", () => {
     expect(network.saves).toHaveLength(1);
   });
 
+  it.each([
+    { from: "nothing", ends: "moves to the direct link" },
+    { from: "the held form", ends: "moves to the direct link" },
+    { from: "a link the person chose", ends: "stays there" },
+  ])(
+    "when opening stalls, the keyboard on $from $ends",
+    async ({ from, ends }) => {
+      await openStudioEditor({ collection: "navigation", isNew: true });
+      type("label", "Footer");
+      await pass(500);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await pass(1500);
+
+      if (from === "the held form") {
+        editorField("label").focus();
+      } else if (from === "a link the person chose") {
+        screen.getByRole("link", { name: "Media" }).focus();
+      }
+
+      const holder = document.activeElement;
+      const link = screen.getByRole("link", { name: "Open saved draft" });
+      await pass(30_000);
+      expect(document.activeElement).toBe(
+        ends === "stays there" ? holder : link,
+      );
+    },
+  );
+
   it.each(["failed", "stalled"])(
     "opens a saved drawer again without repeating the create after a %s read",
     async (failure) => {

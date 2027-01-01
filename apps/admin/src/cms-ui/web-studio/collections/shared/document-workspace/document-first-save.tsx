@@ -19,6 +19,8 @@ import type { ReactNode } from "react";
 
 type RenderDocument = ServerFunctionsContextType["renderDocument"];
 
+const HELD = "[inert], [readonly], :disabled";
+
 export function useFirstSave(
   collection: string,
   id: string | number | null | undefined,
@@ -54,10 +56,13 @@ export function SavedDraftLink({ path }: { path: string | null }) {
       return () => undefined;
     }
 
-    const timer = window.setTimeout(
-      () => link.current?.focus(),
-      budgetLimit("save.requestTime"),
-    );
+    const timer = window.setTimeout(() => {
+      const holder = document.activeElement;
+
+      if (!holder || holder === document.body || holder.closest(HELD)) {
+        link.current?.focus();
+      }
+    }, budgetLimit("save.requestTime"));
 
     return () => window.clearTimeout(timer);
   }, [path]);
