@@ -62,6 +62,61 @@ describe.skipIf(!ADMIN_URL)(
       await copy.drop();
     }, 60_000);
 
+    it(
+      "opens the closed statements within two seconds with ten thousand gifts waiting",
+      () =>
+        inTx(db, async () => {
+          const batch = monthOfCardGifts({
+            accounts: 60,
+            gifts: 10_000,
+            refunds: 1,
+            forNobody: 1,
+            refundsForNobody: 1,
+          });
+
+          const { org, cycles, count } = await batch.posted(db);
+          await count();
+
+          const reviewed = await cycles.review();
+
+          await expect(cycles.close(reviewed)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+
+          await db.query(
+            `INSERT INTO private.field_account_gift_work (tenant_id,posted_gift_id,reason,attempted_at,next_attempt)
+         SELECT tenant_id,id,'link_busy',now(),now() FROM public.posted_gifts WHERE tenant_id=$1 ORDER BY id LIMIT 10000
+         ON CONFLICT (posted_gift_id) DO UPDATE SET reason='link_busy'`,
+            [org.tenant],
+          );
+          await db.query(NEVER_COUNTED);
+          await db.query("SET LOCAL statement_timeout='2s'");
+          const reading = performance.now();
+
+          const page = await cycles.service.readSupportCycleStatements({
+            ...cycles.scope,
+            number: "1",
+          });
+
+          const elapsed = performance.now() - reading;
+
+          expect(elapsed).toBeLessThan(2000);
+          expect(page).toMatchObject({
+            answer: {
+              statements: expect.arrayContaining([
+                expect.objectContaining({
+                  closing: expect.any(String),
+                  balanceNow: null,
+                  pendingNow: null,
+                }),
+              ]),
+              hasMore: true,
+            },
+          });
+        }),
+      120_000,
+    );
+
     const afterChangeAt = async (
       { org, cycles }: Pick<Started, "org" | "cycles">,
       position: number,

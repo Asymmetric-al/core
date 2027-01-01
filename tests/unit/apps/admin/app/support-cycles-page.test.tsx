@@ -703,6 +703,25 @@ describe("the open support cycle", () => {
     expect(cycle.queryByRole("button", { name: CLOSE })).toBeNull();
   });
 
+  it("names both accounts and links to the check for the entity and currency", async () => {
+    stored = answerWith({
+      cycle: heldBy("blocked_by_integrity", "gift_on_wrong_account", {
+        accounts: ["Ana and Bo", "Clean water"],
+      }),
+    });
+    show([...FINANCE, "field_accounts.view_integrity"]);
+    const cycle = await region(OPEN);
+
+    expect(cycle.getByText(/Ana and Bo, Clean water/u)).toBeTruthy();
+    expect(
+      cycle
+        .getByRole("link", { name: "Open Account checks" })
+        .getAttribute("href"),
+    ).toContain(
+      `/field-accounts/checks#entries_changed-${usd.legalEntityId}-usd`,
+    );
+  });
+
   it("answers for each hold: what happened, what it affects, why, what to do, who and when it was checked", async () => {
     stored = answerWith({
       cycle: heldBy("needs_finance_review", "gift_before_start", {
@@ -974,6 +993,41 @@ describe("the open support cycle", () => {
 });
 
 describe("closed support cycles", () => {
+  it("keeps the closing amount when the live balance is unavailable", async () => {
+    stored = answerWith({ closed: [closedCycle(2)] });
+    statements = () => {
+      const page = statementsOf(["Ana and Bo"]);
+
+      return {
+        ...page,
+        statements: page.statements.map((line) => ({
+          ...line,
+          balanceNow: null,
+          pendingNow: null,
+        })),
+      };
+    };
+
+    show();
+
+    const cycle = within(
+      await screen.findByRole("listitem", { name: "Support cycle 2" }),
+    );
+
+    press(cycle, /^Field accounts in this cycle/u);
+
+    const ana = within(
+      await cycle.findByRole("listitem", { name: "Ana and Bo" }),
+    );
+
+    expect(factsOf(ana)["At the end"]).toBe("$1,200.00");
+    expect(
+      ana.getByText(
+        "Today's balance isn't shown while gifts wait to be counted.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("keep the locked figure of each account beside what its balance is now", async () => {
     stored = answerWith({
       closed: [

@@ -204,49 +204,6 @@ DROP FUNCTION private.process_field_account_gift(UUID, UUID, BOOLEAN, UUID);
 DROP FUNCTION private.hold_field_account_gift_links(UUID, UUID);
 DROP FUNCTION private.field_account_waiting_changes(UUID, UUID);
 
--- The close reads the late rows too and came with a first version of the function, in
--- 20270357366916_al1148_support_cycle_close.sql. It gets that text back. It takes a gift
--- whole when it can't tell the row, so the close still holds.
-DO $late$
-BEGIN
-  IF pg_catalog.to_regclass('private.field_account_closes') IS NULL THEN
-    DROP FUNCTION private.field_account_late_sources(UUID, UUID);
-    RETURN;
-  END IF;
-  EXECUTE $close$
-CREATE OR REPLACE FUNCTION private.field_account_late_sources(p_tenant_id UUID, p_gift_id UUID)
-RETURNS SETOF UUID LANGUAGE sql STABLE SECURITY INVOKER
-SET search_path = '' SET jit = off SET enable_nestloop = on
-AS $$
-  WITH gift AS MATERIALIZED (
-    SELECT g.id, g.posted_at, s.started_at
-      FROM public.posted_gifts AS g
-     CROSS JOIN LATERAL private.field_accounts_started_at(g.tenant_id, g.legal_entity_id, g.currency) AS s
-     WHERE g.tenant_id = p_tenant_id AND g.id = p_gift_id
-  ), entry AS MATERIALIZED (
-    SELECT e.id
-      FROM gift AS g
-      JOIN public.posted_gift_entries AS e ON e.tenant_id = p_tenant_id AND e.posted_gift_id = g.id
-      LEFT JOIN public.posted_gift_lines AS l ON l.tenant_id = e.tenant_id AND l.id = e.posted_gift_line_id
-      LEFT JOIN public.posted_gift_successors AS m
-        ON m.tenant_id = e.tenant_id AND m.posted_gift_id = e.posted_gift_id
-       AND m.id::TEXT = pg_catalog.split_part(e.source_key, ':', 1)
-     WHERE GREATEST(e.created_at, m.created_at) >= g.started_at AND l.is_fee_cover IS NOT TRUE
-  )
-  SELECT e.id FROM entry AS e
-   UNION ALL
-  SELECT g.id FROM gift AS g
-   WHERE g.posted_at >= g.started_at OR (NOT EXISTS (SELECT 1 FROM entry) AND EXISTS (
-     SELECT 1 FROM private.field_account_gift_work AS w
-      WHERE w.tenant_id = p_tenant_id AND w.posted_gift_id = g.id
-        AND w.reason NOT IN ('no_link', 'no_account_in_currency')));
-$$;
-$close$;
-  COMMENT ON FUNCTION private.field_account_late_sources(UUID, UUID) IS
-    'Which rows of a gift its opening does not hold: the ID of the gift when all of it came since the start, and the ID of every entry that did. Whether an occurrence counts them already is another question (AL-1144, AL-1148).';
-END;
-$late$;
-
 DROP FUNCTION private.field_account_test_payment(UUID, UUID);
 DROP FUNCTION private.field_account_start_lock(UUID, UUID, TEXT);
 

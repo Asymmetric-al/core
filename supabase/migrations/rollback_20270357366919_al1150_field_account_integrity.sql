@@ -59,7 +59,6 @@ DROP FUNCTION private.repair_field_account_integrity_case(UUID, UUID[], UUID, TE
 DROP FUNCTION private.add_field_account_integrity_event(
   UUID, UUID, TEXT, PG_SNAPSHOT, BIGINT, TEXT[], DATE, TEXT, UUID[], UUID, UUID, UUID, UUID);
 DROP FUNCTION private.field_account_integrity_findings(UUID, UUID, TEXT, BOOLEAN, XID8, JSONB);
-DROP FUNCTION private.field_account_misplaced_gifts(UUID, UUID[]);
 DROP FUNCTION private.field_account_gift_scope(UUID, UUID, BOOLEAN);
 DROP FUNCTION private.field_account_occurrence_fault(UUID, UUID);
 DROP FUNCTION private.field_account_further_faults(UUID, UUID, TEXT);

@@ -300,40 +300,6 @@ BEGIN
 END;
 $$;
 
--- The gifts that break the rule that the posting applies to its own work: each line stands
--- whole on the account it is for now, and nowhere else. Asked for all of them at once: one
--- by one, a changed account with twenty thousand gifts took longer than a check may.
-CREATE FUNCTION private.field_account_misplaced_gifts(p_tenant_id UUID, p_gift_ids UUID[])
-RETURNS SETOF UUID LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
-AS $$
-  SELECT g.id
-    FROM (SELECT p_tenant_id AS tenant_id, u.id FROM pg_catalog.unnest(p_gift_ids) AS u(id) OFFSET 0) AS g
-   WHERE (
-     SELECT pg_catalog.bool_and(
-              (COALESCE(h.here, 0) = w.minor AND COALESCE(h.control, 0) = -w.minor
-               AND h.elsewhere = 0) IS TRUE)
-       FROM private.field_account_gift_targets(g.tenant_id, g.id) AS t
-       LEFT JOIN private.posted_gift_current_lines AS l
-         ON l.tenant_id = g.tenant_id AND l.posted_gift_id = g.id AND l.posted_gift_line_id = t.line_id
-      CROSS JOIN LATERAL (
-        SELECT CASE WHEN t.account_id IS NULL THEN 0 ELSE l.effective_amount_cents END AS minor) AS w
-      CROSS JOIN LATERAL (
-        SELECT pg_catalog.sum(k.minor) FILTER (WHERE k.account = t.account_id) AS here,
-               pg_catalog.sum(k.minor) FILTER (WHERE k.account IS NULL) AS control,
-               pg_catalog.count(*) FILTER (WHERE k.account IS NOT NULL
-                 AND k.account IS DISTINCT FROM t.account_id AND k.minor <> 0) AS elsewhere
-          FROM (
-            SELECT e.field_account_id AS account, pg_catalog.sum(e.amount_minor) AS minor
-              FROM private.field_account_occurrences AS o
-              JOIN private.field_account_entries AS e ON e.tenant_id = o.tenant_id AND e.occurrence_id = o.id
-             WHERE o.tenant_id = g.tenant_id AND o.posted_gift_id = g.id
-               AND e.posted_gift_line_id = t.line_id
-             GROUP BY e.field_account_id
-          ) AS k
-      ) AS h
-   ) IS NOT TRUE;
-$$;
-
 -- Everything here is read in one snapshot. A light check only looks for news: gifts that
 -- are not counted, new occurrences that don't add up, and earlier sums that moved.
 -- Whatever it finds, only a complete check decides.
@@ -1112,7 +1078,6 @@ BEGIN
     'private.field_account_further_faults(uuid, uuid, text)',
     'private.field_account_occurrence_fault(uuid, uuid)',
     'private.field_account_gift_scope(uuid, uuid, boolean)',
-    'private.field_account_misplaced_gifts(uuid, uuid[])',
     'private.field_account_integrity_findings(uuid, uuid, text, boolean, xid8, jsonb)',
     'private.add_field_account_integrity_event(uuid, uuid, text, pg_snapshot, bigint, text[], date, text, uuid[], uuid, uuid, uuid, uuid)',
     'private.repair_field_account_integrity_case(uuid, uuid[], uuid, text, bigint, uuid, uuid, uuid, uuid)',

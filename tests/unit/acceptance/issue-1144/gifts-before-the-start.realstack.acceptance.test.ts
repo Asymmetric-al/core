@@ -855,72 +855,44 @@ describe.skipIf(!ADMIN_URL)("AL-1144 gifts from before the start", () => {
     }
   });
 
-  const CLOSES = [
-    {
-      leaves: "gives the close its first version of the late facts back",
-      prepare: "CREATE TABLE IF NOT EXISTS private.field_account_closes ()",
-      late: ["gift"],
-      none: [],
-    },
-    {
-      leaves: "takes the late facts away where no close needs them",
-      prepare:
-        "ALTER TABLE IF EXISTS private.field_account_closes RENAME TO al1144_fixture_closes",
-      late: null,
-      none: null,
-    },
-  ];
+  it("keeps the exact late facts across rollback and reapplication", async () => {
+    const { fromFund } = await ground(db, org);
+    const changed = await post({ amount: 1000, fund: fromFund });
+    const before = await post({ amount: 1000, fund: fromFund });
+    await takeBack(
+      db,
+      org.A,
+      before.gift,
+      await firstLine(db, before.gift),
+      100,
+    );
 
-  it.each(CLOSES)(
-    "$leaves when its down file runs, and knows them again after it is reapplied",
-    async ({ prepare, late, none }) => {
-      const { fromFund } = await ground(db, org);
-      const changed = await post({ amount: 1000, fund: fromFund });
-      const before = await post({ amount: 1000, fund: fromFund });
-      await takeBack(
-        db,
-        org.A,
-        before.gift,
-        await firstLine(db, before.gift),
-        100,
-      );
+    await withSessions(async (giving, cutover) => {
+      await giving.query("BEGIN");
+      await openStart(cutover, org.A, await instant(db));
+      await cutover.query("COMMIT");
+      const line = await firstLine(db, changed.gift);
+      await takeBack(giving, org.A, changed.gift, line, 200);
+      await giving.query("COMMIT");
+    });
 
-      await withSessions(async (giving, cutover) => {
-        await giving.query("BEGIN");
-        await openStart(cutover, org.A, await instant(db));
-        await cutover.query("COMMIT");
-        const line = await firstLine(db, changed.gift);
-        await takeBack(giving, org.A, changed.gift, line, 200);
-        await giving.query("COMMIT");
-      });
+    const factsOf = (gift: string) => lateFactsOf(db, org.A, gift);
 
-      const factsOf = async (gift: string) => {
-        const { rows } = await db.query(
-          "SELECT to_regprocedure('private.field_account_late_sources(uuid,uuid)') IS NOT NULL AS there",
-        );
+    await expect(factsOf(changed.gift)).resolves.toEqual(["-200"]);
+    await db.query("BEGIN");
 
-        return readRow(rows[0]).there === true
-          ? await lateFactsOf(db, org.A, gift)
-          : null;
-      };
-
+    try {
+      await db.query(inside(`rollback_${GIFTS_AT_THE_START_MIGRATION}`));
       await expect(factsOf(changed.gift)).resolves.toEqual(["-200"]);
-      await db.query("BEGIN");
+      await expect(factsOf(before.gift)).resolves.toEqual([]);
 
-      try {
-        await db.query(prepare);
-        await db.query(inside(`rollback_${GIFTS_AT_THE_START_MIGRATION}`));
-        await expect(factsOf(changed.gift)).resolves.toEqual(late);
-        await expect(factsOf(before.gift)).resolves.toEqual(none);
-
-        await db.query(inside(GIFTS_AT_THE_START_MIGRATION));
-        await expect(factsOf(changed.gift)).resolves.toEqual(["-200"]);
-        await expect(factsOf(before.gift)).resolves.toEqual([]);
-      } finally {
-        await db.query("ROLLBACK");
-      }
-    },
-  );
+      await db.query(inside(GIFTS_AT_THE_START_MIGRATION));
+      await expect(factsOf(changed.gift)).resolves.toEqual(["-200"]);
+      await expect(factsOf(before.gift)).resolves.toEqual([]);
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
 
   it("opens none of its functions to anyone but the owner", async () => {
     const { rows } = await db.query(

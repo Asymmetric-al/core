@@ -218,7 +218,6 @@ describe.skipIf(!ADMIN_URL)("AL-1150 installs and goes back", () => {
         "private.field_account_gift_scope": nobody,
         "private.field_account_integrity_findings": nobody,
         "private.field_account_integrity_objections": nobody,
-        "private.field_account_misplaced_gifts": nobody,
         "private.field_account_occurrence_fault": nobody,
         "private.field_account_scope_has_started": worker,
         "private.repair_field_account_integrity_case": guard,

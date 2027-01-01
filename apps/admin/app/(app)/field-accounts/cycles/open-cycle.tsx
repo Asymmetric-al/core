@@ -62,10 +62,12 @@ function Gift({
 }
 
 function Hold({
-  hold: { code, count, gifts, state },
+  hold: { code, count, gifts, state, accounts },
+  scope,
   checkedAt,
 }: {
   hold: SupportCycleHold;
+  scope: SupportCycleScope;
   checkedAt: string;
 }) {
   const id = useId();
@@ -91,10 +93,22 @@ function Hold({
           </h3>
         </ItemTitle>
         <dl className="flex max-w-prose flex-col gap-3">
-          <Fact term="What it affects">{words.affects}</Fact>
+          <Fact term="What it affects">
+            {words.affects}
+            {accounts?.length ? ` — ${accounts.join(", ")}.` : null}
+          </Fact>
           <Fact term="Why it matters">{words.matters}</Fact>
           <Fact term="What to do next">
             {next}
+            {code === "gift_on_wrong_account" &&
+            capabilities.includes("field_accounts.view_integrity") ? (
+              <Link
+                className="block underline underline-offset-4"
+                href={`/field-accounts/checks#entries_changed-${scope.legalEntityId}-${scope.currency}`}
+              >
+                Open Account checks
+              </Link>
+            ) : null}
             {gifts.length > 0 ? (
               <ul className="flex list-disc flex-col gap-1 pt-1 pl-5">
                 {gifts.map((gift) => (
@@ -120,9 +134,11 @@ function Hold({
 
 function Holds({
   cycle: { holds, checkedAt },
+  scope,
   labelledBy,
 }: {
   cycle: OpenSupportCycle;
+  scope: SupportCycleScope;
   labelledBy: string;
 }) {
   if (holds.length === 0) {
@@ -144,7 +160,12 @@ function Holds({
       </p>
       <ItemGroup aria-labelledby={labelledBy} className="w-full gap-2">
         {financeFirst.map((hold) => (
-          <Hold key={hold.code} hold={hold} checkedAt={checkedAt} />
+          <Hold
+            scope={scope}
+            key={hold.code}
+            hold={hold}
+            checkedAt={checkedAt}
+          />
         ))}
       </ItemGroup>
     </div>
@@ -184,7 +205,7 @@ function Reviewed({
           You can close this cycle after {dayName(review.through)}.
         </p>
       ) : null}
-      <Holds cycle={cycle} labelledBy={labelledBy} />
+      <Holds scope={scope} cycle={cycle} labelledBy={labelledBy} />
       <Figures side={review.accountSide} currency={scope.currency} />
       <Changes review={review} currency={scope.currency} />
       {review.lateItems > 0 ? (
@@ -269,7 +290,7 @@ export function OpenCycle({
           <p className="text-sm font-medium wrap-anywhere">
             {scopeName(scope)}
           </p>
-          <Holds cycle={cycle} labelledBy={id} />
+          <Holds scope={scope} cycle={cycle} labelledBy={id} />
         </>
       )}
       {state === "not_started" ? (

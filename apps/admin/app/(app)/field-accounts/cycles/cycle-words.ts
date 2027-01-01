@@ -173,6 +173,14 @@ export const HOLDS: Record<SupportCycleHold["code"], HoldWords> = {
     happened: always("The policy for the monthly assessment is missing"),
     matters: "A missing policy isn’t the same as no assessment.",
   },
+  gift_on_wrong_account: {
+    ...FOR_SUPPORT,
+    happened: (count) =>
+      `${counted(count, "gift is", "gifts are")} on the wrong field account`,
+    affects: "The accounts affected by the gifts shown here",
+    matters: "Closing now would put the wrong balances on these statements.",
+    next: "Contact support about these accounts. Close the cycle once the balances are correct.",
+  },
   gift_missing: {
     happened: (count) =>
       `${counted(count, "gift isn’t", "gifts aren’t")} counted in full`,

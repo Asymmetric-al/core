@@ -13,6 +13,7 @@
 | `private.field_account_opening_history(uuid, uuid, text, timestamptz)`                       | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_opening_faults(uuid, uuid, text, boolean)`                            | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_late_sources(uuid, uuid)`                                             | INVOKER  | `postgres` (owner)                      |
+| `private.field_account_misplaced_gifts(uuid, uuid[])`                                        | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_uncounted_gifts(uuid, uuid, text, timestamptz, text)`                 | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_gift_gaps(uuid, uuid, text, timestamptz, text)`                       | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_settlement(uuid, uuid[], timestamptz)`                                | INVOKER  | `postgres` (owner)                      |
@@ -51,3 +52,5 @@ No role reads or writes the new tables, neither `service_role` nor `tenant_guard
 `authz.assignment_capabilities(uuid)` gains one line, put into the text that is installed. Its owner and its grants are unchanged. Audit rows carry IDs, the number, the last day, the currency and the digest, never an amount or a name.
 
 The close summary checks the closer’s linked logins through `private.person_logins`. If any linked party in this tenant requires protection, the summary uses a public alias or “Name withheld”.
+
+Review checks the placement of fully counted gifts before close and again under the close lock. A read takes no lock on entity grants. The close still locks them. For more than 50 waiting gifts in this entity and currency the statements omit the live balance. The public statement read requests a two-second limit.

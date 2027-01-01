@@ -38,6 +38,7 @@ const holdCodeSchema = z.enum([
   "balance_differs",
   "policy_missing",
   "gift_missing",
+  "gift_on_wrong_account",
   "gift_error",
   "gift_before_start",
   "gift_waiting",
@@ -55,6 +56,7 @@ const holdSchema = z.object({
   code: holdCodeSchema,
   state: cycleBlockSchema,
   count: z.int().positive(),
+  accounts: z.array(z.string()).optional(),
   gifts: z.array(heldGiftSchema).max(5),
 });
 
@@ -213,8 +215,8 @@ export const supportStatementsAnswerSchema = z.object({
       items: count,
       lateItems: count,
       lateMinor: minor,
-      balanceNow: minor,
-      pendingNow: count,
+      balanceNow: minor.nullable(),
+      pendingNow: count.nullable(),
     }),
   ),
   hasMore: z.boolean(),

@@ -1,4 +1,3 @@
--- EXPAND-EXCEPTION: private.field_account_late_sources exists already where 20270357366916 (AL-1148) is installed. That version lets only its owner run it, so the REVOKE here takes no right from anybody. issue=AL-1144
 -- AL-1144, for the start (#1221), late facts (#1222) and the close (#1148).
 --
 -- 1. No posting is lost at the start of a Tenant, Legal Entity and currency. Until
@@ -79,50 +78,7 @@ ALTER TABLE private.field_account_gift_work
   DROP CONSTRAINT field_account_gift_work_reason_check,
   ADD CONSTRAINT field_account_gift_work_reason_check CHECK (reason IN (
     'no_link', 'no_account_in_currency', 'needs_opening', 'link_busy', 'start_busy', 'error'
-  )) NOT VALID,
-  ADD COLUMN IF NOT EXISTS late_sources UUID[] NOT NULL DEFAULT '{}';
-
-COMMENT ON COLUMN private.field_account_gift_work.late_sources IS
-  'The gift or the entries whose posting found a start open or done. No opening holds them, whatever instant they carry (AL-1144).';
-
--- 20270357366916 (#1148) has a first version that knows no marks.
-CREATE OR REPLACE FUNCTION private.field_account_late_sources(p_tenant_id UUID, p_gift_id UUID)
-RETURNS SETOF UUID
-LANGUAGE sql STABLE SECURITY INVOKER
-SET search_path = ''
-AS $$
-  WITH gift AS MATERIALIZED (
-    SELECT g.id, s.started_at, w.late_sources AS marked,
-           g.posted_at >= s.started_at OR COALESCE(g.id = ANY (w.late_sources), false) AS whole
-      FROM public.posted_gifts AS g
-     CROSS JOIN LATERAL private.field_accounts_started_at(g.tenant_id, g.legal_entity_id, g.currency) AS s
-      LEFT JOIN private.field_account_gift_work AS w ON w.tenant_id = g.tenant_id AND w.posted_gift_id = g.id
-     WHERE g.tenant_id = p_tenant_id AND g.id = p_gift_id AND s.started_at IS NOT NULL
-  )
-  SELECT l.id
-    FROM gift AS g
-    JOIN public.posted_gift_lines AS l ON l.tenant_id = p_tenant_id AND l.posted_gift_id = g.id
-   WHERE g.whole AND NOT l.is_fee_cover
-  UNION ALL
-  SELECT e.id
-    FROM (
-      -- A correction dates its entry when its transaction began and itself when it was made.
-      -- The number of an entry is Giving's own order, taken under the lock of the gift.
-      SELECT e.id, e.posted_gift_line_id, pg_catalog.bool_or(
-               g.whole OR e.id = ANY (g.marked) OR GREATEST(e.created_at, m.created_at) >= g.started_at
-             ) OVER (ORDER BY e.entry_number NULLS FIRST) AS late
-        FROM gift AS g
-        JOIN public.posted_gift_entries AS e ON e.tenant_id = p_tenant_id AND e.posted_gift_id = g.id
-        LEFT JOIN public.posted_gift_successors AS m
-          ON m.tenant_id = e.tenant_id AND m.posted_gift_id = e.posted_gift_id
-         AND m.id::TEXT = pg_catalog.split_part(e.source_key, ':', 1)
-    ) AS e
-    LEFT JOIN public.posted_gift_lines AS l ON l.tenant_id = p_tenant_id AND l.id = e.posted_gift_line_id
-   WHERE e.late AND l.is_fee_cover IS NOT TRUE;
-$$;
-
-COMMENT ON FUNCTION private.field_account_late_sources(UUID, UUID) IS
-  'Which facts of a gift its opening does not hold: each original line when the gift came since the start, and each entry that did, except on the fee cover. These are the IDs that an occurrence covers. Late is what Giving recorded since the boundary, what its posting marked on the work list, and each entry that Giving wrote after such a one. Whether an occurrence counts it already is another question (AL-1144, AL-1148).';
+  )) NOT VALID;
 
 -- VOLATILE, so that the second question is asked in a snapshot taken after the
 -- lock. The start releases its lock only once its commit can be seen. A posting
@@ -632,10 +588,6 @@ REVOKE ALL ON FUNCTION private.field_account_test_payment(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.field_account_test_payment(UUID, UUID) TO postgres;
 
-ALTER FUNCTION private.field_account_late_sources(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.field_account_late_sources(UUID, UUID)
-  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION private.field_account_late_sources(UUID, UUID) TO postgres;
 
 ALTER FUNCTION private.hold_field_account_gift_links(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.hold_field_account_gift_links(UUID, UUID)

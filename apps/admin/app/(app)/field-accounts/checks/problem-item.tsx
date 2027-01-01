@@ -99,11 +99,25 @@ function GiftLink({ gift }: { gift: IntegrityCase["gift"] }) {
   ) : null;
 }
 
-function Problem({ title, children }: { title: string; children: ReactNode }) {
+function Problem({
+  title,
+  children,
+  anchor,
+}: {
+  title: string;
+  children: ReactNode;
+  anchor?: string;
+}) {
   const id = useId();
 
   return (
-    <Item variant="outline" role="listitem" tabIndex={-1} aria-labelledby={id}>
+    <Item
+      id={anchor}
+      variant="outline"
+      role="listitem"
+      tabIndex={-1}
+      aria-labelledby={id}
+    >
       <ItemContent className="min-w-0 items-start gap-3">
         <ItemTitle>
           <h3 id={id} className="wrap-anywhere">
@@ -140,7 +154,14 @@ export function OpenProblem({
   const title = words.title(problem, useDayName());
 
   return (
-    <Problem title={title}>
+    <Problem
+      title={title}
+      anchor={
+        problem.cause === "entries_changed"
+          ? `entries_changed-${problem.legalEntityId}-${problem.currency}`
+          : undefined
+      }
+    >
       <p className="max-w-prose">{words.happened}</p>
       {problem.recurrence > 1 ? (
         <p className="font-medium">This was solved before, and it’s back.</p>

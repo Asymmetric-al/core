@@ -157,6 +157,7 @@ const holdRow = z
     code: z.string(),
     state: z.string(),
     count: z.number(),
+    accounts: z.array(z.string()).optional(),
     gifts: z.array(
       z.object({
         gift_id: z.string(),
@@ -169,6 +170,7 @@ const holdRow = z
     code: row.code,
     state: row.state,
     count: row.count,
+    ...(row.accounts && { accounts: row.accounts }),
     gifts: row.gifts.map((gift) => ({
       giftId: gift.gift_id,
       contributionId: gift.contribution_id,
@@ -257,8 +259,8 @@ export const supportStatementsRow = z
         items: z.number(),
         late_items: z.number(),
         late: z.string(),
-        live: z.string(),
-        live_pending: z.number(),
+        live: z.string().nullable(),
+        live_pending: z.number().nullable(),
       }),
     ),
     has_more: z.boolean(),

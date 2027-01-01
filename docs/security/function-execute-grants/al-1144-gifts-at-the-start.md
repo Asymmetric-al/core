@@ -4,7 +4,6 @@
 | ----------------------------------------------------------------- | -------- | ---------------------------------- |
 | `private.field_account_start_lock(uuid, uuid, text)`              | INVOKER  | `postgres` (owner)                 |
 | `private.field_account_test_payment(uuid, uuid)`                  | INVOKER  | `postgres` (owner)                 |
-| `private.field_account_late_sources(uuid, uuid)`                  | INVOKER  | `postgres` (owner)                 |
 | `private.hold_field_account_gift_links(uuid, uuid)`               | INVOKER  | `postgres` (owner)                 |
 | `private.process_field_account_gift(uuid, uuid, boolean, uuid)`   | INVOKER  | `postgres` (owner)                 |
 | `private.field_account_waiting_changes(uuid, uuid)`               | INVOKER  | `postgres` (owner)                 |
@@ -27,4 +26,4 @@ A row that heard yes comes to `field_account_after_giving`. That trigger puts th
 
 A gift from before the start stays out of every balance. What came of it since then raises the pending number of the accounts it touches, by one per gift. `field_account_waiting_changes` gives the owner the reason, in the order in which Giving wrote it: each change with its account, line, kind, signed amount, instant and the facts that an occurrence for it must cover, and no donor. The account is empty while the fund or worker has no link yet, or while the linked assignment has no account in the currency. A gift for which it lists nothing leaves the work list. `hold_field_account_gift_links` makes sure that no link of the gift changes while that is decided. The published support balance keeps showing one number, to the same people under the same publication choice.
 
-The down file puts back the earlier texts and check, and AL-1148's version of `field_account_late_sources` where that close is installed. It keeps every gift of a started entity on the work list. The column `late_sources` stays too, because nothing else tells which postings came too late.
+The down file puts back the earlier texts and check. AL-1148 owns the marks and the function that reads them, so both remain available until the close is rolled back. It keeps every gift of a started entity on the work list. The column `late_sources` stays too, because nothing else tells which postings came too late.

@@ -654,6 +654,57 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("refuses a USD case when the worker was sent for EUR", () =>
+      inTx(db, async () => {
+        const started = await startedOrg(db, from);
+        const { org } = started;
+        await missedGift(db, started);
+        await check(db, org);
+        const [id] = await caseIds(db, org.tenant);
+        await expect(
+          db.query(
+            "SELECT tenant_guard.repair_due_field_account_integrity_case($1,$2,'eur',$3) AS answer",
+            [org.tenant, org.entity, id],
+          ),
+        ).resolves.toMatchObject({
+          rows: [{ answer: { outcome: "not_found" } }],
+        });
+      }));
+
+    it("holds a misplaced gift until Ana has the hundred dollars again", () =>
+      inTx(db, async () => {
+        const { org, ana, water, cycles } = await startedOrg(db, "2026-11-01");
+        const { gift } = await give(db, org, ana.fund, 10_000, "2026-11-05");
+        const before = await cycles.review();
+
+        const move = async (account: string) =>
+          await damage(
+            db,
+            `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
+            [gift, account],
+          );
+
+        await move(water.account);
+        const held = await cycles.review();
+
+        expect(held).toMatchObject({
+          state: "blocked_by_integrity",
+          holds: [{ code: "gift_on_wrong_account", count: 1 }],
+        });
+        expect(held.holds[0]?.accounts).toEqual(
+          expect.arrayContaining(["Ana and Bo", "Clean water"]),
+        );
+        await expect(cycles.close(before)).resolves.not.toMatchObject({
+          outcome: "applied",
+        });
+        await move(ana.account);
+        await expect(cycles.review()).resolves.toMatchObject({
+          state: "ready_for_close",
+          review: { accountSide: { closing: "10000" } },
+        });
+        await cycles.closeNext();
+      }));
+
     it("adds no gift while the opening is in doubt, and adds it when the opening is right again", () =>
       inTx(db, async () => {
         const started = await startedOrg(db, from);

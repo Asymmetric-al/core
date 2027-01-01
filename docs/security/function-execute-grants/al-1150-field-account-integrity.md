@@ -5,7 +5,6 @@
 | `private.field_account_further_faults(uuid, uuid, text)`                                                                               | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_occurrence_fault(uuid, uuid)`                                                                                   | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_gift_scope(uuid, uuid, boolean)`                                                                                | INVOKER  | `postgres` (owner)                      |
-| `private.field_account_misplaced_gifts(uuid, uuid[])`                                                                                  | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_integrity_findings(uuid, uuid, text, boolean, xid8, jsonb)`                                                     | INVOKER  | `postgres` (owner)                      |
 | `private.add_field_account_integrity_event(uuid, uuid, text, pg_snapshot, bigint, text[], date, text, uuid[], uuid, uuid, uuid, uuid)` | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_containment(uuid, uuid)`                                                                                        | INVOKER  | `postgres` (owner)                      |

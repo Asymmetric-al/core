@@ -63,7 +63,11 @@ function Account({
         </ItemTitle>
         <Figures side={statement} currency={currency}>
           <Fact term="Support balance now">
-            <Amount minor={balanceNow} currency={currency} />
+            {balanceNow === null ? (
+              "Today's balance isn't shown while gifts wait to be counted."
+            ) : (
+              <Amount minor={balanceNow} currency={currency} />
+            )}
           </Fact>
         </Figures>
         {late > 0 ? (
@@ -72,7 +76,7 @@ function Account({
             {late === 1 ? "is" : "are"} in here.
           </p>
         ) : null}
-        {pendingNow > 0 ? (
+        {pendingNow !== null && pendingNow > 0 ? (
           <p>
             {counted(pendingNow, "gift is", "gifts are")} still being checked,
             so this balance may change.
