@@ -1244,6 +1244,60 @@ test("keeps the three menu drafts separate for copying after a refused save", as
   expect(network.saves).toHaveLength(0);
 });
 
+test("shows where formatting ends inside a sentence", () => {
+  const rich = (bold: string, plain: string) => ({
+    content: {
+      root: {
+        type: "root",
+        children: [
+          {
+            type: "paragraph",
+            children: [
+              { type: "text", text: bold, format: 1 },
+              { type: "text", text: plain, format: 0 },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  const comparison = comparePages(
+    rich("Give", " today"),
+    rich("Give today", ""),
+  );
+
+  expect(comparison.original).toBe("[Bold: Give] today");
+  expect(comparison.current).toBe("[Bold: Give today]");
+});
+
+test.each([
+  [{ type: "list", listType: "bullet" }, "Bulleted list"],
+  [
+    { type: "list", listType: "number", start: 3 },
+    "Numbered list starting at 3",
+  ],
+  [{ type: "list", listType: "check" }, "Checklist"],
+  [{ type: "listitem", checked: true }, "Checked"],
+  [{ type: "listitem", checked: false }, "Unchecked"],
+  [{ type: "quote" }, "Quotation"],
+  [{ type: "horizontalrule" }, "Divider"],
+  [{ type: "paragraph", indent: 2 }, "Indent level 2"],
+] as const)("distinguishes block formatting for %s", (node, expected) => {
+  const rich = (block: JsonBodyObject) => ({
+    content: {
+      root: {
+        type: "root",
+        children: [{ children: [{ type: "text", text: "Words" }], ...block }],
+      },
+    },
+  });
+
+  const comparison = comparePages(rich({ type: "paragraph" }), rich(node));
+  expect(comparison.current).toContain(expected);
+  expect(comparison.current).not.toBe(comparison.original);
+});
+
 test("distinguishes heading level and formatting with identical words", () => {
   const draft = (tag: string, format: number) => ({
     content: {
@@ -1268,5 +1322,5 @@ test("distinguishes heading level and formatting with identical words", () => {
 
   expect(comparison.original).toBe("Heading 2 · Welcome");
   expect(comparison.current).toBe("Heading 3 · Welcome");
-  expect(comparison.local).toBe("Heading 2 · [Bold, Italic] Welcome");
+  expect(comparison.local).toBe("Heading 2 · [Bold, Italic: Welcome]");
 });

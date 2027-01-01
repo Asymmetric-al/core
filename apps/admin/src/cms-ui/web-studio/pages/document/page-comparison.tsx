@@ -123,6 +123,42 @@ const textFormats = [
   "Capitalize",
 ];
 
+function blockDescription(node: JsonBodyObject) {
+  if (!isString(node.type)) {
+    return null;
+  }
+
+  switch (node.type) {
+    case "quote": {
+      return "Quotation";
+    }
+
+    case "list": {
+      if (node.listType === "check") {
+        return "Checklist";
+      }
+
+      if (node.listType === "number" || node.tag === "ol") {
+        return `Numbered list starting at ${isNumber(node.start) ? node.start : 1}`;
+      }
+
+      return "Bulleted list";
+    }
+
+    case "listitem": {
+      if (isBoolean(node.checked)) {
+        return node.checked ? "Checked" : "Unchecked";
+      }
+
+      return isNumber(node.value) ? `Item ${node.value}` : "Item";
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
+
 function words(value: JsonBodyValue, identify: Identify): string {
   if (value === null || value === undefined) {
     return "";
@@ -150,8 +186,16 @@ function words(value: JsonBodyValue, identify: Identify): string {
     const formats = textFormats.filter((_, bit) => (mask & (2 ** bit)) !== 0);
 
     return formats.length
-      ? `[${formats.join(", ")}] ${value.text}`
+      ? `[${formats.join(", ")}: ${value.text}]`
       : value.text;
+  }
+
+  if (value.type === "horizontalrule") {
+    return "Divider";
+  }
+
+  if (value.type === "tab") {
+    return "Tab";
   }
 
   if (value.type === "linebreak") {
@@ -204,7 +248,18 @@ function words(value: JsonBodyValue, identify: Identify): string {
         ? `Align ${value.format}`
         : null;
 
-    return [heading, alignment, [content, link].filter(Boolean).join(" ")]
+    const indent =
+      isNumber(value.indent) && value.indent > 0
+        ? `Indent level ${value.indent}`
+        : null;
+
+    return [
+      heading,
+      blockDescription(value),
+      indent,
+      alignment,
+      [content, link].filter(Boolean).join(" "),
+    ]
       .filter(Boolean)
       .join(" · ");
   }
