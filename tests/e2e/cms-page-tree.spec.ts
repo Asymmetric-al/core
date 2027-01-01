@@ -1410,6 +1410,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
     const changing = page.waitForRequest(order);
     await page.getByRole("menuitem", { name: "Move down" }).press("Enter");
     await changing;
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
 
     await tree
       .getByRole("button", { name: "Actions for Report 050" })
