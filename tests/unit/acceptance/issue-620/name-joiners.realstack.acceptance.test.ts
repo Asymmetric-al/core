@@ -46,10 +46,6 @@ const MIGRATION = "20270357366597_al620_name_joiners.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
-  "20270357366959_al2579_bring_held_rows_in.sql",
-  "20270357366958_al2575_clear_values.sql",
-  "20270357366957_al2569_same_file.sql",
-  "20270357366956_al2584_results.sql",
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
   "20270357366751_al2579_held_expiry.sql",

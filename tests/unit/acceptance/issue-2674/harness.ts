@@ -106,21 +106,35 @@ const beneathImportRights = (sql: string) =>
     swapImportRights("import_test_wrapper", "before_import_test"),
   ].join("\n");
 
+const isAfterDonorMoves = (file: string) =>
+  DONOR_MOVE_DEPENDENTS.every((dependent) => file > dependent);
+
 const dependentSteps = undoAndRedo(DONOR_MOVE_DEPENDENTS.toReversed());
 
-export const afterDonorMoves = {
-  back: beneathImportRights(dependentSteps.back),
-  forward: beneathImportRights(dependentSteps.forward),
-};
-
 const withDonorMoveDependents = (newestFirst: readonly string[]) => {
-  const { back, forward } = undoAndRedo(newestFirst);
+  const newer = undoAndRedo(newestFirst.filter(isAfterDonorMoves));
+
+  const older = undoAndRedo(
+    newestFirst.filter((file) => !isAfterDonorMoves(file)),
+  );
 
   return {
-    back: [afterDonorMoves.back, back].join("\n"),
-    forward: [forward, afterDonorMoves.forward].join("\n"),
+    back: [
+      newer.back,
+      beneathImportRights(dependentSteps.back),
+      older.back,
+    ].join("\n"),
+    forward: [
+      older.forward,
+      beneathImportRights(dependentSteps.forward),
+      newer.forward,
+    ].join("\n"),
   };
 };
+
+export const afterDonorMoves = withDonorMoveDependents(
+  LATER_WORKFLOW_READERS_NEWEST_FIRST.filter(isAfterDonorMoves),
+);
 
 export const donorMoves = undoAndRedo(DONOR_MOVES_NEWEST_FIRST);
 
@@ -135,13 +149,10 @@ export function stepsAfter(file: string, through?: string) {
     throw new Error(`${file} is not in the order of the import steps`);
   }
 
-  if (through === undefined) {
-    return withDonorMoveDependents(
-      LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place),
-    );
-  }
-
-  const start = LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(through);
+  const start =
+    through === undefined
+      ? 0
+      : LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(through);
 
   if (start === -1 || start > place) {
     throw new Error(
@@ -149,7 +160,13 @@ export function stepsAfter(file: string, through?: string) {
     );
   }
 
-  return undoAndRedo(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(start, place));
+  const steps = LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(start, place);
+
+  const isPastDonorMoves =
+    isAfterDonorMoves(file) ||
+    (through !== undefined && !isAfterDonorMoves(through));
+
+  return isPastDonorMoves ? undoAndRedo(steps) : withDonorMoveDependents(steps);
 }
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */
