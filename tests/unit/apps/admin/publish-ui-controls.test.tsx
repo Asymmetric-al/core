@@ -1701,6 +1701,25 @@ describe("Web Studio publish recovery", () => {
     expect(screen.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
   });
 
+  it.each(["live_release_changed", "busy"])(
+    "puts the keyboard on the reason when a withdrawal is refused (%s)",
+    async (code) => {
+      const button = await startWithdrawal();
+      button.focus();
+
+      fetchMock.mockImplementation(async () =>
+        Response.json({ code, error: "Try again later." }, { status: 409 }),
+      );
+
+      fireEvent.click(button);
+      await tick(5500);
+      const dialog = within(screen.getByRole("dialog"));
+      const reason = dialog.getByRole("alert");
+      expect(reason.textContent).toContain("Withdrawal could not finish");
+      expect(document.activeElement).toBe(reason);
+    },
+  );
+
   it.each(["withdrawn", "unreachable"] as const)(
     "checks the receipt when a second withdrawal of the same version gets only busy replies and the result is %s",
     async (result) => {

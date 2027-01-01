@@ -571,7 +571,7 @@ function ScopedPublishControls({
     };
   }, [publishNotice, scope]);
 
-  const focusPublishError = useCallback((node: HTMLDivElement | null) => {
+  const focusRefusal = useCallback((node: HTMLDivElement | null) => {
     node?.focus();
   }, []);
 
@@ -1625,11 +1625,7 @@ function ScopedPublishControls({
             </p>
             {publishOpen ? retryNotice : null}
             {visibleError ? (
-              <Alert
-                variant="destructive"
-                tabIndex={-1}
-                ref={focusPublishError}
-              >
+              <Alert variant="destructive" tabIndex={-1} ref={focusRefusal}>
                 <AlertTitle>Publishing could not finish</AlertTitle>
                 <AlertDescription>{visibleError}</AlertDescription>
               </Alert>
@@ -1759,7 +1755,7 @@ function ScopedPublishControls({
               ) : null}
               {withdrawOpen ? retryNotice : null}
               {withdrawError ? (
-                <Alert variant="destructive">
+                <Alert variant="destructive" tabIndex={-1} ref={focusRefusal}>
                   <AlertTitle>Withdrawal could not finish</AlertTitle>
                   <AlertDescription>{withdrawError}</AlertDescription>
                 </Alert>
