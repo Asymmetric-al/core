@@ -11,6 +11,7 @@ import {
   inTx,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { OPENING } from "./native-books-answers";
 import {
   APPLIED,
   CHANGED,
@@ -19,17 +20,16 @@ import {
   INCOMPLETE,
   LAST_MOMENT_BEFORE,
   LATER,
-  OPENING,
   disputed,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import { secondsAt } from "./openings-harness";
 import { answerOf, reference } from "./settle-message-harness";
 import {
   BEGAN,
-  DECEMBER_21,
-  JANUARY_2,
-  JANUARY_3,
-  LAST_YEAR,
+  DAY_AFTER_IT_BEGAN,
+  SECOND_DAY,
+  THIRD_DAY,
   PREVENTED,
   providerDaysKit,
   withdrawn,
@@ -67,19 +67,19 @@ describe.skipIf(!ADMIN_URL)(
           await inTx(db, async () => {
             const { org, stage, review } = await withGift(true);
             const gift = { A: org, pi: stage.pi };
-            const december1 = secondsAt(`${LAST_YEAR}-12-01T12:00:00Z`);
+            const created = secondsAt(noonFromOpening(-31));
 
             const hold = {
               id: reference("dp"),
               amount: 4000,
-              created: december1,
+              created,
             };
 
             const inquiry = status === "warning_closed";
             await reports.dispute(
               gift,
               { ...hold, status },
-              inquiry ? december1 : secondsAt(PREVENTED),
+              inquiry ? created : secondsAt(PREVENTED),
             );
 
             const accepted = await reports.dispute(
@@ -90,7 +90,7 @@ describe.skipIf(!ADMIN_URL)(
                   { amount: -4000, created: secondsAt(BEGAN) },
                 ],
               },
-              secondsAt(JANUARY_2),
+              secondsAt(SECOND_DAY),
             );
 
             const shown = await review();
@@ -115,7 +115,7 @@ describe.skipIf(!ADMIN_URL)(
                 {
                   kind: "opened",
                   event_id: accepted.id,
-                  happened_at: new Date(inquiry ? BEGAN : JANUARY_2),
+                  happened_at: new Date(inquiry ? BEGAN : SECOND_DAY),
                 },
               ],
               approval: inquiry ? INCOMPLETE : CHANGED,
@@ -139,12 +139,12 @@ describe.skipIf(!ADMIN_URL)(
 
           const applied = await giving.dispute(org, stage, {
             ...win,
-            at: `${LAST_YEAR}-12-19T12:00:00Z`,
+            at: noonFromOpening(-13),
           });
 
           const { event } = await giving.dispute(org, stage, {
             ...win,
-            at: JANUARY_2,
+            at: SECOND_DAY,
             worked: false,
           });
 
@@ -200,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
                 kind: "won_after_loss",
                 event_id: event,
                 applied_event_id: applied.event,
-                happened_at: new Date(JANUARY_2),
+                happened_at: new Date(SECOND_DAY),
               },
             ],
             balance: [{ amount: 6000 }],
@@ -211,14 +211,14 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each([
-        ["a win before the loss", `${LAST_YEAR}-12-19T12:00:00Z`, true],
+        ["a win before the loss", noonFromOpening(-13), true],
         ["a win after the loss", PREVENTED, false],
       ] as const)(
         "checks the effective reinstatement of a staged gift after %s and a January repeat",
         async (_when, firstWin, corrected) => {
           await inTx(db, async () => {
             const { org, stage } = await withGift(false);
-            const created = `${LAST_YEAR}-12-10T12:00:00Z`;
+            const created = noonFromOpening(-22);
             const hold = { ...disputed(4000), at: created, created };
             const { id } = await giving.dispute(org, stage, hold);
 
@@ -227,7 +227,7 @@ describe.skipIf(!ADMIN_URL)(
 
             await tell("lost", BEGAN);
             const applied = await tell("won", firstWin);
-            const repeat = await tell("won", JANUARY_2);
+            const repeat = await tell("won", SECOND_DAY);
             const changes = await changesSince(org, OPENING);
 
             const balance = await db.query(
@@ -251,14 +251,14 @@ describe.skipIf(!ADMIN_URL)(
               {
                 event_id: corrected ? repeat.event : applied.event,
                 applied_event_id: applied.event,
-                happened_at: new Date(corrected ? JANUARY_2 : firstWin),
+                happened_at: new Date(corrected ? SECOND_DAY : firstWin),
                 observed_at: new Date(corrected ? BEGAN : firstWin),
               },
             ]);
 
             const later = await db.query(
               "SELECT * FROM private.accounting_gift_disputes($1, $2, $3)",
-              [org.tenant, org.entity, JANUARY_3.slice(0, 10)],
+              [org.tenant, org.entity, THIRD_DAY.slice(0, 10)],
             );
 
             expect(later.rows).toEqual([]);
@@ -280,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
             const { org, tell } = await heldGift();
             await tell("lost", PREVENTED);
             await tell("won", win);
-            await tell("won", JANUARY_2);
+            await tell("won", SECOND_DAY);
             await role(db, null);
             await db.query(
               "SELECT set_config('app.current_tenant_id', $1, true)",
@@ -317,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
           const { id } = await giving.dispute(org, stage, {
             ...hold,
             status: "prevented",
-            at: JANUARY_2,
+            at: SECOND_DAY,
           });
 
           await giving.dispute(org, stage, { ...hold, id, at: BEGAN });
@@ -344,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
           const accepted = await giving.dispute(org, stage, {
             ...hold,
             id,
-            at: JANUARY_2,
+            at: SECOND_DAY,
           });
 
           const shown = await review();
@@ -372,8 +372,8 @@ describe.skipIf(!ADMIN_URL)(
                 kind: "opened",
                 event_id: accepted.event,
                 applied_event_id: accepted.event,
-                happened_at: new Date(JANUARY_2),
-                applied_happened_at: new Date(JANUARY_2),
+                happened_at: new Date(SECOND_DAY),
+                applied_happened_at: new Date(SECOND_DAY),
               },
             ],
           });
@@ -386,12 +386,12 @@ describe.skipIf(!ADMIN_URL)(
           const hold = { ...disputed(4000), at: BEGAN, created: BEGAN };
           const { id } = await giving.dispute(org, stage, hold);
           const lost = { ...hold, id, status: "lost" };
-          await giving.dispute(org, stage, { ...lost, at: JANUARY_2 });
+          await giving.dispute(org, stage, { ...lost, at: SECOND_DAY });
           await giving.dispute(org, stage, {
             ...hold,
             id,
             status: "won",
-            at: JANUARY_3,
+            at: THIRD_DAY,
           });
 
           const { event } = await giving.dispute(org, stage, {
@@ -413,7 +413,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(effectiveSteps(org)).resolves.toMatchObject([
             { kind: "opened" },
             { kind: "lost", event_id: event, happened_at: new Date(PREVENTED) },
-            { kind: "won_after_loss", happened_at: new Date(JANUARY_3) },
+            { kind: "won_after_loss", happened_at: new Date(THIRD_DAY) },
           ]);
           await expect(stagedAt(org, stage.donation, OPENING)).resolves.toEqual(
             [{ amount: 6000 }],
@@ -422,11 +422,11 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each([
-        ["only that withdrawal", [JANUARY_3], BEGAN],
+        ["only that withdrawal", [THIRD_DAY], BEGAN],
         [
           "the withdrawal of the first hold too",
-          [DECEMBER_21, JANUARY_3],
-          DECEMBER_21,
+          [DAY_AFTER_IT_BEGAN, THIRD_DAY],
+          DAY_AFTER_IT_BEGAN,
         ],
       ] as const)(
         "dates a reopened hold from the withdrawal after its prevention when the report has %s",
@@ -446,7 +446,7 @@ describe.skipIf(!ADMIN_URL)(
 
             await tell({}, BEGAN);
             const calledOff = await tell({ status: "prevented" }, PREVENTED);
-            await tell({}, JANUARY_2);
+            await tell({}, SECOND_DAY);
             const proof = await tell(withdrawn(...days), LATER);
             await changesSince(org, OPENING);
             await expect(effectiveSteps(org)).resolves.toMatchObject([
@@ -459,11 +459,11 @@ describe.skipIf(!ADMIN_URL)(
               {
                 kind: "opened",
                 event_id: proof.id,
-                happened_at: new Date(JANUARY_3),
+                happened_at: new Date(THIRD_DAY),
               },
             ]);
             await expect(disputesFrom(org, null)).resolves.toMatchObject([
-              { status: "open", opened_on: JANUARY_3.slice(0, 10) },
+              { status: "open", opened_on: THIRD_DAY.slice(0, 10) },
             ]);
           });
         },
@@ -484,18 +484,18 @@ describe.skipIf(!ADMIN_URL)(
             reports.dispute(gift, { ...hold, ...told }, secondsAt(at));
 
           await tell({ status: "prevented" }, PREVENTED);
-          await tell({}, JANUARY_2);
-          const proof = await tell(withdrawn(JANUARY_3), LATER);
+          await tell({}, SECOND_DAY);
+          const proof = await tell(withdrawn(THIRD_DAY), LATER);
           await changesSince(org, OPENING);
           await expect(effectiveSteps(org)).resolves.toMatchObject([
             {
               kind: "opened",
               event_id: proof.id,
-              happened_at: new Date(JANUARY_3),
+              happened_at: new Date(THIRD_DAY),
             },
           ]);
           await expect(disputesFrom(org, null)).resolves.toMatchObject([
-            { opened_on: JANUARY_3.slice(0, 10) },
+            { opened_on: THIRD_DAY.slice(0, 10) },
           ]);
         });
       });
@@ -516,13 +516,13 @@ describe.skipIf(!ADMIN_URL)(
 
           await tell({}, BEGAN);
           await tell({ status: "prevented" }, PREVENTED);
-          await tell(withdrawn(JANUARY_2), DECEMBER_21);
+          await tell(withdrawn(SECOND_DAY), DAY_AFTER_IT_BEGAN);
           await expect(changesSince(org, OPENING)).resolves.toEqual([
             { changed: true },
           ]);
           await expect(disputesFrom(org, OPENING)).resolves.toEqual([]);
           await expect(
-            changesSince(org, JANUARY_3.slice(0, 10)),
+            changesSince(org, THIRD_DAY.slice(0, 10)),
           ).resolves.toEqual([{ changed: false }]);
           await expect(opening(org)).resolves.toMatchObject(CHANGED);
         });
@@ -532,24 +532,24 @@ describe.skipIf(!ADMIN_URL)(
         await inTx(db, async () => {
           const { org, tell } = await heldGift();
           await tell("prevented", PREVENTED);
-          await tell("needs_response", JANUARY_2);
+          await tell("needs_response", SECOND_DAY);
           await tell("prevented", LATER);
-          const sooner = await tell("prevented", JANUARY_3);
+          const sooner = await tell("prevented", THIRD_DAY);
           await changesSince(org, OPENING);
           await expect(effectiveSteps(org)).resolves.toMatchObject([
             { kind: "opened", happened_at: new Date(BEGAN) },
             { kind: "called_off", happened_at: new Date(PREVENTED) },
-            { kind: "opened", happened_at: new Date(JANUARY_2) },
+            { kind: "opened", happened_at: new Date(SECOND_DAY) },
             {
               kind: "called_off",
               event_id: sooner.event,
-              happened_at: new Date(JANUARY_3),
+              happened_at: new Date(THIRD_DAY),
             },
           ]);
         });
       });
 
-      it.each([JANUARY_2, FIRST_MOMENT])(
+      it.each([SECOND_DAY, FIRST_MOMENT])(
         "carries nothing between a prevention and a reopening at %s, and refuses the later change",
         async (at) => {
           await inTx(db, async () => {
@@ -575,7 +575,7 @@ describe.skipIf(!ADMIN_URL)(
           await tell("needs_response", PREVENTED);
           await tell("prevented", LAST_MOMENT_BEFORE);
           await tell("needs_response", LAST_MOMENT_BEFORE);
-          await tell("under_review", JANUARY_2);
+          await tell("under_review", SECOND_DAY);
           await tell("prevented", FIRST_MOMENT);
 
           const shown = await review();

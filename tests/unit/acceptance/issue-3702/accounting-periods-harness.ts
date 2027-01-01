@@ -26,7 +26,7 @@ import {
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { asGuard } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { BOOKS_TIME_ZONE, datePartsIn } from "./native-books-answers";
+import { BOOKS_TIME_ZONE, month, opensIn } from "./native-books-answers";
 import {
   confirmNativePolicy,
   prepare,
@@ -34,6 +34,8 @@ import {
   setTaxTimeZone,
   start,
 } from "./native-books-harness";
+
+export { month, opensIn } from "./native-books-answers";
 
 export const CHANGES = "private.accounting_period_changes";
 
@@ -125,19 +127,6 @@ export function periodsServiceFor(db: Client, who: Staff) {
     }),
   );
 }
-
-export function month(offset: number, zone = BOOKS_TIME_ZONE) {
-  const { year, month: current } = datePartsIn(zone);
-
-  return new Date(Date.UTC(year, current - 1 + offset, 1))
-    .toISOString()
-    .slice(0, 10);
-}
-
-export const opensIn = (opening: string) => ({
-  opening_date: opening,
-  fiscal_year_first_month: Number(opening.slice(5, 7)),
-});
 
 export async function booksSince(
   db: Client,
