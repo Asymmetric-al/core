@@ -1,4 +1,4 @@
--- Rollback for 20270357366836_al1357_menu_preview.sql. The lookup of old
+-- Rollback for 20270357366847_al1357_menu_preview.sql. The lookup of old
 -- addresses then answers only people who may publish.
 
 BEGIN;
