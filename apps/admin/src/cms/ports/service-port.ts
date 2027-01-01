@@ -1298,6 +1298,14 @@ const placementRows = z.array(
   }),
 );
 
+async function lockEditingRows(db: WriteSession["db"], document: LockedDraft) {
+  await db.execute(sql`
+    select l.id from cms.payload_locked_documents l
+    join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
+    where ${document.collection === "pages" ? sql`d.pages_id` : sql`d.navigation_id`}=${document.id}
+    order by l.id for update of l`);
+}
+
 export async function lockPageTree(
   req: PayloadRequest,
   scope:
@@ -1321,6 +1329,7 @@ export async function lockPageTree(
 
     site = row.site_id;
     tenant = row.tenant;
+    await lockEditingRows(db, { collection: "pages", id: scope.page });
   } else {
     ({ site, tenant } = scope);
   }
@@ -1469,14 +1478,6 @@ const leaseSchema = z.object({
   generation: z.int().nonnegative(),
   until: z.number(),
 });
-
-async function lockEditingRows(db: WriteSession["db"], document: LockedDraft) {
-  await db.execute(sql`
-    select l.id from cms.payload_locked_documents l
-    join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
-    where ${document.collection === "pages" ? sql`d.pages_id` : sql`d.navigation_id`}=${document.id}
-    order by l.id for update of l`);
-}
 
 export async function lockEditorDeparture(
   req: PayloadRequest,

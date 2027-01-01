@@ -133,6 +133,95 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     });
   }
 
+  async function waitForBlock(depth: number) {
+    const deadline = Date.now() + 5000;
+
+    while (Date.now() < deadline) {
+      await s.admin.query("select pg_stat_clear_snapshot()");
+
+      const { rows } = await s.admin.query(
+        `with recursive waiting(pid,depth) as (
+          select pg_backend_pid(),0 union all
+          select a.pid,w.depth+1 from pg_stat_activity a join waiting w on w.pid=any(pg_blocking_pids(a.pid))
+          where w.depth<$1) select 1 from waiting where depth=$1`,
+        [depth],
+      );
+
+      if (rows.length) {
+        return;
+      }
+
+      await new Promise((resolve) => {
+        setTimeout(resolve, 25);
+      });
+    }
+
+    throw new Error("The editor did not reach the lock");
+  }
+
+  it("orders a single page deletion and a takeover waiting for the same page", async () => {
+    const { id } = await s.page(tenant, site);
+    const tab = randomUUID();
+    const { saved } = await latest(id);
+    await enterPage(ana, id, tab);
+
+    const lock = readRowId(
+      (
+        await s.admin.query(
+          "select parent_id as id from cms.payload_locked_documents_rels where pages_id=$1",
+          [id],
+        )
+      ).rows[0],
+    );
+
+    await s.admin.query("begin");
+
+    try {
+      await s.admin.query(
+        "select id from cms.pages where id=$1 for no key update",
+        [id],
+      );
+
+      const deleting = s.service.serviceDelete(s.payload, {
+        collection: "pages",
+        id,
+      });
+
+      await waitForBlock(1);
+
+      const taking = s.restAs(
+        ben,
+        "PATCH",
+        `/web-studio/api/payload-locked-documents/${lock}`,
+        {},
+        {
+          headers: {
+            [editorCall]: `${randomUUID()}:2`,
+            [loaded]: saved.toISOString(),
+            [generationHeader]: "0",
+          },
+        },
+      );
+
+      await waitForBlock(2);
+      await s.admin.query("commit");
+      const [, refused] = await Promise.all([deleting, taking]);
+      expect(refused.status, JSON.stringify(refused.json)).toBe(409);
+      expect(JSON.stringify(refused.json)).toContain(
+        "Reload before taking over",
+      );
+
+      const remaining = await s.admin.query(
+        "select 1 from cms.pages where id=$1",
+        [id],
+      );
+
+      expect(remaining.rows).toHaveLength(0);
+    } finally {
+      await s.admin.query("rollback");
+    }
+  });
+
   it("orders an autosave and a takeover when the save has already claimed the lock", async () => {
     const { id } = await s.page(tenant, site);
     const tab = randomUUID();
@@ -155,30 +244,6 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       begin perform pg_advisory_xact_lock(hashtext('${id}')); return old; end; $$;
       create trigger ${trigger} after delete on cms.payload_locked_documents for each row
       when (old.id='${lock}') execute function cms.${trigger}()`);
-
-    const waitForBlock = async (depth: number) => {
-      const deadline = Date.now() + 5000;
-
-      while (Date.now() < deadline) {
-        const { rows } = await s.admin.query(
-          `with recursive waiting(pid,depth) as (
-          select pg_backend_pid(),0 union all
-          select a.pid,w.depth+1 from pg_stat_activity a join waiting w on w.pid=any(pg_blocking_pids(a.pid))
-          where w.depth<$1) select 1 from waiting where depth=$1`,
-          [depth],
-        );
-
-        if (rows.length) {
-          return;
-        }
-
-        await new Promise((resolve) => {
-          setTimeout(resolve, 25);
-        });
-      }
-
-      throw new Error("The editor did not reach the lock");
-    };
 
     await s.admin.query("select pg_advisory_lock(hashtext($1))", [id]);
 
