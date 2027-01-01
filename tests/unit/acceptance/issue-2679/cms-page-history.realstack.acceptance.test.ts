@@ -277,7 +277,12 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     expect(answer.json).toMatchObject({
       current: { label: "Second" },
       entries: [
-        { title: "Second", cause: "Saved during a conflict" },
+        {
+          title: "Second",
+          cause: "Saved during a conflict",
+          schema: "Menu schema 1",
+          summary: "Changed name, links",
+        },
         { title: "Menu" },
       ],
     });
@@ -625,6 +630,36 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     );
 
     await expect(needsPruning(protectedIds)).resolves.toBe(false);
+  });
+
+  it("summarizes each saved page against its predecessor with its recorded schema", async () => {
+    const { id } = await s.page(tenant, site, { title: "Home" });
+    const original = await latest(id);
+    const second = await save(ana, id, "New name", false);
+    await s.admin.query(
+      `update cms._pages_v set version_content='{"root":{"version":1}}',version_layout='[{"schemaVersion":1,"blockType":"hero"}]' where id=$1`,
+      [second.id],
+    );
+
+    const reply = await s.restAs(
+      ana,
+      "GET",
+      `/web-studio/api/web-studio/page-history?page=${id}`,
+    );
+
+    expect(reply.status).toBe(200);
+    expect(readColumn(reply.json, "entries")).toMatchObject([
+      {
+        id: second.id,
+        schema: "Section schema 1 · Text schema 1",
+        summary: "Changed title, address, sections, body text",
+      },
+      {
+        id: original.id,
+        schema: "Schema not recorded",
+        summary: "Earliest saved version",
+      },
+    ]);
   });
 
   it("lists saved text for staff in this organization only", async () => {

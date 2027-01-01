@@ -166,6 +166,8 @@ const historyRows = z.array(
   z.object({
     id: z.guid(),
     title: z.string().nullable(),
+    schema: z.string(),
+    summary: z.string(),
     saved: z.date(),
     latest: z.boolean().nullable(),
     author: z.guid().nullable(),
@@ -179,7 +181,8 @@ const historyRows = z.array(
 
 export async function pageHistoryRows(pool: PgQueryPool, scope: PageScope) {
   const { rows } = await pool.query(
-    `select v.id,v.version_title as title,coalesce(v.version_updated_at,v.updated_at) as saved,v.latest,v.autosave,
+    `with revisions as (
+      select v.id, lag(v.id) over(order by v.updated_at,v.id) as previous,
       max(c.actor::text) filter(where c.cause in ('saved','restored','autosave')) as author,
       max(c.actor::text) filter(where c.cause='taken_over') as takeover,
       count(*) filter(where c.cause='before_restore')>0 as before_restore,
@@ -188,7 +191,29 @@ export async function pageHistoryRows(pool: PgQueryPool, scope: PageScope) {
      from cms._pages_v v left join cms.page_checkpoints c
        on c.version_id=v.id and c.page_id=v.parent_id and c.tenant=v.version_tenant and c.locale='en'
      where v.parent_id=$1 and v.version_tenant=$2 and v.version_site_id=$3
-     group by v.id order by v.updated_at desc,v.id desc`,
+     group by v.id
+    )
+    select r.*,v.version_title as title,coalesce(v.version_updated_at,v.updated_at) as saved,v.latest,v.autosave,
+      coalesce(nullif(concat_ws(' · ',
+        (select 'Section schema '||string_agg(distinct section->>'schemaVersion',', ' order by section->>'schemaVersion')
+          from jsonb_array_elements(case when jsonb_typeof(v.version_layout)='array' then v.version_layout else '[]' end) section
+          where section->>'schemaVersion' ~ '^[0-9]+$'),
+        case when v.version_content #>> '{root,version}' ~ '^[0-9]+$' then 'Text schema '||(v.version_content #>> '{root,version}') end,
+        'Starter version '||v.version_template_version
+      ),''),'Schema not recorded') as schema,
+      case when p.id is null then 'Earliest saved version'
+      else coalesce('Changed '||nullif(concat_ws(', ',
+        case when p.version_title is distinct from v.version_title then 'title' end,
+        case when (p.version_slug,p.version_parent_page_id) is distinct from (v.version_slug,v.version_parent_page_id) then 'address' end,
+        case when p.version_article_date is distinct from v.version_article_date then 'article date' end,
+        case when p.version_summary is distinct from v.version_summary then 'summary' end,
+        case when p.version_seo_description is distinct from v.version_seo_description then 'search description' end,
+        case when p.version_layout is distinct from v.version_layout then 'sections' end,
+        case when (p.version_content,p.version_legacy_content_fallback) is distinct from (v.version_content,v.version_legacy_content_fallback) then 'body text' end,
+        case when (p.version_missionary_id,p.version_fund_id) is distinct from (v.version_missionary_id,v.version_fund_id) then 'linked records' end
+      ),''),'Same page content') end as summary
+    from revisions r join cms._pages_v v on v.id=r.id left join cms._pages_v p on p.id=r.previous
+    order by v.updated_at desc,v.id desc`,
     scopeArgs(scope),
   );
 
@@ -210,7 +235,7 @@ export async function saveMenuSnapshot(
     ), inserted as (
       insert into cms.menu_checkpoints (tenant,site_id,menu_id,saved_at,actor,cause,snapshot)
       select n.tenant,n.site_id,n.id,n.updated_at,${cause === "original" ? null : actor.userId},${cause === "original" ? "saved" : cause},
-        jsonb_build_object('label',n.label,'purpose',n.purpose,'items',coalesce((
+        jsonb_build_object('schemaVersion',1,'label',n.label,'purpose',n.purpose,'items',coalesce((
           select jsonb_agg(jsonb_build_object('id',i.id,'kind',i.kind,'label',i.label,'prominent',i.prominent,
             'page',i.page_id,'sitePath',i.site_path,'href',i.href,'openInNewTab',i.open_in_new_tab,
             'links',coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'label',l.label,'page',l.page_id,
@@ -236,6 +261,8 @@ const menuRows = z.array(
     id: z.guid(),
     saved: z.date(),
     title: z.string(),
+    schema: z.string(),
+    summary: z.string(),
     author: z.guid().nullable(),
     takeover: z.guid().nullable(),
     before_restore: z.boolean(),
@@ -243,6 +270,7 @@ const menuRows = z.array(
     conflict: z.boolean(),
     selected: z
       .object({
+        schemaVersion: z.literal(1),
         label: z.string(),
         purpose: z.string(),
         items: z.array(z.json()),
@@ -257,7 +285,7 @@ export async function menuHistoryRows(
   version?: string,
 ) {
   const { rows } = await pool.query(
-    `select (array_agg(id order by cause in ('saved','restored') desc,created_at,id))[1] as id,
+    `with versions as (select (array_agg(id order by cause in ('saved','restored') desc,created_at,id))[1] as id,
       saved_at as saved,max(snapshot->>'label') as title,
       max(actor::text) filter(where cause in ('saved','restored')) as author,
       max(actor::text) filter(where cause='taken_over') as takeover,
@@ -265,7 +293,17 @@ export async function menuHistoryRows(
       bool_or(cause='conflict') as conflict,
       (jsonb_agg(snapshot) filter(where id=$4))[0] as selected
     from cms.menu_checkpoints where menu_id=$1 and tenant=$2 and site_id=$3 and locale='en'
-    group by saved_at order by saved_at desc`,
+    group by saved_at
+    )
+    select v.*,coalesce('Menu schema '||(c.snapshot->>'schemaVersion'),'Schema not recorded') as schema,
+      case when lag(v.id) over timeline is null then 'Earliest saved version'
+      else coalesce('Changed '||nullif(concat_ws(', ',
+        case when lag(v.title) over timeline is distinct from v.title then 'name' end,
+        case when lag(c.snapshot->'items') over timeline is distinct from c.snapshot->'items' then 'links' end
+      ),''),'Same menu content') end as summary
+    from versions v join cms.menu_checkpoints c on c.id=v.id
+    window timeline as (order by v.saved)
+    order by v.saved desc`,
     [scope.menuId, scope.tenantId, scope.siteId, version ?? null],
   );
 

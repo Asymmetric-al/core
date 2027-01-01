@@ -104,6 +104,8 @@ export const pageHistoryEndpoint: Endpoint = {
         {
           id: row.id,
           title: row.title ?? "Untitled",
+          schema: row.schema,
+          summary: row.summary,
           savedAt: row.saved.toISOString(),
           cause: reason(row, name),
           by: row.author ? name(row.author) : null,
@@ -191,6 +193,8 @@ export const menuHistoryEndpoint: Endpoint = {
       return {
         id: row.id,
         title: row.title,
+        schema: row.schema,
+        summary: row.summary,
         savedAt,
         cause: reason(row, name),
         by: row.author ? name(row.author) : null,

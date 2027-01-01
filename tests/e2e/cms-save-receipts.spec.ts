@@ -336,6 +336,16 @@ async function exerciseEditor(
   await expect(
     page.getByText("Saved by you", { exact: true }).first(),
   ).toBeVisible();
+  await expect(
+    page.getByText("Earliest saved version", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByText(
+        /Schema not recorded|Section schema|Text schema|Starter version/,
+      )
+      .first(),
+  ).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("history-list.png") });
   await page
     .getByRole("link", { name: /^Compare .+, entry [0-9]+ of [0-9]+$/ })

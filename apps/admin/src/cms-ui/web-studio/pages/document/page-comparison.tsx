@@ -109,6 +109,20 @@ function setting(label: string, enabled: boolean) {
   return `${label} — ${enabled ? "Yes" : "No"}`;
 }
 
+const textFormats = [
+  "Bold",
+  "Italic",
+  "Strikethrough",
+  "Underline",
+  "Code",
+  "Subscript",
+  "Superscript",
+  "Highlight",
+  "Lowercase",
+  "Uppercase",
+  "Capitalize",
+];
+
 function words(value: JsonBodyValue, identify: Identify): string {
   if (value === null || value === undefined) {
     return "";
@@ -132,7 +146,12 @@ function words(value: JsonBodyValue, identify: Identify): string {
   }
 
   if (value.type === "text" && isString(value.text)) {
-    return value.text;
+    const mask = isNumber(value.format) ? value.format : 0;
+    const formats = textFormats.filter((_, bit) => (mask & (2 ** bit)) !== 0);
+
+    return formats.length
+      ? `[${formats.join(", ")}] ${value.text}`
+      : value.text;
   }
 
   if (value.type === "linebreak") {
@@ -170,7 +189,24 @@ function words(value: JsonBodyValue, identify: Identify): string {
 
     const link = words(value.fields ?? value.url ?? null, identify);
 
-    return [content, link].filter(Boolean).join(" ");
+    const heading =
+      value.type === "heading" &&
+      isString(value.tag) &&
+      /^h[1-6]$/.test(value.tag)
+        ? `Heading ${value.tag.slice(1)}`
+        : null;
+
+    const alignment =
+      isString(value.format) &&
+      ["center", "justify", "left", "right", "start", "end"].includes(
+        value.format,
+      )
+        ? `Align ${value.format}`
+        : null;
+
+    return [heading, alignment, [content, link].filter(Boolean).join(" ")]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   return Object.entries(value)

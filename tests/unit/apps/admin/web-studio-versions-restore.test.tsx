@@ -355,6 +355,8 @@ test.each([
 test("distinguishes two links for equally titled drafts saved in the same second", async () => {
   const version = {
     title: "Earlier",
+    schema: "Section schema 1",
+    summary: "Changed title, sections",
     cause: "Saved",
     by: "A colleague",
     savedAt: OLDER,
@@ -378,6 +380,8 @@ test("distinguishes two links for equally titled drafts saved in the same second
 
   await openStudioEditor({ versionId: VERSION, versionView: <PageHistory /> });
   expect(screen.getAllByText("Saved by a colleague")).toHaveLength(2);
+  expect(screen.getAllByText("Section schema 1")).toHaveLength(2);
+  expect(screen.getAllByText("Changed title, sections")).toHaveLength(2);
   const links = screen.getAllByRole("link", { name: /^Compare Earlier/ });
   expect(links).toHaveLength(2);
   expect(links[0]?.textContent).not.toBe(links[1]?.textContent);
@@ -795,4 +799,31 @@ test("keeps the three menu drafts separate for copying after a refused save", as
   expect(screen.getByText(/Menu today/)).toBeTruthy();
   expect(screen.getAllByRole("button", { name: /^Copy/ })).toHaveLength(3);
   expect(network.saves).toHaveLength(0);
+});
+
+test("distinguishes heading level and formatting with identical words", () => {
+  const draft = (tag: string, format: number) => ({
+    content: {
+      root: {
+        type: "root",
+        children: [
+          {
+            type: "heading",
+            tag,
+            children: [{ type: "text", text: "Welcome", format }],
+          },
+        ],
+      },
+    },
+  });
+
+  const comparison = comparePages(
+    draft("h2", 0),
+    draft("h3", 0),
+    draft("h2", 3),
+  );
+
+  expect(comparison.original).toBe("Heading 2 · Welcome");
+  expect(comparison.current).toBe("Heading 3 · Welcome");
+  expect(comparison.local).toBe("Heading 2 · [Bold, Italic] Welcome");
 });

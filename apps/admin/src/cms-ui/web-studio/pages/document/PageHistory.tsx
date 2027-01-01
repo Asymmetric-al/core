@@ -54,6 +54,8 @@ const entry = z.object({
   id: z.guid(),
   title: z.string(),
   cause: z.string(),
+  schema: z.string().optional(),
+  summary: z.string().optional(),
   by: z.string().nullable(),
   savedAt: z.iso.datetime(),
   published: z.boolean(),
@@ -93,6 +95,10 @@ function SavedEntry({ item }: { item: z.infer<typeof entry> }) {
         {item.live ? <Badge>Live now</Badge> : null}
       </div>
       <p className="wrap-anywhere">{item.title}</p>
+      {item.summary ? <p className="text-sm">{item.summary}</p> : null}
+      {item.schema ? (
+        <p className="text-sm text-muted-foreground">{item.schema}</p>
+      ) : null}
       <time className="text-sm text-muted-foreground" dateTime={item.savedAt}>
         {savedTime.format(new Date(item.savedAt))}
       </time>

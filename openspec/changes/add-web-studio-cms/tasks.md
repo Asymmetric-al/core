@@ -47,7 +47,9 @@ generation compiler and head in 2.5 and 2.6 are the later target.
 For 2.2–2.4, #1349 covers page and menu takeover checkpoints, private restore
 with a save receipt and three-way comparison. Menu versions use private
 snapshots keyed to the saved menu time. Page versions use the saved Payload
-version. Other resources and full lease lifecycle qualification remain open.
+version. Page history shows the recorded schema and fields changed since
+the prior retained version. Comparison includes text formatting and heading
+levels. Other resources and full lease lifecycle qualification remain open.
 
 - [ ] 2.1 Add stable Site-owned ordinary Page identity with immutable Page or
       Article family and sparse exact-locale Editorial/Placement lineages.
