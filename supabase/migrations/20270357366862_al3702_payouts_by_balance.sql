@@ -804,6 +804,13 @@ AS $$
          WHERE NOT f.before AND f.class IN ('payout', 'payout_reversal')
         UNION ALL
         SELECT (p_debit).component_id, (p_debit).fee
+        UNION ALL
+        -- A payout counted the gift, but the provider can still revise its cost. Compare
+        -- the new cost with every release of it, including any return of the old cost.
+        SELECT n.id, CASE WHEN n.class IN ('provider_fee', 'tax') THEN -n.net ELSE n.fee END
+          FROM known AS n
+         WHERE n.revised AND (n.seen OR n.id IN (SELECT t.id FROM taken AS t))
+           AND (NOT n.early OR n.id IN (SELECT l.id FROM later AS l))
       ) AS c
       LEFT JOIN private.accounting_posting_intents AS i
         ON i.tenant_id = p_tenant_id

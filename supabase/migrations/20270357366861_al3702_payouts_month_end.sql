@@ -29,7 +29,8 @@
 --     once for both. A dispute that is partly above its gift is counted with another amount.
 --  7. balance: nothing of the above, and still the account of the money at the processor
 --     doesn't stand at what the processor says. It finds what no single entry or movement
---     shows, such as an entry that isn't what its payout took. These may differ and are allowed for:
+--     shows, such as an entry that isn't what its payout took. When a processor account
+--     is empty, the Funds there must each be empty too. These timing differences are allowed:
 --     what the books have in a later month than the processor (a bank debit that succeeds
 --     later, a fact that was booked after its month closed), or in an earlier one (a gift of the
 --     last seconds), and every movement that has no entry and isn't named in 5: what waits for
@@ -559,26 +560,40 @@ BEGIN
      -- Two Funds can stand against each other and add up to nothing.
      CROSS JOIN LATERAL (
        SELECT CASE WHEN l.amount <> 0 THEN l.amount ELSE l.moved END AS amount) AS x
+  ), fund AS MATERIALIZED (
+    -- Gifts identify the processor through the donation. Fees and payouts name it directly.
+    -- With only one account the opening belongs to it too, and no lookup is needed.
+    SELECT CASE WHEN pg_catalog.cardinality(v_accounts) = 1 THEN v_accounts[1]
+                ELSE COALESCE(i.settlement_account_id, a.id) END AS account_id,
+           l.fund_id, pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS amount
+      FROM private.accounting_entries AS e
+      JOIN private.accounting_entry_lines AS l
+        ON l.tenant_id = e.tenant_id AND l.entry_id = e.id
+      LEFT JOIN private.accounting_posting_intents AS i
+        ON pg_catalog.cardinality(v_accounts) > 1
+       AND i.tenant_id = e.tenant_id AND i.id = e.posting_intent_id
+      LEFT JOIN public.posted_gifts AS g
+        ON g.tenant_id = i.tenant_id AND g.id = i.posted_gift_id
+      LEFT JOIN public.donations AS d
+        ON d.tenant_id = g.tenant_id AND d.id = g.donation_id
+      LEFT JOIN private.settlement_accounts AS a
+        ON a.tenant_id = d.tenant_id AND a.legal_entity_id = p_legal_entity_id
+       AND a.provider_account_id = d.provider_account_ref AND a.livemode = d.livemode
+     WHERE e.tenant_id = p_tenant_id AND e.legal_entity_id = p_legal_entity_id
+       AND e.native_preparation = p_native_preparation AND e.entry_date < v_next
+       AND l.account_role = 'processor_clearing'
+     GROUP BY 1, l.fund_id
   ), found AS MATERIALIZED (
     SELECT f.* FROM finding AS f
     UNION ALL
     SELECT 7, 'balance', p_legal_entity_id::TEXT, v_next - 1, NULL, b.books, 'usd',
            'processor_clearing', 'balance_differs', b.difference, b.difference, NULL, NULL, NULL
       FROM (
-        SELECT h.amount + e.amount AS books,
-               e.amount + e.later - e.sooner + m.unbooked - m.amount AS difference
+        SELECT e.amount AS books,
+               e.amount - h.amount + e.later - e.sooner + m.unbooked - m.amount AS difference
           FROM held AS h
          CROSS JOIN LATERAL (
-           SELECT (SELECT COALESCE(pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)), 0)
-                     FROM private.accounting_entries AS o
-                     JOIN private.accounting_entry_lines AS l
-                       ON l.tenant_id = o.tenant_id AND l.entry_id = o.id
-                    WHERE o.tenant_id = p_tenant_id
-                      AND o.legal_entity_id = p_legal_entity_id
-                      AND o.native_preparation = p_native_preparation
-                      AND o.entry_date < v_next
-                      AND o.origin <> 'opening'
-                      AND l.account_role = 'processor_clearing')::BIGINT AS amount,
+           SELECT (SELECT COALESCE(pg_catalog.sum(f.amount), 0) FROM fund AS f)::BIGINT AS amount,
                   COALESCE(pg_catalog.sum(o.amount) FILTER (
                     WHERE o.after AND c.day < v_next), 0)::BIGINT AS later,
                   COALESCE(pg_catalog.sum(o.amount) FILTER (
@@ -600,6 +615,15 @@ BEGIN
          WHERE h.role = 'processor_clearing'
        ) AS b
      WHERE NOT EXISTS (SELECT 1 FROM finding) AND b.difference <> 0
+    UNION ALL
+    SELECT 7, 'balance', COALESCE(f.account_id, p_legal_entity_id)::TEXT, v_next - 1, NULL,
+           0, 'usd', 'processor_clearing', 'balance_differs', pg_catalog.sum(f.amount)
+             FILTER (WHERE f.amount > 0), pg_catalog.sum(f.amount) FILTER (WHERE f.amount > 0),
+           NULL, NULL, NULL
+      FROM fund AS f
+     WHERE NOT EXISTS (SELECT 1 FROM finding)
+     GROUP BY f.account_id
+    HAVING pg_catalog.sum(f.amount) = 0 AND pg_catalog.max(f.amount) > 0
   ), shown AS MATERIALIZED (
     SELECT f.*, pg_catalog.row_number() OVER (
              ORDER BY f.rank, f.day, f.moment, f.id COLLATE "C", f.what) AS place
