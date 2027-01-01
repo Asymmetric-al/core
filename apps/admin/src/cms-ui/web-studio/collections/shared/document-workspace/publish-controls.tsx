@@ -977,6 +977,18 @@ function ScopedPublishControls({
       : null;
 
   const branchError = branchCurrent ? branchState.error : null;
+  const branchCheckButton = useRef<HTMLButtonElement>(null);
+
+  const { failureView: branchFailureView, ...branchCheck } = useLoadRetry({
+    error: branchError ? branchState : null,
+    loading: branchLoading,
+    onRetry: () => setBranchRefreshKey((current) => current + 1),
+    retryRef: branchCheckButton,
+    landing: () => publishTitle.current,
+    resetKey: branchTarget,
+  });
+
+  const shownBranch = branchCheck.error ?? (branchReview ? branchState : null);
 
   const branchBlocked =
     needsBranchReview &&
@@ -1288,12 +1300,18 @@ function ScopedPublishControls({
               <BranchReviewPanel
                 currentPath={isLive ? (headState.head?.path ?? null) : null}
                 loading={branchLoading}
-                error={branchError}
-                review={branchReview}
-                showAll={branchShowAll || branchReview?.prepared !== undefined}
-                search={branchSearch ?? branchReview?.search ?? ""}
-                listSearch={branchState?.search ?? ""}
-                offset={branchState?.offset ?? 0}
+                error={branchCheck.error?.error ?? null}
+                retrying={branchCheck.retrying}
+                failedRetries={branchCheck.failedRetries}
+                failureView={branchFailureView}
+                retryRef={branchCheckButton}
+                review={shownBranch?.review ?? null}
+                showAll={
+                  branchShowAll || shownBranch?.review?.prepared !== undefined
+                }
+                search={branchSearch ?? shownBranch?.review?.search ?? ""}
+                listSearch={shownBranch?.search ?? ""}
+                offset={shownBranch?.offset ?? 0}
                 disabled={busy || Boolean(uncertain)}
                 onSearchChange={(next) => {
                   setBranchSearch(next);
@@ -1309,7 +1327,7 @@ function ScopedPublishControls({
                   setBranchShowAll(true);
                   setBranchOffset(0);
                 }}
-                onRetry={() => setBranchRefreshKey((current) => current + 1)}
+                onRetry={branchCheck.retry}
               />
             ) : null}
             {addressBlocker ? (

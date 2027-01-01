@@ -19,6 +19,8 @@ import { SearchIcon } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
+import type { RefCallback, RefObject } from "react";
+
 const SUMMARY_ROW_LIMIT = 5;
 
 const branchRowSchema = z.object({
@@ -238,6 +240,10 @@ export function BranchReviewPanel({
   currentPath,
   loading,
   error,
+  retrying,
+  failedRetries,
+  failureView,
+  retryRef,
   review,
   showAll,
   search,
@@ -252,6 +258,10 @@ export function BranchReviewPanel({
   currentPath: string | null;
   loading: boolean;
   error: string | null;
+  retrying: boolean;
+  failedRetries: number;
+  failureView: RefCallback<HTMLElement>;
+  retryRef: RefObject<HTMLButtonElement | null>;
   review: BranchReviewData | null;
   showAll: boolean;
   search: string;
@@ -263,7 +273,7 @@ export function BranchReviewPanel({
   onShowAll: () => void;
   onRetry: () => void;
 }) {
-  if (loading && !review) {
+  if (loading && !review && !error) {
     return (
       <div
         role="status"
@@ -276,22 +286,26 @@ export function BranchReviewPanel({
   }
 
   const failure = error ? (
-    <Alert variant="destructive">
+    <Alert variant="destructive" role="group" ref={failureView}>
       <AlertTitle>Couldn’t check moving pages</AlertTitle>
       <AlertDescription>
-        <div className="flex flex-col gap-2">
-          <span>{error}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            disabled={disabled}
-            onClick={onRetry}
-          >
-            Check again
-          </Button>
-        </div>
+        <p key={failedRetries} role="alert">
+          {error}
+        </p>
+        <span className="sr-only" role="status">
+          {retrying ? "Checking…" : null}
+        </span>
+        <Button
+          ref={retryRef}
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || retrying}
+          focusableWhenDisabled
+          onClick={onRetry}
+        >
+          {retrying ? "Checking…" : "Check again"}
+        </Button>
       </AlertDescription>
     </Alert>
   ) : null;
@@ -405,7 +419,7 @@ export function BranchReviewPanel({
               />
             </InputGroup>
           ) : null}
-          {loading ? (
+          {loading && !error ? (
             <div
               role="status"
               className="flex items-center gap-2 text-xs text-muted-foreground"

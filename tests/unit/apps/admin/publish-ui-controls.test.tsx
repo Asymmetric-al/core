@@ -5401,6 +5401,101 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expect(search).toHaveProperty("value", "Team");
     });
 
+    it("keeps the focus while it checks the pages again, and announces another failure", async () => {
+      const again = Promise.withResolvers<Response>();
+      const ready = { ...largeReview, prepared: 251 };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockReturnValueOnce(again.promise)
+        .mockResolvedValueOnce(Response.json(ready));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      const link = dialog.getByRole("link", { name: "New story" });
+      const failure = dialog.getByRole("alert");
+      retry.focus();
+      fireEvent.click(retry);
+
+      expect(document.activeElement).toBe(retry);
+      expect(retry.textContent).toBe("Checking…");
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(dialog.getByRole("status").textContent).toBe("Checking…");
+      expect(dialog.getByRole("link", { name: "New story" })).toBe(link);
+      fireEvent.click(retry);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      again.reject(new TypeError("Interrupted"));
+      await dialog.findByRole("button", { name: "Check again" });
+      const repeated = dialog.getByRole("alert");
+      expect(repeated).not.toBe(failure);
+      expect(repeated.textContent).toContain(
+        "We couldn’t check which pages move with this one.",
+      );
+      expect(document.activeElement).toBe(retry);
+
+      fireEvent.click(retry);
+      await dialog.findByText("All pages are ready to publish.");
+      expect(dialog.queryByText("Couldn’t check moving pages")).toBeNull();
+      expect(document.activeElement).toBe(
+        dialog.getByRole("heading", { name: "Publish page" }),
+      );
+    });
+
+    it.each(["first list", "changed list"])(
+      "holds the focus on Check again until the %s is there, then gives it to the heading",
+      async (answer) => {
+        const list = Promise.withResolvers<Response>();
+
+        if (answer === "changed list") {
+          const { dialog } = await openBranchList();
+          fetchMock
+            .mockRejectedValueOnce(new TypeError("offline"))
+            .mockResolvedValueOnce(reviewAnswer({ digest: DIGEST_B }))
+            .mockReturnValueOnce(list.promise);
+          fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+        } else {
+          fetchMock
+            .mockRejectedValueOnce(new TypeError("offline"))
+            .mockReturnValueOnce(list.promise);
+          render(livePageProps());
+          fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+        }
+
+        const dialog = within(await screen.findByRole("dialog"));
+
+        const retry = await dialog.findByRole("button", {
+          name: "Check again",
+        });
+
+        const calls = answer === "changed list" ? 4 : 2;
+        retry.focus();
+        const held = new Set<Element | null>();
+
+        const observer = new MutationObserver(() => {
+          held.add(document.activeElement);
+        });
+
+        observer.observe(document.body, { childList: true, subtree: true });
+        fireEvent.click(retry);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(calls));
+        expect(document.activeElement).toBe(retry);
+        expect(retry.textContent).toBe("Checking…");
+
+        list.resolve(reviewAnswer({ digest: DIGEST_B, title: "New start" }));
+        await dialog.findByRole("link", { name: "New start" });
+        observer.disconnect();
+        const heading = dialog.getByRole("heading", { name: "Publish page" });
+        expect(document.activeElement).toBe(heading);
+        expect([...held].every((at) => at === retry || at === heading)).toBe(
+          true,
+        );
+      },
+    );
+
     it("shows the branch_changed refusal visibly even when no branch review is open", async () => {
       fetchMock.mockResolvedValueOnce(
         Response.json(

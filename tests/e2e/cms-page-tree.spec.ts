@@ -1214,7 +1214,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         const interrupted = Promise.withResolvers<boolean>();
         let published: string | undefined;
         let confirmations = 0;
-        let isReadRefused = false;
+        let readable: Promise<boolean> | undefined;
 
         await page.route(
           "**/web-studio/api/web-studio/page-publication*",
@@ -1262,7 +1262,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
             const params = new URL(route.request().url()).searchParams;
             expect(params.get("docId")).toBe(root);
 
-            if (isReadRefused) {
+            if (readable && !(await readable)) {
               await route.fulfill({ status: 503, json: {} });
 
               return;
@@ -1423,6 +1423,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           interrupted.resolve(true);
         }
 
+        const title = dialog.getByRole("heading", { name: "Publish page" });
         const retry = dialog.getByRole("button", { name: "Check again" });
         await expect(retry).toBeVisible();
         await expect(search).toBeFocused();
@@ -1442,6 +1443,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           .toContain("All pages are ready to publish.");
 
         expect(steps).toEqual([0, 0, 250]);
+        await expect(title).toBeFocused();
         await search.focus();
         await page.keyboard.type("page-1");
         await expect(
@@ -1493,7 +1495,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         await expectNoAxeViolations(page, "resumed branch at 320px");
         await saveShot(page, info, "09-large-branch-320px.png");
 
-        isReadRefused = true;
+        readable = Promise.resolve(false);
         await search.fill("page-25");
         await expect(
           dialog.getByText(/Your newest search couldn’t be read/),
@@ -1504,14 +1506,25 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           dialog.getByText("Showing 101–111 of 111 pages"),
         ).toBeVisible();
         await expect(confirm).toBeDisabled();
-        isReadRefused = false;
+
+        const read = Promise.withResolvers<boolean>();
+        readable = read.promise;
 
         const kept = page.waitForResponse((res) =>
           res.url().endsWith("/prepare-branch"),
         );
 
-        await retry.press("Enter");
+        try {
+          await retry.press("Enter");
+          await expect(
+            dialog.getByRole("button", { name: "Checking…" }),
+          ).toBeFocused();
+        } finally {
+          read.resolve(true);
+        }
+
         await kept;
+        await expect(title).toBeFocused();
         await expect(
           dialog.getByRole("link", { name: "A letter" }),
         ).toHaveCount(3);
