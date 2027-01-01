@@ -50,6 +50,13 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
 export async function down({ db }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`
   SET LOCAL lock_timeout = '5s';
+  LOCK TABLE cms.page_orders IN ACCESS EXCLUSIVE MODE;
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM cms.page_orders) THEN
+      RAISE EXCEPTION 'Saved page orders still exist. Keep the current schema and roll forward.';
+    END IF;
+  END $$;
   ALTER TABLE "cms"."payload_locked_documents_rels" DROP COLUMN "page_orders_id";
   DROP TABLE "cms"."page_orders_rels";
   DROP TABLE "cms"."page_orders";`);

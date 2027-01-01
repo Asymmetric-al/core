@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -45,6 +46,47 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       position: Number(row.position),
     }));
   }
+
+  it("rolls back an empty page order table but protects saved orders", async () => {
+    const file = readFileSync(
+      "apps/admin/src/migrations/20261229_031000_page_orders.ts",
+      "utf-8",
+    );
+
+    const [, down] = [...file.matchAll(/execute\(sql`([\s\S]+?)`\)/g)].map(
+      (match) => match[1],
+    );
+
+    if (!down) {
+      throw new Error("Missing page order rollback");
+    }
+
+    const site = await s.site(tenant);
+    const page = await s.page(tenant, site.id);
+    await s.admin.query("begin");
+
+    try {
+      await s.admin.query("delete from cms.page_orders");
+      await s.admin.query("savepoint empty_orders");
+      await s.admin.query(down);
+
+      const dropped = await s.admin.query(
+        "select to_regclass('cms.page_orders') as orders",
+      );
+
+      expect(dropped.rows).toEqual([{ orders: null }]);
+      await s.admin.query("rollback to empty_orders");
+      await s.admin.query(
+        "insert into cms.page_orders(tenant,site_id,page_id) values($1,$2,$3)",
+        [tenant, site.id, page.id],
+      );
+      await expect(s.admin.query(down)).rejects.toThrow(
+        "Saved page orders still exist",
+      );
+    } finally {
+      await s.admin.query("rollback");
+    }
+  });
 
   it("rejects stale levels and positions, skips unchanged rows and accepts a retry", async () => {
     const { id: siteId } = await s.site(tenant);
