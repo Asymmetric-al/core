@@ -20,7 +20,14 @@ import {
   switchOrganization,
   writeHeaders,
 } from "./helpers/web-studio";
-import { storedMenuItems } from "./helpers/web-studio-records";
+import {
+  comeBackTo,
+  editingAnswer,
+  editingNotice,
+  reloadWithoutMyWords,
+  takeOverEditing,
+} from "./helpers/web-studio-editing";
+import { documentLocks, storedMenuItems } from "./helpers/web-studio-records";
 
 import type { Locator, Page, Response, TestInfo } from "@playwright/test";
 
@@ -133,26 +140,6 @@ const isMenuSave = (menu: string) => (response: Response) => {
     request.headers()["x-payload-http-method-override"] !== "GET"
   );
 };
-
-async function firstChange(
-  page: Page,
-  menu: string,
-  change: () => Promise<void>,
-) {
-  const checked = page.waitForResponse((response) => {
-    const request = response.request();
-
-    return (
-      new URL(response.url()).pathname ===
-        `/web-studio/collections/navigation/${menu}` &&
-      request.headers()["next-action"] !== undefined &&
-      Boolean(request.postData()?.includes('"checkForStaleData":true'))
-    );
-  });
-
-  await change();
-  await checked;
-}
 
 async function save(page: Page, menu: string) {
   const answer = page.waitForResponse(isMenuSave(menu));
@@ -524,51 +511,43 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     const main = await newMenu("primary", [privacy]);
     const direct = await page.context().newPage();
 
+    const isBeingEdited = (menu: string) =>
+      expect.poll(() => documentLocks("navigation", menu)).toBe(1);
+
     const addFromPage = async (menu: string, name: string) => {
-      const checked = direct.waitForResponse((response) => {
-        const url = new URL(response.url());
-
-        return (
-          url.pathname.endsWith("/payload-locked-documents") &&
-          url.searchParams.get("where[document.value][equals]") === menu &&
-          response.request().method() === "GET"
-        );
-      });
-
+      const opened = editingAnswer(direct, "GET");
       await direct.goto(menuAddress(menu));
-      await checked;
+      expect((await opened).status()).toBe(200);
       await page.goto(pageAddress(letters));
-      await firstChange(page, menu, () =>
-        action(page, `Add to a menu — ${name}`).press("Enter"),
-      );
+      await action(page, `Add to a menu — ${name}`).press("Enter");
       await expect(label(row(page, title))).toBeFocused();
+      await isBeingEdited(menu);
     };
 
-    const renameInMenu = async (menu: string, from: string, to: string) => {
-      await firstChange(direct, menu, () => label(row(direct, from)).fill(to));
-      await expect(label(row(direct, to))).toBeVisible();
+    const renameWhileHeld = async (from: string, to: string) => {
+      await label(row(direct, from)).fill(to);
+      await expect(editingNotice(direct, "menu")).toContainText(
+        "You’re editing this menu in another tab.",
+      );
+      await expect(label(row(direct, to))).toHaveJSProperty("readOnly", true);
     };
 
-    async function checkWinner(
+    async function checkKeptWords(
       menu: string,
-      first: Page,
-      second: Page,
+      tab: Page,
       expected: string[],
       unsaved: string,
     ) {
-      expect(await save(first, menu)).toBe(200);
       const winner = await storedMenuItems(menu);
       expect(winner.map((item) => item.label)).toEqual(expected);
+      await expect(editingNotice(tab, "menu")).toContainText(
+        "A newer version was saved. Compare or copy your changes, then reload.",
+      );
+      await expect(button(tab, "Take over editing")).toHaveCount(0);
+      await expect(button(tab, "Save")).toBeDisabled();
+      await button(tab, "Compare changes").press("Enter");
 
-      expect(await save(second, menu)).toBe(409);
-      await expect(
-        second.getByText("Your changes are not being saved"),
-      ).toBeVisible();
-      await button(second, "Compare changes").press("Enter");
-
-      const comparison = second.getByRole("dialog", {
-        name: "Compare changes",
-      });
+      const comparison = tab.getByRole("dialog", { name: "Compare changes" });
 
       for (const heading of [
         "Started from",
@@ -580,77 +559,60 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
         ).toBeVisible();
       }
 
-      await second
+      await tab
         .context()
         .grantPermissions(["clipboard-read", "clipboard-write"]);
       await button(comparison, "Copy Your unsaved work").press("Enter");
       await expect
-        .poll(() => second.evaluate(() => navigator.clipboard.readText()))
+        .poll(() => tab.evaluate(() => navigator.clipboard.readText()))
         .toContain(unsaved);
-      await second.keyboard.press("Escape");
+      await tab.keyboard.press("Escape");
       expect(await storedMenuItems(menu)).toEqual(winner);
-      await expect(label(row(second, unsaved))).toBeVisible();
+      await expect(label(row(tab, unsaved))).toBeVisible();
     }
 
     await addFromPage(footer, "Footer menu");
-    await renameInMenu(footer, "Privacy", "Policy");
-    await checkWinner(footer, page, direct, ["Privacy", title], "Policy");
-
-    await addFromPage(main, "Main menu");
-    await renameInMenu(main, "Privacy", "Policy");
-    expect(await save(direct, main)).toBe(409);
-    await expect(
-      direct.getByText(/Editing moved to another tab/),
-    ).toBeVisible();
+    await renameWhileHeld("Privacy", "Policy");
+    expect(await save(page, footer)).toBe(200);
     await button(direct, "Take over editing").press("Enter");
-    await expect(label(row(direct, "Policy"))).toBeEditable();
-    await checkWinner(main, direct, page, ["Policy"], title);
+    await checkKeptWords(footer, direct, ["Privacy", title], "Policy");
 
     await addFromPage(main, "Main menu");
-    await renameInMenu(main, "Policy", "Our policy");
+    await renameWhileHeld("Privacy", "Policy");
+    const kept = direct.waitForResponse(isMenuSave(main));
+    await takeOverEditing(direct, "menu");
+    expect((await kept).status()).toBe(200);
+    await expect(label(row(direct, "Policy"))).toBeEditable();
+    await comeBackTo(page);
+    await checkKeptWords(main, page, ["Policy"], title);
+
+    await addFromPage(main, "Main menu");
+    const looks = (url: URL) => url.pathname.endsWith("/web-studio/editing");
+    await direct.route(looks, (route) => route.abort());
+    await label(row(direct, "Policy")).fill("Our policy");
     await saveTogether([page, direct], main);
 
-    const answers = await Promise.all([save(page, main), save(direct, main)]);
-    expect(answers.toSorted((first, second) => first - second)).toEqual([
+    expect(await Promise.all([save(page, main), save(direct, main)])).toEqual([
       200, 409,
     ]);
-
-    const loser = answers[0] === 409 ? page : direct;
-    await expect(
-      loser.getByText("Your changes are not being saved"),
-    ).toBeVisible();
-    expect((await storedMenuItems(main)).map((item) => item.label)).toEqual(
-      loser === page ? ["Our policy"] : ["Policy", title],
-    );
+    await direct.unroute(looks);
+    await comeBackTo(direct);
+    await checkKeptWords(main, direct, ["Policy", title], "Our policy");
 
     await page.goto(pageAddress(letters));
     await action(page, "Show in the menu — Footer menu").press("Enter");
     await expect(label(row(page, title))).toBeFocused();
     await direct.goto(menuAddress(footer));
     await expect(label(row(direct, title))).toBeVisible();
-    await firstChange(page, footer, () =>
-      label(row(page, title)).fill("Our letters"),
-    );
+    await label(row(page, title)).fill("Our letters");
+    await isBeingEdited(footer);
     expect(await save(page, footer)).toBe(200);
     const saved = await storedMenuItems(footer);
 
-    await firstChange(direct, footer, () =>
-      label(row(direct, "Privacy")).fill("Legal"),
-    );
-    await expect(
-      direct.getByText("Document modified", { exact: true }),
-    ).toBeVisible();
-    await button(direct, "Reload document").press("Enter");
+    await renameWhileHeld("Privacy", "Legal");
+    await reloadWithoutMyWords(direct);
     await expect(label(row(direct, "Our letters"))).toBeVisible();
-
-    const takeover = direct.waitForResponse(
-      (response) =>
-        response.request().method() === "PATCH" &&
-        new URL(response.url()).pathname.includes("/payload-locked-documents/"),
-    );
-
-    await button(direct, "Take over editing").press("Enter");
-    expect((await takeover).status()).toBe(200);
+    await takeOverEditing(direct, "menu");
     await expect(label(row(direct, "Our letters"))).toBeEditable();
     await expect(label(row(direct, "Legal"))).toHaveCount(0);
     expect(await storedMenuItems(footer)).toEqual(saved);

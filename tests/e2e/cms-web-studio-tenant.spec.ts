@@ -47,8 +47,17 @@ import {
   writeHeaders,
 } from "./helpers/web-studio";
 import {
+  comeBackTo,
+  editingAnswer,
+  editingNotice,
+  reloadWithoutMyWords,
+  takeOverEditing,
+} from "./helpers/web-studio-editing";
+import {
   DB_LIMITS,
+  documentLocks,
   firstPageVersion,
+  newestPageTitle,
   preferencesContaining,
   storedNavigation,
 } from "./helpers/web-studio-records";
@@ -97,7 +106,6 @@ const docsWithIdSchema = z.object({
   docs: z.array(z.object({ id: payloadIdSchema })),
 });
 
-const docsCountSchema = z.object({ docs: z.array(z.unknown()) });
 const messageBodySchema = z.object({ message: z.string().optional() });
 
 const titleDocSchema = z.object({ title: z.string() });
@@ -110,24 +118,6 @@ const meResponseSchema = z.object({
     })
     .nullable()
     .optional(),
-});
-
-const relationValueSchema = z.union([
-  payloadIdSchema,
-  z.object({ id: payloadIdSchema }).transform((entry) => entry.id),
-]);
-
-const lockTransferResponseSchema = z.object({
-  doc: z.object({
-    editorGeneration: z.int().positive(),
-    document: z.object({
-      relationTo: z.string(),
-      value: relationValueSchema,
-    }),
-    user: z.object({
-      value: relationValueSchema,
-    }),
-  }),
 });
 
 const dialogType = (dialog: Dialog) => dialog.type();
@@ -2016,15 +2006,7 @@ async function createMenu(page: Page, label: string) {
     expect(created.status()).toBe(201);
     const id = String(createdDocSchema.parse(await created.json()).doc.id);
 
-    const locks = async () =>
-      docsCountSchema.parse(
-        await (
-          await page.request.get(
-            `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=navigation`,
-            { headers: NO_IDLE_CONNECTION },
-          )
-        ).json(),
-      ).docs.length;
+    const locks = () => documentLocks("navigation", id);
 
     const remove = async () => {
       try {
@@ -2600,42 +2582,35 @@ test("@cms two editors of one organization on a document with no versions: the s
     const other = await second.newPage();
     await signInAs(other, "admin", "demoAdmin", base);
     await other.goto(`${base}/web-studio/collections/navigation/${id}`);
+    await expect(editingNotice(other, "menu")).toContainText(
+      "You can read it here. If you take over, they can no longer save.",
+    );
     await expect(
-      other.getByRole("heading", { name: "Document locked" }),
+      other.getByRole("button", { name: "Take over editing" }),
     ).toBeVisible();
-    await expect(
-      other.getByRole("button", { name: "Take over" }),
-    ).toBeVisible();
+    const held = other.getByRole("textbox", { name: /^Label/ }).first();
+    await expect(held).toHaveValue(`Lock ${stamp}`);
+    await expect(held).toHaveJSProperty("readOnly", true);
 
-    // A save from the second editor's page meets the lock itself: Payload's
-    // `Locked` error (HTTP 423) with the message its update operation gives,
-    // not a refusal of Web Studio's own (council r3 CR7).
-    const save = await other.evaluate(async (doc) => {
-      const response = await fetch(`/web-studio/api/navigation/${doc}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ label: "Second editor" }),
-      });
-
-      const body: unknown = await response.json();
-
-      return {
-        status: response.status,
-        refusal: response.headers.get("x-asym-web-studio-refusal"),
-        body,
-      };
-    }, id);
-
-    expect(save).toEqual({
-      status: 423,
-      refusal: null,
-      body: {
-        errors: [
-          {
-            message: `Document with ID ${id} is currently locked by another user and cannot be updated.`,
-          },
-        ],
+    const save = await other.request.patch(
+      `${base}/web-studio/api/navigation/${id}`,
+      {
+        headers: {
+          ...(await writeHeaders(other, base)),
+          ...NO_IDLE_CONNECTION,
+        },
+        data: { label: "Second editor" },
       },
+    );
+
+    expect(save.status()).toBe(423);
+    expect(save.headers()).not.toHaveProperty("x-asym-web-studio-refusal");
+    expect(await save.json()).toEqual({
+      errors: [
+        {
+          message: `Document with ID ${id} is currently locked by another user and cannot be updated.`,
+        },
+      ],
     });
 
     const stored = await storedNavigation(id);
@@ -2653,13 +2628,16 @@ test("@cms two editors of one organization on a document with no versions: the s
       url.pathname.endsWith("/web-studio/collections/navigation"),
     );
     await expect.poll(locks).toBe(0);
-    await other.reload();
-    await expect(
-      other.getByRole("textbox", { name: /^Label/ }).first(),
-    ).toHaveValue(`Lock ${stamp}`);
-    await expect(
-      other.getByRole("heading", { name: "Document locked" }),
-    ).toHaveCount(0);
+    await comeBackTo(other);
+    await expect(editingNotice(other, "menu")).toContainText(
+      "Nobody else is editing this menu now.",
+    );
+    await other
+      .getByRole("button", { name: "Continue editing" })
+      .press("Enter");
+    await expect(held).toBeEditable();
+    await expect(held).toBeFocused();
+    await expect(held).toHaveValue(`Lock ${stamp}`);
   } finally {
     await closeLoaded(second, "second");
     await remove();
@@ -2742,23 +2720,9 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
     await signInAs(other, "admin", "demoAdmin", base);
     await second.newPage();
     await other.goto(address);
-
-    const refreshed = other.waitForResponse((response) => {
-      const headers = response.request().headers();
-
-      return (
-        headers.rsc === "1" &&
-        !("next-router-prefetch" in headers) &&
-        new URL(response.url()).pathname.endsWith(`/navigation/${id}`)
-      );
-    });
-
-    await other.getByRole("button", { name: "Take over" }).click();
-    await refreshed;
+    await takeOverEditing(other, "menu");
     await typeUnsaved(other, name, locks);
-    await expect(
-      other.getByText("Another editor is active on this document."),
-    ).toHaveCount(0);
+    await expect(editingNotice(other, "menu")).toHaveCount(0);
     await closeTab(other);
     await expect.poll(locks).toBe(0);
   } finally {
@@ -3397,19 +3361,6 @@ async function openLayoutClipboard(page: Page) {
   ).toBeVisible();
 }
 
-async function lockCount(page: Page, id: string) {
-  const body = docsCountSchema.parse(
-    await (
-      await page.request.get(
-        `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=pages`,
-        { headers: NO_IDLE_CONNECTION },
-      )
-    ).json(),
-  );
-
-  return body.docs.length;
-}
-
 async function restoreFrom(page: Page, version: string) {
   return await page.evaluate(async (versionId) => {
     const response = await fetch(
@@ -3513,39 +3464,17 @@ test("@cms publishing capability and Core session gate who is offered publishing
     const actor = meResponseSchema.parse(await nonPublisherMe.json()).user;
     expect(actor?.canPublish).toBe(false);
 
-    const takeOver = nonPublisher
-      .getByRole("dialog", { name: "Document locked" })
-      .getByRole("button", { name: "Take over" });
-
     await nonPublisher.addLocatorHandler(
-      takeOver,
+      nonPublisher.getByRole("button", { name: "Take over editing" }),
       async (button) => {
-        const transferred = nonPublisher.waitForResponse(
-          (response) =>
-            response.request().method() === "PATCH" &&
-            new URL(response.url()).pathname.startsWith(
-              "/web-studio/api/payload-locked-documents/",
-            ),
-        );
-
+        const transferred = editingAnswer(nonPublisher, "POST");
         await button.click();
         const response = await transferred;
         expect(response.status()).toBe(200);
-        const { doc } = lockTransferResponseSchema.parse(await response.json());
-        expect(
-          response.request().headers()["x-asym-web-studio-loaded-at"],
-        ).toBeTruthy();
-        expect(
-          response.request().headers()["x-asym-web-studio-editor-call"],
-        ).toBeTruthy();
-        expect(doc.editorGeneration).toBeGreaterThan(
-          Number(
-            response.request().headers()["x-asym-web-studio-lock-generation"],
-          ),
-        );
-        expect(doc.document.relationTo).toBe("pages");
-        expect(doc.document.value).toBe(id);
-        expect(doc.user.value).toBe(actor?.id);
+        expect(await response.json()).toMatchObject({
+          state: "mine",
+          holder: actor?.id,
+        });
       },
       { times: 1 },
     );
@@ -3620,7 +3549,7 @@ test("@cms an editor's own lock never says another editor is active; a restore o
     await expect(title).toHaveValue(`Third ${stamp}`);
 
     await title.fill(`Holder ${stamp}`);
-    await expect.poll(() => lockCount(page, id)).toBe(1);
+    await expect.poll(() => documentLocks("pages", id)).toBe(1);
     await expect(page.getByText("Locked", { exact: true })).toHaveCount(0);
 
     const sameTab = await page.context().newPage();
@@ -3629,19 +3558,28 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       sameTab.getByRole("textbox", { name: /^Title/ }).first(),
     ).toBeVisible();
     await expect(sameTab.getByText("Locked", { exact: true })).toHaveCount(0);
-    await expect(
-      sameTab.getByText("Another editor is active on this document."),
-    ).toHaveCount(0);
+    await expect(editingNotice(sameTab, "page")).toContainText(
+      "You’re editing this page in another tab.",
+    );
     await closeLoaded(sameTab, "sameTab");
-    await expect.poll(() => lockCount(page, id)).toBe(1);
+    await expect.poll(() => documentLocks("pages", id)).toBe(1);
 
     const other = await second.newPage();
     await signInAs(other, "admin", "demoAdmin", base);
     await other.goto(`${base}/web-studio/collections/pages/${id}`);
-    await expect(
-      other.getByRole("heading", { name: "Document locked" }),
-    ).toBeVisible();
-    expect(await restoreFrom(other, version)).toBe(423);
+    await expect(editingNotice(other, "page")).toBeVisible();
+
+    const refused = await other.request.post(
+      `${base}/web-studio/api/pages/versions/${version}?draft=true`,
+      {
+        headers: {
+          ...(await writeHeaders(other, base)),
+          ...NO_IDLE_CONNECTION,
+        },
+      },
+    );
+
+    expect(refused.status()).toBe(423);
 
     const stored = titleDocSchema.parse(
       await (
@@ -3658,6 +3596,63 @@ test("@cms an editor's own lock never says another editor is active; a restore o
 
     await page.unroute(autosave);
     expect(await restoreFrom(page, version)).toBe(200);
+  } finally {
+    await closeLoaded(second, "second");
+    await cleanUp(page, "pages", id);
+  }
+});
+
+test("@cms a second person reads the page somebody is editing and takes over, and the first person keeps their own words (FR-183)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const stamp = `wstake-${Date.now()}`;
+  const id = await createDraftPage(page, base, `Shared ${stamp}`);
+  const address = `${base}/web-studio/collections/pages/${id}`;
+  const second = await browser.newContext();
+
+  const titleIn = (tab: Page) =>
+    tab.getByRole("textbox", { name: /^Title/ }).first();
+
+  const writes = async (tab: Page, title: string) => {
+    await titleIn(tab).fill(title);
+    await expect.poll(() => newestPageTitle(id)).toBe(title);
+  };
+
+  try {
+    await page.goto(address);
+    await writes(page, `First person ${stamp}`);
+
+    const other = await second.newPage();
+    await signInAs(other, "admin", "demoAdmin", base);
+    await other.goto(address);
+    await expect(editingNotice(other, "page")).toContainText(
+      /@\S+ is editing this page\. Last activity: .+\. You can read it here\. If you take over, they can no longer save\./,
+    );
+    await expect(other.getByRole("dialog")).toHaveCount(0);
+    await expect(titleIn(other)).toHaveValue(`First person ${stamp}`);
+    await expect(titleIn(other)).toHaveJSProperty("readOnly", true);
+    await takeOverEditing(other, "page");
+    await expect(titleIn(other)).toBeFocused();
+    await writes(other, `Second person ${stamp}`);
+
+    await titleIn(page).fill(`My own words ${stamp}`);
+    await expect(editingNotice(page, "page")).toContainText(
+      "A newer version was saved. Compare or copy your changes, then reload.",
+    );
+    await expect(titleIn(page)).toHaveJSProperty("readOnly", true);
+    await expect(titleIn(page)).toHaveValue(`My own words ${stamp}`);
+    await expect(
+      page.getByRole("button", { name: "Compare changes" }),
+    ).toBeVisible();
+    expect(await newestPageTitle(id)).toBe(`Second person ${stamp}`);
+
+    await reloadWithoutMyWords(page);
+    await expect(titleIn(page)).toHaveValue(`Second person ${stamp}`);
+    await takeOverEditing(page, "page");
+    await writes(page, `First person again ${stamp}`);
   } finally {
     await closeLoaded(second, "second");
     await cleanUp(page, "pages", id);

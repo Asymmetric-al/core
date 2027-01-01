@@ -1197,7 +1197,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       );
       await moveDialog.getByRole("button", { name: "Move page" }).click();
       await expect(moveDialog.getByRole("alert")).toContainText(
-        "Save and close it there, then try again.",
+        "Save and close it there, or open the page and take over editing.",
       );
       await expect(
         moveDialog.getByRole("button", { name: "Reload list" }),

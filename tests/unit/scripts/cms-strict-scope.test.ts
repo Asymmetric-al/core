@@ -755,7 +755,7 @@ test("classifyEditorStall reloads once only after a script net::ERR_NETWORK_CHAN
     hydrated: false,
     disabled: true,
     loadingVisible: true,
-    lockDialogVisible: false,
+    lockNoticeVisible: false,
     failedRequests: [
       "GET /_next/static/chunks/app.js [script] (net::ERR_NETWORK_CHANGED)",
     ],
@@ -798,7 +798,7 @@ test("classifyEditorStall reloads once only after a script net::ERR_NETWORK_CHAN
           hydrated: false,
           disabled: true,
           loadingVisible: true,
-          lockDialogVisible: false,
+          lockNoticeVisible: false,
           failedRequests: [...failedRequests],
           consoleErrors: ["chunk failed"],
           networkLog: [],
@@ -806,7 +806,7 @@ test("classifyEditorStall reloads once only after a script net::ERR_NETWORK_CHAN
         }),
       label,
     ).toThrow(
-      /pages\/1.*hydrated=false.*disabled=true.*scriptNetworkChanged=false.*loading=true.*lockDialog=false.*chunk failed/,
+      /pages\/1.*hydrated=false.*disabled=true.*scriptNetworkChanged=false.*loading=true.*lockNotice=false.*chunk failed/,
     );
   }
 
@@ -817,7 +817,7 @@ test("classifyEditorStall reloads once only after a script net::ERR_NETWORK_CHAN
       hydrated: true,
       disabled: true,
       loadingVisible: true,
-      lockDialogVisible: true,
+      lockNoticeVisible: true,
       failedRequests: [
         "GET /_next/static/chunks/app.js [script] (net::ERR_NETWORK_CHANGED)",
         "POST /web-studio/api/pages/2 [fetch] -> 500",
@@ -827,6 +827,6 @@ test("classifyEditorStall reloads once only after a script net::ERR_NETWORK_CHAN
       consoleLog: [],
     }),
   ).toThrow(
-    /pages\/2.*hydrated=true.*disabled=true.*loading=true.*lockDialog=true.*500.*hydration error/,
+    /pages\/2.*hydrated=true.*disabled=true.*loading=true.*lockNotice=true.*500.*hydration error/,
   );
 });

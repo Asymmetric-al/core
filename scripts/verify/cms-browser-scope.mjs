@@ -38,6 +38,7 @@ export const CMS_BROWSER_INPUTS = Object.freeze([
   "tests/e2e/helpers/tenant-address.ts",
   "tests/e2e/helpers/web-studio.ts",
   "tests/e2e/helpers/web-studio-announcements.ts",
+  "tests/e2e/helpers/web-studio-editing.ts",
   "tests/e2e/helpers/web-studio-records.ts",
   "tests/e2e/lib/payload-db-failure.ts",
   "tests/e2e/playwright-shared.ts",

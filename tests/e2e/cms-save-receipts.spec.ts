@@ -22,6 +22,7 @@ import {
 } from "./helpers/web-studio";
 
 import { observeAnnouncements } from "./helpers/web-studio-announcements";
+import { newestPageTitle } from "./helpers/web-studio-records";
 
 import type { Page, TestInfo } from "@playwright/test";
 
@@ -981,7 +982,7 @@ test("@cms a second tab takes over a saved page by keyboard", async ({
     await expect(body).toHaveAttribute("contenteditable", "true");
     await expect(next).toHaveValue("A saved title");
     await expect(second.locator('[data-ui-sdk-announcer=""]')).toHaveText(
-      "You can edit this draft now.",
+      "You can edit this page now.",
     );
 
     await title.fill("My unsaved title");
@@ -1001,7 +1002,7 @@ test("@cms a second tab takes over a saved page by keyboard", async ({
       .press("Enter");
     const response = await resumed;
     expect(response.status()).toBe(200);
-    expect(response.request().postData()).toContain("My unsaved title");
+    expect(await newestPageTitle(id)).toBe("My unsaved title");
     await expect(title).toHaveValue("My unsaved title");
   } finally {
     await second.close();
