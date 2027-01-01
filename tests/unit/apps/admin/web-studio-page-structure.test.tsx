@@ -871,7 +871,7 @@ describe("PageStructureWorkspace", () => {
       if (url.includes("/pages?")) {
         reads += 1;
 
-        if (reads === 2) {
+        if (!order && reads === 2) {
           reading.resolve(true);
 
           return await reload.promise;
@@ -1014,6 +1014,94 @@ describe("PageStructureWorkspace", () => {
       expect(document.activeElement).toBe(
         screen.getByText(kind === "order" ? "Report 100" : "Report 102"),
       );
+    },
+  );
+
+  const withoutTeam = PAGES.filter(({ id }) => id !== TEAM_PAGE.id);
+
+  it.each([true, false])(
+    "keeps a landing after dismissing a move during the read (page remains %s)",
+    async (remains) => {
+      const pending = await renderWithPageReload();
+      await moveTeam();
+      const dismiss = screen.getByRole("button", { name: "Dismiss" });
+      dismiss.focus();
+      fireEvent.click(dismiss);
+      const original = screen.getByRole("button", { name: "Actions for Team" });
+      await waitFor(() => expect(document.activeElement).toBe(original));
+      await pending.finish(remains ? undefined : withoutTeam);
+      expect(original.isConnected).toBe(false);
+      expect(document.activeElement).toBe(
+        remains
+          ? screen.getByRole("button", { name: "Actions for Team" })
+          : screen.getByRole("group", { name: "Page structure" }),
+      );
+    },
+  );
+
+  async function saveAndHoldRead(kind: string) {
+    const order =
+      kind === "order"
+        ? Promise.resolve(Response.json({ positions: {} }))
+        : undefined;
+
+    const pending = await renderWithPageReload(PAGES, order);
+
+    if (kind === "order") {
+      const menu = await openActions("Who we are");
+      fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    } else {
+      const toggle = await screen.findByRole("button", {
+        name: "Collapse pages below About",
+      });
+
+      fireEvent.click(toggle);
+      fireEvent.click(toggle);
+      await moveTeam();
+    }
+
+    await pending.reading;
+
+    return pending;
+  }
+
+  it.each(["order", "move"])(
+    "leaves the empty search box focused after a late %s",
+    async (kind) => {
+      const pending = await saveAndHoldRead(kind);
+      const search = screen.getByRole("searchbox");
+      search.focus();
+      await pending.finish(kind === "order" ? [] : withoutTeam);
+      expect(document.activeElement).toBe(search);
+    },
+  );
+
+  it.each(["order", "move"])(
+    "hands focus to a failed read after a saved %s and ends the request on recovery",
+    async (kind) => {
+      const pending = await saveAndHoldRead(kind);
+      pending.reload.resolve(Response.json({}, { status: 500 }));
+      await screen.findByText("Couldn’t load the page structure.");
+      const error = within(pending.container).getByRole("alert");
+      await waitFor(() => expect(document.activeElement).toBe(error));
+      const retry = within(error).getByRole("button", { name: "Try again" });
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByRole("searchbox");
+      const structure = screen.getByRole("group", { name: "Page structure" });
+      await waitFor(() => expect(document.activeElement).toBe(structure));
+
+      const toggle = screen.getByRole("button", {
+        name:
+          kind === "move"
+            ? "Expand pages below Who we are"
+            : "Collapse pages below About",
+      });
+
+      toggle.focus();
+      fireEvent.click(toggle);
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(toggle);
     },
   );
 

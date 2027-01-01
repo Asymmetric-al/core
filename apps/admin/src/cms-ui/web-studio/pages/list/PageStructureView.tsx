@@ -955,11 +955,11 @@ export function PageStructureWorkspace() {
 
   const [visibleNodes, setVisibleNodes] = useState<readonly PageTreeNode[]>([]);
 
-  const [pendingFocus, setPendingFocus] = useState<
-    | { pageId: string; expectedParent: string | null }
-    | { pageId: string; siteId: string; refusedFrom: HTMLButtonElement | null }
-    | null
-  >(null);
+  const [pendingFocus, setPendingFocus] = useState<{
+    pageId: string;
+    reveal: boolean;
+    fallback: "move" | "order" | "structure";
+  } | null>(null);
 
   const focusRevision = useRef(0);
   const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
@@ -967,7 +967,6 @@ export function PageStructureWorkspace() {
   const reorderErrorRef = useRef<HTMLDivElement>(null);
   const structureRef = useRef<HTMLDivElement>(null);
   const moveNoticeRef = useRef<HTMLDivElement>(null);
-  const returnFocusPageId = useRef<string | null>(null);
 
   const siteList = sites.data ?? [];
 
@@ -1042,77 +1041,38 @@ export function PageStructureWorkspace() {
 
   const publication = usePagePublication(publicationRows);
 
-  function restoreTriggerFocus(pageId: string | null) {
-    if (!pageId) {
+  useEffect(() => {
+    if (!pendingFocus) {
       return;
     }
 
-    requestAnimationFrame(() => {
-      (actionTriggers.current.get(pageId) ?? structureRef.current)?.focus();
-    });
-  }
-
-  const focusTargetReady =
-    pendingFocus !== null &&
-    ("refusedFrom" in pendingFocus ||
-      visibleNodes.some(
-        (node) =>
-          node.id === pendingFocus.pageId &&
-          (node.parentPage?.trim().toLowerCase() ?? null) ===
-            pendingFocus.expectedParent,
-      ));
-
-  useEffect(() => {
-    if (
-      !pendingFocus ||
-      sitePages.isFetching ||
-      siteOrders.isFetching ||
-      !focusTargetReady
-    ) {
-      return () => undefined;
-    }
-
-    const settle = () =>
-      setPendingFocus((current) => (current === pendingFocus ? null : current));
-
     const frame = requestAnimationFrame(() => {
-      if (
-        movingPage !== null ||
-        document.querySelector(
-          '[data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])',
-        )
-      ) {
-        settle();
+      if (focusIsLost()) {
+        const { pageId, fallback } = pendingFocus;
 
-        return;
+        const landing = {
+          move: moveNoticeRef,
+          order: reorderErrorRef,
+          structure: structureRef,
+        }[fallback];
+
+        focusOn(
+          loadErrorRef.current ??
+            actionTriggers.current.get(pageId) ??
+            landing.current ??
+            structureRef.current,
+        );
       }
 
-      const target = actionTriggers.current.get(pendingFocus.pageId);
-
-      if ("refusedFrom" in pendingFocus) {
-        if (
-          pendingFocus.siteId === activeSiteId &&
-          (focusIsLost() || document.activeElement === pendingFocus.refusedFrom)
-        ) {
-          (loadErrorRef.current ?? target ?? reorderErrorRef.current)?.focus();
-        }
-
-        settle();
-      } else if (target) {
-        target.focus();
-        settle();
-      }
+      setPendingFocus(null);
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [
-    activeSiteId,
-    focusTargetReady,
-    movingPage,
-    pendingFocus,
-    siteOrders.isFetching,
-    sitePages.isFetching,
-  ]);
+  }, [pendingFocus]);
+
+  function restoreTriggerFocus(pageId: string) {
+    setPendingFocus({ pageId, reveal: false, fallback: "structure" });
+  }
 
   function cancelReveal() {
     focusRevision.current += 1;
@@ -1158,7 +1118,6 @@ export function PageStructureWorkspace() {
 
     cancelReveal();
     const revision = focusRevision.current;
-    const refusedFrom = actionTriggers.current.get(page.id) ?? null;
     setReordering(true);
     setReorderError(null);
 
@@ -1213,8 +1172,8 @@ export function PageStructureWorkspace() {
 
           setPendingFocus({
             pageId: page.id,
-            siteId: activeSiteId,
-            refusedFrom,
+            reveal: false,
+            fallback: "order",
           });
         }
 
@@ -1238,14 +1197,11 @@ export function PageStructureWorkspace() {
           : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`,
       );
 
-      if (!openBranch(roots, page.id) || revision !== focusRevision.current) {
-        return;
-      }
+      const reveal = !refreshed.isError && openBranch(roots, page.id);
 
-      setPendingFocus({
-        pageId: page.id,
-        expectedParent: page.parentPage?.trim().toLowerCase() ?? null,
-      });
+      if (revision === focusRevision.current) {
+        setPendingFocus({ pageId: page.id, reveal, fallback: "order" });
+      }
     } finally {
       setReordering(false);
     }
@@ -1258,13 +1214,6 @@ export function PageStructureWorkspace() {
     announceAction(result.message);
 
     const revision = focusRevision.current;
-
-    const request = {
-      pageId: result.page.id,
-      expectedParent: result.parentPage?.trim().toLowerCase() ?? null,
-    };
-
-    setPendingFocus(request);
 
     const [refreshedPages] = await Promise.all([
       sitePages.refetch(),
@@ -1280,16 +1229,11 @@ export function PageStructureWorkspace() {
       siteOrders.data ?? EMPTY_POSITIONS,
     );
 
-    if (!openBranch(freshRoots, result.page.id)) {
-      setPendingFocus((current) => (current === request ? null : current));
-      requestAnimationFrame(() => {
-        if (
-          revision === focusRevision.current &&
-          currentSite.current === activeSiteId
-        ) {
-          moveNoticeRef.current?.focus();
-        }
-      });
+    const reveal =
+      !refreshedPages.isError && openBranch(freshRoots, result.page.id);
+
+    if (revision === focusRevision.current) {
+      setPendingFocus({ pageId: result.page.id, reveal, fallback: "move" });
     }
   }
 
@@ -1421,7 +1365,6 @@ export function PageStructureWorkspace() {
                   onClick={() => {
                     const targetPageId = moveNotice.page.id;
                     setMoveNotice(null);
-                    cancelReveal();
                     restoreTriggerFocus(targetPageId);
                   }}
                 >
@@ -1443,11 +1386,7 @@ export function PageStructureWorkspace() {
           pages={sitePages.data ?? EMPTY_PAGES}
           positions={siteOrders.data ?? EMPTY_POSITIONS}
           onSearchChange={cancelReveal}
-          revealPageId={
-            pendingFocus && "expectedParent" in pendingFocus
-              ? pendingFocus.pageId
-              : undefined
-          }
+          revealPageId={pendingFocus?.reveal ? pendingFocus.pageId : undefined}
           reordering={reordering || !orderReady}
           expandedOverride={expanded ?? undefined}
           onExpandedChange={setExpanded}
@@ -1462,7 +1401,6 @@ export function PageStructureWorkspace() {
           }}
           onMovePage={(page) => {
             cancelReveal();
-            returnFocusPageId.current = page.id;
             setMoveChosenParent(page.parentPage);
             setMovingPage(page);
           }}
@@ -1498,10 +1436,9 @@ export function PageStructureWorkspace() {
             runDetached(handleMoved(result));
           }}
           onClose={() => {
-            const pageId = returnFocusPageId.current;
             setMoveChosenParent(null);
             setMovingPage(null);
-            restoreTriggerFocus(pageId);
+            restoreTriggerFocus(movingPage.id);
           }}
         />
       ) : null}
