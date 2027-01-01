@@ -208,10 +208,20 @@ export async function prepareBranchBatch({
   }
 }
 
-export function preparationMessage(prepared: number, count: number) {
+export function preparationMessage(
+  prepared: number,
+  count: number,
+  stopped = false,
+) {
+  const pages = `${prepared.toLocaleString("en-US")} of ${count.toLocaleString("en-US")} pages`;
+
+  if (stopped) {
+    return `${pages} are prepared.`;
+  }
+
   return prepared === count
     ? "All pages are ready to publish."
-    : `Preparing ${prepared.toLocaleString("en-US")} of ${count.toLocaleString("en-US")} pages. You can close this window and come back.`;
+    : `Preparing ${pages}. You can close this window and come back.`;
 }
 
 export function describeOlderList(
@@ -388,7 +398,11 @@ export function BranchReviewPanel({
           !review.blockerCount &&
           !review.rootBlocker ? (
             <p className="text-sm text-muted-foreground">
-              {preparationMessage(review.prepared, review.count)}
+              {preparationMessage(
+                review.prepared,
+                review.count,
+                error !== null,
+              )}
             </p>
           ) : null}
           {review.blockerCount > 0 ? (
@@ -428,6 +442,7 @@ export function BranchReviewPanel({
               Updating list…
             </div>
           ) : null}
+          {failure}
           {shownRows.length > 0 ? (
             <ul className="m-0 flex min-w-0 max-h-60 list-none flex-col gap-2 overflow-y-auto p-0">
               {shownRows.map((row) => (
@@ -492,8 +507,9 @@ export function BranchReviewPanel({
             </div>
           ) : null}
         </section>
-      ) : null}
-      {failure}
+      ) : (
+        failure
+      )}
     </div>
   );
 }

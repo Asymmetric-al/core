@@ -4376,6 +4376,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expect(search).toHaveProperty("value", "new");
       expect(dialog.getByRole("link", { name: "New story" })).toBe(link);
       expect(dialog.getByText("Showing 101–101 of 201 pages")).toBeTruthy();
+      expect(dialog.getByText("251 of 251 pages are prepared.")).toBeTruthy();
       expect(dialog.getByRole("alert").textContent).toContain(
         "Your newest search couldn’t be read. This list is from before it.",
       );
@@ -5443,6 +5444,49 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expect(document.activeElement).toBe(
         dialog.getByRole("heading", { name: "Publish page" }),
       );
+    });
+
+    it("says how many pages are prepared once preparing stops, and why, between the search and the list", async () => {
+      const again = Promise.withResolvers<Response>();
+
+      const review = {
+        ...largeReview,
+        count: 2000,
+        matches: 2000,
+        prepared: 250,
+      };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json(review))
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockReturnValueOnce(again.promise)
+        .mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      const resting = "250 of 2,000 pages are prepared.";
+      expect(dialog.queryByText(/^Preparing/)).toBeNull();
+      expect(dialog.getByText(resting)).toBeTruthy();
+
+      expect(
+        dialog
+          .getByRole("textbox", { name: "Search affected pages" })
+          .compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        retry.compareDocumentPosition(
+          dialog.getByRole("link", { name: "New story" }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+
+      fireEvent.click(retry);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      expect(dialog.getByText(resting)).toBeTruthy();
+      again.resolve(Response.json(review));
+      await dialog.findByText(/^Preparing 250 of 2,000 pages/);
+      expect(dialog.queryByText(resting)).toBeNull();
     });
 
     it.each(["first list", "changed list"])(

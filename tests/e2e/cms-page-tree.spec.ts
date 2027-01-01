@@ -1426,6 +1426,9 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         const title = dialog.getByRole("heading", { name: "Publish page" });
         const retry = dialog.getByRole("button", { name: "Check again" });
         await expect(retry).toBeVisible();
+        await expect(
+          dialog.getByText("0 of 251 pages are prepared."),
+        ).toBeVisible();
         await expect(search).toBeFocused();
         await expect(
           dialog.getByRole("link", { name: "A letter" }).first(),
@@ -1502,6 +1505,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         ).toBeVisible();
         await expect(search).toBeFocused();
         await expect(search).toHaveValue("page-25");
+        await expect(retry).toBeInViewport({ ratio: 1 });
         await expect(
           dialog.getByText("Showing 101–111 of 111 pages"),
         ).toBeVisible();
