@@ -16,6 +16,7 @@ import {
   serverOk,
 } from "./receiving-harness";
 import type { Ids, Person } from "./receiving-harness";
+import { ADDRESS_SETUP_NEWEST_FIRST } from "./support-address-migrations";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -253,6 +254,17 @@ describe.skipIf(!ADMIN_URL)(
       inTransaction(db, async (id) => {
         const tenant = readText(id.TA);
         const messages = await everyKind(tenant);
+
+        await db.query("savepoint still_kept");
+        await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject({
+          code: "55000",
+          message: "arriving_mail_words: roll back 20270357366830 first",
+        });
+        await db.query("rollback to savepoint still_kept");
+
+        for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+          await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+        }
 
         await db.query(migrationBody(ROLLBACK));
         const before = await whatStaffUse(id);

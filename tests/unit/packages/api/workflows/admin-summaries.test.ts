@@ -87,6 +87,7 @@ async function mounted(
     issues?: Response;
     reviews?: Response;
     next?: Response;
+    kept?: Response;
   },
 ) {
   const reads: string[] = [];
@@ -130,6 +131,10 @@ async function mounted(
 
         if (url.pathname === "/rest/v1/support_messages" && routing.messages) {
           return routing.messages;
+        }
+
+        if (url.pathname === "/rest/v1/rpc/read_support_mail_status") {
+          return routing.kept ?? Response.json([]);
         }
       }
 
@@ -546,6 +551,8 @@ describe("mounted workflow summaries", () => {
       allowPartial?: boolean;
       reviews?: Response;
       next?: Response;
+      kept?: Response;
+      emails?: Response;
     } = {},
   ) {
     return await mounted(
@@ -560,6 +567,116 @@ describe("mounted workflow summaries", () => {
       },
     );
   }
+
+  it.each([
+    [
+      "held",
+      "in_setup",
+      "on_hold",
+      "Its address is still being set up. It goes in once that is done.",
+    ],
+    [
+      "held",
+      "setup_ended",
+      "on_hold",
+      "The setup of its address was canceled. Set it up again.",
+    ],
+    [
+      "held",
+      "address_unknown",
+      "on_hold",
+      "No inbox has the exact address it came to.",
+    ],
+    [
+      "held",
+      "several_inboxes",
+      "on_hold",
+      "Several inboxes claim the address it came to.",
+    ],
+    [
+      "held",
+      "no_original",
+      "on_hold",
+      "It isn’t certain which address it came to.",
+    ],
+    [
+      "check",
+      null,
+      "not_needed",
+      "Test mail from an address setup. Nobody needs to answer it.",
+    ],
+    [
+      "confirmation",
+      null,
+      "not_needed",
+      "Google asks to confirm a forwarding. The setup of the address shows its code.",
+    ],
+    ["repeat", "copy", "not_needed", "Support already has this email."],
+    [
+      "expired",
+      "in_setup",
+      "expired",
+      "Nobody let it in within 14 days, so its text was deleted.",
+    ],
+    ["waiting", "check", "processing", "Normal workflow progress."],
+  ])(
+    "shows an email that Support has as %s (%s) as %s, with its own reason",
+    async (state, reason, shown, text) => {
+      const { response } = await withAudit(Response.json([]), {
+        kept: Response.json([{ id: emailId, state, reason }]),
+      });
+
+      const { summaries: runs } = workflowSummariesAnswerSchema.parse(
+        await response.json(),
+      );
+
+      expect(runs[1]).toMatchObject({
+        subjectId: emailId,
+        state: shown,
+        lastErrorCode: null,
+        notification: { level: "visible", reason: text },
+      });
+    },
+  );
+
+  it("asks what Support keeps only for email that nothing else explains", async () => {
+    const asked = "POST /rest/v1/rpc/read_support_mail_status";
+    const { reads } = await withAudit(Response.json([]));
+
+    const { reads: explained } = await withAudit(Response.json([]), {
+      reviews: Response.json([{ id: "review-1", inbound_email_id: emailId }]),
+    });
+
+    expect(reads).toContain(asked);
+    expect(explained).not.toContain(asked);
+  });
+
+  it("withholds the email while it cannot tell whether Support keeps it", async () => {
+    const outage = await withAudit(Response.json([]), {
+      kept: Response.json({ message: "private" }, { status: 400 }),
+    });
+
+    const body = workflowSummariesAnswerSchema.parse(
+      await outage.response.json(),
+    );
+
+    expect(body.routingUnavailable).toBe(true);
+    expect(body.summaries.map((run) => run.subjectId)).toEqual(["donation-1"]);
+
+    const { response } = await withAudit(Response.json([]), {
+      kept: Response.json([{ id: emailId, state: "unheard_of" }]),
+    });
+
+    await expect(response.json()).resolves.toMatchObject({
+      routingUnavailable: true,
+    });
+
+    const refusal = await withAudit(Response.json([]), {
+      kept: new Response(null, { status: 403 }),
+    });
+
+    expect(refusal.response.status).toBe(403);
+  });
 
   it.each([
     ["audit", 403],

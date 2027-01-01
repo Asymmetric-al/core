@@ -20,6 +20,7 @@ export type ConfirmOptions = {
   description?: string;
   /** The destructive action's label, e.g. "Delete label". */
   confirmLabel: string;
+  dismissLabel?: string;
   action?: () => Promise<void>;
 };
 
@@ -63,6 +64,22 @@ function firstConnected(elements: FocusReturn["fallbacks"]) {
   );
 }
 
+function headingOf(container: HTMLElement | undefined) {
+  if (!container || container.matches(TABBABLE)) {
+    return null;
+  }
+
+  const heading = container.querySelector(TABBABLE)
+    ? null
+    : container.querySelector<HTMLElement>("h1, h2, h3");
+
+  if (heading && !heading.hasAttribute("tabindex")) {
+    heading.tabIndex = -1;
+  }
+
+  return heading;
+}
+
 // The list can also drop the row just after the dialog returned focus to its
 // opener, which leaves focus on <body>; follow the row's neighbour then, until
 // the person moves on.
@@ -96,7 +113,8 @@ function followRemovedOpener({ opener, fallbacks }: FocusReturn) {
 
     const target = container?.matches(TABBABLE)
       ? container
-      : container?.querySelector<HTMLElement>(TABBABLE);
+      : (container?.querySelector<HTMLElement>(TABBABLE) ??
+        headingOf(container));
 
     target?.focus();
   });
@@ -197,7 +215,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       return plan.opener;
     }
 
-    return firstConnected(plan.fallbacks) ?? true;
+    const place = firstConnected(plan.fallbacks);
+
+    return headingOf(place) ?? place ?? true;
   }, []);
 
   const settle = (value: boolean) => {
@@ -269,7 +289,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             </p>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={pending}>
+              {request?.dismissLabel ?? "Cancel"}
+            </AlertDialogCancel>
             <Button
               variant="destructive"
               disabled={pending}

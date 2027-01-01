@@ -99,6 +99,9 @@ export function dispatchTransport(
                 "inbound_email_record_attachments",
                 "inbound_email_release_dispatch",
                 "inbound_email_answered_inbox",
+                "support_take_inbound_mail",
+                "support_mail_due",
+                "expire_support_mail",
                 "inbound_email_route_to_support_hub",
                 "inbound_email_link_support_message",
                 "record_tenant_email_provider_facts",
@@ -133,6 +136,8 @@ export function dispatchTransport(
           "support_messages",
           "support_inboxes",
           "support_inbound_routes",
+          "support_inbound_routes",
+          "support_conversations",
         ].includes(table)
       ) {
         throw new Error(`Unexpected dispatch table ${pathname}`);
@@ -324,10 +329,15 @@ function summaryTransport(
       return Response.json(error ?? data, { status: error ? 400 : 200 });
     }
 
-    if (pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
+    const command =
+      /^\/rest\/v1\/rpc\/(admin_workflow_run_summaries|read_support_mail_status)$/.exec(
+        pathname,
+      )?.[1];
+
+    if (command) {
       const { data, error } = await session.rpc(
-        "admin_workflow_run_summaries",
-        {},
+        command,
+        readRow(await new Response(init?.body).json()),
       );
 
       return Response.json(error ?? data, { status: error ? 400 : 200 });

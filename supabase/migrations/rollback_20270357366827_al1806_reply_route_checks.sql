@@ -1,10 +1,11 @@
 -- Down for 20270357366827_al1806_reply_route_checks.sql (AL-1806). Run it as the migrating role, after
 -- every application that offers reply destinations is rolled back, after the down files of
--- 20270357366829 and later, which ask what is proved here, and before that of 20270357366825.
+-- 20270357366828 and later, which ask what is proved here, and before that of 20270357366825. It refuses
+-- (55000) while 20270357366828 is installed.
 --
 -- REPLY_CHECK_SENDING_ENABLED stops this mail without this file, and an unused table does no harm.
 --
--- It refuses (55000) while one check is stored: it says who accepted which public address, over which
+-- It also refuses (55000) while one check is stored: it says who accepted which public address, over which
 -- connection and when, and nothing else holds that. It then drops the commands, the helpers and the
 -- empty table. It changes nothing of 20270357366825.
 --
@@ -22,7 +23,9 @@ LOCK TABLE private.reply_route_checks IN ACCESS EXCLUSIVE MODE;
 
 DO $check$
 BEGIN
-  IF EXISTS (SELECT FROM private.reply_route_checks) THEN
+  IF pg_catalog.to_regclass('private.support_address_setups') IS NOT NULL THEN
+    RAISE EXCEPTION 'reply_route_checks: roll back 20270357366828 first' USING ERRCODE = '55000';
+  ELSIF EXISTS (SELECT FROM private.reply_route_checks) THEN
     RAISE EXCEPTION 'reply_route_checks_still_exist' USING ERRCODE = '55000';
   END IF;
 END $check$;

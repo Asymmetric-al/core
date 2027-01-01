@@ -313,6 +313,62 @@ describe("WorkflowSummariesTable (#298)", () => {
     },
   );
 
+  it("shows an email that Support keeps as waiting for an administrator, with the reason", () => {
+    const reason = "No inbox has the exact address it came to.";
+
+    const runs = [
+      summary({
+        workflowName: "email/inbound-email.process.requested",
+        subjectType: "email_inbound_message",
+        state: "on_hold",
+        lastErrorCode: null,
+        notification: { level: "visible", reason },
+      }),
+    ];
+
+    expect(summarizeWorkflowRuns(runs)).toMatchObject({
+      waitingOnStaff: 1,
+      inProgress: 0,
+      stateNotKnown: 0,
+    });
+
+    render(<WorkflowSummariesTable summaries={runs} status="waitingOnStaff" />);
+    const grid = screen.getByRole("table");
+
+    expect(within(grid).getByText("On hold")).toBeTruthy();
+    expect(within(grid).getByText("Waiting for an administrator")).toBeTruthy();
+    expect(within(grid).getByText(reason)).toBeTruthy();
+    expect(within(grid).queryByText(/No review screen yet/)).toBeNull();
+  });
+
+  it("shows an email whose time ran out as ended, with the reason", () => {
+    const reason = "Nobody let it in within 14 days, so its text was deleted.";
+
+    const runs = [
+      summary({
+        workflowName: "email/inbound-email.process.requested",
+        subjectType: "email_inbound_message",
+        state: "expired",
+        lastErrorCode: null,
+        notification: { level: "visible", reason },
+      }),
+    ];
+
+    expect(summarizeWorkflowRuns(runs)).toMatchObject({
+      failedOrStopped: 1,
+      stateNotKnown: 0,
+    });
+
+    render(
+      <WorkflowSummariesTable summaries={runs} status="failedOrStopped" />,
+    );
+    const grid = screen.getByRole("table");
+
+    expect(within(grid).getByText("Expired")).toBeTruthy();
+    expect(within(grid).getByText(reason)).toBeTruthy();
+    expect(within(grid).queryByText("Urgent")).toBeNull();
+  });
+
   it("counts a current hold once and keeps its unknown run attribution visible", () => {
     const runs = [
       summary({
@@ -812,6 +868,8 @@ describe("workflowStateRank", () => {
       "dispatching",
       "processing",
       "retrying",
+      "expired",
+      "on_hold",
       "action_required",
       "dead_letter",
       "failed",
@@ -823,11 +881,13 @@ describe("workflowStateRank", () => {
       "failed",
       "dead_letter",
       "action_required",
+      "on_hold",
       "retrying",
       "processing",
       "dispatching",
       "handed_off",
       "completed",
+      "expired",
     ]);
     // A state the client does not know sorts after the known ones.
     expect(workflowStateRank("paused_for_review")).toBeGreaterThan(

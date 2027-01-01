@@ -29,16 +29,21 @@ const FORWARD = "supabase/migrations/20270357366795_al1668_support_cover.sql";
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366795_al1668_support_cover.sql";
 
-const LATER_ROLLBACKS = [
-  "supabase/migrations/rollback_20270357366798_al1668_unassigned_conversations.sql",
-  "supabase/migrations/rollback_20270357366796_al1835_recorded_requests.sql",
-];
-
 const LATER_MIGRATIONS = [
   "supabase/migrations/20270357366796_al1835_recorded_requests.sql",
   "supabase/migrations/20270357366797_al1835_validate_request_checks.sql",
   "supabase/migrations/20270357366798_al1668_unassigned_conversations.sql",
+  "supabase/migrations/20270357366828_al1806_support_address_setup.sql",
+  "supabase/migrations/20270357366829_al1806_support_address_registration.sql",
+  "supabase/migrations/20270357366830_al1806_support_address_custody.sql",
+  "supabase/migrations/20270357366831_al1806_support_address_activation.sql",
 ];
+
+const LATER_ROLLBACKS = LATER_MIGRATIONS.toReversed().flatMap((file) =>
+  file.includes("_validate_")
+    ? []
+    : [file.replace("migrations/", "migrations/rollback_")],
+);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -857,6 +862,20 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
+        await db.query("SAVEPOINT later");
+
+        for (const later of LATER_ROLLBACKS.filter(
+          (file) => !file.includes("_al1806_"),
+        )) {
+          await db.query(migrationBody(later));
+        }
+
+        await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject({
+          code: "55000",
+          message: "al1668: roll back 20270357366828 first",
+        });
+        await db.query("ROLLBACK TO later");
+
         for (const later of LATER_ROLLBACKS) {
           await db.query(migrationBody(later));
         }

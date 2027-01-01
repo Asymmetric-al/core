@@ -283,6 +283,67 @@ async function readInboundEmails(
   return { emails, messageSubjects };
 }
 
+const keptMailSchema = z.array(
+  z.object({
+    id: z.guid(),
+    state: z.enum([
+      "held",
+      "waiting",
+      "check",
+      "confirmation",
+      "repeat",
+      "expired",
+    ]),
+    reason: z.string().nullable(),
+  }),
+);
+
+const EXPLAINED_HOLDS = new Set<string | null>([
+  "in_setup",
+  "setup_ended",
+  "address_unknown",
+  "several_inboxes",
+]);
+
+function keptMailCode({
+  state,
+  reason,
+}: z.infer<typeof keptMailSchema>[number]) {
+  if (state !== "held") {
+    return `support_mail_${state}`;
+  }
+
+  return EXPLAINED_HOLDS.has(reason)
+    ? `support_mail_${reason}`
+    : "support_mail_address_unclear";
+}
+
+async function readKeptMail(
+  client: RequestSessionClient,
+  tenantId: string,
+  inboundEmailIds: string[],
+) {
+  const result = await client.rpc("read_support_mail_status", {
+    p_tenant_id: tenantId,
+    p_inbound_email_ids: inboundEmailIds,
+  });
+
+  const { data } = result;
+
+  const kept = keptMailSchema.safeParse(
+    summaryRows(
+      { ...result, data: Array.isArray(data) ? data : null },
+      "kept Support mail",
+    ),
+  );
+
+  if (!kept.success) {
+    throw new Error("workflow_summaries_failed: kept Support mail");
+  }
+
+  return kept.data;
+}
+
 export async function loadInboundEmailOutcomes(
   client: RequestSessionClient,
   tenantId: string,
@@ -297,6 +358,7 @@ export async function loadInboundEmailOutcomes(
   const withdrawn = new Set<string>();
   const hidden = new Set(subjectIds);
   const unavailable = new Map<string, Error>();
+  const kept = new Map<string, string>();
 
   const result = {
     outcomes,
@@ -307,6 +369,7 @@ export async function loadInboundEmailOutcomes(
     withdrawn,
     hidden,
     unavailable,
+    kept,
   };
 
   if (subjectIds.length === 0) {
@@ -390,6 +453,28 @@ export async function loadInboundEmailOutcomes(
       outcomes.set(row.id, "failed");
     } else {
       outcomes.set(row.id, "processing");
+    }
+  }
+
+  const unexplained = [...outcomes.keys()].filter(
+    (id) => outcomes.get(id) === "processing",
+  );
+
+  if (unexplained.length > 0) {
+    const keptMail = await deferNonRefusal(
+      readKeptMail(client, tenantId, unexplained),
+    );
+
+    if (keptMail instanceof Error) {
+      for (const id of unexplained) {
+        unavailable.set(id, keptMail);
+      }
+    } else {
+      for (const mail of keptMail) {
+        if (mail.state !== "waiting") {
+          kept.set(mail.id, keptMailCode(mail));
+        }
+      }
     }
   }
 

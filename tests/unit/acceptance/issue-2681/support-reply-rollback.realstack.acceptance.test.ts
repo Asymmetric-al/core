@@ -83,7 +83,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject(
             {
               code: "55000",
-              message: "al1743: roll back 20270357366825 first",
+              message: "al1743: roll back 20270357366830 first",
             },
           );
           await db.query("ROLLBACK TO SAVEPOINT later");

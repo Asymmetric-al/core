@@ -1233,6 +1233,51 @@ from private.mail_event_holds
 order by received_at;
 ```
 
+### Support mail that waits
+
+`support_take_inbound_mail` (`20270357366830`, AL-1806) decides where a received
+message goes. It does so in one transaction, before the routing settings are
+asked. For a message that came through an organization's own signed receiving
+address, only the exact address it reached counts, never its `To` line.
+
+| The message                                                                    | What becomes of it                                                                                                              |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| came through the signed address, and that address has one inbox                | it goes into the inbox                                                                                                          |
+| came through the signed address, and its address has no inbox or isn't certain | Support keeps it                                                                                                                |
+| came the older way and names an address of a setup                             | its thread, an inbox address or a saved route decides if that gives one inbox; else a routing review (`address_in_setup`) opens |
+| came the older way and names no address of a setup                             | the routing settings decide, as before                                                                                          |
+| is test mail of a setup, whichever way it came                                 | it is closed without a conversation                                                                                             |
+
+Our own reply that comes back, and a second copy of a message the inbox already
+has, are closed too. That holds for the first and the third row.
+
+The third row stays the same when the address goes live, because the recipients
+of a message prove nothing. `let_in_older_support_mail` (`20270357366831`) is
+the way in: a tenant administrator lets in what arrived until then, waits for a
+person and names this address and no other place. The mail schedule delivers it.
+Later mail waits again. An inbox that had its address before the setup keeps
+getting its mail as before.
+
+While an organization has no signed receiving address, all its mail comes the
+older way and Support keeps nothing.
+
+Kept mail makes no conversation, contact or acknowledgement, and no page shows
+its sender, subject or text. The run list on the Workflows page shows it as
+**On hold**, with the reason. `GET /api/admin/support/held-mail` tells a tenant
+administrator how many messages wait, for which address, why and until when. It
+has no page yet.
+
+The mail schedule asks about kept mail again every 30 minutes and lets it in,
+oldest first, once its address has an inbox. After an address goes live, or older
+mail is let in, the route also asks for a run of its own
+(`support/mail-release.requested`), so that mail doesn't wait for the next half
+hour. That run touches Support mail only. If the event gets lost, the next half
+hour does the same work.
+
+Fourteen days after Resend received the message, the mail schedule removes its
+text, sender, recipients, subject and headers. Nothing starts the 14 days again.
+The run list then says **Expired**.
+
 ## Stored PDFs on ordinary gift receipts
 
 A new ordinary receipt email attaches the current ready PDF for the posted gift and its donor. The sender checks the organization, publication permission, byte length and SHA-256 of the stored file. An unavailable file or a withdrawn worker name holds the email before it reaches the provider. A changed amount or designation also holds a new attachment until the corrected receipt version can be identified.
@@ -1618,6 +1663,8 @@ Retention policy:
   receipt, annual statement, and deliverability investigations can cover the
   prior giving year.
 - Held events are deleted 90 days after they came.
+- [Mail that Support keeps](#support-mail-that-waits) loses its text and addresses
+  after 14 days.
 - Keep `email_inbound_messages.parsed_text` and `parsed_html` for 90 days by
   default, then archive or purge parsed content while preserving event metadata
   needed for audit.

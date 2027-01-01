@@ -214,6 +214,10 @@ function createInboundClientMock(
         row && targetTenant === TENANT_ID && targetRow === row.id,
       );
 
+      if (fn === "support_take_inbound_mail" && matches) {
+        return Promise.resolve({ data: { outcome: "none" }, error: null });
+      }
+
       if (fn === "support_request_inbound_retry") {
         if (!matches) {
           return Promise.resolve({
@@ -2519,6 +2523,38 @@ describe("inbound email workflow adapter (#294)", () => {
         resolveDecision,
       ),
     ).rejects.toThrow(/inbound_bridge_persist_failed/);
+  });
+
+  it("fails the step when Support cannot say whether it keeps the message, and does not fall back to today's settings", async () => {
+    const mock = createInboundClientMock(
+      inboundRow({
+        body_retrieval_status: "available",
+        parsed_text: "Hello support",
+      }),
+    );
+
+    const route = vi.fn();
+    const resolveDecision = vi.fn();
+    const error = { message: "support_mail_not_read" };
+    mock.rpc.mockResolvedValueOnce({ data: null, error });
+
+    await expect(
+      routeReadyInboundEmail(
+        mock.client,
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+        route,
+        resolveDecision,
+      ),
+    ).rejects.toThrow("support_take_inbound_mail: support_mail_not_read");
+    expect(mock.rpc.mock.calls).toEqual([
+      [
+        "support_take_inbound_mail",
+        { p_expected_tenant_id: TENANT_ID, p_inbound_email_id: ROW_ID },
+      ],
+    ]);
+    expect(resolveDecision).not.toHaveBeenCalled();
+    expect(route).not.toHaveBeenCalled();
+    expect(mock.updates).toEqual([]);
   });
 
   it("fails the step and writes no link when routing fails for a reason other than an inactive organization", async () => {

@@ -2,8 +2,9 @@
 -- application with the job support_route_resume is rolled back, and after the down file of 20270357366828. The
 -- down file of 20270357366577 comes after this one and refuses until then.
 --
--- It refuses (55000) while a later migration defines private.support_address_reserved: a guided setup would lose
--- its protection from the saved routes. It then takes its own lines out of the three commands and drops the rest.
+-- It refuses (55000) while a part of the guided setup is installed: 20270357366829 defines
+-- private.support_address_reserved, and 20270357366828 reads private.support_route_matches, which goes here. It
+-- then takes its own lines out of the three commands and drops the rest.
 -- What other migrations wrote in those commands stays, so their down files can run before or after this one.
 --
 -- With the old commands, a save again moves a route that another inbox has. No route, review or email is lost. A
@@ -23,7 +24,8 @@ DO $check$
 BEGIN
   IF (SELECT pg_catalog.btrim(p.prosrc, E' \n') FROM pg_catalog.pg_proc AS p
        WHERE p.oid = 'private.support_address_reserved(uuid, text)'::pg_catalog.regprocedure)
-     IS DISTINCT FROM 'SELECT false;' THEN
+     IS DISTINCT FROM 'SELECT false;'
+     OR pg_catalog.to_regclass('private.support_address_setups') IS NOT NULL THEN
     RAISE EXCEPTION 'support_address_setup_still_installed' USING ERRCODE = '55000';
   END IF;
 END;

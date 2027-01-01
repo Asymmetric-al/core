@@ -368,6 +368,14 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/staff-session/password`                            | Node.js (no `runtime` segment export) | Current-password proof for a live staff session in its organization         |
 | admin      | `/api/admin/source-codes`                                      | Node.js (no `runtime` segment export) | Caller-token giving source codes (`withOperation`)                          |
 | admin      | `/api/admin/support`                                           | Node.js (no `runtime` segment export) | Admin client                                                                |
+| admin      | `/api/admin/support/address-setups`                            | Node.js (no `runtime` segment export) | Caller-session setups of Support addresses: the list, and save              |
+| admin      | `/api/admin/support/address-setups/[id]`                       | Node.js (no `runtime` segment export) | Caller-session setup of a Support address: what its page shows              |
+| admin      | `/api/admin/support/address-setups/[id]/activate`              | Node.js (no `runtime` segment export) | Setup step (tenant administrator); then asks to let in waiting mail         |
+| admin      | `/api/admin/support/address-setups/[id]/cancel`                | Node.js (no `runtime` segment export) | Setup step (tenant administrator)                                           |
+| admin      | `/api/admin/support/address-setups/[id]/confirmation`          | Node.js (no `runtime` segment export) | Caller-session read of the mail service's code (tenant administrator)       |
+| admin      | `/api/admin/support/address-setups/[id]/older-mail`            | Node.js (no `runtime` segment export) | Setup step (tenant administrator); then asks to let in waiting mail         |
+| admin      | `/api/admin/support/address-setups/[id]/register`              | Node.js (no `runtime` segment export) | Setup step (tenant administrator)                                           |
+| admin      | `/api/admin/support/address-setups/[id]/review`                | Node.js (no `runtime` segment export) | Caller-session review before activation: what is missing, what waits        |
 | admin      | `/api/admin/support/agents`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/automation-rules`                          | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/automation-rules/[id]`                     | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
@@ -390,6 +398,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/conversations/[id]/transfer`               | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/unassigned`                  | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/counts`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
+| admin      | `/api/admin/support/held-mail`                                 | Node.js (no `runtime` segment export) | Caller-session counts of the mail Support keeps (tenant administrator)      |
 | admin      | `/api/admin/support/inbox-settings`                            | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/inboxes`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/inboxes/[id]/cover`                        | Node.js (no `runtime` segment export) | Support hub adapter                                                         |

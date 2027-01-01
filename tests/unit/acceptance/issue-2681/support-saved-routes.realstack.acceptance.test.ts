@@ -14,8 +14,11 @@ import {
   migrationBody,
 } from "../issue-2674/harness";
 import { savedRoutes } from "./saved-routes-harness";
+import { ADDRESS_SETUP_NEWEST_FIRST } from "./support-address-migrations";
 
 const MIGRATION = "20270357366820_al1806_legacy_route_safety.sql";
+
+const FIRST_OF_THE_SETUP = "_al1806_support_address_setup.sql";
 
 const SHARED_COMMANDS = [
   "public.support_save_inbound_route_and_resume(uuid,uuid,text,text,text,boolean)",
@@ -1153,16 +1156,40 @@ describe.skipIf(!ADMIN_URL)(
           ";\n-- Of another.\n",
         );
 
+      it("stay until every part of the guided setup is gone, because its first part reads the saved routes", async () => {
+        const down = migrationBody(`supabase/migrations/rollback_${MIGRATION}`);
+
+        await connected(async (on) => {
+          for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+            await on.query("SAVEPOINT still_there");
+            await expect(on.query(down)).rejects.toMatchObject({
+              code: "55000",
+              message: "support_address_setup_still_installed",
+            });
+            await on.query("ROLLBACK TO SAVEPOINT still_there");
+            await on.query(
+              migrationBody(`supabase/migrations/rollback_${file}`),
+            );
+          }
+
+          expect(ADDRESS_SETUP_NEWEST_FIRST.at(-1)).toContain(
+            FIRST_OF_THE_SETUP,
+          );
+          await on.query(down);
+        }, "ROLLBACK");
+      });
+
       it("keep those changes, whichever migration comes first or goes first", async () => {
         const up = migrationBody(`supabase/migrations/${MIGRATION}`);
         const down = migrationBody(`supabase/migrations/rollback_${MIGRATION}`);
 
         await connected(async (on) => {
-          await on.query(
-            `CREATE OR REPLACE FUNCTION private.support_address_reserved(p_tenant_id uuid, p_address text)
-             RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
-             AS $$ SELECT false; $$`,
-          );
+          for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+            await on.query(
+              migrationBody(`supabase/migrations/rollback_${file}`),
+            );
+          }
+
           await on.query(down);
 
           const before = await definitionsOf(on);

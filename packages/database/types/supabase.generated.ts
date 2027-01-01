@@ -20236,6 +20236,15 @@ export type Database = {
         };
         Returns: boolean;
       };
+      activate_support_address_setup: {
+        Args: {
+          p_expected_revision: number | null;
+          p_request_id: string | null;
+          p_setup_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       actor_gifts_without_donor: {
         Args: { p_tenant_id: string; p_user_id: string | null };
         Returns: string[];
@@ -21122,6 +21131,15 @@ export type Database = {
           p_reason: string | null;
           p_rev: number | null;
           p_tenant: string;
+        };
+        Returns: Json;
+      };
+      cancel_support_address_setup: {
+        Args: {
+          p_expected_revision: number | null;
+          p_request_id: string | null;
+          p_setup_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -23281,6 +23299,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      expire_support_mail: {
+        Args: { p_limit: number | null };
+        Returns: number;
+      };
       expired_eve_launch_manifests: {
         Args: { p_limit: number | null };
         Returns: {
@@ -24000,6 +24022,17 @@ export type Database = {
           p_plan_revision: number | null;
           p_record_id: string | null;
           p_row_number: number | null;
+        };
+        Returns: Json;
+      };
+      let_in_older_support_mail: {
+        Args: {
+          p_count: number | null;
+          p_expected_revision: number | null;
+          p_request_id: string | null;
+          p_setup_id: string | null;
+          p_tenant_id: string;
+          p_until: string | null;
         };
         Returns: Json;
       };
@@ -26808,7 +26841,28 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_support_address_review: {
+        Args: { p_setup_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_support_address_setup: {
+        Args: { p_setup_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_support_address_setups: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
       read_support_cover: { Args: { p_tenant_id: string }; Returns: Json };
+      read_support_forwarding_confirmation: {
+        Args: { p_setup_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_support_held_mail: { Args: { p_tenant_id: string }; Returns: Json };
+      read_support_mail_status: {
+        Args: { p_inbound_email_ids: string[] | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_tenant_domain_onboarding: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -27343,6 +27397,16 @@ export type Database = {
           p_installation: string | null;
           p_mode: string | null;
           p_source_system: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      register_support_address_setup: {
+        Args: {
+          p_expected_revision: number | null;
+          p_request_id: string | null;
+          p_setup_id: string | null;
+          p_takes_from_inbox_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -28160,6 +28224,20 @@ export type Database = {
           p_run_mode: string | null;
           p_tenant_id: string;
           p_trigger: Json | null;
+        };
+        Returns: Json;
+      };
+      save_support_address_setup: {
+        Args: {
+          p_address_policy: string | null;
+          p_expected_revision: number | null;
+          p_inbox_id: string | null;
+          p_mail_service: string | null;
+          p_path: string | null;
+          p_public_address: string | null;
+          p_request_id: string | null;
+          p_setup_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -29790,6 +29868,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      support_mail_due: {
+        Args: { p_asked: string[] | null; p_limit: number | null };
+        Returns: Json;
+      };
       support_member_names: {
         Args: { p_profile_ids: string[] | null; p_tenant_id: string };
         Returns: {
@@ -29917,6 +29999,13 @@ export type Database = {
           p_conversation_id: string | null;
           p_mode: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      support_take_inbound_mail: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
         };
         Returns: Json;
       };

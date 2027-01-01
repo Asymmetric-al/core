@@ -18,6 +18,7 @@ import {
   RECEIVING_SCALARS,
   RECEIVING_TENANT_ANCHORED,
   RECEIVING_UNTENANTED_WRITES,
+  releaseKeptMail,
 } from "./foreign-id-receiving";
 import {
   ensureWatchedTempTable,
@@ -3170,6 +3171,15 @@ const setupReleaseInboundDispatch: WorkerRoutineSetup = async (
   }
 };
 
+const setupRouteInboundDispatch: WorkerRoutineSetup = async (
+  db,
+  organizations,
+  onCleanup,
+) => {
+  await setupReleaseInboundDispatch(db, organizations, onCleanup);
+  await releaseKeptMail(db);
+};
+
 const setupReviewInboundDispatch: WorkerRoutineSetup = async (
   db,
   organizations,
@@ -4382,7 +4392,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.inbound_email_record_routing_failure": setupRecordRoutingFailure,
     "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "public.inbound_email_review_dispatch": setupReviewInboundDispatch,
-    "public.inbound_email_route_dispatch": setupReleaseInboundDispatch,
+    "public.inbound_email_route_dispatch": setupRouteInboundDispatch,
     "public.bind_sign_in": setupSignInLink("redeemed"),
     "public.issue_sign_in": setupDonorAccountZone,
     "public.redeem_sign_in": setupSignInLink("issued"),
@@ -4522,7 +4532,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       setupRecordRoutingFailure,
     "tenant_guard.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "tenant_guard.inbound_email_review_dispatch": setupReviewInboundDispatch,
-    "tenant_guard.inbound_email_route_dispatch": setupReleaseInboundDispatch,
+    "tenant_guard.inbound_email_route_dispatch": setupRouteInboundDispatch,
     "tenant_guard.bind_sign_in": setupSignInLink("redeemed"),
     "tenant_guard.issue_sign_in": setupDonorAccountZone,
     "tenant_guard.redeem_sign_in": setupSignInLink("issued"),

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -100,8 +101,11 @@ describe("Workflow runs page", () => {
       .closest('[role="alert"], [data-slot="alert"]');
 
     expect(callout?.textContent ?? "").not.toMatch(/held email/i);
-    // The routing-review card names its own subset, not "waiting on staff".
-    expect(screen.getByText("Held for routing review")).toBeTruthy();
+    expect(
+      within(
+        screen.getByRole("region", { name: "Workflow summary" }),
+      ).getByText("Waiting for an administrator"),
+    ).toBeTruthy();
     expect(screen.queryByText("Waiting on staff")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Show urgent runs" }));

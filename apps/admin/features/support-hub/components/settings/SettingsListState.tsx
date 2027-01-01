@@ -7,6 +7,7 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { focusOn, useFocusHandoff } from "@asym/ui/hooks";
 import { CircleAlert, RotateCw } from "lucide-react";
 import * as React from "react";
 
@@ -32,12 +33,21 @@ interface SettingsListStateProps {
   children: React.ReactNode;
 }
 
+const toHeading = (from: HTMLElement) =>
+  focusOn(
+    (
+      from.closest('[role="region"], section, main') ?? document
+    ).querySelector<HTMLElement>("h1, h2, h3"),
+  );
+
 function SettingsLoadError({
   noun,
   onRetry,
+  ref,
 }: {
   noun: string;
   onRetry: SettingsRetry;
+  ref: React.Ref<HTMLDivElement>;
 }) {
   const [isRetrying, setIsRetrying] = React.useState(false);
 
@@ -52,7 +62,7 @@ function SettingsLoadError({
   };
 
   return (
-    <Alert variant="destructive">
+    <Alert ref={ref} variant="destructive">
       <CircleAlert aria-hidden="true" />
       <AlertTitle>{`Couldn’t load ${noun}`}</AlertTitle>
       <AlertDescription>
@@ -89,8 +99,10 @@ export function SettingsListState({
   onRetry,
   children,
 }: SettingsListStateProps) {
+  const failure = useFocusHandoff(toHeading);
+
   if (itemCount === 0 && isError) {
-    return <SettingsLoadError noun={noun} onRetry={onRetry} />;
+    return <SettingsLoadError ref={failure} noun={noun} onRetry={onRetry} />;
   }
 
   if (itemCount === 0 && isLoading) {

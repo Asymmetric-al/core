@@ -46,6 +46,12 @@ const domainOf = ({ marker }: Organization) =>
 const askedAt = () => new Date(Date.now() - 1000).toISOString();
 
 export const RECEIVING_CROSS_ORGANIZATION = {
+  "public.expire_support_mail(integer)": {
+    touches:
+      "Updates private.support_address_mail rows past expires_at and empties their public.email_inbound_messages across all organizations",
+    whyCallerCannotChoose:
+      "Takes only p_limit (integer); ends the oldest expired messages globally with no organization or row argument",
+  },
   "public.mail_receiving_due(text, integer)": {
     touches:
       "Ends expired private.tenant_resend_secret_revisions, opens due private.tenant_resend_lookups, releases waiting public.email_inbound_messages, closes private.mail_receiving_origins no key can read, and returns the work of every active organization with its sealed keys",
@@ -58,6 +64,13 @@ export const RECEIVING_CROSS_ORGANIZATION = {
     whyCallerCannotChoose:
       "p_after is only the page cursor (the last secret ID of the page before); p_limit (integer) is the page size",
     allowedUuidOrTenantArgs: ["p_after"],
+  },
+  "public.support_mail_due(integer, uuid[])": {
+    touches:
+      "Reads private.support_address_mail, private.support_address_setups, public.support_inbound_routing_reviews, and public.email_inbound_messages across all active organizations and returns message and organization IDs",
+    whyCallerCannotChoose:
+      "Takes only p_limit (integer) and p_asked (messages this run asked about already, which it leaves out); has no organization or row argument that selects anything",
+    allowedUuidOrTenantArgs: ["p_asked"],
   },
 };
 
@@ -256,6 +269,18 @@ async function trustMailServer(db: pg.Client) {
   );
 }
 
+export async function releaseKeptMail(db: pg.Client) {
+  await db.query(
+    "UPDATE private.support_address_mail SET state = 'delivered', reason = NULL",
+  );
+}
+
+async function readKeptMail(db: pg.Client) {
+  await db.query(
+    "UPDATE public.email_inbound_messages SET body_retrieval_status = 'available'",
+  );
+}
+
 async function askForMailboxCode(db: pg.Client) {
   await db.query(
     `UPDATE private.reply_mailbox_checks
@@ -319,6 +344,7 @@ const inBothSchemas = <Setup>(name: string, setup: Setup) => ({
 });
 
 export const RECEIVING_CALL_SETUP = {
+  ...inBothSchemas("inbound_email_route_to_support_hub", releaseKeptMail),
   ...inBothSchemas("issue_reply_mailbox_check", askForMailboxCode),
   ...inBothSchemas("issue_reply_route_check", repeatRouteTest),
   ...inBothSchemas("mail_receiving_check_context", proveReceivingConnection),
@@ -327,6 +353,7 @@ export const RECEIVING_CALL_SETUP = {
   ...inBothSchemas("mail_receiving_record_domain", proveReceivingConnection),
   ...inBothSchemas("mail_receiving_record_origin", trustMailServer),
   ...inBothSchemas("support_resume_route_reviews", requestRouteResume),
+  ...inBothSchemas("support_take_inbound_mail", readKeptMail),
   "public.mail_receiving_apply_event": signWithSeededSecret,
   "public.mail_receiving_door": signWithSeededSecret,
   "public.mail_receiving_key_refused": proveReceivingConnection,

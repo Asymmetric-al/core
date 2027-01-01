@@ -10,7 +10,8 @@
 -- order its own down file fails, and running 20270357366781 again brings them back without the
 -- change. If donor accounts have been moved, repair forward instead.
 --
--- It refuses (55000) until two later down files of AL-1806 have run: that of 20270357366825, whose trigger
+-- It refuses (55000) until three later down files of AL-1806 have run: that of 20270357366830, because
+-- removing the words of kept mail clears reply_to_addresses too, that of 20270357366825, whose trigger
 -- on public.email_inbound_messages writes reply_to_addresses, and that of 20270357366824, which gives
 -- private.mail_return_address_proved(uuid, text) its text back. It also refuses while a reply is still
 -- waiting or being sent: without its source the mail gateway could neither send nor withhold it. Let
@@ -66,6 +67,9 @@ LOCK TABLE public.communication_events IN ACCESS EXCLUSIVE MODE;
 
 DO $check$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.forget_sealed_support_mail()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1743: roll back 20270357366830 first' USING ERRCODE = '55000';
+  END IF;
   IF pg_catalog.to_regprocedure('private.close_reply_check_copy()') IS NOT NULL THEN
     RAISE EXCEPTION 'al1743: roll back 20270357366825 first' USING ERRCODE = '55000';
   END IF;

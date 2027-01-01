@@ -1,4 +1,5 @@
 import { MIMEType } from "node:util";
+import { settledRoute, takeInboundMail } from "./inbound-custody";
 import {
   ensureRoutingReview,
   resolveInboundRouteDecision,
@@ -949,6 +950,7 @@ export interface RouteReadyInboundEmailResult {
     | "skipped_no_body"
     | "review_pending"
     | "superseded"
+    | "kept"
     | "held";
   conversationId: string | null;
   messageId: string | null;
@@ -1046,6 +1048,27 @@ export async function routeReadyInboundEmail(
     };
   }
 
+  const held = {
+    status: "held" as const,
+    conversationId: null,
+    messageId: null,
+    reason: "The organization is not active; the message waits.",
+  };
+
+  const taken = await takeInboundMail(client, input);
+
+  if (taken.outcome === "inactive") {
+    if (await holdInboundForInactiveTenant(client, input)) {
+      return held;
+    }
+
+    throw new Error("inbound_tenant_inactive");
+  }
+
+  if (taken.outcome !== "none") {
+    return settledRoute(taken);
+  }
+
   if (
     !row.received_via_connection &&
     !row.parsed_text?.trim() &&
@@ -1061,13 +1084,6 @@ export async function routeReadyInboundEmail(
   }
 
   const decision = await resolveDecision(client, row);
-
-  const held = {
-    status: "held" as const,
-    conversationId: null,
-    messageId: null,
-    reason: "The organization is not active; the message waits.",
-  };
 
   if (await holdInboundForInactiveTenant(client, input)) {
     return held;

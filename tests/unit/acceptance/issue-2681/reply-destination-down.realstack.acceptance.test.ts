@@ -4,6 +4,7 @@ import { readText } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
 import { newMailbox } from "./reply-destination-harness";
 import { useReplyRoutes } from "./reply-route-harness";
+import { ADDRESS_SETUP_NEWEST_FIRST } from "./support-address-migrations";
 import { ADMIN_URL } from "./wp8b-3-p3-harness";
 
 const MAILBOXES = {
@@ -108,11 +109,28 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN; SET LOCAL search_path = ''");
 
       try {
+        for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+          await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+        }
+
         await work();
       } finally {
         await db.query("ROLLBACK");
       }
     };
+
+    it("refuses while an address setup still asks for its proof", async () => {
+      await db.query("BEGIN");
+
+      try {
+        await expect(goesDown(ROUTES)).rejects.toMatchObject({
+          code: "55000",
+          message: "reply_route_checks: roll back 20270357366828 first",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
 
     it("refuses while it would lose the check of a route", async () => {
       await routes.started(await routes.newRoute());

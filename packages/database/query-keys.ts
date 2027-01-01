@@ -51,6 +51,16 @@ export const supportHubQueryKeys = {
   inboxes: ["admin", "support", "inboxes"] as const,
   inboxCover: ["admin", "support", "inbox-cover"] as const,
   inboxSettings: ["admin", "support", "inbox-settings"] as const,
+  addressSetups: ["admin", "support", "address-setups"] as const,
+  addressSetup: (id: string) =>
+    ["admin", "support", "address-setups", id] as const,
+  addressReview: (id: string) =>
+    ["admin", "support", "address-setups", id, "review"] as const,
+  addressConfirmation: (id: string) =>
+    ["admin", "support", "address-setups", id, "confirmation"] as const,
+  replyDestinations: (setupId: string) =>
+    ["admin", "support", "address-setups", setupId, "destinations"] as const,
+  heldMail: ["admin", "support", "held-mail"] as const,
   agents: ["admin", "support", "agents"] as const,
   teams: ["admin", "support", "teams"] as const,
   businessHours: ["admin", "support", "business-hours"] as const,

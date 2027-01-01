@@ -84,6 +84,61 @@ const FINISHED_RUN_MARKERS = [
     reason: "No result was recorded for this attachment retry.",
   },
   {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_in_setup",
+    state: "on_hold",
+    reason: "Its address is still being set up. It goes in once that is done.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_setup_ended",
+    state: "on_hold",
+    reason: "The setup of its address was canceled. Set it up again.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_address_unknown",
+    state: "on_hold",
+    reason: "No inbox has the exact address it came to.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_several_inboxes",
+    state: "on_hold",
+    reason: "Several inboxes claim the address it came to.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_address_unclear",
+    state: "on_hold",
+    reason: "It isn’t certain which address it came to.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_check",
+    state: "not_needed",
+    reason: "Test mail from an address setup. Nobody needs to answer it.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_confirmation",
+    state: "not_needed",
+    reason:
+      "Google asks to confirm a forwarding. The setup of the address shows its code.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_repeat",
+    state: "not_needed",
+    reason: "Support already has this email.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_expired",
+    state: "expired",
+    reason: "Nobody let it in within 14 days, so its text was deleted.",
+  },
+  {
     workflowName: "contributions/receipt-resend.requested",
     code: "receipt_resend_unconfirmed",
     state: "unconfirmed",
@@ -258,7 +313,14 @@ async function readPage(
         retained.push(row);
       }
     } else {
-      retained.push(projectInboundRoutingFailure(row, inbound));
+      const run = projectInboundRoutingFailure(row, inbound);
+      const code = inbound.kept.get(run.subjectId);
+
+      retained.push(
+        code && run.state === "processing" && !finishedRunMarker(run)
+          ? { ...run, lastErrorCode: code }
+          : run,
+      );
     }
   }
 

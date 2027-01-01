@@ -5,6 +5,9 @@
 -- nothing else holds it as it is now. Give this release back its pages instead, or take the people
 -- out by hand once that is agreed; the lines in public.support_audit_log still say who they were.
 --
+-- It also refuses until the down file of 20270357366828 (AL-1806) has run: setting up the address of
+-- an inbox asks who works here through private.support_staff.
+--
 -- It drops the commands, the helpers and the empty table, and takes the two rights on
 -- public.support_agents back from tenant_guard. Nothing is lost. The Support agents that an
 -- administrator added stay, because conversations may be assigned to them; so do every assignment,
@@ -40,6 +43,10 @@ BEGIN
   IF EXISTS (SELECT FROM private.support_inbox_cover) THEN
     RAISE EXCEPTION 'support_cover_still_exists' USING ERRCODE = '55000',
       HINT = 'Give this release back its pages, or delete the rows of private.support_inbox_cover once that is agreed. public.support_audit_log still says who they were.';
+  END IF;
+
+  IF pg_catalog.to_regclass('private.support_address_setups') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1668: roll back 20270357366828 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;

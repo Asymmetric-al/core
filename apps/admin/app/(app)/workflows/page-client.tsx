@@ -380,9 +380,9 @@ export default function WorkflowsPageClient() {
             detail="Queued, running or retrying"
           />
           <MetricCard
-            label="Held for routing review"
+            label="Waiting for an administrator"
             value={counts.waitingOnStaff}
-            detail="Inbound emails waiting to be routed"
+            detail="Inbound emails that aren’t in an inbox yet"
             tone={counts.waitingOnStaff > 0 ? "attention" : "default"}
           />
           <MetricCard

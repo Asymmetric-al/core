@@ -871,6 +871,40 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       accept_assignment_id: null,
       monitored_by: null,
     }),
+    "private.support_address_setups": () => ({
+      state: "open",
+      inbox_id: null,
+      path: null,
+      existing_address: null,
+      new_address: null,
+      address_policy: null,
+      mail_service: null,
+      receiving_address: null,
+      connection_id: null,
+    }),
+    "private.support_address_requests": () => ({
+      input_digest: Buffer.alloc(32, 1),
+    }),
+    "private.support_address_targets": ({ marker }) => ({
+      address: `sweep-${marker}@inbound.example.test`,
+      public_address: `sweep-${marker}@inbound.example.test`,
+      address_policy: "mailbox/1",
+      connection_id: randomUUID(),
+      mailbox_proof_id: null,
+    }),
+    "private.support_address_mail": ({ marker }) => {
+      const { from, until } = fromNowFor(14 * 24 * 60);
+
+      return {
+        state: "held",
+        reason: "in_setup",
+        receiving_address: `sweep-${marker}@inbound.example.test`,
+        received_at: from,
+        receipt: "provider",
+        expires_at: until,
+        emptied_at: null,
+      };
+    },
     "private.support_reply_drafts": ({ marker, staff: actor }) => ({
       user_id: actor.user,
       body: JSON.stringify({ type: "doc", note: `${marker} draft` }),

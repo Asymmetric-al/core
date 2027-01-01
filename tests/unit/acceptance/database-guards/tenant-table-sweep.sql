@@ -162,6 +162,11 @@ BEGIN
     WHEN 'private.sealed_care_emergency_reviews.reviewed_by' THEN 'reviewed_at = now(), review_note = ''reviewed'''
     WHEN 'private.sealed_care_intakes.closed_by' THEN 'closed_at = now(), case_id = NULL, linked_by = NULL, linked_at = NULL'
     WHEN 'private.sealed_care_participants.removed_by' THEN 'left_at = now()'
+    WHEN 'private.support_address_setups.activated_by' THEN
+      $set$state = 'active', activated_at = now(), route_proof_id = gen_random_uuid(),
+        inbox_id = (SELECT id FROM public.support_inboxes WHERE tenant_id = $1 ORDER BY id LIMIT 1),
+        path = 'existing', existing_address = 'sweep@outside.example.test', address_policy = 'mailbox/1',
+        receiving_address = 'sweep@inbound.example.test', connection_id = gen_random_uuid()$set$
     WHEN 'private.sealed_care_receivers.ended_by' THEN 'ended_at = now()'
     WHEN 'public.communication_events.actor_user_id' THEN 'actor_kind = ''staff'''
     WHEN 'public.communication_events.recipient_user_id' THEN 'recipient_party_id = NULL, recipient_kind = ''login'''

@@ -8,6 +8,7 @@ const SWITCHES = [
   "REPLY_CHECK_SENDING_ENABLED",
   "SUPPORT_REPLY_SENDING_ENABLED",
   "SUPPORT_REQUESTS_ENABLED",
+  "SUPPORT_ADDRESS_SETUP_ENABLED",
 ] as const;
 
 const PERSON = {
@@ -49,18 +50,23 @@ describe.each([undefined, "", "false"])("with every switch at %j", (value) => {
     const { takesRequests } =
       await import("../../../../../packages/api/src/admin/support-hub/recorded-request");
 
+    const { setsUpAddresses } =
+      await import("../../../../../packages/api/src/admin/support-hub/address-setup");
+
     expect({
       receiving: isReceivingOn(),
       mailboxCheck: isFrozenMailOn("reply_mailbox_check"),
       routeCheck: isFrozenMailOn("reply_route_check"),
       supportReply: isFrozenMailOn("support_reply"),
       requests: takesRequests(),
+      addressSetup: setsUpAddresses(),
     }).toEqual({
       receiving: false,
       mailboxCheck: false,
       routeCheck: false,
       supportReply: false,
       requests: false,
+      addressSetup: false,
     });
   });
 
