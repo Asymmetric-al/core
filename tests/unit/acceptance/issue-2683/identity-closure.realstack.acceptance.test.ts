@@ -70,6 +70,19 @@ describe.skipIf(!ADMIN_URL)(
       return own;
     }
 
+    it("keeps erasure disabled until its activation migration", () =>
+      inTx(db, async () => {
+        for (const name of ["public", "tenant_guard"]) {
+          await expect(
+            value(
+              db,
+              "has_function_privilege('authenticated', $1, 'execute')",
+              [`${name}.erase_person(uuid,uuid,uuid,text)`],
+            ),
+          ).resolves.toBe(false);
+        }
+      }));
+
     it("closes the login everywhere and leaves each organization's record as it was", () =>
       inTx(db, async () => {
         const { A, B } = await setting(db);
@@ -279,6 +292,52 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe(1);
       }));
 
+    it("a stop survives activation of a monthly gift without a resolved donor", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        const person = await login(db);
+        await member(db, A, person.id, "donor");
+
+        const pending = await commitment(db, A, { status: "pending" });
+
+        await db.query(
+          `INSERT INTO public.recurring_intake_contacts (tenant_id, group_id, email, actor_user_id, email_confirmed)
+           VALUES ($1, $2, 'same@example.test', $3, true)`,
+          [A.tenant, pending.group, person.id],
+        );
+        expect(
+          answered(await closeAccount(db, person.id, await proved(person.id))),
+        ).toMatchObject({ gifts_to_stop: 1 });
+        await authServerDeletes(db, person.id);
+        await db.query(
+          "UPDATE public.recurring_groups SET donor_id=NULL, commitment_status='active' WHERE id=$1",
+          [pending.group],
+        );
+        await db.query("UPDATE private.identity_obligations SET next_at=now()");
+        const retry = "SELECT public.retry_identity_stops(10) AS r";
+        expect(answered(await asServer(db, retry))).toMatchObject({
+          stopped: 1,
+          open: 0,
+        });
+        expect(answered(await asServer(db, retry))).toMatchObject({
+          stopped: 0,
+          open: 0,
+        });
+        await expect(
+          rowOf("public.recurring_groups", pending.group),
+        ).resolves.toMatchObject({
+          commitment_status: "stop_pending",
+          cancel_user_id: person.id,
+          donor_id: null,
+        });
+        await expect(
+          count(
+            "public.recurring_provider_ops WHERE group_id = $1 AND request_kind = 'cancel_subscription'",
+            [pending.group],
+          ),
+        ).resolves.toBe(1);
+      }));
+
     it("recovers a pending checkout that commits just after the closure scan", () =>
       inTx(db, async () => {
         const { A } = await setting(db);
@@ -328,6 +387,41 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({
           closed_at: null,
         });
+      }));
+
+    it("acknowledges the same code after a lost reply without extending proof", () =>
+      inTx(db, async () => {
+        const person = await login(db);
+        const own = await session(db, person.id);
+        const other = await session(db, person.id);
+        const prove = () => proveCode(db, person.id, own, "12345678");
+
+        await issueCode(db, person.id, own, "12345678");
+        await expect(prove()).resolves.toBe(true);
+
+        const recorded = () =>
+          value(
+            db,
+            "proved_at::text FROM private.closure_codes WHERE user_id = $1 AND ended_at IS NULL",
+            [person.id],
+          );
+
+        const original = await recorded();
+
+        await expect(proveCode(db, person.id, other, "12345678")).resolves.toBe(
+          false,
+        );
+        await expect(proveCode(db, person.id, own, "87654321")).resolves.toBe(
+          false,
+        );
+        await expect(prove()).resolves.toBe(true);
+        await expect(recorded()).resolves.toBe(original);
+
+        await db.query(
+          "UPDATE private.closure_codes SET created_at = now() - interval '11 minutes' WHERE user_id = $1",
+          [person.id],
+        );
+        await expect(prove()).resolves.toBe(false);
       }));
 
     it("needs a code from the same session, entered within ten minutes, and uses it once", () =>

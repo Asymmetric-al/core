@@ -389,6 +389,60 @@ AS $$
   DELETE FROM auth.sessions AS s WHERE s.user_id = p_user_id;
 $$;
 
+DO $check$
+BEGIN
+  IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc AS p
+       WHERE p.oid = 'private.lock_recurring_cohort(uuid,uuid,uuid,boolean)'::regprocedure)
+     IS DISTINCT FROM 'f04c91f471dc0c6ac63062ecc56412f3' THEN
+    RAISE EXCEPTION 'Review the installed cohort lock before adding identity stops.';
+  END IF;
+END $check$;
+
+CREATE OR REPLACE FUNCTION private.lock_recurring_cohort(p_tenant uuid, p_donor uuid, p_group uuid, p_stop boolean DEFAULT false)
+RETURNS public.recurring_cohorts LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  c public.recurring_cohorts;
+  v_binding text;
+  v_owed_stop boolean := false;
+BEGIN
+  -- A first invoice can activate a subscription after its login is gone.
+  -- Only the owner running a recorded identity stop can act without a donor.
+  -- The authenticated donor and staff commands run as tenant_guard.
+  IF p_stop AND p_donor IS NULL AND CURRENT_USER = 'postgres' THEN
+    SELECT EXISTS (
+      SELECT 1 FROM private.identity_obligations AS pending
+       WHERE pending.tenant_id = p_tenant AND pending.gift_id = p_group
+         AND pending.kind = 'stop_gift' AND pending.done_at IS NULL
+    ) INTO v_owed_stop;
+  END IF;
+
+  -- A gift awaiting proof admits its linked donor's stop and nothing else.
+  SELECT b.status INTO STRICT v_binding
+    FROM public.payment_account_bindings b
+    JOIN public.recurring_groups g ON g.tenant_id=b.tenant_id AND g.binding_id=b.id
+    WHERE g.tenant_id=p_tenant AND g.id=p_group AND (g.donor_id=p_donor OR (v_owed_stop AND g.donor_id IS NULL))
+      AND (p_stop OR NOT g.needs_proof)
+    FOR SHARE OF b;
+  SELECT c1.* INTO STRICT c FROM public.recurring_groups g
+    JOIN public.recurring_cohorts c1 ON c1.tenant_id=g.tenant_id AND c1.group_id=g.id
+      AND c1.binding_id=g.binding_id AND c1.provider_account_id=g.provider_account_id AND c1.livemode=g.livemode
+    WHERE g.tenant_id=p_tenant AND g.id=p_group AND (g.donor_id=p_donor OR (v_owed_stop AND g.donor_id IS NULL))
+      AND (p_stop OR NOT g.needs_proof)
+    FOR UPDATE OF g,c1;
+  -- A disconnected account can still charge the donor. Only a stop can
+  -- be recorded, and it must never become a sendable provider request.
+  IF v_binding='disconnected' AND c.ctrl_state='managed' THEN
+    c.ctrl_state := 'control_lost';
+  END IF;
+  IF c.livemode OR v_binding NOT IN ('active','restricted','disconnected')
+     OR (c.ctrl_state<>'managed' AND NOT (p_stop AND c.ctrl_state='control_lost')) THEN
+    RAISE EXCEPTION 'Payment account unavailable' USING ERRCODE='55000';
+  END IF;
+  RETURN c;
+END;
+$$;
+
 -- One monthly gift. True once its stop is on record, where the provider lane
 -- finishes it. False while it can't be recorded: the first payment isn't through,
 -- or the payment account can't be used.

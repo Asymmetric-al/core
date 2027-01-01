@@ -49,6 +49,37 @@ DROP FUNCTION private.keep_closed_profile();
 
 DELETE FROM public.field_policies AS f WHERE f.record_type = 'profiles' AND f.field_key = 'closed_at';
 ALTER TABLE public.profiles DROP COLUMN closed_at;
+CREATE OR REPLACE FUNCTION private.lock_recurring_cohort(p_tenant uuid, p_donor uuid, p_group uuid, p_stop boolean DEFAULT false)
+RETURNS public.recurring_cohorts LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  c public.recurring_cohorts;
+  v_binding text;
+BEGIN
+  -- A gift awaiting proof admits its linked donor's stop and nothing else.
+  SELECT b.status INTO STRICT v_binding
+    FROM public.payment_account_bindings b
+    JOIN public.recurring_groups g ON g.tenant_id=b.tenant_id AND g.binding_id=b.id
+    WHERE g.tenant_id=p_tenant AND g.id=p_group AND g.donor_id=p_donor AND (p_stop OR NOT g.needs_proof)
+    FOR SHARE OF b;
+  SELECT c1.* INTO STRICT c FROM public.recurring_groups g
+    JOIN public.recurring_cohorts c1 ON c1.tenant_id=g.tenant_id AND c1.group_id=g.id
+      AND c1.binding_id=g.binding_id AND c1.provider_account_id=g.provider_account_id AND c1.livemode=g.livemode
+    WHERE g.tenant_id=p_tenant AND g.id=p_group AND g.donor_id=p_donor AND (p_stop OR NOT g.needs_proof)
+    FOR UPDATE OF g,c1;
+  -- A disconnected account can still charge the donor. Only a stop can
+  -- be recorded, and it must never become a sendable provider request.
+  IF v_binding='disconnected' AND c.ctrl_state='managed' THEN
+    c.ctrl_state := 'control_lost';
+  END IF;
+  IF c.livemode OR v_binding NOT IN ('active','restricted','disconnected')
+     OR (c.ctrl_state<>'managed' AND NOT (p_stop AND c.ctrl_state='control_lost')) THEN
+    RAISE EXCEPTION 'Payment account unavailable' USING ERRCODE='55000';
+  END IF;
+  RETURN c;
+END;
+$$;
+
 DROP TABLE private.identity_obligations;
 DROP TABLE private.erased_parties;
 DROP TABLE private.person_erasures;

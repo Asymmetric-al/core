@@ -519,10 +519,10 @@ BEGIN
     v_ctx.tenant_id, v_ctx.actor_id, v_ctx.assignment_id, p_party_id, p_request_key, p_reason);
 END $$;
 REVOKE ALL ON FUNCTION tenant_guard.erase_person(uuid, uuid, uuid, text) FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.erase_person(uuid, uuid, uuid, text) TO authenticated;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+-- A separate activation migration must open both doors after recovery qualification.
 CREATE FUNCTION public.erase_person(p_tenant_id uuid, p_party_id uuid, p_request_key uuid, p_reason text)
 RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path = ''
@@ -532,6 +532,5 @@ $$;
 ALTER FUNCTION public.erase_person(uuid, uuid, uuid, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.erase_person(uuid, uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION public.erase_person(uuid, uuid, uuid, text) TO authenticated;
 
 COMMIT;

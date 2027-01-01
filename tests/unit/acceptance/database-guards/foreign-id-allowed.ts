@@ -185,13 +185,6 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
 
 const UNREACHED_BY_REASON: [string, string[]][] = [
   [
-    "Erasing a person needs a fresh staff proof. The erasure suite supplies it and checks the other organization.",
-    [
-      "public.erase_person(uuid, uuid, uuid, text)",
-      "tenant_guard.erase_person(uuid, uuid, uuid, text)",
-    ],
-  ],
-  [
     "Answers yes or no about the caller or the request, and names no row",
     [
       "auth.role()",
