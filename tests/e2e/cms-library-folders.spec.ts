@@ -193,10 +193,14 @@ test.describe("@cms Content Library folders in the browser", () => {
       name: `Remove “${renamed}”?`,
     });
 
-    await expect(removing).toContainText(
+    await expect(removing).toHaveAccessibleDescription(
       `1 item will become Unfiled, and 1 folder will move to the top level. ${NOTHING_IS_LOST}`,
     );
-    await expect(removing.getByText(/Remove “/u)).toHaveCount(1);
+
+    await expect(
+      removing.getByRole("heading", { name: /Remove “/u }),
+    ).toHaveCount(1);
+
     await expectNoAxeViolations(page, "the question before removing");
     await saveShot(page, "04-remove-folder-1280.png");
 
@@ -404,13 +408,24 @@ test.describe("@cms Content Library folders in the browser", () => {
 
     const remove = dialog.getByRole("button", { name: "Remove folder" });
 
-    await expect(dialog).toContainText(`1 item will stay in “${parent.name}”`);
+    const spoken = dialog.locator('p[aria-live="polite"]');
+
+    await expect(dialog).toHaveAccessibleDescription(/^1 item will stay in/u);
+
+    await expect(spoken).toContainText(
+      `Remove “${child.name}”? 1 item will stay in “${parent.name}”`,
+    );
+
     await library.renameAsColleague(parent, updated);
     await remove.press("Enter");
     await expect(dialog.getByRole("status")).toContainText(
       "Review the updated summary",
     );
-    await expect(dialog).toContainText(`1 item will stay in “${updated}”`);
+
+    await expect(spoken).toContainText(
+      `Remove “${child.name}”? 1 item will stay in “${updated}”`,
+    );
+
     await remove.press("Enter");
     await expect(dialog).toHaveCount(0);
     await expect(resultLine(page)).toHaveText(

@@ -8,7 +8,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   CAMPAIGN,
@@ -598,6 +606,82 @@ describe("removing a folder", () => {
     },
   );
 
+  it("announces each distinct removal preview once in the original live paragraph", async () => {
+    const server = campaignLibrary();
+    const { client } = openLibrary(server);
+    let pending = Promise.withResolvers<boolean>();
+
+    server.control.intercept = async ({ command }, answer) => {
+      if (command?.action === "previewRemove") {
+        await pending.promise;
+      }
+
+      return answer();
+    };
+
+    const dialog = await openDialog(
+      "Folder actions for Campaign",
+      "Remove folder",
+    );
+
+    const loading = await dialog.findByText(
+      "Checking what is inside this folder…",
+    );
+
+    const container = loading.closest('[role="alertdialog"]');
+    const region = container?.querySelector('p[aria-live="polite"]');
+    expect(region?.textContent).toBe("");
+    expect(region?.getAttribute("aria-atomic")).toBe("true");
+
+    if (!region) {
+      throw new Error("No live paragraph");
+    }
+
+    const announcements: string[] = [];
+
+    const observer = new MutationObserver(() => {
+      if (region.textContent) {
+        announcements.push(region.textContent);
+      }
+    });
+
+    observer.observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+
+    onTestFinished(() => observer.disconnect());
+    pending.resolve(true);
+    const summary = await dialog.findByText(/^1 item will become Unfiled/);
+    const first = `Remove “Campaign”? ${summary.textContent}`;
+    await waitFor(() => expect(announcements).toEqual([first]));
+
+    pending = Promise.withResolvers<boolean>();
+
+    const refresh = client.invalidateQueries({
+      queryKey: ["web-studio", "folder-remove-preview"],
+    });
+
+    await dialog.findByText("Checking what is inside this folder…");
+    pending.resolve(true);
+    await refresh;
+    await dialog.findByText(/^1 item will become Unfiled/);
+    expect(announcements).toEqual([first]);
+    pageOn(server, 2).folder = CAMPAIGN;
+    press("Remove folder");
+    const changed = await dialog.findByText(/^2 items will become Unfiled/);
+
+    await waitFor(() =>
+      expect(announcements).toEqual([
+        first,
+        `Remove “Campaign”? ${changed.textContent}`,
+      ]),
+    );
+
+    expect(region.isConnected).toBe(true);
+  });
+
   it("asks once, and names what happens to its pages", async () => {
     openLibrary(campaignLibrary());
 
@@ -611,7 +695,9 @@ describe("removing a folder", () => {
         "1 item will become Unfiled, and 1 folder will move to the top level. Nothing will be deleted, unpublished or moved on the website.",
       ),
     ).resolves.toBeTruthy();
-    expect(dialog.getAllByText(/Remove “Campaign”\?/)).toHaveLength(1);
+    expect(
+      dialog.getAllByRole("heading", { name: "Remove “Campaign”?" }),
+    ).toHaveLength(1);
   });
 
   it("shows the new contents when they changed, before it removes anything", async () => {
@@ -725,12 +811,11 @@ describe("removing a folder", () => {
         address: `?folder=${id}`,
       });
 
-      const dialog = await openDialog(
-        `Folder actions for ${name}`,
-        "Remove folder",
-      );
+      await openDialog(`Folder actions for ${name}`, "Remove folder");
 
-      await dialog.findByText(/Nothing will be deleted/);
+      await screen.findByRole("alertdialog", {
+        description: /Nothing will be deleted/,
+      });
 
       const arrive = holdNavigation();
       press("Remove folder");

@@ -83,6 +83,22 @@ function Collisions({ plan }: { plan: RemovePreviewResponse }) {
   );
 }
 
+function RemovalAnnouncement({ message }: { message: string }) {
+  const [spoken, setSpoken] = useState({ last: message, text: "" });
+
+  if (message && message !== spoken.last) {
+    setSpoken({ last: message, text: message });
+  } else if (!message && spoken.text) {
+    setSpoken({ last: spoken.last, text: "" });
+  }
+
+  return (
+    <p aria-live="polite" aria-atomic="true" className="sr-only">
+      {spoken.text}
+    </p>
+  );
+}
+
 export function RemoveFolderDialog({
   siteId,
   library,
@@ -105,6 +121,16 @@ export function RemoveFolderDialog({
 
   const isBlocked = isGone || plan?.canRemove === false;
   const changes: string[] = [];
+  const shown = isGone ? null : plan;
+  const question = shown ? `Remove “${shown.folder.name}”?` : "Remove folder?";
+
+  const summary = shown
+    ? formatRemovalSummary({
+        itemCount: shown.itemCount,
+        childFolderCount: shown.childFolderCount,
+        destinationName: shown.destination.name,
+      })
+    : "";
 
   if (isGone) {
     changes.push("This folder is no longer there.");
@@ -165,23 +191,16 @@ export function RemoveFolderDialog({
       <AlertDialogContent scrollable finalFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            <span className="wrap-anywhere">
-              {plan && !isGone
-                ? `Remove “${plan.folder.name}”?`
-                : "Remove folder?"}
-            </span>
+            <span className="wrap-anywhere">{question}</span>
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview.isLoading ? "Checking what is inside this folder…" : null}
-            {plan && !isGone
-              ? formatRemovalSummary({
-                  itemCount: plan.itemCount,
-                  childFolderCount: plan.childFolderCount,
-                  destinationName: plan.destination.name,
-                })
-              : null}
+            {summary}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <RemovalAnnouncement
+          message={summary ? `${question} ${summary}` : ""}
+        />
         {preview.isLoading ? (
           <div aria-busy="true" className="flex flex-col gap-2 py-2">
             <Skeleton className="h-4 w-full" />
