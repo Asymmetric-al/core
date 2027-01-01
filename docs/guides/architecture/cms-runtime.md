@@ -26,6 +26,8 @@ The CMS has five collections, all on UUID ids (`apps/admin/src/cms/collections/`
 - `media`: plain records of `alt`, `credit` and `folder` under the custody id; the service port creates and deletes them, staff edit the three fields. No file passes through Payload: the media library uploads straight to private Storage (below).
 - `principal-links`: Payload's auth collection, one row per login UUID, holding no tenant or role.
 
+Bulk delete uses the pages selected in the last loaded list. It does not check their folders again before asking for confirmation. If a colleague moves a selected page out of the open folder or files a page from Unfiled, confirming can still delete it. Reload the list and check the selection before deleting.
+
 A new page or menu takes the organization's only Site, and its form shows no Site field. With several Sites the editor picks one by its live web address, or by "Site 1", "Site 2" in order of age (`GET /web-studio/api/web-studio/sites`).
 
 The four tenant collections carry `tenant` (the organization's UUID as text) and are built by `tenantScoped()` (`apps/admin/src/cms/tenancy/tenant-scoped.ts`).
