@@ -1593,6 +1593,58 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
+  it.each([
+    ["&resume=1", null],
+    ["", ""],
+  ] as const)(
+    "requests the saved list position only for a resumed branch review (%s)",
+    async (query, search) => {
+      mocks.actorFind.mockResolvedValue([
+        { id: PAGE_DOC, slug: "about", family: "standard" },
+      ]);
+
+      const position = {
+        prepared: 250,
+        search: "story",
+        offset: 100,
+        changed: false,
+      };
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          ...position,
+          count: 251,
+          blockerCount: 0,
+          matches: 110,
+          rootBlocker: null,
+          tooLarge: false,
+          rows: [],
+          digest: "a".repeat(64),
+        },
+        error: null,
+      });
+
+      const reply = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}${query}`,
+          "GET",
+        ),
+      );
+
+      expect(reply.status).toBe(200);
+      expect(mocks.rpc).toHaveBeenCalledWith("review_site_page_branch", {
+        p_tenant_id: TENANT,
+        p_site_id: SITE,
+        p_page_doc_id: PAGE_DOC,
+        p_path: "/about",
+        p_search: search,
+        p_offset: 0,
+      });
+
+      await expect(reply.json()).resolves.toMatchObject(position);
+    },
+  );
+
   it("advances one private batch for the signed-in publisher without opening a confirmation", async () => {
     mocks.rpc.mockResolvedValueOnce({ data: { prepared: 500 }, error: null });
 
