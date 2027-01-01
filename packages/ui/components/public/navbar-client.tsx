@@ -322,8 +322,8 @@ function GroupDisclosure({
           items={group.items}
           pathname={pathname}
           placement="disclosure"
-          follow={() => {
-            if (ref.current) {
+          follow={(event) => {
+            if (ref.current && isPlainClick(event)) {
               ref.current.open = false;
             }
           }}
