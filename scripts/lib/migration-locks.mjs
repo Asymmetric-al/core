@@ -230,6 +230,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per answer, confirmation or withdrawal for a picture on a website, kept as evidence",
   "private.cms_media_release_answers":
     "one row per picture in every published page release, kept as evidence",
+  "private.site_address_receipts":
+    "one row per confirmed repair or replacement of a page address, kept as evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({
