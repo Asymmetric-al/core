@@ -24,6 +24,7 @@ import { dashboardRequest } from "./web-studio-dashboard-payload";
 import { createLibraryServer } from "./web-studio-library-server";
 
 import type { ListQuery } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import type { PagePublicationAnswer } from "../../../../apps/admin/src/cms/page-publication";
 import type { LibraryPage, LibraryServer } from "./web-studio-library-server";
 
 export const HOME = "11111111-1111-4111-8111-111111111111";
@@ -111,6 +112,7 @@ const preferenceBody = z.object({ value: z.json() });
 
 export type LibraryScreenOptions = {
   address?: string;
+  publication?: PagePublicationAnswer;
   hiddenColumns?: string[];
   preferences?: Map<string, unknown>;
   client?: QueryClient;
@@ -141,8 +143,14 @@ function listAt(
 
   const matching = server.pages.filter(isShown);
 
-  const documentOf = ({ id, title, slug, family }: LibraryPage) => {
-    const doc = { id, title, slug, updatedAt: "2026-12-01T10:00:00.000Z" };
+  const documentOf = ({ id, title, slug, family, parentPage }: LibraryPage) => {
+    const doc = {
+      id,
+      title,
+      slug,
+      parentPage,
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    };
 
     return hiddenColumns.includes("family") ? doc : { ...doc, family };
   };
@@ -334,7 +342,9 @@ export function openLibrary(
     }
 
     if (url.pathname.endsWith("/web-studio/page-publication")) {
-      return Response.json({ states: {}, visibility: {} });
+      return Response.json(
+        options.publication ?? { states: {}, visibility: {} },
+      );
     }
 
     if (url.pathname.endsWith("/users/me")) {

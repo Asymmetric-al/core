@@ -606,10 +606,50 @@ describe("choosing a place", () => {
       ],
     });
 
-    openLibrary(server);
+    openLibrary(server, {
+      publication: {
+        states: { [idOf(1)]: "public" },
+        visibility: {},
+        paths: { [idOf(1)]: "/north" },
+      },
+    });
     const dialog = await openDialog(`Actions for ${title}`, "Move to folder");
 
     expect(dialog.getByText(`Web address: ${path}`)).toBeTruthy();
+  });
+
+  it("shows the live address when the draft has a new one", async () => {
+    const server = campaignLibrary();
+    pageOn(server, 2).slug = "about-us";
+    openLibrary(server, {
+      publication: {
+        states: { [idOf(2)]: "older_version_public" },
+        visibility: {},
+        paths: { [idOf(2)]: "/about" },
+      },
+    });
+
+    await screen.findByText("After publishing: /about-us");
+    const dialog = await openDialog("Actions for Loose page", "Move to folder");
+
+    expect(dialog.queryByText("Web address: /about")).toBeTruthy();
+    expect(dialog.queryByText("Web address: /about-us")).toBeNull();
+  });
+
+  it("omits the address when a parent must be published first", async () => {
+    const server = campaignLibrary();
+    pageOn(server, 2).parentPage = idOf(1);
+    openLibrary(server, {
+      publication: {
+        states: { [idOf(1)]: "editors_only", [idOf(2)]: "editors_only" },
+        visibility: {},
+      },
+    });
+
+    await screen.findByText("Publish “Appeal letter” first");
+    const dialog = await openDialog("Actions for Loose page", "Move to folder");
+
+    expect(dialog.queryByText(/^Web address:/)).toBeNull();
   });
 
   it("says that a move changes neither the address nor what is published", async () => {

@@ -65,9 +65,7 @@ import {
   isPlainObject,
   isString,
 } from "../../../../../../lib/value-guards";
-import { pageAddressFromParts } from "../../../../../cms/page-address";
 import { CollectionImage } from "../collection-image";
-import { documentReferenceId } from "../document-workspace/use-document-release-head";
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
 import { GridBulkActions } from "./grid-bulk-actions";
 import type { GridBulkOptions } from "./grid-bulk-actions";
@@ -76,7 +74,11 @@ import { GridSortMenu } from "./grid-sort-menu";
 import { GridViewMenu } from "./grid-view-menu";
 import { chooseColumnFit, dropOptionalColumns } from "./list-column-fit";
 import { pageListQueryCorrection } from "./page-list-query";
-import { PageAddressContext, PageParentTitlesContext } from "./page-addresses";
+import {
+  PageAddressContext,
+  PageParentTitlesContext,
+  pageListAddress,
+} from "./page-addresses";
 import {
   PagePublicationBadge,
   PagePublicationContext,
@@ -310,17 +312,8 @@ function PayloadCell({
   const type = columnFieldType(column.field);
 
   if (column.accessor === "slug" && (pageAddresses || publication)) {
-    const rowId = row.id.toLowerCase();
-    const slug = isString(value) ? value.trim() : "";
-
-    const parentId =
-      documentReferenceId.parse(row.doc.parentPage)?.toLowerCase() ?? null;
-
-    const livePath = publication?.paths?.[rowId] ?? null;
-
-    const parentLivePath = parentId
-      ? (publication?.paths?.[parentId] ?? null)
-      : null;
+    const address = pageListAddress(row, publication, pageAddresses);
+    const { parentId } = address;
 
     const parentTitle = parentId
       ? (pageParentTitles?.get(parentId) ?? null)
@@ -328,28 +321,8 @@ function PayloadCell({
 
     const parentLabel = parentTitle ? `“${parentTitle}”` : "parent page";
 
-    if (livePath) {
-      let planned: string | null = null;
-      let parentNeedsPublishing = false;
-
-      if (!parentId) {
-        planned = pageAddressFromParts(slug, null);
-      } else if (parentLivePath) {
-        planned = pageAddressFromParts(slug, parentLivePath);
-      } else if (publication?.status === "ready") {
-        const state = publication.states[rowId];
-
-        const hasNewerDraft =
-          state === "older_version_public" ||
-          state === "older_version_shared_by_link";
-
-        if (
-          hasNewerDraft ||
-          livePath.slice(livePath.lastIndexOf("/") + 1) !== slug
-        ) {
-          parentNeedsPublishing = true;
-        }
-      }
+    if (address.kind === "live") {
+      const { path: livePath, planned, parentNeedsPublishing } = address;
 
       return (
         <span className="flex max-w-60 flex-col gap-0.5 wrap-anywhere whitespace-normal">
@@ -368,63 +341,33 @@ function PayloadCell({
       );
     }
 
-    if (publication && parentId) {
-      if (
-        publication.status === "loading" &&
-        !(parentId in publication.states)
-      ) {
-        return (
-          <span className="text-xs text-muted-foreground">
-            Checking address…
-          </span>
-        );
-      }
-
-      if (publication.status === "unavailable") {
-        return (
-          <span className="text-xs text-muted-foreground">
-            Address unavailable
-          </span>
-        );
-      }
-
-      if (parentLivePath) {
-        const resolved = pageAddressFromParts(slug, parentLivePath);
-
-        if (resolved) {
-          return (
-            <span
-              title={resolved}
-              className="block max-w-60 wrap-anywhere whitespace-normal"
-            >
-              {resolved}
-            </span>
-          );
-        }
-      }
-
-      if (publication.status === "ready") {
-        return (
-          <span className="block max-w-60 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
-            Publish {parentLabel} first
-          </span>
-        );
-      }
+    if (address.kind === "loading" || address.kind === "unavailable") {
+      return (
+        <span className="text-xs text-muted-foreground">
+          {address.kind === "loading"
+            ? "Checking address…"
+            : "Address unavailable"}
+        </span>
+      );
     }
 
-    if (pageAddresses) {
-      const resolved = pageAddresses.get(rowId) ?? pageAddresses.get(row.id);
+    if (address.kind === "unpublishedParent") {
+      return (
+        <span className="block max-w-60 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
+          Publish {parentLabel} first
+        </span>
+      );
+    }
 
-      if (resolved) {
-        return (
-          <span
-            title={resolved}
-            className="block max-w-60 wrap-anywhere whitespace-normal"
-          >
-            {resolved}
-          </span>
-        );
-      }
+    if (address.path) {
+      return (
+        <span
+          title={address.path}
+          className="block max-w-60 wrap-anywhere whitespace-normal"
+        >
+          {address.path}
+        </span>
+      );
     }
   }
 

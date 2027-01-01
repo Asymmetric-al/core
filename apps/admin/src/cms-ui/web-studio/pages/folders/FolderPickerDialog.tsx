@@ -21,10 +21,9 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { cn } from "@asym/ui/lib/utils";
 import { Folder, Inbox, Search } from "lucide-react";
-import { use, useState } from "react";
+import { useState } from "react";
 
 import { runDetached } from "../../../../../lib/detached";
-import { PageAddressContext } from "../../collections/shared/list-workspace/page-addresses";
 import { filterFolderNodes } from "./folder-api";
 import type { FolderTreeNode } from "./folder-api";
 import { FolderCommandMessages } from "./folder-dialog-parts";
@@ -128,16 +127,17 @@ function usePagesNow(library: LibraryFolders, pages: readonly string[]) {
 
 export function FolderPickerDialog({
   siteId,
+  address,
   library,
   pages,
   returnFocus,
   onClose,
   onMoved,
 }: FolderDialogProps & {
+  address?: string | null;
   pages: readonly string[];
   onMoved: (result: { folder: FolderTreeNode | null; count: number }) => void;
 }) {
-  const addresses = use(PageAddressContext);
   const command = useFolderCommand(library.refresh);
   const { placed, changes, count, current } = usePagesNow(library, pages);
   const [picked, setPicked] = useState<string | null>(null);
@@ -150,11 +150,6 @@ export function FolderPickerDialog({
 
   const showUnfiled =
     !searching || UNFILED_VIEW.includes(query.trim().toLowerCase());
-
-  const address =
-    pages.length === 1 && pages[0]
-      ? addresses?.get(pages[0].toLowerCase())
-      : null;
 
   async function move() {
     const answer = await command.send((requestKey) => ({

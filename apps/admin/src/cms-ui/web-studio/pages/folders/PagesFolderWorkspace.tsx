@@ -42,7 +42,7 @@ const MOVE_SLOTS: NativeCollectionListSlots = {
   extraBulkActions: <MovePagesButton />,
 };
 
-function useListedPageIds(groupedData: readonly ListViewGroup[] | undefined) {
+function useListedPages(groupedData: readonly ListViewGroup[] | undefined) {
   const { data } = useListQuery();
 
   const listed: readonly unknown[] = data?.docs ?? [];
@@ -52,7 +52,7 @@ function useListedPageIds(groupedData: readonly ListViewGroup[] | undefined) {
   );
 
   return [...listed, ...grouped].flatMap((doc) =>
-    isJsonBodyRecord(doc) && isString(doc.id) ? [doc.id] : [],
+    isJsonBodyRecord(doc) && isString(doc.id) ? [{ id: doc.id, doc }] : [],
   );
 }
 
@@ -68,7 +68,8 @@ export function usePagesFolderWorkspace({
   const address = useFolderAddress();
   const { go, openFolderId, requestedSiteId, scope } = address;
   const router = useRouter();
-  const listedPageIds = useListedPageIds(groupedData);
+  const listedPages = useListedPages(groupedData);
+  const listedPageIds = listedPages.map(({ id }) => id);
   const [task, setTask] = useState<FolderTask | null>(null);
 
   const library = useLibraryFolders({
@@ -199,6 +200,7 @@ export function usePagesFolderWorkspace({
           <>
             <FolderListHeader />
             <FolderDialogs
+              listedPages={listedPages}
               showsAllFolders={showsPlaces}
               task={task}
               returnFocus={() =>

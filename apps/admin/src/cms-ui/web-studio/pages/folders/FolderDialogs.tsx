@@ -1,6 +1,14 @@
 "use client";
 
 import { useSelection } from "@payloadcms/ui";
+import { use } from "react";
+
+import {
+  PageAddressContext,
+  pageListAddress,
+} from "../../collections/shared/list-workspace/page-addresses";
+import type { PageAddressRow } from "../../collections/shared/list-workspace/page-addresses";
+import { PagePublicationContext } from "../../collections/shared/list-workspace/page-publication";
 
 import { CreateFolderDialog } from "./CreateFolderDialog";
 import type { FolderDialogProps } from "./folder-dialog-parts";
@@ -23,12 +31,14 @@ export type FolderChange = {
 
 export function FolderDialogs({
   task,
+  listedPages,
   showsAllFolders,
   onChanged,
   onRemoved,
   ...dialog
 }: Pick<FolderDialogProps, "onClose" | "returnFocus"> & {
   task: FolderTask | null;
+  listedPages: readonly PageAddressRow[];
   showsAllFolders: boolean;
   onChanged: (change: FolderChange) => void;
   onRemoved: (folderId: string, aboveId: string | null) => string;
@@ -99,9 +109,18 @@ export function FolderDialogs({
     );
   }
 
+  const row =
+    task.pages.length === 1
+      ? listedPages.find(({ id }) => id === task.pages[0])
+      : null;
+
+  const publication = use(PagePublicationContext);
+  const drafts = use(PageAddressContext);
+
   return (
     <FolderPickerDialog
       {...shared}
+      address={row ? pageListAddress(row, publication, drafts).path : null}
       pages={task.pages}
       onMoved={({ folder, count }) => {
         const place = folder ? `“${folder.name}”` : "Unfiled";
