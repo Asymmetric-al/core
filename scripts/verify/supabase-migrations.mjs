@@ -7,6 +7,10 @@ import {
   DATABASE_LOCALE_PROBE,
   databaseLocaleProblem,
 } from "../lib/database-locale.mjs";
+import {
+  INSTALLED_ROUTINES_SQL,
+  writeRoutineReport,
+} from "../lib/installed-routines.mjs";
 import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
 import { stripCommentsAndLiteralsFromSql } from "../lib/migration-sql.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
@@ -529,6 +533,26 @@ function main() {
     ["-v", "ON_ERROR_STOP=1"],
     buildPostedImmutabilityProbe(),
   );
+
+  const report = process.env.MIGRATION_ROUTINE_REPORT_DIR?.trim();
+
+  if (report) {
+    const result = runPsqlQuery({
+      databaseUrl,
+      psqlBin,
+      cwd: repoRoot,
+      sql: INSTALLED_ROUTINES_SQL,
+    });
+
+    const rows = result
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+    writeRoutineReport(report, rows);
+    console.log(`Wrote ${rows.length} installed routine definitions.`);
+  }
 
   console.log(`Verified ${migrationFiles.length} forward Supabase migrations.`);
 }
