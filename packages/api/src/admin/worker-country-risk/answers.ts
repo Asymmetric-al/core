@@ -66,6 +66,27 @@ const REFUSALS = new Map([
   ],
 ]);
 
+const ALIAS_HINTS = new Map([
+  [
+    "alias_repeats_known_name",
+    {
+      status: 400,
+      code: "ALIAS_ALREADY_KNOWN",
+      error:
+        "Core already uses this name for the worker, so people may know it. Choose a different alias, or confirm below.",
+    },
+  ],
+  [
+    "alias_confirmation_refused",
+    {
+      status: 400,
+      code: "PSEUDONYM_NOT_CONFIRMABLE",
+      error:
+        "This name can’t be confirmed as a pseudonym. Choose a different alias.",
+    },
+  ],
+]);
+
 const BUSY = new Set(["55P03", "40001", "40P01"]);
 
 function refuse(status: number, error: string, code?: string) {
@@ -100,12 +121,28 @@ function databaseRefusal(error: DatabaseRefusal): NextResponse | null {
     return invalid();
   }
 
-  if (error.code === "23514" && error.message?.includes("alias")) {
-    return refuse(
-      422,
-      "Give this worker a public alias that differs from their legal name.",
-      "ALIAS_REQUIRED",
-    );
+  if (error.code === "23514") {
+    const aliasHint = ALIAS_HINTS.get(error.hint ?? "");
+
+    if (aliasHint) {
+      return refuse(aliasHint.status, aliasHint.error, aliasHint.code);
+    }
+
+    if (error.message?.endsWith("must differ from the legal name")) {
+      return refuse(
+        400,
+        "The public alias must differ from the worker’s legal name.",
+        "ALIAS_IS_LEGAL_NAME",
+      );
+    }
+
+    if (error.message?.includes("alias")) {
+      return refuse(
+        422,
+        "Give this worker a public alias that differs from their legal name.",
+        "ALIAS_REQUIRED",
+      );
+    }
   }
 
   return BUSY.has(error.code ?? "")

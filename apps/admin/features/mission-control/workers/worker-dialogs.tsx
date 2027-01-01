@@ -1384,7 +1384,9 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
               if (
                 error instanceof WorkerRequestError &&
                 (confirmation.refused(error) ||
-                  (country !== null && error.code === "ALIAS_REQUIRED"))
+                  (country !== null &&
+                    (error.code === "ALIAS_REQUIRED" ||
+                      error.code === "ALIAS_IS_LEGAL_NAME")))
               ) {
                 focusAfterPending.current = `${id}-alias`;
                 fields.check([
