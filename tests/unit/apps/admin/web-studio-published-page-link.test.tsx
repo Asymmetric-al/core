@@ -469,6 +469,45 @@ describe("Web Studio published page address from Core heads", () => {
     expect(screen.queryByText("Not showing to visitors")).toBeNull();
   });
 
+  it.each([
+    [
+      undefined,
+      "Earlier addresses for this page are protected automatically. You can also fix a link from an older website.",
+    ],
+    [
+      "standard",
+      "Earlier addresses for this page are protected automatically. You can also fix a link from an older website.",
+    ],
+    [
+      "article",
+      "Earlier addresses for this page are protected automatically. You can also fix a link from an older website.",
+    ],
+    ["missionary", "You can fix a link from an older website."],
+    ["project", "You can fix a link from an older website."],
+  ])(
+    "says what happens to old addresses on a page of the kind %s",
+    async (family, sentence) => {
+      const read = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: string, init?: RequestInit) =>
+        input.startsWith("/web-studio-api/web-studio/old-addresses?")
+          ? Promise.resolve(Response.json({ rows: [], hidden: 0, more: false }))
+          : read(input, init),
+      );
+      Object.assign(fixture.info, { data: { ...fixture.info.data, family } });
+      fetchMock.mockResolvedValueOnce(headResponse({ canPublish: true }));
+      render(editor());
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Old web addresses" }),
+      );
+
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "Old web addresses" }),
+      );
+
+      expect(dialog.getByText(sentence)).toBeTruthy();
+    },
+  );
+
   it.each([["unchecked"], [undefined], ["a word this screen does not know"]])(
     "never says Public when the answer about visitors is %s",
     async (visibility) => {

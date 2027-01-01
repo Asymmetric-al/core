@@ -948,6 +948,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
   it("looks an unknown address up in the book and reads no page beyond admitting the website", async () => {
     const page = await publish("/guide");
     await success(repair("/camp", page.release));
+    await db.query("discard plans");
     await db.query("set local plan_cache_mode = force_generic_plan");
     await db.query("set local enable_nestloop = off");
     const start = await pagesRead();

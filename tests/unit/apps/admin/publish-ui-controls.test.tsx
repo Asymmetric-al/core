@@ -450,6 +450,7 @@ describe("Old web addresses", () => {
     next.focus();
     fireEvent.click(next);
     await dialog.findByText("Checking old addresses…");
+    expect(next.hasAttribute("disabled")).toBe(false);
     expect(dialog.getByText("/old-1")).toBeTruthy();
     expect(document.activeElement).toBe(next);
     later.resolve(
@@ -467,6 +468,7 @@ describe("Old web addresses", () => {
     previous.focus();
     fireEvent.click(previous);
     await dialog.findByText("Checking old addresses…");
+    expect(previous.hasAttribute("disabled")).toBe(false);
     expect(document.activeElement).toBe(previous);
     earlier.resolve(
       Response.json({
@@ -504,6 +506,7 @@ describe("Old web addresses", () => {
       control.focus();
       fireEvent.click(control);
       await dialog.findByText("Looking for pages…");
+      expect(control.hasAttribute("disabled")).toBe(false);
       expect(document.activeElement).toBe(control);
       answer.resolve(page(title, more));
       await dialog.findByRole("button", { name: new RegExp(title) });
