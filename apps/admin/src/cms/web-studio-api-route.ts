@@ -231,11 +231,13 @@ function isBoundedList(address: string): boolean {
   );
 }
 
+const ID_FILTER = /^where(?:\[(?:and|or)\]\[\d+\])*\[id\]\[in\](?:\[\d*\])?$/;
+
 function lowerReadById(address: string): string | null {
   const url = new URL(address);
 
   const namesIds = [...url.searchParams].some(
-    ([name, value]) => name.includes("[id][in]") && value !== "",
+    ([name, value]) => ID_FILTER.test(name) && value !== "",
   );
 
   url.searchParams.set("limit", String(budgetLimit("studio.listRows")));

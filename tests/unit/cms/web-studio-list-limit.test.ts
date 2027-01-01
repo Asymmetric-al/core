@@ -88,6 +88,11 @@ describe("a Web Studio list", () => {
     `pages?limit=${MOST + 1}&where[title][in]=7,8`,
     `pages?limit=${MOST + 1}&where[id][not_in]=7,8`,
     `pages?limit=${MOST + 1}&where[id][in]=`,
+    `pages?limit=${MOST + 1}&select[id][in]=7`,
+    `pages?limit=${MOST + 1}&where[author][id][in]=7`,
+    `pages?limit=${MOST + 1}&where[and][key][id][in]=7`,
+    `pages?limit=${MOST + 1}&where[id][in][label]=7`,
+    `pages?limit=${MOST + 1}&where[id][in][0][extra]=7`,
     "pages?limit[]=5000&where[id][in]=7,8",
   ])("refuses %s before anything is read", async (path) => {
     const { asked, response } = await get(path);
@@ -135,6 +140,8 @@ describe("a Web Studio list", () => {
     `limit=${MOST + 1}&where[id][in]=7,8`,
     "limit=0&where[id][in][0]=7&where[id][in][1]=8",
     "pagination=false&where[and][0][id][in][0]=7",
+    "limit=0&where[or][1][and][0][id][in]=7,8",
+    "limit=0&where[and][0][or][2][id][in][]=7",
   ])(
     "answers a read by ID that asks for too many rows with as many as one list may show, also when sent as a POST: %s",
     async (query) => {
