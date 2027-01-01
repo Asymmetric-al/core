@@ -23,13 +23,13 @@ import {
   storedRows,
 } from "../issue-1133/field-accounts-harness";
 import type { FieldAccountCaller } from "../issue-1133/field-accounts-harness";
-import { linkLogin } from "../issue-1133/people-harness";
 import {
   catalogOf,
   withTwoSessions,
 } from "../issue-1133/support-assignment-harness";
 import { giveEntity } from "../issue-1141/command-scope-harness";
 import {
+  OWN_LOGINS,
   claimAudits,
   claimOrg,
   claimantFor,
@@ -394,26 +394,31 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("lets nobody record a finding on their own expense, under any login linked to them", async () => {
-      await inTx(db, async () => {
-        const org = await claimOrg(db);
-        const first = await waiting(db, org);
-        const colleague = await reviewerFor(db, org);
-        await linkLogin(db, org.tenant, colleague.user, org.claimant.party);
-        await expect(
-          find(db, colleague, cardPaid(first, 3601)),
-        ).resolves.toEqual(OWN);
-        await linkLogin(db, org.tenant, org.reviewer.user, org.claimant.party);
-        await expect(
-          find(db, org.reviewer, cardPaid(first, 3601)),
-        ).resolves.toEqual(OWN);
-        await expect(
-          find(db, org.claimant, cardPaid(first, 3601)),
-        ).resolves.toEqual(NOT_FOUND);
-        await expect(findings(db, org.tenant)).resolves.toEqual([]);
-        await expect(decisionRows(db, org.tenant)).resolves.toEqual([0, 0, 0]);
-      });
-    });
+    it.each(OWN_LOGINS)(
+      "lets nobody record a finding on their own expense, linked through %s",
+      async (_through, link) => {
+        await inTx(db, async () => {
+          const org = await claimOrg(db);
+          const first = await waiting(db, org);
+          const colleague = await reviewerFor(db, org);
+          await link(db, org.tenant, colleague.user, org.claimant.party);
+          await expect(
+            find(db, colleague, cardPaid(first, 3601)),
+          ).resolves.toEqual(OWN);
+          await link(db, org.tenant, org.reviewer.user, org.claimant.party);
+          await expect(
+            find(db, org.reviewer, cardPaid(first, 3601)),
+          ).resolves.toEqual(OWN);
+          await expect(
+            find(db, org.claimant, cardPaid(first, 3601)),
+          ).resolves.toEqual(NOT_FOUND);
+          await expect(findings(db, org.tenant)).resolves.toEqual([]);
+          await expect(decisionRows(db, org.tenant)).resolves.toEqual([
+            0, 0, 0,
+          ]);
+        });
+      },
+    );
 
     it("answers another organization's, another legal entity's and mismatched expenses alike, with no effect", async () => {
       await inTx(db, async () => {

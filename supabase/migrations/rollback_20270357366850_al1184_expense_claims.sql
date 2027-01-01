@@ -59,6 +59,31 @@ BEGIN
 END;
 $patch$;
 
+DO $patch$
+DECLARE
+  v_old CONSTANT TEXT := $old$              CROSS JOIN LATERAL pg_catalog.unnest(private.person_logins(m.user_id)) AS login(user_id)
+               JOIN public.account_links AS reviewer
+                 ON reviewer.tenant_id = m.tenant_id
+                AND reviewer.user_id = login.user_id
+$old$;
+  v_new CONSTANT TEXT := $new$               JOIN public.account_links AS reviewer
+                 ON reviewer.tenant_id = m.tenant_id
+                AND reviewer.user_id = ANY (private.person_logins(m.user_id))
+$new$;
+  v_definition TEXT;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef('private.expense_reviewer_problem(uuid,uuid,uuid)'::REGPROCEDURE);
+
+  IF pg_catalog.length(v_definition)
+       - pg_catalog.length(pg_catalog.replace(v_definition, v_old, ''))
+     <> pg_catalog.length(v_old) THEN
+    RAISE EXCEPTION 'Unexpected definition of private.expense_reviewer_problem(uuid,uuid,uuid)';
+  END IF;
+
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END;
+$patch$;
+
 DROP FUNCTION public.read_submitted_expenses(UUID, UUID);
 DROP FUNCTION public.close_expense_draft(UUID, UUID, BIGINT, UUID, UUID);
 DROP FUNCTION public.submit_expense_claim(UUID, UUID, BIGINT, UUID, UUID);
@@ -71,6 +96,40 @@ DROP FUNCTION tenant_guard.submit_expense_claim(UUID, UUID, BIGINT, UUID, UUID);
 DROP FUNCTION tenant_guard.save_expense_claim(UUID, UUID, BIGINT, UUID, DATE, TEXT, TEXT, TEXT, BIGINT, BOOLEAN, UUID, UUID);
 DROP FUNCTION tenant_guard.read_own_expenses(UUID, UUID, BOOLEAN);
 RESET ROLE;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+DO $patch$
+DECLARE
+  v_old CONSTANT TEXT := $old$  PERFORM private.share_lock_tenant(v_ctx.tenant_id);
+  PERFORM 1
+     FROM authz.memberships AS m
+    WHERE m.tenant_id = v_ctx.tenant_id
+      AND m.id IN (v_ctx.assignment_id, p_reviewer_id)
+    ORDER BY m.id
+      FOR SHARE;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.manage_program');
+  IF p_state = 'on' THEN
+$old$;
+  v_new CONSTANT TEXT := $new$  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.manage_program');
+  IF p_state = 'on' THEN
+$new$;
+  v_definition TEXT;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef('tenant_guard.save_expense_program(uuid,uuid,bigint,text,date,uuid,text,text,uuid,uuid)'::REGPROCEDURE);
+
+  IF pg_catalog.length(v_definition)
+       - pg_catalog.length(pg_catalog.replace(v_definition, v_old, ''))
+     <> pg_catalog.length(v_old) THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.save_expense_program';
+  END IF;
+
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END;
+$patch$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 DROP FUNCTION private.expense_decision(UUID, UUID, BIGINT);
 DROP FUNCTION private.expense_claim_end(UUID, UUID);
 DROP FUNCTION private.expense_claimant_assignments(UUID, UUID);

@@ -36,6 +36,7 @@ import {
   catalogOf,
   withTwoSessions,
 } from "../issue-1133/support-assignment-harness";
+import { donorMoves, expenseClaims } from "../issue-2674/harness";
 import { caller as signedUp } from "../issue-2681/eve-human-commands-harness";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
@@ -797,6 +798,19 @@ describe.skipIf(!ADMIN_URL)(
             "Check your answers, then try again.",
           ]);
         }
+      });
+    });
+
+    it("keeps the donor moves, whose logins expenses ask for, until the expense claims are undone", async () => {
+      await inTx(db, async () => {
+        await db.query("SAVEPOINT early");
+        await expect(db.query(donorMoves.back)).rejects.toMatchObject({
+          code: "55000",
+          message: "later_expense_migrations_applied",
+        });
+        await db.query("ROLLBACK TO SAVEPOINT early");
+        await db.query(expenseClaims.back);
+        await expect(db.query(donorMoves.back)).resolves.toBeDefined();
       });
     });
 

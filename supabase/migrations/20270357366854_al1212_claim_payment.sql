@@ -45,7 +45,8 @@
 --    expense. A second payment is refused (already_recorded for the same
 --    reference, recorded_for_another when that record leaves out an amount sent
 --    now, more_than_owed otherwise) unless the person names exactly what was paid
---    beyond the amount owed. read_reimbursements(..., p_with_amount_id) gives the
+--    beyond the amount owed, and too_large when one record or one amount can't
+--    hold it. read_reimbursements(..., p_with_amount_id) gives the
 --    other amounts that one payment with this one can have covered: at most 99,
 --    because one record names at most 100. A return is refused the same way when the
 --    same payment has a return with that reference which nobody corrected. The
@@ -1042,12 +1043,13 @@ BEGIN
         AND p.id = i.package_id
        LEFT JOIN LATERAL (
          SELECT record.security_level, record.public_alias
-           FROM public.account_links AS al
+           FROM pg_catalog.unnest(private.person_logins(p.recorded_by)) AS login(user_id)
+           JOIN public.account_links AS al
+             ON al.tenant_id = p.tenant_id
+            AND al.user_id = login.user_id
            JOIN public.parties AS record
              ON record.tenant_id = al.tenant_id
             AND record.id = al.party_id
-          WHERE al.tenant_id = p.tenant_id
-            AND al.user_id = ANY (private.person_logins(p.recorded_by))
           ORDER BY (record.security_level IN ('standard', 'sensitive')) IS TRUE, record.public_alias
           LIMIT 1
        ) AS by_party ON TRUE
@@ -1672,6 +1674,7 @@ DECLARE
   v_earlier RECORD;
   v_same RECORD;
   v_overpaid NUMERIC;
+  v_too_large BOOLEAN;
   v_record_id UUID;
   v_kind TEXT;
 BEGIN
@@ -1937,8 +1940,10 @@ BEGIN
              'obligation_id', o.obligation_id,
              'covered_minor', split.covered,
              'overpaid_minor', line.amount_minor - split.covered)),
-         pg_catalog.sum(line.amount_minor - split.covered)
-    INTO v_lines, v_overpaid
+         pg_catalog.sum(line.amount_minor - split.covered),
+         pg_catalog.sum(line.amount_minor) > 9007199254740991
+           OR pg_catalog.max(o.covered_minor::NUMERIC + o.overpaid_minor + line.amount_minor) > 9007199254740991
+    INTO v_lines, v_overpaid, v_too_large
     FROM pg_catalog.jsonb_to_recordset(v_lines) AS line(obligation_id UUID, amount_minor BIGINT)
     JOIN private.reimbursement_standing(v_ctx.tenant_id) AS o
       ON o.obligation_id = line.obligation_id
@@ -1947,7 +1952,9 @@ BEGIN
             - LEAST(o.covered_minor + o.overpaid_minor, o.owed_minor) AS covered
    ) AS split;
 
-  IF p_kind = 'payment' AND v_overpaid > p_overpaid_minor THEN
+  IF p_kind = 'payment' AND v_too_large THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'blocked', 'reason', 'too_large');
+  ELSIF p_kind = 'payment' AND v_overpaid > p_overpaid_minor THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'blocked', 'reason', 'more_than_owed', 'overpaid_minor', v_overpaid);
   ELSIF p_kind = 'payment' AND v_overpaid < p_overpaid_minor THEN

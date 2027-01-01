@@ -32,10 +32,17 @@
 --    line: missionaries hold expenses.submit_own, as
 --    packages/auth/capabilities/bundles.ts reads.
 --
--- Locks, in this order: the tenant and the caller's membership, the caller's
--- support access, the entity's program (shared; saving the setup takes the same
--- lock alone), the expense, the command that saves it, and the reviewer's
--- membership. Never a gift or a Field Account. The foreign keys take SHARE ROW
+-- 6. private.expense_reviewer_problem asks for a reviewer's logins once, not
+--    once for each linked person: the staff list asks it for every row.
+--    tenant_guard.save_expense_program locks the caller's and the reviewer's
+--    membership together, in ID order. Both by one change of their own text.
+--
+-- Locks, in this order: the tenant, the memberships of the caller and, for
+-- sending, of the reviewer, together in ID order as tenant_guard.revoke_membership
+-- locks them, the caller's support access, the entity's program (shared; saving
+-- the setup takes the same lock alone), the expense, and the command that saves
+-- it. When the setup named another reviewer meanwhile, that membership is taken
+-- only if nobody holds it. Never a gift or a Field Account. The foreign keys take SHARE ROW
 -- EXCLUSIVE on public.tenants, public.legal_entities, public.parties,
 -- private.field_support_assignments, private.expense_program_versions and
 -- authz.memberships while the empty tables are created. lock_timeout = '5s'
@@ -462,8 +469,60 @@ GRANT EXECUTE ON FUNCTION private.expense_decision(UUID, UUID, BIGINT) TO tenant
 COMMENT ON FUNCTION private.expense_decision(UUID, UUID, BIGINT) IS
   'What was decided about one sent version of an expense, or null. Nobody can decide yet: the slice that adds the decision replaces this function (AL-1184).';
 
+DO $patch$
+DECLARE
+  v_old CONSTANT TEXT := $old$               JOIN public.account_links AS reviewer
+                 ON reviewer.tenant_id = m.tenant_id
+                AND reviewer.user_id = ANY (private.person_logins(m.user_id))
+$old$;
+  v_new CONSTANT TEXT := $new$              CROSS JOIN LATERAL pg_catalog.unnest(private.person_logins(m.user_id)) AS login(user_id)
+               JOIN public.account_links AS reviewer
+                 ON reviewer.tenant_id = m.tenant_id
+                AND reviewer.user_id = login.user_id
+$new$;
+  v_definition TEXT;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef('private.expense_reviewer_problem(uuid,uuid,uuid)'::REGPROCEDURE);
+
+  IF pg_catalog.length(v_definition)
+       - pg_catalog.length(pg_catalog.replace(v_definition, v_old, ''))
+     <> pg_catalog.length(v_old) THEN
+    RAISE EXCEPTION 'Unexpected definition of private.expense_reviewer_problem(uuid,uuid,uuid)';
+  END IF;
+
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END;
+$patch$;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DO $patch$
+DECLARE
+  v_old CONSTANT TEXT := $old$  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.manage_program');
+  IF p_state = 'on' THEN
+$old$;
+  v_new CONSTANT TEXT := $new$  PERFORM private.share_lock_tenant(v_ctx.tenant_id);
+  PERFORM 1
+     FROM authz.memberships AS m
+    WHERE m.tenant_id = v_ctx.tenant_id
+      AND m.id IN (v_ctx.assignment_id, p_reviewer_id)
+    ORDER BY m.id
+      FOR SHARE;
+$new$;
+  v_definition TEXT;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef('tenant_guard.save_expense_program(uuid,uuid,bigint,text,date,uuid,text,text,uuid,uuid)'::REGPROCEDURE);
+
+  IF pg_catalog.length(v_definition)
+       - pg_catalog.length(pg_catalog.replace(v_definition, v_old, ''))
+     <> pg_catalog.length(v_old) THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.save_expense_program';
+  END IF;
+
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new || v_old);
+END;
+$patch$;
 
 CREATE FUNCTION tenant_guard.read_own_expenses(
   p_tenant_id UUID,
@@ -929,6 +988,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_reviewer_id UUID;
   v_entity_id UUID;
   v_newest RECORD;
   v_earlier RECORD;
@@ -951,6 +1011,29 @@ BEGIN
     RAISE EXCEPTION 'expense_claim_invalid'
       USING ERRCODE = '22023';
   END IF;
+
+  -- Both memberships together, in ID order, as the command that ends somebody's
+  -- access locks them. So neither waits for the other in a circle.
+  PERFORM private.share_lock_tenant(v_ctx.tenant_id);
+  SELECT v.reviewer_assignment_id
+    INTO v_reviewer_id
+    FROM private.expense_claims AS c
+    JOIN private.expense_program_versions AS v
+      ON v.tenant_id = c.tenant_id
+     AND v.legal_entity_id = c.legal_entity_id
+     AND v.version = private.expense_program_version_on(
+           c.tenant_id, c.legal_entity_id,
+           (pg_catalog.clock_timestamp()
+             AT TIME ZONE private.expense_program_time_zone(c.tenant_id, c.legal_entity_id))::DATE)
+   WHERE c.tenant_id = v_ctx.tenant_id
+     AND c.id = p_claim_id;
+
+  PERFORM 1
+     FROM authz.memberships AS m
+    WHERE m.tenant_id = v_ctx.tenant_id
+      AND m.id IN (v_ctx.assignment_id, v_reviewer_id)
+    ORDER BY m.id
+      FOR SHARE;
 
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.submit_own');
   PERFORM 1
@@ -1064,13 +1147,16 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'blocked', 'reason', 'day_is_not_covered');
   END IF;
 
+  -- Already locked, unless the setup changed meanwhile. Then it is too late to
+  -- wait for another membership.
   PERFORM 1
      FROM authz.memberships AS m
     WHERE m.tenant_id = v_ctx.tenant_id
       AND m.id = v_route.reviewer_assignment_id
-      FOR SHARE;
+      FOR SHARE SKIP LOCKED;
 
-  IF private.expense_reviewer_problem(v_ctx.tenant_id, v_entity_id, v_route.reviewer_assignment_id) IS NOT NULL THEN
+  IF NOT FOUND
+     OR private.expense_reviewer_problem(v_ctx.tenant_id, v_entity_id, v_route.reviewer_assignment_id) IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'blocked', 'reason', 'nobody_can_review');
   END IF;
 
@@ -1405,12 +1491,13 @@ BEGIN
      AND rm.id = page.reviewer_assignment_id
     LEFT JOIN LATERAL (
       SELECT record.security_level, record.public_alias
-        FROM public.account_links AS al
+        FROM pg_catalog.unnest(private.person_logins(rm.user_id)) AS login(user_id)
+        JOIN public.account_links AS al
+          ON al.tenant_id = rm.tenant_id
+         AND al.user_id = login.user_id
         JOIN public.parties AS record
           ON record.tenant_id = al.tenant_id
          AND record.id = al.party_id
-       WHERE al.tenant_id = rm.tenant_id
-         AND al.user_id = ANY (private.person_logins(rm.user_id))
        ORDER BY (record.security_level IN ('standard', 'sensitive')) IS TRUE, record.public_alias
        LIMIT 1
     ) AS rp ON TRUE;

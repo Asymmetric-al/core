@@ -435,6 +435,52 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("refuses a payment above what one record or one expense can hold, in plain words and with no effect", async () => {
+      await inTx(db, async () => {
+        const org = await claimOrg(db);
+        const first = await approvedExpense(db, org);
+        const second = await approvedExpense(db, org);
+        await handedOver(db, org, [first.amountId, second.amountId]);
+        const most = Number.MAX_SAFE_INTEGER;
+        const tooMuch = { outcome: "blocked", reason: "too_large" };
+
+        for (const overpaidMinor of [0, most]) {
+          await expect(
+            record(
+              db,
+              org.finance,
+              paying(
+                org,
+                { [first.amountId]: most, [second.amountId]: most },
+                { overpaidMinor },
+              ),
+            ),
+          ).resolves.toEqual(tooMuch);
+        }
+
+        await expect(paymentRows(db, org.tenant)).resolves.toEqual([
+          1, 2, 1, 2, 0, 0,
+        ]);
+
+        await recorded(
+          db,
+          org.finance,
+          paying(
+            org,
+            { [first.amountId]: most },
+            { overpaidMinor: most - 13_742 },
+          ),
+        );
+        await expect(
+          record(
+            db,
+            org.finance,
+            paying(org, { [first.amountId]: 1 }, { overpaidMinor: 1 }),
+          ),
+        ).resolves.toEqual(tooMuch);
+      });
+    });
+
     it("refuses amounts that are not whole, not positive, twice there or in disguise", async () => {
       await inTx(db, async () => {
         const org = await claimOrg(db);

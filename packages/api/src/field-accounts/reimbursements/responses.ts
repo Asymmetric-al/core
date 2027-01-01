@@ -24,6 +24,8 @@ const BLOCKED: Record<ReimbursementBlock, string> = {
     "Money of this payment came back. If that was also a mistake, correct the returned payment first.",
   already_recorded:
     "This is already recorded: a payment to this person, or money that came back from this payment, has this reference. If this is another one, give it its own reference.",
+  too_large:
+    "These amounts are too large to record. Nothing was saved. Check them, then try again.",
 };
 
 const DAY = new Intl.DateTimeFormat("en-US", {

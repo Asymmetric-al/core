@@ -333,7 +333,7 @@ function Reimbursements() {
         </Section>
         <Section
           title="Ready for external processing"
-          description="Approved, and not handed over yet. Choose the expenses to hand over together."
+          description="Approved, and not handed over yet. Choose the expenses to hand over together. An approval can’t be taken back yet, so don’t hand over an amount that your organization’s card already paid."
           query={ready}
           shown={isReady.length}
           empty="Nothing is ready."

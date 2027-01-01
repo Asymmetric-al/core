@@ -83,6 +83,11 @@ describe("the reimbursements", () => {
     show();
 
     const ready = await amountIn(READY, "Ana Ruiz Corner Hardware");
+    expect(
+      (await section(READY)).getByText(
+        /An approval can’t be taken back yet, so don’t hand over an amount that your organization’s card already paid\./u,
+      ),
+    ).toBeTruthy();
     expect(ready.getByText("$137.42")).toBeTruthy();
     expect(ready.getByText("March 9, 2027")).toBeTruthy();
     expect(ready.getByText("Quiet Org Inc.")).toBeTruthy();

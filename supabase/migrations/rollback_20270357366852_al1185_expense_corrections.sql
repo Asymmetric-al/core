@@ -370,12 +370,13 @@ BEGIN
      AND rm.id = page.reviewer_assignment_id
     LEFT JOIN LATERAL (
       SELECT record.security_level, record.public_alias
-        FROM public.account_links AS al
+        FROM pg_catalog.unnest(private.person_logins(rm.user_id)) AS login(user_id)
+        JOIN public.account_links AS al
+          ON al.tenant_id = rm.tenant_id
+         AND al.user_id = login.user_id
         JOIN public.parties AS record
           ON record.tenant_id = al.tenant_id
          AND record.id = al.party_id
-       WHERE al.tenant_id = rm.tenant_id
-         AND al.user_id = ANY (private.person_logins(rm.user_id))
        ORDER BY (record.security_level IN ('standard', 'sensitive')) IS TRUE, record.public_alias
        LIMIT 1
     ) AS rp ON TRUE;

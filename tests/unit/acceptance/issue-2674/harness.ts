@@ -10,6 +10,7 @@
  */
 import { isObject } from "../../helpers/workflow-values";
 import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
+import { filesFrom } from "../issue-1133/field-files";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -45,7 +46,12 @@ const DONOR_MOVES_NEWEST_FIRST = [
   "20270357366801_al2671_donor_account_move.sql",
 ];
 
+const EXPENSE_CLAIMS_NEWEST_FIRST = filesFrom(
+  "20270357366850_al1184_expense_claims.sql",
+).toReversed();
+
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  ...EXPENSE_CLAIMS_NEWEST_FIRST,
   ...DONOR_MOVES_NEWEST_FIRST,
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
@@ -83,6 +89,8 @@ const undoAndRedo = (newestFirst: readonly string[]) => ({
     .map((file) => migrationBody(`supabase/migrations/${file}`))
     .join("\n"),
 });
+
+export const expenseClaims = undoAndRedo(EXPENSE_CLAIMS_NEWEST_FIRST);
 
 export const donorMoves = undoAndRedo(DONOR_MOVES_NEWEST_FIRST);
 

@@ -141,6 +141,7 @@ export const reimbursementBlockSchema = z.enum([
   "more_than_paid",
   "returned_already",
   "already_recorded",
+  "too_large",
 ]);
 
 export type ReimbursementBlock = z.infer<typeof reimbursementBlockSchema>;
