@@ -498,7 +498,14 @@ export function sendDocumentSave(
         keepSavedForm(key, savedAt, command.sentForm);
       }
 
-      const isOver = isSettled || read?.response.status === 413;
+      const restoreRefused =
+        command.menuRestore &&
+        read &&
+        [400, 404, 423].includes(read.response.status) &&
+        !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
+
+      const isOver =
+        isSettled || restoreRefused || read?.response.status === 413;
 
       if (command !== wanted && isOver && !(await sameSave(command, wanted))) {
         settleEarlierSave(key);
@@ -510,12 +517,7 @@ export function sendDocumentSave(
         refuseLoadedSave(key, stale);
       }
 
-      if (
-        command.menuRestore &&
-        read &&
-        [400, 404, 423].includes(read.response.status) &&
-        !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
-      ) {
+      if (restoreRefused) {
         dismissRestoreRefusal(key, attempt);
       } else {
         settle(result);
