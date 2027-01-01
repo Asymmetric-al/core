@@ -41,7 +41,7 @@ Run one story against a migrated database of your own:
 TENANT_GUARD_IT_ADMIN_DATABASE_URL=postgresql://… bunx vitest run tests/unit/acceptance/issue-2682/banquet-seat.realstack.acceptance.test.ts
 ```
 
-In CI the job `migrate-program-6` runs every file of this folder.
+In CI the six `migrate-program` jobs share the files of this folder.
 
 ## One gift through every surface
 
