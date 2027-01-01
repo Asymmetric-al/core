@@ -257,7 +257,16 @@ describe.skipIf(!ADMIN_URL)(
 
           const steady = (who: typeof finance, query: Record<string, string>) =>
             steadiest(
-              () => measured(who, query),
+              async () => {
+                const page = await measured(who, query);
+
+                expect(
+                  page.history,
+                  `reads no posted gift: ${page.detail}`,
+                ).toBe(0);
+
+                return page;
+              },
               (page) => page.buffers,
             );
 
@@ -287,9 +296,6 @@ describe.skipIf(!ADMIN_URL)(
         const before = requiredFixture(small[n]);
 
         expect(page.rows, label).toHaveLength(50);
-        expect(page.history, `${label} reads no posted gift: ${detail}`).toBe(
-          0,
-        );
         expect(before.indexes, `${label}: ${before.detail}`).toContain(
           page.index,
         );
