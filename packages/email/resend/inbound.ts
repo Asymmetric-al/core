@@ -1,6 +1,8 @@
+import { z } from "zod";
+
 import { RESEND_ERROR_CODES, RESEND_LIMITS } from "../constants";
 import { extractResendErrorDetails, mapResendErrorCode } from "./errors";
-import { asIdString, asString, extractRows, isJsonRecord } from "./json";
+import { asIdString, asString, isJsonRecord } from "./json";
 import { collectResendPages } from "./pagination";
 import { createResendClientInstance } from "./sdk";
 
@@ -244,6 +246,21 @@ export async function getReceivedEmail(
   };
 }
 
+const optionalText = z.string().optional().catch(undefined);
+
+const attachmentPage = z.object({
+  has_more: z.boolean(),
+  data: z.array(
+    z.object({
+      id: z.string().trim().min(1),
+      filename: z.string().catch("attachment"),
+      content_type: optionalText,
+      download_url: z.string().trim().min(1),
+      expires_at: optionalText,
+    }),
+  ),
+});
+
 export async function listReceivedEmailAttachments(
   apiKey: string,
   emailId: string,
@@ -257,10 +274,18 @@ export async function listReceivedEmailAttachments(
   const resend = createResendClientInstance(apiKey);
 
   const listed = await collectResendPages({
-    fetchPage: (cursor) =>
-      resend.emails.receiving.attachments.list({ emailId, ...cursor }),
-    rowsOf: (data) => extractRows(data),
-    idOf: (row) => asIdString(row.id),
+    fetchPage: async (cursor) => {
+      const answer = await resend.emails.receiving.attachments.list({
+        emailId,
+        ...cursor,
+      });
+
+      const page = attachmentPage.safeParse(answer.data);
+
+      return { data: page.data ?? null, error: answer.error };
+    },
+    rowsOf: ({ data }): ResendReceivedAttachment[] => data,
+    idOf: ({ id }) => id,
     maxPages: RESEND_LIMITS.maxReceivedAttachmentListPages,
   });
 
@@ -274,24 +299,16 @@ export async function listReceivedEmailAttachments(
     };
   }
 
-  if (!listed.complete) {
+  if (
+    !listed.complete ||
+    new Set(listed.rows.map(({ id }) => id)).size !== listed.rows.length
+  ) {
     return {
       success: false,
-      error: "Attachment listing stopped before Resend reported completion",
+      error: "Resend did not list every attachment in full",
       errorCode: RESEND_ERROR_CODES.UNKNOWN,
     };
   }
 
-  const rows = listed.rows.map((row): ResendReceivedAttachment => ({
-    id: asString(row.id) ?? "",
-    filename: asString(row.filename) ?? "attachment",
-    content_type: asString(row.content_type) ?? undefined,
-    download_url: asString(row.download_url) ?? "",
-    expires_at: asString(row.expires_at) ?? undefined,
-  }));
-
-  return {
-    success: true,
-    data: rows.filter((attachment) => attachment.id && attachment.download_url),
-  };
+  return { success: true, data: listed.rows };
 }
