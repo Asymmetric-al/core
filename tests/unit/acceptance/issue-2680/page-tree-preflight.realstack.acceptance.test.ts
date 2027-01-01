@@ -57,6 +57,7 @@ test.skipIf(!ADMIN_URL)(
           site,
           kind: "page",
           path: "/old-place",
+          body: { buttonHref: "/retired" },
         });
 
         const page = await db.query<{ doc_id: string }>(
@@ -70,6 +71,7 @@ test.skipIf(!ADMIN_URL)(
           kind: "page",
           path,
           pageId: z.guid().parse(page.rows[0]?.doc_id),
+          body: { buttonHref: "/missing" },
         });
       }
 
@@ -118,6 +120,11 @@ test.skipIf(!ADMIN_URL)(
           [site],
         );
 
+      await db.query(
+        "insert into cms.pages(id,tenant,site_id,title,slug,family,_status) values($1,$2,$3,'Incomplete','incomplete','standard','draft')",
+        [randomUUID(), tenant, site],
+      );
+
       const before = await rows();
       const sql = readFileSync("scripts/cms/lib/page-tree-claims.sql", "utf-8");
 
@@ -143,11 +150,25 @@ test.skipIf(!ADMIN_URL)(
 
       expect(report.exitCode).toBe(1);
       expect(report.message).toContain("Stop");
+      expect(report.blocking).toContainEqual(
+        expect.objectContaining({
+          site,
+          path: "/incomplete",
+          reason: "missing latest version",
+        }),
+      );
+      expect(report.blocking).toContainEqual(
+        expect.objectContaining({ site, path: "/missing", kind: "literal" }),
+      );
+      expect(report.unassigned).toContainEqual(
+        expect.objectContaining({ site, path: "/retired", kind: "literal" }),
+      );
       expect(report.totals.total).toBe(report.claims.length);
       expect(
         report.totals.mapped +
           report.totals.retired +
           report.totals.quarantined +
+          report.totals.unassigned +
           report.totals.external +
           report.totals.mail +
           report.totals.phone +
@@ -173,12 +194,12 @@ test.skipIf(!ADMIN_URL)(
       expect(claims.filter((row) => row.path === "/old-place")).toEqual([
         expect.objectContaining({
           kind: "release",
-          disposition: "quarantined",
+          disposition: "unassigned",
           reason: "disputed history",
         }),
         expect.objectContaining({
           kind: "release",
-          disposition: "quarantined",
+          disposition: "unassigned",
           reason: "disputed history",
         }),
       ]);

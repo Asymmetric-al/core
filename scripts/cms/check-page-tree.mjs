@@ -35,6 +35,7 @@ const inventorySchema = z.object({
       page: z.string().nullable(),
       path: z.string().nullable(),
       live: z.boolean(),
+      archived: z.boolean().default(false),
       known: z.boolean(),
       issue: z.string().nullable(),
     }),
@@ -133,6 +134,10 @@ function quarantine(reason) {
   return { disposition: "quarantined", reason };
 }
 
+function unassigned(reason) {
+  return { disposition: "unassigned", reason };
+}
+
 function mapped(reason, page) {
   return { disposition: "mapped", reason, page };
 }
@@ -165,7 +170,7 @@ function classifyRoute(row, route) {
   }
 
   if (route.history.size > 1) {
-    return quarantine("disputed history");
+    return unassigned("disputed history");
   }
 
   if (
@@ -203,6 +208,8 @@ function referenceDisposition(row, pages, targets) {
     return quarantine(row.issue ?? "unknown site or locale");
   }
 
+  const unresolved = row.archived && !row.live ? unassigned : quarantine;
+
   const href =
     row.kind === "legacy" ? row.path : sanitizePublicCmsHref(row.path);
 
@@ -213,7 +220,7 @@ function referenceDisposition(row, pages, targets) {
 
     return samePage && pages.has(key(row, row.page))
       ? mapped("page reference", row.page)
-      : quarantine("unresolved menu page");
+      : unresolved("unresolved menu page");
   }
 
   if (
@@ -258,7 +265,7 @@ function referenceDisposition(row, pages, targets) {
   const owner = targets.get(key(row, path));
 
   if (!owner || row.retired || (row.page && row.page !== owner)) {
-    return quarantine("unresolved or conflicting destination");
+    return unresolved("unresolved or conflicting destination");
   }
 
   return mapped("exact address", owner);
@@ -282,6 +289,7 @@ export function reconcilePageTree(input, extra = []) {
     mapped: 0,
     retired: 0,
     quarantined: 0,
+    unassigned: 0,
     external: 0,
     mail: 0,
     phone: 0,
@@ -376,6 +384,8 @@ export function reconcilePageTree(input, extra = []) {
     pages: inventory.pages,
     counts: Object.fromEntries(counts),
     totals: { ...totals, total },
+    blocking: claims.filter((claim) => claim.disposition === "quarantined"),
+    unassigned: claims.filter((claim) => claim.disposition === "unassigned"),
     claims,
   };
 }

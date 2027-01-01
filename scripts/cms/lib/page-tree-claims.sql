@@ -4,6 +4,7 @@ WITH drafts AS (
          v.id AS version, coalesce(v.version_slug, p.slug) AS slug,
          CASE
            WHEN p.id IS NULL THEN 'missing page'
+           WHEN v.id IS NULL THEN 'missing latest version'
            WHEN count(*) OVER (PARTITION BY p.id) > 1 THEN 'multiple latest versions'
            WHEN v.id IS NOT NULL AND (v.version_tenant IS DISTINCT FROM p.tenant
                                   OR v.version_site_id IS DISTINCT FROM p.site_id)
@@ -22,37 +23,37 @@ WITH drafts AS (
      AND h.status = 'live' AND h.path IS NOT DISTINCT FROM r.path
 ), documents AS (
   SELECT tenant, site_id AS site, 'en' AS locale, 'page:' || id AS source,
-         jsonb_build_array(layout,content) AS body, false AS menu
+         jsonb_build_array(layout,content) AS body, false AS menu, false AS live, false AS archived
     FROM cms.pages
   UNION ALL
   SELECT version_tenant, version_site_id, 'en', 'version:' || id,
-         jsonb_build_array(version_layout,version_content), false
+         jsonb_build_array(version_layout,version_content), false, false, false
     FROM cms._pages_v WHERE latest
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'release:' || id, body, doc_kind = 'navigation'
+  SELECT tenant_id::text, site_id, locale, 'release:' || id, body, doc_kind = 'navigation', live, NOT live
     FROM releases
-), claims(tenant,site,locale,kind,source,page,path,live,issue) AS (
+), claims(tenant,site,locale,kind,source,page,path,live,issue,archived) AS (
   SELECT tenant, site, 'en', 'draft', coalesce(version,page)::text, page::text,
-         CASE WHEN slug = 'home' THEN '/' ELSE '/' || slug END, false, issue
+         CASE WHEN slug = 'home' THEN '/' ELSE '/' || slug END, false, issue, false
     FROM drafts
   UNION ALL
   SELECT DISTINCT tenant, site, 'en', 'stored', page::text, page::text,
-         CASE WHEN stored = 'home' THEN '/' ELSE '/' || stored END, false, NULL
+         CASE WHEN stored = 'home' THEN '/' ELSE '/' || stored END, false, NULL, false
     FROM drafts WHERE stored IS NOT NULL AND stored IS DISTINCT FROM slug
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'release', id::text, doc_id::text, path, live, NULL
+  SELECT tenant_id::text, site_id, locale, 'release', id::text, doc_id::text, path, live, NULL, false
     FROM releases WHERE doc_kind = 'page'
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'head', id::text, doc_id::text, path, true, 'unmatched live head'
+  SELECT tenant_id::text, site_id, locale, 'head', id::text, doc_id::text, path, true, 'unmatched live head', false
     FROM public.site_release_heads h WHERE status = 'live'
      AND NOT EXISTS (SELECT FROM releases r WHERE r.id = h.release_id AND r.live)
   UNION ALL
   SELECT n.tenant, n.site_id, 'en', 'menu', i.id, i.page_id::text, nullif(i.href,''), false,
-         CASE WHEN i.page_id IS NOT NULL AND nullif(i.href,'') IS NOT NULL THEN 'multiple menu targets' END
+         CASE WHEN i.page_id IS NOT NULL AND nullif(i.href,'') IS NOT NULL THEN 'multiple menu targets' END, false
     FROM cms.navigation_items i LEFT JOIN cms.navigation n ON n.id = i._parent_id
   UNION ALL
   SELECT d.tenant, d.site, d.locale, 'literal',
-         d.source || ':' || link.ordinal, NULL, link.entry ->> 'value', false, NULL
+         d.source || ':' || link.ordinal, NULL, link.entry ->> 'value', d.live, NULL, d.archived
     FROM documents d
     CROSS JOIN LATERAL jsonb_path_query(d.body,
       'strict $.** ? (@.type() == "object").keyvalue() ? (@.key like_regex "^(primaryCtaHref|buttonHref|href|url)$" && @.value.type() == "string")')
@@ -60,7 +61,7 @@ WITH drafts AS (
    WHERE NOT d.menu
   UNION ALL
   SELECT d.tenant, d.site, d.locale, 'menu', d.source || ':' || link.ordinal,
-         link.entry ->> 'pageId', link.entry ->> 'href', false, NULL
+         link.entry ->> 'pageId', link.entry ->> 'href', d.live, NULL, d.archived
     FROM documents d
     CROSS JOIN LATERAL jsonb_path_query(d.body,
       'strict $.** ? (@.type() == "object") ? (exists (@.href) || exists (@.pageId))')

@@ -187,14 +187,21 @@ URLs and query strings stay out of the report. Matching is exact within each
 tenant, website and locale. A mapped claim records ownership for review and
 grants no permission to serve or redirect it.
 
-- Exit 0 means all claims reconciled. Compare `pages` with the Page count and
-  `counts` by kind against the source inventory. Require mapped plus retired
-  plus quarantined to equal `totals.total` and the number of claims.
-- Exit 1 means stop. Review every quarantined source with its owner. If two
-  drafts claim one address with no live owner, both need review. Resolve draft
-  names and links through the owning editor, never by row age or ID. Escalate
-  disputed history to the release owner and leave it unassigned. Do not edit
-  releases or choose a redirect. Repeat the paused check after any correction.
+Compare `pages` with the Page count and `counts` by kind with the source
+inventory. The disposition counts in `totals` must sum to `totals.total` and
+the length of `claims`. External websites, email, telephone, same-page
+fragments and fixed screens count separately. Internal links are matched
+without queries or fragments.
+
+- Exit 0 means no blocking findings. Keep the full `unassigned` list with
+  the report. It includes disputed history with no live owner and unresolved
+  links in past releases. Leave those claims unassigned. Never edit immutable
+  releases or infer a redirect.
+- Exit 1 means stop. The full `blocking` list contains the quarantined claims.
+  Resolve competing drafts, multiple live owners, unknown scope, missing or
+  conflicting latest versions and broken links in current drafts, menus or
+  live releases. Correct names and links through the owning editor or publish
+  a corrected release. Never choose by row age or ID. Repeat the paused check.
 - Exit 2 means the inventory could not be proved. Check the target, read
   privileges, migration state and input file. An incomplete report cannot
   authorize an upgrade.

@@ -217,3 +217,47 @@ test("accounts for non-page links and matches only the address of an internal pa
     reconcilePageTree({ ...inventory, claims, total: claims.length }).exitCode,
   ).toBe(1);
 });
+
+test("lists disputed history and past release links separately from problems to resolve", () => {
+  const history = { ...draft, kind: "release", path: "/old" };
+
+  const link = {
+    ...draft,
+    kind: "literal",
+    source: "release:old:1",
+    path: "/gone",
+    page: null,
+    archived: true,
+  };
+
+  const claims = [
+    draft,
+    { ...draft, page: rival, path: "/rival", source: rival },
+    history,
+    { ...history, source: "other release", page: rival },
+    link,
+    { ...link, kind: "menu", source: "release:old:2", page: other },
+  ];
+
+  const inspect = () =>
+    reconcilePageTree({ ...inventory, pages: 2, total: claims.length, claims });
+
+  const clear = inspect();
+
+  expect(clear.exitCode).toBe(0);
+  expect(clear.unassigned).toHaveLength(4);
+  expect(clear.blocking).toHaveLength(0);
+
+  claims.push(
+    { ...link, archived: false, source: "version:1" },
+    { ...link, archived: false, kind: "menu", source: "current" },
+    { ...link, archived: false, live: true, source: "release:live:1" },
+    { ...link, known: false, source: "release:unknown:1" },
+  );
+
+  const blocked = inspect();
+
+  expect(blocked.exitCode).toBe(1);
+  expect(blocked.unassigned).toEqual(clear.unassigned);
+  expect(blocked.blocking).toHaveLength(4);
+});
