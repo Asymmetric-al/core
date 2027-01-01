@@ -26,11 +26,8 @@ import { ReceivingSection } from "./receiving/receiving-section";
 import { useReceiving } from "./receiving/use-receiving";
 import { toResendConnectPayload } from "./resend-form-schema";
 import type { ResendConnectFormValues } from "./resend-form-schema";
-import {
-  ResendConnectedView,
-  ResendDisconnectedView,
-  ResendTestDialog,
-} from "./resend-sections";
+import { ResendConnectedView, ResendDisconnectedView } from "./resend-sections";
+import { ResendTestDialog } from "./resend-test-dialog";
 import { useResendConnectForm, useResendTestForm } from "./use-resend-forms";
 
 import type {
