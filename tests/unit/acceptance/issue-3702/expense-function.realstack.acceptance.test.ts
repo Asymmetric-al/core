@@ -60,6 +60,10 @@ import {
   LOCKS_MIGRATION,
   MISSIONARY_MIGRATION,
 } from "./missionary-gifts-harness";
+import {
+  filesFrom as fieldFilesFrom,
+  newestFirst,
+} from "../issue-1133/field-files";
 import { filesFrom } from "./books-files";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
@@ -1009,8 +1013,10 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
       MISSIONARY_MIGRATION,
       DISPUTE_FUND_MIGRATION,
       LOCKS_MIGRATION,
-      ...filesFrom(STEPS_MIGRATION),
-      LIVE_BALANCE_MIGRATION,
+      ...newestFirst(
+        filesFrom(STEPS_MIGRATION),
+        fieldFilesFrom(LIVE_BALANCE_MIGRATION),
+      ).toReversed(),
     ];
 
     const laterAgain = LATER.map(sqlOf);

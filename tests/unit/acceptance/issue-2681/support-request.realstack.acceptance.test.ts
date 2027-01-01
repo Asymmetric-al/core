@@ -467,6 +467,26 @@ describe.skipIf(!ADMIN_URL)(
       await expect(requestsOf()).resolves.toStrictEqual([{ id }]);
     });
 
+    it("doesn't count a person who is no longer an agent as cover", async () => {
+      await desks.agent(desk.ben, desk.tenant);
+      await expect(record(desk.ben)).resolves.toMatch(/^request-/);
+      await ask(desk.admin, "set_support_agent", {
+        p_tenant_id: desk.tenant,
+        p_request_id: randomUUID(),
+        p_user_id: desk.ana.login,
+        p_active: "false",
+      });
+      await expect(
+        rowsOf(
+          "SELECT user_id FROM private.support_inbox_cover WHERE inbox_id = $1",
+          [desk.inbox],
+        ),
+      ).resolves.toStrictEqual([{ user_id: desk.ana.login }]);
+      await expect(record(desk.ben)).rejects.toMatchObject({
+        code: "request_inbox_uncovered",
+      });
+    });
+
     it("leaves no way for email into an inbox without an address", async () => {
       await addInbox(desk.admin, "Phone", [desk.ana]);
 

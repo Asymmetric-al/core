@@ -13,7 +13,9 @@ import { Designations } from "./designations";
 import { Entries } from "./entries";
 import { NATIVE_WORDS } from "./native-words";
 import { Periods } from "./periods";
+import { RefundReleases } from "./refund-releases";
 import { Releases } from "./releases";
+import { Restrictions } from "./restrictions";
 import { ChartStatus, useChart } from "./use-chart";
 
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
@@ -50,8 +52,10 @@ export function StartedBooks({ canManage }: { canManage: boolean }) {
         <>
           <StillToDecide policy={chart.policy} />
           <Releases legalEntityId={chart.legalEntityId} />
+          <RefundReleases legalEntityId={chart.legalEntityId} />
           <Periods canManage={canManage} />
           <Entries chart={chart} canManage={canManage} />
+          <Restrictions chart={chart} canManage={canManage} />
           <Accounts chart={chart} canManage={canManage} />
           <BooksFunds funds={chart.funds} />
           <Designations chart={chart} canManage={canManage} />

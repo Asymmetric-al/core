@@ -73,11 +73,27 @@ function findingsByLine({ findings }: OpeningReview) {
   return found;
 }
 
-function Lasting({ line: { perpetual, endsOn } }: { line: OpeningReviewLine }) {
-  if (endsOn !== null) {
+function Lasting({
+  line: { perpetual, endsOn, dateAlone = null },
+}: {
+  line: OpeningReviewLine;
+}) {
+  if (endsOn !== null && dateAlone === null) {
     return (
       <>
+        , with <Day on={endsOn} /> as its last day
+      </>
+    );
+  }
+
+  if (endsOn !== null) {
+    return dateAlone ? (
+      <>
         , until <Day on={endsOn} />
+      </>
+    ) : (
+      <>
+        , until it’s spent and <Day on={endsOn} /> has passed
       </>
     );
   }

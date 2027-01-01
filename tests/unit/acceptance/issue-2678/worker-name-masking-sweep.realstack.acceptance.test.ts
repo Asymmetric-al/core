@@ -1160,6 +1160,14 @@ const SERVES_NO_WORKER_NAME = {
     "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), and a bank's own words about payments of about the same amount; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
+  "tenant_guard.read_bank_reconciliations(uuid,uuid)":
+    "the bank accounts, ledger accounts and reconciliations of a legal entity, and the login name of the staff member who changed each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)":
+    "a reconciliation's sums, a bank's own words about the payments of a proposal, what staff wrote in the lines of the books and about open items, the login names of the staff members who worked on it, and the names of funds that have no worker (funds_missionary_kind_check); staff who may open Accounting only (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_bank_reconciliation_list(uuid,uuid,uuid,text,boolean,bigint,date,date,integer,integer)":
+    "a bank's own words about each payment, and what staff wrote in the lines of the books and about open items; staff who may open Accounting only (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)":
+    "the dates, amounts and references a finished reconciliation held, what staff wrote in its open entries, the login name of the staff member who finished it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
@@ -1168,12 +1176,22 @@ const SERVES_NO_WORKER_NAME = {
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
     "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
+  "tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)":
+    "what restrictions hold and what is due, why something is not released with the login name of the staff member who said so, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_restriction_evidence(uuid,uuid,uuid,uuid,integer)":
+    "posted expenses and assets, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
+  "tenant_guard.preview_restriction_release(uuid,uuid,jsonb)":
+    "a release that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
+  "tenant_guard.post_restriction_release(uuid,uuid,jsonb,text,uuid,uuid)":
+    "ids and why a release would be refused; the names of its accounts and funds only go into the digest it compares",
   "private.native_shared_cost_left(uuid,uuid,bigint,date)":
     "shared costs not yet divided, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
     "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_release_review(uuid,uuid,date,uuid)":
     "months, gifts by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1062)",
+  "tenant_guard.read_accounting_refund_review(uuid,uuid,date,uuid,jsonb)":
+    "months, refunds by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1091)",
   "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
     "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
   "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
@@ -1189,7 +1207,7 @@ const SERVES_NO_WORKER_NAME = {
     "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
     "for an agent, what read_accounting_report_gaps answers its owner: counts",
-  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
+  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid,jsonb)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",

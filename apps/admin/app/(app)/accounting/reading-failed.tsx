@@ -43,3 +43,5 @@ export function ReadingFailed({
     </Alert>
   );
 }
+
+export const STILL_THE_LAST = "That couldn’t load. This is what you saw before";

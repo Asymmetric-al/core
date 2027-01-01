@@ -4,6 +4,8 @@ import { z } from "zod";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { logApiError } from "../../shared/http-errors";
 
+import { BALANCE_IS_RECONCILED, reconciledWords } from "./reconciled-balance";
+
 import type { PolicyBlock } from "./answer";
 import type { StepFailed } from "./service";
 import type { ChangeResult } from "./service-answers";
@@ -46,14 +48,19 @@ function loggedFailure(
 export const failed = (operation: string, cause: unknown, message: string) =>
   loggedFailure(operation, cause, 503, "unavailable", message);
 
-export const notSaved = (operation: string, cause: unknown) =>
-  loggedFailure(
-    operation,
-    cause,
-    409,
-    "not_saved",
-    "This try couldn’t be finished and saved nothing. Check the page, then try again.",
-  );
+export function notSaved(operation: string, cause: unknown) {
+  const reconciled = reconciledWords(cause);
+
+  return reconciled === null
+    ? loggedFailure(
+        operation,
+        cause,
+        409,
+        "not_saved",
+        "This try couldn’t be finished and saved nothing. Check the page, then try again.",
+      )
+    : refuse(422, BALANCE_IS_RECONCILED, reconciled);
+}
 
 export function scopeOf(search: URLSearchParams) {
   const names = [...search.keys()];

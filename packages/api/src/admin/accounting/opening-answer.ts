@@ -36,6 +36,7 @@ export const OPENING_FINDINGS = [
   "difference_without_reason",
   "purpose_missing",
   "duration_missing",
+  "date_effect_missing",
   "perpetual_with_end",
   "restriction_ended",
   "evidence_unknown",

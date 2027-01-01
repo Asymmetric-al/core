@@ -14,6 +14,7 @@ import {
   CORRECTION_WORDS,
   KIND_WORDS,
   ORIGIN_OPTIONS,
+  SOURCE_WORDS,
   expenseWords,
 } from "./entries-words";
 import { EntryPage } from "./entry-page";
@@ -27,7 +28,7 @@ import {
 } from "./use-entries";
 import { usePeriods } from "./use-periods";
 
-import type { EntryFilters } from "./accounting-api";
+import type { EntryFilters, EntryToPost } from "./accounting-api";
 import type { Choice } from "./choice-field";
 import type { Writing } from "./entry-form";
 
@@ -168,7 +169,8 @@ function EntryRow({
       </div>
       {entry.source ? (
         <p className="text-muted-foreground">
-          From a gift in release {entry.source.releaseSequence}
+          From a {SOURCE_WORDS[entry.source.event]} in release{" "}
+          {entry.source.releaseSequence}
         </p>
       ) : null}
       {entry.reason ? (
@@ -199,7 +201,7 @@ export function Entries({
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
   const [filters, setFilters] = useState<EntryFilters>({});
-  const [unanswered] = useState(unansweredPostings);
+  const [unanswered] = useState(unansweredPostings<EntryToPost>);
   const { legalEntityId } = chart;
   const reading = useEntries({ legalEntityId }, filters);
   const { first, entries } = reading;
