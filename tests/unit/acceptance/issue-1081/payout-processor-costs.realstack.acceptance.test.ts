@@ -292,7 +292,99 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     registerHistoricalReturnTests(returns);
     registerReturnClassificationTests(returns);
 
-    it("holds an embedded cost on a payout for review without counting the debit as a fee", async () => {
+    it("counts what the provider keeps for a payout, and never the money that the payout moves", async () => {
+      const paid = payout({ amount: 1000 });
+
+      const withFee = (type: string) =>
+        component({
+          ...debitOf(paid),
+          fee: 50,
+          net: -1050,
+          fee_parts: [{ amount: 50, currency: "usd", type }],
+        });
+
+      const ofItsOwn = component({
+        ...ownFee(75, nowSeconds() - DAY),
+        source_id: paid.id,
+        source_kind: "payout",
+      });
+
+      const debit = withFee("stripe_fee");
+      await keep({ components: [debit, ofItsOwn], payouts: [] });
+      await expect(readCosts([debit.id, ofItsOwn.id])).resolves.toMatchObject([
+        { state: "cost", cost_role: "processor_fee", cost_minor: 50 },
+        { state: "cost", cost_role: "processor_fee", cost_minor: 75 },
+      ]);
+
+      await keep({ components: [withFee("future")], payouts: [] });
+      await expect(readCosts([debit.id])).resolves.toMatchObject([
+        { state: "unknown_part", cost_minor: null },
+      ]);
+    });
+
+    it("takes a tax of a payout as a cost, and never a payment that names a payout as its source", async () => {
+      const paid = payout({ amount: 1000 });
+
+      const ofThePayout = {
+        source_id: paid.id,
+        source_kind: "payout",
+      } as const;
+
+      const tax = component({
+        ...ownFee(15, nowSeconds() - DAY),
+        ...ofThePayout,
+        type: "tax_fee",
+        reporting_category: "tax",
+      });
+
+      const charge = component(ofThePayout);
+      await keep({ components: [tax, charge], payouts: [] });
+      await expect(readCosts([tax.id, charge.id])).resolves.toMatchObject([
+        { state: "cost", class: "tax", cost_minor: 15 },
+        { state: "transfer_conflict", cost_minor: null },
+      ]);
+    });
+
+    it("judges the parts of a payout's fee also when they add up to nothing", async () => {
+      const evened = component({
+        ...debitOf(payout({ amount: 1000 })),
+        fee_parts: [
+          { amount: 50, currency: "usd", type: "stripe_fee" },
+          { amount: -50, currency: "usd", type: "tax" },
+        ],
+      });
+
+      await keep({ components: [evened], payouts: [] });
+      await expect(readCosts([evened.id])).resolves.toMatchObject([
+        { state: "mixed_signs", fee: 0, cost_minor: null },
+      ]);
+    });
+
+    it("counts what the provider keeps on the movement of a listed payout, whose list then differs", async () => {
+      const gift = component();
+      const paid = payout({ amount: gift.net });
+
+      const debit = component({
+        ...debitOf(paid),
+        fee: 50,
+        net: -paid.amount - 50,
+        fee_parts: [{ amount: 50, currency: "usd", type: "stripe_fee" }],
+      });
+
+      await keep({
+        components: [debit, gift],
+        payouts: [paid],
+        members: { [paid.id]: [debit, gift] },
+      });
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        payout: { state: "differs" },
+      });
+      await expect(readCosts([debit.id])).resolves.toMatchObject([
+        { state: "cost", cost_minor: 50 },
+      ]);
+    });
+
+    it("counts only the embedded fee when the payout debit is net of that fee", async () => {
       const paid = payout({ amount: 1000 });
 
       const debit = component({
@@ -305,7 +397,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await keep({ components: [debit], payouts: [] });
 
       await expect(readCosts([debit.id])).resolves.toMatchObject([
-        { state: "transfer_conflict", cost_minor: null },
+        { state: "cost", cost_role: "processor_fee", cost_minor: 50 },
       ]);
     });
 

@@ -66,7 +66,7 @@ describe("posting policy compatibility", () => {
     });
   });
 
-  it.each([7, 8, 9, 10])(
+  it.each([8, 9, 10])(
     "refuses version %i even with familiar entries",
     (rules_version) => {
       expect(

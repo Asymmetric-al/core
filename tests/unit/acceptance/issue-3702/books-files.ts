@@ -16,6 +16,12 @@ const FILES = [
   "20270357366842_al1051_change_of_books.sql",
   "20270357366843_al3702_processor_fees.sql",
   "20270357366844_al3702_disputes.sql",
+  "20270357366890_al3702_payouts.sql",
+  "20270357366891_al3702_payouts_month_end.sql",
+  "20270357366892_al3702_payouts_by_balance.sql",
+  "20270357366893_al3702_payout_own_costs.sql",
+  "20270357366908_al3702_hard_close.sql",
+  "20270357366909_al3702_year_end_close.sql",
   CLEARER_DOORWAY_MIGRATION,
 ] as const;
 

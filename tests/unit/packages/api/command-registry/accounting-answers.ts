@@ -31,6 +31,7 @@ const REPORT = {
   ...PLACE,
   first_month: "2026-01-01",
   last_month: "2026-02-01",
+  period_revision: 4,
   mark: { entry_id: "ffffffff-0000-4000-8000-000000000001", entries: 2 },
   cash_definition: "accepted",
   roles: [{ account_role: "bank", account_class: "asset" }],
@@ -89,6 +90,7 @@ const GAPS = {
   shared_cost_month_starts: ["2026-02-01", "2026-01-01"],
   more_shared_cost_months: true,
   fees_not_released: 7,
+  payouts_not_released: 8,
   activity_location: "not_decided",
 };
 
@@ -160,7 +162,7 @@ export const RECORDED: readonly Recorded[] = [
     "found",
     says(REPORT),
     200,
-    '{"state":"found","report":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","openingDate":"2026-01-01","months":[{"periodStart":"2026-01-01","periodEnd":"2026-01-31","fiscalYearStart":"2026-01-01","state":"soft_closed","outOfDate":false},{"periodStart":"2026-02-01","periodEnd":"2026-02-28","fiscalYearStart":"2026-01-01","state":"open","outOfDate":true}],"currency":"usd","firstMonth":"2026-01-01","lastMonth":"2026-02-01","mark":{"entryId":"ffffffff-0000-4000-8000-000000000001","entries":2},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","accountRole":"bank","number":"1000","name":"Checking","retired":false}],"funds":[{"fundId":"eeeeeeee-0000-4000-8000-000000000001","name":"General","closed":false},{"fundId":"eeeeeeee-0000-4000-8000-000000000002","name":null,"closed":true}],"designations":[{"designationId":"dddddddd-0000-4000-8000-000000000001","name":"Building","amountCents":150050}],"figures":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","fundId":"eeeeeeee-0000-4000-8000-000000000001","donorRestriction":"not_applicable","expenseFunction":null,"beforeCents":1050,"debitCents":2075,"creditCents":310}]}}',
+    '{"state":"found","report":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","openingDate":"2026-01-01","months":[{"periodStart":"2026-01-01","periodEnd":"2026-01-31","fiscalYearStart":"2026-01-01","state":"soft_closed","outOfDate":false},{"periodStart":"2026-02-01","periodEnd":"2026-02-28","fiscalYearStart":"2026-01-01","state":"open","outOfDate":true}],"currency":"usd","firstMonth":"2026-01-01","lastMonth":"2026-02-01","periodRevision":4,"mark":{"entryId":"ffffffff-0000-4000-8000-000000000001","entries":2},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","accountRole":"bank","number":"1000","name":"Checking","retired":false}],"funds":[{"fundId":"eeeeeeee-0000-4000-8000-000000000001","name":"General","closed":false},{"fundId":"eeeeeeee-0000-4000-8000-000000000002","name":null,"closed":true}],"designations":[{"designationId":"dddddddd-0000-4000-8000-000000000001","name":"Building","amountCents":150050}],"figures":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","fundId":"eeeeeeee-0000-4000-8000-000000000001","donorRestriction":"not_applicable","expenseFunction":null,"beforeCents":1050,"debitCents":2075,"creditCents":310}]}}',
   ),
   report(
     "before opening",
@@ -204,7 +206,7 @@ export const RECORDED: readonly Recorded[] = [
     "found",
     says(GAPS),
     200,
-    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","currency":"usd","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"sharedCostMonthStarts":["2026-02-01","2026-01-01"],"moreSharedCostMonths":true,"feesNotReleased":7,"activityLocation":"not_decided"}}',
+    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","currency":"usd","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"sharedCostMonthStarts":["2026-02-01","2026-01-01"],"moreSharedCostMonths":true,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
   ),
   gaps(
     "books not started",
