@@ -45,8 +45,8 @@ deleted within 30 days, except what law requires to be kept. So for both provide
 - At the disconnect, Core stops at once, revokes the access and deletes the keys.
 - Within 30 days, Core deletes everything that came from the provider: company
   details, lists of accounts and classes, and texts read back.
-- Core keeps its own record: what it sent, when, the entry's number, and that the
-  entry agreed.
+- Core keeps its own record: what it sent, the entry's number, the time, the result
+  "agreed", and a fingerprint of what it read. It does not keep the provider's text.
 
 The provider evidence that this record preserves after a disconnect is Core's own
 record in the last point, and not the provider's data.

@@ -39,28 +39,37 @@ fees and payouts, except that a payout in Xero has no entry from Core (rule 3).
 
 The owner decided the recipe. The rules below are how Core applies it.
 
-1. **Gifts, refunds and disputes, and fees.** One summary entry for each release,
-   kind and calendar month. Gifts are gross for each Fund, and fees are their own
-   expense. The other side is the account **Stripe balance**, a current asset that
-   serves as the clearing account. An entry never covers two months. Its date is the
-   last day of that month that the release covers.
+1. **Gifts, refunds and disputes, and fees.** One summary entry for each release and
+   kind. Gifts are gross for each Fund, and fees are their own expense. The other side
+   is the account **Stripe balance**, a current asset that serves as the clearing
+   account. One release covers one calendar month, so no entry covers two. The entry's
+   date is the last day that the release covers.
 2. **Payouts in QuickBooks Online.** One entry for each payout, never summed. It
-   debits the real bank account and credits Stripe balance, with the amount and the
-   day of the bank line, so that QuickBooks can suggest the match. A failed payout
-   is its own entry the other way.
+   debits the real bank account and credits Stripe balance with the exact amount, so
+   that QuickBooks can suggest the match. Its date is the arrival day that Stripe
+   names (the UTC date of `arrival_date`). Core sends it once Stripe says that the
+   payout is paid, and does not wait for bank evidence. A failed payout is its own
+   entry the other way.
 3. **Payouts in Xero.** Core sends no entry. The bookkeeper's bank line, coded to
    Stripe balance, is the entry. Setup names that bank line as the posting owner of
    payouts, and the month's page lists the expected deposits with day and amount. An
    entry from Core as well would count the payout twice.
 4. **What is between two months stays in Stripe balance.** So instant payouts,
    payouts by hand and a payout over the end of a month need no special case. The
-   page shows what the account should hold at the end of the month.
+   page shows what the account should hold at the end of the month: the money at the
+   processor and the payouts on their way to the bank.
 5. **Every entry names its release, month and number** in `DocNumber` (QuickBooks
    Online) or `Narration` (Xero) and links to the release in Core. No entry holds a
    donor's name.
 6. **Too many lines** are split by whole Funds, and each part balances by itself.
 7. **No fallback.** Work that cannot be compiled waits with a reason. Core never
    switches silently to another object.
+8. **A lost answer never books twice.** Core looks for the entry first and keeps the
+   key of the first attempt as long as the provider honors it. When the facts stay
+   unclear, a person decides.
+
+Only fund summary is offered for online giving until another grain has its own
+certified recipe.
 
 ## What stays
 
@@ -91,6 +100,7 @@ in the month it was given.
   must consent again.
 - A journal line has no place for a Product or Service, and in Xero none for a
   Contact. A Carrier Plan that relies on them needs another carrier for online giving.
+  This is to be confirmed in the sandbox.
 - A connector or a person who already books online giving must stop at the cutover.
 - Neither provider publishes a largest number of journal lines, so the limit must be
   measured.

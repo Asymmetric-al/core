@@ -90,7 +90,8 @@ carrier, falls back to Journal Entry, or changes delivery lanes silently.
 For online giving `JournalEntry` is the certified standard recipe, so sending one is
 not a fallback. The sentence above still bars switching to a Journal Entry when
 another recipe fails. A journal line has no place for a Product or Service, so an
-Item-led plan needs another carrier for online giving.
+Item-led plan needs another carrier for online giving (to be confirmed in the
+sandbox).
 
 Direct execution is operation-granular, idempotent, ambiguity-safe, and
 evidence-always. Stable provider request identifiers, deterministic references,

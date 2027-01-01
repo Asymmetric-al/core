@@ -69,7 +69,8 @@ For online giving `ManualJournal` is the certified standard recipe. Before, it w
 exceptional accountant-adjustment recipe only, and that family stays separate. Core
 sends no journal for a payout: the bookkeeper's bank line, coded to the clearing
 account, is its entry. A journal line has no place for an Item or a Contact, so a plan
-that relies on them needs another carrier for online giving.
+that relies on them needs another carrier for online giving (to be confirmed in the
+sandbox).
 
 Each plan exposes a derived **Xero Tracking Budget**: active and archived
 category and option counts, current role usage, the provider's recommended

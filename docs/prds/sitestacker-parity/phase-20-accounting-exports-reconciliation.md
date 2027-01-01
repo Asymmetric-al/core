@@ -1670,8 +1670,11 @@ rollback/kill switches.
   authorization epoch monotonically.
 - Different-organization selection routes to prospective replacement and
   cannot repair the old destination silently.
-- Local quarantine blocks new calls immediately while existing artifacts and
-  historical readbacks remain accessible to authorized users.
+- Local quarantine blocks new calls immediately while existing artifacts remain
+  accessible to authorized users. Of historical readbacks Core keeps what it sent,
+  the entry's number, the time, the result "agreed", and a fingerprint of what it
+  read. Everything that came from the provider is deleted within 30 days (working
+  default, to be confirmed by a lawyer before the first real customer).
 
 ### AC20-06 - Posting setup preserves tenant flexibility
 
