@@ -3,6 +3,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { shownAlerts } from "../../helpers/shown-alerts";
 import {
   closeStudio,
@@ -28,6 +29,9 @@ import {
 const KEY = "x-asym-web-studio-save-key";
 const BASE = "x-asym-web-studio-loaded-at";
 const MINUTES = 60_000;
+
+const PAUSED =
+  "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
 
 let network: ReturnType<typeof connectStudio>;
 let isOnline = true;
@@ -156,6 +160,32 @@ describe("FR-88: when a retry is sent", () => {
     await pass(300);
     expect(button.isConnected).toBe(false);
     expect(document.activeElement).toBe(field("title"));
+  });
+
+  it("keeps the keyboard on Try again when a Save from there fails, and says so each time", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503);
+    await typeAndWait("One");
+    await pass(3 * MINUTES);
+    const button = screen.getByRole("button", { name: "Try again" });
+    field("title").focus();
+    button.focus();
+
+    for (const saves of [7, 8]) {
+      const words = screen.getByText(PAUSED, { selector: '[role="alert"] *' });
+      const heard = observeAnnouncements();
+      fireEvent.keyDown(button, { key: "s", code: "KeyS", ctrlKey: true });
+      fireEvent.keyUp(button, { key: "s", code: "KeyS" });
+      await pass(300);
+      heard.disconnect();
+      expect(network.saves).toHaveLength(saves);
+      expect(document.activeElement).toBe(button);
+      expect(words.isConnected).toBe(false);
+      expect(heard.messages).toEqual([
+        `${PAUSED}Trying…`,
+        `${PAUSED}Try again`,
+      ]);
+    }
   });
 
   it("tries once after the last marked field is corrected during a pause, then pauses again on failure", async () => {

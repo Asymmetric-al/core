@@ -31,9 +31,11 @@ const SPOKEN_WHILE_PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
 
 function PausedSaveNotice({
+  attempt,
   isTrying,
   onTryAgain,
 }: {
+  attempt: number;
   isTrying: boolean;
   onTryAgain: () => void;
 }) {
@@ -65,7 +67,7 @@ function PausedSaveNotice({
     >
       <Alert variant="warning">
         <AlertDescription>
-          {SAVE_PAUSED_MESSAGE}
+          <span key={attempt}>{SAVE_PAUSED_MESSAGE}</span>
           <Button
             type="button"
             size="sm"
@@ -188,7 +190,7 @@ export function DocumentSaveAnnouncer({
   if (outcome.kind === "paused" && documentId) {
     return (
       <PausedSaveNotice
-        key={status.lastExplicit}
+        attempt={status.lastExplicit}
         isTrying={status.inFlight.size > 0}
         onTryAgain={() => askForRetry(loadedSaveKey("pages", documentId))}
       />
