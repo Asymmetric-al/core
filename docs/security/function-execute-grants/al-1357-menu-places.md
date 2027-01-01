@@ -5,7 +5,7 @@
 | `public.web_studio_menu_placements(uuid, uuid, uuid)`       | DEFINER  | `postgres` (owner), `authenticated` |
 | `public.web_studio_links_to_page(uuid, uuid, uuid, text[])` | DEFINER  | `postgres` (owner), `authenticated` |
 
-Migration `20270357366846_al1357_menu_places.sql` replaces the body of `web_studio_menu_placements`. Its signature, owner and grants stay the same. It still requires Web Studio editing rights in the current organization and a website of that organization.
+Migration `20270357366866_al1357_menu_places.sql` replaces the body of `web_studio_menu_placements`. Its signature, owner and grants stay the same. It still requires Web Studio editing rights in the current organization and a website of that organization.
 
 For live menus, the database returns the menu ID, purpose and body with links to the selected page marked and page IDs removed. A typed top-level link to a closed fund can still carry its label with an empty address. The reader in `packages/api/src/cms/publish/reads.ts` applies the public website’s display rules and drops that link before reporting the page’s places. Rollback restores the answer that holds menu IDs only. The editor treats that answer as a failed check.
 
