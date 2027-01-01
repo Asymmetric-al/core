@@ -147,6 +147,33 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     }
   });
 
+  it.each([
+    ["older", "ffffffff-ffff-ffff-ffff", 1],
+    ["equally recent", "00000000-0000-0000-0000", 0],
+  ] as const)(
+    "uses only the newest placement when an %s version is also marked latest",
+    async (_, prefix, seconds) => {
+      const { id: siteId } = await s.site(tenant);
+      const parent = await s.page(tenant, siteId);
+      const peer = await s.page(tenant, siteId);
+      const child = await s.page(tenant, siteId, { parentPage: parent.id });
+
+      await s.owner.query(
+        `insert into cms._pages_v(id,parent_id,version_tenant,version_site_id,version_slug,updated_at,latest)
+         select $2,parent_id,version_tenant,version_site_id,version_slug,updated_at - $3 * interval '1 second',true
+           from cms._pages_v where parent_id=$1 and latest`,
+        [child.id, `${prefix}-${child.id.slice(-12)}`, seconds],
+      );
+
+      await expect(
+        s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
+          siteId,
+          pages: pageOrder([peer.id, parent.id]),
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+    },
+  );
+
   it("rejects stale levels and positions, skips unchanged rows and accepts a retry", async () => {
     const { id: siteId } = await s.site(tenant);
     const a = await s.page(tenant, siteId);

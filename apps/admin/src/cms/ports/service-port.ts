@@ -177,8 +177,12 @@ export async function writeSitePageOrders(
     const level = await client.query<{ id: string; position: number | null }>(
       `SELECT p.id, o.position::float8 AS position
          FROM cms.pages p
-         JOIN cms._pages_v v ON v.parent_id=p.id AND v.latest
-           AND v.version_tenant=p.tenant AND v.version_site_id=p.site_id
+         JOIN LATERAL (
+           SELECT version_parent_page_id FROM cms._pages_v
+            WHERE parent_id=p.id AND latest
+              AND version_tenant=p.tenant AND version_site_id=p.site_id
+            ORDER BY updated_at DESC, id DESC LIMIT 1
+         ) v ON true
          LEFT JOIN cms.page_orders o ON o.page_id=p.id AND o.tenant=p.tenant
            AND o.site_id=p.site_id AND o.locale=$3
         WHERE p.tenant=$1 AND p.site_id=$2::uuid
