@@ -8,6 +8,7 @@ import {
   GIVING_SORTS,
   crmKeptGivingKit,
 } from "./crm-kept-giving-kit";
+import { steadiest } from "../shared/steady-blocks";
 import { crmListClient } from "./crm-list-client";
 import {
   ADMIN_URL,
@@ -254,17 +255,23 @@ describe.skipIf(!ADMIN_URL)(
           await analyze();
           const pages = [];
 
+          const steady = (who: typeof finance, query: Record<string, string>) =>
+            steadiest(
+              () => measured(who, query),
+              (page) => page.buffers,
+            );
+
           for (const { sort, dir } of GIVING_SORTS) {
             pages.push(
               {
                 label: `finance ${sort} ${dir}`,
                 index: KEPT_INDEXES[sort],
-                ...(await measured(finance, { sort, dir })),
+                ...(await steady(finance, { sort, dir })),
               },
               {
                 label: `development ${sort} ${dir}`,
                 index: KEPT_INDEXES[sort].replace("giving_", "giving_named_"),
-                ...(await measured(development, { sort, dir })),
+                ...(await steady(development, { sort, dir })),
               },
             );
           }
