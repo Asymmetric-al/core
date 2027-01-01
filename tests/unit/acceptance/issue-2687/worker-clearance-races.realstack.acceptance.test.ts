@@ -79,6 +79,124 @@ describe.skipIf(!ADMIN_URL)(
       return result;
     };
 
+    it("holds the emergency grant from the access check on, so that ending and reviewing it wait for the read", async () => {
+      const one = clearanceCalls(first, id);
+      const two = clearanceCalls(second, id);
+      const reader = await backendPid(first);
+      await first.query("begin");
+
+      const grant = grantId(
+        await one.must(one.people.finance, one.emergency(id.pK)),
+      );
+
+      await first.query("commit");
+      await first.query("begin");
+
+      const stopBetweenAccessCheckAndReadRecord =
+        "lock table private.party_restricted in access exclusive mode";
+
+      await observer.query("begin");
+      await observer.query(stopBetweenAccessCheckAndReadRecord);
+      const opening = one.reveal(one.people.finance, id.pK);
+
+      const whileReading = async () => {
+        try {
+          await waitsOn(observer, reader, await backendPid(observer));
+          await second.query("begin");
+          await second.query("set local lock_timeout = '250ms'");
+          const result = await two.ask(two.people.hr, two.end(grant));
+          await second.query("rollback");
+
+          return result;
+        } finally {
+          await observer.query("commit");
+        }
+      };
+
+      const early = await whileReading();
+      const opened = await opening;
+      await first.query("commit");
+      await second.query("begin");
+      await two.must(two.people.hr, two.end(grant));
+      await two.must(two.people.hr, two.review(grant));
+      await second.query("commit");
+
+      expect(early.code).toBe("55P03");
+      expect(opened.code).toBeNull();
+
+      const reads = await observer.query(
+        `select a.read_at < g.ended_at and a.read_at < g.reviewed_at as before_both
+           from private.sensitive_read_audit a
+           join authz.identity_access_grants g on g.id = a.grant_id
+          where a.grant_id = $1`,
+        [grant],
+      );
+
+      expect(reads.rows).toEqual([{ before_both: true }]);
+    });
+
+    it("refuses a reveal whose emergency grant ran out while it waited", async () => {
+      const one = clearanceCalls(first, id);
+      const two = clearanceCalls(second, id);
+      await first.query("begin");
+
+      const grant = grantId(
+        await one.must(one.people.finance, one.emergency(id.pV)),
+      );
+
+      await first.query("commit");
+
+      const late = await whileFirstHolds(
+        () =>
+          first.query(
+            `update authz.identity_access_grants
+                set requested_at = requested_at - interval '2 days', decided_at = decided_at - interval '2 days',
+                    granted_at = granted_at - interval '2 days', expires_at = expires_at - interval '2 days'
+              where id = $1`,
+            [grant],
+          ),
+        () => two.reveal(two.people.finance, id.pV),
+      );
+
+      expect(late.code).toBe("42501");
+
+      const reads = await observer.query(
+        "select 1 from private.sensitive_read_audit where grant_id=$1",
+        [grant],
+      );
+
+      expect(reads.rowCount).toBe(0);
+    });
+
+    it("refuses a reveal that waited for the emergency grant to end and be reviewed", async () => {
+      const one = clearanceCalls(first, id);
+      const two = clearanceCalls(second, id);
+      await first.query("begin");
+
+      const grant = grantId(
+        await one.must(one.people.finance, one.emergency(id.pV)),
+      );
+
+      await first.query("commit");
+
+      const late = await whileFirstHolds(
+        async () => {
+          await one.must(one.people.hr, one.end(grant));
+          await one.must(one.people.hr, one.review(grant));
+        },
+        () => two.reveal(two.people.finance, id.pV),
+      );
+
+      expect(late.code).toBe("42501");
+
+      const reads = await observer.query(
+        "select 1 from private.sensitive_read_audit where grant_id=$1",
+        [grant],
+      );
+
+      expect(reads.rowCount).toBe(0);
+    });
+
     it("one of two simultaneous decisions wins and the other is told the request is no longer open", async () => {
       const grant = await asked(id.pK);
       const one = clearanceCalls(first, id);

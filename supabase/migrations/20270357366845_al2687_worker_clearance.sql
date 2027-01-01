@@ -1380,6 +1380,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_grant_id UUID;
+  v_expires_at TIMESTAMPTZ;
   v_basis TEXT;
   v_reason TEXT;
   v_party_id UUID;
@@ -1392,10 +1393,15 @@ BEGIN
     v_basis := 'clearance';
   ELSE
     v_grant_id := tenant_guard.live_identity_grant(v_ctx.tenant_id, v_ctx.assignment_id, p_party_id);
-    SELECT g.grant_type INTO v_basis
+    SELECT g.grant_type, g.expires_at INTO v_basis, v_expires_at
       FROM authz.identity_access_grants AS g
-     WHERE g.tenant_id = v_ctx.tenant_id AND g.id = v_grant_id;
-    IF v_basis IS NULL THEN
+     WHERE g.tenant_id = v_ctx.tenant_id
+       AND g.id = v_grant_id
+       AND g.membership_id = v_ctx.assignment_id
+       AND g.party_id = p_party_id
+       AND g.state = 'granted'
+       FOR SHARE OF g;
+    IF NOT FOUND OR v_expires_at <= pg_catalog.clock_timestamp() THEN
       PERFORM tenant_guard.require_security_clearance(v_ctx);
       RAISE EXCEPTION 'tenant_guard: the access to this identity has just changed' USING ERRCODE = '42501';
     END IF;
