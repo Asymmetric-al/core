@@ -29,6 +29,7 @@ import {
   WEB_STUDIO_LOADED_AT_HEADER,
   EDITING_MOVED_CODE,
   EDITING_MOVED_MESSAGE,
+  PAGE_OPEN_IN_ANOTHER_TAB,
   pageVersionSave,
   sameInstant,
 } from "../stale-document";
@@ -1751,7 +1752,12 @@ export async function checkEditorLease(
     (lease.generation > 0 &&
       req.headers.get(LOCK_GENERATION_HEADER) !== String(lease.generation))
   ) {
-    throw new APIError(EDITING_MOVED_MESSAGE, 409, {
+    const message =
+      document.collection === "pages"
+        ? PAGE_OPEN_IN_ANOTHER_TAB
+        : EDITING_MOVED_MESSAGE;
+
+    throw new APIError(message, 409, {
       ...document,
       code: EDITING_MOVED_CODE,
       loadedAt: req.headers.get(WEB_STUDIO_LOADED_AT_HEADER),

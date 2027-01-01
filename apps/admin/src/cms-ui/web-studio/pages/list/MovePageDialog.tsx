@@ -28,6 +28,7 @@ import {
 import {
   sameInstant,
   staleDocumentAnswer,
+  PAGE_OPEN_IN_ANOTHER_TAB,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../../cms/stale-document";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
@@ -429,7 +430,16 @@ export function MovePageDialog({
 
     setSaving(false);
 
-    if (response.status === 409 && staleDocumentAnswer.parse(body)) {
+    const conflict =
+      response.status === 409 ? staleDocumentAnswer.parse(body) : null;
+
+    if (conflict?.code === "editing_moved") {
+      setError(PAGE_OPEN_IN_ANOTHER_TAB);
+
+      return;
+    }
+
+    if (conflict) {
       setStaleConflict(true);
       setError(
         "Somebody else saved this page since you opened the list. Reload the list and try again.",

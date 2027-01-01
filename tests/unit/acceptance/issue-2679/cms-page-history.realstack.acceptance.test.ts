@@ -320,6 +320,37 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     await expect(latest(id)).resolves.toEqual(before);
   });
 
+  it("explains an editing tab on a page command sent from the list", async () => {
+    const { id } = await s.page(tenant, site);
+    await enterPage(ana, id, randomUUID());
+    const before = await latest(id);
+
+    const reply = await s.restAs(
+      ana,
+      "PATCH",
+      `/web-studio/api/pages/${id}?draft=true&depth=0`,
+      { parentPage: null },
+      {
+        headers: {
+          [loaded]: before.saved.toISOString(),
+          [editorCall]: `${randomUUID()}:1`,
+        },
+      },
+    );
+
+    expect(reply.status).toBe(409);
+    expect(reply.json).toMatchObject({
+      errors: [
+        {
+          message:
+            "You have this page open for editing in another tab. Save and close it there, then try again.",
+          data: { code: "editing_moved" },
+        },
+      ],
+    });
+    await expect(latest(id)).resolves.toEqual(before);
+  });
+
   it("shows a second tab who holds the page after a first autosave", async () => {
     const { id } = await s.page(tenant, site);
     const tab = randomUUID();

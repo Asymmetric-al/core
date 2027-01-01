@@ -4,6 +4,9 @@ export const WEB_STUDIO_LOADED_AT_HEADER = "x-asym-web-studio-loaded-at";
 
 export const EDITING_MOVED_CODE = "editing_moved";
 
+export const PAGE_OPEN_IN_ANOTHER_TAB =
+  "You have this page open for editing in another tab. Save and close it there, then try again.";
+
 export const EDITING_MOVED_MESSAGE =
   "Editing moved to another tab. Your unsaved changes are still here. Compare or copy them before you reload.";
 

@@ -1168,6 +1168,41 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       await expect(moveDialog.getByRole("alert")).toContainText(refusal);
       await expect(focusedDialog).toBeVisible();
 
+      await page.route(
+        moveEndpoint,
+        async (route) => {
+          const opened = route.request().headers()[
+            "x-asym-web-studio-loaded-at"
+          ];
+
+          await route.fulfill({
+            status: 409,
+            json: {
+              errors: [
+                {
+                  message: "Editing moved",
+                  data: {
+                    code: "editing_moved",
+                    collection: "pages",
+                    id: childId,
+                    loadedAt: opened,
+                    savedAt: opened,
+                  },
+                },
+              ],
+            },
+          });
+        },
+        { times: 1 },
+      );
+      await moveDialog.getByRole("button", { name: "Move page" }).click();
+      await expect(moveDialog.getByRole("alert")).toContainText(
+        "Save and close it there, then try again.",
+      );
+      await expect(
+        moveDialog.getByRole("button", { name: "Reload list" }),
+      ).toHaveCount(0);
+
       const moveRequests: string[] = [];
       let savedStatus = 0;
 

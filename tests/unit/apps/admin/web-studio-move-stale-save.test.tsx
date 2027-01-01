@@ -26,7 +26,11 @@ const PAGE_ID = "11111111-1111-4111-8111-111111111111";
 function StaleBannerProbe() {
   const stale = useStaleDocument();
 
-  return <p data-testid="stale-state">{stale ? stale.savedAt : "none"}</p>;
+  return (
+    <p data-testid="stale-state">
+      {stale && stale.code !== "locked" ? stale.savedAt : "none"}
+    </p>
+  );
 }
 
 function renderStudio(fetchMock: typeof fetch, children: ReactNode) {
@@ -128,6 +132,7 @@ async function moveToTopLevel(fetchMock: typeof fetch) {
       page={draft}
       pages={[draft]}
       onMoved={onMoved}
+      onReloadList={vi.fn<() => void>()}
       onClose={vi.fn<() => void>()}
     />,
   );
@@ -191,6 +196,36 @@ describe("page moves through the Studio save wrapper", () => {
         input instanceof Request ? input.method : init?.method,
       ),
     ).toEqual(["PATCH", "GET", "GET"]);
+  });
+
+  it("guides a move back to the editing tab without asking for a list reload", async () => {
+    const network = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        {
+          errors: [
+            {
+              message: "Editing moved",
+              data: {
+                code: "editing_moved",
+                collection: "pages",
+                id: PAGE_ID,
+                loadedAt: draft.updatedAt,
+                savedAt: draft.updatedAt,
+              },
+            },
+          ],
+        },
+        { status: 409 },
+      ),
+    );
+
+    const { dialog, onMoved } = await moveToTopLevel(network);
+    expect(dialog.getByRole("alert").textContent).toContain(
+      "You have this page open for editing in another tab. Save and close it there, then try again.",
+    );
+    expect(dialog.queryByText(/Somebody else saved/)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Reload list" })).toBeNull();
+    expect(onMoved).not.toHaveBeenCalled();
   });
 
   it("keeps the lock-wait refusal visible when the original draft is unchanged", async () => {
