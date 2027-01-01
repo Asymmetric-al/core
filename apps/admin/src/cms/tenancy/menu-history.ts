@@ -70,10 +70,10 @@ export const prepareMenuRestore: CollectionBeforeOperationHook = async (
   const rows = await readMenuHistory(
     req.payload,
     { tenantId: actor.tenantId, siteId, menuId: id },
-    restoreVersion,
+    { version: restoreVersion },
   );
 
-  const selected = rows?.find((row) => row.id === restoreVersion)?.selected;
+  const selected = rows?.[0]?.selected;
 
   if (!selected || selected.purpose !== menu?.purpose) {
     throw new NotFound(req.t);

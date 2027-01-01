@@ -821,8 +821,8 @@ async function history() {
   await expect(
     s.service.readMenuHistory(s.payload, menuScope),
   ).resolves.toMatchObject(
-    Array.from({ length: 103 }, (_, index) => ({
-      title: String(index < 101 ? index : index + 248),
+    Array.from({ length: 20 }, (_, index) => ({
+      title: String(index),
     })),
   );
 }

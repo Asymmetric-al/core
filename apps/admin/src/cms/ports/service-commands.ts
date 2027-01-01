@@ -4,7 +4,7 @@ export const MAX_BULK_MOVE_ITEMS = budgetLimit("folder.moveItems");
 
 export const SERVICE_LIMITS = {
   orderPages: budgetLimit("studio.sitePages"),
-  historyPageSize: 20,
+  historyPageSize: budgetLimit("history.pageRows"),
   receiptKey: 36,
   receiptBytes: 65_536,
   editorKey: 512,
@@ -13,7 +13,7 @@ export const SERVICE_LIMITS = {
   referenceIds: 10_000,
   filterBytes: 1_048_576,
   matches: 2,
-  protectedVersions: 100_000,
+  protectedVersions: budgetLimit("history.protectedVersions"),
   pruneVersions: budgetLimit("history.batchRows"),
   pruneThreshold: budgetLimit("history.pruneAbove"),
   keepVersions: budgetLimit("history.keepVersions"),
@@ -545,7 +545,7 @@ export const SERVICE_COMMANDS = {
     collection: "menu_checkpoints",
     scope: "Organization and site of the readable menu",
     effect: "read",
-    input: "One menu and an optional version ID.",
+    input: `One menu ID and either one version ID or up to ${SERVICE_LIMITS.historyPageSize} entries, optionally before a saved time and version ID.`,
     expectedState: "The editor can read this menu on this site.",
     repeat: "Read only",
     retry: retryRead,

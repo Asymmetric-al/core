@@ -610,7 +610,10 @@ function History({
           Publication details are unavailable right now.
         </p>
       )}
-      {menu && first.liveBeforeHistory ? (
+      {menu &&
+      publicationKnown &&
+      query.data.pages.at(-1)?.liveBeforeHistory &&
+      !entries.some((item) => item.live) ? (
         <p>The live version is older than this history.</p>
       ) : null}
       {menu && entries.length === 0 ? (

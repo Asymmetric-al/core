@@ -77,6 +77,21 @@ test("refuses oversized metadata and protection lists before using a store", asy
   ).rejects.toBeInstanceOf(z.ZodError);
 });
 
+test("registers both history windows and the protection limit from the profile", async () => {
+  const { SERVICE_COMMANDS: commands } = await loadWithLimits(
+    [
+      ["history.pageRows", 13],
+      ["history.protectedVersions", 27],
+    ],
+    () => import("../../../apps/admin/src/cms/ports/service-commands"),
+  );
+
+  expect(commands.readMenuHistory.input).toContain("13 entries");
+  expect(commands.readPageHistory.input).toContain("13 entries");
+  expect(commands.pruneMenuVersions.input).toContain("27 protected dates");
+  expect(commands.prunePageVersions.input).toContain("27 protected IDs");
+});
+
 test("describes the active limits on folder moves and page history cleanup", async () => {
   const { SERVICE_COMMANDS: commands } = await loadWithLimits(
     [

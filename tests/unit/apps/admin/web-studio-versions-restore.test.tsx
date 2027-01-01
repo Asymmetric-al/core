@@ -2111,6 +2111,61 @@ test.each([
   },
 );
 
+test("checks the last menu batch for a live version older than history after a retry", async () => {
+  const cursor = `${OLDER},${VERSION}`;
+  let fail = true;
+
+  network.session = (path) => {
+    if (!path.endsWith("/menu-history")) {
+      return null;
+    }
+
+    const next = network.historyRequests.at(-1)?.get("before") === cursor;
+
+    if (next && fail) {
+      fail = false;
+
+      return new Response(null, { status: 503 });
+    }
+
+    return Response.json({
+      before: next ? null : cursor,
+      entries: [
+        {
+          id: next ? PERSON : VERSION,
+          title: next ? "Earlier menu" : "Recent menu",
+          by: null,
+          savedAt: OLDER,
+          cause: "Saved",
+          published: false,
+          live: false,
+          current: false,
+        },
+      ],
+      current: { updatedAt: OPENED },
+      selected: null,
+      publicationKnown: true,
+      liveBeforeHistory: next,
+    });
+  };
+
+  await openStudioEditor({ collection: "navigation" });
+  fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+  await pass(150);
+  expect(screen.queryByText(/older than this history/)).toBeNull();
+  const more = screen.getByRole("button", { name: "Show older versions" });
+  more.focus();
+  fireEvent.click(more);
+  await pass(100);
+  expect(screen.getByText(/couldn’t load older versions/)).toBeTruthy();
+  fireEvent.click(more);
+  await pass(150);
+  expect(screen.getByRole("button", { name: /Compare Earlier menu/ })).toBe(
+    document.activeElement,
+  );
+  expect(screen.getByText(/older than this history/)).toBeTruthy();
+});
+
 test("opens menu history, compares ordered links and restores through one checked save", async () => {
   menuAnswers();
   await openStudioEditor({ collection: "navigation" });

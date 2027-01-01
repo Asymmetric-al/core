@@ -285,6 +285,7 @@ export async function saveMenuSnapshot(
 const menuRows = z.array(
   z.object({
     id: z.guid(),
+    previous: z.guid().nullable(),
     saved: z.date(),
     title: z.string(),
     schema: z.string(),
@@ -308,29 +309,55 @@ const menuRows = z.array(
 export async function menuHistoryRows(
   pool: PgQueryPool,
   scope: MenuScope,
-  version?: string,
+  selection: HistorySelection = {},
 ) {
+  const { version, before } = selection;
+  const limit = z.int().positive().parse(SERVICE_LIMITS.historyPageSize);
+
   const { rows } = await pool.query(
-    `with versions as (select (array_agg(id order by cause in ('saved','restored') desc,created_at,id))[1] as id,
-      saved_at as saved,max(snapshot->>'label') as title,
-      max(actor::text) filter(where cause in ('saved','restored')) as author,
-      max(actor::text) filter(where cause='taken_over') as takeover,
-      bool_or(cause='before_restore') as before_restore,bool_or(cause='restored') as restored,
-      bool_or(cause='conflict') as conflict,
-      (jsonb_agg(snapshot) filter(where id=$4))[0] as selected
-    from cms.menu_checkpoints where menu_id=$1 and tenant=$2 and site_id=$3 and locale='en'
-    group by saved_at
-    )
-    select v.*,coalesce('Menu schema '||(c.snapshot->>'schemaVersion'),'Schema not recorded') as schema,
-      case when lag(v.id) over timeline is null then 'Earliest saved version'
-      else coalesce('Changed '||nullif(concat_ws(', ',
-        case when lag(v.title) over timeline is distinct from v.title then 'name' end,
-        case when lag(c.snapshot->'items') over timeline is distinct from c.snapshot->'items' then 'links' end
-      ),''),'Same menu content') end as summary
-    from versions v join cms.menu_checkpoints c on c.id=v.id
-    window timeline as (order by v.saved)
-    order by v.saved desc`,
-    [scope.menuId, scope.tenantId, scope.siteId, version ?? null],
+    `with times as materialized (
+       select distinct saved_at from cms.menu_checkpoints
+       where menu_id=$1 and tenant=$2 and site_id=$3 and locale='en'
+         and saved_at <= case when $4::uuid is null then coalesce($5::timestamptz,'infinity')
+           else (select saved_at from cms.menu_checkpoints
+                 where id=$4 and menu_id=$1 and tenant=$2 and site_id=$3 and locale='en') end
+       order by saved_at desc limit $7::int + 1 + ($5::timestamptz is not null)::int
+     ), versions as (
+       select t.saved_at as saved, v.* from times t cross join lateral (
+         select (array_agg(id order by cause in ('saved','restored') desc,created_at,id))[1] as id,
+           max(actor::text) filter(where cause in ('saved','restored')) as author,
+           max(actor::text) filter(where cause='taken_over') as takeover,
+           bool_or(cause='before_restore') as before_restore,bool_or(cause='restored') as restored,
+           bool_or(cause='conflict') as conflict
+         from cms.menu_checkpoints
+         where menu_id=$1 and tenant=$2 and site_id=$3 and locale='en' and saved_at=t.saved_at
+       ) v
+       where $5::timestamptz is null or (t.saved_at,v.id)<($5,$6::uuid)
+       order by t.saved_at desc limit $7+1
+     ), compared as (
+       select *,lead(id) over(order by saved desc) as previous from versions
+     )
+     select v.*,c.snapshot->>'label' as title,
+       case when v.id=$4 then c.snapshot end as selected,
+       coalesce('Menu schema '||(c.snapshot->>'schemaVersion'),'Schema not recorded') as schema,
+       case when p.id is null then 'Earliest saved version'
+       else coalesce('Changed '||nullif(concat_ws(', ',
+         case when p.snapshot->>'label' is distinct from c.snapshot->>'label' then 'name' end,
+         case when p.snapshot->'items' is distinct from c.snapshot->'items' then 'links' end
+       ),''),'Same menu content') end as summary
+     from compared v join cms.menu_checkpoints c on c.id=v.id
+     left join cms.menu_checkpoints p on p.id=v.previous
+     where $4::uuid is null or v.id=$4
+     order by v.saved desc limit $7`,
+    [
+      scope.menuId,
+      scope.tenantId,
+      scope.siteId,
+      version ?? null,
+      before?.[0] ?? null,
+      before?.[1] ?? null,
+      version ? 1 : limit,
+    ],
   );
 
   return menuRows.parse(rows);

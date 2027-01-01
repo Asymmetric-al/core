@@ -625,14 +625,19 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await db.query("begin");
       await db.query("set local search_path = ''");
       const before = await schema();
+      const historyBudget = "20270357366967_al1416_history_budget";
       const treeBudget = "20270357366966_al1416_folder_budget";
 
+      await db.query(migration("rollback_", historyBudget));
+      const withFolders = await schema();
       await db.query(migration("rollback_", treeBudget));
       const previous = await schema();
       await db.query(migration("rollback_"));
       await db.query(migration(""));
       await expect(schema()).resolves.toEqual(previous);
       await db.query(migration("", treeBudget));
+      await expect(schema()).resolves.toEqual(withFolders);
+      await db.query(migration("", historyBudget));
       await expect(schema()).resolves.toEqual(before);
       await db.query("rollback");
       const root = await publishPage(db, f, "about");

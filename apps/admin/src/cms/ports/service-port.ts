@@ -1881,11 +1881,11 @@ export async function recordMenuCheckpoint(
 export async function readMenuHistory(
   payload: PublishPayloadStore,
   scope: MenuScope,
-  version?: string,
+  selection?: HistorySelection,
 ) {
   const pool = readPayloadPgPool(payload);
 
-  return pool ? await menuHistoryRows(pool, scope, version) : null;
+  return pool ? await menuHistoryRows(pool, scope, selection) : null;
 }
 
 export async function pruneMenuVersions(

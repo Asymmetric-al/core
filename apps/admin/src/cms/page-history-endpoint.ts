@@ -179,7 +179,7 @@ export const pageHistoryEndpoint: Endpoint = {
 };
 
 const menuQuery = query
-  .pick({ version: true, currentOnly: true })
+  .pick({ version: true, currentOnly: true, before: true })
   .extend({ menu: z.guid() });
 
 export const menuHistoryEndpoint: Endpoint = {
@@ -209,13 +209,16 @@ export const menuHistoryEndpoint: Endpoint = {
     const session = await openCoreSession(req);
 
     const [rows, releases, staff] = await Promise.all([
-      readMenuHistory(req.payload, scope, version),
+      readMenuHistory(req.payload, scope, {
+        version,
+        before: input.data.before,
+      }),
       session && readMenuReleases(session.client, scope).catch(() => null),
       session &&
         readHistoryStaff(session.client, scope.tenantId).catch(() => null),
     ]);
 
-    const selected = rows?.find((row) => row.id === version)?.selected ?? null;
+    const selected = rows?.[0]?.selected ?? null;
 
     if (!rows || (version && !selected)) {
       throw new NotFound(req.t);
@@ -250,9 +253,18 @@ export const menuHistoryEndpoint: Endpoint = {
       };
     });
 
+    const last = rows.at(-1);
+
+    const before =
+      !version && last?.previous
+        ? `${last.saved.toISOString()},${last.id}`
+        : null;
+
     const liveSavedAt = releases?.liveSavedAt ?? null;
 
     const liveBeforeHistory =
+      !version &&
+      !before &&
       liveSavedAt !== null &&
       entries.every((entry) => Date.parse(entry.savedAt) > liveSavedAt);
 
@@ -261,6 +273,7 @@ export const menuHistoryEndpoint: Endpoint = {
         current,
         entries,
         selected,
+        before,
         publicationKnown: releases !== null,
         liveBeforeHistory,
       },

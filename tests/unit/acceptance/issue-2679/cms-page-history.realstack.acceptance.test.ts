@@ -569,6 +569,84 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     },
   );
 
+  it("pages a protected menu history without skipping a save or losing the preceding summary", async () => {
+    const menuSite = randomUUID();
+    await s.site(tenant, menuSite);
+    const person = { ...ana, selectedWebsite: menuSite };
+    const menu = await s.navigation(tenant, menuSite);
+    const scope = { tenantId: tenant, siteId: menuSite, menuId: menu.id };
+
+    await s.admin.query(
+      `insert into cms.menu_checkpoints (tenant,site_id,menu_id,saved_at,cause,snapshot)
+       select n.tenant,n.site_id,n.id,n.updated_at-i*interval '1 minute',event,
+         jsonb_build_object('schemaVersion',1,'label','Menu '||i,'purpose',n.purpose,'items','[]'::jsonb)
+       from cms.navigation n cross join generate_series(1,143) i
+       cross join unnest(array['saved','conflict']) event where n.id=$1`,
+      [menu.id],
+    );
+    await s.service.pruneMenuVersions(s.payload, scope, new Set());
+
+    const { rows } = await s.admin.query<{ id: string }>(
+      "select id from cms.menu_checkpoints where menu_id=$1 and cause='saved' order by saved_at desc",
+      [menu.id],
+    );
+
+    expect(rows).toHaveLength(143);
+    const url = `/web-studio/api/web-studio/menu-history?menu=${menu.id}`;
+    const first = await s.restAs(person, "GET", url);
+    expect(first.status).toBe(200);
+    const firstBatch = readHistoryEntries(first.json);
+    expect(firstBatch).toHaveLength(20);
+    expect(firstBatch.at(-1)).toMatchObject({
+      title: "Menu 20",
+      summary: "Changed name",
+    });
+    const cursor = readText(readColumn(first.json, "before"));
+    expect(cursor.split(",")[1]).toBe(rows[19]?.id);
+    const second = `${url}&before=${encodeURIComponent(cursor)}`;
+    const next = await s.restAs(person, "GET", second);
+    expect(readHistoryEntries(next.json)[0]).toMatchObject({
+      title: "Menu 21",
+    });
+    await expect(s.restAs(person, "GET", second)).resolves.toEqual(next);
+    const seen = firstBatch.map((row) => readRowId(row));
+    let batch = next;
+
+    for (let page = 2; page <= 8; page += 1) {
+      const entries = readHistoryEntries(batch.json);
+      expect(entries).toHaveLength(page === 8 ? 3 : 20);
+      seen.push(...entries.map((row) => readRowId(row)));
+      expect(entries.at(-1)).toMatchObject({
+        summary: page === 8 ? "Earliest saved version" : "Changed name",
+      });
+      const before = readColumn(batch.json, "before");
+
+      if (page < 8) {
+        batch = await s.restAs(
+          person,
+          "GET",
+          `${url}&before=${encodeURIComponent(readText(before))}`,
+        );
+      }
+    }
+
+    expect(readColumn(batch.json, "before")).toBeNull();
+    expect(seen).toEqual(rows.map(({ id }) => id));
+    const version = readRowId(rows[39]);
+    const selected = await s.restAs(person, "GET", `${url}&version=${version}`);
+    expect(selected.json).toMatchObject({
+      before: null,
+      entries: [{ id: version, title: "Menu 40", summary: "Changed name" }],
+      selected: { label: "Menu 40" },
+    });
+    await expect(
+      s.service.readMenuHistory(s.payload, scope, { version }),
+    ).resolves.toMatchObject([{ id: version, selected: { label: "Menu 40" } }]);
+    await expect(
+      s.restAs(person, "GET", `${url}&before=invalid`),
+    ).resolves.toMatchObject({ status: 404 });
+  });
+
   it("keeps menu versions private and appends a restored draft only once", async () => {
     const menu = await s.navigation(tenant, site, [
       {
