@@ -594,6 +594,88 @@ describe("PageStructureWorkspace", () => {
     return within(await screen.findByRole("menu"));
   }
 
+  it("checks publication once for at most 100 rows after typing on a 2,000-page site", async () => {
+    const id = (number: number) =>
+      `10000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+
+    const pages = [
+      { id: id(0), title: "Home", slug: "home", parentPage: null },
+      ...Array.from({ length: 25 }, (_, i) => ({
+        id: id(i + 1),
+        title: `Group ${i}`,
+        slug: `group-${i}`,
+        parentPage: id(0),
+      })),
+      ...Array.from({ length: 1974 }, (_, i) => ({
+        id: id(i + 26),
+        title: `${"xyz".slice(0, Math.max(0, 10 - (i % 79)))} Page ${i}`,
+        slug: `page-${i}`,
+        parentPage: id(1 + Math.floor(i / 79)),
+      })),
+    ];
+
+    const batches: number[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+
+      if (url.pathname.endsWith("/sites")) {
+        return Response.json({ sites: [{ id: "main", label: "Main" }] });
+      }
+
+      if (url.pathname.endsWith("/pages")) {
+        const page = Number(url.searchParams.get("page"));
+
+        return Response.json({
+          docs: pages.slice((page - 1) * 100, page * 100),
+          hasNextPage: page < 20,
+          nextPage: page + 1,
+        });
+      }
+
+      if (url.pathname.endsWith("/page-orders")) {
+        return Response.json({ docs: [], hasNextPage: false });
+      }
+
+      if (url.pathname.endsWith("/page-publication")) {
+        batches.push(url.searchParams.get("ids")?.split(",").length ?? 0);
+      }
+
+      return Response.json({ states: {}, paths: {}, visibility: {} });
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    await renderWorkspace(client);
+    const search = await screen.findByRole("searchbox");
+    await waitFor(() => expect(batches).toEqual([26]));
+    batches.length = 0;
+
+    for (const value of ["x", "xy", "xyz"]) {
+      fireEvent.change(search, { target: { value } });
+    }
+
+    expect(batches).toHaveLength(0);
+    await screen.findByText("200 pages found");
+    await waitFor(() => expect(batches).toEqual([100]));
+    expect(screen.getAllByRole("link")).toHaveLength(100);
+    expect(screen.getByText("112 remaining")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await waitFor(() => expect(batches).toEqual([100, 100]));
+    expect(screen.getByText("24 remaining")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await waitFor(() => expect(batches).toEqual([100, 100, 28]));
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Previous results" }));
+    expect(screen.getByText("24 remaining")).toBeTruthy();
+  });
+
   async function reorderUnderTeam() {
     const post = Promise.withResolvers<Response>();
     const started = Promise.withResolvers<boolean>();
@@ -1296,6 +1378,7 @@ describe("PageStructureWorkspace", () => {
         fireEvent.change(await screen.findByRole("searchbox"), {
           target: { value: "Alpha" },
         });
+        await screen.findByText("101 pages found");
       }
 
       fireEvent.click(
@@ -1343,7 +1426,7 @@ describe("PageStructureWorkspace", () => {
 });
 
 describe("PageStructureList", () => {
-  it("finds titles and full addresses under collapsed ancestors, counts only hits and restores the tree", () => {
+  it("finds titles and full addresses under collapsed ancestors, counts only hits and restores the tree", async () => {
     const people = ["North", "South"].map((title) => ({
       ...TEAM_PAGE,
       id: title,
@@ -1373,18 +1456,16 @@ describe("PageStructureList", () => {
       "Search by title or draft address",
     );
     fireEvent.change(search, { target: { value: " OFFICE " } });
-    expect(screen.getByText("2 pages found")).toBeTruthy();
+    await screen.findByText("2 pages found");
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(
       ["About", "Team", "North office", "South office"],
     );
     fireEvent.change(search, { target: { value: "/ABOUT/team/south" } });
-    expect(screen.getByText("1 page found")).toBeTruthy();
+    await screen.findByText("1 page found");
     expect(screen.queryByText("North office")).toBeNull();
     expect(screen.getByText("South office")).toBeTruthy();
     fireEvent.change(search, { target: { value: "nowhere" } });
-    expect(
-      screen.getByText("No matching titles or draft addresses"),
-    ).toBeTruthy();
+    await screen.findByText("No matching titles or draft addresses");
     expect(screen.queryAllByRole("link")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(document.activeElement).toBe(search);
@@ -1452,7 +1533,7 @@ describe("PageStructureList", () => {
     );
   });
 
-  it("paginates levels larger than 100 pages and keeps visible pages synced when the last page shrinks", () => {
+  it("paginates levels larger than 100 pages and keeps visible pages synced when the last page shrinks", async () => {
     const many: SitePageSummary[] = Array.from({ length: 101 }, (_, index) => ({
       id: `p-${index + 1}`,
       title: `Page ${String(index + 1).padStart(3, "0")}`,
@@ -1493,7 +1574,7 @@ describe("PageStructureList", () => {
     });
 
     fireEvent.change(search, { target: { value: "Page 001" } });
-    expect(screen.getByText("Page 001")).toBeTruthy();
+    await screen.findByText("Page 001");
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByText("Page 101")).toBeTruthy();
     expect(screen.queryByText("Page 001")).toBeNull();

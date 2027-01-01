@@ -79,6 +79,7 @@ function defaultLinkRenderer({ href, children, ...props }: StructureLinkProps) {
 }
 
 const LEVEL_PAGE_SIZE = budgetLimit("studio.listRows");
+const EMPTY_NODES: readonly PageTreeNode[] = [];
 const EMPTY_PAGES: readonly SitePageSummary[] = [];
 const EMPTY_POSITIONS: ReadonlyMap<string, number> = new Map();
 
@@ -647,21 +648,42 @@ export function PageStructureList({
     Map<string, number>
   >(() => new Map());
 
+  const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const announce = useStatusAnnouncer();
   const result = useMemo(() => searchPageTree(roots, query), [roots, query]);
-  const [searchPages, setSearchPages] = useState(new Map<string, number>());
+  const [searchPage, setSearchPage] = useState(0);
 
   const [searchExpanded, setSearchExpanded] = useState<Set<string> | null>(
     null,
   );
 
+  useEffect(() => {
+    if (input === query) {
+      return () => undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      setQuery(input);
+      setSearchExpanded(null);
+      setSearchPage(0);
+    }, 200);
+
+    return () => window.clearTimeout(timer);
+  }, [input, query]);
+
   const levelPages = result
-    ? searchPages
+    ? EMPTY_POSITIONS
     : (levelPagesOverride ?? internalLevelPages);
 
-  const nodes = result?.nodes ?? roots;
+  const index = Math.min(
+    searchPage,
+    Math.max(0, (result?.batches.length ?? 0) - 1),
+  );
+
+  const batch = result?.batches[index];
+  const nodes = result ? (batch?.nodes ?? EMPTY_NODES) : roots;
   const count = result?.count ?? 0;
 
   const summary =
@@ -669,7 +691,12 @@ export function PageStructureList({
       ? "No matching titles or draft addresses"
       : `${count} ${count === 1 ? "page" : "pages"} found`;
 
-  const searchStatus = result ? summary : "";
+  const range =
+    batch && result.batches.length > 1
+      ? `Showing ${batch.start}–${batch.end} of ${count} pages`
+      : "";
+
+  const searchStatus = result ? range || summary : "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -680,9 +707,11 @@ export function PageStructureList({
 
   function changeQuery(value: string) {
     onSearchChange?.();
-    setQuery(value);
-    setSearchExpanded(null);
-    setSearchPages(new Map());
+    setInput(value);
+
+    if (!value) {
+      setQuery("");
+    }
   }
 
   const expanded = useMemo(
@@ -706,10 +735,18 @@ export function PageStructureList({
     const location = locateNodeInTree(nodes, revealPageId);
 
     if (location) {
-      setSearchPages(new Map([...searchPages, ...location.levelPageEntries]));
       setSearchExpanded(new Set([...expanded, ...location.ancestorIds]));
     } else {
-      setQuery("");
+      const target = result.batches.findIndex((part) =>
+        locateNodeInTree(part.nodes, revealPageId),
+      );
+
+      if (target === -1) {
+        setInput("");
+        setQuery("");
+      } else {
+        setSearchPage(target);
+      }
     }
   }
 
@@ -736,12 +773,6 @@ export function PageStructureList({
   }
 
   function changeLevelPage(parentKey: string, nextPage: number) {
-    if (result) {
-      setSearchPages((current) => new Map(current).set(parentKey, nextPage));
-
-      return;
-    }
-
     if (onChangeLevelPage) {
       onChangeLevelPage(parentKey, nextPage);
 
@@ -770,10 +801,10 @@ export function PageStructureList({
           className="max-w-sm"
           placeholder="Search by title or draft address"
           aria-description="Search by title or draft address"
-          value={query}
+          value={input}
           onChange={(event) => changeQuery(event.target.value)}
         />
-        {query ? (
+        {input ? (
           <Button
             type="button"
             variant="ghost"
@@ -805,6 +836,33 @@ export function PageStructureList({
         registerActionTrigger={registerActionTrigger}
         renderLink={renderLink}
       />
+      {range && batch ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span>{range}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!index}
+            onClick={() => setSearchPage(index - 1)}
+          >
+            Previous results
+          </Button>
+          {batch.end < count ? (
+            <>
+              <span>{count - batch.end} remaining</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSearchPage(index + 1)}
+              >
+                Show more
+              </Button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </>
   );
 }

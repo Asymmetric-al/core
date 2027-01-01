@@ -972,6 +972,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       ).toBeVisible();
       await expect(destinationActions).toHaveCount(0);
       await search.fill(`/${renamedParentSlug}/team`);
+      await expect(search).toBeFocused();
       await expect(main.getByRole("link", { name: childTitle })).toBeVisible();
       await main.getByRole("button", { name: "Clear search" }).press("Enter");
       await expect(search).toBeFocused();

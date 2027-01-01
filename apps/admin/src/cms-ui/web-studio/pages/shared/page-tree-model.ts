@@ -620,37 +620,61 @@ export function searchPageTree(roots: readonly PageTreeNode[], query: string) {
     return null;
   }
 
+  const limit = budgetLimit("studio.listRows");
   const expanded = new Set<string>();
   const levels = new Map<string | null, readonly PageTreeNode[]>();
+  const batches: { nodes: PageTreeNode[]; start: number; end: number }[] = [];
+  const included = new Map<string, PageTreeNode>();
   let count = 0;
 
-  function filterLevel(nodes: readonly PageTreeNode[], parent: string | null) {
-    const result: PageTreeNode[] = [];
-    levels.set(parent, nodes);
+  function addMatch(path: PageTreeNode[]) {
+    let batch = batches.at(-1);
+    const additions = path.filter((node) => !included.has(node.id));
 
-    for (const node of nodes) {
-      const children = filterLevel(node.children, node.id);
-      const matched = matchesQuery(node, node.address, needle);
-
-      if (matched) {
-        count += 1;
-      }
-
-      if (children.length > 0) {
-        expanded.add(node.id);
-      }
-
-      if (matched || children.length > 0) {
-        result.push({ ...node, children });
-      }
+    if (!batch || included.size + additions.length > limit) {
+      batch = { nodes: [], start: count + 1, end: count };
+      batches.push(batch);
+      included.clear();
     }
 
-    return result;
+    let children = batch.nodes;
+
+    for (const node of path) {
+      let copy = included.get(node.id);
+
+      if (!copy) {
+        copy = { ...node, children: [] };
+        included.set(node.id, copy);
+        children.push(copy);
+      }
+
+      children = copy.children;
+    }
+
+    count += 1;
+    batch.end = count;
   }
 
-  const nodes = filterLevel(roots, null);
+  function visit(nodes: readonly PageTreeNode[], ancestors: PageTreeNode[]) {
+    levels.set(ancestors.at(-1)?.id ?? null, nodes);
 
-  return { nodes, expanded, levels, count };
+    for (const node of nodes) {
+      const path = [...ancestors, node];
+
+      if (matchesQuery(node, node.address, needle)) {
+        addMatch(path);
+      }
+
+      if (node.children.length) {
+        expanded.add(node.id);
+        visit(node.children, path);
+      }
+    }
+  }
+
+  visit(roots, []);
+
+  return { batches, expanded, levels, count };
 }
 
 export type SiblingMove =
