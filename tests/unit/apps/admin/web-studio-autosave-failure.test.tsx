@@ -419,10 +419,10 @@ describe("FR-88: what a screen reader hears", () => {
   it.each([
     [
       "a dropped success reply",
-      (request: Parameters<typeof saved>[0]) => {
-        saved(request);
+      async (request: Parameters<typeof saved>[0]) => {
+        await saved(request);
 
-        return disconnected(request);
+        return await disconnected(request);
       },
       CONNECTION,
     ],

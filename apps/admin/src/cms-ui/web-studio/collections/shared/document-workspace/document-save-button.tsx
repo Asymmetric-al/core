@@ -20,7 +20,7 @@ import { topModalSlug } from "../../../shell/web-studio-leave-question";
 
 export function useFrontEditor() {
   const { drawerSlug } = useDocumentDrawerContext();
-  const { modalState = {} } = useModal();
+  const { modalState } = useModal();
   const top = topModalSlug(modalState);
 
   return top ? drawerSlug === top : !drawerSlug;

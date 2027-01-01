@@ -43,7 +43,7 @@ const LeaveQuestionContext = createContext<AskBeforeLeaving>((leave) =>
 export const useAskBeforeLeaving = () => useContext(LeaveQuestionContext);
 
 export function topModalSlug(
-  modalState: ReturnType<typeof useModal>["modalState"],
+  modalState: ReturnType<typeof useModal>["modalState"] = {},
 ) {
   return Object.values(modalState)
     .filter((modal) => modal.isOpen)

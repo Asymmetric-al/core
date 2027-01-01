@@ -102,19 +102,19 @@ function SaveFeedback({
 
   useLayoutEffect(() => {
     if (!message || (recovered && modified)) {
-      return;
+      return () => undefined;
     }
 
     speech.current ??= new AbortController();
     const current = speech.current;
     announce(message, current.signal);
 
-    if (recovered) {
-      return () => {
+    return () => {
+      if (recovered) {
         current.abort();
         speech.current = null;
-      };
-    }
+      }
+    };
   }, [announce, message, modified, recovered]);
 
   return null;

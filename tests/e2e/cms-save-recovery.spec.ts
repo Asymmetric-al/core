@@ -136,7 +136,8 @@ async function firstSave(
 
   if (load === "slow" && (kind === "menu" || kind === "form")) {
     await page.evaluate(() => {
-      const set = Storage.prototype.setItem;
+      const setSession = sessionStorage.setItem.bind(sessionStorage);
+      const setLocal = localStorage.setItem.bind(localStorage);
 
       Storage.prototype.setItem = function setItem(key, value) {
         if (
@@ -147,7 +148,11 @@ async function firstSave(
           throw new DOMException("Storage is full", "QuotaExceededError");
         }
 
-        set.call(this, key, value);
+        if (this === sessionStorage) {
+          setSession(key, value);
+        } else {
+          setLocal(key, value);
+        }
       };
     });
   }

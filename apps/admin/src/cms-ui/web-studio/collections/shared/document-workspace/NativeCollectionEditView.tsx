@@ -1486,14 +1486,14 @@ function NativeCollectionEditor({
               <DefaultEditView
                 {...props}
                 SaveButton={
-                  id && collectionSlug === "navigation" ? (
+                  !isCreateForm(id) && collectionSlug === "navigation" ? (
                     <DocumentSaveButton />
                   ) : (
                     props.SaveButton
                   )
                 }
                 SaveDraftButton={
-                  id && collectionSlug === "pages" ? (
+                  !isCreateForm(id) && collectionSlug === "pages" ? (
                     <DocumentSaveButton />
                   ) : (
                     props.SaveDraftButton

@@ -98,7 +98,7 @@ export const retrySavedDrawer =
   (render: RenderDocument): RenderDocument =>
   async (request) => {
     if (!request.drawerSlug || !isOpening(request.docID)) {
-      return render(request);
+      return await render(request);
     }
 
     const load = () =>
@@ -108,7 +108,7 @@ export const retrySavedDrawer =
 
     const result = await load();
 
-    if (result?.Document) {
+    if (result && Boolean(result.Document)) {
       return result;
     }
 
