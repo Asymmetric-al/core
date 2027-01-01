@@ -22,6 +22,7 @@ import {
 import { month } from "../issue-3702/accounting-periods-harness";
 import { givingKit } from "../issue-3702/openings-harness";
 import {
+  behindTheGuards,
   chargeOf,
   correctedAt,
   dayIn,
@@ -106,6 +107,114 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
+
+    const loss = async () => {
+      const org = await effectsKit(db).books({
+        ready: false,
+        confirmed: false,
+      });
+
+      const ana = await supportAccount(db, org, "Ana", {
+        openedOn: "2026-11-01",
+      });
+
+      await link(db, org, ana.assignment, "fund", org.fund);
+      await startEntity(db, org, { from: "2026-11-01" });
+
+      const gift = await giftOn(db, org, "2026-11-05", [
+        { amount: 10_000, fund: org.fund },
+      ]);
+
+      const giving = givingKit(db);
+      const created = noonOf("2026-11-14");
+
+      const { id } = await giving.dispute(org, gift.stage, {
+        status: "lost",
+        cents: 6000,
+        created,
+        at: created,
+      });
+
+      await flush(db);
+
+      const more = async () => {
+        await behindTheGuards(
+          db,
+          ["private.gift_dispute_steps"],
+          `INSERT INTO private.gift_dispute_steps
+            (tenant_id,gift_dispute_id,step,kind,amount_cents,gift_cents,line_shares,event_id,happened_at,recorded_at,returned_by)
+           SELECT tenant_id,id,2,'lost_more',8000,8000,'{}',last_event_id,'2026-12-10 12:00Z',now(),'re_test'
+             FROM public.gift_disputes WHERE tenant_id=$1 AND dispute_id=$2`,
+          [org.tenant, id],
+        );
+        await db.query(
+          `SELECT private.book_gift_effect(tenant_id,id,donation_id,$2,2000,NULL,'dispute',FALSE)
+           FROM public.posted_gifts WHERE id=$1`,
+          [gift.gift, `${id}/2`],
+        );
+        await flush(db);
+      };
+
+      return { org, gift, more, cycles: cyclesFor(db, org) };
+    };
+
+    it("holds December alone when a second dispute loss cannot be counted", () =>
+      inTx(db, async () => {
+        const { org, cycles, more } = await loss();
+        await db.query(
+          "CREATE FUNCTION pg_temp.refuse_loss() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refuse_loss'; END $$",
+        );
+        await db.query(
+          "CREATE TRIGGER refuse_loss BEFORE INSERT ON private.field_account_occurrences FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_loss()",
+        );
+        await more();
+
+        const gaps = await db.query(
+          "SELECT first_day::text FROM private.field_account_gift_gaps($1,$2,'usd','2026-11-01 05:00Z','America/New_York')",
+          [org.tenant, org.entity],
+        );
+
+        expect(gaps.rows).toEqual([{ first_day: "2026-12-10" }]);
+        await expect(cycles.review()).resolves.toMatchObject({
+          state: "ready_for_close",
+          review: { accountSide: { closing: "4000" } },
+        });
+        await cycles.closeNext();
+        await expect(cycles.review()).resolves.toMatchObject({
+          holds: [{ code: "gift_error" }],
+        });
+      }));
+
+    it("compares each dispute loss with its own provider day", () =>
+      inTx(db, async () => {
+        const { cycles, more, gift } = await loss();
+        await more();
+        await behindTheGuards(
+          db,
+          ["private.gift_dispute_steps"],
+          "UPDATE private.gift_dispute_steps SET happened_at=happened_at + interval '1 day' WHERE tenant_id=(SELECT tenant_id FROM public.posted_gifts WHERE id=$1) AND kind='lost_more'",
+          [gift.gift],
+        );
+        await expect(cycles.review()).resolves.toMatchObject({
+          review: { advisories: [] },
+        });
+        await cycles.closeNext();
+        await expect(cycles.review()).resolves.toMatchObject({
+          review: { advisories: [{ code: "provider_day_differs", count: 1 }] },
+        });
+      }));
+
+    it("keeps a charge available exactly at the cycle end pending", () =>
+      inTx(db, async () => {
+        const { org, gift, cycles } = await loss();
+        await processorFor(db, org).counts({
+          ...chargeOf(gift, "2026-11-05", 10_000, 320),
+          available_on: Date.parse("2026-12-01T05:00:00Z") / 1000,
+        });
+        await expect(cycles.review()).resolves.toMatchObject({
+          review: { settlement: { pending: 1, available: 0 } },
+        });
+      }));
 
     it("finds the processor's record of a refund, of its failure and of a dispute for each part of the gift", () =>
       inTx(db, async () => {

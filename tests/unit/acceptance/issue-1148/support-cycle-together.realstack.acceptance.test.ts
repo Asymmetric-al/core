@@ -90,6 +90,26 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
+    it("allows withdrawal of a grant during an open review transaction", () =>
+      together(async ({ org, s1, s2 }) => {
+        await s1.query("BEGIN");
+        await s2.query("BEGIN");
+
+        try {
+          await cyclesFor(s1, org).review();
+
+          const locked = await s2.query(
+            "SELECT id FROM authz.assignment_legal_entity_grants WHERE assignment_id=$1 AND withdrawn_at IS NULL FOR UPDATE NOWAIT",
+            [org.finance.assignment],
+          );
+
+          expect(locked.rowCount).toBeGreaterThan(0);
+        } finally {
+          await s1.query("ROLLBACK");
+          await s2.query("ROLLBACK");
+        }
+      }));
+
     it("closes beside a gift that is still being posted, and covers it once in the next cycle", () =>
       together(async ({ org, ana, s1, s2 }) => {
         await s1.query("BEGIN");

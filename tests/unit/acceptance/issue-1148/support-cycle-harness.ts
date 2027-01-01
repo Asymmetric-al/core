@@ -28,11 +28,12 @@ import {
 import { role } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { tenantTables } from "../issue-2681/money-proofs-lane-harness";
+import { BOOKS_TIME_ZONE, month } from "../issue-3702/native-books-answers";
 import { addDonor } from "../issue-3702/native-books-harness";
 
 export const CLOSE_MIGRATION = "20270357366916_al1148_support_cycle_close.sql";
 
-export const ZONE = "America/New_York";
+export const ZONE = BOOKS_TIME_ZONE;
 
 export const CLOSE_TABLES = [
   "private.field_account_ingestion",
@@ -43,19 +44,17 @@ export const CLOSE_TABLES = [
   "private.field_account_assessment_determinations",
 ] as const;
 
-const iso = (year: number, month: number, day: number) =>
-  new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
-
-const now = new Date();
-
-export const monthStart = (monthsAgo: number, day = 1) =>
-  iso(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, day);
+const iso = (year: number, monthIndex: number, day: number) =>
+  new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
 
 export const daysAfter = (date: string, days: number) => {
   const at = new Date(`${date}T00:00:00Z`);
 
   return iso(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + days);
 };
+
+export const monthStart = (monthsAgo: number, day = 1) =>
+  daysAfter(month(-monthsAgo), day - 1);
 
 export interface CycleScope {
   readonly tenant: string;

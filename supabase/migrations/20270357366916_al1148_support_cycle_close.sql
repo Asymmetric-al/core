@@ -791,7 +791,7 @@ BEGIN
                      FROM public.posted_gift_entries AS e
                     WHERE e.tenant_id = p_tenant_id AND e.posted_gift_id = v_gift.gift_id
                       AND e.entry_kind = c.provider_kind
-                      AND pg_catalog.split_part(e.source_key, '/', 1) = c.provider_source)) END)
+                      AND private.gift_change_source(e.entry_kind, e.source_key) = c.provider_source)) END)
           INTO v_missing, first_day
           FROM private.field_account_line_changes(p_tenant_id, v_gift.gift_id) AS c
          WHERE v_gift.gift_id = ANY (v_late) OR EXISTS (
@@ -844,7 +844,7 @@ AS $$
     SELECT o.tenant_id, o.id, o.occurred_on, o.posted_gift_id AS gift,
            o.kind IN ('gift_correction', 'gift_moved') AS no_money, a.id AS account, a.complete_until,
            CASE WHEN o.kind = 'gift' THEN d.stripe_payment_intent_id END AS payment,
-           p.entry_kind, p.source,
+           p.entry_kind, p.source, p.change_source,
            CASE WHEN o.kind = 'gift' THEN 'charge' ELSE CASE p.entry_kind
              WHEN 'refund_reversal' THEN 'refund' WHEN 'refund_reinstatement' THEN 'refund_failure'
              WHEN 'dispute_reversal' THEN 'dispute' WHEN 'dispute_reinstatement' THEN 'dispute_reversal'
@@ -865,7 +865,8 @@ AS $$
         WHERE a.tenant_id = g.tenant_id AND a.legal_entity_id = g.legal_entity_id
           AND a.provider_account_id = d.provider_account_ref AND a.livemode = d.livemode OFFSET 0) AS a ON TRUE
       LEFT JOIN LATERAL (
-       SELECT e.entry_kind, pg_catalog.split_part(e.source_key, '/', 1) AS source
+       SELECT e.entry_kind, pg_catalog.split_part(e.source_key, '/', 1) AS source,
+              private.gift_change_source(e.entry_kind, e.source_key) AS change_source
          FROM (
            -- The kind of a source is checked outside: with it the planner could take the
            -- index by kind, and read the changes of all gifts again for every item.
@@ -889,11 +890,11 @@ AS $$
               WHEN q.complete_until >= p_until THEN 'not_seen'
               ELSE 'not_read' END,
          CASE WHEN f.component_id IS NOT NULL THEN q.account END, f.component_id, f.revision,
-         q.gift, q.entry_kind, q.source, q.occurred_on,
+         q.gift, q.entry_kind, q.change_source, q.occurred_on,
          q.source IS NOT NULL AND EXISTS (
            SELECT 1 FROM private.field_account_provider_date_conflicts AS d
             WHERE d.tenant_id = q.tenant_id AND d.posted_gift_id = q.gift
-              AND d.entry_kind = q.entry_kind AND d.provider_source = q.source OFFSET 0)
+              AND d.entry_kind = q.entry_kind AND d.provider_source = q.change_source OFFSET 0)
     FROM asked AS q
     -- Each item looks up its own record. The planner always takes the list of items for
     -- ten rows, so a join of all items with all records found compared each with each.
@@ -2212,9 +2213,6 @@ BEGIN
     RAISE EXCEPTION 'invalid_support_cycle' USING ERRCODE = '22023';
   END IF;
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'field_accounts.close_cycles');
-  PERFORM 1 FROM authz.assignment_legal_entity_grants AS g
-   WHERE g.tenant_id = v_ctx.tenant_id AND g.assignment_id = v_ctx.assignment_id
-     AND g.withdrawn_at IS NULL ORDER BY g.id FOR SHARE;
   v_allowed := authz.assignment_legal_entities(v_ctx.assignment_id);
   IF COALESCE(pg_catalog.cardinality(v_allowed), 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
