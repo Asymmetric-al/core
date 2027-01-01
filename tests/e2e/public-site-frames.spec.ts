@@ -474,6 +474,18 @@ function reactErrors(page: Page) {
   return messages;
 }
 
+async function holdThePagesCode(page: Page) {
+  const { promise: codeSent, resolve: sendCode }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
+
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await codeSent;
+    await route.continue();
+  });
+
+  return sendCode;
+}
+
 const missionariesAnswer = (page: Page) =>
   page.waitForResponse(
     (response) =>
@@ -616,14 +628,7 @@ test("AL-2671: the sentence is there before the page's own code arrives, and sta
   await page.setViewportSize({ width: 390, height: 844 });
   const failures = reactErrors(page);
   await page.goto(at(requireWorld().paths.untouchedStandard));
-
-  const { promise: codeSent, resolve: sendCode }: PromiseWithResolvers<void> =
-    Promise.withResolvers();
-
-  await page.route("**/_next/static/**/*.js*", async (route) => {
-    await codeSent;
-    await route.continue();
-  });
+  const sendCode = await holdThePagesCode(page);
 
   await whileNoFundTakesAGift(async () => {
     const drawnByThePage = missionariesAnswer(page);
@@ -761,6 +766,34 @@ const expectRouterKnowsEntry = (page: Page) =>
   expect
     .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
     .toContain('"__NA":true');
+
+test("AL-1356: Give pressed before the page's own code arrives finds a whole screen of room where the list is on its way", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sendCode = await holdThePagesCode(page);
+
+  await whileGivingListIsOnItsWay(async () => {
+    await page.goto(at("/"), { waitUntil: "commit" });
+    await giveButton(page).click();
+    await expect(page).toHaveURL(at("/#support-our-ministry"));
+    await expect
+      .poll(() =>
+        page
+          .locator("#main-content #support-our-ministry")
+          .evaluate(
+            (place) =>
+              place.getBoundingClientRect().height >= window.innerHeight,
+          ),
+      )
+      .toBe(true);
+  });
+  await expect(supportPlace(page)).toBeVisible();
+  await expectPageRestsAtSupportPlace(page);
+  sendCode();
+  await expectRouterKnowsEntry(page);
+  await expectPageRestsAtSupportPlace(page);
+});
 
 const countEntries = (page: Page) => page.evaluate(() => window.history.length);
 
