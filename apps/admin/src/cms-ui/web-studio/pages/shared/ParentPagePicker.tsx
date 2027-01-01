@@ -101,6 +101,7 @@ export function ParentPagePicker({
   const shownEligible = eligible.slice(0, limit);
   const hasMore = eligible.length > shownEligible.length;
   const shownIneligible = query ? ineligible.slice(0, 20) : [];
+  const remaining = ineligible.length - shownIneligible.length;
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -382,6 +383,12 @@ export function ParentPagePicker({
                 </li>
               ))}
             </ul>
+            {remaining > 0 && (
+              <p className="px-2 pt-1 text-xs text-muted-foreground">
+                {remaining} more {remaining === 1 ? "page" : "pages"} can’t be
+                chosen. Narrow your search to see them.
+              </p>
+            )}
           </div>
         ) : null}
       </PopoverContent>
