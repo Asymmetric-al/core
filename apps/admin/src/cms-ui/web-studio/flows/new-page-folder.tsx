@@ -1,9 +1,11 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 import { useConfig } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { runDetached } from "../../../../lib/detached";
 import {
@@ -65,6 +67,7 @@ export function useNewPageFolder({
 
   const {
     data: answer,
+    dataUpdatedAt,
     isPending,
     isFetching,
     refetch,
@@ -117,6 +120,8 @@ export function useNewPageFolder({
   return {
     destination: canBeUsed && !isDeclined ? destination : null,
     blocked: canBeUsed && !isDeclined && !destination,
+    answered: !isPending,
+    dataUpdatedAt,
     isChecking: isPending || isFetching,
     canBeUsed,
     isDeclined,
@@ -140,21 +145,36 @@ export function useNewPageFolder({
 export function NewPageFolderLine({
   folder,
   disabled,
+  submitRef,
 }: {
   folder: NonNullable<ReturnType<typeof useNewPageFolder>>;
   disabled: boolean;
+  submitRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  const handoff = useFocusHandoff(
+    (from) =>
+      focusOn(toggle.current) ||
+      focusOn(submitRef.current) ||
+      focusOn(pageHeading(from)),
+  );
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
       <p role="status" className="min-w-0 wrap-anywhere">
-        {folder.sentence}
+        <span key={folder.blocked ? folder.dataUpdatedAt : undefined}>
+          {folder.sentence}
+        </span>
       </p>
-      {folder.blocked && !folder.isChecking ? (
+      {folder.blocked && folder.answered ? (
         <Button
           type="button"
           size="sm"
           variant="outline"
-          disabled={disabled}
+          ref={handoff}
+          disabled={disabled || folder.isChecking}
+          focusableWhenDisabled
           onClick={() => runDetached(folder.checkAgain())}
         >
           Try again
@@ -165,6 +185,7 @@ export function NewPageFolderLine({
           type="button"
           size="sm"
           variant="outline"
+          ref={toggle}
           disabled={disabled}
           focusableWhenDisabled
           onClick={folder.toggle}

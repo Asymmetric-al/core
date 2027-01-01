@@ -2201,6 +2201,71 @@ describe("New page from an open folder", () => {
     },
   );
 
+  const checkFailure =
+    "Couldn’t check the folder. Try again or create this page without it.";
+
+  it.each([
+    ["available", "This page will be in “Campaign”.", "Don’t use the folder"],
+    [
+      "gone",
+      "The folder is no longer there, so this page won’t be in a folder.",
+      "Create draft",
+    ],
+    ["failed", checkFailure, "Try again"],
+    ["focus moved", "This page will be in “Campaign”.", "Title"],
+  ] as const)(
+    "keeps focus through a folder retry when the result is %s",
+    async (outcome, expected, nextName) => {
+      const { create, library, submit } = await openFromFolder();
+
+      library.control.intercept = () => Response.json({}, { status: 503 });
+      create.mockResolvedValueOnce(changedFolder());
+      await submit();
+      const message = await screen.findByText(checkFailure);
+      const status = message.closest('[role="status"]');
+      const retry = screen.getByRole("button", { name: "Try again" });
+      const reply = Promise.withResolvers<boolean>();
+
+      library.control.intercept = async (_request, answer) => {
+        await reply.promise;
+
+        return outcome === "failed"
+          ? Response.json({}, { status: 503 })
+          : answer();
+      };
+
+      if (outcome === "gone") {
+        library.folders.length = 0;
+      }
+
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByText("Checking the folder…");
+      expect(retry.isConnected).toBe(true);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(retry);
+      const title = screen.getByRole("textbox", { name: "Title" });
+
+      if (outcome === "focus moved") {
+        title.focus();
+      }
+
+      reply.resolve(true);
+
+      const result = await screen.findByText(expected);
+      expect(result.closest('[role="status"]')).toBe(status);
+      expect(retry.isConnected).toBe(outcome === "failed");
+
+      const next =
+        nextName === "Title"
+          ? title
+          : screen.getByRole("button", { name: nextName });
+
+      expect(next.getAttribute("aria-disabled")).not.toBe("true");
+      expect(document.activeElement).toBe(next);
+    },
+  );
+
   it("never submits an unversioned folder when the fresh list is unavailable", async () => {
     const { create, library, sent, submit } = await openFromFolder();
     library.control.intercept = () => Response.json({}, { status: 503 });

@@ -1010,6 +1010,7 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
           {folder ? (
             <NewPageFolderLine
               folder={folder}
+              submitRef={submitButton}
               disabled={retry || isSubmitting}
             />
           ) : null}
