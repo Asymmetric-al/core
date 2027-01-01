@@ -42,14 +42,15 @@ The owner decided the recipe. The rules below are how Core applies it.
 1. **Gifts, refunds and disputes, and fees.** One summary entry for each release and
    kind. Gifts are gross for each Fund, and fees are their own expense. The other side
    is the account **Stripe balance**, a current asset that serves as the clearing
-   account. One release covers one calendar month, so no entry covers two. The entry's
+   account. One release covers one calendar month, so no entry covers two. The time
+   zone of the Legal Entity decides the month, as in Core's own books. The entry's
    date is the last day that the release covers.
 2. **Payouts in QuickBooks Online.** One entry for each payout, never summed. It
    debits the real bank account and credits Stripe balance with the exact amount, so
    that QuickBooks can suggest the match. Its date is the arrival day that Stripe
    names (the UTC date of `arrival_date`). Core sends it once Stripe says that the
    payout is paid, and does not wait for bank evidence. A failed payout is its own
-   entry the other way.
+   entry the other way, dated the day the money came back to the processor.
 3. **Payouts in Xero.** Core sends no entry. The bookkeeper's bank line, coded to
    Stripe balance, is the entry. Setup names that bank line as the posting owner of
    payouts, and the month's page lists the expected deposits with day and amount. An

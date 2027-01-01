@@ -515,7 +515,7 @@ Online giving at fund summary, its standard grain, MUST go to QuickBooks Online 
 
 ### Requirement: An Online Giving Entry Covers One Month And Names Its Release
 
-A release of online giving for QuickBooks Online or Xero MUST cover one calendar month, and each summary entry MUST be dated the last day that its release covers. Every entry MUST name its release, month, and number in QBO `DocNumber` or Xero `Narration` and link to the release in Core, and it MUST NOT hold a donor's name. Work with more lines than the certified limit MUST be split by whole Funds before the plan is frozen, and each part MUST balance by itself.
+A release of online giving for QuickBooks Online or Xero MUST cover one calendar month in the time zone of the Legal Entity, and each summary entry MUST be dated the last day that its release covers. Every entry MUST name its release, month, and number in QBO `DocNumber` or Xero `Narration` and link to the release in Core, and it MUST NOT hold a donor's name.
 
 #### Scenario: Gifts of two months are compiled
 
@@ -526,13 +526,6 @@ A release of online giving for QuickBooks Online or Xero MUST cover one calendar
 - AND another release covers 1 and 2 November, and its gift entry is dated 2
   November
 
-#### Scenario: An entry would have too many lines
-
-- GIVEN a gift entry has more lines than the certified limit
-- WHEN its plan is compiled
-- THEN it becomes several numbered entries, and no Fund is divided between them
-- AND each entry balances by itself, and together they equal the whole
-
 #### Scenario: A bookkeeper opens an entry
 
 - WHEN a bookkeeper reads a delivered entry in QuickBooks Online or Xero
@@ -540,9 +533,20 @@ A release of online giving for QuickBooks Online or Xero MUST cover one calendar
   number, and a link leads to the release in Core
 - AND no field holds a donor's name
 
+### Requirement: An Online Giving Entry With Too Many Lines Is Split By Whole Funds
+
+Work with more lines than the certified limit MUST be split by whole Funds before the plan is frozen, and each part MUST balance by itself.
+
+#### Scenario: An entry would have too many lines
+
+- GIVEN a gift entry has more lines than the certified limit
+- WHEN its plan is compiled
+- THEN it becomes several numbered entries, and no Fund is divided between them
+- AND each entry balances by itself, and together they equal the whole
+
 ### Requirement: Each Payout Is Booked Once And Meets The Bank Line
 
-For QuickBooks Online, each payout MUST have its own entry for its exact amount, debiting the real bank account and crediting Stripe balance. Core MUST send it once Stripe says paid, dated the UTC day of Stripe's `arrival_date`, without waiting for bank evidence. A failed payout MUST be its own entry the other way. For Xero, Core MUST NOT send a payout entry, and setup MUST name the bookkeeper's bank line, coded to Stripe balance, as the posting owner.
+For QuickBooks Online, each payout MUST have its own entry for its exact amount, debiting the real bank account and crediting Stripe balance. Core MUST send it once Stripe says paid, dated the UTC day of Stripe's `arrival_date`, without waiting for bank evidence. For Xero, Core MUST NOT send a payout entry, and setup MUST name the bookkeeper's bank line, coded to Stripe balance, as the posting owner.
 
 #### Scenario: Two payouts reach the bank on one day in QuickBooks Online
 
@@ -558,13 +562,6 @@ For QuickBooks Online, each payout MUST have its own entry for its exact amount,
 - GIVEN Stripe names 3 November as the arrival day and does not yet say paid
 - WHEN delivery planning runs
 - THEN Core sends no entry for the payout
-
-#### Scenario: A payout fails
-
-- GIVEN a payout of 500.00 has its entry in QuickBooks Online
-- WHEN the bank returns the money
-- THEN a new entry debits Stripe balance 500.00 and credits the bank account
-- AND the first entry does not change
 
 #### Scenario: A payout reaches the bank of a Xero organization
 
@@ -586,6 +583,18 @@ For QuickBooks Online, each payout MUST have its own entry for its exact amount,
 - WHEN staff open the page for October
 - THEN it shows that Stripe balance should hold 700.00 on 31 October
 - AND no entry moves that amount to another account
+
+### Requirement: A Failed Payout Is Its Own Entry
+
+For QuickBooks Online, a payout that failed after its entry was sent MUST be its own entry the other way, dated the day the money came back to the processor. The first entry MUST NOT change.
+
+#### Scenario: A payout fails
+
+- GIVEN a payout of 500.00 has its entry in QuickBooks Online
+- WHEN the bank returns the money, and it is back at the processor on 6 November
+- THEN a new entry of 6 November debits Stripe balance 500.00 and credits the bank
+  account
+- AND the first entry does not change
 
 ### Requirement: A Lost Answer Never Books An Entry Twice
 
