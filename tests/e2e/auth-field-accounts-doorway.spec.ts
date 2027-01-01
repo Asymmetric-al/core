@@ -479,6 +479,10 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
 
     const main = page.getByRole("main");
     const opener = main.getByRole("button", { name: /^People & access/u });
+    await expect(
+      main.getByRole("heading", { level: 2, name: NOT_STARTED }),
+    ).toBeVisible();
+
     const label = await main.getByText("Field account in USD").boundingBox();
     const action = await opener.boundingBox();
     expect(action?.y).toBeGreaterThan(label?.y ?? Infinity);
