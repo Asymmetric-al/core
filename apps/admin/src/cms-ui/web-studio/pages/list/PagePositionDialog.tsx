@@ -60,6 +60,7 @@ export function PagePositionDialog({
       }}
     >
       <DialogContent
+        data-page-id={page.id}
         scrollable
         finalFocus={() =>
           document.querySelector<HTMLButtonElement>(`#page-actions-${page.id}`)

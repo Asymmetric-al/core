@@ -714,12 +714,21 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(screen.getAllByRole("link")[0]);
   });
 
+  function waitForFocusFrames() {
+    return new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => resolve());
+      });
+    });
+  }
+
   async function reorderUnderTeam(holdRead = false) {
     const reading = Promise.withResolvers<boolean>();
     const secondRead = Promise.withResolvers<Response>();
     const post = Promise.withResolvers<Response>();
     const started = Promise.withResolvers<boolean>();
     let orderReads = 0;
+    let otherReads = 0;
 
     const pages = [
       ...PAGES,
@@ -742,6 +751,13 @@ describe("PageStructureWorkspace", () => {
             { id: "other", label: "Other" },
           ],
         });
+      }
+
+      if (
+        url.includes("=other") &&
+        (url.includes("/pages?") || url.includes("/page-orders?"))
+      ) {
+        otherReads += 1;
       }
 
       if (url.includes("/pages?") && url.includes("=other")) {
@@ -804,6 +820,7 @@ describe("PageStructureWorkspace", () => {
 
     return {
       search,
+      otherReads: () => otherReads,
       release,
       refuse: () =>
         post.resolve(Response.json({ error: conflict }, { status: 409 })),
@@ -832,7 +849,7 @@ describe("PageStructureWorkspace", () => {
 
     expect(document.activeElement).toBe(search);
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    await expect(screen.findByText("North")).resolves.toBeTruthy();
+    expect(screen.queryByText("North")).toBeNull();
   });
 
   it("keeps search text and focus when a new query is typed while saving an order", async () => {
@@ -857,8 +874,51 @@ describe("PageStructureWorkspace", () => {
     fireEvent.click(option);
   }
 
+  it("keeps the branch closed and the next row focused after clearing search during a read", async () => {
+    const pending = await reorderUnderTeam(true);
+    pending.release();
+    await pending.reading;
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    const row = screen.getByText("About");
+    row.focus();
+    pending.finishRead();
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(row);
+    expect(screen.queryByText("North")).toBeNull();
+  });
+
+  it.each(["picker", "away"])(
+    "speaks the saved order on returning to the same website before the answer (%s)",
+    async (place) => {
+      const pending = await reorderUnderTeam();
+      await chooseWebsite();
+      await screen.findByText("Other child");
+      await chooseWebsite("Main");
+      await screen.findByText("Team");
+      const picker = screen.getByRole("combobox", { name: /^Website/ });
+      await waitFor(() => expect(document.activeElement).toBe(picker));
+
+      if (place === "away") {
+        picker.blur();
+      }
+
+      pending.release();
+      await waitFor(
+        () =>
+          expect(
+            document.querySelector("[data-ui-sdk-announcer]")?.textContent,
+          ).toBe("“North” moved up."),
+        { timeout: 5000 },
+      );
+      expect(screen.queryByText("North")).toBeNull();
+      expect(document.activeElement).toBe(
+        place === "away" ? document.body : picker,
+      );
+    },
+  );
+
   it("keeps the other website's branches open when a saved order arrives late", async () => {
-    const { release } = await reorderUnderTeam();
+    const { release, otherReads } = await reorderUnderTeam();
     await chooseWebsite();
     await screen.findByText("Other child");
     release();
@@ -872,18 +932,18 @@ describe("PageStructureWorkspace", () => {
       ).not.toBe("true"),
     );
     expect(screen.queryByText("Other child")).toBeTruthy();
+    expect(otherReads()).toBe(2);
   });
-
-  function waitForFocusFrames() {
-    return new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => resolve());
-      });
-    });
-  }
 
   it("keeps the website picker focused and the new branch open when switching during the second order read", async () => {
     const pending = await reorderUnderTeam(true);
+    const speaker = document.querySelector('[data-ui-sdk-announcer=""]');
+
+    if (!speaker) {
+      throw new Error("Missing page structure announcement region.");
+    }
+
+    const messages = vi.spyOn(speaker, "replaceChildren");
     pending.release();
     await pending.reading;
     await chooseWebsite();
@@ -894,11 +954,151 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("combobox", { name: /^Website/ }),
     );
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "child" } });
+    await waitFor(() => expect(speaker.textContent).toBe("1 page found"), {
+      timeout: 5000,
+    });
+    expect(
+      messages.mock.calls
+        .flat()
+        .map((entry) => (entry instanceof Node ? entry.textContent : entry)),
+    ).not.toContain("“North” moved up.");
+  });
+
+  function controlFrames() {
+    const frames = new Map<number, FrameRequestCallback>();
+    let holdFrames = false;
+    let serial = 0;
+
+    const requestFrame = globalThis.requestAnimationFrame.bind(globalThis);
+    const cancelFrame = globalThis.cancelAnimationFrame.bind(globalThis);
+
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((draw) => {
+      if (!holdFrames) {
+        return requestFrame(draw);
+      }
+
+      const id = --serial;
+      frames.set(id, draw);
+
+      return id;
+    });
+    vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => {
+      if (!frames.delete(id)) {
+        cancelFrame(id);
+      }
+    });
+
+    return {
+      hold(value: boolean) {
+        holdFrames = value;
+      },
+      draw() {
+        for (const [id, draw] of frames) {
+          frames.delete(id);
+          draw(performance.now());
+        }
+      },
+    };
+  }
+
+  it("keeps the focus for a refused move when the frame of the move before it runs late", async () => {
+    const frames = controlFrames();
+    const refusal = Promise.withResolvers<Response>();
+    const flatPages = PAGES.filter((page) => !page.parentPage);
+    let orderPosts = 0;
+    let orderReads = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({ sites: [{ id: "main", label: "Main" }] });
+      }
+
+      if (url.includes("/pages?")) {
+        return Response.json({
+          docs:
+            orderPosts < 2
+              ? flatPages
+              : flatPages.filter((page) => page.id !== "p-who"),
+          hasNextPage: false,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        orderReads += 1;
+
+        return Response.json({
+          docs: flatPages.map(({ id }, position) => ({
+            id,
+            page: id,
+            position,
+          })),
+          hasNextPage: false,
+        });
+      }
+
+      if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+        orderPosts += 1;
+
+        return orderPosts === 1
+          ? Response.json({ positions: {} })
+          : await refusal.promise;
+      }
+
+      return Response.json({ states: {}, visibility: {}, paths: {} });
+    });
+
+    await renderWorkspace(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    );
+
+    const first = await openActions("Who we are");
+    frames.hold(true);
+    fireEvent.click(first.getByRole("menuitem", { name: "Move up" }));
+    await waitFor(() => expect(orderReads).toBe(2));
+    await screen.findByText("“Who we are” moved up.");
+
+    frames.hold(false);
+    const second = await openActions("Who we are");
+    fireEvent.click(second.getByRole("menuitem", { name: "Move up" }));
+    await waitFor(() => expect(orderPosts).toBe(2));
+    await waitFor(() =>
+      expect(document.querySelector('[role="menu"][data-open]')).toBeNull(),
+    );
+
+    refusal.resolve(Response.json({ error: conflict }, { status: 409 }));
+
+    for (let turn = 0; turn < 200; turn += 1) {
+      await Promise.resolve();
+    }
+
+    expect(orderReads).toBe(3);
+
+    frames.draw();
+
+    await screen.findByText(conflict);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Actions for Who we are" }),
+      ).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(screen.getByRole("group", { name: "Page structure" })).getByRole(
+          "alert",
+        ),
+      ),
+    );
   });
 
   async function renderWithPageReload(
     initialPages = PAGES,
     order?: Promise<Response>,
+    stale = false,
+    heldPost?: Promise<Response>,
   ) {
     const reload = Promise.withResolvers<Response>();
     let reads = 0;
@@ -951,12 +1151,26 @@ describe("PageStructureWorkspace", () => {
       }
 
       if (url.includes("/web-studio/page-order")) {
-        return order
-          ? await order
+        const answer = heldPost ?? order;
+
+        return answer
+          ? await answer
           : Response.json({ error: conflict }, { status: 409 });
       }
 
       if (init?.method === "PATCH") {
+        if (stale) {
+          const data = {
+            code: "stale_document",
+            collection: "pages",
+            id: TEAM_PAGE.id,
+            loadedAt: TEAM_PAGE.updatedAt,
+            savedAt: "2026-12-02T00:00:00.000Z",
+          };
+
+          return Response.json({ errors: [{ data }] }, { status: 409 });
+        }
+
         const { parentPage } = z
           .object({ parentPage: z.string() })
           .parse(JSON.parse(z.string().parse(init.body)));
@@ -981,6 +1195,7 @@ describe("PageStructureWorkspace", () => {
 
     return {
       container,
+      client,
       reload,
       reading: reading.promise,
       async finish(docs: readonly unknown[] = pages) {
@@ -1000,14 +1215,53 @@ describe("PageStructureWorkspace", () => {
     return pending;
   }
 
-  async function moveTeam() {
-    const menu = await openActions("Team");
+  async function openMove(title: string) {
+    const menu = await openActions(title);
     fireEvent.click(menu.getByRole("menuitem", { name: "Move page…" }));
-    const dialog = within(await screen.findByRole("dialog"));
+
+    return within(await screen.findByRole("dialog"));
+  }
+
+  async function submitMove(title: string, parent: string) {
+    const dialog = await openMove(title);
     fireEvent.click(dialog.getByRole("button", { name: /New parent page/ }));
-    fireEvent.click(screen.getByRole("option", { name: /Who we are/ }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Search parent pages" }),
+      { target: { value: parent } },
+    );
+    fireEvent.click(screen.getByRole("option", { name: new RegExp(parent) }));
     fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
+  }
+
+  async function moveTeam() {
+    await submitMove("Team", "Who we are");
     await screen.findByRole("region", { name: "Move result" });
+  }
+
+  async function saveAndHoldRead(kind: string) {
+    const order =
+      kind === "order"
+        ? Promise.resolve(Response.json({ positions: {} }))
+        : undefined;
+
+    const pending = await renderWithPageReload(PAGES, order);
+
+    if (kind === "order") {
+      const menu = await openActions("Who we are");
+      fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    } else {
+      const toggle = await screen.findByRole("button", {
+        name: "Collapse pages below About",
+      });
+
+      fireEvent.click(toggle);
+      fireEvent.click(toggle);
+      await moveTeam();
+    }
+
+    await pending.reading;
+
+    return pending;
   }
 
   function swappedReports() {
@@ -1016,6 +1270,395 @@ describe("PageStructureWorkspace", () => {
 
     return order.map((page, position) => ({ id: page, page, position }));
   }
+
+  it("leaves a failed read behind when switching website", async () => {
+    const pending = await saveAndHoldRead("move");
+    await chooseWebsite();
+    await screen.findByText("Another page");
+    pending.reload.resolve(Response.json({}, { status: 500 }));
+    await waitForFocusFrames();
+    expect(within(pending.container).queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("combobox", { name: /^Website/ }),
+    );
+  });
+
+  it("speaks the same range again after an order turned the window back", async () => {
+    const post = Promise.withResolvers<Response>();
+    const pending = await renderWithPageReload(reports, post.promise);
+    const next = await screen.findByRole("button", { name: "Next 50 pages" });
+    const spoken = document.querySelector("[data-ui-sdk-announcer]");
+    const range = "Showing 101–150 of 150 pages";
+    fireEvent.click(next);
+    await waitFor(() => expect(spoken?.textContent).toBe(range), {
+      timeout: 5000,
+    });
+    const first = spoken?.firstChild;
+    const menu = await openActions("Report 101");
+    fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    post.resolve(Response.json({ positions: {} }));
+    await pending.reading;
+    await pending.finish(swappedReports());
+    await screen.findByText("Showing 1–100 of 150 pages");
+    fireEvent.click(next);
+    await waitFor(
+      () => {
+        expect(spoken?.textContent).toBe(range);
+        expect(spoken?.firstChild).not.toBe(first);
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  const onlyTeam = PAGES.filter(({ id }) => id !== "p-board");
+
+  it.each(["deleted", "moved", "no matches", "empty website"])(
+    "keeps a place after Reload list when the only child is gone (%s)",
+    async (caseName) => {
+      const pending = await renderWithPageReload(onlyTeam, undefined, true);
+      const search = await screen.findByRole("searchbox");
+
+      if (caseName === "no matches") {
+        fireEvent.change(search, { target: { value: "/about/team" } });
+        await screen.findByText("1 page found");
+      }
+
+      await submitMove("Team", "Who we are");
+      const reload = await screen.findByRole("button", { name: "Reload list" });
+      reload.focus();
+      fireEvent.click(reload);
+      await pending.reading;
+      const trigger = screen.getByRole("button", { name: "Actions for Team" });
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+      const blur = vi.fn<() => void>();
+      trigger.addEventListener("blur", blur);
+
+      const remaining = onlyTeam.filter(({ id }) => id !== TEAM_PAGE.id);
+
+      if (caseName === "moved") {
+        remaining.push({ ...TEAM_PAGE, parentPage: "p-who" });
+      }
+
+      await pending.finish(caseName === "empty website" ? [] : remaining);
+      expect(trigger.isConnected).toBe(false);
+      expect(blur).not.toHaveBeenCalled();
+
+      const fallback =
+        caseName === "empty website"
+          ? screen.getByRole("group", { name: "Page structure" })
+          : screen.queryByText("About");
+
+      const expected = caseName === "no matches" ? search : fallback;
+      expect(document.activeElement).toBe(expected);
+    },
+  );
+
+  it.each(["outside", "blur"])(
+    "waits a frame for the person to move on after a row disappears (%s)",
+    async (where) => {
+      const pending = await refuseReorder();
+      const frames = controlFrames();
+      const row = screen.getByText("About");
+      row.focus();
+      frames.hold(true);
+      pending.reload.resolve(
+        Response.json({
+          docs: onlyTeam.filter(
+            ({ id, parentPage }) => id !== "p-about" && !parentPage,
+          ),
+          hasNextPage: false,
+        }),
+      );
+      await waitFor(() => expect(row.isConnected).toBe(false));
+      expect(document.activeElement).toBe(document.body);
+      const outside = document.createElement("button");
+      pending.container.append(outside);
+
+      if (where === "outside") {
+        outside.focus();
+      } else {
+        const search = screen.getByRole("searchbox");
+        search.focus();
+        search.blur();
+      }
+
+      frames.hold(false);
+      frames.draw();
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(
+        where === "outside" ? outside : document.body,
+      );
+    },
+  );
+
+  it("retires a refusal when the same website is read again without a new change", async () => {
+    const pending = await refuseReorder();
+    await pending.finish();
+    expect(screen.getByText(conflict)).toBeTruthy();
+    await pending.client.refetchQueries({ queryKey: SITE_PAGES_QUERY_KEY });
+    await waitFor(() => expect(screen.queryByText(conflict)).toBeNull());
+  });
+
+  it("keeps the place of the second row when a list is shortened", async () => {
+    const pending = await refuseReorder();
+    screen.getByText("About").focus();
+    await pending.finish(
+      PAGES.filter(({ id, parentPage }) => id !== "p-about" && !parentPage),
+    );
+    expect(document.activeElement).toBe(screen.getByText("Who we are"));
+  });
+
+  it("keeps the last child in reach after closing and reopening its parent during a move", async () => {
+    const pending = await renderWithPageReload(onlyTeam);
+    await moveTeam();
+
+    const toggle = screen.getByRole("button", {
+      name: "Collapse pages below About",
+    });
+
+    toggle.focus();
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    screen.getByText("Team").focus();
+    await pending.finish();
+    expect(document.activeElement).toBe(screen.getByText("About"));
+  });
+
+  it("respects the dialog closed just before the earlier move finishes", async () => {
+    const pending = await renderWithPageReload(onlyTeam);
+
+    const parent = await screen.findByRole("button", {
+      name: "Collapse pages below About",
+    });
+
+    fireEvent.click(parent);
+    fireEvent.click(parent);
+    await moveTeam();
+    const dialog = await openMove("About");
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    fireEvent.click(cancel);
+    await pending.finish(
+      onlyTeam.filter(({ id, parentPage }) => id !== "p-about" && !parentPage),
+    );
+    expect(document.activeElement).toBe(screen.getByText("Who we are"));
+  });
+
+  it("leaves focus alone if the person leaves the workspace while saving", async () => {
+    const pending = await saveAndHoldRead("move");
+    const row = screen.getByText("Team");
+    row.focus();
+    row.blur();
+    expect(document.activeElement).toBe(document.body);
+    await pending.finish();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each(["saved", "refused"])(
+    "keeps the newer move when an older order is %s last",
+    async (answer) => {
+      const post = Promise.withResolvers<Response>();
+
+      const pending = await renderWithPageReload(
+        onlyTeam,
+        undefined,
+        false,
+        post.promise,
+      );
+
+      const menu = await openActions("Who we are");
+      fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+      await waitForFocusFrames();
+      screen.getByRole("button", { name: "Actions for Team" }).focus();
+      await moveTeam();
+      await pending.reading;
+      await pending.finish();
+      const action = screen.getByRole("button", { name: "Actions for Team" });
+      await waitFor(() => expect(document.activeElement).toBe(action));
+      const current = await openActions("Team");
+      const item = current.getByRole("menuitem", { name: "Move page…" });
+      item.focus();
+
+      post.resolve(
+        answer === "saved"
+          ? Response.json({ positions: {} })
+          : Response.json({ error: conflict }, { status: 409 }),
+      );
+
+      await waitForFocusFrames();
+      await waitFor(() => expect(pending.client.isFetching()).toBe(0));
+      expect(document.activeElement).toBe(item);
+      expect(screen.getByText("Team")).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(action);
+    },
+  );
+
+  it("keeps the newer of two moves when the first read arrives last", async () => {
+    const pending = await renderWithPageReload(onlyTeam);
+    await moveTeam();
+    await pending.reading;
+    screen.getByRole("button", { name: "Actions for Who we are" }).focus();
+    await submitMove("Who we are", "About");
+    const notice = await screen.findByRole("region", { name: "Move result" });
+    await within(notice).findByText(/Moved “Who we are”/);
+    await waitFor(() =>
+      expect(
+        screen
+          .getByText("Who we are")
+          .closest("ul")
+          ?.parentElement?.closest("li")?.textContent,
+      ).toContain("About"),
+    );
+
+    const action = screen.getByRole("button", {
+      name: "Actions for Who we are",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(action));
+    await pending.finish(onlyTeam.filter(({ id }) => id !== TEAM_PAGE.id));
+    expect(document.activeElement).toBe(action);
+    expect(notice.textContent).toContain("Moved “Who we are”");
+  });
+
+  it("lands above an only child moved away during a second move", async () => {
+    const pending = await renderWithPageReload(onlyTeam);
+    await moveTeam();
+    const dialog = await openMove("Team");
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Actions for Team" }),
+      ),
+    );
+    await pending.finish();
+    expect(document.activeElement).toBe(screen.getByText("About"));
+  });
+
+  it.each(["move", "position"])(
+    "hands a disappearing %s dialog to the load error and keeps it closed on recovery",
+    async (kind) => {
+      const pending =
+        kind === "move"
+          ? await saveAndHoldRead("move")
+          : await renderWithPageReload();
+
+      const menu = await openActions("About");
+      fireEvent.click(
+        menu.getByRole("menuitem", {
+          name: kind === "move" ? "Move page…" : "Move before…",
+        }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const target =
+        kind === "move"
+          ? dialog.getByRole("button", { name: "Cancel" })
+          : dialog.getByRole("searchbox");
+
+      target.focus();
+
+      if (kind === "position") {
+        void pending.client.refetchQueries({ queryKey: SITE_PAGES_QUERY_KEY });
+        await pending.reading;
+      }
+
+      pending.reload.resolve(Response.json({}, { status: 500 }));
+      await screen.findByText("Couldn’t load the page structure.");
+      const error = within(pending.container).getByRole("alert");
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(error);
+      fireEvent.click(within(error).getByRole("button", { name: "Try again" }));
+      await screen.findByText("About");
+      await waitForFocusFrames();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("group", { name: "Page structure" }),
+      );
+    },
+  );
+
+  it("restores the current list when its pager disappears at the boundary", async () => {
+    const pending = await renderWithPageReload(reports.slice(0, 101));
+    await submitMove("Report 005", "Report 006");
+    await screen.findByRole("region", { name: "Move result" });
+    await pending.reading;
+    fireEvent.click(screen.getByRole("button", { name: "Next 1 page" }));
+    const previous = screen.getByRole("button", { name: "Previous 100 pages" });
+    previous.focus();
+    await pending.finish();
+    expect(previous.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByText("Report 001"));
+  });
+
+  it.each(["order", "move", "old parent", "dialog", "displaced menu"])(
+    "keeps the newer place when a late change crosses a hundred (%s)",
+    async (kind) => {
+      const order = kind === "order" || kind === "displaced menu";
+      const post = Promise.withResolvers<Response>();
+
+      const pages =
+        kind === "old parent"
+          ? [...reports, { ...TEAM_PAGE, parentPage: "0" }]
+          : reports;
+
+      const pending = await renderWithPageReload(
+        pages,
+        order ? post.promise : undefined,
+      );
+
+      if (order) {
+        const actions = await openActions("Report 100");
+        fireEvent.click(actions.getByRole("menuitem", { name: "Move down" }));
+      } else {
+        await submitMove(
+          kind === "old parent" ? "Team" : "Report 003",
+          "Report 150",
+        );
+        await screen.findByRole("region", { name: "Move result" });
+        await pending.reading;
+      }
+
+      if (kind === "displaced menu") {
+        fireEvent.click(screen.getByRole("button", { name: "Next 50 pages" }));
+      }
+
+      let target = screen.getByText(
+        kind === "displaced menu" ? "Report 101" : "Report 001",
+      );
+
+      if (kind === "dialog") {
+        target = (await openMove("Report 050")).getByRole("button", {
+          name: "Cancel",
+        });
+      } else if (kind !== "old parent") {
+        const menu = await openActions(
+          kind === "displaced menu" ? "Report 101" : "Report 050",
+        );
+
+        target = menu.getByRole("menuitem", { name: "Move page…" });
+      }
+
+      target.focus();
+      expect(document.activeElement).toBe(target);
+
+      if (order) {
+        post.resolve(Response.json({ positions: {} }));
+        await pending.reading;
+      }
+
+      await pending.finish(order ? swappedReports() : undefined);
+      expect(document.activeElement).toBe(
+        kind === "displaced menu" ? screen.getByText("Report 100") : target,
+      );
+      expect(
+        screen.getByText(
+          kind === "displaced menu" ? "Report 150" : "Report 050",
+        ),
+      ).toBeTruthy();
+    },
+  );
 
   it.each(["move", "order"])(
     "keeps focus in the chosen search window when a late %s displaces its first row",
@@ -1033,18 +1676,7 @@ describe("PageStructureWorkspace", () => {
       await screen.findByText("150 pages found");
 
       if (kind === "move") {
-        const menu = await openActions("Report 001");
-        fireEvent.click(menu.getByRole("menuitem", { name: "Move page…" }));
-        const dialog = within(await screen.findByRole("dialog"));
-        fireEvent.click(
-          dialog.getByRole("button", { name: /New parent page/ }),
-        );
-        fireEvent.change(
-          screen.getByRole("textbox", { name: "Search parent pages" }),
-          { target: { value: "Report 150" } },
-        );
-        fireEvent.click(screen.getByRole("option", { name: /Report 150/ }));
-        fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
+        await submitMove("Report 001", "Report 150");
         await screen.findByRole("region", { name: "Move result" });
         await pending.reading;
       } else {
@@ -1193,32 +1825,6 @@ describe("PageStructureWorkspace", () => {
       );
     },
   );
-
-  async function saveAndHoldRead(kind: string) {
-    const order =
-      kind === "order"
-        ? Promise.resolve(Response.json({ positions: {} }))
-        : undefined;
-
-    const pending = await renderWithPageReload(PAGES, order);
-
-    if (kind === "order") {
-      const menu = await openActions("Who we are");
-      fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
-    } else {
-      const toggle = await screen.findByRole("button", {
-        name: "Collapse pages below About",
-      });
-
-      fireEvent.click(toggle);
-      fireEvent.click(toggle);
-      await moveTeam();
-    }
-
-    await pending.reading;
-
-    return pending;
-  }
 
   it.each(["order", "move"])(
     "leaves the empty search box focused after a late %s",
@@ -1373,6 +1979,7 @@ describe("PageStructureWorkspace", () => {
 
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(screen.queryByText(conflict)).toBeNull();
+    expect(pending.otherReads()).toBe(2);
     await chooseWebsite("Main");
     await screen.findByText("Team");
     expect(screen.getByText(conflict)).toBeTruthy();
@@ -1404,6 +2011,9 @@ describe("PageStructureWorkspace", () => {
     await pending.finish();
     await chooseWebsite();
     await screen.findByText("Another page");
+    expect(screen.queryByText(conflict)).toBeNull();
+    await chooseWebsite("Main");
+    await screen.findByText("About");
     expect(screen.queryByText(conflict)).toBeNull();
   });
 
@@ -1938,6 +2548,43 @@ describe("PageStructureWorkspace", () => {
 });
 
 describe("PageStructureList", () => {
+  it("speaks identical ranges in two different lists and names each parent", async () => {
+    const parents = ["About", "Who we are"];
+
+    const pages = parents.flatMap((title) => [
+      { ...TEAM_PAGE, id: title, title, parentPage: null },
+      ...reports
+        .slice(0, 101)
+        .map((page) => ({ ...page, id: title + page.id, parentPage: title })),
+    ]);
+
+    render(
+      <PageStructureList
+        pages={pages}
+        positions={new Map()}
+        onMovePage={vi.fn<() => void>()}
+        onReorder={vi.fn<() => void>()}
+      />,
+    );
+
+    for (const parent of parents) {
+      const row = screen.getByText(parent).closest("li");
+
+      if (!row) {
+        throw new Error("Expected a list item for each parent.");
+      }
+
+      fireEvent.click(within(row).getByRole("button", { name: "Next 1 page" }));
+      await waitFor(
+        () =>
+          expect(
+            document.querySelector("[data-ui-sdk-announcer]")?.textContent,
+          ).toBe(`Pages below ${parent}. Showing 101–101 of 101 pages`),
+        { timeout: 5000 },
+      );
+    }
+  });
+
   it.each(["level", "search"])(
     "focuses the first page of each %s window in both directions",
     async (kind) => {

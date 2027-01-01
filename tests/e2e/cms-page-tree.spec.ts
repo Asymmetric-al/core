@@ -1337,6 +1337,40 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
     await previous.press("Enter");
     await expect(tree.getByRole("link", { name: "Report 001" })).toBeFocused();
     await expect(previous).toBeDisabled();
+
+    const refusal = Promise.withResolvers<boolean>();
+
+    await page.route(order, async (route) => {
+      await refusal.promise;
+      await route.fulfill({
+        status: 409,
+        json: { error: "Somebody else changed these pages." },
+      });
+    });
+
+    await tree
+      .getByRole("button", { name: "Actions for Report 001" })
+      .press("Enter");
+    const changing = page.waitForRequest(order);
+    await page.getByRole("menuitem", { name: "Move down" }).press("Enter");
+    await changing;
+
+    await tree
+      .getByRole("button", { name: "Actions for Report 050" })
+      .press("Enter");
+    await page.keyboard.press("Home");
+    await expect(
+      page.getByRole("menuitem", { name: "Move page…" }),
+    ).toBeFocused();
+    const removed = otherPages.findIndex((item) => item.title === "Report 050");
+    expect(removed).toBeGreaterThan(-1);
+    otherPages.splice(removed, 1);
+    refusal.resolve(true);
+
+    await expect(
+      tree.getByText("Somebody else changed these pages."),
+    ).toBeVisible();
+    await expect(tree.getByRole("link", { name: "Report 051" })).toBeFocused();
   });
 
   test("resumes a large SQL branch after reload and publishes by keyboard at 320px", async ({

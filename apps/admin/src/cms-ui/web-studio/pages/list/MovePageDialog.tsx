@@ -445,7 +445,7 @@ export function MovePageDialog({
         }
       }}
     >
-      <DialogContent>
+      <DialogContent finalFocus={false}>
         <DialogHeader>
           <DialogTitle>
             <span className="wrap-anywhere">Move “{page.title}”</span>
