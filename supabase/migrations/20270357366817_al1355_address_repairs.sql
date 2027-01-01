@@ -263,7 +263,11 @@ BEGIN
         USING ERRCODE='23505', HINT='request_key_used';
     END IF;
     IF p_kind='repair' THEN
-      RETURN pg_catalog.jsonb_build_object('revision',p_request_key);
+      RETURN pg_catalog.jsonb_build_object('revision',p_request_key,'current',EXISTS (
+        SELECT FROM private.site_page_addresses
+         WHERE tenant_id=p_ctx.tenant_id AND site_id=p_site_id AND locale='en' AND path_key=v_key
+           AND kind='repair' AND revision=p_request_key
+      ));
     END IF;
     RETURN pg_catalog.jsonb_build_object(
       'status','withdrawn','head_id',v_previous.head_id,'head_revision',v_previous.head_revision,
@@ -351,7 +355,7 @@ BEGIN
          SET page_id=v_page, path=CASE WHEN v_page IS NOT NULL THEN p_path END, revision=p_request_key
        WHERE tenant_id=p_ctx.tenant_id AND site_id=p_site_id AND locale='en' AND path_key=v_key;
     END IF;
-    v_result := pg_catalog.jsonb_build_object('revision',p_request_key);
+    v_result := pg_catalog.jsonb_build_object('revision',p_request_key,'current',true);
   END IF;
 
   INSERT INTO private.site_address_receipts

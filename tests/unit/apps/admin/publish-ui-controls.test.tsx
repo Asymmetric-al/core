@@ -365,7 +365,10 @@ describe("Old web addresses", () => {
     });
   });
 
-  it("keeps a typed path after a refusal and retries an interrupted confirmation with the same key", async () => {
+  const changedAgain =
+    "Your change was saved, but somebody changed this address again since. Check where it leads now.";
+
+  it.each([true, false])("retry still current: %s", async (current) => {
     const dialog = await open();
 
     const pages = {
@@ -402,33 +405,47 @@ describe("Old web addresses", () => {
       .parse(JSON.parse(z.string().parse(body)));
 
     fetchMock
-      .mockResolvedValueOnce(Response.json({ revision: request.requestKey }))
+      .mockResolvedValueOnce(
+        Response.json({ revision: request.requestKey, current }),
+      )
       .mockResolvedValueOnce(Response.json(history));
     fireEvent.click(retry);
     await dialog.findByText("Protected automatically");
     expect(fetchMock.mock.calls.at(-2)?.[1]?.body).toBe(body);
     expect(
       dialog.getByText(
-        "Old web address updated. /corrected now leads to “Welcome”. You can change it under Old web addresses on that page.",
+        current
+          ? "Old web address updated. /corrected now leads to “Welcome”. You can change it under Old web addresses on that page."
+          : changedAgain,
       ),
     ).toBeTruthy();
   });
 
-  it("says what visitors see after an old address is removed", async () => {
+  it.each([true, false])("removal still current: %s", async (current) => {
     const dialog = await open();
     fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
+    fetchMock.mockRejectedValueOnce(new TypeError("lost reply"));
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    const retry = await dialog.findByRole("button", { name: "Try again" });
+
     fetchMock.mockImplementationOnce(async (_input, init) =>
       Response.json({
+        current,
         revision: z
           .object({ requestKey: z.guid() })
           .parse(JSON.parse(z.string().parse(init?.body))).requestKey,
       }),
     );
-    fetchMock.mockResolvedValueOnce(Response.json(history));
-    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ rows: [], hidden: 0, more: false }),
+    );
+    fireEvent.click(retry);
+    await dialog.findByText("No old addresses yet.");
     await expect(
       dialog.findByText(
-        "Old web address updated. Visitors at /manual now see “Page not found”.",
+        current
+          ? "Old web address updated. Visitors at /manual now see “Page not found”."
+          : changedAgain,
       ),
     ).resolves.toBeTruthy();
   });

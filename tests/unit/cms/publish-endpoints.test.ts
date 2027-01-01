@@ -1632,9 +1632,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     }
 
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
-    mocks.rpc.mockResolvedValueOnce({ data: { revision: key }, error: null });
+    mocks.rpc.mockResolvedValueOnce({
+      data: { revision: key, current: false },
+      error: null,
+    });
     const repaired = await submit("/old/page");
     expect(repaired.status).toBe(200);
+    await expect(repaired.json()).resolves.toEqual({
+      revision: key,
+      current: false,
+    });
     expect(mocks.rpc).toHaveBeenLastCalledWith("repair_site_address", {
       p_tenant_id: TENANT,
       p_site_id: SITE,

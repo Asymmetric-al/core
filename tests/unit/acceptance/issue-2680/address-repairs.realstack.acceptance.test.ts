@@ -353,20 +353,28 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     await expect(heads()).resolves.toEqual(before);
   });
 
-  it("publishes one exact repair, follows moves and replays the first confirmation after a later edit", async () => {
+  it("publishes one exact repair, follows moves and reports whether a repeated confirmation is still current", async () => {
     const first = await publish("/welcome");
     const second = await publish("/next");
     const key = randomUUID();
     const create = () => repair("/former", first.release, null, key);
-    await expect(success(create())).resolves.toEqual({ revision: key });
+    await expect
+      .soft(success(create()))
+      .resolves.toEqual({ revision: key, current: true });
     await expect(lookup("/former")).resolves.toEqual([{ path: "/welcome" }]);
     await publish("/new-place", { pageId: first.pageId });
     await expect(lookup("/former")).resolves.toEqual([{ path: "/new-place" }]);
+    await expect
+      .soft(success(create()))
+      .resolves.toEqual({ revision: key, current: true });
     const change = randomUUID();
-    await expect(
-      success(repair("/former", second.release, key, change)),
-    ).resolves.toEqual({ revision: change });
-    await expect(success(create())).resolves.toEqual({ revision: key });
+    const edit = () => repair("/former", second.release, key, change);
+    await expect
+      .soft(success(edit()))
+      .resolves.toEqual({ revision: change, current: true });
+    await expect
+      .soft(success(create()))
+      .resolves.toEqual({ revision: key, current: false });
     await expect(lookup("/former")).resolves.toEqual([{ path: "/next" }]);
     await expect(repair("/former", null, key)).resolves.toMatchObject({
       code: "40001",
@@ -374,7 +382,15 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     await expect(
       repair("/different", first.release, null, key),
     ).resolves.toMatchObject({ code: "23505" });
-    await success(repair("/former", null, change));
+    const removal = randomUUID();
+    const remove = () => repair("/former", null, change, removal);
+    await success(remove());
+    await expect
+      .soft(success(remove()))
+      .resolves.toEqual({ revision: removal, current: true });
+    await expect
+      .soft(success(edit()))
+      .resolves.toEqual({ revision: change, current: false });
     await expect(lookup("/former")).resolves.toEqual([]);
     await expect(repair("/former", second.release)).resolves.toMatchObject({
       code: "23505",

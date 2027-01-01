@@ -47,8 +47,10 @@ async function confirm(apiRoute: string, body: string, key: string) {
 
     const answer: unknown = await response.json();
 
-    if (response.ok && repairReceipt.safeParse(answer).data?.revision === key) {
-      return { ok: true } as const;
+    const receipt = repairReceipt.safeParse(answer).data;
+
+    if (response.ok && receipt?.revision === key) {
+      return { ok: true, current: receipt.current } as const;
     }
 
     if ([400, 403, 409].includes(response.status)) {
@@ -132,10 +134,18 @@ function ReviewRepair({
       return;
     }
 
+    if (!result.current) {
+      onSaved(
+        "Your change was saved, but somebody changed this address again since. Check where it leads now.",
+      );
+
+      return;
+    }
+
     onSaved(
       destination
-        ? `${path} now leads to “${destination.title}”. You can change it under Old web addresses on that page.`
-        : `Visitors at ${path} now see “Page not found”.`,
+        ? `Old web address updated. ${path} now leads to “${destination.title}”. You can change it under Old web addresses on that page.`
+        : `Old web address updated. Visitors at ${path} now see “Page not found”.`,
     );
   }
 
@@ -259,9 +269,7 @@ function History({
   return (
     <>
       <div role="status" className="text-sm text-muted-foreground">
-        {saved ? (
-          <p className="wrap-anywhere">Old web address updated. {saved}</p>
-        ) : null}
+        {saved ? <p className="wrap-anywhere">{saved}</p> : null}
         {data && data.rows.length > 0 && paged ? (
           <p>
             Showing {offset + 1}–{offset + data.rows.length}.

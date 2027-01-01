@@ -17,4 +17,7 @@ export const addressHistory = z.object({
   more: z.boolean(),
 });
 
-export const repairReceipt = z.object({ revision: z.guid() });
+export const repairReceipt = z.object({
+  revision: z.guid(),
+  current: z.boolean(),
+});
