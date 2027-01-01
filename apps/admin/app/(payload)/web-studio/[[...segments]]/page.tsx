@@ -76,10 +76,19 @@ const Page = async ({ params, searchParams }: Args) => {
   const view = webStudioPage(path);
 
   const login = view === "redirect" && path[0] === "login";
-  const next = login ? returnPage((await searchParams).redirect) : null;
+  const query = await searchParams;
+  const next = login ? returnPage(query.redirect) : null;
+  const pathname = [WEB_STUDIO_PATH, ...path.map(encodeURIComponent)].join("/");
+  const search = new URLSearchParams();
+
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      search.append(key, item);
+    }
+  }
 
   const access = await requireWebStudioAccess(
-    next ?? [WEB_STUDIO_PATH, ...path.map(encodeURIComponent)].join("/"),
+    next ?? (search.size ? `${pathname}?${search}` : pathname),
   );
 
   if (!view) {
@@ -110,8 +119,6 @@ const Page = async ({ params, searchParams }: Args) => {
   }
 
   if (view === "list") {
-    const query = await searchParams;
-
     const linked = await findLinkedWebsite(
       access.otherWebsites,
       path[1],
@@ -133,9 +140,7 @@ const Page = async ({ params, searchParams }: Args) => {
     const grouped = groupedListQuery(query);
 
     if (grouped) {
-      return await redirectInTenant(
-        `/web-studio/${path.map(encodeURIComponent).join("/")}?${grouped}`,
-      );
+      return await redirectInTenant(`${pathname}?${grouped}`);
     }
   }
 

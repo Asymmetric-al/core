@@ -191,10 +191,10 @@ async function PayloadEmbeddedShell({ children }: Props) {
   // cookie selects (plan 5.2): `proxy.ts` decides that before the page shell,
   // and this gate decides it again, from the person's live staff rows, and
   // gives the document the tenant and row it is rendered for.
-  const gatePathname =
-    (await nextHeaders()).get("x-asym-pathname") ?? "/web-studio";
-
-  const access = await requireWebStudioAccess(gatePathname);
+  const headerStore = await nextHeaders();
+  const gatePathname = headerStore.get("x-asym-pathname") ?? "/web-studio";
+  const search = headerStore.get("x-asym-web-studio-search") ?? "";
+  const access = await requireWebStudioAccess(gatePathname + search);
 
   try {
     assertPayloadDatabaseConfiguration();
@@ -208,7 +208,6 @@ async function PayloadEmbeddedShell({ children }: Props) {
     throw error;
   }
 
-  const headerStore = await nextHeaders();
   const parsedCookies = parseCookies(headerStore);
 
   const payload = await getPayload({

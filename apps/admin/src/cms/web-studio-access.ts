@@ -20,8 +20,7 @@ import {
   decideWebStudioAccess,
   webStudioChooserAddress,
   webStudioWebsiteChooserAddress,
-  WEB_STUDIO_CHOOSER_PATH,
-  WEB_STUDIO_REFUSED_PARAM,
+  safeWebStudioNext,
   WEB_STUDIO_ROLE_CLASS,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
@@ -153,11 +152,13 @@ export const decideWebStudioRequest = cache(async () => {
  * no link in Web Studio is prefixed.
  */
 export async function requireWebStudioAccess(
-  pathname: string,
+  address: string,
   directory: StudioDirectory = readServerWebsites,
 ): Promise<WebStudioAccess> {
   const { signedIn, decision, nameTenantId, generation, siteId } =
     await decideWebStudioRequest();
+
+  const pathname = safeWebStudioNext(address);
 
   // Slice A's tenant-safe redirect: Web Studio's addresses carry no tenant
   // prefix, so each one is sent unchanged.
@@ -177,9 +178,7 @@ export async function requireWebStudioAccess(
 
   if (decision.kind === "choose") {
     return await redirectInTenant(
-      `${WEB_STUDIO_CHOOSER_PATH}?next=${encodeURIComponent(pathname)}${
-        decision.refused ? `&${WEB_STUDIO_REFUSED_PARAM}=1` : ""
-      }`,
+      webStudioChooserAddress(pathname, { refused: decision.refused }),
     );
   }
 

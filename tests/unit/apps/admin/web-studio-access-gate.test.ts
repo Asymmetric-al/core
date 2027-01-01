@@ -369,6 +369,12 @@ describe("requireWebStudioAccess", () => {
     });
   });
 
+  it("keeps the organization chooser inside Web Studio for an outside return address", async () => {
+    await expect(redirectOf("//outside.example/list?sort=title")).resolves.toBe(
+      "/web-studio/organization?next=%2Fweb-studio",
+    );
+  });
+
   it("sends a person in two organizations without a cookie to the Web Studio chooser", async () => {
     await expect(redirectOf()).resolves.toBe(
       "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",

@@ -55,6 +55,7 @@ const state = vi.hoisted(() => ({
   order: new Array<string>(),
   metadata: 0,
   selection: "",
+  bookmark: "",
   linked: vi.fn<(query: unknown) => { docs: object[] }>(),
 }));
 
@@ -83,8 +84,10 @@ vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({
       "x-forwarded-proto": "https",
-      "x-asym-pathname":
-        "/web-studio/collections/pages/00000000-0000-4000-8000-000000000007",
+      "x-asym-web-studio-search": state.bookmark,
+      "x-asym-pathname": state.bookmark
+        ? "/web-studio/collections/pages"
+        : "/web-studio/collections/pages/00000000-0000-4000-8000-000000000007",
       cookie: state.signedIn
         ? `__Host-sb-example-auth-token=base64-${Buffer.from(session).toString("base64url")}`
         : "",
@@ -232,6 +235,7 @@ beforeEach(() => {
   state.order = [];
   state.metadata = 0;
   state.selection = "";
+  state.bookmark = "";
   state.linked.mockReset();
   state.userReads = 0;
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
@@ -289,7 +293,7 @@ beforeEach(() => {
           case "POST https://example.supabase.co/rest/v1/rpc/web_studio_active_sites": {
             return Response.json([
               { id: WEBSITE, host: "bravo.example.org" },
-              ...(state.selection
+              ...(state.selection || state.bookmark
                 ? [{ id: SIBLING, host: "other.example.org" }]
                 : []),
             ]);
@@ -576,6 +580,43 @@ describe("Web Studio page admission", () => {
     await expect(enter(wanted)).rejects.toMatchObject({
       digest: `NEXT_REDIRECT;replace;${wanted};307;`,
     });
+  });
+});
+
+describe("a bookmarked list that needs a website choice", () => {
+  const query = "?where%5Btitle%5D%5Bequals%5D=One%26Two&sort=a&sort=b";
+  const next = encodeURIComponent(`/web-studio/collections/pages${query}`);
+  const digest = `NEXT_REDIRECT;replace;/web-studio/organization?next=${next}&website=1;307;`;
+
+  beforeEach(() => {
+    state.signedIn = true;
+    state.bookmark = query;
+  });
+
+  it("keeps repeated values and escaped filters on a client navigation", async () => {
+    await expect(
+      CatchAllPage({
+        params: Promise.resolve({ segments: ["collections", "pages"] }),
+        searchParams: Promise.resolve({
+          "where[title][equals]": "One&Two",
+          sort: ["a", "b"],
+        }),
+      }),
+    ).rejects.toMatchObject({ digest });
+  });
+
+  it("keeps the proxy query when the document layout redirects first", async () => {
+    const { default: PayloadLayout } =
+      await import("../../../../apps/admin/app/(payload)/layout");
+
+    await expect(
+      renderToReadableStream(
+        <PayloadLayout>
+          <p>Private draft</p>
+        </PayloadLayout>,
+        { onError: () => undefined },
+      ),
+    ).rejects.toMatchObject({ digest });
   });
 });
 
