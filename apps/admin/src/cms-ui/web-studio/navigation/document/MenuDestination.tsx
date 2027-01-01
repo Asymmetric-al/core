@@ -287,8 +287,10 @@ export function MenuDestination({
           )}
           {failed && (
             <p>
-              We couldn’t load the page’s title and address. Reload to try
-              again.
+              We couldn’t load the page’s title and address.{" "}
+              {disabled
+                ? "Reload to try again."
+                : "Choose “Change page” to try again."}
             </p>
           )}
           {warning && <p className="text-muted-foreground">{warning}</p>}
