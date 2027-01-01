@@ -5489,18 +5489,61 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expect(dialog.queryByText(resting)).toBeNull();
     });
 
+    async function failNextBeforeListChanges(list: Promise<Response>) {
+      const { dialog } = await openBranchList();
+
+      fetchMock
+        .mockRejectedValueOnce(new TypeError("offline"))
+        .mockResolvedValueOnce(reviewAnswer({ digest: DIGEST_B }))
+        .mockReturnValueOnce(list);
+      fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+
+      return dialog;
+    }
+
+    it.each(["Check again", "Cancel"])(
+      "keeps focus on %s if the changed list can't be read",
+      async (choice) => {
+        const list = Promise.withResolvers<Response>();
+        const dialog = await failNextBeforeListChanges(list.promise);
+
+        const retry = await dialog.findByRole("button", {
+          name: "Check again",
+        });
+
+        retry.focus();
+        fireEvent.click(retry);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+        expect(document.activeElement).toBe(retry);
+        expect(retry.textContent).toBe("Checking…");
+        const publish = dialog.getByRole("button", { name: /^Publish/ });
+        expect(publish).toHaveProperty("disabled", true);
+
+        if (choice === "Cancel") {
+          dialog.getByRole("button", { name: "Cancel" }).focus();
+        }
+
+        list.reject(new TypeError("offline"));
+
+        const again = await dialog.findByRole("button", {
+          name: "Check again",
+        });
+
+        expect(document.activeElement).toBe(
+          dialog.getByRole("button", { name: choice }),
+        );
+        expect(again).toBe(retry);
+        expect(publish).toHaveProperty("disabled", true);
+      },
+    );
+
     it.each(["first list", "changed list"])(
       "holds the focus on Check again until the %s is there, then gives it to the heading",
       async (answer) => {
         const list = Promise.withResolvers<Response>();
 
         if (answer === "changed list") {
-          const { dialog } = await openBranchList();
-          fetchMock
-            .mockRejectedValueOnce(new TypeError("offline"))
-            .mockResolvedValueOnce(reviewAnswer({ digest: DIGEST_B }))
-            .mockReturnValueOnce(list.promise);
-          fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+          await failNextBeforeListChanges(list.promise);
         } else {
           fetchMock
             .mockRejectedValueOnce(new TypeError("offline"))

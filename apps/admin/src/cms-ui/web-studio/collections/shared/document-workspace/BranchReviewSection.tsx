@@ -320,33 +320,28 @@ export function BranchReviewPanel({
     </Alert>
   ) : null;
 
-  if (!review) {
-    return failure;
-  }
-
   const pageSize = budgetLimit("publish.branchReviewRows");
-
-  const shownRows = showAll
-    ? review.rows
-    : review.rows.slice(0, SUMMARY_ROW_LIMIT);
+  const count = review?.count ?? 0;
+  const rows = review?.rows ?? [];
+  const shownRows = showAll ? rows : rows.slice(0, SUMMARY_ROW_LIMIT);
 
   const canTurn = !disabled && !loading && showAll && search === listSearch;
   const hasPrevious = canTurn && offset > 0;
-  const hasNext = canTurn && offset + review.rows.length < review.matches;
+  const hasNext = canTurn && offset + rows.length < (review?.matches ?? 0);
 
-  const tooLargeLimit = Math.max(1, review.count - 1).toLocaleString("en-US");
+  const tooLargeLimit = Math.max(1, count - 1).toLocaleString("en-US");
 
-  let headline = `${review.count} pages below it move with it`;
+  let headline = `${count} pages below it move with it`;
 
-  if (review.tooLarge) {
+  if (review?.tooLarge) {
     headline = `More than ${tooLargeLimit} pages below it move with it`;
-  } else if (review.count === 1) {
+  } else if (count === 1) {
     headline = "1 page below it moves with it";
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {!review.rootBlocker && review.path ? (
+      {review?.path && !review.rootBlocker ? (
         <dl className="flex flex-col gap-1 text-sm">
           {currentPath ? (
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -360,13 +355,13 @@ export function BranchReviewPanel({
           </div>
         </dl>
       ) : null}
-      {review.rootBlocker ? (
+      {review?.rootBlocker ? (
         <Alert variant="destructive">
           <AlertTitle>This page can’t move yet</AlertTitle>
           <AlertDescription>{review.rootBlocker}</AlertDescription>
         </Alert>
       ) : null}
-      {review.tooLarge && !review.rootBlocker ? (
+      {review?.tooLarge && !review.rootBlocker ? (
         <Alert variant="destructive">
           <AlertTitle>Too many pages move at once</AlertTitle>
           <AlertDescription>
@@ -375,26 +370,28 @@ export function BranchReviewPanel({
           </AlertDescription>
         </Alert>
       ) : null}
-      {review.count > 0 ? (
+      {count > 0 || error ? (
         <section
           aria-label="Pages below this page"
           className="flex min-w-0 flex-col gap-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium text-foreground">{headline}</p>
-            {!showAll && review.count > SUMMARY_ROW_LIMIT ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={onShowAll}
-              >
-                View all
-              </Button>
-            ) : null}
-          </div>
-          {review.prepared !== undefined &&
+          {count > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium text-foreground">{headline}</p>
+              {!showAll && count > SUMMARY_ROW_LIMIT ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={onShowAll}
+                >
+                  View all
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {review?.prepared !== undefined &&
           !review.blockerCount &&
           !review.rootBlocker ? (
             <p className="text-sm text-muted-foreground">
@@ -405,7 +402,7 @@ export function BranchReviewPanel({
               )}
             </p>
           ) : null}
-          {review.blockerCount > 0 ? (
+          {review && review.blockerCount > 0 ? (
             <p className="text-xs font-medium text-destructive">
               {review.blockerCount === 1
                 ? "1 page can’t move yet. Open it, fix what its note says, publish it, then check again."
@@ -418,7 +415,11 @@ export function BranchReviewPanel({
                 <SearchIcon aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupInput
-                ref={review.prepared === undefined ? focusSearch : undefined}
+                ref={
+                  review && review.prepared === undefined
+                    ? focusSearch
+                    : undefined
+                }
                 maxLength={budgetLimit("publish.branchSearchCharacters")}
                 value={search}
                 disabled={disabled}
@@ -468,14 +469,15 @@ export function BranchReviewPanel({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : null}
+          {review && shownRows.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               {listSearch.trim()
                 ? `No pages match “${listSearch.trim()}”.`
                 : "No moving pages to list."}
             </p>
-          )}
-          {showAll && review.matches > pageSize ? (
+          ) : null}
+          {showAll && review && review.matches > pageSize ? (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
               <span>
                 Showing {offset + 1}–
@@ -507,9 +509,7 @@ export function BranchReviewPanel({
             </div>
           ) : null}
         </section>
-      ) : (
-        failure
-      )}
+      ) : null}
     </div>
   );
 }
