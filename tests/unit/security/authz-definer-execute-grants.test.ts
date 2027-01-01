@@ -64,6 +64,13 @@ const PERSON_RECORD_NOTES_MIGRATION =
   /^\d{14}_al2671_person_record_notes\.sql$/;
 
 const NOTE_AUTHORS_DEFINER = "authz.crm_note_author_names()";
+
+const PEOPLE_RECEIPTS_MIGRATION =
+  /^\d{14}_al1141_people_receipts_in_the_command_log\.sql$/;
+
+const CALLER_SUPPORT_ASSIGNMENTS_DEFINER =
+  "authz.caller_support_assignment_ids()";
+
 const ENGAGEMENT_MIGRATION = /^\d{14}_al2671_engagement_privacy\.sql$/;
 
 const POLICIES = [
@@ -119,7 +126,7 @@ function statements(sql: string) {
 }
 
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
-  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids and the gated readers migration caller_donor_ids; AL-3534: the partner updates migration adds caller_partner_assignments)", () => {
+  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids and the gated readers migration caller_donor_ids; AL-3534: the partner updates migration adds caller_partner_assignments, including AL-1141 caller_support_assignment_ids)", () => {
     const definers = new Set<string>();
 
     for (const { sql } of forwardMigrations()) {
@@ -145,6 +152,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "caller_member_care_tenant_ids",
         "caller_partner_assignments",
         "crm_note_author_names",
+        "caller_support_assignment_ids",
         "crm_search_ids",
         "approved_profile_photo_uses",
         "media_asset_candidates",
@@ -422,6 +430,29 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       .map((role) => role.trim().toLowerCase());
 
     expect(grantedRoles).toEqual(["authenticated"]);
+  });
+
+  it("grants the support assignments a caller may see to the signed-in user role only, owned by postgres and revoked from every role by name first (AL-1141)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      PEOPLE_RECEIPTS_MIGRATION.test(filename),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    expect(all).toContain(
+      `ALTER FUNCTION ${CALLER_SUPPORT_ASSIGNMENTS_DEFINER} OWNER TO postgres`,
+    );
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${CALLER_SUPPORT_ASSIGNMENTS_DEFINER} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(
+      all.filter(
+        (s) =>
+          /^GRANT\b/i.test(s) && s.includes(CALLER_SUPPORT_ASSIGNMENTS_DEFINER),
+      ),
+    ).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${CALLER_SUPPORT_ASSIGNMENTS_DEFINER} TO authenticated`,
+    ]);
   });
 
   it("takes EXECUTE on authz.post_comment_author_names back from every role and grants it to none, as only the postgres-owned member comment read calls it (AL-2671)", () => {

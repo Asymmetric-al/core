@@ -8,6 +8,14 @@ import {
 import { addFund } from "../issue-1055/fund-mapping-harness";
 import { missionary, supportAssignment } from "../issue-1133/people-harness";
 import type { Org } from "../issue-1133/support-assignment-harness";
+import { ZONE, claimantFor } from "../issue-1184/expense-claim-harness";
+import {
+  dayIn,
+  save,
+  setZone,
+  turningOn,
+} from "../issue-1184/expense-program-harness";
+import { readRows, readText } from "../issue-2681/postgres-result";
 import { role, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 
@@ -49,33 +57,56 @@ export async function staffOf(db: Client, org: Org, entity: string) {
   return who;
 }
 
+export async function loginsOf(db: Client, tenant: string) {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    "SELECT DISTINCT user_id FROM authz.memberships WHERE tenant_id = $1",
+    [tenant],
+  );
+
+  return readRows(rows).map(({ user_id }) => readText(user_id));
+}
+
 export type Place = Awaited<ReturnType<typeof placeIn>>;
 
-async function placeIn(db: Client, org: Org, entity: string, name: string) {
-  const person = await missionary(db, { tenant: org.tenant, entity });
+async function placeIn(
+  db: Client,
+  org: Org & { reviewer: Staff },
+  name: string,
+) {
+  const { worker } = await missionary(db, org);
 
   return {
-    entity,
-    support: await supportAssignment(
-      db,
-      { entity, finance: org.finance },
-      `${name} support`,
-    ),
-    worker: person.worker,
-    fund: await addFund(db, { tenant: org.tenant, entity }, `${name} fund`),
-    login: person.user,
+    ...org,
+    x: await supportAssignment(db, org, `${name} support`),
+    worker,
+    fund: await addFund(db, org, `${name} fund`),
   };
+}
+
+export async function openForExpenses(db: Client, at: Place) {
+  await setZone(db, at.entity, ZONE);
+  const today = await dayIn(db, ZONE);
+  await save(db, at.finance, turningOn(at, today));
+
+  return { ...at, today, claimant: await claimantFor(db, at) };
 }
 
 export async function twoEntities(db: Client, org: Org) {
   const second = await addEntity(db, org.tenant);
   await grantAllEntities(db, org.finance);
+  const neighbour = await staffOf(db, org, second);
 
   return {
     ...org,
-    here: await placeIn(db, org, org.entity, "First"),
-    there: await placeIn(db, org, second, "Second"),
-    neighbour: await staffOf(db, org, second),
+    here: await placeIn(db, { ...org, reviewer: org.finance }, "First"),
+    there: await placeIn(
+      db,
+      { ...org, entity: second, reviewer: neighbour },
+      "Second",
+    ),
+    neighbour,
   };
 }
 

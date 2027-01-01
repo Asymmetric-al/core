@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-1195: record_expense_card_payment records what the organization's card paid of a sent expense, and later versions may claim only the rest. The guard's commands ask one postgres-owned invoker, private.expense_claim_card_limit, how much that is. It reads only what the guard may already read, under the guard's own row security, and writes nothing."
+  ],
+  "entries": ["private.expense_claim_card_limit(uuid,uuid,text) EXECUTE"]
+}

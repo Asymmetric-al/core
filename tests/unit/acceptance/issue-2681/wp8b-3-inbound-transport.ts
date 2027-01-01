@@ -101,6 +101,7 @@ export function dispatchTransport(
                 "inbound_email_answered_inbox",
                 "support_take_inbound_mail",
                 "support_mail_due",
+                "support_mail_page",
                 "expire_support_mail",
                 "inbound_email_route_to_support_hub",
                 "inbound_email_link_support_message",

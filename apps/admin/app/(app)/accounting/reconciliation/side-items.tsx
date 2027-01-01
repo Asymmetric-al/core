@@ -94,12 +94,17 @@ export function BankItem({
   );
 }
 
+const ORIGIN_NOTES: Partial<Record<NonNullable<BookSide["origin"]>, string>> = {
+  source_fact: "From a gift",
+  fund_transfer: "Moved between funds",
+};
+
 function bookOrigin({ openItemId, origin }: BookSide) {
   if (openItemId !== null) {
     return "Open since before your books began";
   }
 
-  return origin === "source_fact" ? "From a gift" : null;
+  return origin && (ORIGIN_NOTES[origin] ?? null);
 }
 
 export function BookItem({

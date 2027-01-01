@@ -41,6 +41,7 @@ import {
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
+import { feeChoices } from "../issue-1099/fees-harness";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   addEntity,
@@ -378,8 +379,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const newer = readText(source).replace(
-          "THEN 4 ELSE 2 END",
-          "THEN 6 ELSE 5 END",
+          "'rules_version', CASE",
+          "'rules_version', 90 + CASE",
         );
 
         expect(newer).not.toBe(source);
@@ -1160,12 +1161,29 @@ describe.skipIf(!ADMIN_URL)(
         const org = await startedOrg(db);
         const content = readRow((await reviewed(db, org)).content);
         expect(POLICY_SOURCE).toBe(content.source_family);
-        expect(Object.keys(readRow(content.events)).toSorted()).toEqual(
+        await role(db, null);
+
+        const native = await db.query(
+          "SELECT c.content::jsonb AS content FROM private.accounting_policy_content($1, 1, $2::jsonb) AS c",
+          [
+            POLICY_SOURCE,
+            JSON.stringify(
+              feeChoices({
+                fund_id: randomUUID(),
+                expense_function: "management",
+                activity_region: "united_states",
+              }),
+            ),
+          ],
+        );
+
+        const everything = readRow(readRow(native.rows[0]).content);
+        expect(Object.keys(readRow(everything.events)).toSorted()).toEqual(
           POLICY_EVENTS.toSorted(),
         );
-        expect(Object.keys(readRow(content.account_roles)).toSorted()).toEqual(
-          POLICY_ACCOUNT_ROLES.toSorted(),
-        );
+        expect(
+          Object.keys(readRow(everything.account_roles)).toSorted(),
+        ).toEqual(POLICY_ACCOUNT_ROLES.toSorted());
         const events = new Set<string>(POLICY_EVENTS);
         expect(content.not_covered_yet).toEqual(
           POLICY_NOT_COVERED.filter((event) => !events.has(event)),

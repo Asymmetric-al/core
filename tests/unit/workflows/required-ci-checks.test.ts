@@ -218,9 +218,13 @@ jobs:
     steps:
       - name: Run the auth email round trips
         run: bun run test:e2e:auth-mail f.spec.ts
+  local-supabase-journey:
+    steps:
+      - name: Follow one gift through the four surfaces
+        run: node scripts/e2e/run-one-gift.mjs
   local-supabase-auth-mail-b:
     if: ${QUEUE_GATE_IF}
-    needs: [local-supabase-auth-mail-b-1, local-supabase-auth-mail-b-2, local-supabase-auth-mail-b-3, local-supabase-auth-mail-b-4, local-supabase-auth-mail-b-5]
+    needs: [local-supabase-auth-mail-b-1, local-supabase-auth-mail-b-2, local-supabase-auth-mail-b-3, local-supabase-auth-mail-b-4, local-supabase-auth-mail-b-5, local-supabase-journey]
     steps:
       - run: |
           [ "\${{ needs['local-supabase-auth-mail-b-1'].result }}" = success ] || exit 1
@@ -228,6 +232,7 @@ jobs:
           [ "\${{ needs['local-supabase-auth-mail-b-3'].result }}" = success ] || exit 1
           [ "\${{ needs['local-supabase-auth-mail-b-4'].result }}" = success ] || exit 1
           [ "\${{ needs['local-supabase-auth-mail-b-5'].result }}" = success ] || exit 1
+          [ "\${{ needs['local-supabase-journey'].result }}" = success ] || exit 1
 `;
 
 const fixture = (): Workflows => ({
@@ -282,6 +287,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       [LOCAL_SUPABASE, "local-supabase-auth-mail-b-3"],
       [LOCAL_SUPABASE, "local-supabase-auth-mail-b-4"],
       [LOCAL_SUPABASE, "local-supabase-auth-mail-b-5"],
+      [LOCAL_SUPABASE, "local-supabase-journey"],
     ])("%s %s with continue-on-error: true", (file, id) => {
       const problems = problemsAfter((w) => {
         jobOf(w, file, id)["continue-on-error"] = true;

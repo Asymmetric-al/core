@@ -11,6 +11,8 @@ import {
   OWN_SUPPORT,
   PEOPLE,
   PUBLICATION,
+  REIMBURSEMENTS,
+  SUBMITTED_EXPENSES,
   SUPPORT_ASSIGNMENTS,
   SUPPORT_SOURCES,
   SUPPORT_UPDATES,
@@ -87,6 +89,9 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       SUPPORT_UPDATES,
       SUPPORT_SOURCES,
       EXPENSE_PROGRAM,
+      SUBMITTED_EXPENSES,
+      `${REIMBURSEMENTS}?section=ready`,
+      `${REIMBURSEMENTS}/packages`,
       PUBLICATION,
     ]);
     await warmUpRoutes(missionaryURL, [
@@ -306,7 +311,10 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       .fill(` COASTAL FIELD ${runTag} `);
     await main.getByRole("button", { name: "Create", exact: true }).click();
 
-    const refusal = main.getByRole("alert");
+    const refusal = main
+      .getByRole("form", { name: "New support assignment" })
+      .getByRole("alert");
+
     await expect(refusal).toContainText(
       "already has a support assignment with this name",
     );
@@ -641,7 +649,7 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     expect(before.trace).toBe(false);
     expect(before.menu).toContain("Partners");
     expect(before.menu.join(" ")).not.toMatch(/expense/iu);
-    await expect(missionaryView(own, "nothing-here")).resolves.toEqual(before);
+    await expect(missionaryView(own, "support")).resolves.toEqual(before);
 
     await page.setViewportSize({ width: 320, height: 900 });
     await signInPerson(page, finance);
@@ -759,6 +767,14 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     await expect(page.getByText(/support assignment|reviewer/iu)).toHaveCount(
       0,
     );
+
+    for (const address of ["expenses", "reimbursements"]) {
+      await page.goto(`/${DEMO}/field-accounts/${address}`);
+      await expect(
+        page.getByRole("heading", { name: "Page not found" }),
+      ).toBeVisible();
+    }
+
     expect(asked).toEqual([]);
 
     for (const route of [
@@ -768,6 +784,9 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       SUPPORT_UPDATES,
       SUPPORT_SOURCES,
       EXPENSE_PROGRAM,
+      SUBMITTED_EXPENSES,
+      `${REIMBURSEMENTS}?section=ready`,
+      `${REIMBURSEMENTS}/packages`,
       PUBLICATION,
     ]) {
       expect(

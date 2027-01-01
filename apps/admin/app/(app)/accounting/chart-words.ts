@@ -15,6 +15,7 @@ const CLASS_TITLES: Record<AccountClass, string> = {
   revenue: "Income",
   reduction_of_contributions: "Reductions of contributions",
   reclassification: "Released from donor restrictions",
+  transfer: "Moved between funds",
   expense: "Expenses",
 };
 

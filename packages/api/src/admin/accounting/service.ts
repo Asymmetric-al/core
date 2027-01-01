@@ -17,6 +17,12 @@ import {
   reportScopeSchema,
 } from "./asked";
 import {
+  bookCheckEndedRow,
+  bookCheckRefusedRow,
+  bookCheckRow,
+  bookPartCheckedRow,
+} from "./book-check-rows";
+import {
   accountingBooksRow,
   booksAnswersArgument,
   booksChangedRow,
@@ -36,8 +42,8 @@ import {
   ENTRY_ORIGINS,
   askedEntrySchema,
   donorRestrictionSchema,
-  expenseFunctionSchema,
 } from "./entries-answer";
+import { expenseFunctionSchema } from "./expense-answers";
 import {
   accountingEntriesRow,
   entryArgument,
@@ -136,6 +142,12 @@ import type {
   PostingSetup,
   ReadyForAccounting,
 } from "./answer";
+import type {
+  BookCheck,
+  BookCheckEnded,
+  BookCheckRefusal,
+  BookPartChecked,
+} from "./book-check-answer";
 import type {
   AccountChanged,
   AccountingChart,
@@ -269,6 +281,19 @@ export type AccountingPeriodsResult =
   | Unavailable;
 
 export type ChangePeriodResult = ChangeResult<PeriodChanged, PeriodRefusal>;
+
+export type BookCheckResult =
+  | { readonly outcome: "found"; readonly check: BookCheck }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type CheckBooksResult = ChangeResult<BookPartChecked, BookCheckRefusal>;
+
+export type ConfirmBookCheckResult = ChangeResult<
+  BookCheckEnded,
+  BookCheckRefusal
+>;
 
 export type ReleaseReviewResult =
   | { readonly outcome: "found"; readonly review: ReleaseReview }
@@ -466,6 +491,21 @@ const designationCommandSchema = z.object({
   commandId: z.guid(),
 });
 
+const bookPartCommandSchema = z.object({
+  expectedSequence: z.number().int().nonnegative(),
+  afterEntryId: z.guid().nullable(),
+  commandId: z.guid(),
+});
+
+const bookCheckCommandSchema = z.object({
+  expectedSequence: z.number().int().nonnegative(),
+  resultSha256: sha256Schema,
+  lookedAtMonths: z.boolean(),
+  settled: z.boolean(),
+  reason: z.string().nullable(),
+  commandId: z.guid(),
+});
+
 const releaseCommandSchema = z.object({
   postedGiftIds: z
     .array(z.guid())
@@ -555,12 +595,17 @@ const policyQuerySchema = policyChoicesSchema.extend({
 
 const providerChoice = connectionProviderSchema.default("quickbooks_online");
 
-const beginConnectionSchema = z.object({ provider: providerChoice });
+const beginConnectionSchema = z.object({
+  provider: providerChoice,
+  replacesSequence: z.int().positive().optional(),
+});
 
 const confirmConnectionSchema = z.object({
   provider: providerChoice,
   attemptId: z.guid(),
   candidateId: z.guid().optional(),
+  firstDay: z.iso.date().optional(),
+  reason: z.string().optional(),
   commandId: z.guid(),
 });
 
@@ -1316,6 +1361,94 @@ export function createAccountingOperationsService(
         : changeOf(data, periodRefusedRow, periodChangedRow);
     },
 
+    async getBookCheck(input: Json): Promise<BookCheckResult> {
+      const scope = scopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_book_check", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+      });
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = setupRefusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      const row = bookCheckRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", check: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async checkBooks(input: Json): Promise<CheckBooksResult> {
+      const asked = commandOf(
+        bookPartCommandSchema,
+        Object.keys(bookPartCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      const { data, error } = await database.rpc("check_accounting_books", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_expected_sequence: command.expectedSequence,
+        p_after_entry_id: command.afterEntryId,
+        p_command_id: command.commandId,
+      });
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, bookCheckRefusedRow, bookPartCheckedRow);
+    },
+
+    async confirmBookCheck(input: Json): Promise<ConfirmBookCheckResult> {
+      const asked = commandOf(
+        bookCheckCommandSchema,
+        Object.keys(bookCheckCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      const { data, error } = await database.rpc(
+        "confirm_accounting_book_check",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: asked.entity,
+          p_expected_sequence: command.expectedSequence,
+          p_result_sha256: command.resultSha256,
+          p_looked_at_months: command.lookedAtMonths,
+          p_settled: command.settled,
+          p_reason: command.reason,
+          p_command_id: command.commandId,
+          p_correlation_id: context.correlationId,
+        },
+      );
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, bookCheckRefusedRow, bookCheckEndedRow);
+    },
+
     async getReleaseReview(input: Json): Promise<ReleaseReviewResult> {
       const scope = reviewScopeSchema.safeParse(input);
 
@@ -1745,6 +1878,7 @@ export function createAccountingOperationsService(
           p_scopes: [...provider.scopes],
           p_state_sha256: digestOf(state),
           p_correlation_id: context.correlationId,
+          p_replaces_sequence: asked.command.replacesSequence ?? null,
         },
       );
 
@@ -1914,6 +2048,8 @@ export function createAccountingOperationsService(
           p_environment: provider.environment,
           p_command_id: asked.command.commandId,
           p_correlation_id: context.correlationId,
+          p_first_day: asked.command.firstDay ?? null,
+          p_reason: asked.command.reason ?? null,
         },
       );
 

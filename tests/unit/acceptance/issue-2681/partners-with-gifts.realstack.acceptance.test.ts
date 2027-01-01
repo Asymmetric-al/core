@@ -3,7 +3,16 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import {
@@ -164,6 +173,10 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await db.connect();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
     });
 
     afterAll(async () => {
@@ -910,9 +923,11 @@ describe.skipIf(!ADMIN_URL)(
         await oldGifts(owner, { giver, unnamed: partners.restricted });
         await giftsAroundMonths(owner);
 
-        const now = new Date();
+        const started = await db.query("SELECT now() AS at");
+        const now = z.date().parse(readRow(started.rows[0]).at);
+        vi.useFakeTimers({ toFake: ["Date"], now });
         const since = new Date(now);
-        since.setMonth(since.getMonth() - 25);
+        since.setUTCMonth(since.getUTCMonth() - 25);
         const firstDay = since.toISOString().slice(0, 10);
 
         const ago = Number(

@@ -214,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
         ["a win before the loss", noonFromOpening(-13), true],
         ["a win after the loss", PREVENTED, false],
       ] as const)(
-        "checks the effective reinstatement of a staged gift after %s and a January repeat",
+        "checks the effective reinstatement of a staged gift after %s and a repeat after the opening day",
         async (_when, firstWin, corrected) => {
           await inTx(db, async () => {
             const { org, stage } = await withGift(false);

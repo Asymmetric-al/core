@@ -209,7 +209,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(trial).toMatchObject({
             debitCents: dollars(21_700),
             creditCents: dollars(21_700),
-            leftOut: 17,
+            leftOut: 18,
           });
         });
       });
@@ -325,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(across(year.change)).toEqual([210, -400, -190]);
           expect(across(year.start)).toEqual([12_550, 6000, 18_550]);
           expect(across(year.end)).toEqual([12_760, 5600, 18_360]);
-          expect(year.leftOut).toBe(5);
+          expect(year.leftOut).toBe(6);
           expect(
             activitiesByFund(report).map(
               ({ fund, income, releases, expenses, change, end }) => [
@@ -1066,7 +1066,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(trialBalance(report)).toMatchObject({
             debitCents: 0,
             creditCents: 0,
-            leftOut: 30,
+            leftOut: 31,
           });
           await expect(linesOf(db, org, report, {})).resolves.toMatchObject({
             count: 0,

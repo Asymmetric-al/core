@@ -492,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
         const org = await refundBooks(db);
         await setTaxTimeZone(db, org.entity, LOS_ANGELES);
         await role(db, null);
-        await db.query(b5.map(sqlOf).join("\n"));
+        await db.query(sqlOf(REFUNDS_MIGRATION));
         await setTaxTimeZone(db, org.entity, NEW_YORK);
 
         const { rows } = await db.query(

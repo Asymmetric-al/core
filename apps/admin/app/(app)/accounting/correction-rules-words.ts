@@ -147,6 +147,9 @@ export function outcomeInWords(
     policy_names_no_treatment: "Your accountant decides.",
     potential_prior_period_error:
       "Your accountant decides, whatever you answer here.",
+    restore_check_due: "Waits until these books are checked.",
+    restore_check_failed:
+      "Waits, because the last check of these books found something wrong.",
   };
 
   return words[because];

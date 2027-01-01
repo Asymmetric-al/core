@@ -10,6 +10,10 @@ SET LOCAL lock_timeout = '5s';
 
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.database_identity()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al3702: roll back 20270357366840 first' USING ERRCODE = '55000';
+  END IF;
+
   IF pg_catalog.pg_get_function_result('private.native_package_lines(jsonb)'::REGPROCEDURE) LIKE '%date_alone%' THEN
     RAISE EXCEPTION 'al3702: roll back 20270357366806 first' USING ERRCODE = '55000';
   END IF;

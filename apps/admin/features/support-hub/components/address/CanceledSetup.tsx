@@ -70,8 +70,8 @@ export function CanceledSetup({
           {receivingAddress === null ? null : (
             <p>
               Mail that arrived during the setup is kept for up to 14 days from
-              when it reached Asym. It wasn’t shown in Support. If you set up
-              the same address again in that time, it goes along.
+              first receipt. It wasn’t shown in Support. Setting up the same
+              address again doesn’t extend that time.
             </p>
           )}
           <ButtonLink

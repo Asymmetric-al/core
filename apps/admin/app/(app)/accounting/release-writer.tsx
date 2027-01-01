@@ -17,17 +17,17 @@ import { useId, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { centsOf, inDollars, plainAmount } from "./amounts";
-import { RadioQuestion, TickBox, focusSoon } from "./books-form";
+import { TickBox, focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
-import {
-  KIND_OPTIONS,
-  PRIVACY_NOTE,
-  dayProblem,
-  oneLine,
-  referenceProblem,
-} from "./entries-words";
+import { PRIVACY_NOTE } from "./entries-words";
 import { EvidencePicker } from "./evidence-picker";
 import { useDayName } from "./moment";
+import {
+  PostingFields,
+  askedPosting,
+  newPosting,
+  postingProblems,
+} from "./posting-fields";
 import { PostingSteps } from "./posting-steps";
 import { checkRelease, postRelease } from "./restrictions-api";
 import { accountWords, dueWords, restsOnLines } from "./restrictions-words";
@@ -60,10 +60,6 @@ const RELEASE = {
     saved: "The release was posted",
   },
 };
-
-const KINDS = KIND_OPTIONS.flatMap(({ value, title }) =>
-  value === "reconciling" ? [] : [{ value, title }],
-);
 
 const AMOUNT_NEEDED = "Enter an amount in dollars and cents.";
 
@@ -221,9 +217,7 @@ function ReleaseForm({
   const usesId = useId();
   const dayName = useDayName();
   const { fundId, restrictionKey, endsBy, endsOn, heldCents } = restriction;
-  const [date, setDate] = useState(today);
-  const [reference, setReference] = useState("");
-  const [kind, setKind] = useState(KINDS[0]?.value ?? "ordinary");
+  const [posting, setPosting] = useState(() => newPosting(today));
   const [otherOrder, setOtherOrder] = useState(false);
   const draft = useDraft(restriction);
   const { uses } = draft;
@@ -283,16 +277,9 @@ function ReleaseForm({
       submitLabel="Check release"
       pendingLabel="Checking…"
       sending={sending}
-      problems={[
-        { id: `${id}-date`, message: dayProblem(date, today) },
-        { id: `${id}-reference`, message: referenceProblem(reference) },
-        ...evidenceProblems,
-      ]}
+      problems={[...postingProblems(id, posting, today), ...evidenceProblems]}
       changeOf={(reason) => ({
-        entryDate: date,
-        entryKind: kind,
-        reason: oneLine(reason),
-        reference: oneLine(reference) || null,
+        ...askedPosting(posting, reason),
         fundId,
         restrictionKey,
         otherOrder,
@@ -308,44 +295,11 @@ function ReleaseForm({
             </span>
             .
           </p>
-          <div className="flex flex-wrap items-start gap-3">
-            <div className="w-full sm:w-56">
-              <TextField
-                id={`${id}-date`}
-                label="Date"
-                value={date}
-                onChange={setDate}
-                problem={problemOf(`${id}-date`)}
-                type="date"
-                autoFocus
-                required
-              />
-            </div>
-            <div className="min-w-0 flex-1 basis-56">
-              <TextField
-                id={`${id}-reference`}
-                label="Reference (optional)"
-                value={reference}
-                onChange={setReference}
-                problem={problemOf(`${id}-reference`)}
-              />
-            </div>
-          </div>
-          <RadioQuestion
-            id={`${id}-kind`}
-            question="What kind of entry is it?"
-            description="A soft-closed month only takes an adjusting entry, from someone with the right to adjust it."
-            options={KINDS}
-            value={kind}
-            onChange={(value) => {
-              const next = KINDS.find((one) => one.value === value);
-
-              if (next) {
-                setKind(next.value);
-              }
-            }}
-            problem={undefined}
-            required
+          <PostingFields
+            id={id}
+            posting={posting}
+            onChange={setPosting}
+            problemOf={problemOf}
           />
           {onLines ? (
             <section aria-labelledby={usesId} className="flex flex-col gap-2">

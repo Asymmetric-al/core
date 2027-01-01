@@ -10,6 +10,10 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE private.gift_dispute_steps IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.database_identity()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al3702: roll back 20270357366840 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT 1 FROM private.gift_dispute_steps AS s WHERE s.kind = 'lost_more') THEN
     RAISE EXCEPTION 'a lost dispute took money that came back later; repair forward instead'
       USING ERRCODE = '23514';

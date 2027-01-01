@@ -66,7 +66,7 @@ export const arrivalOf = (
   created_at: new Date().toISOString(),
   data: {
     email_id: message,
-    created_at: "2026-12-29T12:00:00.000Z",
+    created_at: new Date().toISOString(),
     from: "ana@person.example",
     to,
     cc: ["bo@person.example"],

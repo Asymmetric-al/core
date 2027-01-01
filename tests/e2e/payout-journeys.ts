@@ -21,9 +21,12 @@ export async function followPayoutLink(page: Page, name: string | RegExp) {
   await page.keyboard.press("Enter");
 }
 
-export const payoutRows = async (page: Page) =>
+export const payoutRows = async (
+  page: Page,
+  name = "What this payout is made of",
+) =>
   await page
-    .getByRole("table", { name: "What this payout is made of" })
+    .getByRole("table", { name })
     .getByRole("row")
     .evaluateAll((rows) =>
       rows.map((row) =>

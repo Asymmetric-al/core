@@ -469,7 +469,7 @@ describe("when mail is kept already", () => {
     ).closest<HTMLElement>('[role="note"]');
 
     expect(notice?.textContent).toContain(FORWARDING);
-    expect(notice?.textContent).toContain("14 days");
+    expect(notice?.textContent).toContain("14 days from first receipt");
   });
 
   it("says nothing of that before an address was registered", async () => {
@@ -515,7 +515,7 @@ describe("mail that arrives during the setup", () => {
     ).closest<HTMLElement>('[role="note"]');
 
     expect(notice?.textContent).toContain(
-      "It is being held for authorized review.",
+      "The 14 days start when the mail provider first receives each message.",
     );
     expect(notice?.textContent).toContain("3 messages are waiting");
     expect(
@@ -604,7 +604,7 @@ describe("canceling", () => {
     press("Cancel setup");
 
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog.textContent).toContain("14 days");
+    expect(dialog.textContent).toContain("14 days from first receipt");
     expect(dialog.textContent).toContain("forwarding");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Cancel setup" }),
@@ -699,7 +699,8 @@ describe("a canceled setup", () => {
     ).toBe(HERE);
   });
 
-  const KEPT = /^Mail that arrived during the setup is kept for up to 14 days/;
+  const KEPT =
+    /^Mail that arrived during the setup is kept for up to 14 days from first receipt/;
 
   it("says what becomes of mail only when some could arrive", async () => {
     openSetupPage(ended(capturing()));
