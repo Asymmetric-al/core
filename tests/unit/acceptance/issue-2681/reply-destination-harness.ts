@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
+import type { SupportCommandPorts } from "../../../../packages/api/src/admin/support-hub/conflict";
 import type { JsonObject, RpcClient } from "@asym/database/types";
 import { sendPreparedEmail } from "@asym/email";
 import { Client, DatabaseError, escapeIdentifier } from "pg";
@@ -84,7 +85,7 @@ export interface Person {
   session: string;
   call: Call;
   reads: Read;
-  ports: ReplyCheckPorts;
+  ports: ReplyCheckPorts & SupportCommandPorts;
 }
 
 export interface Home {

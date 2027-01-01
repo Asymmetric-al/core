@@ -14,7 +14,10 @@ import {
   migrationBody,
 } from "../issue-2674/harness";
 import { savedRoutes } from "./saved-routes-harness";
-import { RECEIVING_ONLY_NEWEST_FIRST } from "./support-address-migrations";
+import {
+  ADDRESS_SETUP_NEWEST_FIRST,
+  RECEIVING_ONLY_NEWEST_FIRST,
+} from "./support-address-migrations";
 
 const MIGRATION = "20270357366820_al1806_legacy_route_safety.sql";
 
@@ -1201,7 +1204,7 @@ describe.skipIf(!ADMIN_URL)(
           ";\n-- Of another.\n",
         );
 
-      it("stay until every part of the guided setup is gone, because its first part reads the saved routes", async () => {
+      it("stay until every part of the guided setup and of Receiving is gone, because both read the saved routes", async () => {
         const down = migrationBody(`supabase/migrations/rollback_${MIGRATION}`);
 
         await connected(async (on) => {
@@ -1220,6 +1223,21 @@ describe.skipIf(!ADMIN_URL)(
           expect(ADDRESS_SETUP_NEWEST_FIRST.at(-1)).toContain(
             FIRST_OF_THE_SETUP,
           );
+
+          for (const file of RECEIVING_ONLY_NEWEST_FIRST.slice(
+            ADDRESS_SETUP_NEWEST_FIRST.length,
+          )) {
+            await on.query("SAVEPOINT receiving");
+            await expect(on.query(down)).rejects.toMatchObject({
+              code: "55000",
+              message: "al1806: roll back 20270357366822 first",
+            });
+            await on.query("ROLLBACK TO SAVEPOINT receiving");
+            await on.query(
+              migrationBody(`supabase/migrations/rollback_${file}`),
+            );
+          }
+
           await on.query(down);
         }, "ROLLBACK");
       });
@@ -1229,13 +1247,6 @@ describe.skipIf(!ADMIN_URL)(
         const down = migrationBody(`supabase/migrations/rollback_${MIGRATION}`);
 
         await connected(async (on) => {
-          await on.query("SAVEPOINT receiving");
-          await expect(on.query(down)).rejects.toMatchObject({
-            code: "55000",
-            message: "al1806: roll back 20270357366822 first",
-          });
-          await on.query("ROLLBACK TO SAVEPOINT receiving");
-
           for (const file of RECEIVING_ONLY_NEWEST_FIRST) {
             await on.query(
               migrationBody(`supabase/migrations/rollback_${file}`),

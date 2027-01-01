@@ -22,7 +22,7 @@
 | `private.support_address_unmet(private.support_address_setups)`                                    | INVOKER  | `tenant_guard`, `postgres` (owner)      |
 | `private.support_default_sender(uuid)`                                                             | INVOKER  | `tenant_guard`, `postgres` (owner)      |
 | `private.support_held_mail(uuid)`                                                                  | INVOKER  | `tenant_guard`, `postgres` (owner)      |
-| `private.support_kept_address(private.support_address_mail)`                                       | INVOKER  | `tenant_guard`, `postgres` (owner)      |
+| `private.support_kept_address(private.support_address_mail)`                                       | INVOKER  | `postgres` (owner)                      |
 | `private.support_mail_check(uuid, uuid)`                                                           | INVOKER  | `tenant_guard`, `postgres` (owner)      |
 | `private.support_mail_evidence(uuid, uuid)`                                                        | INVOKER  | `tenant_guard`, `postgres` (owner)      |
 | `private.support_mail_repeats(public.email_inbound_messages, text)`                                | INVOKER  | `tenant_guard`, `postgres` (owner)      |

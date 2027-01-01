@@ -17,8 +17,12 @@ describe("the result of mail that Support settled", () => {
   });
 
   it("blames nobody when the text was deleted after 14 days", () => {
-    expect(settledRoute({ outcome: "kept", state: "expired" }).reason).toBe(
-      "Support kept this message for 14 days and then deleted its text.",
-    );
+    expect(
+      settledRoute({
+        outcome: "kept",
+        state: "expired",
+        reason: "organization_paused",
+      }).reason,
+    ).toBe("Support kept this message for 14 days and then deleted its text.");
   });
 });

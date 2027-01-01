@@ -13,6 +13,8 @@ import type { SupportAddressSetup } from "../../../../packages/api/src/admin/sup
 import { readRows } from "../../../fixtures/pg-results";
 import type { Person } from "./support-desk-harness";
 
+type Asker = Pick<Person, "ports">;
+
 type SaveInput = z.output<typeof saveAddressSetupSchema>;
 
 type RegisterInput = z.output<typeof registerAddressSetupSchema>;
@@ -44,7 +46,7 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
     return id;
   }
 
-  const save = (who: Person, input: Partial<SaveInput> = {}) =>
+  const save = (who: Asker, input: Partial<SaveInput> = {}) =>
     service().saveAddressSetup(who.ports, {
       requestId: randomUUID(),
       setupId: null,
@@ -57,7 +59,7 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
     });
 
   const change = (
-    who: Person,
+    who: Asker,
     setup: SupportAddressSetup,
     input: Partial<SaveInput>,
   ) =>
@@ -72,7 +74,7 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
     });
 
   const register = (
-    who: Person,
+    who: Asker,
     setup: SupportAddressSetup,
     input: Partial<RegisterInput> = {},
   ) =>
@@ -85,7 +87,7 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
     });
 
   const activate = (
-    who: Person,
+    who: Asker,
     setup: SupportAddressSetup,
     requestId: string = randomUUID(),
   ) =>
@@ -96,7 +98,7 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
     });
 
   const cancel = (
-    who: Person,
+    who: Asker,
     setup: SupportAddressSetup,
     requestId: string = randomUUID(),
   ) =>
@@ -106,13 +108,13 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
       expectedRevision: setup.revision,
     });
 
-  async function setupsFor(who: Person) {
+  async function setupsFor(who: Asker) {
     const answer = await service().readAddressSetups(who.ports);
 
     return answer.allowed ? answer.setups : null;
   }
 
-  async function detailsFor(who: Person, setup: SupportAddressSetup) {
+  async function detailsFor(who: Asker, setup: SupportAddressSetup) {
     const answer = await service().readAddressSetup(who.ports, setup.id);
 
     if (!answer.allowed) {
@@ -122,7 +124,7 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
     return answer;
   }
 
-  async function reviewFor(who: Person, setup: SupportAddressSetup) {
+  async function reviewFor(who: Asker, setup: SupportAddressSetup) {
     const answer = await service().readAddressReview(who.ports, setup.id);
 
     if (!answer.allowed) {
@@ -132,14 +134,14 @@ export function addressSetups(db: Client, service: () => AddressSetupService) {
     return answer;
   }
 
-  async function olderMailFor(who: Person, setup: SupportAddressSetup) {
+  async function olderMailFor(who: Asker, setup: SupportAddressSetup) {
     const { olderMail } = await reviewFor(who, setup);
 
     return olderMail;
   }
 
   async function letIn(
-    who: Person,
+    who: Asker,
     setup: SupportAddressSetup,
     { seen, requestId = randomUUID() }: LetIn = {},
   ) {
