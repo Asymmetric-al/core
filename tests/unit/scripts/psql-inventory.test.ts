@@ -233,6 +233,14 @@ const PSQL_NAMERS = {
       `process.stderr.write(\`could not run psql: \${result.error.message}\\n\`);`,
     ],
   },
+  "scripts/release/lib/bootstrap-data.mjs": {
+    reason:
+      "Uses the shared transaction runner to remove the migration fixture after checking the candidate data.",
+    lines: [
+      "export function removeFixtureOrganization({ databaseUrl, run = runPsql }) {",
+      'import { queryJson, runPsql } from "./postgres.mjs";',
+    ],
+  },
   "scripts/release/lib/database-target.mjs": {
     reason:
       "a comment, and the shared check's forPsql option for an address the reset guard hands psql",
@@ -248,6 +256,11 @@ const PSQL_NAMERS = {
     lines: [
       "// reaches the server, its statement log or argv (what psql's \\password does).",
     ],
+  },
+  "scripts/release/production-bootstrap.mjs": {
+    reason:
+      "Requires the hosted release client version before contacting a named candidate.",
+    lines: ["requirePsqlForHostedRelease();", "requirePsqlForHostedRelease,"],
   },
   "scripts/release/release-database.mjs": {
     reason:
@@ -297,6 +310,11 @@ const PSQL_NAMERS = {
     lines: [
       "// AL-2674): the `--db-url` value and the local stack through psql, a linked",
     ],
+  },
+  "scripts/verify/production-bootstrap.mjs": {
+    reason:
+      "Imports the shared local database address check for the rollback rehearsal.",
+    lines: ['import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";'],
   },
   "scripts/verify/field-policy-census.mjs": {
     reason: "runs its catalog query through runPsqlQuery, handing on PSQL_BIN",

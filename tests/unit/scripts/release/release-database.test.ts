@@ -422,6 +422,13 @@ function fakeDatabase(state: Partial<FakeDatabase>) {
         }
       }
 
+      if ("SUPABASE_HEAD" in variables && "PAYLOAD_HEAD" in variables) {
+        db.heads = {
+          supabase: variables.SUPABASE_HEAD,
+          payload: variables.PAYLOAD_HEAD,
+        };
+      }
+
       if ("RELEASE_HEAD" in variables) {
         const ledger = variables.RELEASE_LEDGER;
         assert(ledger === "supabase" || ledger === "payload", ledger);
@@ -2653,6 +2660,27 @@ describe("release database steps", () => {
       payloadMigrate({ settings: noCa, runCommand: spawnFixture(runCommand) }),
     ).toThrow(/RELEASE_DATABASE_SSL_CA is not set/);
     expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it("records both candidate heads together so an interruption cannot close just one ledger", () => {
+    const fake = fakeDatabase({ ...source });
+
+    recordHeads({
+      settings: settings(),
+      query: fake.query,
+      run: fake.run,
+      together: true,
+      log: silent,
+    });
+
+    expect(fake.run).toHaveBeenCalledOnce();
+    expect(fake.run.mock.calls[0]?.[0].sql).toMatch(
+      /^BEGIN;.*'supabase'.*'payload'.*COMMIT;$/s,
+    );
+    expect(fake.run.mock.calls[0]?.[0].variables).toEqual({
+      SUPABASE_HEAD: source.supabase.at(-1),
+      PAYLOAD_HEAD: source.payload.at(-1),
+    });
   });
 
   it("records the heads the database holds, so an older release never lowers them", () => {

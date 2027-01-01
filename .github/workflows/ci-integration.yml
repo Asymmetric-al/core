@@ -159,6 +159,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-migration-database
+      - name: Rehearse a seed-free production bootstrap and roll it back
+        run: node scripts/verify/production-bootstrap.mjs
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
