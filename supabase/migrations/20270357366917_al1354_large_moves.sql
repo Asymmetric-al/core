@@ -177,19 +177,24 @@ BEGIN
   IF p_intent.tenant_id IS DISTINCT FROM nullif(current_setting('app.current_tenant_id',true),'')::uuid THEN
     RAISE EXCEPTION 'Website unavailable.' USING ERRCODE='42501';
   END IF;
-  IF p_count<=250 THEN
+  IF p_count>250 THEN
+    SELECT * INTO work FROM private.site_branch_preparations
+     WHERE tenant_id=p_intent.tenant_id AND site_id=p_intent.site_id AND locale=p_intent.locale
+       AND actor_id=p_intent.requested_by AND assignment_id=p_intent.assignment_id AND page_id=p_intent.page_doc_id
+       AND digest=p_intent.branch_digest AND destination=p_intent.page_path AND prepared=p_count
+       AND started_at<=p_intent.created_at AND expires_at>clock_timestamp() AND used_at IS NULL FOR UPDATE;
+  END IF;
+  -- The release before this one confirms up to 1,000 pages without preparing them. It may run
+  -- beside this schema, or again after the application was taken back. No answer means: the
+  -- command copies the reviewed pages itself, as before.
+  IF work.id IS NULL AND p_count<=1000 THEN
     DELETE FROM private.site_branch_preparations
      WHERE tenant_id=p_intent.tenant_id AND site_id=p_intent.site_id AND locale=p_intent.locale
        AND actor_id=p_intent.requested_by AND assignment_id=p_intent.assignment_id
        AND page_id=p_intent.page_doc_id AND used_at IS NULL;
-    RETURN '[]'::jsonb;
+    RETURN NULL;
   END IF;
-  SELECT * INTO work FROM private.site_branch_preparations
-   WHERE tenant_id=p_intent.tenant_id AND site_id=p_intent.site_id AND locale=p_intent.locale
-     AND actor_id=p_intent.requested_by AND assignment_id=p_intent.assignment_id AND page_id=p_intent.page_doc_id
-     AND digest=p_intent.branch_digest AND destination=p_intent.page_path AND prepared=p_count
-     AND started_at<=p_intent.created_at AND expires_at>clock_timestamp() AND used_at IS NULL FOR UPDATE;
-  IF NOT FOUND THEN
+  IF work.id IS NULL THEN
     RAISE EXCEPTION 'The website changed while you were looking. Check the list again.'
       USING ERRCODE='40001',HINT='branch_changed';
   END IF;
@@ -426,6 +431,8 @@ $new$),
      $new$  IF v_count>250 THEN
     SELECT jsonb_object_agg(entry->>'source',entry) INTO v_prepared
       FROM jsonb_array_elements(private.take_site_branch(p_intent,v_count)) entry;
+  END IF;
+  IF v_prepared IS NOT NULL THEN
     INSERT INTO public.site_releases (
       tenant_id,site_id,intent_id,doc_kind,doc_id,doc_version_id,doc_updated_at,locale,path,
       subject_kind,ministry_assignment_id,fund_id,referenced_worker_ids,referenced_fund_ids,referenced_page_paths,

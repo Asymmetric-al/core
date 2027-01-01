@@ -160,6 +160,8 @@ BEGIN
      $old$  IF v_count>250 THEN
     SELECT jsonb_object_agg(entry->>'source',entry) INTO v_prepared
       FROM jsonb_array_elements(private.take_site_branch(p_intent,v_count)) entry;
+  END IF;
+  IF v_prepared IS NOT NULL THEN
     INSERT INTO public.site_releases (
       tenant_id,site_id,intent_id,doc_kind,doc_id,doc_version_id,doc_updated_at,locale,path,
       subject_kind,ministry_assignment_id,fund_id,referenced_worker_ids,referenced_fund_ids,referenced_page_paths,

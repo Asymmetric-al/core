@@ -187,7 +187,6 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
     "restricted",
     "picture",
     "publisher",
-    "expired",
   ])(
     "rejects the whole prepared move when a change occurs before fulfilment (%s)",
     async (change) => {
@@ -218,11 +217,6 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
 
         if (change === "added") {
           await publishPage(db, f, "about/new");
-        } else if (change === "expired") {
-          await db.query(
-            "update private.site_branch_preparations set expires_at=now() where site_id=$1",
-            [f.site],
-          );
         } else if (change === "publisher") {
           await db.query(
             "update authz.memberships set is_active=false, revoked_at=now() where id=$1",
@@ -297,6 +291,118 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
     },
   );
 
+  it.each(["none", "unfinished", "expired"])(
+    "moves up to 1,000 pages for a build that prepares nothing (preparation left behind: %s)",
+    async (left) => {
+      await withFixture(async (f, [writer, , db]) => {
+        const root = await publishPage(db, f, "about");
+        await seedChildren(db, f, 251);
+
+        const { digest } = progress.parse(
+          await reviewBranch(db, f, root, "/work", 1),
+        );
+
+        if (left !== "none") {
+          await step(writer, f, root, digest, 0);
+        }
+
+        if (left === "expired") {
+          await step(writer, f, root, digest, 250);
+          await db.query(
+            "update private.site_branch_preparations set expires_at=now() where site_id=$1",
+            [f.site],
+          );
+        }
+
+        const move = await preparePage(writer, f, root, "work", digest);
+        await beginAsService(writer);
+        await fulfilQuery(writer, move);
+        await writer.query("commit");
+
+        const result = await db.query(
+          `select count(*) filter (where h.path like '/work/page-%')::int as moved,
+                  count(*) filter (where h.path like '/about%')::int as behind,
+                  count(a.release_id)::int as pictures,
+                  bool_and(r.body->>'path'=h.path and r.path=h.path
+                    and r.content_digest=encode(sha256(convert_to(r.body::text,'UTF8')),'hex')
+                    and r.screened_text=private.extract_release_screened_text(r.path,r.body))
+                    filter (where h.path like '/work/%') as exact,
+                  (select count(*) from private.site_branch_preparations p where p.site_id=$1)::int as preparations
+             from public.site_release_heads h
+             join public.site_releases r on r.id=h.release_id
+             left join private.cms_media_release_answers a on a.release_id=r.id
+            where h.site_id=$1`,
+          [f.site],
+        );
+
+        expect(result.rows).toEqual([
+          {
+            moved: 251,
+            behind: 0,
+            pictures: 251,
+            exact: true,
+            preparations: 0,
+          },
+        ]);
+      });
+    },
+  );
+
+  it("needs the person's own finished preparation above 1,000 pages", async () => {
+    await withFixture(async (f, [one, two, db]) => {
+      const root = await publishPage(db, f, "about");
+      await seedChildren(db, f, 1001);
+
+      const { digest } = progress.parse(
+        await reviewBranch(db, f, root, "/work"),
+      );
+
+      const other = {
+        ...f,
+        publisher: f.admin,
+        devAssignment: f.adminAssignment,
+      };
+
+      const attempt = async () => {
+        const move = await preparePage(one, f, root, "work", digest);
+        await beginAsService(one);
+        const answer = await settle(fulfilQuery(one, move));
+        await one.query("rollback");
+
+        return answer;
+      };
+
+      const refused = { code: "40001", hint: "branch_changed" };
+      await expect(attempt()).resolves.toMatchObject(refused);
+
+      for (const prepared of [0, 250, 500, 750, 1000]) {
+        await step(two, other, root, digest, prepared);
+      }
+
+      await expect(attempt()).resolves.toMatchObject(refused);
+
+      await step(one, f, root, digest, 0);
+      await expect(attempt()).resolves.toMatchObject(refused);
+
+      for (const prepared of [250, 500, 750, 1000]) {
+        await step(one, f, root, digest, prepared);
+      }
+
+      await db.query(
+        "update private.site_branch_preparations set expires_at=now() where site_id=$1 and actor_id=$2",
+        [f.site, f.publisher],
+      );
+      await expect(attempt()).resolves.toMatchObject(refused);
+
+      const moved = await db.query(
+        "select id from public.site_release_heads where site_id=$1 and path like '/work%'",
+        [f.site],
+      );
+
+      expect(moved.rows).toEqual([]);
+    });
+  });
+
   it("keeps reviews separate across people, assignments, organizations and websites and prunes only abandoned work", async () => {
     await withFixture(async (f, [one, two, db]) => {
       const root = await publishPage(db, f, "about");
@@ -327,13 +433,6 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
         reviewBranch(db, other, root, "/work"),
       ).resolves.toMatchObject({ search: "letter", offset: 0 });
       await step(one, f, root, digest, 250);
-
-      const early = await preparePage(two, other, root, "work", digest);
-      await beginAsService(two);
-      await expect(fulfilQuery(two, early)).rejects.toMatchObject({
-        hint: "branch_changed",
-      });
-      await two.query("rollback");
 
       const secondSite = randomUUID();
       await db.query(
@@ -391,7 +490,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
     });
   });
 
-  it("round trips an unused schema and refuses to discard an unfinished review", async () => {
+  it("round trips an unused schema and refuses to discard an unfinished review or a completed move", async () => {
     await withFixture(async (f, connections) => {
       const db = connections[2];
 
@@ -445,6 +544,17 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await expect(reviewBranch(db, f, root, "/work")).resolves.toMatchObject({
         prepared: 250,
       });
+
+      await step(db, f, root, digest, 250);
+      const move = await preparePage(db, f, root, "work", digest);
+      await beginAsService(db);
+      await fulfilQuery(db, move);
+      await db.query("commit");
+      await db.query("begin");
+      await expect(db.query(migration("rollback_"))).rejects.toThrow(
+        "A branch preparation exists",
+      );
+      await db.query("rollback");
     });
   });
 
