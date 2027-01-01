@@ -219,7 +219,10 @@ export function assertOnlyFixtureOrganization(organizations) {
   }
 }
 
-export function dataProblems({ tables, missing, people, seedFiles }) {
+export function dataProblems(
+  { tables, missing, people, seedFiles },
+  { allowRecordedHeads = false } = {},
+) {
   return [
     ...missing.map((name) => `${name} does not exist`),
     ...peopleProblems(people),
@@ -227,6 +230,15 @@ export function dataProblems({ tables, missing, people, seedFiles }) {
     ...tables.flatMap(({ name, rows, tenantRows }) => {
       if (rows === null) {
         return [`${name} cannot be read`];
+      }
+
+      if (
+        allowRecordedHeads &&
+        name === "platform.migration_heads" &&
+        rows === 2 &&
+        tenantRows === 0
+      ) {
+        return [];
       }
 
       if (!REFERENCE_TABLES.includes(name)) {

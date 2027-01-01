@@ -331,8 +331,36 @@ describe("zero data", () => {
     ] as { name: string; rows: number | null; tenantRows: number | null }[],
   };
 
-  it("accepts reference rows only", () => {
+  it("accepts reference rows only, and accepts two recorded migration heads only when explicitly allowed", () => {
     expect(dataProblems(clean)).toEqual([]);
+
+    const twoHeads = {
+      ...clean,
+      tables: [
+        ...clean.tables,
+        { name: "platform.migration_heads", rows: 2, tenantRows: 0 },
+      ],
+    };
+
+    expect(dataProblems(twoHeads)).toEqual([
+      "platform.migration_heads holds 2 row(s)",
+    ]);
+    expect(dataProblems(twoHeads, { allowRecordedHeads: true })).toEqual([]);
+
+    for (const rows of [1, 3]) {
+      expect(
+        dataProblems(
+          {
+            ...clean,
+            tables: [
+              ...clean.tables,
+              { name: "platform.migration_heads", rows, tenantRows: 0 },
+            ],
+          },
+          { allowRecordedHeads: true },
+        ),
+      ).toEqual([`platform.migration_heads holds ${rows} row(s)`]);
+    }
   });
 
   it("names an unlisted table, an unreadable one, tenant rows, a missing table and a seed", () => {
@@ -666,7 +694,11 @@ describe("preparing the candidate", () => {
     });
 
     const log = () => {};
-    const closed = candidate({ state: { ...partial, heads: 2 } });
+
+    const closed = candidate({
+      state: { ...partial, heads: 2 },
+      leftover: [{ name: "platform.migration_heads", rows: 2, tenantRows: 0 }],
+    });
 
     const ledgers = {
       applied: { supabase: ["1"], payload: ["2"] },
@@ -695,6 +727,28 @@ describe("preparing the candidate", () => {
     ).toThrow(/recorded heads/i);
     expect(checkCandidate({ deps: both, log })).toBe("closed");
     expect(closed.events).toEqual(["scan"]);
+    expect(() =>
+      checkCandidate({
+        deps: {
+          ...both,
+          scan: () => ({
+            missing: [],
+            seedFiles: null,
+            tables: [
+              { name: "platform.migration_heads", rows: 3, tenantRows: 0 },
+            ],
+          }),
+        },
+        log,
+      }),
+    ).toThrow("platform.migration_heads holds 3 row(s)");
+    expect(() =>
+      candidate({
+        leftover: [
+          { name: "platform.migration_heads", rows: 2, tenantRows: 0 },
+        ],
+      }).go("prepare"),
+    ).toThrow("platform.migration_heads holds 2 row(s)");
     expect(() =>
       checkCandidate({
         deps: { ...closed.deps, health: heads("1", null) },

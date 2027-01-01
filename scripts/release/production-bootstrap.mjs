@@ -137,8 +137,8 @@ function candidateOperations({ settings, env, replayFingerprintFile, log }) {
   };
 }
 
-function assertNoData(scan) {
-  const problems = dataProblems(scan);
+function assertNoData(scan, options) {
+  const problems = dataProblems(scan, options);
 
   if (problems.length > 0) {
     stop(
@@ -280,7 +280,7 @@ export function checkCandidate({ deps, log = console.log }) {
       }
     }
 
-    assertNoData(deps.scan());
+    assertNoData(deps.scan(), { allowRecordedHeads: true });
   }
 
   const next = {
