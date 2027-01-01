@@ -301,7 +301,9 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       and no direct public or downstream effects.
 - [ ] 8.5 Add deliberate Site/locale context switching, acknowledged-work
       preservation through auth expiry, current revocation and non-enumerating
-      denial across every Web Studio surface.
+      denial across every Web Studio surface. The top bar identifies the
+      organization, website, environment and English locale. Language controls
+      wait for multi-locale authoring.
 - [ ] 8.6 Add incident-bound read-only Engine Diagnostics with current incident,
       fresh AAL2, least-disclosure scope, ledger-before-read, bounded duration,
       immediate revocation, redacted output and zero repair mutation.

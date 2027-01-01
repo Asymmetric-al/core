@@ -2139,6 +2139,14 @@ async function inspectWebsiteChoice(page: Page, element: "header" | "main") {
     await page.setViewportSize({ width, height: 940 });
     const surface = page.locator(region);
     await expect(surface).toContainText(organizationLabel(SECOND));
+
+    if (element === "header") {
+      await expect(
+        surface.getByText("Test system", { exact: true }),
+      ).toBeVisible();
+      await expect(surface.getByText("English", { exact: true })).toBeVisible();
+    }
+
     await expect(surface).toContainText(
       /Site 1|harbor-light-mission\.localhost/,
     );

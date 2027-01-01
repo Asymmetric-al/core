@@ -104,6 +104,8 @@ test("offers no switch to a person with one place to work", async () => {
   );
   const bar = within(screen.getByRole("banner"));
   expect(bar.getByText("No website to edit")).toBeTruthy();
+  expect(bar.queryByText("Production")).toBeNull();
+  expect(bar.queryByText("English")).toBeNull();
   openAccountMenu();
 
   // The account menu names it too; the bar always does (JC3).
@@ -140,6 +142,9 @@ test.each([true, false])(
     expect(bar.queryByText("No website to edit")).toBeNull();
     expect(bar.getByText("bravo.example.org").title).toBe("bravo.example.org");
     expect(Boolean(bar.queryByText("Test system"))).toBe(canSwitch);
+    expect(Boolean(bar.queryByText("Production"))).toBe(!canSwitch);
+    expect(bar.getByText("English")).toBeTruthy();
+    expect(bar.queryByRole("combobox")).toBeNull();
     openAccountMenu();
 
     const menu = within(await screen.findByRole("menu"));
