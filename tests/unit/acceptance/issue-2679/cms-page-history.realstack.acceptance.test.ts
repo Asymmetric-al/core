@@ -834,6 +834,48 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     await expect(needsPruning(protectedIds)).resolves.toBe(false);
   });
 
+  it.each([
+    ["Welcome", "Our team", "Changed title, summary"],
+    ["Home", null, "Same page content"],
+    ["Welcome", null, "Changed title"],
+  ] as const)(
+    "compares %s and %s with the previous visible page",
+    async (title, summary, expected) => {
+      const { id } = await s.page(tenant, site);
+      const first = await save(ana, id, "Home", false);
+      const hidden = await save(ana, id, "Welcome");
+
+      const result = await s.restAs(
+        ana,
+        "PATCH",
+        `/web-studio/api/pages/${id}?depth=0&draft=true`,
+        summary ? { title, summary } : { title },
+        {
+          headers: {
+            [loaded]: hidden.saved.toISOString(),
+            [saveKey]: randomUUID(),
+          },
+        },
+      );
+
+      expect(result.status, JSON.stringify(result.json)).toBe(200);
+
+      const reply = await s.restAs(
+        ana,
+        "GET",
+        `/web-studio/api/web-studio/page-history?page=${id}`,
+      );
+
+      const entries = readColumn(reply.json, "entries");
+      expect(entries).toMatchObject([
+        { title, summary: expected },
+        { id: first.id },
+        { cause: "Saved" },
+      ]);
+      expect(JSON.stringify(entries)).not.toContain(hidden.id);
+    },
+  );
+
   it("summarizes each saved page against its predecessor with its recorded schema", async () => {
     const { id } = await s.page(tenant, site, { title: "Home" });
     const original = await latest(id);

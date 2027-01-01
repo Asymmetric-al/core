@@ -1890,10 +1890,11 @@ export async function pruneMenuVersions(
 export async function readPageHistory(
   payload: PublishPayloadStore,
   scope: PageScope,
+  publishedThrough?: ReadonlyMap<string, number>,
 ) {
   const pool = readPayloadPgPool(payload);
 
-  return pool ? await pageHistoryRows(pool, scope) : null;
+  return pool ? await pageHistoryRows(pool, scope, publishedThrough) : null;
 }
 
 export type PublishPageVersion = {

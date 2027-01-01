@@ -124,7 +124,12 @@ async function readReleases(
     };
   }
 
-  return { labelsFor, protectedVersions, liveSavedAt: live?.savedAt ?? null };
+  return {
+    labelsFor,
+    protectedVersions,
+    publishedThrough,
+    liveSavedAt: live?.savedAt ?? null,
+  };
 }
 
 export async function readPageReleases(

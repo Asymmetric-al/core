@@ -71,12 +71,17 @@ export const pageHistoryEndpoint: Endpoint = {
     const scope = { tenantId: actor.tenantId, siteId, pageId };
     const session = await openCoreSession(req);
 
-    const [rows, releases, staff] = await Promise.all([
-      readPageHistory(req.payload, scope),
+    const [releases, staff] = await Promise.all([
       session && readPageReleases(session.client, scope).catch(() => null),
       session &&
         readHistoryStaff(session.client, scope.tenantId).catch(() => null),
     ]);
+
+    const rows = await readPageHistory(
+      req.payload,
+      scope,
+      releases?.publishedThrough,
+    );
 
     if (!rows) {
       throw new NotFound(req.t);
@@ -90,30 +95,24 @@ export const pageHistoryEndpoint: Endpoint = {
       return staff ? (staff.get(id) ?? "A former colleague") : "A colleague";
     };
 
-    const entries = rows.flatMap((row) => {
+    const entries = rows.map((row) => {
       const { published, live } = releases?.labelsFor(row.id, row.saved) ?? {
         published: false,
         live: false,
       };
 
-      if (row.autosave && !row.conflict && !published) {
-        return [];
-      }
-
-      return [
-        {
-          id: row.id,
-          title: row.title ?? "Untitled",
-          schema: row.schema,
-          summary: row.summary,
-          savedAt: row.saved.toISOString(),
-          cause: reason(row, name),
-          by: row.author ? name(row.author) : null,
-          current: Boolean(row.latest),
-          published,
-          live,
-        },
-      ];
+      return {
+        id: row.id,
+        title: row.title ?? "Untitled",
+        schema: row.schema,
+        summary: row.summary,
+        savedAt: row.saved.toISOString(),
+        cause: reason(row, name),
+        by: row.author ? name(row.author) : null,
+        current: Boolean(row.latest),
+        published,
+        live,
+      };
     });
 
     if (version && !entries.some((row) => row.id === version)) {

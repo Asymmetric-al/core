@@ -179,7 +179,11 @@ const historyRows = z.array(
   }),
 );
 
-export async function pageHistoryRows(pool: PgQueryPool, scope: PageScope) {
+export async function pageHistoryRows(
+  pool: PgQueryPool,
+  scope: PageScope,
+  publishedThrough: ReadonlyMap<string, number> = new Map(),
+) {
   const { rows } = await pool.query(
     `with revisions as (
       select v.id, lag(v.id) over(order by v.updated_at,v.id) as previous,
@@ -192,6 +196,8 @@ export async function pageHistoryRows(pool: PgQueryPool, scope: PageScope) {
        on c.version_id=v.id and c.page_id=v.parent_id and c.tenant=v.version_tenant and c.locale='en'
      where v.parent_id=$1 and v.version_tenant=$2 and v.version_site_id=$3
      group by v.id
+     having v.autosave is not true or bool_or(c.cause='conflict')
+       or (extract(epoch from coalesce(v.version_updated_at,v.updated_at))*1000)::bigint <= ($4::jsonb ->> v.id::text)::bigint
     )
     select r.*,v.version_title as title,coalesce(v.version_updated_at,v.updated_at) as saved,v.latest,v.autosave,
       coalesce(nullif(concat_ws(' · ',
@@ -214,7 +220,7 @@ export async function pageHistoryRows(pool: PgQueryPool, scope: PageScope) {
       ),''),'Same page content') end as summary
     from revisions r join cms._pages_v v on v.id=r.id left join cms._pages_v p on p.id=r.previous
     order by v.updated_at desc,v.id desc`,
-    scopeArgs(scope),
+    [...scopeArgs(scope), JSON.stringify(Object.fromEntries(publishedThrough))],
   );
 
   return historyRows.parse(rows);
