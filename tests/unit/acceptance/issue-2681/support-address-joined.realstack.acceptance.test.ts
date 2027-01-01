@@ -316,6 +316,62 @@ describe.skipIf(!ADMIN_URL)(
       return await activate(homes.home().ada, setup);
     }
 
+    const stopsTheOldKey = () =>
+      together(async () => {
+        await changeReceiving(db, id, "stop_secrets");
+        await saveKey(db, id, "receiving-again");
+        await checks("two", "again", "paused");
+        await expect(changeReceiving(db, id, "resume")).resolves.toEqual({
+          outcome: "changed",
+        });
+      });
+
+    async function copies(mail: string, count: number) {
+      await together(async () => {
+        await db.query("set local session_replication_role = replica");
+        await db.query(
+          `create temporary table copied on commit drop as
+             select gen_random_uuid() as id from generate_series(1, $1::integer)`,
+          [count],
+        );
+
+        for (const table of [
+          "public.email_inbound_messages",
+          "private.mail_receiving_arrivals",
+          "private.mail_receiving_origins",
+          "private.support_address_mail",
+        ]) {
+          const key = table.startsWith("public.") ? "id" : "inbound_email_id";
+          const other = key === "id" ? ", 'resend_email_id', c.id" : "";
+          await db.query(
+            `insert into ${table}
+               select (jsonb_populate_record(m, jsonb_build_object('${key}', c.id${other}))).*
+                 from ${table} as m cross join copied as c where m.${key} = $1`,
+            [mail],
+          );
+        }
+      });
+    }
+
+    async function proofsAskedBy(command: string) {
+      await db.query("begin");
+
+      try {
+        await db.query("set local track_functions = 'all'");
+        await db.query(command);
+
+        const { calls } = await rowOf(
+          `select coalesce(sum(calls), 0)::int as calls from pg_stat_xact_user_functions
+            where funcname = 'support_mail_evidence'`,
+          [],
+        );
+
+        return calls;
+      } finally {
+        await db.query("rollback");
+      }
+    }
+
     const registered = async () => {
       await connects("one");
 
@@ -415,14 +471,7 @@ describe.skipIf(!ADMIN_URL)(
       const setup = await registered();
       const mail = await waits();
       await connects("two");
-      await together(async () => {
-        await changeReceiving(db, id, "stop_secrets");
-        await saveKey(db, id, "receiving-again");
-        await checks("two", "again", "paused");
-        await expect(changeReceiving(db, id, "resume")).resolves.toEqual({
-          outcome: "changed",
-        });
-      });
+      await stopsTheOldKey();
 
       const live = await goesLive(
         await register(homes.home().ada, setup, {
@@ -479,6 +528,68 @@ describe.skipIf(!ADMIN_URL)(
         address: null,
       });
       expect(readColumn(await keptOf(mail), "state")).toBe("held");
+    });
+
+    it("lets no organization wait behind 10,000 messages of another", async () => {
+      const big = id;
+      const setup = await registered();
+      const mail = await waits();
+      await connects("two");
+      await stopsTheOldKey();
+      await goesLive(
+        await register(homes.home().ada, setup, {
+          expectedRevision: setup.revision,
+        }),
+      );
+      await releaseDueSupportMail(worker);
+      await copies(mail, 10_000);
+
+      const { ada, tenant } = await homes.newHome("small");
+      id = { TA: tenant, ADMIN: ada.login, mADMIN: ada.assignment };
+      await connects("small");
+      const small = [await waits(), await waits(), await waits()];
+      await db.query(
+        "update public.support_inboxes set inbound_address = $2 where tenant_id = $1",
+        [tenant, address()],
+      );
+
+      await expect(
+        proofsAskedBy("select public.support_mail_due(100, null)"),
+      ).resolves.toBeLessThanOrEqual(200);
+      await expect(releaseDueSupportMail(worker)).resolves.toStrictEqual({
+        asked: 3,
+        delivered: 3,
+        failed: 0,
+        finished: true,
+      });
+
+      for (const one of small) {
+        await expect(inboxesOf(one)).resolves.toHaveLength(1);
+      }
+
+      await releaseDueSupportMail(worker);
+      await expect(
+        rowOf(
+          `select count(*) filter (where looked_at is not null)::int as looked, count(*)::int as kept
+             from private.support_address_mail where tenant_id = $1 and state = 'held'`,
+          [big.TA],
+        ),
+      ).resolves.toStrictEqual({ looked: 400, kept: 10_001 });
+
+      await db.query(
+        "update private.support_address_mail set expires_at = now() where tenant_id = $1 and state = 'held'",
+        [big.TA],
+      );
+      await expect(
+        proofsAskedBy("select public.expire_support_mail(1000)"),
+      ).resolves.toBeLessThanOrEqual(200);
+      await expect(
+        expireSupportMail(worker, { endsAt: Date.now() }),
+      ).resolves.toBe(200);
+      await db.query(
+        "delete from private.support_address_mail where tenant_id = $1",
+        [big.TA],
+      );
     });
   },
 );

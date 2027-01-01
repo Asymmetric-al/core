@@ -126,6 +126,13 @@ const FINISHED_RUN_MARKERS = [
   },
   {
     workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_not_delivered",
+    state: "on_hold",
+    reason:
+      "Support tried five times to deliver it and couldn’t. Its text will be deleted when its 14 days are over. Ask the sender to write again.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
     code: "support_mail_check",
     state: "not_needed",
     reason: "Test mail from an address setup. Nobody needs to answer it.",

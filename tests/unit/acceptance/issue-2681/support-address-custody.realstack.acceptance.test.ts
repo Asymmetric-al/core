@@ -23,7 +23,7 @@ import { readRow, readText } from "../../../fixtures/pg-results";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { addressSetups, loadAddressSetup } from "./support-address-harness";
 import type { AddressSetupService } from "./support-address-harness";
-import { addressMail } from "./support-address-mail-harness";
+import { addressMail, UNDELIVERABLE } from "./support-address-mail-harness";
 import { addressOwners } from "./support-address-owners";
 import type { AddressOwners } from "./support-address-owners";
 import { supportDesks } from "./support-desk-harness";
@@ -1123,7 +1123,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("goes on past a message that cannot be delivered, and asks for each one once", async () => {
-        const stuck = await arrives({ at: `care@${domain}`, received: ago(9) });
+        const stuck = await arrives({
+          at: `care@${domain}`,
+          received: ago(9),
+          subject: UNDELIVERABLE,
+        });
+
         const next = await arrives({ at: `care@${domain}`, received: ago(1) });
 
         for (const mail of [stuck, next]) {
@@ -1131,10 +1136,6 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await savedRoute("recipient", `care@${domain}`, desk.inbox);
-        await db.query(
-          "UPDATE public.email_inbound_messages SET body_retrieval_status = 'pending' WHERE id = $1",
-          [stuck],
-        );
 
         await expect(
           releaseDueSupportMail(worker, { pageSize: 1 }),
@@ -1145,7 +1146,7 @@ describe.skipIf(!ADMIN_URL)(
           finished: true,
         });
         await expect(statusOf(stuck, next)).resolves.toMatchObject([
-          { id: stuck, state: "held" },
+          { id: stuck, state: "waiting", reason: "delivery_failed" },
         ]);
       });
 

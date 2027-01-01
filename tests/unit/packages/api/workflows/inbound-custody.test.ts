@@ -25,4 +25,29 @@ describe("the result of mail that Support settled", () => {
       }).reason,
     ).toBe("Support kept this message for 14 days and then deleted its text.");
   });
+
+  it.each([
+    [
+      "waiting",
+      "delivery_failed",
+      "Support couldn’t deliver this message and tries again within an hour.",
+    ],
+    [
+      "held",
+      "not_delivered",
+      "Support tried five times to deliver this message and stopped. Its text is deleted after 14 days.",
+    ],
+    [
+      "expired",
+      "not_delivered",
+      "Support kept this message for 14 days and then deleted its text.",
+    ],
+  ] as const)(
+    "says what a failed delivery means for mail that is %s (%s)",
+    (state, reason, words) => {
+      expect(
+        settledRoute({ outcome: "kept", state, reason, problem: "54000" }),
+      ).toMatchObject({ status: "kept", reason: words, problem: "54000" });
+    },
+  );
 });

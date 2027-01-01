@@ -31,6 +31,7 @@ const FILES = [
   "20270357366829_al1806_support_address_registration.sql",
   "20270357366830_al1806_support_address_custody.sql",
   "20270357366831_al1806_support_address_activation.sql",
+  "20270357366845_al1806_mail_ends.sql",
 ];
 
 const up = (file: string) => migrationBody(`supabase/migrations/${file}`);
@@ -186,7 +187,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("starts with the newest file", () =>
       undone(async () => {
-        const [setup, registration, custody, activation] = FILES;
+        const [setup, registration, custody, activation, ends] = FILES;
 
         await expect(asked(setup ?? "")).rejects.toMatchObject({
           code: "55000",
@@ -196,6 +197,13 @@ describe.skipIf(!ADMIN_URL)(
           code: "55000",
           message: "al1806: roll back 20270357366830 first",
         });
+        await expect(asked(custody ?? "")).rejects.toMatchObject({
+          code: "55000",
+          message: "al1806: roll back 20270357366845 first",
+        });
+
+        await db.query(down(ends ?? ""));
+
         await expect(asked(custody ?? "")).rejects.toMatchObject({
           code: "55000",
           message: "al1806: roll back 20270357366831 first",

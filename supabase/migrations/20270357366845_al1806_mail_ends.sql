@@ -1,0 +1,485 @@
+-- AL-1806. Received mail always comes to an end, and much mail of one organization holds up nobody else.
+--
+-- 1. An email whose sender is no address reaches Support. The conversation shows what the sender line says as
+--    the name, under the address unknown@example.invalid, so it matches no person. No reply can go out by email:
+--    private.support_response_address refuses it, also when the email names a Reply-To address.
+-- 2. tenant_guard.support_take_inbound_mail does what it did in the new function
+--    tenant_guard.support_place_inbound_mail. When that fails, nothing of it stays, and the failure is counted.
+--    After five tries the message stops with the reason not_delivered, which an administrator sees. Its words go
+--    14 days after Asym first stored it. Older mail that an administrator let in has no such clock, so its 14
+--    days start when it stops.
+-- 3. public.support_mail_due and public.expire_support_mail do a fixed amount of work each time. They look at
+--    200 messages whose address has to be proved again, 200 older messages in review and 200 addresses. Each
+--    organization gets its turn: first one message of each, then the second of each. looked_at says which
+--    messages had their turn, so the next ones come first.
+-- 4. Mail with an inbox is delivered also after its 14 days. That ends 14 days later, whatever holds it up.
+--
+-- Adds two columns to private.support_address_mail and two to public.support_inbound_routing_reviews. They have
+-- no default or a constant one, so no row is written. The worker of the running release calls the same commands.
+-- It reads the new answers, because it ignores a field that it doesn't know.
+--
+-- Locks, until COMMIT: ACCESS EXCLUSIVE on both tables, for the columns and for two small indexes on the
+-- private one. Each wait is at most five seconds (55P03) and changes nothing: run the file again.
+--
+-- Recovery. This file runs in one transaction. A second run fails at the first ADD COLUMN (42701) and changes
+-- nothing. The check is true only once this file has committed. Then follow docs/ops/release-job.md, "If the
+-- migration committed but its ledger row is missing".
+-- Check begins
+-- SELECT pg_catalog.to_regprocedure('tenant_guard.support_place_inbound_mail(uuid, uuid)') IS NOT NULL AS committed;
+-- Check ends
+-- Version: 20270357366845.
+--
+-- Grants: docs/security/function-execute-grants/al-1806-mail-ends.md.
+-- Down: rollback_20270357366845_al1806_mail_ends.sql.
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = '';
+
+ALTER TABLE private.support_address_mail
+  ADD COLUMN tries integer NOT NULL DEFAULT 0,
+  ADD COLUMN looked_at timestamptz;
+COMMENT ON COLUMN private.support_address_mail.tries IS
+  'AL-1806: how often the delivery of this message failed. After five tries it stops, with the reason not_delivered.';
+COMMENT ON COLUMN private.support_address_mail.looked_at IS
+  'AL-1806: when the mail schedule last asked for the proof of its address again. The longest ago comes first.';
+GRANT INSERT (tries), UPDATE (tries) ON private.support_address_mail TO tenant_guard;
+CREATE INDEX support_address_mail_looks ON private.support_address_mail (tenant_id, looked_at NULLS FIRST, inbound_email_id)
+  WHERE state = 'held' AND reason NOT IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown', 'not_delivered')
+    AND (receiving_address IS NOT NULL OR reason = 'connection_changed');
+CREATE INDEX support_address_mail_ends ON private.support_address_mail (tenant_id, expires_at, inbound_email_id)
+  WHERE emptied_at IS NULL AND state <> 'delivered';
+
+ALTER TABLE public.support_inbound_routing_reviews
+  ADD COLUMN delivery_tries integer NOT NULL DEFAULT 0,
+  ADD COLUMN looked_at timestamptz;
+COMMENT ON COLUMN public.support_inbound_routing_reviews.delivery_tries IS
+  'AL-1806: how often the delivery of this message failed after it was let in. After five tries the review ends.';
+COMMENT ON COLUMN public.support_inbound_routing_reviews.looked_at IS
+  'AL-1806: when the mail schedule last asked whether this message is settled. The longest ago comes first.';
+
+CREATE FUNCTION private.mail_sender_is_readable(p_from text)
+RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = ''
+AS $$
+  SELECT COALESCE(pg_catalog.strpos(p_from, '@') > 1 AND pg_catalog.octet_length(p_from) <= 1000, false);
+$$;
+COMMENT ON FUNCTION private.mail_sender_is_readable(text) IS
+  'AL-1806: whether a conversation can have this sender as its address. The sender line of an email can hold anything.';
+REVOKE ALL ON FUNCTION private.mail_sender_is_readable(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.mail_sender_is_readable(text) TO tenant_guard;
+
+CREATE FUNCTION private.support_delivery_failed(p_tenant_id uuid, p_inbound_email_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SET search_path = ''
+AS $$
+DECLARE
+  v_mail public.email_inbound_messages;
+  v_kept private.support_address_mail;
+  v_evidence record;
+  v_review record;
+  v_tries integer;
+  v_most CONSTANT integer := 5;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  IF private.share_lock_tenant(p_tenant_id) IS DISTINCT FROM 'active' THEN
+    RETURN NULL;
+  END IF;
+  SELECT m.* INTO v_mail FROM public.email_inbound_messages AS m
+   WHERE m.tenant_id = p_tenant_id AND m.id = p_inbound_email_id AND m.body_retrieval_status = 'available'
+     FOR UPDATE;
+  IF NOT FOUND OR EXISTS (SELECT FROM public.support_messages AS s
+                           WHERE s.tenant_id = p_tenant_id AND s.inbound_email_id = p_inbound_email_id) THEN
+    RETURN NULL;
+  END IF;
+  SELECT c.* INTO v_kept FROM private.support_address_mail AS c
+   WHERE c.tenant_id = p_tenant_id AND c.inbound_email_id = p_inbound_email_id
+     FOR UPDATE;
+  IF v_kept.state NOT IN ('held', 'waiting') THEN
+    RETURN NULL;
+  END IF;
+  SELECT e.* INTO v_evidence FROM private.support_mail_evidence(p_tenant_id, p_inbound_email_id) AS e;
+
+  IF v_evidence.reason IS NOT DISTINCT FROM 'not_received_here' AND v_kept.state IS NULL THEN
+    UPDATE public.support_inbound_routing_reviews AS r SET delivery_tries = r.delivery_tries + 1
+     WHERE r.tenant_id = p_tenant_id AND r.inbound_email_id = p_inbound_email_id AND r.status = 'pending'
+       AND EXISTS (
+         SELECT FROM private.support_named_addresses(
+                       v_mail.to_recipients || v_mail.cc_recipients || v_mail.bcc_recipients) AS n
+          WHERE private.support_address_reserved(p_tenant_id, n.address))
+    RETURNING r.id, r.reason, r.delivery_tries INTO v_review;
+    IF NOT FOUND THEN
+      RETURN NULL;
+    ELSIF v_review.delivery_tries < v_most THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'review', 'reason',
+        CASE v_review.reason WHEN 'ambiguous' THEN 'ambiguous' ELSE 'address_in_setup' END);
+    END IF;
+    UPDATE public.support_inbound_routing_reviews AS r
+       SET status = 'dismissed', resolved_at = pg_catalog.clock_timestamp()
+     WHERE r.id = v_review.id AND r.tenant_id = p_tenant_id;
+    INSERT INTO private.support_address_mail (
+      tenant_id, inbound_email_id, state, reason, received_at, receipt, expires_at, tries)
+    VALUES (p_tenant_id, p_inbound_email_id, 'held', 'not_delivered', v_mail.created_at, 'platform',
+            pg_catalog.clock_timestamp() + interval '336 hours', v_review.delivery_tries);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'kept', 'state', 'held', 'reason', 'not_delivered');
+  END IF;
+
+  INSERT INTO private.support_address_mail AS c (
+    tenant_id, inbound_email_id, state, reason, receiving_address, setup_id, generation, received_at, receipt,
+    expires_at, tries)
+  SELECT p_tenant_id, p_inbound_email_id, 'waiting', 'delivery_failed', v_evidence.receiving_address, t.setup_id,
+         t.generation, COALESCE(v_evidence.received_at, v_mail.created_at),
+         CASE WHEN v_evidence.received_at IS NULL THEN 'platform' ELSE 'provider' END,
+         v_mail.created_at + interval '336 hours', 1
+    FROM (SELECT) AS one
+    LEFT JOIN private.support_address_target(p_tenant_id, v_evidence.receiving_address) AS t ON true
+  ON CONFLICT (tenant_id, inbound_email_id) DO UPDATE
+    SET tries = c.tries + 1,
+        state = CASE WHEN c.tries + 1 < v_most THEN 'waiting' ELSE 'held' END,
+        reason = CASE WHEN c.tries + 1 < v_most THEN 'delivery_failed' ELSE 'not_delivered' END,
+        receiving_address = COALESCE(c.receiving_address, excluded.receiving_address),
+        decided_at = pg_catalog.clock_timestamp()
+  RETURNING c.* INTO v_kept;
+  RETURN pg_catalog.jsonb_build_object('outcome', 'kept', 'state', v_kept.state, 'reason', v_kept.reason);
+END;
+$$;
+COMMENT ON FUNCTION private.support_delivery_failed(uuid, uuid) IS
+  'AL-1806: counts a failed delivery of mail that Support keeps, and stops after the fifth. NULL: the message is none of these, so the failure goes to the caller, as for every other email.';
+REVOKE ALL ON FUNCTION private.support_delivery_failed(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.support_delivery_failed(uuid, uuid) TO tenant_guard;
+
+DO $sender$
+DECLARE
+  v_place CONSTANT text := $place$
+  ELSIF v_reply_to IS NULL THEN
+$place$;
+  v_definition text := pg_catalog.pg_get_functiondef('private.support_response_address(uuid, uuid)'::pg_catalog.regprocedure);
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, v_place)) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of private.support_response_address';
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_place, $added$
+  ELSIF NOT private.mail_sender_is_readable(v_from) THEN
+    problem := 'sender_unreadable';$added$ || v_place);
+END;
+$sender$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+DO $edits$
+DECLARE
+  v_place CONSTANT text := $place$
+  PERFORM tenant_guard.enter(p_tenant_id);
+$place$;
+  v_definition text := pg_catalog.pg_get_functiondef(
+    'tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)'::pg_catalog.regprocedure);
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, v_place)) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.inbound_email_route_to_support_hub';
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_place, v_place || $added$
+  IF NOT private.mail_sender_is_readable(p_from_address) THEN
+    p_from_name := COALESCE(p_from_name, NULLIF(pg_catalog.btrim(p_from_address), ''));
+    p_from_address := 'unknown@example.invalid';
+  END IF;
+$added$);
+
+  v_definition := pg_catalog.pg_get_functiondef('tenant_guard.support_take_inbound_mail(uuid, uuid)'::pg_catalog.regprocedure);
+  EXECUTE pg_catalog.replace(v_definition, 'FUNCTION tenant_guard.support_take_inbound_mail(',
+                             'FUNCTION tenant_guard.support_place_inbound_mail(');
+END;
+$edits$;
+COMMENT ON FUNCTION tenant_guard.support_place_inbound_mail(uuid, uuid) IS
+  'AL-1806: decides where one arrived message goes, and does it, or fails and changes nothing. Only tenant_guard.support_take_inbound_mail calls it.';
+REVOKE ALL ON FUNCTION tenant_guard.support_place_inbound_mail(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION tenant_guard.support_take_inbound_mail(p_tenant_id uuid, p_inbound_email_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_answer jsonb;
+  v_code text;
+  v_constraint text;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  BEGIN
+    RETURN tenant_guard.support_place_inbound_mail(p_tenant_id, p_inbound_email_id);
+  -- A delivery that always runs out of time has to end too, and OTHERS leaves that one out.
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    GET STACKED DIAGNOSTICS v_code = RETURNED_SQLSTATE, v_constraint = CONSTRAINT_NAME;
+    v_answer := private.support_delivery_failed(p_tenant_id, p_inbound_email_id);
+    IF v_answer IS NULL THEN
+      RAISE;
+    END IF;
+  END;
+  RETURN v_answer || pg_catalog.jsonb_build_object(
+    'problem', pg_catalog.concat_ws(' ', v_code, NULLIF(v_constraint, '')));
+END;
+$$;
+COMMENT ON FUNCTION tenant_guard.support_take_inbound_mail(uuid, uuid) IS
+  'Worker entry (AL-1806): decides where one arrived message goes, and does it. routed: it is in a conversation. review: a person has to choose. kept: it waits, or nobody in Support needs it, such as test mail. none: today''s settings decide. inactive: nothing happened. problem: this try failed and was counted; the code of the database says why.';
+REVOKE ALL ON FUNCTION tenant_guard.support_take_inbound_mail(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION private.support_mail_places()
+RETURNS TABLE (tenant_id uuid, address text, has_inbox boolean)
+LANGUAGE sql VOLATILE PARALLEL UNSAFE SET search_path = ''
+AS $$
+  WITH waiting AS MATERIALIZED (
+    SELECT DISTINCT c.tenant_id, c.receiving_address AS address
+      FROM private.support_address_mail AS c
+      JOIN public.tenants AS o ON o.id = c.tenant_id AND o.status = 'active'
+     WHERE c.state = 'held' AND c.reason IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown')
+  ), known AS MATERIALIZED (
+    SELECT t.tenant_id, pg_catalog.lower(t.address) AS name FROM private.support_address_targets AS t
+     UNION
+    SELECT i.tenant_id, pg_catalog.lower(i.inbound_address) FROM public.support_inboxes AS i
+     WHERE i.inbound_address IS NOT NULL
+     UNION
+    SELECT r.tenant_id, CASE r.scope WHEN 'domain_default' THEN '@' ELSE '' END || pg_catalog.lower(r.match_value)
+      FROM public.support_inbound_routes AS r WHERE r.is_active
+  ), possible AS MATERIALIZED (
+    SELECT w.tenant_id, w.address,
+           pg_catalog.row_number() OVER (PARTITION BY w.tenant_id ORDER BY pg_catalog.random()) AS place
+      FROM waiting AS w
+     WHERE (w.tenant_id, pg_catalog.lower(w.address)) IN (SELECT k.tenant_id, k.name FROM known AS k)
+        OR (w.tenant_id, '@' || pg_catalog.split_part(pg_catalog.lower(w.address), '@', 2))
+           IN (SELECT k.tenant_id, k.name FROM known AS k)
+  ), turns AS MATERIALIZED (
+    SELECT p.tenant_id, p.address, pg_catalog.row_number() OVER (ORDER BY p.place, p.tenant_id) AS turn FROM possible AS p)
+  SELECT t.tenant_id, t.address,
+         CASE WHEN t.turn <= 200
+              THEN (SELECT i.inbox_id IS NOT NULL FROM private.support_address_inbox(t.tenant_id, t.address) AS i) END
+    FROM turns AS t;
+$$;
+COMMENT ON FUNCTION private.support_mail_places() IS
+  'AL-1806: the addresses of kept mail that a setup, an inbox or a saved route names, and whether each has an inbox now. An address that is not listed has none. Anybody can write to thousands of addresses, so at most 200 are asked about, in turns of the organizations and by chance within one. has_inbox is NULL for the rest: not asked this time.';
+REVOKE ALL ON FUNCTION private.support_mail_places() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.support_mail_due(p_limit integer, p_asked uuid[])
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_limit CONSTANT integer := LEAST(GREATEST(COALESCE(p_limit, 500), 1), 500);
+  v_asked CONSTANT uuid[] := COALESCE(p_asked, ARRAY[]::uuid[]);
+  v_looks CONSTANT integer := 200;
+  v_proofs uuid[];
+  v_reviews uuid[];
+BEGIN
+  WITH next AS MATERIALIZED (
+    SELECT w.tenant_id, w.inbound_email_id, w.looked_at,
+           pg_catalog.row_number() OVER (PARTITION BY w.tenant_id ORDER BY w.looked_at NULLS FIRST, w.inbound_email_id) AS place
+      FROM public.tenants AS o
+     CROSS JOIN LATERAL (
+       SELECT c.tenant_id, c.inbound_email_id, c.looked_at FROM private.support_address_mail AS c
+        WHERE c.tenant_id = o.id AND c.state = 'held' AND c.reason NOT IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown', 'not_delivered')
+             AND (c.receiving_address IS NOT NULL OR c.reason = 'connection_changed')
+          AND c.inbound_email_id <> ALL (v_asked)
+        ORDER BY c.looked_at NULLS FIRST, c.inbound_email_id LIMIT v_looks) AS w
+     WHERE o.status = 'active'
+  ), mine AS MATERIALIZED (
+    SELECT c.tenant_id, c.inbound_email_id FROM private.support_address_mail AS c
+      JOIN (SELECT n.tenant_id, n.inbound_email_id FROM next AS n
+             ORDER BY n.place, n.looked_at NULLS FIRST, n.inbound_email_id LIMIT v_looks) AS n
+        ON n.tenant_id = c.tenant_id AND n.inbound_email_id = c.inbound_email_id
+       FOR UPDATE OF c SKIP LOCKED
+  ), marked AS (
+    UPDATE private.support_address_mail AS c SET looked_at = pg_catalog.clock_timestamp() FROM mine AS n
+     WHERE c.tenant_id = n.tenant_id AND c.inbound_email_id = n.inbound_email_id
+    RETURNING c.inbound_email_id)
+  SELECT pg_catalog.array_agg(m.inbound_email_id) INTO v_proofs FROM marked AS m;
+
+  WITH known AS MATERIALIZED (
+    SELECT o.id AS tenant_id, private.support_reserved_addresses(o.id) AS reserved,
+           private.support_older_addresses(o.id) AS older
+      FROM public.tenants AS o
+     WHERE o.status = 'active' AND o.id IN (
+             SELECT u.tenant_id FROM private.support_address_setups AS u
+              WHERE u.state <> 'canceled' AND u.receiving_address IS NOT NULL)
+  ), next AS MATERIALIZED (
+    SELECT w.id, w.since, w.turn,
+           pg_catalog.row_number() OVER (PARTITION BY w.tenant_id ORDER BY w.since NULLS FIRST, w.turn, w.id) AS place
+      FROM known AS k
+     CROSS JOIN LATERAL (
+       -- What an administrator let in after the last look has its turn at once.
+       SELECT r.tenant_id, r.id, CASE WHEN l.let_in_at > r.looked_at THEN NULL ELSE r.looked_at END AS since,
+              e.created_at AS turn
+         FROM public.support_inbound_routing_reviews AS r
+         JOIN public.email_inbound_messages AS e ON e.tenant_id = r.tenant_id AND e.id = r.inbound_email_id
+        CROSS JOIN LATERAL (SELECT pg_catalog.lower(pg_catalog.array_to_string(
+                              e.to_recipients || e.cc_recipients || e.bcc_recipients, ' '))) AS t (text)
+        CROSS JOIN LATERAL (
+          SELECT pg_catalog.max(pg_catalog.upper(s.span)) AS let_in_at
+            FROM private.support_address_setups AS u
+           CROSS JOIN LATERAL (SELECT u.older_mail_let_ins[pg_catalog.cardinality(u.older_mail_let_ins)]) AS s (span)
+           WHERE u.tenant_id = r.tenant_id AND u.state = 'active' AND pg_catalog.lower(s.span) >= r.created_at
+             AND pg_catalog.strpos(t.text, pg_catalog.lower(u.public_address)) > 0) AS l
+        WHERE r.tenant_id = k.tenant_id AND r.status = 'pending'
+          AND e.withdrawn_at IS NULL AND e.body_retrieval_status = 'available'
+          AND r.inbound_email_id <> ALL (v_asked)
+          AND EXISTS (SELECT FROM pg_catalog.unnest(k.reserved) AS a (address)
+                       WHERE pg_catalog.strpos(t.text, a.address) > 0)
+          AND (l.let_in_at IS NOT NULL
+               OR EXISTS (SELECT FROM pg_catalog.unnest(k.older) AS a (address)
+                           WHERE pg_catalog.strpos(t.text, a.address) > 0))
+        ORDER BY 3 NULLS FIRST, 4, 2 LIMIT v_looks) AS w
+  ), mine AS MATERIALIZED (
+    SELECT r.id FROM public.support_inbound_routing_reviews AS r
+     WHERE r.id IN (SELECT n.id FROM next AS n ORDER BY n.place, n.since NULLS FIRST, n.turn, n.id LIMIT v_looks)
+       FOR UPDATE OF r SKIP LOCKED
+  ), marked AS (
+    UPDATE public.support_inbound_routing_reviews AS r SET looked_at = pg_catalog.clock_timestamp()
+     WHERE r.id IN (SELECT n.id FROM mine AS n)
+    RETURNING r.id)
+  SELECT pg_catalog.array_agg(m.id) INTO v_reviews FROM marked AS m;
+
+  RETURN (
+    WITH ready AS MATERIALIZED (
+      SELECT 1 AS place, m.turn, m.tenant_id, m.inbound_email_id
+        FROM private.support_mail_places() AS p
+       CROSS JOIN LATERAL (
+         SELECT c.tenant_id, c.inbound_email_id, c.received_at AS turn
+           FROM private.support_address_mail AS c
+           JOIN public.email_inbound_messages AS e ON e.tenant_id = c.tenant_id AND e.id = c.inbound_email_id
+          WHERE c.tenant_id = p.tenant_id AND c.receiving_address = p.address AND c.state = 'held'
+            AND c.reason IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown')
+            AND e.body_retrieval_status = 'available' AND c.inbound_email_id <> ALL (v_asked)
+          ORDER BY c.received_at, c.inbound_email_id LIMIT v_limit) AS m
+       WHERE p.has_inbox
+      UNION ALL
+      SELECT 1, c.received_at, c.tenant_id, c.inbound_email_id
+        FROM private.support_address_mail AS c
+        JOIN public.email_inbound_messages AS e ON e.tenant_id = c.tenant_id AND e.id = c.inbound_email_id
+       CROSS JOIN LATERAL private.support_kept_address(c) AS a (address)
+       CROSS JOIN LATERAL private.support_address_inbox(c.tenant_id, a.address) AS i
+       WHERE c.inbound_email_id = ANY (v_proofs) AND e.body_retrieval_status = 'available'
+         AND a.address IS NOT NULL AND i.inbox_id IS NOT NULL
+      UNION ALL
+      SELECT 2, e.created_at, r.tenant_id, r.inbound_email_id
+        FROM public.support_inbound_routing_reviews AS r
+        JOIN public.email_inbound_messages AS e ON e.tenant_id = r.tenant_id AND e.id = r.inbound_email_id
+       CROSS JOIN LATERAL (
+         SELECT ARRAY(SELECT a.address FROM private.support_named_addresses(
+                        e.to_recipients || e.cc_recipients || e.bcc_recipients) AS a)) AS n (names)
+       WHERE r.id = ANY (v_reviews)
+         AND CASE WHEN n.names && private.support_reserved_addresses(r.tenant_id)
+                  THEN (SELECT i.settled AND pg_catalog.cardinality(i.inboxes) = 1
+                          FROM private.support_older_mail_inboxes(
+                                 r.tenant_id, n.names, r.created_at, private.support_older_addresses(r.tenant_id)) AS i) END
+      UNION ALL
+      SELECT 3, w.turn, w.tenant_id, w.inbound_email_id
+        FROM public.tenants AS o
+       CROSS JOIN LATERAL (
+         SELECT c.tenant_id, c.inbound_email_id, c.decided_at AS turn
+           FROM private.support_address_mail AS c
+           JOIN public.email_inbound_messages AS e ON e.tenant_id = c.tenant_id AND e.id = c.inbound_email_id
+          WHERE c.tenant_id = o.id AND c.state = 'waiting' AND e.body_retrieval_status = 'available'
+            AND (c.reason = 'delivery_failed' OR c.expires_at > pg_catalog.clock_timestamp() + interval '1 minute')
+            AND c.inbound_email_id <> ALL (v_asked)
+          ORDER BY c.decided_at, c.inbound_email_id LIMIT v_limit) AS w
+       WHERE o.status = 'active')
+    SELECT COALESCE(pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('tenantId', d.tenant_id, 'inboundEmailId', d.inbound_email_id)
+             ORDER BY d.round, d.place, d.turn, d.inbound_email_id), '[]'::jsonb)
+      FROM (
+        SELECT r.*, pg_catalog.row_number() OVER (
+                 PARTITION BY r.tenant_id ORDER BY r.place, r.turn, r.inbound_email_id) AS round
+          FROM ready AS r
+         ORDER BY round, r.place, r.turn, r.inbound_email_id LIMIT v_limit) AS d);
+END;
+$$;
+COMMENT ON FUNCTION public.support_mail_due(integer, uuid[]) IS
+  'Server command (AL-1806): messages to ask support_take_inbound_mail about again. The organizations take turns, one message each. Within one: first kept ones whose address has an inbox now, then older mail in review that names an address of a setup and is settled now, then those that wait for an answer of another owner or for another try, each oldest first. Each call looks at no more than 200 messages whose proof it has to ask for again and 200 in review, and notes that it did. p_asked are the messages this run asked about already, so one that fails does not hold up the rest.';
+REVOKE ALL ON FUNCTION public.support_mail_due(integer, uuid[]) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.expire_support_mail(p_limit integer)
+RETURNS integer LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_limit CONSTANT integer := LEAST(GREATEST(COALESCE(p_limit, 1000), 1), 1000);
+  v_looks CONSTANT integer := 200;
+  v_now CONSTANT timestamptz := pg_catalog.clock_timestamp();
+  v_due record;
+  v_ended integer := 0;
+BEGIN
+  FOR v_due IN
+    WITH places AS MATERIALIZED (
+      SELECT p.* FROM private.support_mail_places() AS p
+    ), over AS MATERIALIZED (
+      SELECT w.* FROM public.tenants AS o
+       CROSS JOIN LATERAL (
+         SELECT c.tenant_id, c.inbound_email_id, c.expires_at FROM private.support_address_mail AS c
+          WHERE c.tenant_id = o.id AND c.emptied_at IS NULL AND c.state <> 'delivered' AND c.expires_at <= v_now
+            AND (o.status IS DISTINCT FROM 'active' OR c.expires_at <= v_now - interval '336 hours'
+                 OR CASE c.state
+                      WHEN 'waiting' THEN c.reason <> 'delivery_failed'
+                      WHEN 'held' THEN CASE
+                        WHEN c.reason IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown')
+                          THEN NOT EXISTS (SELECT FROM places AS p
+                                            WHERE p.tenant_id = c.tenant_id AND p.address = c.receiving_address
+                                              AND p.has_inbox IS DISTINCT FROM false)
+                        ELSE c.reason = 'not_delivered' OR c.receiving_address IS NULL AND c.reason <> 'connection_changed' END
+                      ELSE true END)
+          ORDER BY c.expires_at, c.inbound_email_id LIMIT v_limit) AS w
+    ), next AS MATERIALIZED (
+      SELECT w.*, pg_catalog.row_number() OVER (
+               PARTITION BY w.tenant_id ORDER BY w.looked_at DESC NULLS LAST, w.inbound_email_id) AS place
+        FROM public.tenants AS o
+       CROSS JOIN LATERAL (
+         SELECT c.tenant_id, c.inbound_email_id, c.expires_at, c.looked_at FROM private.support_address_mail AS c
+          WHERE c.tenant_id = o.id AND c.state = 'held' AND c.reason NOT IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown', 'not_delivered')
+             AND (c.receiving_address IS NOT NULL OR c.reason = 'connection_changed')
+            AND c.emptied_at IS NULL AND c.expires_at <= v_now
+          -- What the schedule just looked at and could not deliver comes first.
+          ORDER BY c.looked_at DESC NULLS LAST, c.inbound_email_id LIMIT v_looks) AS w
+       WHERE o.status = 'active'
+    ), unproved AS MATERIALIZED (
+      SELECT n.tenant_id, n.inbound_email_id, n.expires_at
+        FROM (SELECT n.* FROM next AS n ORDER BY n.place, n.tenant_id LIMIT v_looks) AS n
+        JOIN private.support_address_mail AS c ON c.tenant_id = n.tenant_id AND c.inbound_email_id = n.inbound_email_id
+       CROSS JOIN LATERAL private.support_kept_address(c) AS a (address)
+       CROSS JOIN LATERAL private.support_address_inbox(c.tenant_id, a.address) AS i
+       WHERE a.address IS NULL OR i.inbox_id IS NULL)
+    SELECT d.tenant_id, d.inbound_email_id
+      FROM (SELECT u.*, pg_catalog.row_number() OVER (
+                     PARTITION BY u.tenant_id ORDER BY u.expires_at, u.inbound_email_id) AS round
+              FROM (SELECT o.* FROM over AS o UNION SELECT u.* FROM unproved AS u) AS u) AS d
+     ORDER BY d.round, d.expires_at, d.inbound_email_id LIMIT v_limit
+  LOOP
+    -- One message that cannot be emptied must not keep the words of all others.
+    BEGIN
+      PERFORM 1 FROM public.email_inbound_messages AS m
+       WHERE m.tenant_id = v_due.tenant_id AND m.id = v_due.inbound_email_id AND m.withdrawn_at IS NULL
+         FOR UPDATE SKIP LOCKED;
+      CONTINUE WHEN NOT FOUND;
+      UPDATE private.support_address_mail AS c
+         SET state = CASE WHEN c.state IN ('held', 'waiting') THEN 'expired' ELSE c.state END,
+             reason = CASE WHEN c.state IN ('held', 'waiting') AND NOT EXISTS (
+                             SELECT FROM public.tenants AS o WHERE o.id = c.tenant_id AND o.status = 'active')
+                           THEN 'organization_paused' ELSE c.reason END,
+             emptied_at = pg_catalog.clock_timestamp()
+       WHERE c.tenant_id = v_due.tenant_id AND c.inbound_email_id = v_due.inbound_email_id
+         AND c.emptied_at IS NULL AND c.state <> 'delivered';
+      CONTINUE WHEN NOT FOUND;
+      UPDATE public.email_inbound_messages AS m
+         SET from_email = 'unknown@example.invalid', subject = NULL, to_recipients = ARRAY[]::text[],
+             cc_recipients = ARRAY[]::text[], bcc_recipients = ARRAY[]::text[], reply_to_addresses = NULL,
+             payload = '{}'::jsonb, reply_kind = NULL, parsed_text = NULL, parsed_html = NULL,
+             message_id_header = NULL, in_reply_to_header = NULL, references_headers = ARRAY[]::text[],
+             routing_failure_dispatch_id = NULL
+       WHERE m.tenant_id = v_due.tenant_id AND m.id = v_due.inbound_email_id;
+      v_ended := v_ended + 1;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'support_mail_not_emptied % (%)', v_due.inbound_email_id, SQLSTATE;
+    END;
+  END LOOP;
+  RETURN v_ended;
+END;
+$$;
+COMMENT ON FUNCTION public.expire_support_mail(integer) IS
+  'Server command (AL-1806): removes the words of mail that Support kept for 14 days, at most 1,000 messages a call, in turns of the organizations. The row stays and says so. Mail whose address has an inbox by now is delivered instead, but for no longer than 14 more days. The limit is a promise about privacy, so it also holds while the organization is paused; the reason then is organization_paused. Each call asks for no more than 200 proofs again; mail whose address it did not ask about waits for the next call.';
+REVOKE ALL ON FUNCTION public.expire_support_mail(integer) FROM PUBLIC, anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;

@@ -167,7 +167,8 @@ The route step first asks `support_take_inbound_mail` (`20270357366830`). It
 places mail of an organization's own signed receiving address by the exact
 address it reached, and keeps what has no certain inbox
 ([Support mail that waits](../resend-integration.md#support-mail-that-waits)).
-It leaves all other mail to the rules below.
+When its delivery fails, the step ends without an error and the mail schedule
+tries again, five times in all. It leaves all other mail to the rules below.
 
 1. Support Hub routing should be idempotent by inbound email identity and email
    threading headers.

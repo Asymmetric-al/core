@@ -11,6 +11,7 @@ import { routeReadyInboundEmail } from "../../workflows/adapters/inbound-email";
 const RELEASE_PAGE = 100;
 const RELEASE_MS = 30_000;
 const EXPIRY_LIMIT = 1000;
+const EXPIRY_MS = 10_000;
 
 const dueMailSchema = z.array(
   z.object({ tenantId: z.guid(), inboundEmailId: z.guid() }),
@@ -63,13 +64,19 @@ export async function releaseDueSupportMail(
     run.asked += 1;
 
     try {
-      const { status, reason } = await routeReadyInboundEmail(client, {
+      const { status, reason, problem } = await routeReadyInboundEmail(client, {
         tenantId,
         inboundEmailRowId: inboundEmailId,
       });
 
-      if (status === "skipped" || status === "skipped_no_body") {
-        throw new Error(reason);
+      if (
+        problem !== undefined ||
+        status === "skipped" ||
+        status === "skipped_no_body"
+      ) {
+        throw new Error(
+          problem === undefined ? reason : `${reason} (${problem})`,
+        );
       }
 
       run.delivered +=
@@ -89,10 +96,21 @@ export async function releaseDueSupportMail(
   return run;
 }
 
-export async function expireSupportMail(client: AdminSupabaseClient) {
-  return commandAnswer(
-    "expire_support_mail",
-    z.int().nonnegative(),
-    await client.rpc("expire_support_mail", { p_limit: EXPIRY_LIMIT }),
-  );
+export async function expireSupportMail(
+  client: AdminSupabaseClient,
+  { endsAt = Date.now() + EXPIRY_MS } = {},
+) {
+  let emptied = 0;
+  let ended: number;
+
+  do {
+    ended = commandAnswer(
+      "expire_support_mail",
+      z.int().nonnegative(),
+      await client.rpc("expire_support_mail", { p_limit: EXPIRY_LIMIT }),
+    );
+    emptied += ended;
+  } while (ended > 0 && Date.now() < endsAt);
+
+  return emptied;
 }

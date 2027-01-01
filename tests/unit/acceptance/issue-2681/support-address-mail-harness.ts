@@ -26,6 +26,11 @@ export type Arrival = {
   receiptKnown?: boolean;
 };
 
+export const UNDELIVERABLE = Array.from(
+  { length: 160_000 },
+  (_, word) => `w${word}`,
+).join(" ");
+
 type Place = { owners: AddressOwners; tenant: string; domain: string };
 
 export function addressMail(db: Client, place: () => Place) {

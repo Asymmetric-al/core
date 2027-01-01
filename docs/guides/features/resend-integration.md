@@ -1292,8 +1292,23 @@ its sender, subject or text. The run list on the Workflows page shows it as
 administrator how many messages wait, for which address, why and until when. It
 has no page yet.
 
+An email whose sender line holds no address reaches its inbox too. The
+conversation shows that line as the name, matches no person, and no reply can go
+out by email. The reply box says why.
+
+A delivery that fails is counted (`20270357366845`). Nothing of it stays, the run
+list shows the message as in progress, and the mail schedule tries again. After
+the fifth failure the message stops with the reason `not_delivered`: the run list
+shows it as **On hold** and says to ask the sender to write again. The logs name
+the database's code for the failure and no word of the message.
+
 The mail schedule asks about kept mail again every 30 minutes and lets it in,
-oldest first, once its address has an inbox. After an address goes live, or older
+oldest first, once its address has an inbox. Organizations take turns, one
+message each, so nobody waits behind a large backlog of another. Each call asks
+again for the proof of at most 200 messages and looks at 200 older messages in
+review and 200 addresses. The messages that had their turn longest ago come
+first, so a backlog of thousands that can't be proved gets its turn over several
+runs. After an address goes live, or older
 mail is let in, the route also asks for a run of its own
 (`support/mail-release.requested`), so that mail doesn't wait for the next half
 hour. That run touches Support mail only. If the event gets lost, the next half
@@ -1302,7 +1317,10 @@ hour does the same work.
 Fourteen days after Asym first stored the message, the mail schedule removes its
 text, sender, recipients, subject and headers. Nothing starts the 14 days again.
 The run list then says **Expired**. A message whose address has an inbox by then
-is delivered instead, also when the 14 days are over.
+is delivered instead, also when the 14 days are over, but for no longer than 14
+more days. Then its text goes, whatever holds it up. Older mail in review has no
+such limit, because a person decides about it. If an administrator let it in and
+its delivery failed five times, its 14 days start with the last try.
 
 The 14 days are a limit for privacy, so they don't stop while an organization is
 paused. Nothing is delivered for a paused organization, and mail that reaches its
@@ -1694,7 +1712,8 @@ Retention policy:
   prior giving year.
 - Held events are deleted 90 days after they came.
 - [Mail that Support keeps](#support-mail-that-waits) loses its text and addresses
-  after 14 days, also while the organization is paused.
+  after 14 days, also while the organization is paused. Mail whose address has an
+  inbox by then can take 14 days more.
 - Keep `email_inbound_messages.parsed_text` and `parsed_html` for 90 days by
   default, then archive or purge parsed content while preserving event metadata
   needed for audit.

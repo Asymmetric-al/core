@@ -48,9 +48,9 @@ const askedAt = () => new Date(Date.now() - 1000).toISOString();
 export const RECEIVING_CROSS_ORGANIZATION = {
   "public.expire_support_mail(integer)": {
     touches:
-      "Updates private.support_address_mail rows past expires_at and empties their public.email_inbound_messages across all organizations",
+      "Reads private.support_mail_places(), updates private.support_address_mail rows past expires_at and empties their public.email_inbound_messages across all organizations",
     whyCallerCannotChoose:
-      "Takes only p_limit (integer); ends the oldest expired messages globally with no organization or row argument",
+      "Takes only p_limit (integer); ends expired messages in turns of the organizations with no organization or row argument",
   },
   "public.mail_receiving_due(text, integer)": {
     touches:
@@ -67,7 +67,7 @@ export const RECEIVING_CROSS_ORGANIZATION = {
   },
   "public.support_mail_due(integer, uuid[])": {
     touches:
-      "Reads private.support_address_mail, private.support_address_setups, public.support_inbound_routing_reviews, and public.email_inbound_messages across all active organizations and returns message and organization IDs",
+      "Marks the private.support_address_mail and public.support_inbound_routing_reviews rows it looked at, reads them, private.support_address_setups, and public.email_inbound_messages across all active organizations and returns message and organization IDs",
     whyCallerCannotChoose:
       "Takes only p_limit (integer) and p_asked (messages this run asked about already, which it leaves out); has no organization or row argument that selects anything",
     allowedUuidOrTenantArgs: ["p_asked"],

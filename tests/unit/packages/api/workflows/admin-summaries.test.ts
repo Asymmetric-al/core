@@ -605,6 +605,12 @@ describe("mounted workflow summaries", () => {
       "It isn’t certain which address it came to.",
     ],
     [
+      "held",
+      "not_delivered",
+      "on_hold",
+      "Support tried five times to deliver it and couldn’t. Its text will be deleted when its 14 days are over. Ask the sender to write again.",
+    ],
+    [
       "check",
       null,
       "not_needed",

@@ -12,6 +12,7 @@ const takenMailSchema = z.discriminatedUnion("outcome", [
   z.object({
     outcome: z.literal("review"),
     reason: z.enum(["address_in_setup", "ambiguous"]),
+    problem: z.string().optional(),
   }),
   z.object({
     outcome: z.literal("kept"),
@@ -24,6 +25,7 @@ const takenMailSchema = z.discriminatedUnion("outcome", [
       "expired",
     ]),
     reason: z.string().nullable(),
+    problem: z.string().optional(),
   }),
 ]);
 
@@ -37,6 +39,24 @@ const KEPT_REASONS = {
   repeat: "Support already has this message.",
   expired: "Support kept this message for 14 days and then deleted its text.",
 } as const;
+
+const DELIVERY_REASONS = new Map<string | null, string>([
+  [
+    "delivery_failed",
+    "Support couldn’t deliver this message and tries again within an hour.",
+  ],
+  [
+    "not_delivered",
+    "Support tried five times to deliver this message and stopped. Its text is deleted after 14 days.",
+  ],
+]);
+
+const keptReason = ({
+  state,
+  reason,
+}: Extract<TakenMail, { outcome: "kept" }>) =>
+  (state === "expired" ? undefined : DELIVERY_REASONS.get(reason)) ??
+  KEPT_REASONS[state];
 
 export async function takeInboundMail(
   client: Pick<AdminSupabaseClient, "rpc">,
@@ -66,7 +86,7 @@ export function settledRoute(
     };
   }
 
-  return {
+  const settled = {
     status:
       taken.outcome === "kept"
         ? ("kept" as const)
@@ -75,7 +95,11 @@ export function settledRoute(
     messageId: null,
     reason:
       taken.outcome === "kept"
-        ? KEPT_REASONS[taken.state]
+        ? keptReason(taken)
         : "This message names an address in setup; held for tenant routing review.",
   };
+
+  return taken.problem === undefined
+    ? settled
+    : { ...settled, problem: taken.problem };
 }
