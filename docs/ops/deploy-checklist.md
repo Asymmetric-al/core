@@ -19,7 +19,7 @@ The canonical repository has no `main` branch. Do not create or target one.
 - [ ] GitHub branch protection matches the dated live inventory and any known
       drift is resolved: `docs/ci.md#branch-protection`
 - [ ] Migrations reviewed for compatibility with the running apps, including the
-      [release 13 exception](./release-job.md#before-upgrading-from-release-13)
+      [checks before upgrading from release 14](./release-job.md#before-upgrading-from-release-14)
 - [ ] [Database rehearsal](./release-job.md#pull-requests-that-carry-a-migration) passed on disposable preview at the chosen commit
 - [ ] Vercel project Production Branch matches the intended release branch for all 3 projects
 - [ ] All three apps disable Git deployments for `production` and `develop`

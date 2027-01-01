@@ -1,3 +1,5 @@
+import { ownCookieName, ownCookieRoute } from "@asym/auth/account-cookies";
+import type { CoreCookieName } from "@asym/auth/account-cookies";
 import { safeNextParam } from "@asym/auth/demo-login";
 import { isDonorAccountZoneSet } from "@asym/auth/donor-account-zone";
 import {
@@ -46,8 +48,8 @@ export {
 
 export type { WebsiteAccountDestination } from "../cms/public/website-links";
 
-export const ENTRY_SITE_COOKIE = "asym-entry-site";
-const ENTRY_GIFT_COOKIE = "asym-entry-gift";
+export const ENTRY_SITE_COOKIE = "asym-entry-site" satisfies CoreCookieName;
+const ENTRY_GIFT_COOKIE = "asym-entry-gift" satisfies CoreCookieName;
 
 const ENTRY_SECONDS = 60 * 60;
 const VERSION = "v1";
@@ -194,7 +196,10 @@ export function readCookieValue(request: Request, name: string): string | null {
 function readBinding(
   request: Request,
 ): { siteId: string; returnUrl: string | null } | null {
-  const value = readCookieValue(request, ENTRY_SITE_COOKIE);
+  const value = readCookieValue(
+    request,
+    ownCookieName(request, ENTRY_SITE_COOKIE),
+  );
 
   if (!value) {
     return null;
@@ -314,7 +319,11 @@ function checkoutTerms(params: URLSearchParams): URLSearchParams {
     gift.set("frequency", "monthly");
   }
 
-  gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");
+  const coverFees = params.get("coverFees")?.trim();
+
+  if (coverFees === "1" || coverFees === "0") {
+    gift.set("coverFees", coverFees);
+  }
 
   if (params.get("anonymous")?.trim() === "1") {
     gift.set("anonymous", "1");
@@ -367,7 +376,10 @@ export function keepEntryGift(next: string | undefined): string | null {
 }
 
 function readEntryGift(request: Request): URLSearchParams | null {
-  const value = readCookieValue(request, ENTRY_GIFT_COOKIE);
+  const value = readCookieValue(
+    request,
+    ownCookieName(request, ENTRY_GIFT_COOKIE),
+  );
 
   return giftTerms(value && Buffer.from(value, "base64url").toString("utf-8"));
 }
@@ -402,7 +414,7 @@ export async function readEntryGiving(
     : null;
 }
 
-export async function handOffGET(request: Request): Promise<Response> {
+async function handOff(request: Request): Promise<Response> {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
   }
@@ -492,6 +504,8 @@ export async function handOffGET(request: Request): Promise<Response> {
     endEntryGift(),
   ]);
 }
+
+export const handOffGET = ownCookieRoute(handOff);
 
 export async function readWebsiteAccount(host: string): Promise<{
   siteId: string;

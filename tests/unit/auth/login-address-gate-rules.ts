@@ -4,6 +4,7 @@ import ts from "typescript";
 import { isText, isObjectValue } from "../../../packages/auth/guards";
 
 export const AUTH_LINKS = "packages/api/src/auth/auth-links.ts";
+const MOVE = "scripts/db/move-donor-accounts.mjs";
 export const ADDRESS_CHANGE = "packages/api/src/auth/address-change.ts";
 export const PRODUCERS = "packages/api/src/auth/doorway-producers.ts";
 export const DOORWAY = "packages/api/src/auth/doorway.ts";
@@ -1004,10 +1005,41 @@ export function loginAddressViolations(sources: Sources): string[] {
         `${ref.from}: reaches ${AUTH_LINKS} by a ${ref.form} import`,
       );
     } else if (
+      ref.from !== MOVE &&
+      ref.bindings.some((binding) => binding.imported === "createReservedLogin")
+    ) {
+      violations.push(`${ref.from}: imports createReservedLogin`);
+    } else if (
+      ref.from !== MOVE &&
       ref.from !== ADDRESS_CHANGE &&
       ref.bindings.some((binding) => binding.imported === "setLoginAddress")
     ) {
       violations.push(`${ref.from}: imports setLoginAddress`);
+    }
+  }
+
+  const command = parsed.get(MOVE);
+
+  if (command) {
+    for (const name of ["createReservedLogin", "setLoginAddress"]) {
+      const uses = refs
+        .filter((ref) => ref.from === MOVE && ref.target === AUTH_LINKS)
+        .flatMap((ref) => ref.bindings)
+        .filter((binding) => binding.imported === name)
+        .flatMap((binding) => bindingReferences(command, binding.local));
+
+      const [use] = uses;
+
+      if (
+        uses.length !== 1 ||
+        !use ||
+        !isCallee(use) ||
+        !insideFunction(use, "changeLogin")
+      ) {
+        violations.push(
+          `${MOVE}: ${name} must be called once inside changeLogin`,
+        );
+      }
     }
   }
 

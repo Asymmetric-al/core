@@ -690,10 +690,10 @@ jobs:
           retention-days: 7
 
   # The three extended jobs run after smoke. Each owns its database and servers.
-  # CMS and Web Studio share one runner so the tenant suite uses the views
-  # the CMS suite compiled. The Data Tools journeys have a runner of their own
-  # because they take as long as the rest of test-e2e together. Production
-  # requires all three jobs through e2e-gate.
+  # On each runner of test-e2e-cms the CMS suite goes first, so the tenant
+  # suite finds Web Studio compiled. The Data Tools journeys have a job of
+  # their own because they take as long as the rest of test-e2e together.
+  # Production requires all three jobs through e2e-gate.
   test-e2e:
     needs: [test-e2e-smoke]
     if: >-
@@ -940,6 +940,10 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
@@ -999,6 +1003,9 @@ jobs:
       - name: Wait for admin health endpoint
         id: admin-ready
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
+      # On one runner the two steps took up to 15 and 17 minutes on 31 December
+      # 2026, so each step's tests are split over the runners. Every test may be
+      # the first on its server.
       - name: Run Playwright CMS E2E
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 15
@@ -1008,7 +1015,7 @@ jobs:
           PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
           ASYM_E2E_REQUIRE_CMS_FIXTURES: "1"
-        run: bun run test:e2e:cms --project=chromium
+        run: bun run test:e2e:cms --project=chromium --workers=1 --fully-parallel --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Web Studio tenant (admin app)
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 20
@@ -1017,7 +1024,7 @@ jobs:
           CI: "1"
           PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
-        run: bun run test:e2e:web-studio-tenant
+        run: bun run test:e2e:web-studio-tenant --workers=1 --fully-parallel --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Also when the job reaches its time limit, which GitHub reports as cancelled.
       - name: Show dev server logs on failure
         if: ${{ failure() || cancelled() }}
@@ -1030,7 +1037,7 @@ jobs:
         if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-e2e-cms-report
+          name: test-e2e-cms-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/

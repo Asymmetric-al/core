@@ -64,6 +64,8 @@ type Handlers = Partial<
     | "stashProtectedLandingSession"
     | "recordAddressChange"
     | "finishAddressChange"
+    | "readLoginAddress"
+    | "reserveDonorLogin"
   >
 >;
 
@@ -123,6 +125,35 @@ function issued(result: { host: string; expiresAt: string } | null) {
 
 async function answer(name: string, body: unknown, db: Handlers) {
   switch (name) {
+    case "login_address_at": {
+      const args = z
+        .strictObject({ p_tenant_id: text, p_mailbox: text })
+        .parse(body);
+
+      assert.isDefined(db.readLoginAddress);
+
+      return await db.readLoginAddress(args.p_tenant_id, args.p_mailbox);
+    }
+
+    case "reserve_donor_login": {
+      const args = z
+        .strictObject({
+          p_mailbox: text,
+          p_site_id: text,
+          p_link_selector: z.null(),
+        })
+        .parse(body);
+
+      assert.isDefined(db.reserveDonorLogin);
+
+      const login = await db.reserveDonorLogin(
+        { site: args.p_site_id },
+        args.p_mailbox,
+      );
+
+      return login === null ? [] : [{ login_address: login, user_id: null }];
+    }
+
     case "take_link_issuance": {
       const args = z.strictObject({ ...account, p_address: text }).parse(body);
       assert.isDefined(db.takeLinkIssuance);

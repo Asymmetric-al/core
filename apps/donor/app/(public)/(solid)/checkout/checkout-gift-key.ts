@@ -1,5 +1,9 @@
-import { fundTermsFrom, sameTerms } from "./checkout-fund-terms";
-import type { FundTerms } from "./checkout-fund-terms";
+import {
+  CARD_RATE_BEFORE_THE_CHOICE_BPS,
+  isCardRate,
+} from "./checkout-card-fee";
+import { keptTermsFrom, sameTerms } from "./checkout-fund-terms";
+import type { KeptTerms } from "./checkout-fund-terms";
 
 export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 export const GIFT_PAYMENT_STORAGE = "asym.checkout.gift-payment.v2";
@@ -19,10 +23,13 @@ export type GiftKeyInputs = {
 type StoredKey = {
   key: string;
   anchorDate?: string;
-  fundTerms?: FundTerms[];
+  fundTerms?: KeptTerms[];
+  termsRefusal?: string;
+  cardRateBps?: number;
   at: number;
   handedOut: boolean;
   known: boolean;
+  knownAt?: number;
   sending?: boolean;
   unpaid?: boolean;
   target: string | null;
@@ -42,6 +49,10 @@ type Claim = {
   target: string | null;
   mode?: "guest" | "signed_in";
   owner?: string;
+  inputs: GiftKeyInputs;
+  reviewedRefusals?: ReadonlySet<string>;
+  tab: StorageLike | null;
+  pressedAt: number;
   settling: boolean;
   released: boolean;
   signals: Set<AbortSignal>;
@@ -73,18 +84,27 @@ export type GiftClaim =
       reused: boolean;
       digest: string;
       anchorDate?: string;
-      fundTerms?: FundTerms[];
+      fundTerms?: KeptTerms[];
+      cardRateBps?: number;
     }
   | { state: "busy" }
   | { state: "unsupported" }
+  | { state: "terms_changed"; key: string }
   | { state: "unstorable"; mayHavePayment: boolean };
+
+export type OtherFeeAnswer =
+  | { key: string; cardRateBps: number }
+  | { state: "terms_changed"; key: string }
+  | "unreadable"
+  | null;
 
 export type StoredPayment = {
   intakeId?: string;
   checking?: boolean;
   key: string;
   anchorDate?: string;
-  fundTerms?: FundTerms[];
+  fundTerms?: KeptTerms[];
+  cardRateBps?: number;
   digest?: string;
   clientSecret: string;
   account: string;
@@ -265,12 +285,12 @@ export function isMonthlyDate(value: unknown): value is string {
   );
 }
 
-function storedTerms(value: StoredJsonValue): FundTerms[] | undefined {
+function storedTerms(value: StoredJsonValue): KeptTerms[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }
 
-  const terms = fundTermsFrom(value);
+  const terms = keptTermsFrom(value);
 
   return terms.length === value.length ? terms : undefined;
 }
@@ -318,6 +338,10 @@ export function rememberedPayment(
 
   if (fundTerms) {
     payment.fundTerms = fundTerms;
+  }
+
+  if (isCardRate(held.cardRateBps)) {
+    payment.cardRateBps = held.cardRateBps;
   }
 
   if (isStoredString(held.checkoutOwner)) {
@@ -429,6 +453,10 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
     entry.sending = value.sending;
   }
 
+  if (isStoredNumber(value.knownAt)) {
+    entry.knownAt = value.knownAt;
+  }
+
   if (value.unpaid === true) {
     entry.unpaid = true;
   }
@@ -441,6 +469,18 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
 
   if (fundTerms) {
     entry.fundTerms = fundTerms;
+  }
+
+  if (value.termsRefusal !== undefined) {
+    if (!isStoredString(value.termsRefusal) || !value.termsRefusal) {
+      return { state: "unreadable" };
+    }
+
+    entry.termsRefusal = value.termsRefusal;
+  }
+
+  if (isCardRate(value.cardRateBps)) {
+    entry.cardRateBps = value.cardRateBps;
   }
 
   if (value.mode === "guest" || value.mode === "signed_in") {
@@ -568,6 +608,36 @@ function acquire(
 
 const KEPT_KEY = "kept";
 
+export function canRestoreHeldPayment(
+  stored: StoredPayment | null,
+  currentMode: "guest" | "signed_in",
+  liveOwner: string | null,
+): boolean {
+  if (!stored) {
+    return false;
+  }
+
+  if (stored.mode === "signed_in") {
+    return (
+      currentMode === "signed_in" &&
+      stored.owner !== undefined &&
+      stored.owner.length > 0 &&
+      liveOwner !== null &&
+      stored.owner === liveOwner
+    );
+  }
+
+  if (stored.mode === undefined) {
+    return (
+      currentMode === "guest" &&
+      liveOwner === null &&
+      (stored.owner === undefined || stored.owner === "guest")
+    );
+  }
+
+  return currentMode === "guest";
+}
+
 function matchesRecordOwner(
   recordMode: "guest" | "signed_in" | undefined,
   recordOwner: string | undefined,
@@ -673,8 +743,18 @@ function dropKeptKey(tab: StorageLike | null, key: string) {
   }
 }
 
+const rateOf = (...records: ({ cardRateBps?: number } | null)[]) =>
+  records.find((record) => record?.cardRateBps !== undefined)?.cardRateBps ??
+  CARD_RATE_BEFORE_THE_CHOICE_BPS;
+
 const unsettled = (entry: StoredKey) =>
   entry.sending || (entry.handedOut && !entry.known);
+
+const maybePaid = (entry: StoredKey) =>
+  unsettled(entry) && (entry.sending || !entry.unpaid);
+
+const paidSince = (entry: StoredKey, pressedAt: number) =>
+  entry.known && entry.knownAt !== undefined && entry.knownAt >= pressedAt;
 
 const neverSent = (entry: StoredKey) =>
   !entry.handedOut && !entry.sending && !entry.known;
@@ -728,11 +808,15 @@ export function createGiftBook(
 
   events?.addEventListener("pagehide", releaseAll);
 
-  function open(name: string, target: string | null, letGo: () => void) {
+  function open(
+    name: string,
+    gift: Pick<Claim, "target" | "inputs" | "tab" | "pressedAt">,
+    letGo: () => void,
+  ) {
     const activeClaim: Claim = {
+      ...gift,
       key: "",
       name,
-      target,
       settling: true,
       released: false,
       signals: new Set(),
@@ -925,10 +1009,13 @@ export function createGiftBook(
     target: string | null,
     given: {
       tab?: StorageLike | null;
+      recoverKey?: string;
       now?: number;
       newKey?: () => string;
       anchorDate?: string;
-      fundTerms?: FundTerms[];
+      fundTerms?: KeptTerms[];
+      reviewedRefusals?: ReadonlySet<string>;
+      cardRateBps?: number;
     },
     mode: "guest" | "signed_in",
     owner?: string,
@@ -947,6 +1034,9 @@ export function createGiftBook(
       matchesRecordOwner(remembered.mode, remembered.owner, mode, owner)
         ? remembered
         : null;
+
+    const ownOrShown = (own: KeptTerms[] | undefined) =>
+      own && own.length > 0 ? own : given.fundTerms;
 
     const refuse = (
       paymentUnresolved: boolean,
@@ -1001,7 +1091,10 @@ export function createGiftBook(
       );
 
       if (sameOwner) {
-        if (claimed.key && claimed.key !== found.entry.key) {
+        if (
+          (claimed.key && claimed.key !== found.entry.key) ||
+          (given.recoverKey && given.recoverKey !== found.entry.key)
+        ) {
           return refuse(true, null);
         }
 
@@ -1010,18 +1103,40 @@ export function createGiftBook(
         }
 
         const storedWords = found.entry.fundTerms;
+        const refusal = mode === "guest" ? found.entry.termsRefusal : undefined;
 
-        const newWords =
-          neverSent(found.entry) && tabPayment?.key !== found.entry.key
-            ? given.fundTerms
-            : undefined;
+        if (refusal && !given.reviewedRefusals?.has(refusal)) {
+          claimed.release();
+
+          return { state: "terms_changed", key: found.entry.key };
+        }
+
+        const unsent =
+          neverSent(found.entry) && tabPayment?.key !== found.entry.key;
+
+        const words = ownOrShown(
+          unsent || refusal
+            ? undefined
+            : (storedWords ?? tabPayment?.fundTerms),
+        );
+
+        const newRate = unsent ? given.cardRateBps : undefined;
+
+        const shownNow: StoredKey = {
+          ...found.entry,
+          fundTerms: words,
+          termsRefusal: undefined,
+          cardRateBps: newRate ?? found.entry.cardRateBps,
+        };
 
         if (
-          newWords &&
-          !(storedWords && sameTerms(storedWords, newWords)) &&
-          !write(shared, name, { ...found.entry, fundTerms: newWords })
+          (refusal ||
+            (words && !(storedWords && sameTerms(storedWords, words))) ||
+            shownNow.cardRateBps !== found.entry.cardRateBps) &&
+          !write(shared, name, shownNow) &&
+          (unsent || refusal)
         ) {
-          return refuse(false, null);
+          return refuse(!unsent, null);
         }
 
         unresolved.delete(name);
@@ -1037,7 +1152,8 @@ export function createGiftBook(
           reused: true,
           digest,
           anchorDate: found.entry.anchorDate ?? tabPayment?.anchorDate,
-          fundTerms: newWords ?? storedWords ?? tabPayment?.fundTerms,
+          fundTerms: words,
+          cardRateBps: rateOf(shownNow, tabPayment),
         };
       }
 
@@ -1076,6 +1192,10 @@ export function createGiftBook(
       forgetPayment(tab);
     }
 
+    if (given.recoverKey && kept !== given.recoverKey) {
+      return refuse(true, null);
+    }
+
     const key = kept || (given.newKey ?? (() => crypto.randomUUID()))();
 
     const entry: StoredKey = {
@@ -1083,7 +1203,8 @@ export function createGiftBook(
       at: given.now ?? Date.now(),
       handedOut: Boolean(kept),
       anchorDate: tabPayment?.anchorDate ?? given.anchorDate,
-      fundTerms: kept ? tabPayment?.fundTerms : given.fundTerms,
+      fundTerms: ownOrShown(tabPayment?.fundTerms),
+      cardRateBps: tabPayment ? rateOf(tabPayment) : given.cardRateBps,
       known: false,
       sending: false,
       target,
@@ -1122,6 +1243,7 @@ export function createGiftBook(
       digest,
       anchorDate: entry.anchorDate,
       fundTerms: entry.fundTerms,
+      cardRateBps: entry.cardRateBps,
     };
   }
 
@@ -1130,11 +1252,15 @@ export function createGiftBook(
     shared: StorageLike | null,
     given: {
       tab?: StorageLike | null;
+      recoverKey?: string;
       target?: string | null;
       owner?: string | null;
       anchorDate?: string;
-      fundTerms?: FundTerms[];
+      fundTerms?: KeptTerms[];
+      reviewedRefusals?: ReadonlySet<string>;
+      cardRateBps?: number;
       now?: number;
+      pressedAt?: number;
       newKey?: () => string;
       signal?: AbortSignal;
     } = {},
@@ -1150,13 +1276,9 @@ export function createGiftBook(
     }
 
     const target = given.target ?? null;
-
-    const digest = await storedDigest(
-      inputs,
-      shared,
-      given.tab ?? null,
-      target,
-    );
+    const tab = given.tab ?? null;
+    const pressedAt = given.pressedAt ?? Date.now();
+    const digest = await storedDigest(inputs, shared, tab, target);
 
     if (given.signal?.aborted) {
       return { state: "busy" };
@@ -1189,7 +1311,8 @@ export function createGiftBook(
         return { state: "busy" };
       }
 
-      const fresh = open(name, target, got.letGo);
+      const fresh = open(name, { target, inputs, tab, pressedAt }, got.letGo);
+
       bind(fresh, given.signal);
       await settle(fresh);
       fresh.settling = false;
@@ -1202,6 +1325,8 @@ export function createGiftBook(
     }
 
     const claimed = held;
+    claimed.pressedAt = pressedAt;
+    claimed.reviewedRefusals = given.reviewedRefusals;
     bind(claimed, given.signal);
 
     if (claimed.released) {
@@ -1411,10 +1536,116 @@ export function createGiftBook(
     );
   }
 
+  async function otherFeeSlot(
+    shared: StorageLike | null,
+    tab: StorageLike | null,
+    inputs: GiftKeyInputs,
+    scope: string | null,
+  ) {
+    const other = { ...inputs, coverFees: !inputs.coverFees };
+
+    return GIFT_KEY_PREFIX + (await storedDigest(other, shared, tab, scope));
+  }
+
+  async function earlierAttempt(
+    shared: StorageLike | null,
+    tab: StorageLike | null,
+    inputs: GiftKeyInputs,
+    pressedAt: number,
+    account: { scope: string; owner: string | null } | null,
+    reviewedRefusals?: ReadonlySet<string>,
+  ): Promise<OtherFeeAnswer> {
+    const digest = await storedDigest(
+      inputs,
+      shared,
+      tab,
+      account?.scope ?? null,
+    );
+
+    const slot = GIFT_KEY_PREFIX + digest;
+    const found = readKey(shared, slot);
+
+    if (found.state === "unreadable") {
+      return "unreadable";
+    }
+
+    if (found.state === "found") {
+      const { entry } = found;
+
+      if (
+        account &&
+        (entry.target !== account.scope ||
+          entry.mode === "guest" ||
+          (entry.owner && entry.owner !== account.owner))
+      ) {
+        return null;
+      }
+
+      const pending = account ? unsettled(entry) : maybePaid(entry);
+
+      if (pending || paidSince(entry, pressedAt)) {
+        return { key: entry.key, cardRateBps: rateOf(entry) };
+      }
+
+      if (
+        inputs.mode === "guest" &&
+        entry.termsRefusal &&
+        !reviewedRefusals?.has(entry.termsRefusal)
+      ) {
+        return { state: "terms_changed", key: entry.key };
+      }
+
+      return null;
+    }
+
+    const held = rememberedPayment(tab);
+
+    if (!held?.digest || GIFT_KEY_PREFIX + held.digest !== slot) {
+      return null;
+    }
+
+    if (account) {
+      const owner = held.checkoutOwner ?? held.owner;
+
+      if (
+        !held.target ||
+        account.scope !== `${owner}|${held.target.kind}:${held.target.id}` ||
+        !canRestoreHeldPayment(held, "signed_in", account.owner)
+      ) {
+        return null;
+      }
+    }
+
+    return { key: held.key, cardRateBps: rateOf(held) };
+  }
+
+  function withOtherFeeAnswer(
+    shared: StorageLike | null,
+    tab: StorageLike | null,
+    inputs: GiftKeyInputs,
+    pressedAt: number,
+    account: { scope: string; owner: string | null } | null = null,
+    reviewedRefusals?: ReadonlySet<string>,
+  ): Promise<OtherFeeAnswer> {
+    return earlierAttempt(
+      shared,
+      tab,
+      { ...inputs, coverFees: !inputs.coverFees },
+      pressedAt,
+      account,
+      reviewedRefusals,
+    );
+  }
+
   function updateHeld(
     shared: StorageLike | null,
     key: string,
-    change: Partial<Pick<StoredKey, "sending" | "fundTerms" | "unpaid">>,
+    change: Partial<
+      Pick<
+        StoredKey,
+        "sending" | "fundTerms" | "termsRefusal" | "cardRateBps" | "unpaid"
+      >
+    >,
   ): boolean {
     const held = byKey(key);
 
@@ -1440,39 +1671,82 @@ export function createGiftBook(
     key: string,
     scope: string | null,
     verifiedKey: string | null,
-  ) {
-    if (!scope?.startsWith("user:")) {
-      return markSending(shared, key) ? "sent" : "unstorable";
-    }
-
+  ): Promise<
+    "sent" | "unresolved" | "unstorable" | NonNullable<OtherFeeAnswer>
+  > {
     const locks = locksNow();
+    const held = byKey(key);
+    const account = scope?.startsWith("user:") ? scope : null;
 
-    if (!locks) {
+    const name =
+      account ??
+      (held && (await digestGiftInputs({ ...held.inputs, coverFees: false })));
+
+    if (!locks || !name) {
       return "unstorable";
     }
 
-    const got = await acquire(locks, `asym.checkout.sending:${scope}`, false);
+    const got = await acquire(locks, `asym.checkout.sending:${name}`, false);
 
     if (got.state !== "granted") {
       return "unstorable";
     }
 
     try {
-      const records = listKeys(shared);
-
-      if (!records || records.unreadable) {
+      if (!held) {
         return "unstorable";
       }
 
-      if (
-        records.entries.some(
-          ([, entry]) =>
-            entry.key !== key &&
-            unsettled(entry) &&
-            (entry.target === scope || entry.key === verifiedKey),
-        )
-      ) {
-        return "unresolved";
+      await settle(held);
+
+      if (account) {
+        const other = await otherFeeSlot(
+          shared,
+          held.tab,
+          held.inputs,
+          account,
+        );
+
+        const records = listKeys(shared);
+
+        if (!records || records.unreadable) {
+          return "unstorable";
+        }
+
+        if (
+          records.entries.some(
+            ([, entry]) =>
+              entry.key !== key &&
+              unsettled(entry) &&
+              (entry.target === account || entry.key === verifiedKey),
+          )
+        ) {
+          return "unresolved";
+        }
+
+        const paid = records.entries.find(
+          ([slot, entry]) =>
+            slot === other &&
+            entry.target === account &&
+            paidSince(entry, held.pressedAt),
+        );
+
+        if (paid) {
+          return { key: paid[1].key, cardRateBps: rateOf(paid[1]) };
+        }
+      } else {
+        const other = await withOtherFeeAnswer(
+          shared,
+          held.tab,
+          held.inputs,
+          held.pressedAt,
+          null,
+          held.reviewedRefusals,
+        );
+
+        if (other !== null) {
+          return other;
+        }
       }
 
       return markSending(shared, key) ? "sent" : "unstorable";
@@ -1514,7 +1788,12 @@ export function createGiftBook(
     const found = readKey(shared, name);
 
     if (found.state === "found" && found.entry.key === key) {
-      write(shared, name, { ...found.entry, known: true, sending: false });
+      write(shared, name, {
+        ...found.entry,
+        known: true,
+        knownAt: Date.now(),
+        sending: false,
+      });
     }
   }
 
@@ -1542,12 +1821,38 @@ export function createGiftBook(
     await underLock(name, () => markKnownAt(shared, name ?? "", key));
   }
 
-  function replaceTerms(
+  function guestTermsRefusals(
+    shared: ListedStorage | null,
+  ): ReadonlySet<string> {
+    return new Set(
+      entriesOf(shared).flatMap(([, entry]) =>
+        entry.termsRefusal ? [entry.termsRefusal] : [],
+      ),
+    );
+  }
+
+  function dropTerms(
     shared: StorageLike | null,
     key: string,
-    fundTerms: FundTerms[],
+    answered = false,
   ): boolean {
-    return updateHeld(shared, key, { fundTerms });
+    if (byKey(key)?.inputs.mode !== "guest") {
+      return updateHeld(shared, key, { fundTerms: undefined });
+    }
+
+    return updateHeld(shared, key, {
+      fundTerms: undefined,
+      termsRefusal: crypto.randomUUID(),
+      ...(answered && { sending: false }),
+    });
+  }
+
+  function replaceCardRate(
+    shared: StorageLike | null,
+    key: string,
+    cardRateBps: number,
+  ): boolean {
+    return updateHeld(shared, key, { cardRateBps });
   }
 
   function markUnpaid(shared: StorageLike | null, key: string): boolean {
@@ -1653,8 +1958,7 @@ export function createGiftBook(
 
     return listed.entries.some(
       ([, entry]) =>
-        unsettled(entry) &&
-        (entry.sending || !entry.unpaid) &&
+        maybePaid(entry) &&
         (entry.key === key ||
           (entry.target !== null && scopes.includes(entry.target))),
     );
@@ -1728,12 +2032,16 @@ export function createGiftBook(
     markSending,
     beginSending,
     holdsDifferentGift,
+    earlierAttempt,
+    withOtherFeeAnswer,
     sharedHeldKey,
     verifyOwner,
     markAnswered,
     markKnown,
     markUnpaid,
-    replaceTerms,
+    guestTermsRefusals,
+    dropTerms,
+    replaceCardRate,
     release,
     mayHavePayment,
     paymentMayExistFor,
@@ -1832,34 +2140,4 @@ export function safeStorage(kind: "local" | "session"): ListedStorage | null {
   } catch {
     return null;
   }
-}
-
-export function canRestoreHeldPayment(
-  stored: StoredPayment | null,
-  currentMode: "guest" | "signed_in",
-  liveOwner: string | null,
-): boolean {
-  if (!stored) {
-    return false;
-  }
-
-  if (stored.mode === "signed_in") {
-    return (
-      currentMode === "signed_in" &&
-      stored.owner !== undefined &&
-      stored.owner.length > 0 &&
-      liveOwner !== null &&
-      stored.owner === liveOwner
-    );
-  }
-
-  if (stored.mode === undefined) {
-    return (
-      currentMode === "guest" &&
-      liveOwner === null &&
-      (stored.owner === undefined || stored.owner === "guest")
-    );
-  }
-
-  return currentMode === "guest";
 }

@@ -1,16 +1,23 @@
 import { AuthClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const termsRead = vi.fn(() => Response.json([]));
+
 const configRequest = vi.fn<typeof fetch>(async (input, init) => {
   const request = new Request(input, init);
 
   if (
-    request.url === "http://127.0.0.1:54321/rest/v1/rpc/checkout_shown_terms" &&
+    [
+      "http://127.0.0.1:54321/rest/v1/rpc/checkout_shown_terms",
+      "http://127.0.0.1:54321/rest/v1/rpc/checkout_card_fee",
+    ].includes(request.url) &&
     request.method === "POST" &&
     request.headers.get("authorization") === "Bearer giving-fixture" &&
     request.headers.get("apikey") === "giving-fixture"
   ) {
-    return Response.json([]);
+    return request.url.endsWith("/checkout_shown_terms")
+      ? termsRead()
+      : Response.json([]);
   }
 
   if (
@@ -132,7 +139,7 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
     },
   );
 
-  it("with every control set, the config read asks anonymously, then reads the words of the funds as the server (AL-695), and answers", async () => {
+  it("with every control set, the config read asks anonymously, then reads the words of the funds (AL-695) and the card fee (AL-705) as the server, and answers", async () => {
     const { configRead } = await routes();
     const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
 
@@ -146,8 +153,61 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
       configRequest.mock.calls.map(([input, init]) =>
         new URL(new Request(input, init).url).pathname.split("/").at(-1),
       ),
-    ).toEqual(["checkout_giving_config", "checkout_shown_terms"]);
+    ).toEqual([
+      "checkout_giving_config",
+      "checkout_shown_terms",
+      "checkout_card_fee",
+    ]);
   });
+
+  const recipient = {
+    connected_account_id: "acct_1",
+    way_back_host: null,
+    recipient_name: null,
+  };
+
+  const statement = {
+    missionary: true,
+    text: "Support the ministry.",
+    digest: "a".repeat(64),
+    lines: [1],
+  };
+
+  it.each([
+    ["a statement", { ...recipient, fund_terms: [statement] }, "1"],
+    ["a cleared statement", { ...recipient, fund_terms: [] }, "0"],
+    ["a missing list", recipient, null],
+    ["a malformed statement", { ...recipient, fund_terms: [{}] }, null],
+    ["a list without a recipient", [statement], null],
+    ["a failed service read", null, null],
+  ] as const)(
+    "confirms only a complete guest snapshot on the config route: %s",
+    async (_what, result, count) => {
+      const { configRead } = await routes();
+
+      const request = post("/api/checkout/config", {
+        targets: [{ fundId: FUND }],
+      });
+
+      request.headers.set("X-Asym-Checkout-Terms-Count", "0");
+      termsRead.mockReturnValueOnce(
+        result === null
+          ? Response.json({ message: "unavailable" }, { status: 503 })
+          : Response.json(result),
+      );
+      const answer = await configRead(request);
+
+      expect(answer.status).toBe(200);
+      expect(answer.headers.get("X-Asym-Checkout-Terms-Count")).toBe(count);
+      await expect(answer.json()).resolves.toEqual({
+        publishableKey: OPEN.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,
+        connectedAccountId: "acct_1",
+        wayBackHost: null,
+        recipientName: null,
+        ...(count === "1" && { fundTerms: [statement] }),
+      });
+    },
+  );
 
   it("the proxy asks the very predicate the routes ask", async () => {
     const policy = await import("../../../../../apps/donor/lib/route-policy");

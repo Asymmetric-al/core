@@ -98,6 +98,13 @@ test.describe("Support Hub smoke", () => {
       conversations: {
         conversations: [{ ...conversation, tenantId: DEMO_TENANT_ID }],
       },
+      "conversations/unassigned": {
+        conversations: [],
+        total: 0,
+        byStatus: { open: 0, pending: 0, snoozed: 0 },
+        nextCursor: null,
+      },
+      "inboxes/cover": { inboxes: [], agents: [], staff: null },
       labels: { labels: [] },
       macros: { macros: [] },
       "canned-responses": { cannedResponses: [] },

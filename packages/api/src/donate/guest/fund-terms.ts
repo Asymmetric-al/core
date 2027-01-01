@@ -16,7 +16,7 @@ const words = (max: number) =>
     .max(max)
     .refine((text) => text.trim() !== "" && !HIDDEN_CHARACTER.test(text));
 
-const savedTerms = z
+const savedFundTerms = z
   .object({ fund_id: uuid, name: words(300), text: words(2000), digest })
   .transform(({ fund_id: fundId, name, text, digest: of }) => ({
     fundId,
@@ -25,11 +25,22 @@ const savedTerms = z
     digest: of,
   }));
 
-export type FundTerms = z.output<typeof savedTerms>;
+const lines = z.array(z.int().min(1).max(99)).min(1).max(99);
+
+const savedMissionaryTerms = z.object({
+  missionary: z.literal(true),
+  text: words(2000),
+  digest,
+  lines,
+});
+
+const savedTerms = z.union([savedFundTerms, savedMissionaryTerms]);
+
+export type CheckoutTerms = z.output<typeof savedTerms>;
 
 const savedList = z.array(savedTerms).catch([]);
 
-export const fundTermsOf = (value: Json | undefined): FundTerms[] =>
+export const fundTermsOf = (value: Json | undefined): CheckoutTerms[] =>
   savedList.parse(value);
 
 const savedText = z
@@ -52,19 +63,32 @@ export const termsChanged = (details: string | null | undefined) =>
     { status: 409 },
   );
 
-export const shownFundTermsSchema = z
-  .array(z.object({ fundId: uuid, digest }))
-  .max(99)
-  .optional()
-  .catch(undefined);
+export const shownTermsFields = {
+  fundTerms: z
+    .array(z.object({ fundId: uuid, digest }))
+    .max(99)
+    .optional()
+    .catch(undefined),
+  missionaryTerms: z.object({ digest, lines }).optional().catch(undefined),
+};
 
-export const shownTermsContact = (
-  shown: z.output<typeof shownFundTermsSchema>,
-) =>
-  shown !== undefined && shown.length > 0
+export type ShownTerms = {
+  [Name in keyof typeof shownTermsFields]?: z.output<
+    (typeof shownTermsFields)[Name]
+  >;
+};
+
+export const shownTermsContact = ({
+  fundTerms = [],
+  missionaryTerms,
+}: ShownTerms) =>
+  fundTerms.length > 0 || missionaryTerms
     ? {
-        shown_terms: Object.fromEntries(
-          shown.map((terms) => [terms.fundId, terms.digest]),
-        ),
+        shown_terms: {
+          ...Object.fromEntries(
+            fundTerms.map((terms) => [terms.fundId, terms.digest]),
+          ),
+          ...(missionaryTerms && { missionary: missionaryTerms }),
+        },
       }
     : {};

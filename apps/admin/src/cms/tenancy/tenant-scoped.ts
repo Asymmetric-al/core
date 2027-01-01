@@ -314,11 +314,34 @@ function guardLiveSiteHeadAfterDelete(
   docKind: "page" | "navigation",
 ): CollectionAfterDeleteHook<TenantDocument> {
   return async ({ id, doc, req }) => {
+    const deadline = new AbortController();
+
+    const timeout = new Promise<never>((_resolve, reject) => {
+      const timer = setTimeout(
+        () =>
+          reject(
+            new APIError(
+              "Could not verify whether this document is published. Try again.",
+              503,
+              undefined,
+              true,
+            ),
+          ),
+        5000,
+      );
+
+      deadline.signal.addEventListener("abort", () => clearTimeout(timer), {
+        once: true,
+      });
+    });
+
     try {
-      await assertDeleteAllowed(docKind, id, req);
+      await Promise.race([assertDeleteAllowed(docKind, id, req), timeout]);
     } catch (error) {
       liveHeadDeleteAborts.set(req, error);
       throw error;
+    } finally {
+      deadline.abort();
     }
 
     return doc;

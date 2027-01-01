@@ -236,6 +236,28 @@ test("reports a browser run cut off by its global timeout as incomplete", () => 
   expect(text).not.toMatch(/\b0 flaky/);
 }, 120_000);
 
+test("fails a runner whose share of the browser tests is empty, which Playwright itself calls passed", () => {
+  const { status, text } = runBrowserFixture(
+    "core-browser-empty-share-",
+    "shard: { total: 4, current: 2 }, grep: /selects nothing/",
+    'test("left out", () => {});',
+  );
+
+  expect(text).toContain("No tests ran (failed)");
+  expect(status).toBe(1);
+}, 120_000);
+
+test("passes a runner whose share holds a test", () => {
+  const { status, text } = runBrowserFixture(
+    "core-browser-share-",
+    "shard: { total: 2, current: 1 }",
+    'test("first half", () => {});',
+  );
+
+  expect(text).toContain("Run complete (passed): 0 flaky, 1 passed.");
+  expect(status).toBe(0);
+}, 120_000);
+
 function reporterFixture() {
   const root = mkdtempSync(path.join(tmpdir(), "optional-summary-"));
   roots.push(root);
@@ -427,6 +449,29 @@ test("keeps optional summary write errors out of the runner's normal output", as
     expect(warning).not.toHaveBeenCalled();
   } finally {
     warning.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+
+test("fails a runner with an empty share when the summary cannot be written", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "summary-share-"));
+  roots.push(root);
+  vi.stubEnv("GITHUB_STEP_SUMMARY", root);
+
+  try {
+    const reporter = new GuardedFailureSummary();
+    await reporter.onBegin(
+      {
+        configFile: "playwright.config.ts",
+        shard: { current: 1, total: 4 },
+      },
+      { allTests: () => [] },
+    );
+
+    await expect(reporter.onEnd({ status: "passed" })).resolves.toEqual({
+      status: "failed",
+    });
+  } finally {
     vi.unstubAllEnvs();
   }
 });

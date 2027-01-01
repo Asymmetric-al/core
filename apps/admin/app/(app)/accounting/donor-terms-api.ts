@@ -4,10 +4,15 @@ import {
 } from "@asym/api/admin/accounting/terms-answer";
 import type { TermsChoices } from "@asym/api/admin/accounting/terms-answer";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
 import { ACCOUNTING_QUERY_KEY } from "./accounting-api";
 
-import { readRoute, writeRoute } from "@/features/mission-control/route-answer";
+import {
+  RefusedWriteError,
+  readRoute,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
 
 const ROUTE = "/api/admin/accounting/terms";
 
@@ -48,3 +53,11 @@ export function decideDonorTerms(command: DecideTerms, commandId: string) {
     },
   );
 }
+
+const decidedByOthersSchema = z.object({
+  code: z.enum(["stale", "semantic_conflict"]),
+});
+
+export const isDecidedByOthers = (error: Error) =>
+  error instanceof RefusedWriteError &&
+  decidedByOthersSchema.safeParse(error.payload).success;

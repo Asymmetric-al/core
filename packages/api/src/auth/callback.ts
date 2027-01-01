@@ -1,3 +1,4 @@
+import { ownCookieRoute } from "@asym/auth/account-cookies";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { safeNextParam } from "@asym/auth/demo-login";
 import {
@@ -277,7 +278,9 @@ async function completeSignIn(
 export function signInCallback(
   markSessionChange: MarkSessionChange = markSharedOriginSessionChange,
 ) {
-  return (request: Request) => completeSignIn(request, markSessionChange);
+  return ownCookieRoute((request) =>
+    completeSignIn(request, markSessionChange),
+  );
 }
 
 export const GET = signInCallback();

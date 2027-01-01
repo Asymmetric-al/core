@@ -743,6 +743,23 @@ describe.each([
     });
     afterEach(() => vi.unstubAllEnvs());
 
+    it("invites nobody at the generated address of a donor login (AL-2671)", async () => {
+      const response = await invitationsPOST(
+        jsonRequest("/api/admin/members/invitations", {
+          email: `${"a".repeat(32)}@donor-login.invalid`,
+          role: "staff",
+          staffRole: "finance",
+          reason: "Finance team",
+        }),
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "A valid email address is required",
+      });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
     it("queues only IDs and never returns a credential for an emailed invitation", async () => {
       rpc.mockResolvedValue({
         data: { ...summary, outcome: "queued", dispatch_id: TARGET_ROW },

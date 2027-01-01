@@ -106,14 +106,16 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
       }),
     ).toBe("Project");
     expect(
-      receiptFileLineName({
-        line_number: 1,
-        amount_cents: 1,
-        kind: "fee",
-        name: null,
-        restriction_class: null,
-      }),
-    ).toBe("Processing costs");
+      ["Fee cover", "Processing Fee Fund", " ", null].map((name) =>
+        receiptFileLineName({
+          line_number: 1,
+          amount_cents: 1,
+          kind: "fee",
+          name,
+          restriction_class: null,
+        }),
+      ),
+    ).toEqual(Array.from({ length: 4 }, () => "Processing fee"));
     expect(
       receiptFileLineName({
         line_number: 1,

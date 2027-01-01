@@ -36,6 +36,7 @@ import {
   feeFund,
   inTx,
   report,
+  shownWithFee,
   staff,
   worker,
 } from "./wp8a-rest2a-harness";
@@ -362,9 +363,8 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const g = await posted([10_000]);
         const user = await kit.login(g.A, g.donor);
-        const { id } = await kit.event(g.stage, "refund", "succeeded", 3500);
+        await kit.event(g.stage, "refund", "pending", 3500);
         await kit.event(g.stage, "dispute", "lost", 10_000);
-        await kit.event(g.stage, "refund", "failed", 3500, id);
         await expect(
           expectPreviewThenDonorSees(g, user, "fund_correction", {
             fundId: await newFund(g.A, "Clean Water"),
@@ -384,21 +384,25 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ receipt: "withdrawn" });
       }));
 
-    it("reads two lines for one purpose as one, as the donor does", () =>
-      inTx(db, async () => {
-        const g = await posted([6000, 4000], 100);
-        const user = await kit.login(g.A, g.donor);
-
-        const effect = await expectPreviewThenDonorSees(
-          g,
-          user,
-          "amount_correction",
-          { amountCents: 5100 },
-        );
-
-        const one = { label: "R1a fund", purposes: [], feeCoverCents: 0 };
-        expect(effect).toMatchObject({ shown: { from: one, to: one } });
-      }));
+    it.each([0, 100])(
+      "reads two lines for one purpose as one, unless a card fee of %i cents stands beside them",
+      (fee) =>
+        inTx(db, async () => {
+          const g = await posted([6000, 4000], fee);
+          const user = await kit.login(g.A, g.donor);
+          const one = { label: "R1a fund", purposes: [], feeCoverCents: 0 };
+          await expect(
+            expectPreviewThenDonorSees(g, user, "amount_correction", {
+              amountCents: 5000 + fee,
+            }),
+          ).resolves.toMatchObject({
+            shown: {
+              from: fee ? shownWithFee(6000, 4000) : one,
+              to: fee ? shownWithFee(3000, 2000) : one,
+            },
+          });
+        }),
+    );
 
     it("names the purposes as the donor reads them, into a split, within it, and out of it", () =>
       inTx(db, async () => {
@@ -406,15 +410,13 @@ describe.skipIf(!ADMIN_URL)(
         const user = await kit.login(g.A, g.donor);
         const water = await newFund(g.A, "Clean Water");
         const lineId = await kit.lineId(g.gift, 2);
-        const first = { name: "R1a fund", amountCents: 6000 };
+        const alone = shownWithFee(6000, 4000);
 
         const splitWith = (name: string) => ({
           label: "2 purposes",
-          purposes: [first, { name, amountCents: 4000 }],
+          purposes: [alone.purposes[0], { name, amountCents: 4000 }],
           feeCoverCents: 100,
         });
-
-        const alone = { label: "R1a fund", purposes: [], feeCoverCents: 0 };
 
         for (const [action, proposal, from, to] of [
           ["fund_correction", { fundId: water, lineId }, alone, "Clean Water"],
@@ -448,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).resolves.toMatchObject({
           amount: { from: 10_100, to: 101 },
-          shown: { from: splitWith("Clean Water"), to: alone },
+          shown: { from: splitWith("Clean Water"), to: shownWithFee(1) },
         });
       }));
 
@@ -975,8 +977,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const forward = await functions();
         expect(forward).toHaveLength(7);
-        await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
+
         await beforeOnlinePaymentLimit(db, async () => {
+          await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
           await db.query(transactionBody(`rollback_${MIGRATION}`));
           const back = await functions();
           expect(back.map((row) => row.name)).toHaveLength(2);
@@ -986,8 +989,8 @@ describe.skipIf(!ADMIN_URL)(
               .map(({ grants, owner }) => ({ grants, owner })),
           );
           await db.query(transactionBody(MIGRATION));
+          await db.query(transactionBody(LATER_MIGRATION));
         });
-        await db.query(transactionBody(LATER_MIGRATION));
         await expect(functions()).resolves.toEqual(forward);
       }));
   },

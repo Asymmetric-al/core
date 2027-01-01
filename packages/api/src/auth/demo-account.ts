@@ -6,6 +6,7 @@ import {
   isE2EAuthBypassEnabled,
   isSupabaseDatasourceAllowedForE2EBypass,
 } from "@asym/auth";
+import { ownCookieRoute } from "@asym/auth/account-cookies";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { DEMO_PROFILE_ID } from "@asym/auth/constants";
 import { organizationNameRefusal } from "@asym/auth/organization-name";
@@ -315,7 +316,7 @@ export async function GET(request: Request) {
   return NextResponse.json(buildAvailabilityResponse(availability));
 }
 
-export async function POST(request: Request) {
+async function signInDemoAccount(request: Request) {
   const refusal = refuseDemoLogin(request);
 
   if (refusal) {
@@ -486,3 +487,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = ownCookieRoute(signInDemoAccount);

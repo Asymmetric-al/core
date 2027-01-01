@@ -924,7 +924,7 @@ describe("staff monthly gifts", () => {
       { ...gift.lines[0], amount_cents: 5000 },
       {
         line_id: second,
-        label: "Processing costs",
+        label: "Processing Fee Fund",
         amount_cents: 210,
         is_fee_cover: true,
       },
@@ -932,7 +932,7 @@ describe("staff monthly gifts", () => {
     cases: [{ ...held.cases[0], expected_cents: 5180, paid_cents: 5080 }],
   };
 
-  it("shows the collected fee cover as fixed and submits only the balance to the ordinary destination", async () => {
+  it("shows the collected processing fee as fixed and submits only the balance to the ordinary destination", async () => {
     const fee = { line_id: second, amount_cents: 180 };
 
     const fetchMock = vi
@@ -947,8 +947,12 @@ describe("staff monthly gifts", () => {
 
     await open(fetchMock);
     const submit = await screen.findByRole("button", { name: "Adopt as gift" });
-    expect(screen.queryByLabelText(/Amount for Processing costs/)).toBeNull();
-    expect(screen.getByText(/fee cover.*\$1\.80/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/Amount for Processing/)).toBeNull();
+    expect(
+      screen.getByText(
+        "The processing fee is fixed at $1.80 for this payment.",
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByLabelText("Amount for General").getAttribute("value"),
     ).toBe("49.00");
@@ -973,7 +977,7 @@ describe("staff monthly gifts", () => {
     ["wrong line", { line_id: first, amount_cents: 180 }],
     ["no ordinary balance", { line_id: second, amount_cents: 5080 }],
   ] as const)(
-    "keeps %s fee cover in review without offering adoption",
+    "keeps %s processing fee in review without offering adoption",
     async (_, fee) => {
       const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
         page([
@@ -989,7 +993,11 @@ describe("staff monthly gifts", () => {
       expect(
         screen.queryByRole("button", { name: "Adopt as gift" }),
       ).toBeNull();
-      expect(screen.getByText(/fee cover.*review/i)).toBeTruthy();
+      expect(
+        screen.getByText(
+          "The processing fee could not be checked. This payment stays in review.",
+        ),
+      ).toBeTruthy();
       expect(fetchMock).toHaveBeenCalledOnce();
     },
   );
@@ -1114,6 +1122,42 @@ describe("staff monthly gifts", () => {
         (item) => "type" in item && item.type === "success",
       ),
     ).toHaveLength(0);
+  });
+
+  it("names the processing fee in the split that was already recorded", async () => {
+    const fee = { line_id: second, amount_cents: 180 };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        page([
+          { ...covered, cases: [{ ...covered.cases[0], fee_cover: fee }] },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            error: "Payment already adopted.",
+            result: {
+              ...adopted,
+              outcome: "allocation_conflict",
+              recorded_lines: [{ line_id: first, amount_cents: 4900 }, fee],
+            },
+          },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Donor confirmed");
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "General $49.00, Processing fee $1.80.",
+      ),
+    );
   });
 });
 

@@ -129,6 +129,55 @@ describe.skipIf(!ADMIN_URL)("AL-609 display facts", () => {
       }),
   );
 
+  it.each(["moved to", "opened with"])(
+    "keeps the staff role of a giver whose account was %s a separate login",
+    (way) =>
+      setup(async () => {
+        const separate = randomUUID();
+        const address = `${randomUUID().replaceAll("-", "")}@donor-login.invalid`;
+        await db.query(
+          `insert into private.core_surface_hosts(surface,host,account_zone)
+         values ('donor_account','shared.move.test','give.move.test')
+         on conflict (surface) do update set account_zone=excluded.account_zone`,
+        );
+        await db.query(
+          `insert into private.donor_logins(tenant_id,mailbox,login_address,move_source,move_target,move_kind,moved_from,move_applied)
+         values ($1,'care-giver@example.test',$2,$3,$4,'other_role',$3,true)`,
+          [tenant, address, id.care, separate],
+        );
+
+        if (way === "opened with") {
+          await db.query(
+            "update private.donor_logins set move_source=null,move_target=null,move_kind=null,moved_from=null,move_applied=false where tenant_id=$1",
+            [tenant],
+          );
+          await db.query(
+            "update auth.users set email='care-giver@example.test',email_confirmed_at=now() where id=$1",
+            [id.care],
+          );
+        }
+
+        await db.query(
+          "insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())",
+          [separate, address],
+        );
+        await link(separate);
+        await expect(read(roles())).resolves.toContainEqual(
+          expect.objectContaining({
+            role_key: "staff",
+            provenance: "membership",
+          }),
+        );
+        await db.query(
+          "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2 and role='staff'",
+          [tenant, id.care],
+        );
+        await expect(read(roles(), "finance")).resolves.not.toContainEqual(
+          expect.objectContaining({ role_key: "staff" }),
+        );
+      }),
+  );
+
   it.each(["board_member", "volunteer"])(
     "folds %s across orgs, ends and reopens without a mirror",
     (key) =>

@@ -23,6 +23,7 @@ import { useSupportConversation } from "../../hooks/use-support-conversation";
 import { useSupportInboxes } from "../../hooks/use-support-inbox-settings";
 import { useMoveSupportConversation } from "../../hooks/use-support-mutations";
 import { supportWriteFailure } from "../../lib/api-client";
+import { inboxLabel } from "../../lib/inbox-choices";
 
 import type { SupportConversation } from "../../types";
 
@@ -180,7 +181,7 @@ function MoveForm({
       <DialogDescription>
         <span className="wrap-anywhere">
           {sourceVerified && source && !inboxes.isError
-            ? `Current inbox: ${source.name} (${source.inboundAddress})`
+            ? `Current inbox: ${inboxLabel(source)}`
             : unavailable}
         </span>
       </DialogDescription>
@@ -250,9 +251,7 @@ function MoveForm({
               options={destinations.map((inbox) => ({
                 value: inbox.id,
                 label: (
-                  <span className="min-w-0 truncate">
-                    {inbox.name} ({inbox.inboundAddress})
-                  </span>
+                  <span className="min-w-0 truncate">{inboxLabel(inbox)}</span>
                 ),
               }))}
             />

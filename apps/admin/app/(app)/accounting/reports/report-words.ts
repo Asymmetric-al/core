@@ -122,7 +122,7 @@ export function gapsInWords(gaps: ReportGaps) {
       ? `${counted(giftsNotReleased, "gift isn’t", "gifts aren’t")} released to these books yet.`
       : null,
     giftsChanged > 0
-      ? `For ${counted(giftsChanged, "posted gift", "posted gifts")}, money went back, or ${giftsChanged === 1 ? "it was" : "they were"} voided or corrected. These books still record ${giftsChanged === 1 ? "it as it was" : "each as it was"} released, because they don’t record refunds, disputes and corrections yet.`
+      ? `For ${counted(giftsChanged, "posted gift", "posted gifts")}, money went back, or ${giftsChanged === 1 ? "it was" : "they were"} voided or corrected. These books don’t show that yet. Release a refund under “Refunds”. Asym can’t record disputes and corrections yet.`
       : null,
     termsNotDecided > 0
       ? `${counted(termsNotDecided, "set of donor terms isn’t", "sets of donor terms aren’t")} decided yet, so gifts under them wait.`

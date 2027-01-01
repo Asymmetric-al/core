@@ -9,7 +9,13 @@ import { useId, useState } from "react";
 import { runDetached } from "../_lib/route-guards";
 import { ReadingFailed } from "./reading-failed";
 import { Moment, useMonthName } from "./moment";
-import { RecordedLines, ReleaseEntries } from "./release-lines";
+import { Shortfalls } from "./refund-review";
+import {
+  listedRefund,
+  refundTotalsInWords,
+  refundsCounted,
+} from "./refund-words";
+import { RecordedLines, RefundEntries, ReleaseEntries } from "./release-lines";
 import { giftsInWords, inMoney } from "./release-words";
 import { loadRelease, releaseQueryKey } from "./releases-api";
 
@@ -19,21 +25,55 @@ import type {
 } from "@asym/api/admin/accounting/releases-answer";
 
 function Contents({ release }: { release: ReleaseDetail }) {
-  const { currency } = release;
+  const { currency, refunds } = release;
+  const ofRefunds = release.holds === "refunds";
   const gifts = release.gifts.map((gift) => ({ ...gift, currency }));
 
   return (
     <div className="flex flex-col gap-4 pt-2">
+      {release.refundTotals ? (
+        <p>
+          In this release: {refundTotalsInWords(release.refundTotals, currency)}
+          .
+        </p>
+      ) : null}
       <RecordedLines
         lines={release.recorded}
-        gifts={gifts}
+        gifts={
+          ofRefunds
+            ? refunds.map((refund) =>
+                listedRefund({
+                  ...refund,
+                  currency,
+                  happenedOn: refund.dates.happenedOn,
+                }),
+              )
+            : gifts
+        }
         currency={currency}
+        counted={ofRefunds ? refundsCounted : undefined}
       />
-      <ReleaseEntries
-        legalEntityId={release.legalEntityId}
-        sequence={release.sequence}
-        gifts={gifts}
-      />
+      {ofRefunds ? (
+        <>
+          <Shortfalls
+            shortfalls={release.shortfalls}
+            currency={currency}
+            released
+          />
+          <RefundEntries
+            legalEntityId={release.legalEntityId}
+            sequence={release.sequence}
+            refunds={refunds}
+            currency={currency}
+          />
+        </>
+      ) : (
+        <ReleaseEntries
+          legalEntityId={release.legalEntityId}
+          sequence={release.sequence}
+          gifts={gifts}
+        />
+      )}
       <dl className="flex flex-col gap-1 text-muted-foreground">
         <div>
           <dt className="inline">Rules and funds: </dt>
@@ -120,8 +160,10 @@ function ReleaseItem({
       </div>
       <div className="flex flex-col gap-0.5 text-muted-foreground">
         <p>
-          {month}: {giftsInWords(release.giftCount)},{" "}
-          {inMoney(release.amount, release.currency)}
+          {month}:{" "}
+          {release.refundTotals
+            ? refundTotalsInWords(release.refundTotals, release.currency)
+            : `${giftsInWords(release.giftCount)}, ${inMoney(release.amount, release.currency)}`}
         </p>
         <p className="wrap-anywhere">
           Released <Moment at={release.releasedAt} />

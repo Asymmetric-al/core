@@ -8,6 +8,7 @@ import {
 } from "./disclosure-wording";
 import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
 import { SHARED_NO_FUND_LABEL } from "../admin/contribution-shared/fund-display";
+import { PROCESSING_FEE_NAME } from "../donate/fee-policy";
 import { formatMoney } from "../money";
 
 import type { Json } from "@asym/database/types";
@@ -178,7 +179,7 @@ export function receiptFileLineName(line: ReceiptFileLine): string {
   }
 
   if (line.kind === "fee") {
-    return name ?? "Processing costs";
+    return PROCESSING_FEE_NAME;
   }
 
   return name ?? SHARED_NO_FUND_LABEL;

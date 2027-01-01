@@ -891,6 +891,25 @@ const READERS = {
           )(org, x),
         ),
     },
+  "private.support_person_name(uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      GUARD,
+      (o, l) =>
+        `select private.support_person_name(${t(o)}, '${w(o, l).user}') as r`,
+      own,
+    ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        [t(x), t(org)].flatMap((tenant) =>
+          crossAs(
+            GUARD,
+            () =>
+              `select private.support_person_name(${tenant}, '${w(x, level).user}') as r`,
+          )(org, x),
+        ),
+      ),
+  },
   "private.support_reply_author(uuid,uuid)": {
     audience: "public",
     calls: perWorker(
@@ -914,7 +933,7 @@ const NOT_CALLED = {
   "public.checkout_giving_config(text,jsonb,text,uuid)":
     "needs an admitted Site with an active domain; names a worker only through private.worker_published_name, swept here",
   "public.checkout_shown_terms(text,jsonb,uuid)":
-    "the words of organization funds for a request checkout_giving_config admits; issue-2681/al695-checkout-terms.realstack covers a restricted worker and their fund",
+    "the website's terms and, with_config, the same public recipient as checkout_giving_config from one read. issue-2681/al695-missionary-words.realstack covers a restricted worker's alias, their Fund and a second organization",
   "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
     "reached only through checkout_giving_config and the two web_studio readers that return no name; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
@@ -969,6 +988,20 @@ const NOT_CALLED = {
     "needs a received email and a saved reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
   "tenant_guard.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)":
     "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
+  "private.support_staff(uuid,uuid)":
+    "names staff; a worker who is staff too only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker",
+  "tenant_guard.read_support_cover(uuid)":
+    "names the staff that private.support_staff answers",
+  "tenant_guard.create_support_inbox(uuid,uuid,text,uuid[])":
+    "answers what read_support_cover does",
+  "tenant_guard.set_support_agent(uuid,uuid,uuid,boolean)":
+    "answers what read_support_cover does",
+  "tenant_guard.set_support_inbox_cover(uuid,uuid,text,uuid[],uuid[])":
+    "answers what read_support_cover does",
+  "tenant_guard.assign_support_conversation(uuid,uuid,text,text,text,text)":
+    "names the agent who has the conversation only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker with and without a public name",
+  "tenant_guard.record_support_request(uuid,uuid,text,text,text,text,text,text,timestamp with time zone,date)":
+    "names the agent who records the request as private.support_staff names staff; issue-2681/support-request.realstack covers a restricted worker",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
@@ -1008,6 +1041,10 @@ const SERVES_NO_WORKER_NAME = {
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
+  "public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)":
+    "checks an existing parent and returns screened page addresses, covered by issue-2680/publish-endpoint.realstack",
+  "tenant_guard.review_site_page_branch(uuid,uuid,uuid,text,text,integer)":
+    "compares published page titles and addresses and screens planned destinations, covered by issue-2680/branch-publish.realstack",
   "public.read_public_old_address(text,text)":
     "the admitted address of an ordinary page after screening the old spelling, covered by issue-2680/old-addresses.realstack",
   "public.read_public_site(text)": "a Site's name",
@@ -1025,6 +1062,8 @@ const SERVES_NO_WORKER_NAME = {
     "the ids of the donors it matched; no name of anyone",
   "public.search_support_tickets(uuid,text,text[],text,text,uuid,integer)":
     "support tickets, with the contact's name as it was given",
+  "public.unassigned_support_conversations(uuid,text,text,text[],text,timestamp with time zone,text,integer)":
+    "support conversations, with the contact's name as it was given",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",
   "public.staff_gift_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
@@ -1121,6 +1160,14 @@ const SERVES_NO_WORKER_NAME = {
     "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), and a bank's own words about payments of about the same amount; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
+  "tenant_guard.read_bank_reconciliations(uuid,uuid)":
+    "the bank accounts, ledger accounts and reconciliations of a legal entity, and the login name of the staff member who changed each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)":
+    "a reconciliation's sums, a bank's own words about the payments of a proposal, what staff wrote in the lines of the books and about open items, the login names of the staff members who worked on it, and the names of funds that have no worker (funds_missionary_kind_check); staff who may open Accounting only (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_bank_reconciliation_list(uuid,uuid,uuid,text,boolean,bigint,date,date,integer,integer)":
+    "a bank's own words about each payment, and what staff wrote in the lines of the books and about open items; staff who may open Accounting only (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)":
+    "the dates, amounts and references a finished reconciliation held, what staff wrote in its open entries, the login name of the staff member who finished it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
@@ -1129,12 +1176,22 @@ const SERVES_NO_WORKER_NAME = {
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
     "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
+  "tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)":
+    "what restrictions hold and what is due, why something is not released with the login name of the staff member who said so, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_restriction_evidence(uuid,uuid,uuid,uuid,integer)":
+    "posted expenses and assets, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
+  "tenant_guard.preview_restriction_release(uuid,uuid,jsonb)":
+    "a release that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
+  "tenant_guard.post_restriction_release(uuid,uuid,jsonb,text,uuid,uuid)":
+    "ids and why a release would be refused; the names of its accounts and funds only go into the digest it compares",
   "private.native_shared_cost_left(uuid,uuid,bigint,date)":
     "shared costs not yet divided, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
     "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_release_review(uuid,uuid,date,uuid)":
     "months, gifts by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1062)",
+  "tenant_guard.read_accounting_refund_review(uuid,uuid,date,uuid,jsonb)":
+    "months, refunds by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1091)",
   "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
     "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
   "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
@@ -1150,7 +1207,7 @@ const SERVES_NO_WORKER_NAME = {
     "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
     "for an agent, what read_accounting_report_gaps answers its owner: counts",
-  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
+  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid,jsonb)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
@@ -1164,7 +1221,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_field_support_assignments(uuid,uuid)":
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.read_own_support_accounts(uuid)":
-    "legal entities' names and currencies of the caller's own support accounts; no name of anyone",
+    "legal entities' names and currencies of the caller's own support accounts, and the names of givers the caller may see, which issue-1153/recorded-support.realstack covers; no worker's name",
+  "tenant_guard.read_field_account_publication(uuid)": "legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
@@ -1175,6 +1233,8 @@ const SERVES_NO_WORKER_NAME = {
     "a state, a number and a day",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
+  "tenant_guard.set_missionary_gift_statement(uuid,uuid,text,integer,text)":
+    "a version, or a refusal that names nobody, when the words hold a withheld name; issue-2681/al695-missionary-statement.realstack covers it",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.sealed_care_case(uuid,uuid,integer)":
@@ -1867,6 +1927,35 @@ describe.skipIf(!ADMIN_URL)(
 
       return problems;
     };
+
+    it("keeps donor moves and their profile fields private to the database operator", async () => {
+      const commands = [
+        "donor_move_site",
+        "finish_donor_reservations",
+        "donor_move_plan",
+        "lock_donor_move",
+        "prepare_donor_move",
+        "record_donor_move",
+        "change_moving_login",
+        "transfer_donor_rights",
+        "move_donor_account",
+        "move_donor_account_back",
+      ];
+
+      const answer = await db.query(
+        `SELECT proname FROM pg_proc WHERE pronamespace='private'::regnamespace AND proname=ANY($1::text[])
+           AND proowner='postgres'::regrole AND NOT EXISTS (
+             SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role','tenant_guard']) AS r
+             WHERE has_function_privilege(r,oid,'execute'))`,
+        [commands],
+      );
+
+      expect(
+        answer.rows
+          .map((row) => readText(readColumn(row, "proname")))
+          .toSorted(),
+      ).toEqual(commands.toSorted());
+    });
 
     it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, the change history finance then reads, and the preview finance reads before confirming, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login, designation or fund name", async () => {
       await expect(correctionProblems()).resolves.toEqual([]);

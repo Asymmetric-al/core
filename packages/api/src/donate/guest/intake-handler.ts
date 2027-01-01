@@ -1,15 +1,21 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { visitorAddress } from "@asym/auth/visitor-address";
 import type { JsonObject } from "@asym/database/types";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
 import { accountOrganizationOf } from "./account-organization";
+import {
+  cardFeeChanged,
+  cardRateBpsSchema,
+  shownCardRateContact,
+} from "./card-fee";
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import type { ChallengeVerdict, VerifyChallengeInput } from "./challenge";
 import {
-  shownFundTermsSchema,
   shownTermsContact,
+  shownTermsFields,
   termsChanged,
 } from "./fund-terms";
 
@@ -96,11 +102,16 @@ const bodySchema = z.object({
   mode: z.enum(["guest", "signed_in"]).default("guest"),
   lines: z.array(lineSchema).min(1).max(99),
   coverFees: z.boolean(),
+  cardRateBps: cardRateBpsSchema.optional(),
   paymentMethod: z.literal("card"),
   isAnonymous: z.boolean(),
   sourceCode: z.string().max(200).nullish(),
   contact: z.object({
-    email: z.string().min(3).max(254),
+    email: z
+      .string()
+      .min(3)
+      .max(254)
+      .refine((email) => !isDonorLoginAddress(email)),
     firstName: contactNameSchema,
     lastName: contactNameSchema,
     address: z.record(z.string(), z.string().max(500)).nullish(),
@@ -110,7 +121,7 @@ const bodySchema = z.object({
     .enum(["confirmed_repeat", "confirmed_unchecked"])
     .optional(),
   sourceSiteId: z.string().max(100).nullish(),
-  fundTerms: shownFundTermsSchema,
+  ...shownTermsFields,
 });
 
 const attemptSchema = z.union([
@@ -187,6 +198,10 @@ function refusal(error: GuestRpcError): Response {
 
   if (error.code === "22023" && error.message === "terms_changed") {
     return termsChanged(error.details);
+  }
+
+  if (error.code === "22023" && error.message === "fee_changed") {
+    return cardFeeChanged(error.details);
   }
 
   if (error.code === "22023") {
@@ -435,6 +450,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
           giftAmountCents: giftCents,
           coverFees: true,
           paymentMethod: body.paymentMethod,
+          cardRateBps: body.cardRateBps,
         }).coverAmountCents
       : 0;
 
@@ -449,7 +465,8 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       first_name: cleanContactName(body.contact.firstName),
       last_name: cleanContactName(body.contact.lastName),
       address: body.contact.address ?? null,
-      ...shownTermsContact(body.fundTerms),
+      ...shownTermsContact(body),
+      ...shownCardRateContact(body),
     };
 
     const siteId =

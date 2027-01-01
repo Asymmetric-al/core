@@ -7,7 +7,10 @@ import {
   policyBlockSchema,
 } from "./answer";
 import type { PolicyBlock } from "./answer";
+import { REFUND_EVENTS, refundDatesSchema } from "./corrections-answer";
+import { activityRegionSchema, expenseFunctionSchema } from "./expense-answers";
 import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
+import { restrictionKeySchema } from "./terms-answer";
 
 export const ENTRY_KINDS = ["ordinary", "adjusting", "reconciling"] as const;
 
@@ -27,34 +30,14 @@ export const donorRestrictionSchema = z.enum([
 
 export type DonorRestriction = z.infer<typeof donorRestrictionSchema>;
 
-export const EXPENSE_FUNCTIONS = [
-  "program",
-  "management",
-  "fundraising",
-  "shared_cost_pool",
-] as const;
+export {
+  ACTIVITY_REGIONS,
+  EXPENSE_FUNCTIONS,
+  activityRegionSchema,
+  expenseFunctionSchema,
+} from "./expense-answers";
 
-export type ExpenseFunction = (typeof EXPENSE_FUNCTIONS)[number];
-
-export const expenseFunctionSchema = z.enum(EXPENSE_FUNCTIONS);
-
-export const ACTIVITY_REGIONS = [
-  "united_states",
-  "antarctica",
-  "central_america_and_the_caribbean",
-  "east_asia_and_the_pacific",
-  "europe",
-  "middle_east_and_north_africa",
-  "north_america",
-  "russia_and_neighboring_states",
-  "south_america",
-  "south_asia",
-  "sub_saharan_africa",
-] as const;
-
-export type ActivityRegion = (typeof ACTIVITY_REGIONS)[number];
-
-export const activityRegionSchema = z.enum(ACTIVITY_REGIONS);
+export type { ActivityRegion, ExpenseFunction } from "./expense-answers";
 
 const activityLocationSchema =
   nativeChoicesSchema.shape.foreign_activity_location;
@@ -75,6 +58,7 @@ const askedLineSchema = z
     debitCents: askedCents,
     creditCents: askedCents,
     donorRestriction: donorRestrictionSchema.nullable(),
+    restrictionKey: restrictionKeySchema.nullable().default(null),
     expenseFunction: expenseFunctionSchema.nullable(),
     activityRegion: activityRegionSchema.nullable(),
   })
@@ -121,9 +105,38 @@ export type Correction = z.infer<typeof correctionSchema>;
 
 const cents = z.number().int().nonnegative();
 
-export const ENTRY_ORIGINS = ["by_hand", "opening", "source_fact"] as const;
+export const ENTRY_ORIGINS = [
+  "by_hand",
+  "opening",
+  "source_fact",
+  "restriction_release",
+] as const;
 
 export type EntryOrigin = (typeof ENTRY_ORIGINS)[number];
+
+const releasedGift = z.strictObject({
+  contributionId: z.string().nullable(),
+  releaseId: z.string(),
+  releaseSequence: z.number().int().positive(),
+});
+
+const entrySource = z
+  .object({
+    event: z.enum(["gift_posted", ...REFUND_EVENTS]),
+    ...releasedGift.shape,
+    giftEntryId: z.string().nullable(),
+    returnsEntryId: z.string().nullable(),
+    dates: refundDatesSchema.nullable(),
+  })
+  .or(
+    releasedGift.transform((gift) => ({
+      ...gift,
+      event: "gift_posted" as const,
+      giftEntryId: null,
+      returnsEntryId: null,
+      dates: null,
+    })),
+  );
 
 const entryWords = {
   entryId: z.string(),
@@ -135,13 +148,7 @@ const entryWords = {
   reference: z.string().nullable(),
   correction: correctionSchema.nullable(),
   correctsEntryId: z.string().nullable(),
-  source: z
-    .object({
-      contributionId: z.string().nullable(),
-      releaseId: z.string(),
-      releaseSequence: z.number().int().positive(),
-    })
-    .nullable(),
+  source: entrySource.nullable(),
   postedAt: z.string(),
   postedByName: z.string().nullable(),
 };
@@ -163,9 +170,19 @@ const shownLineSchema = z.object({
   ordinal: z.number().int().positive(),
   accountNumber: z.string().nullable(),
   accountName: z.string().nullable(),
+  fundId: z.string().nullable().default(null),
   fundName: z.string().nullable(),
   towardMissionary: z.boolean(),
   donorRestriction: donorRestrictionSchema.nullable(),
+  restrictionKey: restrictionKeySchema.nullable().default(null),
+  evidence: z
+    .object({
+      entryId: z.string().nullable(),
+      entryDate: z.iso.date().nullable(),
+      day: z.iso.date().nullable(),
+    })
+    .nullable()
+    .default(null),
   expenseFunction: expenseFunctionSchema.nullable(),
   activityRegion: activityRegionSchema.nullable(),
   debitCents: cents.nullable(),
@@ -273,6 +290,25 @@ export const entryRefusalSchema = z.enum([
   "entry_from_source",
   "entry_is_opening",
   "reversal_before_original",
+  "entry_is_release",
+  "not_a_release_account",
+  "restriction_not_named",
+  "restriction_unknown",
+  "restriction_short",
+  "restriction_moved_by_hand",
+  "terms_do_not_restrict",
+  "end_not_decided",
+  "restriction_never_ends",
+  "end_not_reached",
+  "evidence_unknown",
+  "evidence_does_not_fit",
+  "service_day_missing",
+  "evidence_after_release",
+  "evidence_set_aside",
+  "evidence_used_up",
+  "expense_before_gift",
+  "earlier_expense_not_decided",
+  "other_restriction_ends_first",
 ]);
 
 export type EntryRefusal = z.infer<typeof entryRefusalSchema>;
@@ -328,11 +364,47 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   entry_already_corrected:
     "This entry was already corrected. Correct the newest entry instead.",
   entry_from_source:
-    "This entry comes from a record elsewhere in Asym, such as a gift in Contributions, so you can’t correct it here. These books don’t record refunds or corrections of a gift yet.",
+    "This entry comes from a record elsewhere in Asym, such as a gift in Contributions, so you can’t correct it here. A refund gets an entry of its own, under “Refunds”. These books don’t record disputes or corrections of a gift yet.",
   entry_is_opening:
     "This entry opened the books. Asym can’t correct an opening yet.",
   reversal_before_original:
     "A reversal can’t have an earlier date than the entry it reverses.",
+  entry_is_release:
+    "A release from a restriction can only be reversed as it is. Then release the right amount.",
+  not_a_release_account:
+    "A release only moves money out of a donor’s restriction. This account can’t be part of it.",
+  restriction_not_named: "Say which donor restriction this money belongs to.",
+  restriction_unknown:
+    "This fund has no such donor restriction. Choose one that the page shows.",
+  restriction_short:
+    "This restriction doesn’t hold that much on this date, or wouldn’t on a later one.",
+  restriction_moved_by_hand:
+    "An entry by hand can’t turn income under this restriction into other income of the same fund, or use it to lower an expense there. If the restriction has ended, release it under Donor restrictions. If it is a loss, enter the loss on its own. If this money paid for the expense, leave the expense as it is and release the money for it. If the money is to be kept for good, reverse the expense and enter the cost as a loss on its own. If an entry by hand booked it wrongly, post a correction of that entry, up to its amount.",
+  terms_do_not_restrict:
+    "Your organization decided that these donor terms don’t restrict the gift, so there’s nothing to release.",
+  end_not_decided:
+    "Nobody has decided how this restriction ends. Decide that under Donor terms first.",
+  restriction_never_ends:
+    "This money is to be kept for good, so it can’t be released.",
+  end_not_reached:
+    "The last day of this restriction hasn’t passed on this date. Use a later one.",
+  evidence_unknown:
+    "This expense isn’t in these books, or it was reversed. Choose another one.",
+  evidence_does_not_fit:
+    "This doesn’t show that the restriction has ended. Choose what its terms ask for.",
+  service_day_missing: "Give the day this was placed in service.",
+  evidence_after_release:
+    "The release can’t have an earlier date than what it rests on.",
+  evidence_set_aside:
+    "Someone set this expense aside, so it can’t be used here. Take that back first if it was wrong.",
+  evidence_used_up:
+    "There isn’t that much left of this expense on this date, or wouldn’t be on a later one. Other releases or a correction took the rest, and the lines of one entry share what is left.",
+  expense_before_gift:
+    "This expense is from before the money came in, and your organization’s rules don’t let such an expense release it.",
+  earlier_expense_not_decided:
+    "This expense is from before the money came in. Your organization hasn’t decided yet whether such an expense can release it.",
+  other_restriction_ends_first:
+    "Another restriction that this expense fits ends sooner. Release that one first, or say why you chose this one.",
 };
 
 export const ENTRY_BLOCKED: Record<PolicyBlock, string> = {
@@ -348,6 +420,7 @@ const foundRefusalSchema = z.object({
   line: z.number().int().positive().nullable(),
   fundId: z.string().nullable(),
   entryId: z.string().nullable(),
+  amountCents: cents.nullable().default(null),
 });
 
 export type FoundRefusal = z.infer<typeof foundRefusalSchema>;

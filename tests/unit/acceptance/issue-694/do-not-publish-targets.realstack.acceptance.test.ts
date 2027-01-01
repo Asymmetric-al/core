@@ -49,6 +49,12 @@ const LATER_MIGRATIONS = [
   "20270357366573_al3338_quarantined_recurring_pause.sql",
   "20270357366720_al2671_donor_account_names.sql",
   "20270357366721_al2671_donor_account_links.sql",
+  "20270357366783_al705_fee_choice.sql",
+  "20270357366784_al695_missionary_words.sql",
+  "20270357366799_al2671_donor_logins.sql",
+  "20270357366800_al2671_donor_login_release.sql",
+  "20270357366801_al2671_donor_account_move.sql",
+  "20270357366802_al2671_validate_donor_moves.sql",
 ];
 
 const databaseRefusal = z.object({

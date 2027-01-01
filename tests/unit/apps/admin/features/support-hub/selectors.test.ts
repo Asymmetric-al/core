@@ -18,6 +18,8 @@ import type {
   SupportConversationStatus,
 } from "../../../../../../apps/admin/features/support-hub/types";
 
+import { recordedRequest } from "./support-conversation";
+
 const NOW = new Date("2026-04-16T12:00:00.000Z");
 
 const AGENT_ID = "agent-emily-thompson";
@@ -120,6 +122,42 @@ describe("support-hub selectors", () => {
     ]);
   });
 
+  it("Unassigned is all unfinished work without an agent, also snoozed or with a team", () => {
+    const rows: SupportConversation[] = [
+      makeConversation({ id: "open" }),
+      makeConversation({ id: "pending", status: "pending" }),
+      makeConversation({
+        id: "snoozed",
+        status: "snoozed",
+        snoozedUntil: "2026-04-20T08:00:00.000Z",
+      }),
+      makeConversation({
+        id: "team-only",
+        team: {
+          id: "team-finance",
+          name: "Finance",
+          slug: "finance",
+          description: null,
+          initials: "FI",
+        },
+      }),
+      makeConversation({ id: "resolved", status: "resolved" }),
+      makeConversation({ id: "assigned", assignee: makeAssignee() }),
+      makeConversation({
+        id: "snoozed-assigned",
+        status: "snoozed",
+        assignee: makeAssignee(),
+      }),
+    ];
+
+    expect(selectUnassigned(rows).map((row) => row.id)).toEqual([
+      "open",
+      "pending",
+      "snoozed",
+      "team-only",
+    ]);
+  });
+
   it("waiting selectors split inbound vs outbound conversations", () => {
     const rows: SupportConversation[] = [
       makeConversation({
@@ -188,6 +226,40 @@ describe("support-hub selectors", () => {
     });
 
     expect(result.map((row) => row.id)).toEqual(["match"]);
+  });
+
+  it("narrows the newest conversations and the rest of somebody's own to one inbox", () => {
+    const mine = { assignee: makeAssignee() };
+    const gifts = { ...mine, inboxId: "inbox-gifts" };
+
+    const newest = [
+      makeConversation({ id: "gifts", ...gifts }),
+      makeConversation({ id: "care", ...mine }),
+    ];
+
+    const restOfMine = [
+      makeConversation({ id: "old-gifts", ...gifts }),
+      makeConversation({ id: "old-care", ...mine }),
+    ];
+
+    const idsIn = (inboxId: string) =>
+      selectConversations(
+        newest,
+        {
+          view: "mine",
+          status: "all",
+          inboxId,
+          q: "",
+          labelSlugs: [],
+          assignee: "",
+          agentId: AGENT_ID,
+          now: NOW,
+        },
+        restOfMine,
+      ).map(({ id }) => id);
+
+    expect(idsIn("inbox-gifts")).toEqual(["gifts", "old-gifts"]);
+    expect(idsIn("")).toEqual(["gifts", "care", "old-gifts", "old-care"]);
   });
 
   it("finds a conversation by its contact's name without the accents (FR-76)", () => {
@@ -260,6 +332,25 @@ describe("support-hub selectors", () => {
 
     expect(countResolvedSince(rows, "2026-04-16T00:00:00.000Z")).toBe(1);
     expect(countResolvedSince(rows, "2026-04-15T00:00:00.000Z")).toBe(2);
+  });
+
+  it("finds a recorded request by how to reach the person, and never by an empty address", () => {
+    const rows = [recordedRequest, makeConversation({ id: "mail" })];
+
+    const found = (search: string) =>
+      selectConversations(rows, {
+        view: "all",
+        status: "all",
+        q: search,
+        labelSlugs: [],
+        assignee: "",
+        agentId: AGENT_ID,
+        now: NOW,
+      }).map(({ id }) => id);
+
+    expect(found("555 0100")).toStrictEqual([recordedRequest.id]);
+    expect(found("null")).toStrictEqual([]);
+    expect(found("donor@")).toStrictEqual(["mail"]);
   });
 
   it("computeInboxStats surfaces bucket counts plus the new metrics", () => {

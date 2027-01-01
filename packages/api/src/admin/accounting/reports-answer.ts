@@ -1,10 +1,8 @@
 import { z } from "zod";
 
 import { policyBlockSchema } from "./answer";
-import {
-  donorRestrictionSchema,
-  expenseFunctionSchema,
-} from "./entries-answer";
+import { ENTRY_ORIGINS, donorRestrictionSchema } from "./entries-answer";
+import { expenseFunctionSchema } from "./expense-answers";
 import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
 import { periodStateSchema } from "./periods-answer";
 
@@ -185,7 +183,7 @@ const reportLineSchema = z.object({
   ordinal: z.number().int().positive(),
   entryDate: z.iso.date(),
   entryKind: z.string(),
-  origin: z.enum(["by_hand", "opening", "source_fact"]),
+  origin: z.enum(ENTRY_ORIGINS),
   correction: z.enum(["reversal", "adjustment"]).nullable(),
   accountId: z.string(),
   accountNumber: z.string(),

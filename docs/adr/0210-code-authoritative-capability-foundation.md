@@ -130,6 +130,12 @@ evidence. Publication of this record does not complete those qualification tasks
 - `expenses.review` (the finance sub-role) makes a person eligible as the
   reviewer. It opens nothing by itself, because no decision exists yet.
 
+### Missionary publication (AL-1161)
+
+- `field_accounts.manage_publication` belongs to `staff_finance`. It controls
+  the prospective missionary presentation for a Legal Entity in scope. It grants
+  no access to accounts, changes no entries and starts no account.
+
 ## Related contracts
 
 - [Amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permission-role-scoped-projection-foundation.md)

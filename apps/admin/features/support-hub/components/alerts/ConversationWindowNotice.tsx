@@ -8,19 +8,25 @@ import {
 import { AlertCircle } from "lucide-react";
 
 const COPY = {
-  inbox: {
-    title: (limit: string) =>
-      `Showing the ${limit} most recently updated conversations`,
+  inbox: (limit: string) => ({
+    title: `Showing the ${limit} most recently updated conversations`,
     description:
-      "Older conversations are not in this list, its search, filters, tabs or totals.",
-  },
-  report: {
-    title: (limit: string) =>
-      `This report counts only the ${limit} most recently updated conversations`,
+      "Older conversations are not in this list, its search, filters, tabs or totals. Only Unassigned and your own unfinished conversations under Mine are complete.",
+  }),
+  unassigned: (limit: string) => ({
+    title: "Unassigned is complete",
+    description: `Mine also has every unfinished conversation of yours. The other tabs and totals show only the ${limit} most recently updated conversations.`,
+  }),
+  mine: (limit: string) => ({
+    title: "Mine: all your unfinished work",
+    description: `Resolved ones, the other tabs and the totals show only the ${limit} most recently updated conversations. Unassigned is complete too.`,
+  }),
+  report: (limit: string) => ({
+    title: `This report counts only the ${limit} most recently updated conversations`,
     description:
       "Older conversations are left out of these figures. Export the report to include every conversation in the range.",
-  },
-} as const;
+  }),
+};
 
 export function ConversationWindowNotice({
   truncatedAt,
@@ -33,14 +39,15 @@ export function ConversationWindowNotice({
     return null;
   }
 
-  const copy = COPY[surface];
-  const limit = new Intl.NumberFormat("en-US").format(truncatedAt);
+  const { title, description } = COPY[surface](
+    new Intl.NumberFormat("en-US").format(truncatedAt),
+  );
 
   return (
     <Alert variant="warning" role="note">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle>{copy.title(limit)}</AlertTitle>
-      <AlertDescription>{copy.description}</AlertDescription>
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{description}</AlertDescription>
     </Alert>
   );
 }

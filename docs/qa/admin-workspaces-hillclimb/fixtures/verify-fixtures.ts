@@ -17,9 +17,11 @@ import { matchesSharedContributionFilter } from "@asym/api/admin/contribution-sh
 import { LEGACY_REFUND_RETIRED_REASON } from "../../../../packages/api/src/admin/contribution-operations/action-availability";
 import {
   supportBusinessHoursListAnswer,
+  supportCoverAnswer,
   supportNotificationPreferencesListAnswer,
   supportReportsAnswer,
   supportSavedViewsAnswer,
+  supportUnassignedConversationsAnswer,
 } from "../../../../packages/api/src/admin/support-hub/answers";
 import { workflowSummariesAnswerSchema } from "../../../../packages/api/src/admin/workflows/summaries-answers";
 import type {CrmGridRow} from "../../../../packages/database/types";
@@ -466,6 +468,8 @@ for (const [resource, schema] of [
   ["support/business-hours", supportBusinessHoursListAnswer],
   ["support/saved-views", supportSavedViewsAnswer],
   ["support/notification-preferences", supportNotificationPreferencesListAnswer],
+  ["support/inboxes/cover", supportCoverAnswer],
+  ["support/conversations/unassigned", supportUnassignedConversationsAnswer],
   ["workflows/summaries", workflowSummariesAnswerSchema],
 ] as const) {
   const reply = await modules.call("GET", `/api/admin/${resource}`);

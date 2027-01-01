@@ -1071,7 +1071,7 @@ describe.skipIf(!ADMIN_URL)(
           policyServiceFor(db, org.finance).getPostingSetup(scope),
         ).resolves.toMatchObject({
           outcome: "found",
-          setup: { proposed: { rulesVersion: 3 } },
+          setup: { proposed: { rulesVersion: 4 } },
         });
         await released(db, org);
         const [entry] = await postedFor(db, gift);
@@ -1208,6 +1208,10 @@ describe.skipIf(!ADMIN_URL)(
         .map((name) => sqlOf(`rollback_${name}`))
         .join("\n");
 
+      const withoutStatements = sqlOf(
+        "rollback_20270357366784_al695_missionary_words.sql",
+      );
+
       const definitions = async () =>
         readRows(
           (
@@ -1241,6 +1245,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("goes back and forward while nothing is booked", () =>
         inTx(db, async () => {
+          await db.query(withoutStatements);
           const now = await definitions();
           await db.query(down);
           const before = JSON.stringify(await definitions());
@@ -1254,6 +1259,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("keeps what was decided before for a Fund, and refuses to go back once a gift toward a missionary was decided or booked", () =>
         inTx(db, async () => {
+          await db.query(withoutStatements);
           await db.query(down);
           const org = await keptBooks(db);
           await giftIn(db, org, -1);

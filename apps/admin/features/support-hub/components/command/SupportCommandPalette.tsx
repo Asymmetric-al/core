@@ -43,8 +43,10 @@ import { toastSupportWriteFailure } from "../../lib/api-client";
 import { useCurrentSupportAgentId } from "../../lib/current-agent";
 import { macroNeedsComposerInsert } from "../../lib/macro-runner";
 import { useSupportInboxState } from "../../lib/route-state";
+import { savedViewState } from "../../lib/saved-view-links";
 
 import type {
+  SupportConversation,
   SupportInboxRouteState,
   SupportMacro,
   SupportSavedView,
@@ -74,8 +76,10 @@ async function settleWrite(write: Promise<unknown>, fallback: string) {
  * global search shortcut.
  */
 export function SupportCommandPalette({
+  openConversation,
   searchRef,
 }: {
+  openConversation?: SupportConversation;
   searchRef?: React.Ref<HTMLInputElement>;
 }) {
   const palette = useSupportCommandPalette();
@@ -97,8 +101,23 @@ export function SupportCommandPalette({
       return null;
     }
 
-    return conversations.data.find((row) => row.id === id) ?? null;
-  }, [conversations.data, state.selectedConversationId]);
+    return (
+      conversations.data.find((row) => row.id === id) ??
+      openConversation ??
+      null
+    );
+  }, [conversations.data, openConversation, state.selectedConversationId]);
+
+  const assigneeAgentId = selectedConversation?.assignee?.id ?? null;
+  const [wasOpen, setWasOpen] = React.useState(palette.isOpen);
+
+  const [expectedAssigneeAgentId, setExpectedAssigneeAgentId] =
+    React.useState(assigneeAgentId);
+
+  if (wasOpen !== palette.isOpen) {
+    setWasOpen(palette.isOpen);
+    setExpectedAssigneeAgentId(assigneeAgentId);
+  }
 
   const close = palette.close;
 
@@ -124,14 +143,7 @@ export function SupportCommandPalette({
 
   const handleApplySavedView = (view: SupportSavedView) => {
     wrap(() => {
-      setState({
-        view: view.filter.view,
-        layout: view.filter.layout,
-        status: view.filter.status,
-        q: view.filter.q,
-        labelSlugs: view.filter.labelSlugs,
-        assignee: view.filter.assignee,
-      });
+      setState(savedViewState(view.filter));
       toast.success(`Applied "${view.name}".`);
     });
   };
@@ -195,6 +207,7 @@ export function SupportCommandPalette({
       assign.mutateAsync({
         conversationId: target.id,
         assigneeAgentId: currentAgentId,
+        expectedAssigneeAgentId,
       }),
       "Couldn’t assign the conversation. Try again.",
     );
@@ -212,6 +225,7 @@ export function SupportCommandPalette({
       assign.mutateAsync({
         conversationId: target.id,
         assigneeAgentId: null,
+        expectedAssigneeAgentId,
       }),
       "Couldn’t unassign the conversation. Try again.",
     );
@@ -230,6 +244,7 @@ export function SupportCommandPalette({
       const next = await roundRobin.mutateAsync({
         conversationId: target.id,
         authorAgentId: currentAgentId ?? undefined,
+        expectedAssigneeAgentId,
       });
 
       if (!next) {

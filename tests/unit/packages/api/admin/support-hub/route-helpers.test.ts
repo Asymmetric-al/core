@@ -16,7 +16,11 @@ import {
   requireSupportHubAccess,
   toApiErrorResponse,
 } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
+import { SupportHubDbError } from "../../../../../../packages/api/src/admin/support-hub/adapter/db-error";
+import { assignmentOutdated } from "../../../../../../packages/api/src/admin/support-hub/conflict";
+import { assignmentChanged } from "../../../../../../packages/api/src/admin/support-hub/assignment";
 import {
+  assignConversationBodySchema,
   saveBusinessHoursSchema,
   saveLabelSchema,
 } from "../../../../../../packages/api/src/admin/support-hub/schemas";
@@ -234,9 +238,79 @@ describe("Support Hub mutation schemas", () => {
   });
 });
 
+describe("assignConversationBodySchema", () => {
+  const old = { conversationId: "c-1", assigneeAgentId: "a-1" };
+
+  const wanted = {
+    ...old,
+    requestId: "6b1f7a0e-7d0a-4b43-9d7c-3f6d0d6b9a01",
+    expectedAssigneeAgentId: null,
+  };
+
+  it("takes a request that says who had the conversation", () => {
+    expect(assignConversationBodySchema.parse(wanted)).toStrictEqual({
+      ...wanted,
+      reason: "manual",
+    });
+  });
+
+  it("knows the request of a page from before this release, and lets nothing else through", () => {
+    expect(assignConversationBodySchema.parse(old)).toBeNull();
+
+    for (const body of [
+      { ...old, expectedAssigneeAgentId: null },
+      { ...wanted, requestId: "again" },
+      { conversationId: "c-1" },
+    ]) {
+      expect(assignConversationBodySchema.safeParse(body).success).toBe(false);
+    }
+  });
+});
+
 describe("toApiErrorResponse", () => {
   it("returns the supplied fallback for a generic error", () => {
     const response = toApiErrorResponse(new Error("boom"), "Failed.");
     expect(response.status).toBe(500);
   });
+
+  it("says what is there now when the change came too late", async () => {
+    const response = toApiErrorResponse(
+      assignmentChanged({ name: "Ana" }),
+      "Failed.",
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toStrictEqual({
+      error: "Ana already has this conversation.",
+      code: "assignment_changed",
+    });
+  });
+
+  it("asks the owner of a page from before this release to reload it", async () => {
+    const response = toApiErrorResponse(assignmentOutdated(), "Failed.");
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toStrictEqual({
+      error:
+        "This page is out of date. Reload it, then assign the conversation again.",
+      code: "assignment_outdated",
+    });
+  });
+
+  it.each([
+    ["42501", 403],
+    ["P0002", 404],
+    ["22023", 422],
+  ])(
+    "answers a command that failed with %s as %i, without its words",
+    async (code, status) => {
+      const failed = new SupportHubDbError(
+        "set_support_inbox_cover: private",
+        code,
+      );
+
+      const response = toApiErrorResponse(failed, "Failed.");
+      expect(response.status).toBe(status);
+      await expect(response.text()).resolves.not.toContain("private");
+    },
+  );
 });

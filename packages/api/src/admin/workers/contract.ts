@@ -1,3 +1,4 @@
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -93,7 +94,12 @@ export const createBodySchema = z.strictObject({
 });
 
 export const inviteBodySchema = z.strictObject({
-  email: z.string().trim().max(320).pipe(z.email()),
+  email: z
+    .string()
+    .trim()
+    .max(320)
+    .pipe(z.email())
+    .refine((email) => !isDonorLoginAddress(email)),
   reason,
 });
 

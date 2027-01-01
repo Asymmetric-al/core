@@ -1715,6 +1715,11 @@ In the donor export, the monthly gift list, the monthly commitment shown on a
 gift and the commitments on the Relationships page, other Mission Control staff
 see the donor unless the donor explicitly chose anonymity; no stated choice is
 not anonymity for staff.
+For these staff a donor's setting counts as that choice (owner, 23 December
+2026, issue #3547). In the export, an anonymous posted gift alone does not
+hide the donor on other posted gifts. Keep the setting check at least until
+checkout seeds each one-time and monthly gift from it. A separate change
+must confirm and implement its removal.
 _Avoid_: donor-level-only flag, hidden-from-finance gift, deleted donor
 identity
 

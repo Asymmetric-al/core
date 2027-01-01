@@ -675,8 +675,11 @@ describe.skipIf(!ADMIN_URL)(
                 fund_state: "missionary",
                 words: null,
                 words_state: "removed",
+                words_kept_back: false,
                 waiting: [],
-                decisions: [{ version: 1, reason: null }],
+                decisions: [
+                  { version: 1, reason: null, reason_kept_back: false },
+                ],
               },
             ],
             other_waiting: [],
@@ -717,7 +720,9 @@ describe.skipIf(!ADMIN_URL)(
             `jsonb_set(purpose_snapshot,'{donor_terms,text}','null')`,
           );
           await expect(termsOf(db, world)).resolves.toMatchObject({
-            sets: [{ words: null, words_state: "removed" }],
+            sets: [
+              { words: null, words_state: "removed", words_kept_back: false },
+            ],
           });
           await kit.changeLines(
             kept,
@@ -782,6 +787,8 @@ describe.skipIf(!ADMIN_URL)(
                 terms_key: terms.key,
                 version: 1,
                 ...PLAIN,
+                ends_by: null,
+                ends_on: null,
                 command_id: args.p_command_id,
                 correlation_id: args.p_correlation_id,
               },
@@ -1059,11 +1066,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.map(({ name }) => name)).toEqual([
           "private.accounting_gift_kind",
           "private.accounting_gift_line_terms",
+          "private.accounting_refund_release_complete",
           "private.accounting_release_complete",
           "private.accounting_report_gaps",
           "private.accounting_terms_line",
           "private.accounting_terms_not_decided",
           "private.accounting_terms_sets",
+          "private.native_restriction_ends",
+          "private.native_restriction_is_known",
           "public.decide_accounting_donor_terms",
           "public.read_accounting_donor_terms",
           "tenant_guard.decide_accounting_donor_terms",

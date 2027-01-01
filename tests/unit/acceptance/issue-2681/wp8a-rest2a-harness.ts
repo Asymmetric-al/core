@@ -589,3 +589,9 @@ export async function secondEntityBinding(db: Client, side: Side) {
 
   return { account, binding, fund };
 }
+
+export const shownWithFee = (...amounts: readonly number[]) => ({
+  label: "R1a fund",
+  purposes: amounts.map((amountCents) => ({ name: "R1a fund", amountCents })),
+  feeCoverCents: 100,
+});

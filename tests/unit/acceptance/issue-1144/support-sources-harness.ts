@@ -61,7 +61,7 @@ export const setting = (
 });
 
 export const settingArguments = (
-  org: Pick<Org, "tenant" | "entity">,
+  org: { tenant: string; entity: string },
   supportAssignmentId: string | null,
   sources: ReturnType<typeof source>[],
   changes: JsonObject = {},

@@ -214,6 +214,7 @@ describe.skipIf(!ADMIN_URL)(
             recipient_name: "R1a fund",
             needs_legal_name: true,
             fund_terms: [],
+            card_fee: { choice: "optional_opt_out", rate_bps: 290 },
           });
 
           const other = answer(
@@ -230,6 +231,7 @@ describe.skipIf(!ADMIN_URL)(
             recipient_name: "R1a fund",
             needs_legal_name: true,
             fund_terms: [],
+            card_fee: { choice: "optional_opt_out", rate_bps: 290 },
           });
 
           const worker = answer(
@@ -245,6 +247,7 @@ describe.skipIf(!ADMIN_URL)(
             recipient_name: "Field partner",
             needs_legal_name: true,
             fund_terms: [],
+            card_fee: { choice: "optional_opt_out", rate_bps: 290 },
           });
         }));
 

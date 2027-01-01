@@ -42,9 +42,11 @@ import type { OnUrlUpdateFunction } from "../../../../../../../apps/admin/node_m
 import { useSupportInboxState } from "../../../../../../../apps/admin/features/support-hub/lib/route-state";
 import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import {
+  isUnassignedRead,
   pendingSupportResponse,
   supportQueries,
   supportWriteBody,
+  unassignedAnswer,
 } from "../support-fixture";
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import type { ReactNode } from "react";
@@ -170,6 +172,10 @@ function answer(path: string, init: RequestInit) {
   );
 
   if (method === "GET") {
+    if (isUnassignedRead(path)) {
+      return unassignedAnswer(path, fixture.rows);
+    }
+
     switch (path) {
       case `${base}/conversations`: {
         listReads++;
@@ -201,6 +207,10 @@ function answer(path: string, init: RequestInit) {
 
       case `${base}/inbox-settings?list=true`: {
         return Response.json({ settings: [] });
+      }
+
+      case `${base}/inboxes/cover`: {
+        return Response.json({ inboxes: [], agents: [], staff: null });
       }
 
       case `${base}/labels`: {
@@ -1302,8 +1312,7 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     expectScrolledIntoView(boardCard("Address update"));
   });
 
-  it("focuses the lane when the conversation leaving the list was its last", async () => {
-    // Unassigned shows open and pending conversations only.
+  it("focuses the lane when the conversation leaving Unassigned was its last", async () => {
     const row1 = ROWS[0];
     assert.isDefined(row1);
     const me = row1.assignee;
@@ -1320,10 +1329,14 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     });
     initial = { view: "unassigned" };
     renderInbox();
+    await screen.findByRole("region", { name: "Open conversations, 1 item" });
     await openFromCard("Receipt question");
 
     await press("e");
     land("one", "resolved");
+    await act(() =>
+      requests.client.invalidateQueries({ queryKey: keys.unassignedAll }),
+    );
     await closeWithEscape();
 
     await waitFor(() =>

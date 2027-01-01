@@ -1,3 +1,4 @@
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -207,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("is reached from no path of Giving, and stores no total", async () => {
+    it("is written only by settlement, and stores no total", async () => {
       await role(db, null);
 
       const naming = async (pattern: string) =>
@@ -221,15 +222,27 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(
         naming("append_field_account_occurrence|field_accounts_started_at"),
-      ).resolves.toEqual([]);
+      ).resolves.toEqual([
+        "private.field_account_live_balance",
+        "private.field_accounts_have_started",
+        "private.field_support_notice_objection",
+        "private.published_support_account",
+        "private.settle_field_account_gift",
+        "private.unlinked_field_account_gifts",
+      ]);
       await expect(
         naming("field_account_(occurrences|entries|coverage)"),
       ).resolves.toEqual([
         "private.accounting_earlier_activity",
         "private.append_field_account_occurrence",
         "private.check_field_account_occurrence",
+        "private.field_account_line_changes",
+        "private.field_account_live_balance",
         "private.field_account_occurrence_closed",
         "private.field_account_occurrence_complete",
+        "private.field_support_notice_objection",
+        "private.published_support_account",
+        "private.settle_field_account_gift",
       ]);
       await expect(naming("check_field_account_occurrence")).resolves.toEqual([
         "private.append_field_account_occurrence",
@@ -251,6 +264,12 @@ describe.skipIf(!ADMIN_URL)(
 
     it("runs the rollback only while nothing was appended, and forward again gives the same catalog and every policy", async () => {
       await inTx(db, async () => {
+        for (const file of undoing(
+          filesFrom("20270357366785_al1144_live_balance.sql"),
+        )) {
+          await db.query(insideOneTransaction(file));
+        }
+
         const org = await supportOrg(db);
         const gift = await giftWithLines(db, org, [100]);
         await db.query("SAVEPOINT filled");

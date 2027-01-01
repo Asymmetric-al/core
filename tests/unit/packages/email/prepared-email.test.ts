@@ -7,6 +7,7 @@ import {
 } from "../../../../packages/email/resend";
 
 const KEY = "tenant-1/newsletter/copy-1";
+const GENERATED = `${"a".repeat(32)}@donor-login.invalid`;
 
 const email = () =>
   prepareEmail({
@@ -164,6 +165,30 @@ describe("a finished provider request", () => {
 });
 
 describe("one counted call", () => {
+  it.each([
+    ["the recipient", { to: GENERATED }],
+    ["a named recipient", { to: `Ana Lima <${GENERATED}>` }],
+    ["the reply address", { replyTo: GENERATED }],
+  ])(
+    "never sends to the generated address of a donor login (%s), and names no address (AL-2671)",
+    async (_name, change) => {
+      requests.mockResolvedValue(answer(200, { id: "msg_1" }));
+
+      const refused = await sendPreparedEmail(
+        "re_fixture",
+        { ...email(), ...change },
+        KEY,
+      );
+
+      expect(requests).not.toHaveBeenCalled();
+      expect(refused).toMatchObject({
+        answer: "refused",
+        code: "validation_error",
+      });
+      expect(JSON.stringify(refused)).not.toContain("donor-login");
+    },
+  );
+
   it("sends the frozen request once under its key", async () => {
     requests.mockResolvedValueOnce(answer(200, { id: "msg_1" }));
 

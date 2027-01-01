@@ -218,13 +218,78 @@ describe("a gift split over several purposes in the donor portal", () => {
     expect(gift?.feeCoverCents).toBe(330);
   });
 
+  it("keeps the full gift to one fund separate from its processing fee", () => {
+    const gift = giftOf([
+      intake(10_330, [
+        { ...water, amount: 10_000 },
+        { ...processingCosts, amount: 330 },
+      ]),
+    ]);
+
+    expect(gift).toMatchObject({
+      amountCents: 10_330,
+      designation: { id: "fund-water", name: "Water Wells", type: "fund" },
+      fund: { id: "fund-water", name: "Water Wells" },
+      missionary: null,
+      purposes: [
+        {
+          id: "fund-water",
+          name: "Water Wells",
+          type: "fund",
+          amountCents: 10_000,
+        },
+      ],
+      feeCoverCents: 330,
+    });
+  });
+
+  it("uses the posted public identity and original fee even after the fee was refunded", () => {
+    const snapshot = snapshotOf(
+      [intake(10_330, [], { refund_amount: 330 })],
+      posted([
+        {
+          missionary_id: "worker-jordan",
+          worker_public_name: "Missionary support",
+          given_amount_cents: 10_000,
+          fee_cover_given_cents: 330,
+          fee_cover_amount_cents: 0,
+          is_anonymous: true,
+        },
+      ]),
+    );
+
+    expect(snapshot.donations).toMatchObject([
+      {
+        id: "gift-1",
+        designation: { id: "worker-jordan", name: "Missionary support" },
+        missionary: { id: "worker-jordan", name: "Missionary support" },
+        fund: null,
+        isAnonymous: true,
+        amountCents: 10_330,
+        refundedAmountCents: 330,
+        feeCoverCents: 330,
+        purposes: [
+          {
+            name: "Missionary support",
+            amountCents: 10_000,
+            keptCents: 10_000,
+          },
+        ],
+      },
+    ]);
+    expect(snapshot.summary).toMatchObject({
+      yearToDateCents: 10_000,
+      supportedDesignationCount: 1,
+    });
+  });
+
   it.each([
     ["one purpose", [{ ...water, amount: 10_000 }]],
     [
-      "one purpose and the fee cover",
+      "a fee that does not reconcile",
       [
         { ...water, amount: 9700 },
-        { ...processingCosts, amount: 300 },
+        { ...processingCosts, amount: 301 },
       ],
     ],
     [

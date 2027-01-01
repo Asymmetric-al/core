@@ -540,6 +540,10 @@ describe.skipIf(!ADMIN_URL)(
         const { A, email } = await setting();
         await givingRecord(A, email);
         const user = await login(email);
+        await db.query(
+          "INSERT INTO authz.memberships (user_id, tenant_id, role) VALUES ($1, $2, 'donor')",
+          [user, A.id],
+        );
         const person = await signedIn(A, user);
 
         const site = await db.query(

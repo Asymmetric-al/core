@@ -83,6 +83,7 @@ Required env vars for the script:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `DEMO_PASSWORD`
 - the `DEMO_*_EMAIL` variables you want to seed
+- optional: `DONOR_ACCOUNT_ZONE`; with it the demo donor also gets a login of its own at the organization
 
 The script is idempotent and refuses every hosted project. Memberships, not profile roles, grant access. For logins created by a hosted rebuild, follow the [release job's seeded-login procedure](../ops/release-job.md#seeded-logins-on-a-hosted-rebuild); do not run this command there.
 

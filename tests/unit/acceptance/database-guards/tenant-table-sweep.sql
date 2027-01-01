@@ -151,6 +151,7 @@ BEGIN
         activity = 'contribution', purpose = 'gift', fund_id = gen_random_uuid(),
         donor_restriction = 'without_donor_restrictions', support_condition = 'unconditional'$set$
     WHEN 'private.accounting_entry_lines.missionary_id' THEN 'account_role = ''contribution_income'''
+    WHEN 'private.donor_logins.moved_from' THEN 'move_source = $2, move_applied = true'
     WHEN 'private.field_support_sources.missionary_id' THEN 'target_kind = ''missionary'', fund_id = NULL'
     WHEN 'private.sealed_care_emergency_reviews.reviewed_by' THEN 'reviewed_at = now(), review_note = ''reviewed'''
     WHEN 'private.sealed_care_intakes.closed_by' THEN 'closed_at = now(), case_id = NULL, linked_by = NULL, linked_at = NULL'
