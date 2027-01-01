@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
+import { ButtonGroup } from "@asym/ui/components/shadcn/button-group";
 import { useListQuery } from "@payloadcms/ui";
 
 import { isString } from "../../../../../lib/value-guards";
@@ -23,23 +24,19 @@ export function FolderSearchScope() {
   ];
 
   return (
-    <div
-      role="group"
-      aria-label="Search scope"
-      className="inline-flex items-center rounded-md border bg-muted/40 p-0.5"
-    >
+    <ButtonGroup aria-label="Search scope">
       {scopes.map(({ label, all }) => (
         <Button
           key={label}
           type="button"
           size="sm"
-          variant={all === searchesEverywhere ? "secondary" : "ghost"}
+          variant={all === searchesEverywhere ? "secondary" : "outline"}
           aria-pressed={all === searchesEverywhere}
           onClick={() => searchEverywhere(all)}
         >
           {label}
         </Button>
       ))}
-    </div>
+    </ButtonGroup>
   );
 }

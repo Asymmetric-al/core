@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   Sheet,
   SheetContent,
@@ -59,9 +60,13 @@ export function FolderColumn() {
       id={column.id}
       aria-label="Folders"
       data-folder-rail=""
-      className="hidden w-60 shrink-0 overflow-y-auto rounded-lg border bg-card p-3 lg:sticky lg:top-18 lg:block lg:max-h-80 lg:[@media(min-height:48rem)]:max-h-128 lg:[@media(min-height:56rem)]:max-h-160 lg:[@media(min-height:72rem)]:max-h-224"
+      className="hidden w-60 shrink-0 lg:sticky lg:top-18 lg:block"
     >
-      <FolderTreeNav onOpen={openView} />
+      <Card>
+        <CardContent className="max-h-72 overflow-y-auto [@media(min-height:48rem)]:max-h-120 [@media(min-height:56rem)]:max-h-152 [@media(min-height:72rem)]:max-h-216">
+          <FolderTreeNav onOpen={openView} />
+        </CardContent>
+      </Card>
     </aside>
   );
 }

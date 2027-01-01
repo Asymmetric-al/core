@@ -231,7 +231,7 @@ export function FolderPickerDialog({
             command.startOver();
           }}
         >
-          <div className="flex min-h-28 max-h-64 flex-col gap-1 overflow-y-auto rounded-md border p-1.5 sm:max-h-96">
+          <div className="flex min-h-28 max-h-64 flex-col gap-1 overflow-y-auto border-y py-1.5 sm:max-h-96">
             {showUnfiled ? (
               <PlaceRow
                 value={UNFILED_VIEW}

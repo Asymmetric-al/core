@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -67,22 +68,21 @@ function useRemovalPreview(siteId: string, folderId: string) {
 
 function Collisions({ plan }: { plan: RemovePreviewResponse }) {
   return (
-    <div
-      role="alert"
-      className="rounded-lg border border-destructive px-4 py-3 text-sm"
-    >
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {plan.collisions.map((collision) => (
-          <li key={collision.childFolderId}>
-            {formatRemovalCollision({
-              childName: collision.childName,
-              existingName: collision.existingName,
-              destinationName: plan.destination.name,
-            })}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <Alert variant="destructive">
+      <AlertDescription>
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {plan.collisions.map((collision) => (
+            <li key={collision.childFolderId}>
+              {formatRemovalCollision({
+                childName: collision.childName,
+                existingName: collision.existingName,
+                destinationName: plan.destination.name,
+              })}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
   );
 }
 
