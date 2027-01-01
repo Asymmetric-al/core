@@ -123,6 +123,23 @@ const bankRows: JsonArgument = {
   ],
 };
 
+const disconnectImpact: JsonArgument = {
+  names: (organization) => ({
+    revision: Number(
+      seededRow(organization, "private.tenant_resend_receiving").revision,
+    ),
+    movedDomains: [
+      String(
+        seededRow(organization, "private.tenant_resend_moved_domains").domain,
+      ),
+    ],
+    lookupSince: String(
+      seededRow(organization, "private.tenant_resend_lookups").since,
+    ),
+    waitingMessages: 0,
+  }),
+};
+
 const jsonArguments = {
   "activate_accounting_fund_mapping.changes": {
     names: (organization) => [
@@ -251,22 +268,8 @@ const jsonArguments = {
       ),
     }),
   },
-  "disconnect_tenant_email_settings.impact": {
-    names: (organization) => ({
-      revision: Number(
-        seededRow(organization, "private.tenant_resend_receiving").revision,
-      ),
-      movedDomains: [
-        String(
-          seededRow(organization, "private.tenant_resend_moved_domains").domain,
-        ),
-      ],
-      lookupSince: String(
-        seededRow(organization, "private.tenant_resend_lookups").since,
-      ),
-      waitingMessages: 0,
-    }),
-  },
+  "disconnect_tenant_email_after_review.impact": disconnectImpact,
+  "disconnect_tenant_email_settings.impact": disconnectImpact,
   "duplicate_email_template.binding": templateBinding,
   "evaluate_eve_model_policy_draft.eval_summary": {
     namesNoRow: "Ignored: the command evaluates the stored policy itself",

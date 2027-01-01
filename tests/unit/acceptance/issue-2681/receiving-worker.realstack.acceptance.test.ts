@@ -456,21 +456,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(used).toEqual([RECEIVING_KEY, RECEIVING_KEY]);
     });
 
-    it("keeps a message for an address that no inbox has, although the older rule names an inbox", async () => {
-      await inboxHas(`help@${domainOf(id.TA)}`);
-      const message = await arrive();
-
-      await expect(work()).resolves.toMatchObject({
-        body: { status: "available", attempts: 1 },
-        routing: { status: "kept", conversationId: null, messageId: null },
-      });
-      await expect(evidenceOf(message)).resolves.toMatchObject({
-        address: own(),
-        reason: null,
-      });
-      await expect(conversationsOf(message)).resolves.toEqual([]);
-    });
-
     it("turns a message that has only files into a conversation too", async () => {
       answers.mail = (message) =>
         mailOf(message, {

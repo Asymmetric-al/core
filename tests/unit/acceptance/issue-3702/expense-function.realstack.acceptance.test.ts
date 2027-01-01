@@ -1027,6 +1027,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
 
     it("goes back and forward while the books hold no line", async () => {
       await inBooks(async () => {
+        await db.query("SET LOCAL search_path = ''");
         const now = await definitions();
         await db.query(laterUndone.join("\n"));
         await db.query(down);
