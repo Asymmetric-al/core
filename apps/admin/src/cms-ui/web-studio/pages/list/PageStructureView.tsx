@@ -1280,11 +1280,10 @@ export function PageStructureWorkspace() {
 
     const finish = beginChange(result.page.id, "move");
 
-    await Promise.all([
-      sitePages.refetch(),
+    runDetached(
       queryClient.invalidateQueries({ queryKey: PAGE_PUBLICATION_QUERY_KEY }),
-    ]);
-
+    );
+    await sitePages.refetch();
     finish();
   }
 
@@ -1293,6 +1292,10 @@ export function PageStructureWorkspace() {
       <div
         ref={structureRef}
         onFocusCapture={(event) => {
+          if (lastChange.current === reveal) {
+            cancelReveal();
+          }
+
           place.current = keyboardPlace(
             event.target,
             event.currentTarget.contains(event.target)

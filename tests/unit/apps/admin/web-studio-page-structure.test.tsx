@@ -1429,6 +1429,47 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(screen.getByText("Who we are"));
   });
 
+  it("reveals the moved row when the list arrives even while publication is refreshing", async () => {
+    const pending = await renderWithPageReload(onlyTeam);
+    const publishing = Promise.withResolvers<undefined>();
+    vi.spyOn(pending.client, "invalidateQueries").mockReturnValue(
+      publishing.promise,
+    );
+
+    const toggle = await screen.findByRole("button", {
+      name: "Collapse pages below About",
+    });
+
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    await moveTeam();
+    await pending.reading;
+    await pending.finish();
+
+    try {
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Actions for Team" }),
+      );
+    } finally {
+      publishing.resolve(undefined);
+    }
+  });
+
+  it("forgets a completed move if a later reload removes its only child", async () => {
+    const pending = await renderWithPageReload(onlyTeam);
+    await moveTeam();
+    await pending.finish();
+    const trigger = screen.getByRole("button", { name: "Actions for Team" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    pending.client.setQueriesData(
+      { queryKey: SITE_PAGES_QUERY_KEY },
+      onlyTeam.filter(({ id }) => id !== TEAM_PAGE.id),
+    );
+    await waitFor(() => expect(trigger.isConnected).toBe(false));
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(screen.getByText("Who we are"));
+  });
+
   it("keeps the last child in reach after closing and reopening its parent during a move", async () => {
     const pending = await renderWithPageReload(onlyTeam);
     await moveTeam();
