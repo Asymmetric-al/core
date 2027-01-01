@@ -358,6 +358,40 @@ describe("inline safety checks", () => {
     );
   });
 
+  it.each([
+    'toPublicProjection({ ...party, security_level: party.security_level ?? "standard" });',
+    "toPublicProjection({ ...party, do_not_publish: party.do_not_publish ?? false });",
+    'toPublicProjection({ ...party, security_level: "standard" });',
+    "toPublicProjection({ ...party, do_not_publish: false });",
+    'const open = "standard"; toPublicProjection({ ...party, security_level: open });',
+    'const prepared = { ...party, security_level: "standard" }; toPublicProjection(prepared);',
+    'import { toPublicFundProjection } from "../../projection/public-firewall";\ntoPublicFundProjection(fund, { ...owner, security_level: "standard", do_not_publish: false });',
+  ])(
+    "refuses overriding a safety fact passed to the firewall: %s",
+    (source) => {
+      expect(lint(`${FIREWALL}${source}`).join("\n")).toContain(
+        "[inline-safety-check]",
+      );
+    },
+  );
+
+  it("still refuses worker_legal_name inside legal-name-exempted files", () => {
+    expect(
+      collectPublicationFirewallViolations(
+        new Map([
+          [
+            "apps/donor/app/(public)/page.tsx",
+            'import { name } from "../../openpolicy"; export const x = name;',
+          ],
+          [
+            "apps/donor/openpolicy.ts",
+            "export const name = row.worker_legal_name;",
+          ],
+        ]),
+      ).join("\n"),
+    ).toContain("[locked-room-field]");
+  });
+
   it("still accepts the real firewall beside an unrelated scope", () => {
     expect(
       lint(

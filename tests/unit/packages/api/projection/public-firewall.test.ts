@@ -139,6 +139,7 @@ describe("toPublicProjection", () => {
     ["Jane Ann Doe", "JANEDOE"],
     ["Jane Ann Doe", "Team DoeAnnJane"],
     ["Jane Doe", "Jane\u200BDoe"],
+    ["Jane Doe", "Do\u200Be\u200B\tMary Jane"],
     ["Jane\u200BDoe", "Jane Doe"],
     ["Jane Doe", "J\u00ADane D\u2060oe"],
     ["Jane Doe", "Jane\u0085Doe"],

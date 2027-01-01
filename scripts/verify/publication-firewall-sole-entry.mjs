@@ -303,6 +303,20 @@ function firewallCheck(file, files, { declarationOf }) {
   };
 }
 
+function isNullishLiteral(node) {
+  let current = node;
+
+  while (ts.isParenthesizedExpression(current)) {
+    current = current.expression;
+  }
+
+  return (
+    current.kind === ts.SyntaxKind.NullKeyword ||
+    (ts.isIdentifier(current) && current.text === "undefined") ||
+    ts.isVoidExpression(current)
+  );
+}
+
 function isHandedToFirewall(node, isFirewall) {
   let child = node;
 
@@ -318,7 +332,9 @@ function isHandedToFirewall(node, isFirewall) {
       ts.isParenthesizedExpression(parent) ||
       ts.isNonNullExpression(parent) ||
       (ts.isBinaryExpression(parent) &&
-        parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken);
+        parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken &&
+        parent.left === child &&
+        isNullishLiteral(parent.right));
 
     if (!passesValueOn) {
       return false;
@@ -483,10 +499,47 @@ function isTextNode(node) {
   );
 }
 
+function overridesSafetyFactForFirewall(node, scope) {
+  if (!ts.isPropertyAssignment(node)) {
+    return false;
+  }
+
+  const key = keyText(node.name, scope);
+
+  if (!key || !SAFETY_FACTS.has(foldName(key))) {
+    return false;
+  }
+
+  let value = node.initializer;
+
+  while (ts.isParenthesizedExpression(value)) {
+    value = value.expression;
+  }
+
+  if (
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    ts.isNumericLiteral(value) ||
+    staticText(value, scope) !== null
+  ) {
+    return true;
+  }
+
+  if (
+    ts.isBinaryExpression(value) &&
+    value.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken &&
+    !isNullishLiteral(value.right)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function isLockedField(file, name) {
   const isOtherLegalName =
     Object.hasOwn(OTHER_LEGAL_NAME_FILES, file) &&
-    foldName(name).includes("legalname");
+    foldName(name) === "legalname";
 
   return (
     isLockedRoomFieldName(name) &&
@@ -543,7 +596,8 @@ function inspect(file, text, files) {
       names.some((name) => SAFETY_VOCABULARY.has(foldName(name))) ||
       standsInForFirewall(node) ||
       selectsEveryColumn(node, scope, isEgress) ||
-      readsSafetyFact(node, scope, isFirewall)
+      readsSafetyFact(node, scope, isFirewall) ||
+      overridesSafetyFactForFirewall(node, scope)
     ) {
       add(egress, node, "inline-safety-check");
     }

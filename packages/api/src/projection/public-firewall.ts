@@ -51,7 +51,7 @@ const PUBLIC_DETAILS = ["bio", "photo", "country", "location"] as const;
 type PublicDetails = Partial<Record<(typeof PUBLIC_DETAILS)[number], string>>;
 
 const INVISIBLE =
-  /(?![\t-\r\u0085])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu;
+  /(?:(?![\t-\r\u0085])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}])+/gu;
 
 const PLAIN_LETTERS: Readonly<Record<string, string>> = Object.freeze({
   ß: "ss",
