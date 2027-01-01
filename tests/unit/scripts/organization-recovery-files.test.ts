@@ -21,8 +21,8 @@ import type {
 } from "../../../scripts/ops/stored-file-copy/snapshot.mts";
 import type { FileStore } from "../../../scripts/ops/stored-file-copy/store.mts";
 
-const A = "11111111-1111-4111-8111-111111111111";
-const B = "22222222-2222-4222-8222-222222222222";
+const A = "a1b2c3d4-1111-4111-8111-1111111111aa";
+const B = "b2c3d4e5-2222-4222-8222-2222222222bb";
 const RECEIPT = "33333333-3333-4333-8333-333333333333";
 const PRIVATE = "44444444-4444-4444-8444-444444444444";
 
@@ -421,5 +421,35 @@ describe("AL-2683: the files of one recovered organization", () => {
     await expect(world.verify()).rejects.toThrow("does not match its digest");
     world.copy.held.delete(LATEST_KEY);
     await expect(world.verify()).rejects.toThrow("holds no manifest");
+  });
+
+  it("matches an organization id written in capitals and still catches missing files", async () => {
+    const world = await recovered();
+    const { master, receipt } = keysOf(A);
+    world.copy.held.delete(`files/cms-media/${master}`);
+    world.copy.held.delete(`files/gift-files/${receipt}`);
+
+    const outcome = await world.verify(A.toUpperCase());
+
+    expect(outcome.kinds).toEqual([
+      { bucket: "cms-media", label: "Media", expected: 2, verified: 1 },
+      { bucket: "gift-files", label: "Receipts", expected: 1, verified: 0 },
+      {
+        bucket: "private-files",
+        label: "Private files",
+        expected: 1,
+        verified: 1,
+      },
+      {
+        bucket: "email-assets",
+        label: "Email images",
+        expected: 1,
+        verified: 1,
+      },
+    ]);
+    expect(outcome.failures).toEqual([
+      { bucket: "cms-media", file: master, problem: "missing" },
+      { bucket: "gift-files", file: receipt, problem: "missing" },
+    ]);
   });
 });

@@ -129,7 +129,7 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
       throw new Error("--organization must be the id of an organization.");
     }
 
-    return organization;
+    return organization.toLowerCase();
   };
 
   if (command === "verify-files") {

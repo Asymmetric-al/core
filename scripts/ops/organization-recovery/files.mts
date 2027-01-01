@@ -61,12 +61,14 @@ const nameInReport = (key: string, organization: string) =>
     : `sha256:${sha256Of(new TextEncoder().encode(key)).slice(0, 16)}`;
 
 function ofOrganization(snapshot: Snapshot, organization: string): Snapshot {
+  const tenantId = organization.toLowerCase();
+
   return {
     ...snapshot,
     rows: new Map(
       [...snapshot.rows].map(([bucket, rows]) => [
         bucket,
-        rows.filter((row) => row.tenantId === organization),
+        rows.filter((row) => row.tenantId.toLowerCase() === tenantId),
       ]),
     ),
   };
@@ -100,7 +102,7 @@ function problemOfRecord(
   entry: ManifestFile,
   snapshot: Snapshot,
 ): Problem | null {
-  if (entry.tenantId !== file.tenantId) {
+  if (entry.tenantId.toLowerCase() !== file.tenantId.toLowerCase()) {
     return "outside the organization";
   }
 
@@ -150,7 +152,7 @@ export async function receiptsWithoutFile(
         AND NOT EXISTS (SELECT 1 FROM public.gift_receipt_files AS r
                          WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
                            AND r.status = 'ready')`,
-    [organization],
+    [organization.toLowerCase()],
   );
 
   return found?.receipts ?? 0;
@@ -165,8 +167,9 @@ export async function verifyOrganizationFiles({
   source: Pick<SnapshotSource, "snapshot">;
   copy: Pick<FileStore, "read">;
 }) {
+  const tenantId = organization.toLowerCase();
   const { key: manifestKey, manifest } = await requireLatestManifest(copy);
-  const snapshot = ofOrganization(await source.snapshot(), organization);
+  const snapshot = ofOrganization(await source.snapshot(), tenantId);
   const { wanted, refused } = wantedFiles(snapshot);
   const entries = new Map(manifest.files.map((file) => [idOf(file), file]));
   const failures: FileFailure[] = [];
@@ -178,7 +181,7 @@ export async function verifyOrganizationFiles({
 
     const files = [
       ...[...wanted.values()].filter((file) => file.bucket === bucket),
-      ...listedFiles(kind, snapshot, organization),
+      ...listedFiles(kind, snapshot, tenantId),
     ];
 
     const disputed = new Set(
@@ -188,7 +191,7 @@ export async function verifyOrganizationFiles({
     );
 
     const fail = (key: string, problem: Problem) =>
-      failures.push({ bucket, file: nameInReport(key, organization), problem });
+      failures.push({ bucket, file: nameInReport(key, tenantId), problem });
 
     for (const key of disputed) {
       fail(key, "two rows disagree about it");
@@ -198,7 +201,7 @@ export async function verifyOrganizationFiles({
     let gone = 0;
 
     await eachFile(files, undefined, async (file) => {
-      if (!isInside(kind, file.key, organization)) {
+      if (!isInside(kind, file.key, tenantId)) {
         fail(file.key, "outside the organization");
 
         return;
