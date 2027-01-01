@@ -428,6 +428,16 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support-hub/inbound/retry`                         | Node.js (no `runtime` segment export) | Inbound email retry, work claims, ledger                                    |
 | admin      | `/api/admin/support-hub/inbound/routes`                        | Node.js (no `runtime` segment export) | Saved inbound routes, save-and-continue                                     |
 | admin      | `/api/admin/support-hub/inbound/routes/[routeId]`              | Node.js (no `runtime` segment export) | Tenant route management, audit                                              |
+| admin      | `/api/admin/worker-clearance`                                  | Node.js (no `runtime` segment export) | Read staff role clearance for this organization                             |
+| admin      | `/api/admin/worker-clearance/access`                           | Node.js (no `runtime` segment export) | List requests and active worker identity grants                             |
+| admin      | `/api/admin/worker-clearance/access/[grantId]`                 | Node.js (no `runtime` segment export) | Revoke a specific identity grant                                            |
+| admin      | `/api/admin/worker-clearance/access/[grantId]/decision`        | Node.js (no `runtime` segment export) | Decide a worker identity access request                                     |
+| admin      | `/api/admin/worker-clearance/access/[grantId]/review`          | Node.js (no `runtime` segment export) | Record the review of emergency access                                       |
+| admin      | `/api/admin/worker-clearance/audit`                            | Node.js (no `runtime` segment export) | Read the audit trail for a worker identity grant                            |
+| admin      | `/api/admin/worker-clearance/roles`                            | Node.js (no `runtime` segment export) | Change staff role clearance with fresh proof                                |
+| admin      | `/api/admin/worker-clearance/workers/[partyId]/emergency`      | Node.js (no `runtime` segment export) | Record emergency access to this worker                                      |
+| admin      | `/api/admin/worker-clearance/workers/[partyId]/request`        | Node.js (no `runtime` segment export) | Request time-limited access to this worker                                  |
+| admin      | `/api/admin/worker-clearance/workers/[partyId]/reveal`         | Node.js (no `runtime` segment export) | Check current access and record an identity read                            |
 | admin      | `/api/admin/workers`                                           | Node.js (no `runtime` segment export) | Request-scoped worker directory (staff)                                     |
 | admin      | `/api/admin/workers/[assignmentId]`                            | Node.js (no `runtime` segment export) | Request-scoped worker record (staff)                                        |
 | admin      | `/api/admin/workers/[assignmentId]/confirm`                    | Node.js (no `runtime` segment export) | Request-scoped worker safety command                                        |
