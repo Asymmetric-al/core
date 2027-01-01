@@ -23,7 +23,9 @@ function reload(): boolean[] {
   const prompts: boolean[] = [];
 
   act(() => {
-    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload without saving" }),
+    );
     prompts.push(asksBeforeUnload(), asksBeforeUnload());
   });
 

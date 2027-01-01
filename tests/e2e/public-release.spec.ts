@@ -1,15 +1,20 @@
+import { writeFileSync } from "node:fs";
+import nodePath from "node:path";
 import { pageVideo, prose } from "../fixtures/existing-page-text";
+import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { instant } from "@next/playwright";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
+import { z } from "zod";
 
 import type { DocumentReleaseHead } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
+import { keepAs, lit } from "../unit/acceptance/issue-2680/harness";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
 import {
   createGivingWorld,
@@ -54,7 +59,50 @@ declare global {
   interface Window {
     __releaseMarkup?: number;
     __publicSoftNavSentinel?: string;
+    __pageTrailShifts?: string[];
   }
+}
+
+const layoutShiftEntrySchema = z.object({
+  value: z.number(),
+  hadRecentInput: z.boolean().optional(),
+});
+
+async function saveOptionalTrailShot(page: Page, filename: string) {
+  const shotsDir = process.env.CMS_PAGE_TREE_SHOTS_DIR;
+
+  if (!shotsDir) {
+    return;
+  }
+
+  await page.screenshot({
+    path: nodePath.join(shotsDir, filename),
+    animations: "disabled",
+  });
+}
+
+function saveOptionalTrailMetric(filename: string, content: string) {
+  const shotsDir = process.env.CMS_PAGE_TREE_SHOTS_DIR;
+
+  if (!shotsDir) {
+    return;
+  }
+
+  writeFileSync(nodePath.join(shotsDir, filename), content, "utf-8");
+}
+
+function measureLayoutShift(entries: readonly string[]): number {
+  let total = 0;
+
+  for (const raw of entries) {
+    const parsed = layoutShiftEntrySchema.parse(JSON.parse(raw));
+
+    if (!parsed.hadRecentInput) {
+      total += parsed.value;
+    }
+  }
+
+  return total;
 }
 
 let db: Client;
@@ -2580,5 +2628,276 @@ test.describe("without scripts", () => {
         await expectHome(page);
       });
     });
+  }
+
+  test("the line of links stands above the page it leads to", async ({
+    page,
+  }, info) => {
+    const rootPath = `/plain-trail-${randomUUID().slice(0, 8)}`;
+    const leafPath = `${rootPath}/team`;
+
+    for (const [path, title] of [
+      [rootPath, "About us"],
+      [leafPath, "Our team"],
+    ] as const) {
+      await insertRelease(db, world, {
+        tenant: world.tenant,
+        site: world.site,
+        kind: "page",
+        path,
+        reach: "listed",
+        body: pageBody({ title, path, blocks: [] }),
+      });
+    }
+
+    await page.goto(at(leafPath));
+    const trail = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(trail.getByText("Our team")).toBeVisible();
+    await expect(page.getByRole("main")).toMatchAriaSnapshot(`
+      - navigation "Breadcrumb"
+      - article:
+        - heading "Our team" [level=1]
+    `);
+    const above = await trail.boundingBox();
+
+    const title = await page
+      .getByRole("heading", { level: 1, name: "Our team" })
+      .boundingBox();
+
+    assert.ok(above && title);
+    expect(above.y + above.height).toBeLessThanOrEqual(title.y);
+    await page.screenshot({
+      path: info.outputPath("trail-without-scripts.png"),
+      fullPage: true,
+    });
+    await trail.getByRole("link", { name: "About us" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "About us" }),
+    ).toBeVisible();
+  });
+});
+
+test("nested public pages render a live breadcrumb trail, reflect renames and withdrawals, and avoid layout shift", async ({
+  page,
+}, info: TestInfo) => {
+  const suffix = randomUUID().slice(0, 8);
+  const rootPath = `/trail-about-${suffix}`;
+  const midPath = `${rootPath}/ministry`;
+  const leafPath = `${midPath}/team`;
+
+  const rootRelease = await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: rootPath,
+    reach: "listed",
+    body: pageBody({ title: "About us", path: rootPath, blocks: [] }),
+  });
+
+  const rootDocRow = await db.query<{ doc_id: string }>(
+    "select doc_id from public.site_releases where id = $1",
+    [rootRelease],
+  );
+
+  const rootId = requireValue(rootDocRow.rows[0], "root page doc id").doc_id;
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: midPath,
+    reach: "listed",
+    body: pageBody({ title: "Ministry", path: midPath, blocks: [] }),
+  });
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: leafPath,
+    reach: "listed",
+    body: pageBody({ title: "Our team", path: leafPath, blocks: [] }),
+  });
+
+  await page.addInitScript(() => {
+    window.__pageTrailShifts = [];
+
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        window.__pageTrailShifts?.push(JSON.stringify(entry));
+      }
+    });
+
+    observer.observe({ type: "layout-shift", buffered: true });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const response = await page.goto(at(leafPath));
+  expect(response?.status()).toBe(200);
+
+  const nav = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(nav).toBeVisible();
+  await expect(nav.getByRole("link", { name: "About us" })).toHaveAttribute(
+    "href",
+    rootPath,
+  );
+  await expect(nav.getByRole("link", { name: "Ministry" })).toHaveAttribute(
+    "href",
+    midPath,
+  );
+  await expect(nav.getByText("Our team")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  const cls = measureLayoutShift(
+    await page.evaluate(() => window.__pageTrailShifts ?? []),
+  );
+
+  expect(cls).toBeGreaterThanOrEqual(0);
+  expect(cls).toBeLessThan(0.1);
+  saveOptionalTrailMetric(
+    "public-page-trail-cls.txt",
+    `CLS=${cls.toFixed(4)}\n`,
+  );
+  await info.attach("public-page-trail-cls.txt", {
+    body: `CLS=${cls.toFixed(4)}`,
+    contentType: "text/plain",
+  });
+
+  const scan = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+
+  expect(scan.violations.map(({ id, impact }) => ({ id, impact }))).toEqual([]);
+
+  await saveOptionalTrailShot(page, "10-public-visitor-breadcrumb.png");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+
+  expect(overflow).toBeLessThanOrEqual(2);
+  await saveOptionalTrailShot(page, "11-public-visitor-breadcrumb-390px.png");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await nav.getByRole("link", { name: "Ministry" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ministry", level: 1 }),
+  ).toBeVisible();
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    pageId: rootId,
+    kind: "page",
+    path: rootPath,
+    reach: "listed",
+    body: pageBody({ title: "Who we are", path: rootPath, blocks: [] }),
+  });
+
+  await page.goto(at(leafPath));
+  await expect(nav.getByRole("link", { name: "Who we are" })).toHaveAttribute(
+    "href",
+    rootPath,
+  );
+
+  await withdrawPath(db, world, midPath);
+  await page.goto(at(leafPath));
+  await expect(nav.getByRole("link", { name: "Who we are" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Ministry" })).toHaveCount(0);
+  await expect(nav.getByText("Our team")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("a repair and a withdrawal lead straight to the live page only on public reads", async ({
+  page,
+}) => {
+  const suffix = randomUUID().slice(0, 8);
+  const legacy = `/old-camp-${suffix}`;
+  const source = `/closed-camp-${suffix}`;
+  const destination = `/camp-guide-${suffix}`;
+  const current = await publishPlainPage(db, world, source, "Camp");
+  const target = await publishPlainPage(db, world, destination, "Guide");
+
+  const heads = await db.query<{ doc_id: string }>(
+    "select doc_id from public.site_release_heads where tenant_id=$1 and site_id=$2 and release_id=$3",
+    [world.tenant, world.site, current],
+  );
+
+  const doc = requireValue(heads.rows[0], "camp").doc_id;
+  const run = keepAs(db, { user: world.user });
+
+  const publisher = {
+    sub: "user",
+    headers: {
+      "x-asym-tenant": world.tenant,
+      "x-asym-assignment": world.assignment,
+    },
+  };
+
+  const scope = `${lit(world.tenant)},${lit(world.site)}`;
+  await db.query("begin");
+
+  try {
+    await db.query("delete from authz.memberships where user_id=$1", [
+      world.user,
+    ]);
+    await db.query(
+      "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active) values ($1,$2,$3,'staff','development',true)",
+      [world.assignment, world.user, world.tenant],
+    );
+
+    for (const command of [
+      `repair_site_address(${scope},${lit(legacy)},${lit(target)},null,${lit(randomUUID())})`,
+      `withdraw_site_page_to(${scope},${lit(doc)},'Season ended',${lit(current)},${lit(target)})`,
+    ]) {
+      const answer = await run(
+        "authenticated",
+        publisher,
+        `select public.${command}`,
+      );
+
+      expect(answer.code, answer.message).toBeNull();
+    }
+
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
+
+  const query = "?next=%2Felsewhere&via=church&via=camp";
+  const headers = { host: new URL(at(source)).host };
+
+  for (const path of [legacy, source]) {
+    const url = `http://127.0.0.1:${PUBLIC_RELEASE_PORT}${path}${query}`;
+    const get = await rawGet(world.host, path + query);
+    expect(get.status).toBe(308);
+    expect(get.headers.location).toBe(destination + query);
+    expect(get.headers["cache-control"]).toBe("private, no-store");
+    const head = await page.request.head(url, { headers, maxRedirects: 0 });
+    expect(head.status()).toBe(308);
+    expect(head.headers().location).toBe(destination + query);
+    expect(head.headers()["cache-control"]).toBe("private, no-store");
+    const post = await page.request.post(url, { headers, maxRedirects: 0 });
+    expect(post.headers().location).toBeUndefined();
+  }
+
+  await withdrawPath(db, world, destination);
+
+  for (const path of [legacy, source]) {
+    const response = await page.goto(at(path));
+    expect(response?.status()).toBe(404);
+    expect(response?.headers().location).toBeUndefined();
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
   }
 });

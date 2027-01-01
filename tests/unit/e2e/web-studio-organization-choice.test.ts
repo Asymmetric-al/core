@@ -39,7 +39,7 @@ function fakeChooserPage() {
   let committed = `${ORIGIN}/web-studio/organization`;
   const mainFrame = { url: () => committed };
   const otherFrame = { url: () => `${ORIGIN}/web-studio` };
-  const clicks: string[] = [];
+  const clicks: (string | RegExp)[] = [];
   const pending = new Set<Promise<unknown>>();
 
   function tracked<T>(call: Promise<T>) {
@@ -102,7 +102,7 @@ function fakeChooserPage() {
           throw new Error("Only the chooser button can be clicked");
         }
 
-        clicks.push(String(options.name));
+        clicks.push(options.name);
       },
     }),
     getByText: () => locator,
@@ -247,7 +247,6 @@ describe("chooseOrganization", () => {
     const chooser = fakeChooserPage();
     const choice = track(chooseOrganization(chooser.page, TENANTS.second));
     await flush();
-    expect(chooser.clicks).toHaveLength(1);
     expect(choice.settled).toBe(false);
 
     chooser.requestDocument("/web-studio");
@@ -260,6 +259,28 @@ describe("chooseOrganization", () => {
 
     chooser.readSession();
     await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+    expect(chooser.clicks).toHaveLength(2);
+    const website = chooser.clicks[1];
+
+    if (!(website instanceof RegExp)) {
+      throw new TypeError("Expected a website name matcher");
+    }
+
+    expect("Open Site 1").toMatch(website);
+    expect("Open harbor-light-mission.localhost").toMatch(website);
+    expect("Open Site 2").not.toMatch(website);
+  });
+
+  it("opens the only website without a second click", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.demo));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    chooser.readSession();
+    await flush();
+    expect(chooser.clicks).toHaveLength(1);
     expect(choice).toEqual({ settled: true, error: null });
   });
 

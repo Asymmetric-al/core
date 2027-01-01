@@ -33,8 +33,8 @@ export type Submission = {
 
 export type Command = { request: Request; text: string };
 
-export function endpoint(request: Request) {
-  const path = new URL(request.url).pathname.replace(/\/$/, "");
+export function endpoint({ pathname }: URL) {
+  const path = pathname.replace(/\/$/, "");
 
   return path.endsWith(TEMPLATE)
     ? TEMPLATE
@@ -89,7 +89,7 @@ async function attempt(request: Request, submission: Submission) {
 
   const json: unknown = await response.clone().json();
 
-  if (endpoint(request) === TEMPLATE) {
+  if (endpoint(new URL(request.url)) === TEMPLATE) {
     fromTemplate.parse(json);
 
     return { response, doc: null };

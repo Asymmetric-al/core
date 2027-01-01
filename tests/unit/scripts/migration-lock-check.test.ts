@@ -94,6 +94,7 @@ describe("the large-table list", () => {
     "public.media_uses",
     "private.cms_media_site_uses",
     "private.cms_media_release_answers",
+    "private.site_address_receipts",
   ];
 
   it("lists the growing private and authz tables and the gift, intake, payment, message and import tables", () => {

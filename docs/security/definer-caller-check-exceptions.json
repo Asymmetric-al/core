@@ -53,6 +53,11 @@
       "reason": "Resolves an exact former address on a verified website only to the same page after current name, reach and public admission checks."
     },
     {
+      "function": "public.read_public_page_trail(p_host text, p_path text)",
+      "group": "public-site-releases",
+      "reason": "Returns ordered live, listed, servable ordinary ancestor paths and titles for a nested public page on a verified website host after withheld-name screening."
+    },
+    {
       "function": "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
       "group": "public-site-releases",
       "reason": "Returns the immutable published body of an admitted live public page release for an active claimed website host."

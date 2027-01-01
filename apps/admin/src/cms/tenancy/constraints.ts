@@ -141,6 +141,37 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
     definition: "UNIQUE (tenant, site_id, locale, id)",
   },
   {
+    table: "page_orders",
+    name: "page_orders_tenant_check",
+    kind: "check",
+    definition: tenantCheck("tenant"),
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_locale_check",
+    kind: "check",
+    definition: "CHECK (((locale)::text = 'en'::text))",
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_position_check",
+    kind: "check",
+    definition: 'CHECK (("position" >= (0)::numeric))',
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_site_same_tenant_fk",
+    kind: "foreign key",
+    definition:
+      "FOREIGN KEY (site_id, tenant) REFERENCES cms.site_presentations(id, tenant) ON DELETE RESTRICT",
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_page_key",
+    kind: "unique",
+    definition: "UNIQUE (tenant, site_id, locale, page_id)",
+  },
+  {
     table: "media",
     name: "media_tenant_check",
     kind: "check",
@@ -251,19 +282,36 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
               }
 
               case "unique": {
+                if (tableName === "forms") {
+                  return [
+                    constraint.name,
+                    unique(constraint.name).on(
+                      column(t, "tenant"),
+                      column(t, "site_id"),
+                      column(t, "locale"),
+                      column(t, "id"),
+                    ),
+                  ];
+                }
+
+                if (tableName === "page_orders") {
+                  return [
+                    constraint.name,
+                    unique(constraint.name).on(
+                      column(t, "tenant"),
+                      column(t, "site_id"),
+                      column(t, "locale"),
+                      column(t, "page_id"),
+                    ),
+                  ];
+                }
+
                 return [
                   constraint.name,
-                  tableName === "forms"
-                    ? unique(constraint.name).on(
-                        column(t, "tenant"),
-                        column(t, "site_id"),
-                        column(t, "locale"),
-                        column(t, "id"),
-                      )
-                    : unique(constraint.name).on(
-                        column(t, "id"),
-                        column(t, "tenant"),
-                      ),
+                  unique(constraint.name).on(
+                    column(t, "id"),
+                    column(t, "tenant"),
+                  ),
                 ];
               }
 

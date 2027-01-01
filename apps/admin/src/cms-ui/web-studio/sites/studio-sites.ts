@@ -13,7 +13,7 @@ export type StudioSite = z.infer<
   typeof studioSitesResponseSchema
 >["sites"][number];
 
-const SITES_ERROR = "Sites didn't load. Try again.";
+const SITES_ERROR = "Websites didn't load. Try again.";
 
 export async function fetchStudioSites({
   apiURL,

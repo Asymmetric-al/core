@@ -1,9 +1,13 @@
 import { readSitePageLinks } from "@asym/api/cms/publish/reads";
 import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
 
-import { isString } from "../../lib/value-guards";
+import { isJsonBodyRecord, isString } from "../../lib/value-guards";
 import type { actorFind } from "./ports/actor-port";
-import { normalizeSitePagePath, readLinkAddresses } from "./publish-serializer";
+import {
+  normalizeSitePagePath,
+  PageAddressRefusalError,
+  readLinkAddresses,
+} from "./publish-serializer";
 import { readLinkedSiteHosts } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
@@ -18,7 +22,7 @@ export class ParentPageRequiredError extends Error {
   }
 }
 
-export async function publicationAddresses(input: {
+type AddressInput = {
   req: PayloadRequest;
   find: typeof actorFind;
   session: CoreSession;
@@ -26,23 +30,119 @@ export async function publicationAddresses(input: {
   livePages: ReadonlyMap<string, string>;
   pageId?: string;
   page?: JsonBodyObject | null;
-  navigation?: JsonBodyObject | null;
-  ownHosts?: ReadonlySet<string>;
-}) {
-  const {
-    req,
-    find,
-    session,
-    siteId,
-    livePages,
-    pageId,
-    page,
-    navigation,
-    ownHosts,
-  } = input;
+};
 
+async function readDraftParent(
+  { req, find, siteId }: Pick<AddressInput, "req" | "find" | "siteId">,
+  parentId: string,
+) {
+  const [parent] = await find(req, {
+    collection: "pages",
+    draft: true,
+    limit: 1,
+    where: {
+      and: [{ site: { equals: siteId } }, { id: { equals: parentId } }],
+    },
+  });
+
+  return parent;
+}
+
+export async function plannedPageAddress({
+  req,
+  find,
+  session,
+  siteId,
+  livePages,
+  pageId,
+  page,
+}: AddressInput) {
   const parentId = idOf(page?.parentPage)?.toLowerCase();
   let parentPath = parentId ? livePages.get(parentId) : undefined;
+  const current = pageId ? livePages.get(pageId) : undefined;
+
+  const lookup =
+    parentId && !parentPath && current
+      ? await readSitePageLinks(session.client, {
+          tenantId: session.tenantId,
+          siteId,
+          pageId,
+          parentId,
+          paths: [],
+        })
+      : undefined;
+
+  if (
+    parentId &&
+    !parentPath &&
+    current &&
+    lookup?.unchangedParent &&
+    current.slice(current.lastIndexOf("/") + 1) === page?.slug
+  ) {
+    parentPath = current.slice(0, current.lastIndexOf("/"));
+  }
+
+  if (parentId && (!parentPath || parentPath === "/")) {
+    const parent = await readDraftParent({ req, find, siteId }, parentId);
+
+    throw new ParentPageRequiredError(
+      isString(parent?.title)
+        ? `Publish “${parent.title}” first.`
+        : "Choose a parent page on this website.",
+    );
+  }
+
+  const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
+
+  return { path, parentPath };
+}
+
+async function hasUnpublishedAddress(
+  input: AddressInput & { pageId: string },
+): Promise<boolean> {
+  try {
+    const { path } = await plannedPageAddress(input);
+
+    return path !== input.livePages.get(input.pageId);
+  } catch (error) {
+    if (
+      error instanceof ParentPageRequiredError ||
+      error instanceof PageAddressRefusalError
+    ) {
+      return true;
+    }
+
+    throw error;
+  }
+}
+
+export async function refusedAddressAdvice(
+  input: AddressInput,
+  refusal: PageAddressRefusalError,
+): Promise<string> {
+  const parentId = idOf(input.page?.parentPage)?.toLowerCase();
+
+  const parent = parentId ? await readDraftParent(input, parentId) : undefined;
+
+  return parentId &&
+    isJsonBodyRecord(parent) &&
+    isString(parent.title) &&
+    (await hasUnpublishedAddress({ ...input, pageId: parentId, page: parent }))
+    ? `Publish “${parent.title}” first.`
+    : refusal.advice;
+}
+
+export async function publicationAddresses(
+  input: AddressInput & {
+    navigation?: JsonBodyObject | null;
+    ownHosts?: ReadonlySet<string>;
+  },
+  plan?: Awaited<ReturnType<typeof plannedPageAddress>>,
+) {
+  const { session, siteId, livePages, pageId, page, navigation, ownHosts } =
+    input;
+
+  const { path, parentPath } = plan ?? (await plannedPageAddress(input));
   const current = pageId ? livePages.get(pageId) : undefined;
   const livePaths = new Set(livePages.values());
 
@@ -65,56 +165,38 @@ export async function publicationAddresses(input: {
   );
 
   for (const href of addresses) {
-    const path = readLinkedPageAddress(href, linkedHosts.siteHosts);
+    const linkedPath = readLinkedPageAddress(href, linkedHosts.siteHosts);
 
-    if (path && path === current) {
+    if (linkedPath && linkedPath === current) {
       ownLinks.push(href);
-    } else if (path && !livePaths.has(path)) {
-      paths.set(href, path);
+    } else if (linkedPath && !livePaths.has(linkedPath)) {
+      paths.set(href, linkedPath);
     }
   }
 
   const lookup =
-    paths.size > 0 || (parentId && !parentPath && current)
+    paths.size > 0
       ? await readSitePageLinks(session.client, {
           tenantId: session.tenantId,
           siteId,
           pageId,
-          parentId,
+          parentId: idOf(page?.parentPage)?.toLowerCase(),
           paths: [...new Set(paths.values())],
         })
       : undefined;
 
-  if (
-    parentId &&
-    !parentPath &&
-    current &&
-    lookup?.unchangedParent &&
-    current.slice(current.lastIndexOf("/") + 1) === page?.slug
-  ) {
-    parentPath = current.slice(0, current.lastIndexOf("/"));
-  }
+  const isReturning =
+    Boolean(pageId) &&
+    !current &&
+    path !== undefined &&
+    (page?.family === undefined ||
+      page.family === "standard" ||
+      page.family === "article");
 
-  if (parentId && (!parentPath || parentPath === "/")) {
-    const [parent] = await find(req, {
-      collection: "pages",
-      draft: true,
-      limit: 1,
-      where: {
-        and: [{ site: { equals: siteId } }, { id: { equals: parentId } }],
-      },
-    });
-
-    throw new ParentPageRequiredError(
-      isString(parent?.title)
-        ? `Publish “${parent.title}” first.`
-        : "Choose a parent page on this website.",
-    );
-  }
-
-  const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
   const links = new Map<string, string>();
   const menuLinks = new Map<string, string>();
+  const redirects = new Set<string>();
+  const replacedMenuPaths = new Set<string>();
 
   const lead = (href: string, destination: string | undefined) => {
     const trimmed = href.trim();
@@ -137,9 +219,25 @@ export async function publicationAddresses(input: {
   };
 
   for (const [href, spelling] of paths) {
-    const destination = lookup?.links[spelling];
-    const isThisPage = destination !== undefined && destination === current;
-    lead(href, isThisPage ? (path ?? destination) : destination);
+    const own = isReturning ? lookup?.returning.get(spelling) : undefined;
+    const kind = own ?? lookup?.redirects.get(spelling);
+    const found = lookup?.links[spelling];
+
+    const isThisPage =
+      own !== undefined || (found !== undefined && found === current);
+
+    const destination = isThisPage ? (path ?? found) : found;
+
+    if (kind !== "repair" && kind !== "replacement") {
+      lead(href, destination);
+      continue;
+    }
+
+    if (!page && kind === "replacement") {
+      replacedMenuPaths.add(spelling);
+    } else if (!page || destination !== "/") {
+      redirects.add(spelling);
+    }
   }
 
   if (current !== "/" && path !== current) {
@@ -155,5 +253,7 @@ export async function publicationAddresses(input: {
     page,
     oldLinks: links,
     oldMenuLinks: menuLinks,
+    redirects,
+    replacedMenuPaths,
   };
 }

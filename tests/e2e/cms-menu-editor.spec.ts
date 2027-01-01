@@ -6,27 +6,23 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
+import { waitForHydratedControl } from "./helpers/auth-mail";
 import { TENANTS } from "./helpers/tenant-address";
 import {
+  chooseSecondWebsite,
   signInAs,
+  siteOf,
   switchOrganization,
   writeHeaders,
   NO_IDLE_CONNECTION,
 } from "./helpers/web-studio";
+import { storedMenuItems } from "./helpers/web-studio-records";
 
 import type { Browser, Locator, Page, TestInfo } from "@playwright/test";
 
 const root = `${adminBaseURL}/web-studio`;
 const menus = `${root}/collections/navigation`;
 const created = z.object({ doc: z.object({ id: z.guid() }) });
-
-const sites = z.object({
-  sites: z.array(z.object({ id: z.guid(), label: z.string() })),
-});
-
-const savedMenus = z.object({
-  docs: z.array(z.object({ site: z.guid(), purpose: z.string() })),
-});
 
 const placement = z
   .object({ id: z.guid(), live: z.boolean().nullable() })
@@ -76,17 +72,17 @@ async function capture(
   ).toEqual([]);
 }
 
-async function newMenu(
-  page: Page,
-  siteName: string,
-  title: string,
-  footer = false,
-) {
+async function newMenu(page: Page, title: string, footer = false) {
   await page.goto(`${menus}/create`);
-  const site = page.getByRole("combobox", { name: "Site", exact: true });
-  await site.pressSequentially(siteName);
-  await site.press("Enter");
-  await expect(page.getByText(siteName, { exact: true })).toBeVisible();
+  await expect(
+    page
+      .locator("[data-web-studio-shell] > header")
+      .getByText("Site 2", { exact: true }),
+  ).toBeVisible();
+
+  const name = page.getByRole("textbox", { name: /^Label/ }).first();
+  await waitForHydratedControl(name);
+  await expect(button(builder(page), "Add link")).toBeEnabled();
 
   if (footer) {
     const purpose = page.getByRole("combobox", { name: "Menu", exact: true });
@@ -95,10 +91,9 @@ async function newMenu(
     await expect(page.getByText("Footer menu", { exact: true })).toBeVisible();
   }
 
-  await page
-    .getByRole("textbox", { name: /^Label/ })
-    .first()
-    .pressSequentially(title);
+  await name.click();
+  await name.pressSequentially(title);
+  await expect(name).toHaveValue(title);
 }
 
 async function addLink(
@@ -301,6 +296,7 @@ async function checkLockedShortcut(
       TENANTS.second,
       "/web-studio/collections/navigation",
     );
+    await chooseSecondWebsite(other, adminBaseURL);
     await label(row(page, "Home")).fill("Home page");
     await expect
       .poll(async () => {
@@ -345,6 +341,26 @@ async function checkLockedShortcut(
   }
 }
 
+async function createWelcome(page: Page, title: string, slug: string) {
+  const response = await page.request.post(`${root}/api/pages?draft=true`, {
+    headers: {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    },
+    data: {
+      site: await siteOf(page, adminBaseURL),
+      title,
+      slug,
+      family: "standard",
+      _status: "draft",
+    },
+  });
+
+  expect(response.status(), await response.text()).toBe(201);
+
+  return created.parse(await response.json()).doc.id;
+}
+
 test.describe.configure({ mode: "default" });
 
 for (const width of [390, 820, 1440]) {
@@ -370,54 +386,15 @@ for (const width of [390, 820, 1440]) {
         "/web-studio/collections/navigation",
       );
 
-      const websites = sites.parse(
-        await (await page.request.get(`${root}/api/web-studio/sites`)).json(),
-      ).sites;
+      const slug = `welcome-${stamp}`;
+      ids.push(await createWelcome(page, title, slug));
+      await chooseSecondWebsite(page, adminBaseURL);
+      ids.push(await createWelcome(page, title, slug));
 
-      const existing = savedMenus.parse(
-        await (await page.request.get(`${root}/api/navigation?depth=0`)).json(),
-      ).docs;
-
-      const website = sites.shape.sites.element.parse(
-        websites.find(
-          (site) =>
-            !existing.some(
-              (menu) => menu.site === site.id && menu.purpose === "primary",
-            ),
-        ),
-      );
-
-      for (const site of [
-        website,
-        ...websites.filter((item) => item.id !== website.id),
-      ]) {
-        const response = await page.request.post(
-          `${root}/api/pages?draft=true`,
-          {
-            headers: {
-              ...(await writeHeaders(page, adminBaseURL)),
-              ...NO_IDLE_CONNECTION,
-            },
-            data: {
-              site: site.id,
-              title,
-              slug: `welcome-${stamp}`,
-              family: "standard",
-              _status: "draft",
-            },
-          },
-        );
-
-        expect(response.status(), await response.text()).toBe(201);
-        const { doc } = created.parse(await response.json());
-
-        ids.push(doc.id);
-      }
-
-      const pageId = z.guid().parse(ids[0]);
-      await newMenu(page, website.label, names[0]);
+      const pageId = z.guid().parse(ids[1]);
+      await newMenu(page, names[0]);
       const main = await editMain(page, info);
-      await newMenu(page, website.label, names[1], true);
+      await newMenu(page, names[1], true);
       await addLink(page, "Home", "Home");
       await expect(
         builder(page).getByRole("checkbox", { name: "Show as a button" }),
@@ -467,34 +444,24 @@ for (const width of [390, 820, 1440]) {
         "positions",
         '[aria-label="Where visitors find this page"]',
       );
+
       await card
         .getByRole("link", { name: "Add to a menu — Footer menu" })
         .press("Enter");
       await expect(page).toHaveURL(`${menus}/${footer}`);
-      await expect(
-        page.getByRole("combobox", { name: /^(Site|Menu)$/ }),
-      ).toHaveCount(0);
       await expect(label(row(page, title))).toBeFocused();
       await expect(
         row(page, title).getByText(/This page isn’t live/),
       ).toBeVisible();
+      await expect(button(page, "Save")).toBeEnabled();
 
-      const draft = async () =>
-        z
-          .object({
-            items: z.array(
-              z.object({
-                page: z.guid().nullable(),
-                label: z.string(),
-                id: z.string(),
-              }),
-            ),
-          })
-          .parse(
-            await (
-              await page.request.get(`${root}/api/navigation/${footer}?depth=0`)
-            ).json(),
-          ).items;
+      const websiteOrMenu = page.getByRole("combobox", {
+        name: /^(Website|Menu)$/,
+      });
+
+      await expect(websiteOrMenu).toHaveCount(0);
+
+      const draft = () => storedMenuItems(footer);
 
       expect(await draft()).toHaveLength(1);
       await button(page, "Save").press("Enter");
@@ -546,6 +513,7 @@ for (const width of [390, 820, 1440]) {
       await expect
         .poll(draft)
         .toEqual([saved[0], { ...saved[1], label: nextTitle }]);
+      await expect(websiteOrMenu).toHaveCount(0);
     } finally {
       await db.query(
         "delete from cms.save_receipts where tenant=$2 and (document_id=any($1::uuid[]) or document_id in (select id from cms.navigation where label=any($3::text[]) and tenant=$2))",

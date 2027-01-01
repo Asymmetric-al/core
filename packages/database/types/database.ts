@@ -225,6 +225,10 @@ export interface SiteFunctions {
     Args: { p_host: string; p_path: string; p_release_id: string };
     Returns: { body: unknown }[];
   };
+  read_public_page_trail: {
+    Args: { p_host: string; p_path: string };
+    Returns: { path: string; title: string }[];
+  };
   read_public_worker_frame: {
     Args: { p_host: string; p_path: string; p_release_id: string };
     Returns: {

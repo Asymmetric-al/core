@@ -4,12 +4,15 @@ import { cn } from "@asym/ui/lib/utils";
 import {
   DeleteMany,
   EditMany,
+  toast,
   useListQuery,
   useSelection,
 } from "@payloadcms/ui";
+import { combineWhereConstraints } from "payload/shared";
 import { z } from "zod";
 
-import { isNumber, isString } from "../../../../../../lib/value-guards";
+import { isString } from "../../../../../../lib/value-guards";
+import { separateFilterGroups } from "../../../../../cms/tenancy/filter-groups";
 import styles from "./grid-bulk-actions.module.css";
 
 import type { ClientCollectionConfig } from "payload";
@@ -37,27 +40,9 @@ export type GridBulkOptions = {
 const allAvailableSchema = z.literal("allAvailable");
 
 const deleteManyEntrySchema = z.object({
-  deletedCount: z.number().optional().catch(undefined),
+  deletedCount: z.number().nonnegative(),
+  errors: z.array(z.unknown()).nullable(),
 });
-
-const deleteManyOutcomeSchema = z.record(
-  z.string(),
-  deleteManyEntrySchema.optional().catch(undefined),
-);
-
-type DeleteManyOutcome = z.infer<typeof deleteManyOutcomeSchema>;
-
-function sumDeletedCount(outcome: DeleteManyOutcome): number {
-  let deletedTotal = 0;
-
-  for (const entry of Object.values(outcome)) {
-    if (entry && isNumber(entry.deletedCount) && entry.deletedCount > 0) {
-      deletedTotal += entry.deletedCount;
-    }
-  }
-
-  return deletedTotal;
-}
 
 export function GridBulkActions({
   bulk,
@@ -68,7 +53,7 @@ export function GridBulkActions({
 }) {
   const { count, selectAll, selectedIDs, toggleAll } = useSelection();
   const { query } = useListQuery();
-  const where = query?.where ?? undefined;
+  const where = query?.where ? separateFilterGroups(query.where) : undefined;
   const search = isString(query?.search) ? query.search : undefined;
   const allAvailable = allAvailableSchema.safeParse(selectAll).success;
   const clearSelection = () => toggleAll();
@@ -76,6 +61,17 @@ export function GridBulkActions({
   const canDelete = Boolean(
     bulk.hasDeletePermission || bulk.hasTrashPermission,
   );
+
+  if (!allAvailable && selectedIDs.length === 0) {
+    return null;
+  }
+
+  const deleteByFilter = allAvailable || Boolean(where);
+
+  const deleteWhere =
+    allAvailable || !where
+      ? where
+      : combineWhereConstraints([{ id: { in: selectedIDs } }, where]);
 
   const shared = {
     collection: bulk.collection,
@@ -109,10 +105,22 @@ export function GridBulkActions({
         >
           <DeleteMany
             afterDelete={(result) => {
-              const parsed = deleteManyOutcomeSchema.safeParse(result);
+              const parsed = deleteManyEntrySchema.safeParse(
+                result[bulk.collection.slug],
+              );
 
-              if (!parsed.success || sumDeletedCount(parsed.data) === 0) {
+              if (!parsed.success) {
                 return;
+              }
+
+              if (parsed.data.deletedCount === 0) {
+                if ((parsed.data.errors?.length ?? 0) > 0) {
+                  return;
+                }
+
+                toast.info(
+                  "Nothing was deleted. The selected records no longer match this list.",
+                );
               }
 
               clearSelection();
@@ -123,14 +131,14 @@ export function GridBulkActions({
             search={search}
             selections={{
               [bulk.collection.slug]: {
-                all: allAvailable,
-                ids: allAvailable ? [] : selectedIDs,
+                all: deleteByFilter,
+                ids: deleteByFilter ? [] : selectedIDs,
                 totalCount: allAvailable ? count : selectedIDs.length,
               },
             }}
             trash={Boolean(bulk.collection.trash)}
             viewType="list"
-            where={where}
+            where={deleteWhere}
           />
         </span>
       ) : null}

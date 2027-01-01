@@ -25,6 +25,7 @@ export type ReleaseStanding = {
 type LivePage = {
   status: "live";
   reach: "listed" | "link_only";
+  path?: string | null;
   sourceVersionId: string;
   sourceUpdatedAt: string;
   visibility: PageVisibility;
@@ -139,13 +140,14 @@ export async function readReleaseStandings(
 
 export async function readLivePageVisibility(
   client: PublishReadClient,
-  input: { tenantId: string; locale: string },
+  input: { tenantId: string; siteId: string; locale: string },
 ): Promise<Map<string, PageVisibility> | null> {
   const heads = await client
     .from("site_release_heads")
     .select("doc_id, release_id", { count: "exact" })
     .eq("tenant_id", input.tenantId)
     .eq("doc_kind", "page")
+    .eq("site_id", input.siteId)
     .eq("locale", input.locale)
     .eq("status", "live");
 
@@ -178,11 +180,12 @@ const safetyWithdrawals = z.array(
 
 export async function readSafetyWithdrawals(
   client: PublishReadClient,
-  input: { locale: string },
+  input: { siteId: string; locale: string },
 ) {
   const rows = await readAllPages((from, to) =>
     client
       .rpc("site_pages_withdrawn_for_safety")
+      .eq("site_id", input.siteId)
       .eq("locale", input.locale)
       .order("withdrawn_at", { ascending: false })
       .order("doc_id")
@@ -195,7 +198,7 @@ export async function readSafetyWithdrawals(
 
 export async function readWithdrawnPageIds(
   client: PublishReadClient,
-  input: { tenantId: string; locale: string },
+  input: { tenantId: string; siteId: string; locale: string },
 ): Promise<string[] | null> {
   const heads = await readAllPages((from, to) =>
     client
@@ -203,6 +206,7 @@ export async function readWithdrawnPageIds(
       .select("doc_id")
       .eq("tenant_id", input.tenantId)
       .eq("doc_kind", "page")
+      .eq("site_id", input.siteId)
       .eq("locale", input.locale)
       .eq("status", "withdrawn")
       .order("id")
@@ -227,7 +231,7 @@ export async function readPagePublicationHeads(
 
   const headRes = await client
     .from("site_release_heads")
-    .select("doc_id, status, release_id, withdrawal_cause")
+    .select("doc_id, status, path, release_id, withdrawal_cause")
     .eq("tenant_id", input.tenantId)
     .eq("doc_kind", "page")
     .eq("locale", input.locale)
@@ -297,7 +301,10 @@ export async function readPagePublicationHeads(
         return { ok: false };
       }
 
-      value.set(id, release);
+      value.set(id, {
+        ...release,
+        path: head.path ?? null,
+      });
       continue;
     }
 
