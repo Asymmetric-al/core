@@ -1410,45 +1410,127 @@ test("explains a newer save and offers recovery inside the menu comparison", asy
   expect(screen.getByRole("dialog", { name: "Compare changes" })).toBeTruthy();
 });
 
-test("announces a menu restore refused because editing moved to another tab", async () => {
-  const dialog = await openMenuVersion();
-  network.answers.push(
-    failed(409, {
-      errors: [
-        {
-          message: "Editing moved",
-          data: {
-            ...stale,
-            collection: "navigation",
-            code: "editing_moved",
-            savedAt: OPENED,
-          },
-        },
-      ],
-    }),
-  );
-  await restoreMenu();
-  const warning = dialog.getByRole("alert");
-  expect(warning.textContent).toContain("another tab");
-  expect(warning.textContent).toMatch(/close .*take over editing/i);
-  expect(dialog.queryByText(/another editor/i)).toBeNull();
-  expect(network.saves).toHaveLength(1);
+const menuLock = {
+  id: VERSION,
+  document: { relationTo: "navigation", value: DOC },
+  editorGeneration: 1,
+  anotherTab: true,
+};
+
+const movedMenu = failed(409, {
+  errors: [
+    {
+      message: "Editing moved",
+      data: {
+        ...stale,
+        collection: "navigation",
+        code: "editing_moved",
+        savedAt: OPENED,
+      },
+    },
+  ],
 });
 
-test("explains an existing menu lock in the same person's other tab", async () => {
-  menuAnswers();
-  const history = network.session;
-  network.session = (pathname, headers) =>
-    pathname.endsWith("/payload-locked-documents")
-      ? Response.json({ docs: [{ id: VERSION, anotherTab: true }] })
-      : history(pathname, headers);
-  await openStudioEditor({ collection: "navigation" });
-  await pass(100);
+async function expectMenuBlocked(reason: RegExp) {
   fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
   await pass(100);
   const dialog = screen.getByRole("dialog", { name: "Menu history" });
-  expect(dialog.textContent).toContain("another tab");
-  expect(dialog.textContent).not.toMatch(/another editor/i);
+  expect(dialog.textContent).toMatch(reason);
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /^Compare Old menu/ }),
+  );
+  await pass(100);
+  expect(
+    screen
+      .getByRole("button", { name: "Restore as a new draft" })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+}
+
+test.each(["empty", "unavailable", "own tab"])(
+  "announces a menu restore refused after editing moved with an %s lock list",
+  async (list) => {
+    const dialog = await openMenuVersion();
+    network.session = () =>
+      Response.json(
+        { docs: list === "own tab" ? [menuLock] : [] },
+        { status: list === "unavailable" ? 503 : 200 },
+      );
+    network.answers.push(movedMenu);
+    await restoreMenu();
+    const warning = dialog.getByRole("alert");
+    expect(warning.textContent).toContain("another tab");
+    const button = list === "own tab" ? "Take over editing" : "Reload";
+    expect(warning.textContent?.toLowerCase()).toContain(button.toLowerCase());
+    expect(dialog.queryByText(/another editor/i)).toBeNull();
+    expect(network.saves).toHaveLength(1);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await pass(150);
+    expect(screen.getByRole("button", { name: button })).toBeTruthy();
+  },
+);
+
+test.each(["locked", "moved"])(
+  "explains that another person holds a menu after Save reports %s",
+  async (answer) => {
+    menuAnswers();
+    await openStudioEditor({ collection: "navigation", locking: true });
+    const history = network.session;
+    network.session = (pathname, headers) =>
+      pathname.endsWith("/payload-locked-documents")
+        ? Response.json({
+            docs: [
+              { ...menuLock, anotherTab: false, user: { value: VERSION } },
+            ],
+          })
+        : history(pathname, headers);
+    type("label", "My menu");
+    await pass(100);
+    network.answers.push(answer === "locked" ? failed(423) : movedMenu);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(350);
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    await expectMenuBlocked(/another editor.*reload/i);
+  },
+);
+
+test.each([
+  "existing menu lock",
+  "refused menu takeover",
+  "lost menu takeover",
+])("explains the %s in the same person's other tab", async (scenario) => {
+  menuAnswers();
+  const history = network.session;
+  network.session = (pathname, headers) => {
+    if (pathname.endsWith("/payload-locked-documents")) {
+      return Response.json({ docs: [menuLock] });
+    }
+
+    if (pathname.endsWith(`/payload-locked-documents/${VERSION}`)) {
+      if (scenario === "lost menu takeover") {
+        throw new TypeError("Disconnected");
+      }
+
+      return Response.json({}, { status: 409 });
+    }
+
+    return history(pathname, headers);
+  };
+
+  await openStudioEditor({ collection: "navigation" });
+  await pass(100);
+
+  if (scenario === "existing menu lock") {
+    await expectMenuBlocked(/another tab.*take over editing/i);
+
+    return;
+  }
+
+  fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
+  await pass(150);
+  expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  await expectMenuBlocked(/couldn’t confirm.*reload/i);
 });
 
 test.each(["another editor", "unsaved changes"])(
@@ -1464,11 +1546,8 @@ test.each(["another editor", "unsaved changes"])(
       type("label", "My menu");
     }
 
-    fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
-    await pass(100);
-    expect(screen.getByRole("dialog").textContent?.toLowerCase()).toContain(
-      reason,
-    );
+    await expectMenuBlocked(new RegExp(reason, "i"));
+    expect(network.saves).toHaveLength(0);
   },
 );
 

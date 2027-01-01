@@ -639,57 +639,64 @@ export function PageHistory() {
 
 type MenuStatus = {
   id: string;
-  conflict: boolean;
-  otherTab: boolean;
+  conflict?: "locked" | "editing_moved" | "stale_document";
+  takeoverFailed?: boolean;
+  otherTab: "takeover" | "reload" | null;
   locked: boolean;
+  formDisabled: boolean;
   modified: boolean;
   saving: boolean;
 };
 
-function menuAdvice({
-  conflict,
-  otherTab,
-  locked,
-  saving,
-  modified,
-}: MenuStatus) {
-  if (conflict) {
+function menuAdvice(status: MenuStatus) {
+  if (status.takeoverFailed) {
+    return "We couldn’t confirm who is editing this menu. Close this window and reload before restoring a version.";
+  }
+
+  if (status.conflict === "locked") {
+    return "Another editor is working on this menu. Compare your changes before you reload.";
+  }
+
+  if (status.locked) {
+    return "Another editor is working on this menu. Wait until they finish before restoring a version.";
+  }
+
+  if (status.conflict === "stale_document") {
     return "Compare your changes before reloading.";
   }
 
-  if (otherTab) {
-    return (
-      <span role="alert">
-        You’re editing this menu in another tab. Close this window and take over
-        editing to restore a version here.
-      </span>
-    );
+  if (status.otherTab === "takeover") {
+    return "You’re editing this menu in another tab. Close this window and take over editing to restore a version here.";
   }
 
-  if (saving) {
+  if (status.conflict === "editing_moved" || status.otherTab) {
+    return "Editing moved to another tab. Close this window and reload before restoring a version.";
+  }
+
+  if (status.saving) {
     return "Wait for the save to finish before restoring a version.";
   }
 
-  if (locked) {
-    return "Another editor is working on this menu. Take over editing before restoring a version.";
-  }
-
-  if (modified) {
+  if (status.modified) {
     return "Save your unsaved changes before restoring a version.";
   }
 
-  return "Restoring a version creates a private draft. Visitors will still see the published menu.";
+  return status.formDisabled ? "This menu is read-only." : null;
 }
 
 export function MenuHistory(status: MenuStatus) {
-  const { id, conflict, locked, saving, modified } = status;
-  const disabled = status.otherTab || locked || modified || saving || conflict;
+  const { id } = status;
+  const advice = menuAdvice(status);
   const [version, setVersion] = useState<string>();
+  const [openedWithConflict, setOpenedWithConflict] = useState(false);
+  const moved = !openedWithConflict && status.conflict === "editing_moved";
 
   return (
     <Dialog
       onOpenChange={(open) => {
-        if (!open) {
+        if (open) {
+          setOpenedWithConflict(Boolean(status.conflict));
+        } else {
           setVersion(undefined);
         }
       }}
@@ -706,9 +713,13 @@ export function MenuHistory(status: MenuStatus) {
           <DialogTitle>
             {version ? "Compare versions" : "Menu history"}
           </DialogTitle>
-          <DialogDescription>{menuAdvice(status)}</DialogDescription>
+          <DialogDescription>
+            {(!moved && advice) ||
+              "Restoring a version creates a private draft. Visitors will still see the published menu."}
+          </DialogDescription>
         </DialogHeader>
-        {conflict ? (
+        {moved ? <p role="alert">{advice}</p> : null}
+        {status.conflict === "stale_document" ? (
           <div role="alert" className="flex flex-wrap items-center gap-2">
             <p>
               A newer version of this menu was saved. Reload before restoring.
@@ -727,7 +738,7 @@ export function MenuHistory(status: MenuStatus) {
           id={id}
           version={version}
           select={setVersion}
-          disabled={disabled}
+          disabled={Boolean(advice)}
         />
       </DialogContent>
     </Dialog>

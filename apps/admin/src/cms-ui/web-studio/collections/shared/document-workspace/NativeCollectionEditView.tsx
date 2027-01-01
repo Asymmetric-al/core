@@ -66,6 +66,7 @@ import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { MenuHistory } from "../../../pages/document/PageHistory";
 import { LockedDocumentFields } from "./locked-document-fields";
+import type { OtherTabAction } from "./other-editing-tab";
 import { OtherEditingTab, useDocumentTakeover } from "./other-editing-tab";
 import { OldAddresses } from "./old-addresses";
 import {
@@ -927,7 +928,7 @@ function NoPayloadPublishButton() {
  */
 function NativeDocumentFormBridge({
   lockTarget,
-  readOnly,
+  otherTab,
   setReadOnly,
   documentTextRef,
   model,
@@ -943,8 +944,8 @@ function NativeDocumentFormBridge({
   studioConfig,
 }: {
   lockTarget: HTMLDivElement | null;
-  readOnly: boolean;
-  setReadOnly: (value: boolean) => void;
+  otherTab: OtherTabAction;
+  setReadOnly: (value: OtherTabAction) => void;
   documentTextRef: RefObject<DocumentText>;
   model: NativeCollectionEditModel;
   previewSupported: boolean;
@@ -1256,16 +1257,11 @@ function NativeDocumentFormBridge({
             <MenuHistory
               key={documentId}
               id={documentId}
-              conflict={loadedSave?.conflict?.code === "stale_document"}
-              otherTab={
-                loadedSave?.conflict?.code === "editing_moved" ||
-                (readOnly && !isLockedByAnother && !loadedSave?.takeoverFailed)
-              }
-              locked={
-                isLockedByAnother ||
-                formDisabled ||
-                Boolean(loadedSave?.takeoverFailed)
-              }
+              conflict={loadedSave?.conflict?.code}
+              takeoverFailed={loadedSave?.takeoverFailed}
+              otherTab={otherTab}
+              locked={isLockedByAnother}
+              formDisabled={formDisabled}
               modified={modified}
               saving={
                 processing ||
@@ -1387,7 +1383,7 @@ function NativeCollectionEditor({
   );
 
   const [lockTarget, setLockTarget] = useState<HTMLDivElement | null>(null);
-  const [otherTab, setReadOnly] = useState(false);
+  const [otherTab, setReadOnly] = useState<OtherTabAction>(null);
   const takeover = useDocumentTakeover();
 
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
@@ -1401,7 +1397,7 @@ function NativeCollectionEditor({
   const documentId = documentIdFromData(documentData);
 
   const readOnly =
-    otherTab ||
+    otherTab !== null ||
     (conflict?.code === "locked" &&
       conflict.id === documentId &&
       conflict.collection === studioCollection) ||
@@ -1677,7 +1673,7 @@ function NativeCollectionEditor({
                   BeforeDocumentControls={
                     <NativeDocumentFormBridge
                       lockTarget={lockTarget}
-                      readOnly={readOnly}
+                      otherTab={otherTab}
                       setReadOnly={setReadOnly}
                       adviceTarget={adviceTarget}
                       documentTextRef={documentTextRef}

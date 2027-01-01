@@ -182,6 +182,8 @@ export function useDocumentTakeover() {
   return { capture, taken };
 }
 
+export type OtherTabAction = "takeover" | "reload" | null;
+
 export function OtherEditingTab({
   collection,
   displaced,
@@ -194,7 +196,7 @@ export function OtherEditingTab({
   displaced: boolean;
   openedAt: string | null;
   failed?: boolean;
-  setReadOnly: (value: boolean) => void;
+  setReadOnly: (value: OtherTabAction) => void;
   id: string;
 }) {
   const { formRef, setDisabled } = useForm();
@@ -241,20 +243,21 @@ export function OtherEditingTab({
   const ownTab = row?.anotherTab && (!row.user || row.user.value === user?.id);
   const lock = ownTab && (state !== "taken" || displaced) ? row : null;
   const blocked = Boolean(lock) || Boolean(failed) || displaced;
+  const canTakeOver = lock && !failed && state !== "failed";
 
   useEffect(() => {
     if (blocked) {
       setDisabled(true);
-      setReadOnly(true);
+      setReadOnly(canTakeOver ? "takeover" : "reload");
 
       return () => {
-        setReadOnly(false);
+        setReadOnly(null);
         setDisabled(false);
       };
     }
 
     return () => undefined;
-  }, [blocked, setDisabled, setReadOnly]);
+  }, [blocked, canTakeOver, setDisabled, setReadOnly]);
 
   useEffect(() => {
     if (state !== "taken" || blocked) {
