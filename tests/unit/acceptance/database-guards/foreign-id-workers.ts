@@ -864,6 +864,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "leave_out_held_import_row.membership_id": "staff membership",
     "leave_out_held_import_row.operation_id": null,
     "leave_out_held_import_row.record_id": "public.donors:party_id",
+    "login_address_at.mailbox": "private.donor_logins:mailbox",
     "login_link_epoch.user_id": "public.profiles:user_id",
     "login_recovery_unused.user_id": "public.profiles:user_id",
     "mail_delivery_claim.id": "receipt delivery",
@@ -922,6 +923,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "reissued_receipt_still_due.id": "receipt delivery",
     "release_contribution_refund_claim_locked.expected_updated_at":
       "public.contribution_refund_attempts:updated_at",
+    "reserve_donor_login.mailbox": "private.donor_logins:mailbox",
     "release_contribution_refund_claim_locked.idempotency_key":
       "public.contribution_refund_attempts:idempotency_key",
     "release_eve_engineering_monitor_lease.lease_token":
@@ -979,6 +981,11 @@ export const TENANT_ANCHORED_WORKERS = new Map<
       anchor: "p_tenant_id",
       liveCallerTenantSource:
         "Called only via readDonorAccountLabel in packages/api/src/identity/protected-links.ts from packages/api/src/auth/website-hand-off.ts using the server-resolved organization tenantId from the verified website hand-off",
+    },
+    "public.login_address_at": {
+      anchor: "p_tenant_id",
+      liveCallerTenantSource:
+        "loginAddressAt in packages/api/src/auth/sign-in.ts uses the resolved donor account host after checking membership. Recovery in auth/link-request.ts uses the resolved account, site or sole membership",
     },
     "public.mail_read_tenant_sender": {
       anchor: "p_tenant_id",
@@ -1044,12 +1051,14 @@ const WORKER_ANCHOR_OVERRIDES = new Map<string, string>([
     "public.record_staff_proof": "p_session_id",
     "public.release_contribution_refund_claim_locked": "p_idempotency_key",
     "public.request_eve_policy_approval": "p_actor_profile_id",
+    "public.reserve_donor_login": "p_site_id",
     "public.resolve_eve_shared_context_conflict": "p_resolution",
     "public.set_eve_admin_memory_auto_save": "p_actor_profile_id",
     "public.set_eve_release_safety_control": "p_actor_profile_id",
     "public.upsert_eve_engineering_finding": "p_run_id",
     "tenant_guard.confirm_payment_account_onboarding": "p_intent_id",
     "tenant_guard.issue_invitation_link": "p_invitation_selector",
+    "tenant_guard.reserve_donor_login": "p_site_id",
     "tenant_guard.signed_in_gift": "p_anchor",
     "tenant_guard.signed_in_recurring_gift": "p_anchor",
   }),
@@ -2143,6 +2152,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "inbound_email_route_to_support_hub.from_address": "sweep@example.test",
       "issue_registration_link.selector": "a".repeat(43),
       "issue_sign_in.selector": "b".repeat(43),
+      "reserve_donor_login.link_selector": null,
       "mail_delivery_defer_target_anchored.reason": "recipient_invalid",
       "mail_delivery_receipt_request_anchored.failure_code":
         "recipient_invalid",
@@ -2993,7 +3003,7 @@ export async function prepareWorkerRows(sweep: Sweep) {
     organization.rows.set("recipient auth email", { email: recipientEmail });
 
     const donorAuthRows = await db.query(
-      "SELECT email FROM auth.users WHERE id = $1",
+      "SELECT private.login_mailbox($1) AS email",
       [organization.donor.user],
     );
 
@@ -4360,6 +4370,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.bind_sign_in": setupSignInLink("redeemed"),
     "public.issue_sign_in": setupDonorAccountZone,
     "public.redeem_sign_in": setupSignInLink("issued"),
+    "public.reserve_donor_login": setupDonorAccountZone,
     "public.release_sign_in": setupSignInLink("redeemed"),
     "public.issue_account_claim_after_link": setupIssueAccountClaimAfterLink,
     "public.issue_registration_link": setupUnconfirmedRecipient,
@@ -4499,6 +4510,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "tenant_guard.bind_sign_in": setupSignInLink("redeemed"),
     "tenant_guard.issue_sign_in": setupDonorAccountZone,
     "tenant_guard.redeem_sign_in": setupSignInLink("issued"),
+    "tenant_guard.reserve_donor_login": setupDonorAccountZone,
     "tenant_guard.release_sign_in": setupSignInLink("redeemed"),
     "tenant_guard.issue_account_claim_after_link":
       setupIssueAccountClaimAfterLink,

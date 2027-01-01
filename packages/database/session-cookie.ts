@@ -15,6 +15,8 @@ export const SESSION_CACHE_HEADERS = {
 
 const HOST_PREFIX = "__Host-";
 const SIGNAL = "asym-session";
+const OWN_ADDRESS_SIGNAL = "session-mark";
+const OWN_ADDRESS_MARK = /^(?:__Host-)?session-mark(?:-end|-out)?$/;
 const SIGNAL_SALT = "asym-session-signal:";
 const LIFETIME_SECONDS = 400 * 24 * 60 * 60;
 
@@ -100,6 +102,14 @@ export function isLoopbackHost(host: string): boolean {
   );
 }
 
+function isOwnDonorAddress(host: string, zone: string | undefined): boolean {
+  const parent = hostnameOf(zone ?? "");
+
+  return (
+    parent !== "" && hostnameOf(host).replace(/\.$/, "").endsWith(`.${parent}`)
+  );
+}
+
 function projectRef(url: string): string | null {
   try {
     return new URL(url).hostname.split(".")[0] || null;
@@ -132,11 +142,15 @@ export function sessionCookiePolicy(
   const prefix = secure ? HOST_PREFIX : "";
   const name = `${prefix}sb-${ref}-auth-token`;
 
+  const signal = isOwnDonorAddress(origin.host, env.DONOR_ACCOUNT_ZONE)
+    ? OWN_ADDRESS_SIGNAL
+    : SIGNAL;
+
   return {
     secure,
     name,
     verifierName: `${name}-code-verifier`,
-    signalName: `${prefix}${SIGNAL}`,
+    signalName: `${prefix}${signal}`,
   };
 }
 
@@ -167,7 +181,12 @@ export function sessionCookiePolicyForRequest(
   return sessionCookiePolicyForHeaders(request.headers, address, options);
 }
 
-export function browserSessionCookiePolicy(): SessionCookiePolicy | null {
+export const isOwnAddressMark = ({ name }: { name: string }): boolean =>
+  OWN_ADDRESS_MARK.test(name);
+
+export function browserSessionCookiePolicy(
+  cookies: readonly { name: string }[] = [],
+): SessionCookiePolicy | null {
   const browser: typeof globalThis & {
     location?: { protocol: string; host: string };
   } = globalThis;
@@ -178,10 +197,21 @@ export function browserSessionCookiePolicy(): SessionCookiePolicy | null {
     return null;
   }
 
-  return sessionCookiePolicy(
+  const policy = sessionCookiePolicy(
     { protocol: place.protocol, host: place.host },
     { env: {} },
   );
+
+  if (policy === null) {
+    return null;
+  }
+
+  return cookies.some(isOwnAddressMark)
+    ? {
+        ...policy,
+        signalName: policy.signalName.replace(SIGNAL, OWN_ADDRESS_SIGNAL),
+      }
+    : policy;
 }
 
 function attributes(

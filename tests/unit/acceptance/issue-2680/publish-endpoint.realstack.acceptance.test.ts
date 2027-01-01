@@ -883,7 +883,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       });
     });
 
-    it("AL-1356: a page that moves together with its menu takes the links to its own address along, and links to Home stay", async () => {
+    it("AL-1356: a page that moves together with its menu takes the links to its own addresses along each time, and links to Home stay", async () => {
       const siteId = randomUUID();
       const host = `${siteId}.example.org`;
 
@@ -943,69 +943,80 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         { label: "Team", href: `https://${host}/camp/team` },
       ]);
 
-      await s.service.serviceUpdate(s.payload, {
-        collection: "pages",
-        draft: true,
-        id: camp.id,
-        data: {
-          slug: "summer",
-          layout: [
-            {
-              blockType: "call-to-action",
-              headline: "Map",
-              buttonLabel: "Open",
-              buttonHref: "/camp#map",
-            },
-          ],
-        },
-      });
-
       const { webStudioPageBranchEndpoint } =
         await import("../../../../apps/admin/src/cms/publish-endpoints");
 
-      const review = await webStudioPageBranchEndpoint.handler(
-        await publishRequest(
-          new Request(
-            `https://admin.example.org/web-studio/api/web-studio/page-branch?siteId=${siteId}&docId=${camp.id}`,
-            { headers: { cookie: "sb-test-user=pub-a" } },
-          ),
-        ),
-      );
-
-      const moved = await publish(camp, {
-        requestKey: randomUUID(),
-        expected: { pageReleaseId: camp.releaseId, navigationReleaseId: null },
-        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
-        branchDigest: readText(readColumn(await review.json(), "digest")),
-      });
-
-      const stored = await s.admin.query(
-        `select page.body#>>'{blocks,0,buttonHref}' as button,
-                (select jsonb_agg(jsonb_build_array(link->>'href', link->>'pageId') order by place)
-                   from jsonb_array_elements(menu.body->'items') with ordinality as items(link, place)) as links,
-                (select jsonb_agg(link->>'href' order by place)
-                   from public.read_public_site($3) as site
-                  cross join lateral jsonb_array_elements(site.navigation->'items') with ordinality as items(link, place)) as shown
-           from public.site_releases as page, public.site_releases as menu
-          where page.id = $1 and menu.id = $2`,
-        [moved.pageReleaseId, moved.navigationReleaseId, host],
-      );
-
-      expect(stored.rows).toEqual([
+      const layout = [
         {
-          button: "/summer#map",
-          links: [
-            [`https://${host}/`, null],
-            [`https://${host}/summer?from=menu#dates`, camp.id],
-            [`https://${host}/camp/team`, team.id],
-          ],
-          shown: [
-            `https://${host}/`,
-            `https://${host}/summer?from=menu#dates`,
-            `https://${host}/summer/team`,
-          ],
+          blockType: "call-to-action",
+          headline: "Map",
+          buttonLabel: "Open",
+          buttonHref: "/camp#map",
         },
-      ]);
+      ];
+
+      let live: JsonBodyObject = {
+        pageReleaseId: camp.releaseId,
+        navigationReleaseId: null,
+      };
+
+      for (const slug of ["summer", "winter"]) {
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id: camp.id,
+          data: { slug, layout },
+        });
+
+        const review = await webStudioPageBranchEndpoint.handler(
+          await publishRequest(
+            new Request(
+              `https://admin.example.org/web-studio/api/web-studio/page-branch?siteId=${siteId}&docId=${camp.id}`,
+              { headers: { cookie: "sb-test-user=pub-a" } },
+            ),
+          ),
+        );
+
+        const moved = await publish(camp, {
+          requestKey: randomUUID(),
+          expected: live,
+          navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+          branchDigest: readText(readColumn(await review.json(), "digest")),
+        });
+
+        live = {
+          pageReleaseId: readText(moved.pageReleaseId),
+          navigationReleaseId: readText(moved.navigationReleaseId),
+        };
+
+        const stored = await s.admin.query(
+          `select page.body#>>'{blocks,0,buttonHref}' as button,
+                  (select jsonb_agg(jsonb_build_array(link->>'href', link->>'pageId') order by place)
+                     from jsonb_array_elements(menu.body->'items') with ordinality as items(link, place)) as links,
+                  (select jsonb_agg(link->>'href' order by place)
+                     from public.read_public_site($3) as site
+                    cross join lateral jsonb_array_elements(site.navigation->'items') with ordinality as items(link, place)) as shown
+             from public.site_releases as page, public.site_releases as menu
+            where page.id = $1 and menu.id = $2`,
+          [live.pageReleaseId, live.navigationReleaseId, host],
+        );
+
+        expect(stored.rows).toEqual([
+          {
+            button: `/${slug}#map`,
+            links: [
+              [`https://${host}/`, null],
+              [`https://${host}/${slug}?from=menu#dates`, camp.id],
+              [expect.stringMatching(/\/team$/), team.id],
+            ],
+            shown: [
+              `https://${host}/`,
+              `https://${host}/${slug}?from=menu#dates`,
+              `https://${host}/${slug}/team`,
+            ],
+          },
+        ]);
+      }
     });
 
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {

@@ -388,7 +388,7 @@ export function portalRequest() {
       ...(state.entry
         ? [
             state.arrival ??
-              `asym-entry-site=v1.${SITE}.${Buffer.from(state.entryReturn).toString("base64url")}`,
+              `${state.account ? "entry-site" : "asym-entry-site"}=v1.${SITE}.${Buffer.from(state.entryReturn).toString("base64url")}`,
           ]
         : []),
       ...state.cookies,

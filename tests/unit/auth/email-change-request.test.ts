@@ -39,6 +39,7 @@ vi.hoisted(() => {
 const unexpected: string[] = [];
 
 let signedInPerson: { id: string; email: string } | null = null;
+let ownMailbox: string | null = null;
 
 const h = vi.hoisted(() => ({
   check:
@@ -202,6 +203,16 @@ beforeEach(() => {
         signedInPerson
       ) {
         return Response.json(signedInPerson);
+      }
+
+      if (
+        senderRequest.url ===
+          "https://mail.example.test/rest/v1/rpc/own_login_mailbox" &&
+        senderRequest.headers.get("authorization") === `Bearer ${token}`
+      ) {
+        return ownMailbox === null
+          ? Response.json({}, { status: 500 })
+          : Response.json(ownMailbox);
       }
 
       if (
@@ -435,12 +446,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       "code",
       "CURRENT_PASSWORD_REFUSED",
     );
-    expect(h.check).toHaveBeenCalledWith(
-      expect.any(Request),
-      USER,
-      CURRENT,
-      "the current phrase",
-    );
+    expect(h.check).toHaveBeenCalledWith(expect.any(Request), {
+      subject: USER,
+      mailbox: CURRENT,
+      current: "the current phrase",
+      loginAddress: CURRENT,
+    });
     expect(requests.scheduled()).toEqual([]);
   });
 
@@ -984,6 +995,7 @@ describe("AL-2681 P3b-2a fix 1: a new address is one bare mailbox", () => {
       '"a"@example.com',
       "a(b)@example.com",
       "a\u0007b@example.com",
+      `${"d".repeat(32)}@donor-login.invalid`,
     ]) {
       const response = await change(newEmail);
       expect(response.status, newEmail).toBe(400);
@@ -1037,5 +1049,54 @@ describe("AL-2681 P3b-2a fix 2: the new address mailed is the address the change
     expect(
       h.send.mock.calls.map(([request]) => request.recipient.email),
     ).toEqual([CURRENT, "mixed@example.test"]);
+  });
+});
+
+describe("the address change of a donor with a separate login (AL-2671)", () => {
+  const LOGIN = `${"3".repeat(32)}@donor-login.invalid`;
+
+  const changeAsDonor = () =>
+    ask(
+      { currentPassword: "the current phrase", newEmail: "next@example.test" },
+      { "x-asym-role-class": "donor" },
+    );
+
+  beforeEach(() => {
+    signedInPerson = { id: USER, email: LOGIN };
+    h.context.mockResolvedValue(holding("donor"));
+  });
+
+  it("asks for the mailbox, checks the password at the login's address and mails the two mailboxes", async () => {
+    ownMailbox = CURRENT;
+    expect((await changeAsDonor()).status).toBe(200);
+    await runAfter();
+    expect(h.check).toHaveBeenCalledWith(expect.any(Request), {
+      subject: USER,
+      mailbox: CURRENT,
+      current: "the current phrase",
+      loginAddress: LOGIN,
+    });
+    expect(h.issue.mock.calls[0]?.[0]).toMatchObject({
+      currentEmail: CURRENT,
+      newEmail: "next@example.test",
+    });
+    expect(
+      h.send.mock.calls.map(([request]) => request.recipient.email),
+    ).toEqual([CURRENT, "next@example.test"]);
+    expect(JSON.stringify(h.send.mock.calls)).not.toContain(LOGIN);
+  });
+
+  it("checks and mails nothing while the mailbox cannot be read", async () => {
+    ownMailbox = null;
+    const response = await changeAsDonor();
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
+      "EMAIL_CHANGE_UNAVAILABLE",
+    );
+    await runAfter();
+    expect(h.check).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
   });
 });

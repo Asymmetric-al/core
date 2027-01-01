@@ -1036,6 +1036,53 @@ function oneRow(data: readonly JsonObject[]): JsonObject | null {
 const canonicalId = (value: Json | undefined): string | null =>
   isString(value) && CANONICAL_ID.test(value) ? value : null;
 
+export async function readLoginAddress(
+  tenantId: string,
+  mailbox: string,
+): Promise<string> {
+  const address = text(
+    await callLinks("login_address_at", {
+      p_tenant_id: tenantId,
+      p_mailbox: mailbox,
+    }),
+  );
+
+  if (!address) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return address;
+}
+
+export type LoginAnchor =
+  | { readonly site: string }
+  | { readonly signInLink: string };
+
+export async function reserveDonorLogin(
+  anchor: LoginAnchor,
+  mailbox: string,
+): Promise<string | null> {
+  const row = oneRow(
+    await callLinks("reserve_donor_login", {
+      p_mailbox: mailbox,
+      p_site_id: "site" in anchor ? anchor.site : null,
+      p_link_selector: "signInLink" in anchor ? anchor.signInLink : null,
+    }),
+  );
+
+  if (!row) {
+    return null;
+  }
+
+  const address = text(row.login_address);
+
+  if (!address) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return address;
+}
+
 export async function readSoleRecoveryAssignment(
   email: string,
 ): Promise<{ membershipId: string; tenantId: string } | null> {

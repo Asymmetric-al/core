@@ -1,4 +1,5 @@
 import { CLIPBOARD_RESET_COOKIE } from "@asym/auth/clipboard-reset";
+import { loginMailbox, providerAddressOf } from "@asym/auth/login-mailbox";
 import {
   keySetWatch,
   readRecoveryWindow,
@@ -70,7 +71,8 @@ export type VerifiedClient = NonNullable<
 
 export interface LandedPerson {
   id: string;
-  email: string;
+  mailbox: string;
+  loginAddress: string;
 }
 
 interface Landed {
@@ -217,6 +219,26 @@ export async function endOtherSessions(
   console.error(`[auth] ${kind}_other_sessions_not_ended`);
 
   return false;
+}
+
+async function landedPerson(
+  client: Pick<Supabase, "rpc">,
+  user: { id: string; email?: string } | null,
+  recipientUserId: string,
+): Promise<LandedPerson | null | "unavailable"> {
+  const loginAddress = user ? providerAddressOf(user) : null;
+
+  if (!user || user.id !== recipientUserId || !loginAddress) {
+    return null;
+  }
+
+  try {
+    const mailbox = await loginMailbox(client, user);
+
+    return mailbox === null ? null : { id: user.id, mailbox, loginAddress };
+  } catch {
+    return "unavailable";
+  }
 }
 
 function refusalOfSave(error: {
@@ -516,7 +538,7 @@ export function passwordLandingProducer(
       await clearSignInAccount(
         mailboxKey(
           accountTenantIdOf(readAccountTenantState(context.request.headers)),
-          person.email,
+          person.mailbox,
         ),
       );
     } catch {
@@ -528,7 +550,7 @@ export function passwordLandingProducer(
 
     try {
       const { error } = await browser.auth.signInWithPassword({
-        email: person.email,
+        email: person.loginAddress,
         password,
       });
 
@@ -571,9 +593,13 @@ export function passwordLandingProducer(
       return doorwayUnavailable(context.recoveryPath);
     }
 
-    const person = read.user;
+    const person = await landedPerson(browser, read.user, recipientUserId);
 
-    if (!person || person.id !== recipientUserId || !person.email) {
+    if (person === "unavailable") {
+      return doorwayUnavailable(context.recoveryPath);
+    }
+
+    if (!person) {
       await held.end();
 
       return refused(context);
@@ -597,7 +623,7 @@ export function passwordLandingProducer(
       context,
       browser,
       held,
-      { id: person.id, email: person.email },
+      person,
       password,
       credential,
       confirmed,
@@ -608,9 +634,9 @@ export function passwordLandingProducer(
   async function verifyChosen(
     context: DoorwayContext,
     visitor: string | null,
-    { id: recipientUserId, email }: LandedPerson,
+    { id: recipientUserId, email }: { id: string; email: string },
     password: string,
-  ): Promise<VerifiedClient | Response> {
+  ): Promise<{ client: VerifiedClient; person: LandedPerson } | Response> {
     const client = visitorClient(visitor);
 
     if (!client) {
@@ -637,7 +663,15 @@ export function passwordLandingProducer(
       return refused(context);
     }
 
-    return client;
+    const person = await landedPerson(client, data.user, recipientUserId);
+
+    if (person === null || person === "unavailable") {
+      await endVerifiedSession(client, spec.kind);
+
+      return doorwayUnavailable(context.recoveryPath);
+    }
+
+    return { client, person };
   }
 
   async function finishOpened(
@@ -670,22 +704,24 @@ export function passwordLandingProducer(
       return refused(context);
     }
 
-    const client = await verifyChosen(
+    const checked = await verifyChosen(
       context,
       visitor,
       { id: recipientUserId, email },
       password,
     );
 
-    if (client instanceof Response) {
-      return client;
+    if (checked instanceof Response) {
+      return checked;
     }
+
+    const { client, person } = checked;
 
     return await finish(
       context,
       browser,
       { client, end: () => endVerifiedSession(client, spec.kind) },
-      { id: recipientUserId, email },
+      person,
       password,
       null,
       true,
@@ -926,9 +962,17 @@ export function passwordLandingProducer(
       return await retryable(doorwayUnavailable(context.recoveryPath));
     }
 
-    const person = read.user;
+    const person = await landedPerson(
+      verified,
+      read.user,
+      opening.recipientUserId,
+    );
 
-    if (!person || person.id !== opening.recipientUserId || !person.email) {
+    if (person === "unavailable") {
+      return await retryable(doorwayUnavailable(context.recoveryPath));
+    }
+
+    if (!person) {
       await session.end();
 
       return refused(context);
@@ -938,7 +982,7 @@ export function passwordLandingProducer(
       const chosen = await verifyChosen(
         context,
         visitor,
-        { id: person.id, email: person.email },
+        { id: person.id, email: person.loginAddress },
         password,
       );
 
@@ -946,13 +990,13 @@ export function passwordLandingProducer(
         return chosen;
       }
 
-      await endVerifiedSession(chosen, spec.kind);
+      await endVerifiedSession(chosen.client, spec.kind);
 
       return await finish(
         context,
         browser,
         session,
-        { id: person.id, email: person.email },
+        person,
         password,
         credential,
         false,
@@ -999,7 +1043,7 @@ export function passwordLandingProducer(
       context,
       browser,
       session,
-      { id: person.id, email: person.email },
+      person,
       password,
       credential,
       false,

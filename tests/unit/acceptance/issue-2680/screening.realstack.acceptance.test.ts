@@ -1719,14 +1719,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const homeLink = { label: "Home", href: "/" };
 
-    const checkMenusForRollback = async (body: JsonBodyObject) => {
+    const startMenuRollback = async (site: string) => {
       const undo = readFileSync(
-        "supabase/migrations/rollback_20270357366805_al1356_two_menus.sql",
+        "supabase/migrations/rollback_20270357366810_al1356_two_menus.sql",
         "utf-8",
       );
-
-      const site = await newSite("menu rollback");
-      await published({ site, page: { slug: "home" }, nav: { body } });
 
       await sessA.query("begin");
       await sessA.query(
@@ -1739,6 +1736,12 @@ describe.skipIf(!ADMIN_URL)(
       await sessA.query(
         undo.slice(0, undo.indexOf("DROP FUNCTION")).replace(/^BEGIN;$/m, ""),
       );
+    };
+
+    const checkMenusForRollback = async (body: JsonBodyObject) => {
+      const site = await newSite("menu rollback");
+      await published({ site, page: { slug: "home" }, nav: { body } });
+      await startMenuRollback(site);
     };
 
     it.each([
@@ -1773,6 +1776,33 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(locks.rows).toEqual([{ granted: true }]);
+      });
+    });
+
+    it("AL-1356: the rollback of the two menus waits for a footer that is going live, and then refuses", async () => {
+      const site = await newSite("menu rollback race");
+
+      const asked = await request({
+        site,
+        nav: { body: { ...navBody([homeLink]), purpose: "footer" } },
+      });
+
+      expect(asked.outcome.ok, asked.outcome.message).toBe(true);
+      const publisher = await pidOf(db);
+      const waiter = await pidOf(sessA);
+
+      await race([db, sessA], async () => {
+        await begin(db, "service");
+        const footer = await attempt(db, FULFIL_SQL, fulfilParams(asked));
+        const rollback = startMenuRollback(site);
+
+        await expect(
+          blockedOrSettled(sessB, rollback, waiter, publisher),
+        ).resolves.toBe(true);
+        await finish(db, footer);
+        await expect(rollback).rejects.toThrow(
+          "Withdraw all footer menus before rolling back.",
+        );
       });
     });
 

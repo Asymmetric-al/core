@@ -179,6 +179,7 @@ describe("a mailed link that needs its account, opened while signed out (AL-2671
       assert.isDefined(way);
       expect(way).toBe("/login");
       expect(browser.has("asym_landing")).toBe(false);
+      expect(browser.has("doorway-landing")).toBe(false);
 
       const signedIn = await visit.enterPassword(EMAIL, PASSWORD, { browser });
       expect(signedIn.status).toBe(200);

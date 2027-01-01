@@ -1,5 +1,4 @@
 import type { Tables } from "@asym/database/types";
-import type { User } from "@supabase/supabase-js";
 
 export interface SessionUser {
   id: string;
@@ -23,16 +22,10 @@ type SessionProfileRow = Pick<
 export type SessionProfile = SessionProfileRow & { email: string | null };
 
 export function sessionUserOf(
-  user: Pick<User, "id" | "email"> | null,
+  user: { readonly id: string } | null,
+  mailbox: string | null,
 ): SessionUser | null {
-  if (user === null || !user.id) {
-    return null;
-  }
-
-  return {
-    id: user.id,
-    email: user.email ?? null,
-  };
+  return user?.id ? { id: user.id, email: mailbox } : null;
 }
 
 export function sessionProfileOf(

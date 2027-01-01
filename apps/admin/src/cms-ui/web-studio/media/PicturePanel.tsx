@@ -8,6 +8,7 @@ import type {
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { useLoadRetry } from "@asym/ui/hooks";
 import { useAuth } from "@payloadcms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -138,52 +139,55 @@ export function PicturePanel({
   }
 
   return (
-    <section
-      aria-labelledby={title}
-      className="grid min-w-0 gap-4 rounded-xl border bg-card p-4 text-card-foreground"
-    >
-      <h3
-        ref={heading}
-        id={title}
-        tabIndex={-1}
-        className="text-base font-semibold outline-none"
-      >
-        Where this picture may be shown
-      </h3>
-      {answers.isPending && !readAgain.error ? (
-        <p role="status">Checking this picture…</p>
-      ) : null}
-      {readAgain.error ? (
-        <div ref={failureView} className="grid justify-items-start gap-2">
-          <p key={readAgain.failedRetries} role="alert">
-            {answers.data
-              ? "We couldn’t read the latest answers."
-              : "We couldn’t check this picture."}
-          </p>
-          <Button
-            ref={retryButton}
-            type="button"
-            variant="outline"
-            disabled={readAgain.retrying}
-            focusableWhenDisabled
-            onClick={readAgain.retry}
+    <section aria-labelledby={title} className="min-w-0">
+      <Card>
+        <CardContent className="grid min-w-0 gap-4">
+          <h3
+            ref={heading}
+            id={title}
+            tabIndex={-1}
+            className="text-base font-semibold outline-none"
           >
-            {readAgain.retrying ? "Trying again…" : "Try again"}
-          </Button>
-        </div>
-      ) : null}
-      {answers.data?.map((item) => (
-        <PictureRow
-          key={item.siteId}
-          use={item}
-          website={
-            !siteId && answers.data.length === 1 ? "your website" : item.website
-          }
-          canPublish={isJsonBodyRecord(user) && user.canPublish === true}
-          choose={answers.isError ? undefined : choose}
-          save={save}
-        />
-      ))}
+            Where this picture may be shown
+          </h3>
+          {answers.isPending && !readAgain.error ? (
+            <p role="status">Checking this picture…</p>
+          ) : null}
+          {readAgain.error ? (
+            <div ref={failureView} className="grid justify-items-start gap-2">
+              <p key={readAgain.failedRetries} role="alert">
+                {answers.data
+                  ? "We couldn’t read the latest answers."
+                  : "We couldn’t check this picture."}
+              </p>
+              <Button
+                ref={retryButton}
+                type="button"
+                variant="outline"
+                disabled={readAgain.retrying}
+                focusableWhenDisabled
+                onClick={readAgain.retry}
+              >
+                {readAgain.retrying ? "Trying again…" : "Try again"}
+              </Button>
+            </div>
+          ) : null}
+          {answers.data?.map((item) => (
+            <PictureRow
+              key={item.siteId}
+              use={item}
+              website={
+                !siteId && answers.data.length === 1
+                  ? "your website"
+                  : item.website
+              }
+              canPublish={isJsonBodyRecord(user) && user.canPublish === true}
+              choose={answers.isError ? undefined : choose}
+              save={save}
+            />
+          ))}
+        </CardContent>
+      </Card>
     </section>
   );
 }

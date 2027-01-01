@@ -1,6 +1,6 @@
-# ADR-0214: Path 2 Tenant isolation with a shared native credential
+# ADR-0214: Path 2 Tenant isolation with separate donor logins
 
-**Status:** Accepted (Phase 4 A7/A8; Phase 25 IC01/IC02).
+**Status:** Accepted; amended 2026-12-02 and 2026-12-28 (Phase 4 A7/A8; Phase 25 IC01/IC02).
 
 This records accepted target intent for AL-504, not implementation, native
 qualification, live isolation or activation evidence.
@@ -60,7 +60,11 @@ The [owner decision of 2 December 2026 on sign-in](../../openspec/changes/adopt-
 
 ### 2026-12-28: Each organization's donor account has its own address
 
-The [owner decision of 28 December 2026](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-28-owner-decision-one-donor-account-address-per-organization) answers that question. Each organization's donor account is served at its own address on a name Core controls, and no page offers a choice between organizations. The address selects the organization; a live donor membership there authorizes. This amendment settles the address only. The owner decided on the same day that each organization's donor account also has its own login. That follows as an amendment of its own; until then the shared native credential of this record still applies, and nothing here confirms it.
+The [owner decision of 28 December 2026](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-28-owner-decision-one-donor-account-address-per-organization) answers that question. Each organization's donor account is served at its own address on a name Core controls, and no page offers a choice between organizations. The address selects the organization; a live donor membership there authorizes. This amendment settles the address only. The next amendment settles the login.
+
+### 2026-12-28: Each donor account has its own login
+
+Owner decision of 28 December 2026: an organization's donor account "should be fully separate and the donor should have totally different logins". This replaces the shared native credential of this record for donor accounts. Each pair of organization and email address has its own native login in the one Supabase project. That login carries a generated address that receives no mail; the donor's email address is kept by Core, unique per organization. The project-wide unique email constraint is therefore kept, not worked around, and the reason given above for rejecting separate logins no longer applies. Password, recovery, session control, address change and profile are local to one organization. Staff and missionary logins are unchanged and stay separate from any donor account of the same person. Tenant data isolation, "the credential authorizes nothing on its own", and "no donor portal enumerates other Tenants" are unchanged. The wanted social entry (A10, IC04) is not dropped by this. The provider attaches one social account to one login only, so native linking cannot serve separate logins; the open decision G01 has to cover this as well.
 
 ## Related contracts
 

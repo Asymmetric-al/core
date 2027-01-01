@@ -9,6 +9,7 @@ import { Client } from "pg";
 import type { Client as Database } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { donorMoves } from "../issue-2674/harness";
 import { migration } from "../issue-2675/harness";
 import {
   supportPeopleAnswerSchema,
@@ -2602,6 +2603,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const financeRights = await rightsOf(org.finance.assignment);
+        await db.query(donorMoves.back);
 
         for (const later of filesFrom(
           "20270357366785_al1144_live_balance.sql",

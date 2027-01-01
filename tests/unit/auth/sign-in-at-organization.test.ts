@@ -90,8 +90,9 @@ describe("a password on an organization's donor address (AL-2671 FR-59)", () => 
         visit.world.calls.indexOf("organization_account_membership"),
       ).toBeLessThan(visit.world.calls.indexOf(TOKEN));
 
+      expect(visit.world.calls).toContain(TOKEN);
       await visit.settle();
-      expect(visit.world.ended).toEqual([EMAIL]);
+      expect(visit.world.ended).toEqual([]);
     },
   );
 

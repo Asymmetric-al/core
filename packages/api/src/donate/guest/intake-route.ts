@@ -1,3 +1,4 @@
+import { loginMailbox } from "@asym/auth/login-mailbox";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
@@ -262,7 +263,7 @@ export async function sessionGiver(): Promise<GuestActor | null> {
 
   return {
     user_id: user.id,
-    email: user.email ?? null,
+    email: await loginMailbox(supabase, user),
     email_confirmed: Boolean(user.email_confirmed_at),
   };
 }

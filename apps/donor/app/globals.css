@@ -71,16 +71,26 @@ html:has([data-slot="donor-portal"]) {
       order: 1;
     }
 
+    > div[hidden] > #release-giving {
+      order: 2;
+    }
+
     > div[hidden] > footer,
     > .app-root > footer {
-      order: 2;
+      order: 3;
     }
   }
 
   @layer base {
     body:has(.app-root [data-site-header])
       > div[hidden]:has(
-        > :is([data-site-header], article, #release-section, footer)
+        > :is(
+          [data-site-header],
+          article,
+          #release-section,
+          #release-giving,
+          footer
+        )
       ) {
       display: contents !important;
     }

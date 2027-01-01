@@ -15,8 +15,14 @@
 -- scanned but the new table. Each wait ends after five seconds (55P03) and changes nothing: run the
 -- file again.
 --
--- Undo 20270357366798 first, then 20270357366796, then this file. It refuses (55000) while
--- 20270357366796 is there, because the commands for recorded requests call the helpers dropped here.
+-- Undo 20270357366802 and 20270357366801 (AL-2671) first where they are applied, then
+-- 20270357366798, then 20270357366796, then this file. 20270357366801 changes
+-- private.support_person_name and private.support_staff in place: without that order its own down
+-- file fails, and running 20270357366795 again can show a protected worker's name or address. If
+-- donor accounts have been moved, repair forward instead.
+--
+-- It refuses (55000) while 20270357366796 is there, because the commands for recorded requests call
+-- the helpers dropped here.
 --
 -- 20270357366795 can run again after this file.
 

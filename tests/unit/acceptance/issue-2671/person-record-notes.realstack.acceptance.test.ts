@@ -13,7 +13,7 @@ import {
   inTx,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
-import { migrationBody } from "../issue-2674/harness";
+import { donorMoves, migrationBody } from "../issue-2674/harness";
 import { MIG } from "../issue-2678/harness";
 import {
   readColumn,
@@ -1240,6 +1240,8 @@ describe.skipIf(!ADMIN_URL)(
           return names;
         };
 
+        await db.query(donorMoves.back);
+        await db.query("SET LOCAL search_path TO DEFAULT");
         const newest = await inForce();
         const names = await namesForAll();
         expect(names).toEqual([
