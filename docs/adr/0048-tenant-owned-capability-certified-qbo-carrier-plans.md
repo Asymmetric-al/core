@@ -1,6 +1,7 @@
 # ADR-0048: Tenant-owned, capability-certified QBO Carrier Plans
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D7)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D7; amended 2027-01-01 by
+[ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -84,6 +85,13 @@ downgrade, permission loss, currency mismatch, or scope loss creates
 `Attention needed` and blocks only affected future work. Asym never modifies
 provider preferences, restructures the chart, creates objects, substitutes a
 carrier, falls back to Journal Entry, or changes delivery lanes silently.
+
+**Amendment, 2027-01-01 ([ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md)).**
+For online giving `JournalEntry` is the certified standard recipe, so sending one is
+not a fallback. The sentence above still bars switching to a Journal Entry when
+another recipe fails. A journal line has no place for a Product or Service, so an
+Item-led plan needs another carrier for online giving (to be confirmed in the
+sandbox).
 
 Direct execution is operation-granular, idempotent, ambiguity-safe, and
 evidence-always. Stable provider request identifiers, deterministic references,

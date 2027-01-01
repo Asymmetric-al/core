@@ -265,9 +265,11 @@ expense, genuine unpaid obligation, correction or reversal derived from its
 original recipe, and exceptional accountant adjustment. Guided defaults are
 online fund summary, offline gift detail, and approved-expense approved-line
 detail; any other grain requires current destination capability and Certified
-Execution Envelope proof. QBO `JournalEntry` and Xero `ManualJournal` belong
-only to the explicit exceptional accountant-adjustment family and never rescue
-an unsupported or failed ordinary recipe.
+Execution Envelope proof. QBO `JournalEntry` and Xero `ManualJournal` at fund
+summary are the certified standard recipe for online processor settlement
+([ADR-0248](../../../docs/adr/0248-journal-entries-are-the-standard-recipe-for-online-giving.md)).
+The exceptional accountant-adjustment family may use the same objects and stays
+separate. They never rescue an unsupported or failed recipe.
 
 Expense admission is discriminated by closed source-family. Snapshot-rooted
 handoffs carry one Approved Expense Snapshot, while payment-rooted handoffs
@@ -392,10 +394,14 @@ all work through generic journals.
 Direct operations use operation-granular provider idempotency where available,
 read-before-retry after uncertainty, exact provider identity, exact readback,
 and later drift detection. An HTTP success or batch response is not sufficient
-proof. Staff-mediated packages derive from the same plan, have immutable exact
-bytes and control totals while retained, and are Ready to import only for a
-current, unquarantined exact-destination capability and conformance record.
-Historical availability never implies current readiness.
+proof. Reading from a provider stops after 10 seconds. A write waits longer than the
+provider's own limit, which is
+[45 seconds at QuickBooks Online](https://developer.intuit.com/app/developer/qbo/docs/release-notes/general-release-notes),
+because a write can still succeed after Core stops waiting. Staff-mediated packages
+derive from the same plan, have immutable exact bytes and control totals while
+retained, and are Ready to import only for a current, unquarantined
+exact-destination capability and conformance record. Historical availability never
+implies current readiness.
 
 Posting Ownership Cutover uses a final bounded pre-activation inspection and
 post-activation overlap monitor. It claims only the provider-visible inspected
