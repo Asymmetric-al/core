@@ -955,6 +955,7 @@ export interface RouteReadyInboundEmailResult {
   conversationId: string | null;
   messageId: string | null;
   reason: string;
+  problem?: string;
 }
 
 /**

@@ -11,7 +11,7 @@ import { CommandNotice } from "./CommandNotice";
 import { Task } from "./Task";
 
 const KEPT =
-  "From then on, Asym keeps new mail to this address for up to 14 days. Nobody sees it in Support before you activate this setup.";
+  "From then on, Asym keeps new mail to this address for up to 14 days from first receipt. Support can take it in only after activation and before it expires.";
 
 function startWords({ forwards, setup }: OpenAddressDetails) {
   const address = setup.publicAddress ?? "";

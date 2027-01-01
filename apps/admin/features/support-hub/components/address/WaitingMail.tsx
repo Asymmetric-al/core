@@ -46,7 +46,8 @@ function HeldMail({ waiting }: { waiting: Waiting }) {
       <AlertDescription>
         <p>
           {isUrgent ? "Mail is arriving while setup is incomplete. " : null}
-          It is being held for authorized review.
+          It is being held for authorized review. The 14 days start when the
+          mail provider first receives each message.
         </p>
         <p>
           {waitingWords(waiting)}
@@ -60,8 +61,8 @@ function HeldMail({ waiting }: { waiting: Waiting }) {
         </p>
         {expiresAt === null ? null : (
           <p>
-            Activate this setup before <Moment at={expiresAt} />. After that,
-            Support can’t take in the oldest message any more.
+            The oldest message expires at <Moment at={expiresAt} />. Allow time
+            for delivery after activation.
           </p>
         )}
       </AlertDescription>

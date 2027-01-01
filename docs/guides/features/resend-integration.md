@@ -1292,21 +1292,60 @@ its sender, subject or text. The run list on the Workflows page shows it as
 administrator how many messages wait, for which address, why and until when. It
 has no page yet.
 
-The mail schedule asks about kept mail again every 30 minutes and lets it in,
-oldest first, once its address has an inbox. After an address goes live, or older
-mail is let in, the route also asks for a run of its own
-(`support/mail-release.requested`), so that mail doesn't wait for the next half
-hour. That run touches Support mail only. If the event gets lost, the next half
-hour does the same work.
+Support accepts mail even when the sender line lacks one clear address. It
+shows the line as plain text, matches no person and refuses a reply with
+`sender_unreadable`, even if the message has a Reply-To address. This includes
+multiple senders, the placeholder `unknown@example.invalid`, control characters
+and direction marks. A missing sender appears as **No name given**. A quoted
+or encoded display name can still be valid.
 
-Fourteen days after Asym first stored the message, the mail schedule removes its
-text, sender, recipients, subject and headers. Nothing starts the 14 days again.
-The run list then says **Expired**. A message whose address has an inbox by then
-is delivered instead, also when the 14 days are over.
+Migration `20270357366858` counts a failed delivery only after the worker has
+the locks it needs. A timeout, cancellation, deadlock, serialization failure,
+lost connection or resource failure goes back to the caller without spending
+an attempt. After five failed deliveries the run list shows **On hold** with
+the reason `not_delivered` and asks the administrator to contact the sender.
+Replaying the message leaves it there. Logs record only the database error code
+and any constraint name. If the first routing run for signed mail exhausts
+its retries before it can make a custody row, the failure record leaves the
+message waiting for the schedule. Lock waits still cost no delivery attempts.
 
-The 14 days are a limit for privacy, so they don't stop while an organization is
-paused. Nothing is delivered for a paused organization, and mail that reaches its
-limit then loses its text too. The run list gives that as the reason.
+Every 30 minutes the schedule checks up to 200 addresses, 200 messages needing
+fresh proof and 200 older reviews per call. Organizations take turns. The
+database records separate turns for checking an address and offering a
+message. A message that times out gives others a turn on the next run.
+The worker follows the address cursor even on an empty page, until every
+address has had a turn or the 30 seconds run out. Activating an address or
+releasing older mail also
+requests a Support run through `support/mail-release.requested`. If that event
+gets lost, the regular schedule still runs.
+
+Held mail expires **14 elapsed days (336 hours) after first provider receipt**.
+If that time is unknown, the first durable storage time bounds the wait.
+Repeated receipt, a retry, reopening, review, activation and a paused
+organization cannot extend it. Even mail with a working inbox must reach
+Support before the cutoff. The worker checks again under lock. A deferred
+constraint aborts a delivery still open at the deadline with `40001`.
+
+At the cutoff the run list shows **Expired** and delivery closes, even if
+cleanup is late. The schedule clears the stored text, sender, recipients,
+subject and headers in batches of up to 1,000. It skips a locked message or
+custody row and tries it again on a later pass. Pausing an organization or
+removing its connection does not stop cleanup. Signed messages that never
+reached routing also expire unless they are already in Support or in an open
+review. A late fetch cannot restore cleared text or reply headers.
+
+Reconnect can recover messages sent to the older address. Those messages
+keep the older routing rules, even when they came through the signed account.
+Before claiming unassigned mail for cleanup or retry, Support checks the
+receiving evidence. Migration `20270357366859` indexes unclaimed connected
+messages by organization and first receipt. Restore the earlier mail worker
+before rolling back `20270357366858`, which removes `support_mail_page` on
+rollback.
+
+Older mail in human routing review has no automatic deadline while under
+review. If delivery fails five times after release, the original receipt sets
+the deadline for the resulting hold. A message already past that deadline
+is due for cleanup immediately.
 
 ## Stored PDFs on ordinary gift receipts
 
@@ -1693,8 +1732,9 @@ Retention policy:
   receipt, annual statement, and deliverability investigations can cover the
   prior giving year.
 - Held events are deleted 90 days after they came.
-- [Mail that Support keeps](#support-mail-that-waits) loses its text and addresses
-  after 14 days, also while the organization is paused.
+- [Mail that Support keeps](#support-mail-that-waits) expires 14 elapsed days
+  after first receipt, including while the organization is paused or the inbox
+  is ready. The schedule clears its text and addresses on the next available pass.
 - Keep `email_inbound_messages.parsed_text` and `parsed_html` for 90 days by
   default, then archive or purge parsed content while preserving event metadata
   needed for audit.

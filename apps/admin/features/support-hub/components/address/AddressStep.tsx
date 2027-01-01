@@ -108,8 +108,8 @@ function StartsAgain({
       <AlertTitle>This starts the connection again</AlertTitle>
       <AlertDescription>
         <p>
-          Mail that already arrived stays kept for up to 14 days from when it
-          reached Asym. After you save, you go through the connection again.
+          Asym keeps mail for up to 14 days from first receipt. Saving starts
+          the connection again and leaves that deadline unchanged.
         </p>
         <p>
           {path === "new" || receivingAddress === publicAddress
