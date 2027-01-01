@@ -411,6 +411,62 @@ const sentIn = (address?: string) =>
 
 const PICKS = "PATCH header-row";
 
+const withOtherRow = (shown: ImportAnswer): ImportAnswer => ({
+  ...shown,
+  revision: 9,
+  prepared: shown.prepared && {
+    ...shown.prepared,
+    mapping: shown.prepared.mapping && {
+      ...shown.prepared.mapping,
+      headerRow: 2,
+    },
+  },
+});
+
+const CHOICES = [
+  {
+    what: "a column",
+    address: "PATCH columns",
+    shown: DRAFT,
+    make: async () => {
+      await leaveOut("Mail");
+    },
+    readAgain: withOtherRow(DRAFT),
+  },
+  {
+    what: "a picked row",
+    address: PICKS,
+    shown: NO_COLUMNS,
+    make: async () => {
+      await pick("Row 2");
+    },
+    readAgain: draftAt(9, {
+      ...preparedWith(),
+      mapping: null,
+      file: readFile({ readRevision: 2 }),
+      picked: { headerRow: 1, separator: "," },
+    }),
+  },
+  {
+    what: "the system of the IDs",
+    address: "PATCH columns",
+    shown: WITH_IDS,
+    make: async () => {
+      await pick("Old donor list");
+    },
+    readAgain: withOtherRow(WITH_IDS),
+  },
+  {
+    what: "the addresses",
+    address: "PATCH columns",
+    shown: WITH_ADDRESSES,
+    make: async () => {
+      await pick(COLUMN_WORDS.fromService);
+    },
+    readAgain: withOtherRow(WITH_ADDRESSES),
+  },
+];
+
 const askedFor = (address: string) =>
   asked.filter((each) => each.address === address);
 
@@ -1608,37 +1664,8 @@ describe("#2566 a page that is left while it saves", () => {
   describe("when the file is read again before the answer", () => {
     const EARLIER = /Your earlier (?:choices aren't saved|file choice)/;
 
-    const sending = {
-      "a column": {
-        address: "PATCH columns",
-        shown: DRAFT,
-        make: async () => {
-          await choose("Mail", "Use as Email");
-        },
-        replaced: draftAt(9, preparedWith({ headerRow: 2 })),
-      },
-      "a picked row": {
-        address: PICKS,
-        shown: NO_COLUMNS,
-        make: async () => {
-          await pick("Row 2");
-        },
-        replaced: draftAt(9, {
-          ...preparedWith(),
-          mapping: null,
-          file: readFile({ readRevision: 2 }),
-          picked: { headerRow: 1, separator: "," },
-        }),
-      },
-    };
-
     const sends = async (
-      {
-        address,
-        shown,
-        make,
-        replaced,
-      }: (typeof sending)[keyof typeof sending],
+      { address, shown, make }: (typeof CHOICES)[number],
       reply: () => Response,
     ) => {
       const client = new QueryClient();
@@ -1647,17 +1674,17 @@ describe("#2566 a page that is left while it saves", () => {
       await make();
       expect(saves(address)).toHaveLength(1);
 
-      return { client, page, replaced, finish };
+      return { client, page, finish };
     };
 
     const isSaved = () => Response.json({ importId: ID, revision: 4 });
     const isRefused = () => refuse("changed_elsewhere");
 
-    it.each(Object.entries(sending))(
-      "says that %s isn't saved only once it's known",
-      async (_what, choice) => {
-        const { client, finish, replaced } = await sends(choice, isRefused);
-        await readsAgain(client, replaced);
+    it.each(CHOICES)(
+      "says that a choice about $what isn't saved only once it's known",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isRefused);
+        await readsAgain(client, choice.readAgain);
         expect(alertText()).toBe("");
         expect(asksToStay()).toBe(true);
         await finish();
@@ -1667,11 +1694,11 @@ describe("#2566 a page that is left while it saves", () => {
       },
     );
 
-    it.each(Object.entries(sending))(
-      "says nothing of %s once it's saved",
-      async (_what, choice) => {
-        const { client, finish, replaced } = await sends(choice, isSaved);
-        await readsAgain(client, replaced);
+    it.each(CHOICES)(
+      "says nothing of a choice about $what once it's saved",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isSaved);
+        await readsAgain(client, choice.readAgain);
         await finish();
 
         expect(alertText()).toBe("");
@@ -1679,41 +1706,40 @@ describe("#2566 a page that is left while it saves", () => {
       },
     );
 
-    it.each(
-      Object.entries(sending).flatMap(([what, choice]) => [
-        [what, "isn't saved", choice, isRefused, true] as const,
-        [what, "is saved", choice, isSaved, false] as const,
-      ]),
-    )(
-      "tells of %s on another page only if it %s",
-      async (_what, _how, choice, reply, isTold) => {
-        const { client, finish, page, replaced } = await sends(choice, reply);
-        await readsAgain(client, replaced);
+    const ENDS = CHOICES.flatMap((choice) => [
+      { choice, what: choice.what, how: "isn't", reply: isRefused },
+      { choice, what: choice.what, how: "is", reply: isSaved },
+    ]);
+
+    it.each(ENDS)(
+      "says on another page whether a choice about $what that $how saved may be lost",
+      async ({ choice, how, reply }) => {
+        const { client, finish, page } = await sends(choice, reply);
+        await readsAgain(client, choice.readAgain);
         await page.turn("hidden");
         await open(view, client);
         expect(alertText()).toBe("");
         await finish();
 
-        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(isTold);
+        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(
+          how === "isn't",
+        );
       },
     );
 
-    it.each(
-      Object.entries(sending).flatMap(([what, choice]) => [
-        [what, "isn't saved", choice, isRefused, true] as const,
-        [what, "is saved", choice, isSaved, false] as const,
-      ]),
-    )(
-      "tells of %s above only if it %s when the person can't prepare the import any more",
-      async (_what, _how, choice, reply, isTold) => {
-        const { client, finish, replaced } = await sends(choice, reply);
-        await readsAgain(client, replaced);
-        await readsAgain(client, { ...replaced, prepared: null });
+    it.each(ENDS)(
+      "says above whether a choice about $what that $how saved may be lost when the person can't prepare the import any more",
+      async ({ choice, how, reply }) => {
+        const { client, finish } = await sends(choice, reply);
+        await readsAgain(client, choice.readAgain);
+        await readsAgain(client, { ...choice.readAgain, prepared: null });
         expect(alertText()).toBe("");
         expect(asksToStay()).toBe(true);
         await finish();
 
-        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(isTold);
+        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(
+          how === "isn't",
+        );
         expect(asksToStay()).toBe(false);
       },
     );
@@ -2092,46 +2118,11 @@ describe("#2566 a draft while something happens in another tab", () => {
     expect(status()).toContain(SAVED);
   });
 
-  const SAME = [
-    {
-      what: "a column",
-      address: "PATCH columns",
-      shown: DRAFT,
-      make: async () => {
-        await leaveOut("Mail");
-      },
-    },
-    {
-      what: "a picked row",
-      address: PICKS,
-      shown: NO_COLUMNS,
-      make: async () => {
-        await pick("Row 2");
-      },
-    },
-    {
-      what: "the system of the IDs",
-      address: "PATCH columns",
-      shown: WITH_IDS,
-      make: async () => {
-        await pick("Old donor list");
-      },
-    },
-    {
-      what: "the addresses",
-      address: "PATCH columns",
-      shown: WITH_ADDRESSES,
-      make: async () => {
-        await pick(COLUMN_WORDS.fromService);
-      },
-    },
-  ];
-
   const savesTheSame = async ({
     address,
     shown,
     make,
-  }: (typeof SAME)[number]) => {
+  }: (typeof CHOICES)[number]) => {
     const { client } = await open(shown);
     answerNext(address, ...repeated(lost, 4));
     await make();
@@ -2147,7 +2138,7 @@ describe("#2566 a draft while something happens in another tab", () => {
     return { client, revision: view.revision };
   };
 
-  it.each(SAME)(
+  it.each(CHOICES)(
     "doesn't send a choice about $what again when a colleague made the same one and takes it back",
     async (choice) => {
       const { client, revision } = await savesTheSame(choice);
@@ -2160,7 +2151,7 @@ describe("#2566 a draft while something happens in another tab", () => {
     },
   );
 
-  it.each(SAME)(
+  it.each(CHOICES)(
     "saves the same choice about $what as soon as the person makes it again",
     async (choice) => {
       const { client, revision } = await savesTheSame(choice);
