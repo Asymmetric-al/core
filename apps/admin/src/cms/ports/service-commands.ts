@@ -282,7 +282,8 @@ export const SERVICE_COMMANDS = {
   lockNewestSave: command({
     purpose: "Compare the latest saved revision",
     collection: "pages, navigation, forms, media",
-    scope: "Document under collection access in this transaction",
+    scope:
+      "Organization of the editing actor, and the selected Site for pages, menus and forms",
     effect: "read",
     input: "One document ID in one supported collection.",
     expectedState: "The editor can access the document being saved.",
