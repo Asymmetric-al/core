@@ -1489,6 +1489,39 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         });
       }, 60_000);
 
+      it("a page that moves twice takes links to its former address along and leaves a repaired address as typed", async () => {
+        const site = await openWebsite();
+        const camp = await site.publishPage("Camp");
+        await site.repair("/cmap", camp);
+
+        for (const slug of ["summer", "winter"]) {
+          await s.service.serviceUpdate(s.payload, {
+            collection: "pages",
+            draft: true,
+            id: camp.id,
+            data: {
+              slug,
+              layout: [
+                button("Dates", "/camp?day=one#dates"),
+                button("Map", "/cmap?day=two#map"),
+              ],
+            },
+          });
+
+          const moved = await site.publish(camp);
+          const release = await site.stored(moved.pageReleaseId);
+          const links = await linksIn(release.body);
+
+          expect({ links, opens: await site.follow(links) }).toEqual({
+            links: [`/${slug}?day=one#dates`, "/cmap?day=two#map"],
+            opens: [
+              `Camp at /${slug}?day=one#dates`,
+              `Camp at /${slug}?day=two#map`,
+            ],
+          });
+        }
+      }, 60_000);
+
       it("Cards on another page open a repaired address and a replaced page like any other button, in the draft check and once published", async () => {
         const site = await openWebsite();
         const guide = await site.publishPage("Guide");
