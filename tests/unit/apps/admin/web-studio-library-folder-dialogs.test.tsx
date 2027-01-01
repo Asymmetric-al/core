@@ -403,7 +403,7 @@ describe("Refresh after somebody else's change", () => {
 
       await refusedThenRefreshed("Move");
       expect(dialog.getByRole("status").textContent).toContain(
-        "The folder you chose was renamed or moved. Choose a destination again.",
+        "The folder you chose was renamed or moved. Choose a place again.",
       );
       expect(dialog.queryByRole("radio", { checked: true })).toBeNull();
       const move = dialog.getByRole("button", { name: "Move" });

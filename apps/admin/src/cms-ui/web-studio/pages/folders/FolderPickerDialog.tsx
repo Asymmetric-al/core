@@ -26,7 +26,7 @@ import { useState } from "react";
 import { runDetached } from "../../../../../lib/detached";
 import { filterFolderNodes } from "./folder-api";
 import type { FolderTreeNode } from "./folder-api";
-import { FolderCommandMessages } from "./folder-dialog-parts";
+import { FolderCommandMessages, useFolderChoice } from "./folder-dialog-parts";
 import type { FolderDialogProps } from "./folder-dialog-parts";
 import { UNFILED_VIEW } from "./folder-view";
 import { FolderPath } from "./FolderPath";
@@ -125,10 +125,6 @@ function usePagesNow(library: LibraryFolders, pages: readonly string[]) {
   };
 }
 
-type Destination =
-  | { id: string; path: string | undefined }
-  | { reason: string };
-
 export function FolderPickerDialog({
   siteId,
   address,
@@ -147,24 +143,11 @@ export function FolderPickerDialog({
 }) {
   const command = useFolderCommand(library.refresh);
   const { placed, changes, count, current } = usePagesNow(library, pages);
-  const [choice, setChoice] = useState<Destination | null>(null);
   const [query, setQuery] = useState("");
   const { tree } = library;
-  const picked = choice && "id" in choice ? choice.id : null;
+  const choice = useFolderChoice(tree, null, UNFILED_VIEW, tree.flat);
+  const { picked } = choice;
   const target = picked === null ? undefined : tree.byId.get(picked);
-
-  if (
-    choice &&
-    "id" in choice &&
-    choice.id !== UNFILED_VIEW &&
-    (!target || target.pathLabel !== choice.path)
-  ) {
-    setChoice({
-      reason: target
-        ? "The folder you chose was renamed or moved. Choose a destination again."
-        : "The folder you chose is no longer available. Choose another place.",
-    });
-  }
 
   const searching = query.trim() !== "";
   const folders = inListOrder(filterFolderNodes(tree.roots, query).nodes);
@@ -242,16 +225,14 @@ export function FolderPickerDialog({
         </InputGroup>
         <FolderCommandMessages
           command={command}
-          changes={
-            choice && "reason" in choice ? [...changes, choice.reason] : changes
-          }
+          changes={[...changes, ...choice.changes]}
         />
         <RadioGroup
           aria-label="Choose a destination folder"
-          value={choice === null ? current : picked}
+          value={choice.untouched ? current : picked}
           disabled={command.isSending}
           onValueChange={(next: string) => {
-            setChoice({ id: next, path: tree.byId.get(next)?.pathLabel });
+            choice.choose(next);
             command.startOver();
           }}
         >

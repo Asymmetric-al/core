@@ -365,6 +365,45 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(tick(page, title)).toBeVisible();
   });
 
+  test("asks for the destination again when a colleague renames it before a folder move", async ({
+    page,
+    library,
+  }) => {
+    const source = await library.addFolder(`Letters ${library.tag}`);
+    const target = await library.addFolder(`Campaign ${library.tag}`);
+    const updated = `Winter ${library.tag}`;
+    await library.open();
+
+    await chooseFromMenu(
+      page,
+      actionsFor(folderColumn(page), source.name),
+      "Move folder",
+    );
+
+    const dialog = page.getByRole("dialog", { name: `Move “${source.name}”` });
+    const inside = dialog.getByRole("combobox", { name: "Inside" });
+    const move = dialog.getByRole("button", { name: "Move folder" });
+    await inside.click();
+    await page.getByRole("option", { name: target.name }).click();
+    await library.renameAsColleague(target, updated);
+    await move.press("Enter");
+    await dialog.getByRole("button", { name: "Refresh" }).press("Enter");
+
+    await expect(dialog.getByRole("status")).toContainText(
+      "The folder you chose was renamed or moved. Choose a place again.",
+    );
+
+    await expect(inside).toContainText("Choose a place");
+    await expect(move).toBeDisabled();
+    await inside.click();
+    await page.getByRole("option", { name: updated }).click();
+    await move.press("Enter");
+
+    await expect(resultLine(page)).toHaveText(
+      `Moved folder “${source.name}” to “${updated}”.`,
+    );
+  });
+
   test("names the folder in the preview when the list still has the old name", async ({
     page,
     library,
