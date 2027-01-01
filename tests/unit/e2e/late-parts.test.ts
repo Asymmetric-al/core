@@ -75,6 +75,10 @@ describe("parts of a page that the server sent late", () => {
     it.each([
       '<nav><a href="/privacy">Your privacy</a></nav>',
       '<nav><a href="/private">Privacy</a></nav>',
+      '<nav><a href="/portal">Privacy</a></nav>',
+      '<nav><div></div><a href="/portal">Donor Portal</a></nav>',
+      "</nav><p>Seen before</p>",
+      "<nav>Seen before",
       `<nav><p>Terms</p>${privacy}</nav>`,
       `<nav>${privacy}${privacy}</nav>`,
       `<nav><!--$-->${privacy}<!--/$--></nav>`,
