@@ -384,10 +384,11 @@ page’s website. You can also open the questions while choosing a picture.
   the page above it counts as published again.
 
 An old live page can keep an unanswered picture until the next publish. Staff
-can still edit its text. If a contributor is the first to answer, the page leaves
-the picture out until a publisher confirms the answers. If they lacked nothing
-else, the picture then comes back without a new publish. Otherwise publish the
-page again.
+can still edit its text. When somebody saves answers without confirming them, the
+page leaves the picture out until a publisher confirms. It then comes back
+without a new publish only if nothing but that confirmation was ever missing. If
+an answer was ever uncertain or needed consent, the last day passed or permission
+was withdrawn, publish the page again.
 
 Withdrawing permission stops new picture requests on this website, including
 checks for a saved copy. It leaves the file and the other websites alone. Use

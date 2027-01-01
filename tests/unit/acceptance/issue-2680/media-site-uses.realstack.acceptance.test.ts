@@ -453,6 +453,38 @@ describe.skipIf(!ADMIN_URL)("pictures on one website", () => {
     },
   );
 
+  it.each([
+    { order: "uncertain, then corrected", answers: [{ source: "unsure" }, {}] },
+    {
+      order: "in order, then uncertain, then corrected",
+      answers: [{}, { source: "unsure" }, {}],
+    },
+  ])(
+    "needs republication of a pre-existing use when the answers before its first confirmation were $order",
+    async ({ answers }) => {
+      const { asset, legacy } = await legacyPicture();
+
+      for (const [revision, answer] of answers.entries()) {
+        await expect(
+          record(asset, revision, {
+            ...answer,
+            actor: editor,
+            action: "save",
+          }),
+        ).resolves.toMatchObject({ code: null });
+      }
+
+      await expect(record(asset, answers.length)).resolves.toMatchObject({
+        rows: [{ result: { state: "allowed" } }],
+      });
+      await expect(admitted(asset)).resolves.toBe(0);
+      await expect(
+        (await request(asset, site, legacy.doc)).fulfil(),
+      ).resolves.toMatchObject({ code: null });
+      await expect(admitted(asset)).resolves.toBe(1);
+    },
+  );
+
   it("keeps an old public picture with no evidence, never uses that exception for another release", async () => {
     const { asset, legacy } = await legacyPicture();
     await expect(admitted(asset)).resolves.toBe(1);

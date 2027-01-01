@@ -98,7 +98,7 @@ BEGIN
      AND private.site_release_servable(r.tenant_id, r.referenced_worker_ids || r.ministry_assignment_id,
                                        r.referenced_fund_ids || r.fund_id, r.reach);
   IF current_path IS NULL THEN RETURN NULL; END IF;
-  IF NOT p_link ? 'pageId' THEN RETURN p_link; END IF;
+  -- A typed address follows its page too: an earlier address never redirects to Home.
   href := CASE WHEN target.foreign_host THEN '' ELSE COALESCE(pg_catalog.substring(href, '(?i)^https://[^/?#]+'), '') END || current_path
           || COALESCE(pg_catalog.substring(href, '[?#].*$'), '');
   RETURN pg_catalog.jsonb_set(p_link - 'pageId', '{href}', pg_catalog.to_jsonb(href));

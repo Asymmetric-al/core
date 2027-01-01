@@ -139,7 +139,7 @@ BEGIN
   -- Only an uninterrupted renewal inherits the earlier releases. In particular,
   -- the prior decision checks expiry at the time of renewal, even between reads.
   -- One exception: a live use from before answers were required comes back with the
-  -- first confirmation, if its first answers lacked nothing else.
+  -- first confirmation, if nothing else was ever missing before it.
   v_continuous_from := CASE
     WHEN decision->>'reason' = 'confirmed' AND p_action = 'confirm'
       THEN prior.continuous_from_revision

@@ -167,6 +167,22 @@ test("shows an organization's Site by its own name and initials, links the name 
   ).toEqual(["/", "/about-us"]);
 });
 
+test("keeps two links to the same page apart", () => {
+  const complaint = vi.spyOn(console, "error").mockReturnValue();
+  const guide = { label: "Guide", href: "/guide" };
+  const camp = { label: "Camp", href: "/guide" };
+
+  const view = render(<NavbarClient navLinks={[guide, camp]} />);
+  view.rerender(<NavbarClient navLinks={[camp, guide]} />);
+
+  expect(
+    within(screen.getByRole("navigation", { name: "Main navigation" }))
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Camp", "Guide"]);
+  expect(complaint).not.toHaveBeenCalled();
+});
+
 test("keeps keyboard focus on the skip link when the streamed header replaces its fallback", () => {
   const view = render(
     <SiteChromeProvider>
