@@ -31,7 +31,7 @@ import type {
 } from "./kept-step";
 import { keepAccess, useLostChanges } from "./own-changes";
 import type { OwnPicks } from "./own-picks";
-import { isWithdrawn } from "./polling";
+import { isSignedOut, isWithdrawn } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { Content, useImportChange } from "./use-import-change";
@@ -395,6 +395,7 @@ export function useChoiceSaves({
   const offered = useRef<Offered>(null);
   const client = useQueryClient();
   const [access] = useState(() => new AbortController());
+  const isBroughtBack = useRef(false);
   const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
@@ -441,6 +442,7 @@ export function useChoiceSaves({
     (current: boolean, error?: Error | null) => {
       if (!current && isWithdrawn(error ?? null)) {
         access.abort();
+        isBroughtBack.current = isSignedOut(error ?? null);
         keepAccess(client, importId, false);
       }
 
@@ -562,7 +564,7 @@ export function useChoiceSaves({
 
       setHasSaved(false);
 
-      if (isLeft.current && !access.signal.aborted) {
+      if (isLeft.current && !isBroughtBack.current) {
         lose();
       }
 

@@ -172,21 +172,29 @@ export function ImportName({
     const queryKey = importKey(importId, hidden);
     await client.invalidateQueries({ queryKey, exact: true });
 
-    return client.getQueryData<Awaited<ReturnType<typeof readInTurn>>>(queryKey)
-      ?.view;
+    const state =
+      client.getQueryState<Awaited<ReturnType<typeof readInTurn>>>(queryKey);
+
+    return {
+      latest: state?.error === null ? state.data?.view : undefined,
+      isGone: isWithdrawn(state?.error ?? null),
+    };
   };
 
   const change = useImportChange({
     importId,
     comesBack: true,
     onSaved: async () => {
-      await readLatest();
+      const { isGone } = await readLatest();
       setDraft(undefined);
-      announce("");
-      announce(NAME_WORDS.saved);
+
+      if (!isGone) {
+        announce("");
+        announce(NAME_WORDS.saved);
+      }
     },
     onOutOfDate: async (error) => {
-      const latest = await readLatest();
+      const { latest } = await readLatest();
       const isOver = latest === undefined ? isWithdrawn(error) : !latest.rename;
 
       setDraft((written) =>
@@ -206,7 +214,10 @@ export function ImportName({
       <Problem
         error={change.error}
         otherwise={changeProblem(change.error)}
-        nextStep={latestShown(change.error, draft?.version === version)}
+        nextStep={latestShown(
+          change.error,
+          draft?.isBehind !== true && draft?.version === version,
+        )}
       />
     );
 

@@ -290,7 +290,7 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.queryByText(message)).toBeNull();
   });
 
-  it("clears a lost Cancel answer when Stop replaces it while still importing", async () => {
+  it("says that Cancel came too late when Stop replaces it after the lost answer", async () => {
     server.shows(running(0));
     server.on("POST end", () => {
       throw new TypeError("Failed to fetch");
@@ -298,14 +298,14 @@ describe("#2576 ending an import from its page", () => {
     await openReview(server);
     await press(button(CANCEL));
     await pass(4000);
-
-    const message = /We didn't get an answer/u;
-
-    expect(screen.getByText(message)).toBeDefined();
+    expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
     server.shows(running(100));
     await readAgain();
+
+    const { reason, nextStep } = OUTCOMES.import_has_started_saving;
+
     expect(button(STOP)).toBeDefined();
-    expect(screen.queryByText(message)).toBeNull();
+    expect(alerts()).toEqual([`${reason}${nextStep}`]);
   });
 
   describe("when no answer comes and the import moves on meanwhile", () => {
@@ -365,6 +365,29 @@ describe("#2576 ending an import from its page", () => {
 
         expect(told).toEqual([PAGE_WORDS.notKnown]);
         expect(button(label)).toBeDefined();
+      },
+    );
+
+    it.each([
+      ["Cancel", CANCEL, 0],
+      ["Stop", STOP, 100],
+    ])(
+      "goes on saying so beside %s when the status changes afterwards",
+      async (_what, label, written) => {
+        server.shows(running(written, WAITING));
+        server.on("POST end", () => refuse("temporarily_unavailable"));
+        await openReview(server);
+        await press(button(label));
+        await pass(4000);
+        expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
+        server.shows(running(written));
+        await readAgain();
+        expect(button(label)).toBeDefined();
+        expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
+
+        server.shows(cancelled);
+        await readAgain();
+        expect(alerts()).toEqual([]);
       },
     );
 

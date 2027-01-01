@@ -12,14 +12,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import {
   CLEAR_NOTES,
+  clearValues,
   COLUMN_WORDS,
   CORRECTION_WORDS,
   MODE_NAMES,
   MODE_WORDS,
   PAGE_WORDS,
+  REASON_WORDS,
+  replaceIn,
   REVIEW_WORDS,
   SHARED_ADDRESS_WORDS,
   STEP_WORDS,
+  tooManyToReplace,
   unsavedEdit,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -1174,6 +1178,56 @@ describe("#2561 a decision whose row is out of sight", () => {
   });
 
   it.each(Object.entries(DECISION_ANSWERS))(
+    "moves above when the person then says who keeps the row's address, after the decision %s",
+    async (_what, reply) => {
+      server.shows(ready());
+      server.on("GET rows", () => answer(pageOf([sharing])));
+      server.on("POST decisions", reply);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      await pass(8000);
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+      server.on("POST decisions", () => answer(decided({ revision: 7 })));
+      await press(choiceIn(5, keepIt));
+
+      await expectToldAbove();
+    },
+  );
+
+  it("moves above when nobody knows who keeps the row's address and the person then decides the row", async () => {
+    server.shows(ready());
+    server.on("GET rows", () => answer(pageOf([sharing])));
+    server.on("POST decisions", DECISION_ANSWERS["gets no answer"]);
+    await openReview(server, ADDED);
+    await press(choiceIn(5, keepIt));
+    await pass(8000);
+    expect(alerts()).toHaveLength(1);
+    expect(notice()).toBeNull();
+    server.on("POST decisions", () => answer(decided({ revision: 7 })));
+    await leaveOut(5);
+
+    await expectToldAbove();
+  });
+
+  it("moves above when somebody else decided who keeps the row's address and the person then decides the row", async () => {
+    server.shows(ready());
+    server.on("GET rows", () => answer(pageOf([sharing])));
+    server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+    await openReview(server, ADDED);
+    await press(choiceIn(5, keepIt));
+    expect(document.body.textContent).toContain(SHARED_ADDRESS_WORDS.changed);
+    expect(alerts()).toEqual([]);
+    server.on("POST decisions", () => answer(decided({ revision: 7 })));
+    await leaveOut(5);
+
+    expect(document.body.textContent).not.toContain(
+      SHARED_ADDRESS_WORDS.changed,
+    );
+    await expectToldAbove();
+  });
+
+  it.each(Object.entries(DECISION_ANSWERS))(
     "moves above when a search hides the row after it was told that the decision %s",
     async (_what, reply) => {
       showRows();
@@ -1328,6 +1382,17 @@ describe("#2561 a decision whose row is out of sight", () => {
       );
     };
 
+    const showReason = async (name: string) => {
+      fireEvent.click(screen.getByRole("combobox", { name: "Reason" }));
+      await pass();
+      const option = screen.getByRole("option", { name });
+      fireEvent.mouseMove(option);
+      await pass();
+      fireEvent.pointerDown(option);
+      fireEvent.click(option);
+      await pass(1000);
+    };
+
     const isRefused = async () => {
       server.on("GET rows", () =>
         answer(pageOf([waitingRow(3)], { reasons: REASONS })),
@@ -1346,6 +1411,17 @@ describe("#2561 a decision whose row is out of sight", () => {
       await isRefused();
       await decideReason("Leave out: 3 rows", CHOICES.leave_out.label);
 
+      expect(alerts()).toEqual([notice()]);
+    });
+
+    it("moves above when the person looks at another reason only", async () => {
+      await isRefused();
+      await showReason(REASON_WORDS.email_in_use.happened);
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+      await showReason(REASON_WORDS.shared_mailbox.happened);
+
+      expect(button("Leave out: 3 rows")).toBeDefined();
       expect(alerts()).toEqual([notice()]);
     });
 
@@ -1852,6 +1928,23 @@ describe("#2567 a correction that lost to a colleague's", () => {
     return { page, lose };
   };
 
+  const startsCorrection = () => {
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Old" }), {
+      key: "Enter",
+    });
+    const edit = screen.getByRole("textbox", { name: /^Last name, row/u });
+    fireEvent.change(edit, { target: { value: MINE } });
+    fireEvent.keyDown(edit, { key: "Enter" });
+  };
+
+  const pressAtOnce = async (...presses: readonly (() => void)[]) => {
+    for (const start of presses) {
+      start();
+    }
+
+    await pass();
+  };
+
   const fixed = (revision: number) =>
     Response.json({
       ...saved(revision),
@@ -1940,6 +2033,103 @@ describe("#2567 a correction that lost to a colleague's", () => {
 
     expect(isKept()).toBe(true);
     expect(within(modes()).queryByText(WAITS)).toBeNull();
+  });
+
+  it("holds a Clear whose question was open already, and says that it wasn't saved", async () => {
+    const due = { columnModes: DUE.columnModes ?? [] };
+    server.shows(corrected(7, due));
+    showsSurname("Old");
+
+    const lose = answersLater("POST edits", () => {
+      server.shows(corrected(8, due));
+      showsSurname("Reyes");
+
+      return changedBy(TOO_LATE);
+    });
+
+    await openReview(server, FIXING);
+    await pressAtOnce(startsCorrection, () => {
+      fireEvent.click(clears()[0] ?? document.body);
+    });
+    await lose();
+    expect(isKept()).toBe(true);
+    await press(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: clearValues(3),
+      }),
+    );
+
+    expect(server.askedFor("POST clear")).toEqual([]);
+    expect(modes().textContent).toContain(CLEAR_NOTES.notSaved);
+    expect(modes().textContent).toContain(WAITS);
+    expect(isKept()).toBe(true);
+  });
+
+  it("isn't lost to another edit that the person asks for in the same moment", async () => {
+    server.shows(corrected(7));
+    server.on("GET rows", () =>
+      answer(pageOf([surnameRow(4, "Old"), surnameRow(5, "Ann")])),
+    );
+
+    const lose = answersLater("POST edits", () => {
+      server.shows(corrected(8));
+      server.on("GET rows", () =>
+        answer(pageOf([surnameRow(4, "Reyes"), surnameRow(5, "Ann")])),
+      );
+
+      return changedBy(TOO_LATE);
+    });
+
+    await openReview(server, FIXING);
+    await pressAtOnce(startsCorrection, () => {
+      fireEvent.click(button("Leave out row 5"));
+    });
+
+    expect(server.askedFor("POST edits")).toMatchObject([
+      { sent: { action: "fix", row: 4 } },
+    ]);
+    await lose();
+    expect(isKept()).toBe(true);
+  });
+
+  it.each([
+    ["a second press", CORRECTION_WORDS.saveYours],
+    ["a dismissal", CORRECTION_WORDS.dismissYours],
+  ])(
+    "is asked about again after %s in the same moment",
+    async (_what, label) => {
+      const { lose } = await corrects();
+      await lose();
+
+      const finish = answersLater("POST edits", () =>
+        refuse("not_switched_on"),
+      );
+
+      await pressAtOnce(
+        () => {
+          fireEvent.click(button(CORRECTION_WORDS.saveYours));
+        },
+        () => {
+          fireEvent.click(button(label));
+        },
+      );
+      expect(server.askedFor("POST edits")).toHaveLength(2);
+      await finish();
+      await pass(1000);
+
+      expect(server.askedFor("POST edits")).toHaveLength(2);
+      expect(isKept()).toBe(true);
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+    },
+  );
+
+  it("is asked about when a colleague saved the same letters in another case", async () => {
+    const { lose } = await corrects(NEEDS_CHECK, MINE.toLowerCase());
+    await lose();
+
+    expect(screen.getByRole("gridcell", { name: "chen" })).toBeDefined();
+    expect(isKept()).toBe(true);
   });
 
   it("frees each Clear once the person saved their own value", async () => {
@@ -2130,6 +2320,107 @@ describe("#2567 a correction that lost to a colleague's", () => {
       expect(document.activeElement).toBe(
         screen.getByRole("heading", { level: 4, name: "Needs fixing" }),
       );
+    });
+
+    it("while the rows are read after the person's own value lost again", async () => {
+      const { lose } = await corrects();
+      await lose();
+      const read = Promise.withResolvers<null>();
+      server.on("POST edits", () => {
+        server.shows(corrected(9));
+        server.on("GET rows", async () => {
+          await read.promise;
+
+          return answer(pageOf([surnameRow(4, "Davis")]));
+        });
+
+        return changedBy(TOO_LATE);
+      });
+      await press(button(CORRECTION_WORDS.saveYours));
+      const again = button(CORRECTION_WORDS.saveYours);
+      expect(document.activeElement).toBe(again);
+      expect(isWaiting(again)).toBe(true);
+      read.resolve(null);
+      await pass(1000);
+
+      expect(document.body.textContent).toContain("Davis");
+      expect(document.activeElement).toBe(button(CORRECTION_WORDS.saveYours));
+      expect(isWaiting(button(CORRECTION_WORDS.saveYours))).toBe(false);
+    });
+
+    it("when the person's own value lost again and the row needs no fixing any more", async () => {
+      const { lose } = await corrects();
+      await lose();
+      server.on("POST edits", () => {
+        server.shows(corrected(9));
+        server.on("GET rows", () => answer(pageOf([surnameRow(5, "Ann")])));
+
+        return changedBy(TOO_LATE);
+      });
+      await press(button(CORRECTION_WORDS.saveYours));
+      await pass(1000);
+
+      expect(isKept()).toBe(true);
+      expect(
+        screen.queryByRole("button", { name: CORRECTION_WORDS.saveYours }),
+      ).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { level: 4, name: "Needs fixing" }),
+      );
+    });
+
+    it("after the person took back the last fix", async () => {
+      server.shows(corrected(7));
+      showsSurname("Old");
+      server.on("POST edits", () => {
+        server.shows(corrected(8));
+        showsSurname(MINE);
+
+        return fixed(8);
+      });
+      await openReview(server, FIXING);
+      await correctSurname("Old", MINE);
+      server.on("POST edits", () => {
+        server.shows(corrected(9));
+        showsSurname("Old");
+
+        return fixed(9);
+      });
+      await press(button(CORRECTION_WORDS.undoLast));
+
+      expect(
+        screen.queryByRole("button", { name: CORRECTION_WORDS.undoLast }),
+      ).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { level: 4, name: "Needs fixing" }),
+      );
+    });
+
+    it.each([
+      ["some cells would change", { changed: 2 }, replaceIn(2)],
+      ["no cell would", { changed: 0 }, CORRECTION_WORDS.noChanges],
+      [
+        "too many would",
+        { changed: 9000, overBudget: true },
+        tooManyToReplace(9000),
+      ],
+    ])("after the person counted and %s", async (_what, counted, words) => {
+      server.shows(corrected(7));
+      showsSurname("Old");
+      server.on("POST edits", () =>
+        Response.json({ ...saved(7), operationRevision: 7, ...counted }),
+      );
+      await openReview(server, FIXING);
+      fireEvent.change(
+        screen.getByRole("textbox", { name: CORRECTION_WORDS.find }),
+        { target: { value: "Old" } },
+      );
+      await press(button(CORRECTION_WORDS.countChanges));
+
+      expect(
+        screen.queryByRole("button", { name: CORRECTION_WORDS.countChanges }),
+      ).toBeNull();
+      expect(document.activeElement?.textContent).toBe(words);
     });
 
     it("after the person dismissed it with its rows closed", async () => {
@@ -2343,6 +2634,74 @@ describe("#2567 a correction that lost to a colleague's", () => {
     expect(alerts()).toEqual([notice()]);
   });
 
+  describe("while the next try is on its way and its question goes away", () => {
+    const WITHHELD = pageOf([surnameRow(4, null)]);
+
+    const answers = [
+      { what: "is saved", reply: () => fixed(10), told: 0 },
+      { what: "isn't saved", reply: () => refuse("not_switched_on"), told: 1 },
+      { what: "loses again", reply: () => changedBy(TOO_LATE), told: 1 },
+    ];
+
+    it.each(
+      [
+        { why: "the columns were set anew", changes: ANEW },
+        { why: "the newest value is withheld", changes: {} },
+      ].flatMap((gone) => answers.map((reply) => ({ ...gone, ...reply }))),
+    )("as $why, and it $what then", async ({ changes, reply, told }) => {
+      const { lose } = await corrects();
+      await lose();
+
+      const finish = answersLater("POST edits", () => {
+        server.shows(corrected(10, changes));
+
+        return reply();
+      });
+
+      await press(button(CORRECTION_WORDS.saveYours));
+      server.shows(corrected(9, changes));
+      server.on("GET rows", () => answer(WITHHELD));
+      await readAgain();
+      expect(isKept()).toBe(false);
+      expect(alerts()).toEqual([]);
+      expect(waitsWithConfirm()).toBe(true);
+      await finish();
+      await pass(2000);
+
+      expect(isKept()).toBe(false);
+      expect(alerts()).toEqual(told === 0 ? [] : [notice()]);
+      expect(waitsWithConfirm()).toBe(told > 0);
+    });
+
+    it.each(answers)(
+      "as access ended, and it $what after the person may see the import again",
+      async ({ reply, told }) => {
+        const { lose } = await corrects();
+        await lose();
+
+        const finish = answersLater("POST edits", () => {
+          server.shows(corrected(10));
+
+          return reply();
+        });
+
+        await press(button(CORRECTION_WORDS.saveYours));
+        server.on("GET", () => refuse("access_refused"));
+        await readAgain();
+        server.shows(corrected(9));
+        await press(button(PAGE_WORDS.tryAgain));
+        expect(isKept()).toBe(false);
+        expect(alerts()).toEqual([]);
+        await finish();
+        await pass(2000);
+
+        expect(isKept()).toBe(false);
+        expect(alerts()).toEqual(told === 0 ? [] : [notice()]);
+        expect(waitsWithConfirm()).toBe(told > 0);
+      },
+    );
+  });
+
   it("is told when values are hidden while its rows are closed", async () => {
     const { lose } = await corrects();
     await lose();
@@ -2508,17 +2867,46 @@ describe("#2561 a message that stands among its rows when access ends", () => {
     expect(notice()).not.toBeNull();
   });
 
-  it("is told about a change that fails after the person may see the import again", async () => {
-    const finish = refusedAt("POST decisions", 10);
-    await decides();
+  it.each([
+    ["a decision", "POST decisions", decides],
+    [
+      "a choice for a column",
+      "POST mode",
+      async () => {
+        await openReview(server);
+        await ignore();
+      },
+    ],
+  ])(
+    "is told about %s that fails after the person may see the import again",
+    async (_what, address, change) => {
+      const finish = refusedAt(address, 10);
+      await change();
+      server.on("GET", () => refuse("access_refused"));
+      await readAgain();
+      server.shows(viewAt(9));
+      await press(button(PAGE_WORDS.tryAgain));
+      expect(notice()).toBeNull();
+      await finish();
+
+      expect(alerts()).toEqual([notice()]);
+      expect(waitsWithConfirm()).toBe(true);
+    },
+  );
+
+  it("is told nothing about a choice that fails while the import is refused", async () => {
+    const finish = answersLater("POST mode", () => refuse("changed_elsewhere"));
+    await openReview(server);
+    await ignore();
     server.on("GET", () => refuse("access_refused"));
     await readAgain();
+    await finish();
     server.shows(viewAt(9));
     await press(button(PAGE_WORDS.tryAgain));
-    expect(notice()).toBeNull();
-    await finish();
+    await pass(1000);
 
-    expect(alerts()).toEqual([notice()]);
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
   });
 });
 

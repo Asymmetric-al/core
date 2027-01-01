@@ -117,7 +117,7 @@ export function useColumnClears({
       const same = `clear/${view.revision}/${column}/${action}`;
       const asked = { column, label, fit, action, same };
 
-      if (!showsOwnChanges(client, view)) {
+      if (held !== undefined || !showsOwnChanges(client, view)) {
         if (seen !== undefined) {
           note(column, { ...asked, words: CLEAR_NOTES.notSaved });
         }

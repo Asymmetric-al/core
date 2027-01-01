@@ -1896,6 +1896,30 @@ describe("#2566 a session that ends while a person chooses", () => {
     expect(alertText()).not.toContain("A change you made may not be saved.");
   });
 
+  it("tells of it once when its answer comes after the same person signed in again", async () => {
+    await openSignedIn();
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    answerNext("PATCH columns", async () => {
+      await promise;
+
+      return refuse("changed_elsewhere");
+    });
+    await choose("Mail", "Use as Email");
+    always.set("GET", () => refuse("sign_in_needed"));
+    await pass(5000);
+    expect(hasCards()).toBe(false);
+
+    await comeBack();
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    expect(alertText()).toContain(BEFORE_SAVED);
+    resolve(undefined);
+    await pass(1000);
+
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    expect(alertText()).toContain(BEFORE_SAVED);
+    expect(alertText()).not.toContain("A change you made may not be saved.");
+  });
+
   it("brings a picked row back to the File step", async () => {
     await openSignedIn(CHECKED);
     await goTo("File");

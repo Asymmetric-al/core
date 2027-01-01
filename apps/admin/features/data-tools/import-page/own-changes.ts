@@ -178,18 +178,22 @@ const changesOf = (importId: string) => ({
   mutationKey: importScope(importId),
 });
 
+export const isOnItsWay = (client: QueryClient, importId: string): boolean =>
+  client.isMutating(changesOf(importId)) > 0;
+
 export const showsOwnChanges = (
   client: QueryClient,
   { id, revision }: Pick<ImportAnswer, "id" | "revision">,
-): boolean =>
-  client.isMutating(changesOf(id)) === 0 &&
-  known(client, id).savedIn <= revision;
+): boolean => !isOnItsWay(client, id) && known(client, id).savedIn <= revision;
+
+export const useIsChanging = (importId: string): boolean =>
+  useIsMutating(changesOf(importId)) > 0;
 
 export function useOwnChanges({
   id,
   confirmed,
 }: Pick<ImportAnswer, "confirmed" | "id">) {
-  const isChanging = useIsMutating(changesOf(id)) > 0;
+  const isChanging = useIsChanging(id);
 
   const { data = NONE } = useQuery<OwnChanges>({
     queryKey: keyOf(id),

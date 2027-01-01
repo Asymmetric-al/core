@@ -48,11 +48,13 @@ interface Last {
   readonly group: RowGroup;
   readonly row?: number;
   readonly reason?: string;
+  readonly shared?: boolean;
   readonly said?: string;
 }
 
 interface Shown {
   readonly group: RowGroup;
+  readonly reason: string | null;
   readonly rows: string | undefined;
 }
 
@@ -114,16 +116,23 @@ export function useDecisions({
   const [last, setLast] = useState<Last>();
   const [shown, setShown] = useState<Shown>();
 
-  const show = useCallback((group: RowGroup, rows: string | undefined) => {
-    setShown({ group, rows });
+  const show = useCallback((next: Shown) => {
+    setShown(next);
 
     return () => {
       setShown(undefined);
     };
   }, []);
 
-  const isInSight = ({ group, row }: Pick<Last, "group" | "row">): boolean =>
+  const isInSight = ({
+    group,
+    reason,
+    row,
+  }: Pick<Last, "group" | "reason" | "row">): boolean =>
     shown?.group === group &&
+    (reason === undefined ||
+      shown.reason === null ||
+      shown.reason === reason) &&
     (row === undefined ||
       shown.rows === undefined ||
       shown.rows.split(",").includes(`${row}`));
@@ -163,8 +172,8 @@ export function useDecisions({
 
   const problem = isContested ? null : change.error;
 
-  const gone = standing.flatMap(({ row }) =>
-    contested.isCurrent && isInSight(row) ? [] : [row.row],
+  const gone = standing.flatMap(({ row: { group, row } }) =>
+    contested.isCurrent && isInSight({ group, row }) ? [] : [row],
   );
 
   const isLastGone =
@@ -190,10 +199,21 @@ export function useDecisions({
   }, [goneRows, isLastGone]);
 
   const begin = (next: Last) => {
-    const isSame = last?.row === next.row && last?.reason === next.reason;
+    const isSame =
+      last?.row === next.row &&
+      last?.reason === next.reason &&
+      last?.shared === next.shared;
 
-    if (problem !== null && !isSame) {
+    const other = standing.find(
+      ({ row, shared }) => row.row === next.row && shared !== next.shared,
+    );
+
+    if (other !== undefined || (problem !== null && !isSame)) {
       change.lose();
+    }
+
+    if (other !== undefined) {
+      settle(other.row.row);
     }
 
     onDecide();
@@ -280,7 +300,7 @@ export function useDecisions({
       return;
     }
 
-    begin({ group: row.group, row: row.row });
+    begin({ group: row.group, row: row.row, shared: true });
     change.mutate({
       same: `holder/${planRevision}/${row.row}/${address.seen}`,
       carryOut: async (operationId) => {

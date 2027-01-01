@@ -694,6 +694,86 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
     },
   );
 
+  it("says that the page shows the latest name only once it could be read", async () => {
+    await open();
+    await press(button(RENAME));
+    server.on("POST name", () => {
+      server.on("GET", () => refuse("temporarily_unavailable"));
+
+      return refuse("changed_elsewhere");
+    });
+    await save(NEW_NAME);
+    expect(field().value).toBe(NEW_NAME);
+    const { reason, nextStep } = OUTCOMES.changed_elsewhere;
+    expect(form().getByRole("alert").textContent).toBe(`${reason}${nextStep}`);
+
+    server.shows(named(THEIR_NAME, 1));
+    await readAgain();
+    expect(title().textContent).toBe(THEIR_NAME);
+    expect(field().value).toBe(NEW_NAME);
+    expect(form().getByRole("alert").textContent).toBe(
+      `${reason}${PAGE_WORDS.showsLatest}`,
+    );
+  });
+
+  describe("when the import is refused meanwhile", () => {
+    const savesLater = async (code: OutcomeCode) => {
+      const reply = Promise.withResolvers<Response>();
+      server.on("POST name", async () => await reply.promise);
+      await open();
+      await press(button(RENAME));
+      await save(NEW_NAME);
+      server.on("GET", () => refuse(code));
+      await readAgain();
+      expect(noForm()).toBeNull();
+
+      return async (answered: Response) => {
+        reply.resolve(answered);
+        await pass(1000);
+      };
+    };
+
+    const mayReadAgain = async () => {
+      server.shows(named(OLD_NAME, 0));
+      await press(button(PAGE_WORDS.tryAgain));
+      await pass(1000);
+    };
+
+    it.each(["before", "after"] as const)(
+      "is told in its form when it fails %s the person may read the import again",
+      async (when) => {
+        const finish = await savesLater("access_refused");
+
+        const fails = async () => {
+          await finish(refuse("request_refused"));
+        };
+
+        const [first, second] =
+          when === "before" ? [fails, mayReadAgain] : [mayReadAgain, fails];
+
+        await first();
+        expect(alerts().join(" ")).not.toContain(
+          OUTCOMES.request_refused.reason,
+        );
+        await second();
+
+        expect(field().value).toBe(NEW_NAME);
+        expect(form().getByRole("alert").textContent).toContain(
+          OUTCOMES.request_refused.reason,
+        );
+        expect(alerts()).toHaveLength(1);
+        expect(notice()).toBeNull();
+      },
+    );
+
+    it("isn't announced on an import that can't be found any more", async () => {
+      const finish = await savesLater("import_not_found");
+      await finish(answer(saved(7)));
+
+      expect(server.spoken).not.toContain(SAVED);
+    });
+  });
+
   it("isn't told on a page opened again when its own had said so", async () => {
     server.on("POST name", () => refuse("changed_elsewhere"));
     await open();

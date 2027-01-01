@@ -580,8 +580,11 @@ function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
   return { replaced, checkedAgain: known.unasked };
 }
 
-const isStillOffered = (same: string, view: ImportAnswer): boolean => {
-  const [asked, wish] = same.split("/");
+const isStillOffered = (
+  same: string | undefined,
+  view: ImportAnswer,
+): boolean => {
+  const [asked, wish] = same?.split("/") ?? [];
 
   return asked === "discard"
     ? view.mayDiscard === true
@@ -712,11 +715,6 @@ function OpenImport({
     onOutOfDate: async () => {
       setMessage(await messageAfterRefresh());
     },
-    onFailed: ({ same }) => {
-      if (isStillOffered(same, view)) {
-        setMessage(messageAt({ view, turn }));
-      }
-    },
   });
 
   const client = useQueryClient();
@@ -777,19 +775,21 @@ function OpenImport({
     revalidate("step");
   };
 
+  const lastAsked = change.variables?.same;
+
   const applies =
-    message?.status === view.status.code &&
-    message.wish === view.end?.wish &&
-    !(
-      STATE_OF[view.status.code] !== undefined &&
-      refusalOf(change.error)?.code === "import_has_started_saving"
-    );
+    isStillOffered(lastAsked, view) ||
+    (message?.status === view.status.code &&
+      message.wish === view.end?.wish &&
+      !(
+        STATE_OF[view.status.code] !== undefined &&
+        refusalOf(change.error)?.code === "import_has_started_saving"
+      ));
 
   if (message && turn >= message.turn && !applies) {
     setMessage(undefined);
   }
 
-  const lastAsked = change.variables?.same;
   const savedStep = SAVED_STEP.get(lastAsked?.split("/", 1)[0]);
 
   const currentError = savedStep !== undefined || applies ? change.error : null;
@@ -1417,6 +1417,7 @@ function OpenImport({
         ) : null}
         {current && shown === "review" && draft && !inGrid ? (
           <UnsavedCorrection
+            importId={view.id}
             draft={draft}
             isChanging={ownChanges.isChanging}
             dismiss={() => {

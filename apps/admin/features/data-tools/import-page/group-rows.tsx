@@ -299,7 +299,10 @@ export function GroupRows({
   const listed = rows.map(({ row }) => row).join(",");
   const inSight = pages.isFetching ? undefined : listed;
 
-  useLayoutEffect(() => show(group, inSight), [group, inSight, show]);
+  useLayoutEffect(
+    () => show({ group, reason, rows: inSight }),
+    [group, inSight, reason, show],
+  );
 
   const settled =
     pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;

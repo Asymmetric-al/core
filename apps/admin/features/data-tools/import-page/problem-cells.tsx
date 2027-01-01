@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,
   useEffectEvent,
@@ -40,8 +41,10 @@ import { UnsavedCorrection } from "./correction-draft";
 import type { CorrectionDraft } from "./correction-draft";
 import { changedAt, editRows, refusalOf } from "./import-api";
 import type { ReviewRow, RowEdit, RowGroup } from "./import-api";
+import { isOnItsWay } from "./own-changes";
 import { Cells } from "./row-values";
 import { Notice, Problem, TryAgain } from "./parts";
+import { isWithdrawn } from "./polling";
 import { changeProblem, Content, useImportChange } from "./use-import-change";
 
 type Result = Awaited<ReturnType<typeof editRows>>;
@@ -91,6 +94,7 @@ export function useRowEdits({
   isChanging: boolean;
   onRowAccess: (current: boolean) => void;
 }) {
+  const client = useQueryClient();
   const announce = useStatusAnnouncer();
 
   const [done, setDone] = useState<{
@@ -129,6 +133,7 @@ export function useRowEdits({
   const send = (request: RowEdit) => {
     if (
       busy ||
+      isOnItsWay(client, view.id) ||
       (draft &&
         (request.action !== "fix" || draft.planRevision !== planRevision))
     ) {
@@ -144,7 +149,8 @@ export function useRowEdits({
       keep: (error) => {
         const isKept =
           request.action === "fix" &&
-          ((lostToAnother(error) && keep(request)) || draft !== undefined);
+          !isWithdrawn(error) &&
+          keep(request, lostToAnother(error));
 
         if (isKept) {
           setKept(error);
@@ -212,16 +218,17 @@ export function useRowEdits({
       : undefined;
 
   const withheld = winner?.value === null;
+  const mustGiveUp = withheld && !isChanging;
 
   const onWithheld = useEffectEvent(() => {
     giveUp();
   });
 
   useLayoutEffect(() => {
-    if (withheld) {
+    if (mustGiveUp) {
       onWithheld();
     }
-  }, [withheld]);
+  }, [mustGiveUp]);
 
   const latest =
     draft &&
@@ -250,19 +257,29 @@ export function useRowEdits({
     group === "needs_fixing" &&
     (view.plan?.needsFixing ?? 0) > 0;
 
-  const wasAsking = useRef(isAsking);
+  const [offersRetry, setOffersRetry] = useState(false);
+  const canRetry = latest !== undefined;
+
+  if (canRetry !== offersRetry && (canRetry || !busy)) {
+    setOffersRetry(canRetry);
+  }
+
+  const offersUndo =
+    editable && undo !== undefined && done?.revision === view.revision;
+
+  const offered = [isAsking, isAsking && offersRetry, offersUndo].filter(
+    Boolean,
+  ).length;
+
+  const before = useRef(offered);
 
   useEffect(() => {
-    if (
-      wasAsking.current &&
-      !isAsking &&
-      document.activeElement === document.body
-    ) {
+    if (offered < before.current && document.activeElement === document.body) {
       heading.current?.focus();
     }
 
-    wasAsking.current = isAsking;
-  }, [heading, isAsking]);
+    before.current = offered;
+  }, [heading, offered]);
 
   const feedback = (
     <>
@@ -284,10 +301,12 @@ export function useRowEdits({
       </Problem>
       {draft && isAsking ? (
         <UnsavedCorrection
+          importId={view.id}
           draft={draft}
           busy={busy}
           isChanging={isChanging}
           latest={latest}
+          offersRetry={offersRetry}
           retry={
             latest === undefined
               ? undefined
@@ -306,7 +325,7 @@ export function useRowEdits({
           }}
         />
       ) : null}
-      {editable && undo && done?.revision === view.revision ? (
+      {offersUndo ? (
         <Button
           className="self-start"
           type="button"
@@ -335,6 +354,44 @@ type Repair = NonNullable<ReviewRow["repairs"]>[number] & {
   problem: string;
   nextStep: string;
 };
+
+function Counted({
+  count,
+  isTooMany,
+  busy,
+  onReplace,
+}: {
+  count: number;
+  isTooMany: boolean;
+  busy: boolean;
+  onReplace: () => void;
+}) {
+  const result = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      result.current?.focus();
+    }
+  }, []);
+
+  return (
+    <div
+      ref={result}
+      tabIndex={-1}
+      className="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {count === 0 ? (
+        <p className="text-sm">{CORRECTION_WORDS.noChanges}</p>
+      ) : null}
+      {count > 0 && isTooMany ? <p>{tooManyToReplace(count)}</p> : null}
+      {count > 0 && !isTooMany ? (
+        <Button type="button" disabled={busy} onClick={onReplace}>
+          {replaceIn(count)}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 function FindAndReplace({
   names,
@@ -374,8 +431,6 @@ function FindAndReplace({
     JSON.stringify(edits.preview?.request) === JSON.stringify(request)
       ? edits.preview?.changed
       : undefined;
-
-  const hasChanges = (count ?? 0) > 0;
 
   const items = [...names].map(([value, label]) => ({
     value,
@@ -451,22 +506,14 @@ function FindAndReplace({
           >
             {CORRECTION_WORDS.countChanges}
           </Button>
-        ) : null}
-        {count === 0 ? (
-          <p className="text-sm">{CORRECTION_WORDS.noChanges}</p>
-        ) : null}
-        {hasChanges && edits.preview?.overBudget ? (
-          <p>{tooManyToReplace(count ?? 0)}</p>
-        ) : null}
-        {hasChanges && !edits.preview?.overBudget ? (
-          <Button
-            type="button"
-            disabled={edits.busy}
-            onClick={() => edits.send({ ...request, preview: false })}
-          >
-            {replaceIn(count ?? 0)}
-          </Button>
-        ) : null}
+        ) : (
+          <Counted
+            count={count}
+            isTooMany={edits.preview?.overBudget === true}
+            busy={edits.busy}
+            onReplace={() => edits.send({ ...request, preview: false })}
+          />
+        )}
       </div>
     </div>
   );

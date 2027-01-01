@@ -5,10 +5,11 @@ import {
   unsavedEdit,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { RowEdit } from "./import-api";
-import { useLostChanges } from "./own-changes";
+import { isOnItsWay, useIsChanging, useLostChanges } from "./own-changes";
 
 type Fix = Extract<RowEdit, { action: "fix" }>;
 
@@ -53,6 +54,7 @@ export function useCorrectionDraft({
   const [draft, setDraft] = useState<Draft>();
   const [gone, setGone] = useState(0);
   const told = useRef(0);
+  const isChanging = useIsChanging(importId);
 
   const { isLeft, lose, settle, comeBack } = useLostChanges(importId, {
     hasUnsaved: () => draft !== undefined,
@@ -95,7 +97,7 @@ export function useCorrectionDraft({
 
   if (draft && clear) {
     setDraft(undefined);
-  } else if (draft && view !== undefined && !fits) {
+  } else if (draft && view !== undefined && !fits && !isChanging) {
     setDraft(undefined);
     setGone(gone + 1);
   }
@@ -113,25 +115,26 @@ export function useCorrectionDraft({
 
       setDraft(undefined);
     },
-    keep: ({ row, column, value }: Fix): boolean => {
+    keep: ({ row, column, value }: Fix, isContested: boolean): boolean => {
       if (
-        !fileId ||
-        mappingVersion === undefined ||
-        !view?.plan ||
-        !visible(column)
+        isContested &&
+        fileId &&
+        mappingVersion !== undefined &&
+        view?.plan &&
+        visible(column)
       ) {
+        setDraft({
+          row,
+          column,
+          value,
+          fileId,
+          mappingVersion,
+          revision: view.revision,
+          planRevision: view.plan.revision,
+        });
+      } else if (draft === undefined) {
         return false;
       }
-
-      setDraft({
-        row,
-        column,
-        value,
-        fileId,
-        mappingVersion,
-        revision: view.revision,
-        planRevision: view.plan.revision,
-      });
 
       if (isLeft.current) {
         lose();
@@ -145,20 +148,26 @@ export function useCorrectionDraft({
 export type CorrectionDraft = ReturnType<typeof useCorrectionDraft>;
 
 export function UnsavedCorrection({
+  importId,
   draft,
   dismiss,
   isChanging,
   latest,
+  offersRetry,
   retry,
   busy,
 }: {
+  importId: string;
   draft: Draft;
   dismiss: () => void;
   isChanging: boolean;
   latest?: string | undefined;
-  retry?: () => void;
+  offersRetry?: boolean;
+  retry?: (() => void) | undefined;
   busy?: boolean;
 }) {
+  const client = useQueryClient();
+
   return (
     <div className="flex flex-col gap-2 text-sm">
       <p className="font-medium">{unsavedEdit(draft.row, draft.column)}</p>
@@ -180,7 +189,7 @@ export function UnsavedCorrection({
       </dl>
       {retry === undefined ? <p>{CORRECTION_WORDS.copyYourValue}</p> : null}
       <div className="flex flex-wrap gap-2">
-        {retry ? (
+        {offersRetry ? (
           <Button
             type="button"
             aria-disabled={busy ? true : undefined}
@@ -194,7 +203,7 @@ export function UnsavedCorrection({
           variant="outline"
           aria-disabled={isChanging ? true : undefined}
           onClick={() => {
-            if (!isChanging) {
+            if (!isOnItsWay(client, importId)) {
               dismiss();
             }
           }}
