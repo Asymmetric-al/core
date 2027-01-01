@@ -373,7 +373,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const run = (command: string, ...args: string[]) =>
       runCli([command, "--config", file, ...args], {
-        env: { ...SECRETS, DATABASE: copy.url },
+        env: { ...SECRETS, NODE_ENV: "test", DATABASE: copy.url },
         log: (text) => {
           lines.push(text);
         },
@@ -954,7 +954,7 @@ describe.skipIf(!ADMIN_URL)(
             {
               cwd: ROOT,
               encoding: "utf-8",
-              env: { ...SECRETS, DATABASE: copy.url },
+              env: { ...SECRETS, NODE_ENV: "test", DATABASE: copy.url },
             },
             (
               error: import("node:child_process").ExecFileException | null,
