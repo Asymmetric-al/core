@@ -137,6 +137,7 @@ async function readEveryPage(drawer: Locator, name: string) {
 
   async function readPage(at: number) {
     await expect(position).toHaveValue(String(at));
+    await expect(rows.first()).toBeVisible();
     const shown = await rows.allInnerTexts();
     expect(shown.length).toBeLessThanOrEqual(100);
 
