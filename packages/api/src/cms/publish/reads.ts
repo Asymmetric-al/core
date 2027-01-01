@@ -511,7 +511,7 @@ export async function readMenuPageHead(
 ) {
   const { data, error } = await client
     .from("site_release_heads")
-    .select("status, path")
+    .select("status, path, withdrawal_cause")
     .eq("tenant_id", input.tenantId)
     .eq("site_id", input.siteId)
     .eq("doc_kind", "page")

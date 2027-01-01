@@ -196,11 +196,15 @@ export function createMenuPlacementsEndpoint({
 
       const home = pageHead?.status === "live" && pageHead.path === "/";
 
+      const withdrawnAutomatically =
+        pageHead?.status === "withdrawn" &&
+        pageHead.withdrawal_cause !== "manual";
+
       const [liveMenus, addresses] = await Promise.all([
         menuId
           ? null
           : readLive(session, siteId, pageId, home).catch(() => null),
-        typedLinks.length
+        typedLinks.length && !withdrawnAutomatically
           ? readTyped(session, siteId, pageId, typedLinks).catch(() => null)
           : null,
       ]);

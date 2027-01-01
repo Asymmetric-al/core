@@ -73,6 +73,7 @@ const page = {
 };
 
 type Server = {
+  withdrawn: boolean;
   home: boolean;
   liveHome: boolean;
   status: number;
@@ -82,6 +83,7 @@ type Server = {
 };
 
 const working: Server = {
+  withdrawn: false,
   home: false,
   liveHome: false,
   status: 200,
@@ -94,7 +96,18 @@ const server = { ...working };
 const { payload } = await fakePayload();
 
 const placements = createMenuPlacementsEndpoint({
-  head: async () => ({ status: "live", path: server.home ? "/" : "/team" }),
+  head: async () =>
+    server.withdrawn
+      ? {
+          status: "withdrawn",
+          path: null,
+          withdrawal_cause: "worker_restriction",
+        }
+      : {
+          status: "live",
+          path: server.home ? "/" : "/team",
+          withdrawal_cause: null,
+        },
   live: async () =>
     server.liveHome
       ? [
@@ -150,7 +163,9 @@ beforeEach(() => {
 
     if (pathname.endsWith("/web-studio/page-publication")) {
       return Response.json({
-        states: { [PAGE]: "public" },
+        states: {
+          [PAGE]: server.withdrawn ? "withdrawn_automatically" : "public",
+        },
         paths: { [PAGE]: server.home ? "/" : "/team" },
         visibility: { [PAGE]: "shown" },
       });
@@ -257,6 +272,21 @@ test.each(["draft", "live"])(
     expect(within(card).getByText("Welcome")).toBeTruthy();
   },
 );
+
+test("reports an incomplete draft check for a typed link after an automatic withdrawal", async () => {
+  server.withdrawn = true;
+  server.rows = [link("a", "Team visit", { href: TYPED, sitePath: null })];
+  await openStudioEditor({ id: PAGE });
+
+  const card = screen.getByRole("region", {
+    name: "Where visitors find this page",
+  });
+
+  expect(card.textContent).toContain(
+    "We couldn’t check every link in the draft.",
+  );
+  expect(card.textContent).not.toContain("No link to this page was found");
+});
 
 test("shows the label for a typed link with a query on the page card", async () => {
   const href = `${TYPED}?from=River%20Sparrow`;

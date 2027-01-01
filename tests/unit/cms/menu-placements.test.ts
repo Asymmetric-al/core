@@ -105,7 +105,12 @@ async function read(
 }
 
 beforeEach(() => {
-  ports.head.mockReset().mockResolvedValue({ status: "live", path: "/team" });
+  ports.head.mockReset().mockResolvedValue({
+    status: "live",
+    path: "/team",
+    withdrawal_cause: null,
+  });
+
   ports.find
     .mockReset()
     .mockImplementation(async (_req, options) =>
@@ -168,7 +173,12 @@ test("compares the two readable menu drafts with live links by page identity, in
 });
 
 test("identifies Home in a group on the current home page and when reopening the draft", async () => {
-  ports.head.mockResolvedValue({ status: "live", path: "/" });
+  ports.head.mockResolvedValue({
+    status: "live",
+    path: "/",
+    withdrawal_cause: null,
+  });
+
   const items = [{ id: "group", label: "Visit", links: [main.items[0]] }];
 
   for (const params of [undefined, { menuId }]) {
@@ -325,6 +335,28 @@ test("counts a chosen page without checking a leftover address", async () => {
   });
   expect(ports.typed).not.toHaveBeenCalled();
 });
+
+test.each(["worker_restriction", null, "manual"])(
+  "checks typed links according to the withdrawal cause %s",
+  async (cause) => {
+    ports.head.mockResolvedValue({
+      status: "withdrawn",
+      path: null,
+      withdrawal_cause: cause,
+    });
+
+    ports.typed.mockResolvedValue(new Set());
+
+    ports.find.mockResolvedValueOnce([page]).mockResolvedValueOnce([
+      { ...main, items: [{ id: "typed", href: "/about/team" }] },
+      { ...footer, items: [chosen] },
+    ]);
+
+    await expect((await read()).json()).resolves.toMatchObject({
+      menus: [{ draft: cause === "manual" ? false : null }, { draft: true }],
+    });
+  },
+);
 
 test("only menus with typed links are uncertain when the check fails", async () => {
   const typed = { id: "typed", href: "/about/team" };
