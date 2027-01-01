@@ -98,11 +98,18 @@ function reservedPath(path) {
   );
 }
 
-function routeIndex(rows) {
+function missingPage(row, existingPages) {
+  return row.kind === "release" && !existingPages.has(key(row, row.page));
+}
+
+function routeIndex(rows, existingPages) {
   const routes = new Map();
 
   for (const row of rows) {
-    if (row.kind !== "draft" && row.kind !== "release") {
+    if (
+      (row.kind !== "draft" && row.kind !== "release") ||
+      missingPage(row, existingPages)
+    ) {
       continue;
     }
 
@@ -187,9 +194,15 @@ function classifyRoute(row, route) {
   );
 }
 
-function routeDisposition(row, routes) {
+function routeDisposition(row, routes, existingPages) {
   if (!row.known || row.locale !== "en" || row.issue) {
     return quarantine(row.issue ?? "unknown site or locale");
+  }
+
+  if (missingPage(row, existingPages)) {
+    return row.live
+      ? quarantine("page no longer exists")
+      : unassigned("page no longer exists");
   }
 
   if (row.kind === "stored") {
@@ -278,7 +291,13 @@ export function reconcilePageTree(input, extra = []) {
     throw new Error("Expected the complete flat page inventory.");
   }
 
-  const routes = routeIndex(inventory.claims);
+  const existingPages = new Set(
+    inventory.claims
+      .filter((row) => row.kind === "draft" && row.page)
+      .map((row) => key(row, row.page)),
+  );
+
+  const routes = routeIndex(inventory.claims, existingPages);
   const pages = new Set();
   const seenPages = new Set();
   const targets = new Map();
@@ -337,7 +356,7 @@ export function reconcilePageTree(input, extra = []) {
       seenPages.add(row.page);
     }
 
-    const result = routeDisposition(row, routes);
+    const result = routeDisposition(row, routes, existingPages);
     record(row, result);
 
     if (result.disposition === "mapped") {

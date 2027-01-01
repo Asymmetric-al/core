@@ -261,3 +261,49 @@ test("lists disputed history and past release links separately from problems to 
   expect(blocked.unassigned).toEqual(clear.unassigned);
   expect(blocked.blocking).toHaveLength(4);
 });
+
+test.each([false, true])(
+  "does not assign links to a missing page (live %s)",
+  (live) => {
+    const release = {
+      ...draft,
+      kind: "release",
+      path: "/old",
+      source: "release",
+      live,
+    };
+
+    const claims = [release, { ...draft, site: other }];
+
+    const inspect = () =>
+      reconcilePageTree({ ...inventory, claims, total: claims.length });
+
+    expect(inspect().exitCode).toBe(live ? 1 : 0);
+    expect(inspect().claims).toContainEqual(
+      expect.objectContaining({
+        source: "release",
+        disposition: live ? "quarantined" : "unassigned",
+        reason: "page no longer exists",
+      }),
+    );
+
+    const withLink = [
+      ...claims,
+      { ...draft, kind: "literal", path: "/old", source: "link", page: null },
+    ];
+
+    const report = reconcilePageTree({
+      ...inventory,
+      claims: withLink,
+      total: withLink.length,
+    });
+
+    expect(report.exitCode).toBe(1);
+    expect(report.blocking).toContainEqual(
+      expect.objectContaining({
+        source: "link",
+        reason: "unresolved or conflicting destination",
+      }),
+    );
+  },
+);

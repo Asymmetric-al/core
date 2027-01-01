@@ -51,6 +51,8 @@ test.skipIf(!ADMIN_URL)(
         "drop trigger check_site_page_address on public.site_release_heads; drop trigger record_site_page_address on public.site_release_heads",
       );
 
+      const releasedPages: [string, string][] = [];
+
       for (const path of ["/first", "/second"]) {
         const release = await insertRelease(db, id, {
           tenant,
@@ -65,12 +67,15 @@ test.skipIf(!ADMIN_URL)(
           [release],
         );
 
+        const pageId = z.guid().parse(page.rows[0]?.doc_id);
+        releasedPages.push([pageId, path.slice(1)]);
+
         await insertRelease(db, id, {
           tenant,
           site,
           kind: "page",
           path,
-          pageId: z.guid().parse(page.rows[0]?.doc_id),
+          pageId,
           body: { buttonHref: "/missing" },
         });
       }
@@ -79,6 +84,7 @@ test.skipIf(!ADMIN_URL)(
         [one, "common"],
         [two, "other"],
         [third, "visit"],
+        ...releasedPages,
       ] as const) {
         await db.query(
           "insert into cms.pages(id,tenant,site_id,title,slug,family,_status) values($1,$2,$3,'Page',$4,'standard','draft')",
@@ -90,7 +96,7 @@ test.skipIf(!ADMIN_URL)(
             page,
             tenant,
             site,
-            page === third ? slug : "common",
+            page === two ? "common" : slug,
             page === third
               ? JSON.stringify([
                   {
