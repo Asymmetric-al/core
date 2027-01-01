@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 import { loginMailbox, providerAddressOf } from "@asym/auth/login-mailbox";
+import type { MailAddress } from "@asym/auth/login-mailbox";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -40,7 +41,8 @@ import {
   readPassword,
   signInClientAddress,
 } from "./sign-in-answers";
-import { endUnsentLink, mailNotSent } from "./unsent-link";
+import { endUnsentLink, mailNotSent, reportLinkOutcome } from "./unsent-link";
+import type { LinkOutcome } from "./unsent-link";
 import { typedMailbox } from "../email/address";
 import type { MailOutcome } from "../email/gateway";
 import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
@@ -159,8 +161,8 @@ interface AddressChangeIssue {
   surface: ProtectedSurface;
   basePath: string;
   userId: string;
-  currentEmail: string;
-  newEmail: string;
+  currentEmail: MailAddress;
+  newEmail: MailAddress;
   address: string;
   addressTenantId: string | null;
   organization: string;
@@ -186,7 +188,7 @@ function sealedLink(issue: AddressChangeIssue, kind: AddressChangeKind) {
   };
 }
 
-async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
+async function issueAndSend(issue: AddressChangeIssue): Promise<LinkOutcome> {
   if (
     !(await takeLinkIssuance(
       ...issuanceLimitKeys(
@@ -332,11 +334,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
 async function issueQuietly(issue: AddressChangeIssue): Promise<void> {
   try {
-    const outcome = await issueAndSend(issue);
-
-    if (outcome === "send-failed") {
-      console.error("[auth] address_change_link_send_failed");
-    }
+    reportLinkOutcome("address_change", await issueAndSend(issue));
   } catch {
     console.error("[auth] address_change_link_unavailable");
   }

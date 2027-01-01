@@ -262,10 +262,9 @@ test("answers a monthly gift whose donor account has ended as the one-time gift 
     error: "no_donor_account",
     guestGivingHost: WEBSITE,
   });
-  expect(t.rpc.mock.calls.map(([, args]) => args.p_step)).toEqual([
-    "limit",
-    "guest_way",
-  ]);
+  expect(
+    t.rpc.mock.calls.map(([, args]) => "p_step" in args && args.p_step),
+  ).toEqual(["limit", "guest_way"]);
   expect(t.sendOperation).not.toHaveBeenCalled();
   expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
 });
