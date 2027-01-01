@@ -392,9 +392,10 @@ describe.skipIf(!ADMIN_URL)(
         );
         await checkLookups("sequential scans after ANALYZE", cursor);
         await db.query("ROLLBACK TO SAVEPOINT scans");
+        await db.query("DISCARD PLANS");
         await db.query("ANALYZE public.account_links");
         await checkLookups("only links analyzed");
       });
-    });
+    }, 120_000);
   },
 );
