@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
@@ -85,6 +85,65 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       );
     } finally {
       await s.admin.query("rollback");
+    }
+  });
+
+  it("loads every saved position once across batches beside other websites", async () => {
+    const { id: siteId } = await s.site(tenant);
+
+    const sites = [
+      siteId,
+      (await s.site(tenant)).id,
+      (await s.site(tenant)).id,
+    ];
+
+    const { fetchSitePageOrders } =
+      await import("../../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages");
+
+    const requests = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const path = input instanceof Request ? input.url : String(input);
+        const { json, status } = await s.restAs(user, "GET", path);
+
+        return Response.json(json, { status });
+      });
+
+    try {
+      await s.owner.query(
+        `with pages as (
+           insert into cms.pages(tenant,site_id,title,slug,family)
+           select $1,site,'Page','item-' || n,'standard'
+           from unnest($2::uuid[]) site cross join generate_series(1,1200) n
+           returning id,site_id,slug
+         )
+         insert into cms.page_orders(tenant,site_id,page_id,position)
+         select $1,site_id,id,split_part(slug,'-',2)::int - 1 from pages`,
+        [tenant, sites],
+      );
+
+      await s.owner.query("analyze cms.page_orders");
+
+      const saved = await s.owner.query<{ page_id: string; position: number }>(
+        "select page_id,position::int from cms.page_orders where site_id=$1 order by id",
+        [siteId],
+      );
+
+      const positions = await fetchSitePageOrders({
+        apiRoute: "/web-studio/api",
+        siteId,
+      });
+
+      expect(positions.size).toBe(1200);
+      expect([...positions]).toEqual(
+        saved.rows.map((row) => [row.page_id, row.position]),
+      );
+    } finally {
+      requests.mockRestore();
+      await s.owner.query(
+        "delete from cms.pages where site_id=any($1::uuid[])",
+        [sites],
+      );
     }
   });
 

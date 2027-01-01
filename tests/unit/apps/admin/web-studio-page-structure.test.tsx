@@ -25,6 +25,7 @@ import { createClientConfig } from "../../../../apps/admin/node_modules/payload/
 import { dashboardRequest } from "./web-studio-dashboard-payload";
 import {
   fetchSitePageOrders,
+  fetchSitePages,
   SITE_PAGES_QUERY_KEY,
   SITE_PAGE_ORDERS_QUERY_KEY,
 } from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages";
@@ -277,6 +278,30 @@ describe("PageStructureWorkspace", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText("Loading page structure…")).toBeNull();
+  });
+
+  it("requests a unique sort for every batch of pages and saved positions", async () => {
+    const sorts: (string | null)[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = input instanceof Request ? input.url : input;
+      const url = new URL(path, "https://admin.example.org");
+      const hasNextPage = url.searchParams.get("page") === "1";
+      sorts.push(url.searchParams.get("sort"));
+
+      return Response.json({
+        docs: [],
+        hasNextPage,
+        nextPage: hasNextPage ? 2 : null,
+      });
+    });
+
+    const site = { apiRoute: "/web-studio/api", siteId: "site-a" };
+
+    await fetchSitePages(site);
+    await fetchSitePageOrders(site);
+
+    expect(sorts).toEqual(["-createdAt,id", "-createdAt,id", "id", "id"]);
   });
 
   it.each([
