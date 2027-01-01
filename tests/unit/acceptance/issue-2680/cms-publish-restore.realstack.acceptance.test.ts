@@ -166,11 +166,11 @@ async function liveReleaseId(
   return res.rows[0]?.release_id ?? null;
 }
 
-function readRowsForMenu(result: unknown): unknown[] {
+function readHistoryEntries(result: unknown): unknown[] {
   const entries: unknown = readColumn(result, "entries");
 
   if (!Array.isArray(entries)) {
-    throw new TypeError("Expected menu history");
+    throw new TypeError("Expected history entries");
   }
 
   return entries;
@@ -619,16 +619,47 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(after.some((row) => row.version_title === "Save 27")).toBe(false);
       expect(after.some((row) => row.version_title === "Save 28")).toBe(true);
 
-      const history = await s.restAs(
-        publisherA,
-        "GET",
-        `/web-studio/api/web-studio/page-history?page=${pageId}`,
-        undefined,
-        { extraCookie: cookie },
-      );
+      async function allEntries() {
+        const entries: unknown[] = [];
+        const ids = new Set<string>();
+        let cursorQuery = "";
 
-      expect(history.status).toBe(200);
-      expect(readColumn(history.json, "entries")).toEqual(
+        do {
+          const history = await s.restAs(
+            publisherA,
+            "GET",
+            `/web-studio/api/web-studio/page-history?page=${pageId}${cursorQuery}`,
+            undefined,
+            { extraCookie: cookie },
+          );
+
+          expect(history.status).toBe(200);
+          const batch = readHistoryEntries(history.json);
+          expect(batch.length).toBeLessThanOrEqual(20);
+          entries.push(...batch);
+
+          for (const item of batch) {
+            ids.add(readRowId(item));
+          }
+
+          expect(ids.size).toBe(entries.length);
+          const cursor = readColumn(history.json, "before");
+
+          if (cursor === null) {
+            break;
+          }
+
+          expect(cursor).toBe(readRowId(batch.at(-1)));
+          cursorQuery = `&before=${readText(cursor)}`;
+        } while (entries.length <= after.length);
+
+        expect(entries.length).toBeGreaterThan(100);
+        expect(entries.length).toBeLessThanOrEqual(after.length);
+
+        return entries;
+      }
+
+      await expect(allEntries()).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             id: versionId,
@@ -648,18 +679,9 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
 
       try {
-        const former = await s.restAs(
-          publisherA,
-          "GET",
-          `/web-studio/api/web-studio/page-history?page=${pageId}`,
-          undefined,
-          { extraCookie: cookie },
-        );
-
-        expect(JSON.stringify(former.json)).toContain(
-          "Before a former colleague took over",
-        );
-        expect(JSON.stringify(former.json)).not.toContain("Staff fin-a");
+        const former = JSON.stringify(await allEntries());
+        expect(former).toContain("Before a former colleague took over");
+        expect(former).not.toContain("Staff fin-a");
       } finally {
         await s.admin.query(
           "update authz.memberships set is_active=true, revoked_at=null where id=$1",
@@ -1015,10 +1037,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(history.status).toBe(200);
 
       const earlier = readText(
-        readColumn(readRowsForMenu(history.json)[1], "id"),
+        readColumn(readHistoryEntries(history.json)[1], "id"),
       );
 
-      expect(readColumn(readRowsForMenu(history.json)[1], "live")).toBe(true);
+      expect(readColumn(readHistoryEntries(history.json)[1], "live")).toBe(
+        true,
+      );
 
       const restoredMenu = await privateMenu(
         { restoreVersion: earlier },

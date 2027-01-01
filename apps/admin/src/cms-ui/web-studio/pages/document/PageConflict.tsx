@@ -55,7 +55,7 @@ function ConflictColumns({ id, collection }: Draft) {
     refetchOnReconnect: false,
     queryFn: async ({ signal }) => {
       const response = await fetch(
-        `${WEB_STUDIO_API_PATH}/web-studio/${menu ? "menu-history?menu" : "page-history?page"}=${id}`,
+        `${WEB_STUDIO_API_PATH}/web-studio/${menu ? "menu-history?menu" : "page-history?page"}=${id}&currentOnly=true`,
         { signal, cache: "no-store" },
       );
 

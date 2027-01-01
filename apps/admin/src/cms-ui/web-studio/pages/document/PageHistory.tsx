@@ -16,7 +16,7 @@ import {
   DialogClose,
 } from "@asym/ui/components/shadcn/dialog";
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -66,6 +66,7 @@ const entry = z.object({
 
 const historyAnswer = z.object({
   entries: z.array(entry),
+  before: z.guid().nullish(),
   current: z.looseObject({ updatedAt: z.iso.datetime() }),
   selected: z.record(z.string(), z.unknown()).nullable(),
   publicationKnown: z.boolean(),
@@ -383,17 +384,22 @@ function History({
   const menu = Boolean(select);
   const endpoint = menu ? "menu-history" : "page-history";
 
-  const query = useQuery({
+  const query = useInfiniteQuery({
+    initialPageParam: "",
     queryKey: ["web-studio", endpoint, id, version, menu],
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, pageParam }) => {
       const params = new URLSearchParams(menu ? { menu: id } : { page: id });
 
       if (version) {
         params.set("version", version);
+      }
+
+      if (pageParam) {
+        params.set("before", pageParam);
       }
 
       const response = await fetch(
@@ -407,11 +413,14 @@ function History({
 
       return historyAnswer.parse((await readJsonBody(response)).body);
     },
+    getNextPageParam: (last) => last.before,
   });
 
+  const first = query.data?.pages[0];
+
   const text = usePageComparison(
-    query.data?.selected,
-    version ? query.data?.current : null,
+    first?.selected,
+    version ? first?.current : null,
     undefined,
     menu,
   );
@@ -420,7 +429,7 @@ function History({
     return <p role="status">Loading {menu ? "menu" : "page"} history…</p>;
   }
 
-  if (!query.data) {
+  if (!first || !query.data) {
     return (
       <div className="grid justify-items-start gap-3">
         <p role="alert">
@@ -433,7 +442,8 @@ function History({
     );
   }
 
-  const { current, entries, selected, publicationKnown } = query.data;
+  const { current, selected, publicationKnown } = first;
+  const entries = query.data.pages.flatMap((page) => page.entries);
   const chosen = entries.find((item) => item.id === version);
   const url = `${documentUrl(id)}/versions`;
 
@@ -497,7 +507,7 @@ function History({
           Publication details are unavailable right now.
         </p>
       )}
-      {menu && query.data.liveBeforeHistory ? (
+      {menu && first.liveBeforeHistory ? (
         <p>The live version is older than this history.</p>
       ) : null}
       {menu && entries.length === 0 ? (
@@ -540,6 +550,22 @@ function History({
           </li>
         ))}
       </ol>
+      {query.isFetchNextPageError ? (
+        <p role="alert">We couldn’t load older versions. Try again.</p>
+      ) : null}
+      {query.hasNextPage ? (
+        <Button
+          type="button"
+          className="w-fit"
+          variant="outline"
+          disabled={query.isFetchingNextPage}
+          onClick={() => runDetached(query.fetchNextPage())}
+        >
+          {query.isFetchingNextPage
+            ? "Loading older versions…"
+            : "Show older versions"}
+        </Button>
+      ) : null}
     </>
   );
 }

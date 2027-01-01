@@ -5,7 +5,12 @@ import { isString } from "../../../../apps/admin/lib/value-guards";
 import { handleFormStateLocking } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
 import { withOrganizationLocks } from "../../../../apps/admin/src/cms/document-locks";
 import { loadWithLimits } from "../../../fixtures/cms-capacity";
-import { readColumn, readRowId, readText } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 import type { CmsStack, Person } from "./cms-harness";
 
@@ -19,11 +24,11 @@ test.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
   expect(ADMIN_URL).not.toBe("");
 });
 
-function readRowsForMenu(result: unknown): unknown[] {
+function readHistoryEntries(result: unknown): unknown[] {
   const entries: unknown = readColumn(result, "entries");
 
   if (!Array.isArray(entries)) {
-    throw new TypeError("Expected menu history");
+    throw new TypeError("Expected history entries");
   }
 
   return entries;
@@ -474,6 +479,9 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     await expect(
       edit(ben, { label: "Third" }, original),
     ).resolves.toMatchObject({ status: 409 });
+    const conflict = await s.restAs(ben, "GET", `${history}&currentOnly=true`);
+    expect(Object.keys(readRow(conflict.json))).toEqual(["current"]);
+    expect(readColumn(conflict.json, "current", "label")).toBe("Second");
     const answer = await s.restAs(ben, "GET", history);
     expect(answer.status, JSON.stringify(answer.json)).toBe(200);
     expect(answer.json).toMatchObject({
@@ -488,7 +496,11 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         { title: "Menu" },
       ],
     });
-    const first = readText(readColumn(readRowsForMenu(answer.json)[1], "id"));
+
+    const first = readText(
+      readColumn(readHistoryEntries(answer.json)[1], "id"),
+    );
+
     const show = `${history}&version=${first}`;
     await expect(
       s.restAs({ ...ben, selectedWebsite: otherSite }, "GET", show),
@@ -562,7 +574,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
       expect(transfer.status).toBe(200);
       const changed = await s.restAs(ana, "GET", history);
-      expect(readColumn(readRowsForMenu(changed.json)[0], "cause")).toBe(
+      expect(readColumn(readHistoryEntries(changed.json)[0], "cause")).toBe(
         "Before you took over",
       );
     } finally {
@@ -906,6 +918,46 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     ]);
   });
 
+  it("loads older history in order and keeps the predecessor across batches", async () => {
+    const { id } = await s.page(tenant, site, { title: "Today" });
+
+    await s.admin.query(
+      `insert into cms._pages_v (parent_id, version_tenant, version_site_id, version_title, updated_at)
+       select $1, $2, $3, 'Save ' || i, now() - i * interval '1 minute' from generate_series(1,21) i`,
+      [id, tenant, site],
+    );
+
+    const url = `/web-studio/api/web-studio/page-history?page=${id}`;
+    const first = await s.restAs(ana, "GET", url);
+    expect(readColumn(first.json, "entries")).toHaveLength(20);
+    const before = readText(readColumn(first.json, "before"));
+    expect(readHistoryEntries(first.json)[19]).toMatchObject({
+      id: before,
+      title: "Save 19",
+      summary: "Changed title",
+    });
+    const older = await s.restAs(ana, "GET", `${url}&before=${before}`);
+    expect(older.json).toMatchObject({
+      before: null,
+      entries: [
+        { title: "Save 20", summary: "Changed title" },
+        { title: "Save 21", summary: "Earliest saved version" },
+      ],
+    });
+  });
+
+  it("loads only the current draft for conflicts on the selected site", async () => {
+    const { id } = await s.page(tenant, site);
+    await save(ana, id, "New draft");
+    const url = `/web-studio/api/web-studio/page-history?page=${id}&currentOnly=true`;
+    const result = await s.restAs(ana, "GET", url);
+    expect(Object.keys(readRow(result.json))).toEqual(["current"]);
+    expect(readColumn(result.json, "current", "title")).toBe("New draft");
+    await expect(
+      s.restAs({ ...ana, selectedWebsite: otherSite }, "GET", url),
+    ).resolves.toMatchObject({ status: 404 });
+  });
+
   it("lists saved text for staff in this organization only", async () => {
     const { id } = await s.page(tenant, site);
     const first = await save(ana, id, "First draft", false);
@@ -928,6 +980,9 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     expect(own.status, JSON.stringify(own.json)).toBe(200);
     const selected = await s.restAs(ana, "GET", `${url}&version=${first.id}`);
     expect(selected.json).toMatchObject({ selected: { title: "First draft" } });
+    const chosen = readHistoryEntries(selected.json);
+    expect(chosen).toMatchObject([{ id: first.id }]);
+    expect(readColumn(chosen[0], "summary")).toContain("title");
     const other = await s.page(tenant, site);
     const different = await latest(other.id);
 

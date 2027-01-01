@@ -55,7 +55,11 @@ import type { CmsActor } from "../access/tenant-context";
 import type { EditorCall } from "../editor-calls";
 import type { SitePageSubject } from "../publish-serializer";
 import type { SaveCheckedCollection } from "../stale-document";
-import type { MenuScope, PageScope } from "./page-history-port";
+import type {
+  HistorySelection,
+  MenuScope,
+  PageScope,
+} from "./page-history-port";
 import type { PayloadDocument } from "./payload-doc-schema";
 import type {
   BasePayload,
@@ -1891,10 +1895,13 @@ export async function readPageHistory(
   payload: PublishPayloadStore,
   scope: PageScope,
   publishedThrough?: ReadonlyMap<string, number>,
+  selection?: HistorySelection,
 ) {
   const pool = readPayloadPgPool(payload);
 
-  return pool ? await pageHistoryRows(pool, scope, publishedThrough) : null;
+  return pool
+    ? await pageHistoryRows(pool, scope, publishedThrough, selection)
+    : null;
 }
 
 export type PublishPageVersion = {

@@ -313,7 +313,10 @@ function studioNetwork() {
 
   const preferences = new Map<string, StoredValue>();
 
+  const historyRequests: URLSearchParams[] = [];
+
   const network = {
+    historyRequests,
     answers,
     canPublish: false,
     losesPreferences: false,
@@ -334,6 +337,13 @@ function studioNetwork() {
         input instanceof Request ? input.url : input,
         window.location.href,
       );
+
+      if (
+        pathname.endsWith("/page-history") ||
+        pathname.endsWith("/menu-history")
+      ) {
+        historyRequests.push(new URLSearchParams(search));
+      }
 
       const method = init?.method ?? request?.method ?? "GET";
       const headers = new Headers(init?.headers ?? request?.headers);
@@ -795,7 +805,7 @@ function Editor({
             isPreviewEnabled={false}
             url={undefined}
           >
-            {versionId ? (
+            {versionId || versionView !== undefined ? (
               <PathnameContext.Provider value={window.location.pathname}>
                 <VersionsLoadedSave />
                 {versionView}
@@ -887,11 +897,12 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   clock.savedAt = Date.parse(OPENED);
   serverFunctions.length = 0;
   modifiedSeen.length = 0;
+  const versionsPath = options.versionView === undefined ? "" : "/versions";
   const search = options.search ? `?${options.search}` : "";
   window.history.replaceState(
     null,
     "",
-    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}${search}`,
+    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : versionsPath}${search}`,
   );
 
   const queryClient = new QueryClient({

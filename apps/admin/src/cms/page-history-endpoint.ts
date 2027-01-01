@@ -17,6 +17,7 @@ import { readPageHistory, readMenuHistory } from "./ports/service-port";
 import { openCoreSession } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
+import type { ActorDocument } from "./ports/actor-port";
 import type { Endpoint } from "payload";
 
 type Row = NonNullable<Awaited<ReturnType<typeof readPageHistory>>>[number];
@@ -40,7 +41,19 @@ function reason(
   return row.restored ? "Restored as a draft" : "Saved";
 }
 
-const query = z.object({ page: z.guid(), version: z.guid().optional() });
+const query = z.object({
+  page: z.guid(),
+  version: z.guid().optional(),
+  before: z.guid().optional(),
+  currentOnly: z.literal("true").optional(),
+});
+
+function currentDraft(current: ActorDocument) {
+  return Response.json(
+    { current },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}
 
 export const pageHistoryEndpoint: Endpoint = {
   path: "/web-studio/page-history",
@@ -68,6 +81,10 @@ export const pageHistoryEndpoint: Endpoint = {
       throw new NotFound(req.t);
     }
 
+    if (input.data.currentOnly) {
+      return currentDraft(current);
+    }
+
     const scope = { tenantId: actor.tenantId, siteId, pageId };
     const session = await openCoreSession(req);
 
@@ -81,6 +98,7 @@ export const pageHistoryEndpoint: Endpoint = {
       req.payload,
       scope,
       releases?.publishedThrough,
+      { version, before: input.data.before },
     );
 
     if (!rows) {
@@ -127,8 +145,17 @@ export const pageHistoryEndpoint: Endpoint = {
       throw new NotFound(req.t);
     }
 
+    const last = rows.at(-1);
+    const before = !version && last?.previous ? last.id : null;
+
     return Response.json(
-      { current, entries, selected, publicationKnown: releases !== null },
+      {
+        current,
+        entries,
+        selected,
+        before,
+        publicationKnown: releases !== null,
+      },
       {
         headers: { "Cache-Control": "private, no-store" },
       },
@@ -136,7 +163,9 @@ export const pageHistoryEndpoint: Endpoint = {
   },
 };
 
-const menuQuery = z.object({ menu: z.guid(), version: z.guid().optional() });
+const menuQuery = query
+  .pick({ version: true, currentOnly: true })
+  .extend({ menu: z.guid() });
 
 export const menuHistoryEndpoint: Endpoint = {
   path: "/web-studio/menu-history",
@@ -155,6 +184,10 @@ export const menuHistoryEndpoint: Endpoint = {
 
     if (!current || !siteId) {
       throw new NotFound(req.t);
+    }
+
+    if (input.data.currentOnly) {
+      return currentDraft(current);
     }
 
     const scope = { tenantId: actor.tenantId, siteId, menuId };

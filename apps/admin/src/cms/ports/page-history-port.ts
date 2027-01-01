@@ -162,8 +162,14 @@ export async function prunePageHistory(
   );
 }
 
+export type HistorySelection = {
+  version?: string | undefined;
+  before?: string | undefined;
+};
+
 const historyRows = z.array(
   z.object({
+    previous: z.guid().nullable(),
     id: z.guid(),
     title: z.string().nullable(),
     schema: z.string(),
@@ -183,10 +189,11 @@ export async function pageHistoryRows(
   pool: PgQueryPool,
   scope: PageScope,
   publishedThrough: ReadonlyMap<string, number> = new Map(),
+  selection?: HistorySelection,
 ) {
   const { rows } = await pool.query(
     `with revisions as (
-      select v.id, lag(v.id) over(order by v.updated_at,v.id) as previous,
+      select v.id, v.updated_at, lag(v.id) over(order by v.updated_at,v.id) as previous,
       max(c.actor::text) filter(where c.cause in ('saved','restored','autosave')) as author,
       max(c.actor::text) filter(where c.cause='taken_over') as takeover,
       count(*) filter(where c.cause='before_restore')>0 as before_restore,
@@ -198,6 +205,11 @@ export async function pageHistoryRows(
      group by v.id
      having v.autosave is not true or bool_or(c.cause='conflict')
        or (extract(epoch from coalesce(v.version_updated_at,v.updated_at))*1000)::bigint <= ($4::jsonb ->> v.id::text)::bigint
+    ), shown as (
+      select * from revisions
+      where ($5::uuid is null or id=$5)
+        and ($6::uuid is null or (updated_at,id)<(select updated_at,id from revisions where id=$6))
+      order by updated_at desc,id desc limit $7
     )
     select r.*,v.version_title as title,coalesce(v.version_updated_at,v.updated_at) as saved,v.latest,v.autosave,
       coalesce(nullif(concat_ws(' · ',
@@ -218,9 +230,15 @@ export async function pageHistoryRows(
         case when (p.version_content,p.version_legacy_content_fallback) is distinct from (v.version_content,v.version_legacy_content_fallback) then 'body text' end,
         case when (p.version_missionary_id,p.version_fund_id) is distinct from (v.version_missionary_id,v.version_fund_id) then 'linked records' end
       ),''),'Same page content') end as summary
-    from revisions r join cms._pages_v v on v.id=r.id left join cms._pages_v p on p.id=r.previous
+    from shown r join cms._pages_v v on v.id=r.id left join cms._pages_v p on p.id=r.previous
     order by v.updated_at desc,v.id desc`,
-    [...scopeArgs(scope), JSON.stringify(Object.fromEntries(publishedThrough))],
+    [
+      ...scopeArgs(scope),
+      JSON.stringify(Object.fromEntries(publishedThrough)),
+      selection?.version ?? null,
+      selection?.before ?? null,
+      selection ? SERVICE_LIMITS.historyPageSize : null,
+    ],
   );
 
   return historyRows.parse(rows);

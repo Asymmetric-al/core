@@ -1256,6 +1256,45 @@ test("opens menu history, compares ordered links and restores through one checke
   expect(screen.getByText(/The draft has changed/)).toBeTruthy();
 });
 
+test("shows older versions on demand without losing the first batch", async () => {
+  network.session = (pathname) => {
+    if (!pathname.endsWith("/page-history")) {
+      return null;
+    }
+
+    const next = network.historyRequests.at(-1)?.get("before") === VERSION;
+
+    return Response.json({
+      before: next ? null : VERSION,
+      entries: [
+        {
+          id: next ? PERSON : VERSION,
+          title: next ? "Oldest" : "Most recent",
+          cause: "Saved",
+          by: null,
+          savedAt: OLDER,
+          published: false,
+          live: false,
+          current: false,
+        },
+      ],
+      current: { updatedAt: OPENED },
+      selected: null,
+      publicationKnown: true,
+    });
+  };
+
+  await openStudioEditor({ versionView: <PageHistory /> });
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Show older versions" }));
+  await pass(100);
+  expect(screen.getByText("Most recent")).toBeTruthy();
+  expect(screen.getByText("Oldest")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Show older versions" }),
+  ).toBeNull();
+});
+
 test("keeps the three menu drafts separate for copying after a refused save", async () => {
   menuAnswers();
   await openStudioEditor({
@@ -1281,6 +1320,7 @@ test("keeps the three menu drafts separate for copying after a refused save", as
   }
 
   expect(screen.getByText(/Menu today/)).toBeTruthy();
+  expect(network.historyRequests.at(-1)?.get("currentOnly")).toBe("true");
   expect(screen.getAllByRole("button", { name: /^Copy/ })).toHaveLength(3);
   expect(network.saves).toHaveLength(0);
 });

@@ -4,6 +4,7 @@ export const MAX_BULK_MOVE_ITEMS = budgetLimit("folder.moveItems");
 
 export const SERVICE_LIMITS = {
   orderPages: budgetLimit("studio.sitePages"),
+  historyPageSize: 20,
   receiptKey: 36,
   receiptBytes: 65_536,
   editorKey: 512,
@@ -568,7 +569,7 @@ export const SERVICE_COMMANDS = {
     collection: "pages, page_checkpoints",
     scope: "Organization and Site of a page the editor can read",
     effect: "read",
-    input: "One page ID.",
+    input: `One page ID, published times and an optional selection of one version or up to ${SERVICE_LIMITS.historyPageSize} entries before a version.`,
     expectedState: "The editor can read the page on this website.",
     repeat: "Read only",
     retry: retryRead,
