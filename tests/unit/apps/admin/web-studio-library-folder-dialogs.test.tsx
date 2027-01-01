@@ -575,6 +575,54 @@ describe("the keyboard", () => {
     }
   });
 
+  it("repeats Move with the same key after a successful but unreadable answer", async () => {
+    const server = campaignLibrary();
+    openLibrary(server);
+
+    for (const name of ["Select Loose page", "Select Other page"]) {
+      fireEvent.click(await screen.findByRole("checkbox", { name }));
+    }
+
+    press("Move 2 items");
+    fireEvent.click(await screen.findByRole("radio", { name: "Campaign" }));
+
+    server.control.intercept = ({ command }, answer) => {
+      const response = answer();
+
+      if (command?.action === "moveItems") {
+        server.control.intercept = null;
+
+        return new Response("{", { status: response.status });
+      }
+
+      return response;
+    };
+
+    press("Move");
+    await screen.findByText(
+      "Couldn’t confirm which pages moved. Choose Move to check again.",
+    );
+    press("Move");
+    await waitFor(() =>
+      expect(resultLine().textContent).toBe("Moved 2 items to “Campaign”."),
+    );
+
+    const [first, second, ...rest] = server.commands();
+
+    expect(first?.action).toBe("moveItems");
+    expect(second).toEqual(first);
+    expect(rest).toEqual([]);
+    expect(
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+
+    for (const name of ["Select Loose page", "Select Other page"]) {
+      expect(
+        screen.getByRole("checkbox", { name, checked: false }),
+      ).toBeTruthy();
+    }
+  });
+
   it("keeps only the pages outside the move receipt selected", async () => {
     const server = campaignLibrary();
     openLibrary(server);

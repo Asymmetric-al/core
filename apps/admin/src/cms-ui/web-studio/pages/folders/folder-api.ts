@@ -531,7 +531,8 @@ export async function postFolderCommand({
       return failed({
         status: 500,
         code: "unavailable",
-        error: "Couldn’t confirm which pages moved. Refresh and try again.",
+        error:
+          "Couldn’t confirm which pages moved. Choose Move to check again.",
       });
     }
 
