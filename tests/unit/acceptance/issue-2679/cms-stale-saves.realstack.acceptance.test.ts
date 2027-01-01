@@ -270,14 +270,16 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
           const editor = { ...ana, selectedWebsite: site.id };
           const page = await s.page(A, site.id, { title: "Letters" });
 
-          const home = {
+          const visitPage = await s.page(A, site.id, { title: "Visit us" });
+
+          const visit = {
             id: randomUUID(),
             kind: "link",
-            label: "Home",
-            sitePath: "/",
+            label: "Visit us",
+            page: visitPage.id,
           };
 
-          const menu = await s.navigation(A, site.id, [home]);
+          const menu = await s.navigation(A, site.id, [visit]);
 
           const readDraft = async () =>
             await s.actor.actorPreviewMenu(await s.reqFor(editor), menu.id);
@@ -286,7 +288,7 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
           const direct = await readDraft();
           const opened = revision.parse(direct);
 
-          expect(direct).toMatchObject({ id: menu.id, items: [home] });
+          expect(direct).toMatchObject({ id: menu.id, items: [visit] });
 
           const shortcut = await s.restAs(
             editor,
@@ -339,10 +341,10 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
               },
             );
 
-          const add = () => saveMenu(target.menus[0], pageKey, [home, added]);
+          const add = () => saveMenu(target.menus[0], pageKey, [visit, added]);
 
           const rename = () =>
-            saveMenu(opened, menuKey, [{ ...home, label: "Start" }]);
+            saveMenu(opened, menuKey, [{ ...visit, label: "Start" }]);
 
           const [first, second] =
             order === "menu first" ? [rename, add] : [add, rename];
@@ -370,8 +372,8 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
           expect(stored).toMatchObject({
             updatedAt: savedAt,
             items: pageWon
-              ? [home, { id: added.id, label: "Letters", page: page.id }]
-              : [{ ...home, label: "Start" }],
+              ? [visit, { id: added.id, label: "Letters", page: page.id }]
+              : [{ ...visit, label: "Start" }],
           });
           expect(stored?.items).toEqual(
             readColumn(winner.json, "doc", "items"),
