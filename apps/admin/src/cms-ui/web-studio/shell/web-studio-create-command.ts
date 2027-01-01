@@ -173,7 +173,10 @@ export async function confirm(
       return { ...answer, unconfirmed };
     }
 
-    unconfirmed ||= !answer || answer.unknown;
+    if (!answer || answer.unknown) {
+      unconfirmed = true;
+    }
+
     busy = Boolean(answer);
     retryAfterMs = answer?.retryAfterMs ?? 0;
   }
