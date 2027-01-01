@@ -18,7 +18,8 @@ import {
   DialogClose,
 } from "@asym/ui/components/shadcn/dialog";
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useLoadRetry } from "@asym/ui/hooks";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
@@ -438,34 +439,53 @@ function RestoreDraft({
   );
 }
 
+function openedAction(
+  list: HTMLOListElement | null,
+  target: string | undefined,
+) {
+  return target && z.guid().safeParse(target).success
+    ? list?.querySelector<HTMLElement>(`#version-${target} :is(a, button)`)
+    : null;
+}
+
 function HistoryList({
   returnTo,
   entries,
-  hasMore,
+  query,
   select,
   url,
 }: {
   returnTo: string | undefined;
   entries: z.infer<typeof entry>[];
-  hasMore: boolean;
+  query: ReturnType<typeof useHistoryQuery>;
   select: ((id: string) => void) | undefined;
   url: string;
 }) {
+  const hasMore = query.hasNextPage;
   const list = useRef<HTMLOListElement>(null);
   const announce = useStatusAnnouncer();
   const shown = useRef({ count: entries.length, hasMore });
   const total = hasMore ? "" : ` of ${entries.length}`;
+
+  const { error, failureView, retry, retrying, failedRetries } = useLoadRetry({
+    error: query.isRefetchError ? query.error : null,
+    loading: query.isRefetching,
+    onRetry: () => query.refetch(),
+    landing: () =>
+      openedAction(
+        list.current,
+        select ? returnTo : window.location.hash.split("#version-")[1],
+      ) ??
+      list.current?.querySelector<HTMLElement>("a, button") ??
+      list.current,
+  });
 
   useEffect(() => {
     const target = select
       ? returnTo
       : window.location.hash.split("#version-")[1];
 
-    if (target && z.guid().safeParse(target).success) {
-      list.current
-        ?.querySelector<HTMLElement>(`#version-${target} :is(a, button)`)
-        ?.focus();
-    }
+    openedAction(list.current, target)?.focus();
   }, [returnTo, select]);
 
   useEffect(() => {
@@ -488,41 +508,70 @@ function HistoryList({
   }, [announce, entries.length, hasMore]);
 
   return (
-    <ol ref={list} className="grid list-none gap-2 p-0">
-      {entries.map((item, index) => (
-        <li key={item.id} id={`version-${item.id}`} className="min-w-0">
-          <Item variant="outline" render={<div />}>
-            <ItemContent>
-              <SavedEntry item={item} />
-            </ItemContent>
-            {select ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label={`${item.current ? "View" : "Compare"} ${item.title}, ${savedTime.format(new Date(item.savedAt))}, entry ${index + 1}${total}`}
-                onClick={() => select(item.id)}
-              >
-                {item.current ? "View" : "Compare"}
-              </Button>
-            ) : (
-              <Link
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                href={`${url}/${item.id}`}
-              >
-                {item.current ? "View" : "Compare"}{" "}
-                <span className="sr-only">
-                  {item.title}, {savedTime.format(new Date(item.savedAt))},
-                  entry {index + 1}
-                  {total}
-                </span>
-              </Link>
-            )}
-          </Item>
-        </li>
-      ))}
-    </ol>
+    <>
+      {error ? (
+        <div ref={failureView} className="flex flex-wrap items-center gap-2">
+          <p key={failedRetries} role="alert">
+            This list may be out of date.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={retry}
+            disabled={retrying}
+            focusableWhenDisabled
+            aria-busy={retrying}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+      <ol ref={list} className="grid list-none gap-2 p-0">
+        {entries.map((item, index) => (
+          <li key={item.id} id={`version-${item.id}`} className="min-w-0">
+            <Item variant="outline" render={<div />}>
+              <ItemContent>
+                <SavedEntry item={item} />
+              </ItemContent>
+              {select ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`${item.current ? "View" : "Compare"} ${item.title}, ${savedTime.format(new Date(item.savedAt))}, entry ${index + 1}${total}`}
+                  onClick={() => select(item.id)}
+                >
+                  {item.current ? "View" : "Compare"}
+                </Button>
+              ) : (
+                <Link
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                  href={`${url}/${item.id}`}
+                >
+                  {item.current ? "View" : "Compare"}{" "}
+                  <span className="sr-only">
+                    {item.title}, {savedTime.format(new Date(item.savedAt))},
+                    entry {index + 1}
+                    {total}
+                  </span>
+                </Link>
+              )}
+            </Item>
+          </li>
+        ))}
+      </ol>
+    </>
   );
+}
+
+function historyKey(
+  endpoint: string,
+  id: string,
+  menu: boolean,
+  version?: string,
+) {
+  return ["web-studio", endpoint, id, version, menu];
 }
 
 function useHistoryQuery(
@@ -536,13 +585,10 @@ function useHistoryQuery(
   return useInfiniteQuery({
     enabled,
     initialPageParam: "",
-    queryKey: ["web-studio", endpoint, id, version, menu],
+    queryKey: historyKey(endpoint, id, menu, version),
     gcTime: menu || version ? 0 : 60_000,
-    staleTime: version ? 0 : Infinity,
-    refetchOnMount: () =>
-      !menu && !version && !window.location.hash.startsWith("#version-")
-        ? "always"
-        : false,
+    staleTime: 0,
+    refetchOnMount: true,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -710,7 +756,7 @@ function History({
       <HistoryList
         returnTo={returnTo}
         entries={entries}
-        hasMore={query.hasNextPage}
+        query={query}
         select={select}
         url={url}
       />
@@ -724,7 +770,7 @@ function History({
           variant="outline"
           focusableWhenDisabled
           aria-busy={query.isFetchingNextPage}
-          disabled={query.isFetchingNextPage}
+          disabled={query.isFetching || query.isRefetchError}
           onClick={() => runDetached(query.fetchNextPage())}
         >
           {query.isFetchingNextPage
@@ -802,6 +848,7 @@ function menuAdvice(status: MenuStatus) {
 export function MenuHistory(status: MenuStatus) {
   const { id } = status;
   const advice = menuAdvice(status);
+  const client = useQueryClient();
   const [version, setVersion] = useState<string>();
   const [open, setOpen] = useState(false);
   const key = loadedSaveKey("navigation", id);
@@ -832,8 +879,15 @@ export function MenuHistory(status: MenuStatus) {
   useEffect(() => {
     if (restored && !status.modified) {
       reloadWebStudioDocument();
+    } else if (restored) {
+      runDetached(
+        client.invalidateQueries({
+          queryKey: historyKey("menu-history", id, true),
+          exact: true,
+        }),
+      );
     }
-  }, [restored, status.modified]);
+  }, [client, id, restored, status.modified]);
 
   return (
     <Dialog

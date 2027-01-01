@@ -2433,10 +2433,25 @@ test.each([
   },
 );
 
-test.each(["menu", "page"])(
-  "returns to the opened entry in the loaded %s history without reading the list again",
-  async (kind) => {
+test.each([
+  ["menu", false],
+  ["page", false],
+  ["menu", true],
+  ["page", true],
+] as const)(
+  "keeps the opened %s entry while refreshing every loaded batch with a failure %s",
+  async (kind, fails) => {
     const menu = kind === "menu";
+    const pending = Promise.withResolvers<Response>();
+
+    const refreshed = () =>
+      Response.json({
+        before: `${OLDER},${VERSION}`,
+        entries: [{ ...entry(VERSION, "New spring"), current: true }],
+        current: { updatedAt: NEWER },
+        selected: null,
+        publicationKnown: true,
+      });
 
     const entry = (id: string, title: string) => ({
       id,
@@ -2459,10 +2474,17 @@ test.each(["menu", "page"])(
       const params = network.historyRequests.at(-1);
       const version = params?.get("version");
       const older = version || params?.get("before");
+      const reads = network.historyRequests.length;
+
+      if (!older && reads > 3) {
+        return reads === 4 ? pending.promise : refreshed();
+      }
 
       return Response.json({
         before: older ? null : `${OLDER},${VERSION}`,
-        entries: older ? [last] : [entry(VERSION, "Spring")],
+        entries: older
+          ? [{ ...last, live: reads > 4 }]
+          : [entry(VERSION, "Spring")],
         current: { updatedAt: OPENED },
         selected: version ? { title: "Winter", label: "Winter" } : null,
         publicationKnown: !version,
@@ -2502,12 +2524,56 @@ test.each(["menu", "page"])(
     expect(
       screen.queryByText(/Publication details are unavailable/),
     ).toBeNull();
-    expect(network.historyRequests).toHaveLength(3);
-    expect(
-      screen.getByRole(menu ? "button" : "link", { name: /^Compare Winter/ }),
-    ).toBe(document.activeElement);
+
+    const winter = screen.getByRole(menu ? "button" : "link", {
+      name: /^Compare Winter/,
+    });
+
+    expect(winter).toBe(document.activeElement);
+    expect(screen.getByText("Spring")).toBeTruthy();
+    expect(network.historyRequests).toHaveLength(4);
+    pending.resolve(fails ? new Response(null, { status: 503 }) : refreshed());
+    await pass(250);
+
+    expect(pageAlerts()).toEqual(
+      fails ? ["This list may be out of date."] : [],
+    );
+    expect(winter).toBe(document.activeElement);
+
+    if (fails) {
+      const retry = screen.getByRole("button", { name: "Try again" });
+      retry.focus();
+      fireEvent.click(retry);
+      await pass(250);
+    }
+
+    expect(screen.queryByText(/out of date/)).toBeNull();
+    expect(network.historyRequests).toHaveLength(fails ? 6 : 5);
+    expect(network.historyRequests.at(-1)?.get("before")).toBe(
+      `${OLDER},${VERSION}`,
+    );
+    expect(screen.getByText("New spring")).toBeTruthy();
+    expect(screen.getByText("Live now")).toBeTruthy();
+    expect(winter).toBe(document.activeElement);
   },
 );
+
+test("refreshes menu history when a restore finishes after returning to the list with new typing", async () => {
+  await openMenuVersion();
+  const gate = held();
+  network.answers.push(gate.answer);
+  await restoreMenu();
+  await closeMenuHistory();
+  type("label", "Writing while restoring");
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+  await pass(150);
+  const before = network.historyRequests.length;
+  gate.release(saved);
+  await pass(250);
+  expect(network.historyRequests).toHaveLength(before + 1);
+  expect(field("label").value).toBe("Writing while restoring");
+});
 
 test("checks the last menu batch for a live version older than history after a retry", async () => {
   const cursor = `${OLDER},${VERSION}`;
