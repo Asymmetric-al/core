@@ -151,7 +151,7 @@ async function firstChange(
   });
 
   await change();
-  await (await checked).finished();
+  await checked;
 }
 
 async function save(page: Page, menu: string) {
