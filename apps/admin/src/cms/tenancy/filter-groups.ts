@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import type {
-  CollectionBeforeOperationHook,
-  SanitizedConfig,
-  Where,
-} from "payload";
+import type { CollectionBeforeOperationHook, Where } from "payload";
 
 const isGroup = (key: string) => ["and", "or"].includes(key.toLowerCase());
 
@@ -96,19 +92,3 @@ export const applyEveryFilterGroup: CollectionBeforeOperationHook = ({
 
   return args;
 };
-
-export function matchEveryFilterGroup(
-  config: SanitizedConfig,
-): SanitizedConfig {
-  for (const collection of config.collections) {
-    collection.hooks = {
-      ...collection.hooks,
-      beforeOperation: [
-        ...(collection.hooks?.beforeOperation ?? []),
-        applyEveryFilterGroup,
-      ],
-    };
-  }
-
-  return config;
-}

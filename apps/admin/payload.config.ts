@@ -44,7 +44,7 @@ import { webStudioMenuPlacementsEndpoint } from "./src/cms/menu-placements-endpo
 import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
 import { saveReceiptLoggingLevels } from "./src/cms/tenancy/save-receipt";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
-import { matchEveryFilterGroup } from "./src/cms/tenancy/filter-groups";
+import { matchEveryFilterGroup } from "./src/cms/web-studio-list-query";
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
