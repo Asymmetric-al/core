@@ -136,7 +136,7 @@ function ReviewRepair({
 
     if (!result.current) {
       onSaved(
-        "Your change was saved, but somebody changed this address again since. Check where it leads now.",
+        `Your change to ${path} was saved, but this address or its page has changed since. Open the address to check where it leads now.`,
       );
 
       return;
@@ -206,7 +206,7 @@ function ReviewRepair({
       ) : null}
       <div role="status" className="text-sm wrap-anywhere">
         {repair.remove
-          ? `Visitors at ${path} will see “Page not found”. This address stays reserved.`
+          ? `Visitors at ${path} will see “Page not found”. Links to it in your menus disappear. This address stays reserved.`
           : null}
         {destination
           ? `Visitors at ${path || "the old address"} will go to “${destination.title}” (${destination.path}).`

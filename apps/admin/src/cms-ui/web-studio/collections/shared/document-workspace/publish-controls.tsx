@@ -139,10 +139,15 @@ function describeUnpublished(
 ): string {
   const names = nameLinkedPages(paths);
 
-  const [state, remedy] =
+  const [state, them, pages, links] =
     paths.length === 1
-      ? ["isn’t", "Publish that page or change the link."]
-      : ["aren’t", "Publish those pages or change the links."];
+      ? ["isn’t", "it", "that page", "the link"]
+      : ["aren’t", "them", "those pages", "the links"];
+
+  const advice =
+    document === "menu"
+      ? `Visitors can’t open ${them} from this menu. Change ${links} or publish ${pages}.`
+      : `Visitors will see “Page not found” there. Publish ${pages} or change ${links}.`;
 
   const corrected = paths.flatMap((path) =>
     path === path.toLowerCase() ? [] : [path.toLowerCase()],
@@ -153,7 +158,7 @@ function describeUnpublished(
       ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
       : "";
 
-  return `This ${document} links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}${spelling}`;
+  return `This ${document} links to ${names}, which ${state} published. ${advice}${spelling}`;
 }
 
 function describeReplacedMenuLinks(paths: readonly string[]): string {
@@ -184,19 +189,21 @@ function HiddenPagesNotice({
     return null;
   }
 
-  const [state, remedy] =
+  const [state, them, pages, links] =
     hidden.length === 1
-      ? ["is", "Open that page in Web Studio to see why, or change the link."]
-      : [
-          "are",
-          "Open those pages in Web Studio to see why, or change the links.",
-        ];
+      ? ["is", "it", "that page", "the link"]
+      : ["are", "them", "those pages", "the links"];
+
+  const result =
+    document === "menu"
+      ? `they can’t open ${them} from this menu`
+      : "they will see “Page not found” there";
 
   return (
     <Alert variant="warning">
       <AlertDescription>
         <span className="wrap-anywhere">
-          {`This ${document} links to ${nameLinkedPages(hidden)}, which ${state} published but not showing to visitors, so they will see “Page not found” there. ${remedy}`}
+          {`This ${document} links to ${nameLinkedPages(hidden)}, which ${state} published but not showing to visitors, so ${result}. Open ${pages} in Web Studio to see why, or change ${links}.`}
         </span>
       </AlertDescription>
     </Alert>

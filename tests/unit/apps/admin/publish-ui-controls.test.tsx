@@ -342,7 +342,9 @@ describe("Old web addresses", () => {
     expect(dialog.queryByRole("button", { name: /first/ })).toBeNull();
     fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
     expect(
-      dialog.getByText(/Visitors at .*manual.*Page not found/),
+      dialog.getByText(
+        "Visitors at /manual will see “Page not found”. Links to it in your menus disappear. This address stays reserved.",
+      ),
     ).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledOnce();
     fetchMock.mockResolvedValueOnce(
@@ -365,8 +367,8 @@ describe("Old web addresses", () => {
     });
   });
 
-  const changedAgain =
-    "Your change was saved, but somebody changed this address again since. Check where it leads now.";
+  const changedSince = (path: string) =>
+    `Your change to ${path} was saved, but this address or its page has changed since. Open the address to check where it leads now.`;
 
   it.each([true, false])("retry still current: %s", async (current) => {
     const dialog = await open();
@@ -416,7 +418,7 @@ describe("Old web addresses", () => {
       dialog.getByText(
         current
           ? "Old web address updated. /corrected now leads to “Welcome”. You can change it under Old web addresses on that page."
-          : changedAgain,
+          : changedSince("/corrected"),
       ),
     ).toBeTruthy();
   });
@@ -445,7 +447,7 @@ describe("Old web addresses", () => {
       dialog.findByText(
         current
           ? "Old web address updated. Visitors at /manual now see “Page not found”."
-          : changedAgain,
+          : changedSince("/manual"),
       ),
     ).resolves.toBeTruthy();
   });
@@ -2512,9 +2514,24 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           .getAllByRole("alert")
           .map((alert) => alert.textContent),
       ).toEqual([
-        "This menu links to /give, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. It also links to /help. No page can have that address, so visitors will see “Page not found” there. Change the link. We couldn’t check every link on this menu, so check the others after you publish.",
-        "This menu links to /team, which is published but not showing to visitors, so they will see “Page not found” there. Open that page in Web Studio to see why, or change the link.",
+        "This menu links to /give, which isn’t published. Visitors can’t open it from this menu. Change the link or publish that page. It also links to /help. No page can have that address, so visitors will see “Page not found” there. Change the link. We couldn’t check every link on this menu, so check the others after you publish.",
+        "This menu links to /team, which is published but not showing to visitors, so they can’t open it from this menu. Open that page in Web Studio to see why, or change the link.",
         "This menu links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
+      ]);
+      cleanup();
+
+      const several = await openDialog(["/About", "/give"], false, {
+        docKind: "navigation",
+        hiddenPagePaths: ["/news", "/team"],
+      });
+
+      expect(
+        within(several)
+          .getAllByRole("alert")
+          .map((alert) => alert.textContent),
+      ).toEqual([
+        "This menu links to /About and /give, which aren’t published. Visitors can’t open them from this menu. Change the links or publish those pages. Page addresses have no capital letters, so write /about.",
+        "This menu links to /news and /team, which are published but not showing to visitors, so they can’t open them from this menu. Open those pages in Web Studio to see why, or change the links.",
       ]);
       cleanup();
 

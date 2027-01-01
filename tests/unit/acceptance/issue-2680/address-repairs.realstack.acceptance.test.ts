@@ -400,6 +400,42 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     });
   });
 
+  it("confirms a repeated repair only while visitors still reach the chosen page", async () => {
+    const page = await publish("/welcome");
+    const other = await publish("/other");
+    const key = randomUUID();
+    const repeat = () => repair("/former", page.release, null, key);
+
+    const answers = (current: boolean) =>
+      expect(success(repeat())).resolves.toEqual({ revision: key, current });
+
+    await answers(true);
+    await success(withdraw(page, other.release));
+    await expect(lookup("/former")).resolves.toEqual([]);
+    await answers(false);
+
+    const again = await publish("/welcome", { pageId: page.pageId });
+    await expect(lookup("/former")).resolves.toEqual([{ path: "/welcome" }]);
+    await answers(true);
+
+    await publish("/welcome", { pageId: page.pageId, reach: "link_only" });
+    await expect(lookup("/former")).resolves.toEqual([]);
+    await answers(false);
+
+    const listed = await publish("/welcome", { pageId: page.pageId });
+    await answers(true);
+    await success(withdraw({ ...again, release: listed.release }));
+    await answers(false);
+
+    const removal = randomUUID();
+    const remove = () => repair("/former", null, key, removal);
+    await success(remove());
+    await expect(success(remove())).resolves.toEqual({
+      revision: removal,
+      current: true,
+    });
+  });
+
   it("distinguishes a changed destination from a changed source and lets the publisher choose again", async () => {
     const source = await publish("/source");
     const target = await publish("/destination");

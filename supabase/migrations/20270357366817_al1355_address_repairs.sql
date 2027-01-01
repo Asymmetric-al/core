@@ -262,11 +262,19 @@ BEGIN
       RAISE EXCEPTION 'This confirmation has already been used. Review the change again.'
         USING ERRCODE='23505', HINT='request_key_used';
     END IF;
+    -- A repeat is current only while the address still opens the chosen page.
+    -- The page may have moved or been published again. It must still be listed.
     IF p_kind='repair' THEN
       RETURN pg_catalog.jsonb_build_object('revision',p_request_key,'current',EXISTS (
-        SELECT FROM private.site_page_addresses
-         WHERE tenant_id=p_ctx.tenant_id AND site_id=p_site_id AND locale='en' AND path_key=v_key
-           AND kind='repair' AND revision=p_request_key
+        SELECT FROM private.site_page_addresses AS a
+         WHERE a.tenant_id=p_ctx.tenant_id AND a.site_id=p_site_id AND a.locale='en' AND a.path_key=v_key
+           AND a.kind='repair' AND a.revision=p_request_key
+           AND (a.page_id IS NULL OR EXISTS (
+             SELECT FROM public.site_release_heads AS h
+              CROSS JOIN LATERAL private.address_pages(h.tenant_id,h.site_id,h.release_id) AS d
+              WHERE h.tenant_id=a.tenant_id AND h.site_id=a.site_id AND h.locale=a.locale AND h.doc_kind='page'
+                AND h.doc_id=a.page_id AND d.page_id=a.page_id AND d.reach='listed'
+           ))
       ));
     END IF;
     RETURN pg_catalog.jsonb_build_object(
