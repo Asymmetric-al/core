@@ -65,7 +65,11 @@ export function lateInPlace(html: string) {
     const [place, , first = ""] =
       [...page.matchAll(PLACE)].find((found) => found[1] === id) ?? [];
 
-    if (place && onlyAddsTo(partsOf(first), partsOf(content))) {
+    if (
+      place &&
+      !first.includes("<script") &&
+      onlyAddsTo(partsOf(first), partsOf(content))
+    ) {
       page = page
         .replace(part, "")
         .replace(place, () => `<!--$-->${content}<!--/$-->`);

@@ -56,10 +56,10 @@ describe("parts of a page that the server sent late", () => {
     const whole = `<nav>${link}${privacy}<p>Terms</p></nav>`;
     const atOnce = page(`<!--$-->${whole}<!--/$-->`);
 
-    function replaced(first: string) {
+    function replaced(first: string, content = whole) {
       return page(
         `<!--$?--><template id="B:0"></template>${first}<!--/$-->`,
-        timer + late(0, whole, runtime),
+        timer + late(0, content, runtime),
       );
     }
 
@@ -90,6 +90,21 @@ describe("parts of a page that the server sent late", () => {
         documentMarkup(atOnce),
       );
     });
+
+    const script = "<script>showBanner()</script>";
+
+    it.each([script, `<nav>${script}</nav>`])(
+      "keeps %s, which ran once more before the late part came",
+      (first) => {
+        const content = `<nav>${script}<p>Terms</p></nav>`;
+        const twice = replaced(first, content);
+
+        expect(lateInPlace(twice)).toBe(twice.replace(timer, ""));
+        expect(documentMarkup(twice)).not.toEqual(
+          documentMarkup(page(`<!--$-->${content}<!--/$-->`)),
+        );
+      },
+    );
   });
 
   it("puts several late parts in their own places", () => {
