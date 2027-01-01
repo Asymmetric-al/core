@@ -176,7 +176,7 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
     );
   }
 
-  async function publish({ body }: Menu) {
+  async function publish({ body }: Pick<Menu, "body">) {
     const menu = lit(randomUUID());
 
     const requested = await run(
@@ -612,7 +612,9 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
     await expect(readAs(editor, typed)).resolves.toEqual(saved);
   });
 
-  it("finds the page behind each typed address of a draft by the same rule as the public menu", async () => {
+  const addressOf = (path: string) => `https://${host}${path}`;
+
+  async function moveRepairAndReplace() {
     await moveTeam();
 
     const camp = await showPage("/camp");
@@ -633,12 +635,11 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
       ]),
     );
 
-    const destination = live.get("/who-we-are/team")?.release;
     const scope = `${lit(id.TA)},${lit(site)}`;
 
     for (const command of [
-      `repair_site_address(${scope},'/our-people',${destination},null,${lit(randomUUID())})`,
-      `withdraw_site_page_to(${scope},${lit(camp)},'Camp ended',${live.get("/camp")?.release},${destination})`,
+      `repair_site_address(${scope},'/our-story',${live.get("/about/story")?.release},null,${lit(randomUUID())})`,
+      `withdraw_site_page_to(${scope},${lit(camp)},'Camp ended',${live.get("/camp")?.release},${live.get("/who-we-are/team")?.release})`,
     ]) {
       const answer = await run(
         "authenticated",
@@ -649,25 +650,64 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
       expect(answer.code, answer.message).toBeNull();
     }
 
-    const own = (path: string) => `https://${host}${path}`;
+    return { camp, home: live.get("/")?.page ?? "" };
+  }
+
+  it("shows the page behind an address that it left or that was repaired by hand, and leaves out one whose page was replaced, as visitors get them", async () => {
+    await moveRepairAndReplace();
+
+    const saved = await readAs(editor, [
+      { label: "Our people", href: addressOf("/about/team?from=menu#dates") },
+      { label: "Our story", href: addressOf("/our-story") },
+      { label: "Camp", href: addressOf("/camp") },
+      {
+        kind: "group",
+        label: "Summer",
+        links: [{ label: "Camp dates", href: addressOf("/camp#dates") }],
+      },
+    ]);
+
+    if (saved.status !== "ready") {
+      throw new Error("This menu could not be prepared.");
+    }
+
+    await publish(saved);
+
+    const shown = {
+      siteName,
+      items: [
+        {
+          label: "Our people",
+          href: addressOf("/who-we-are/team?from=menu#dates"),
+        },
+        { label: "Our story", href: addressOf("/about/story") },
+      ],
+    };
+
+    await expect(visitorsSee()).resolves.toEqual(shown);
+    await expect(preview(saved)).resolves.toEqual(shown);
+  });
+
+  it("finds the page behind each typed address of a draft by the same rule as the public menu", async () => {
+    const { camp, home } = await moveRepairAndReplace();
 
     const links = [
-      own("/who-we-are/team?from=menu#dates"),
-      own("/about/team"),
-      own("/our-people"),
-      own("/camp"),
-      own("/about/story"),
-      own("/nowhere"),
-      own("/"),
+      addressOf("/who-we-are/team?from=menu#dates"),
+      addressOf("/about/team"),
+      addressOf("/our-story"),
+      addressOf("/about/story"),
+      addressOf("/camp"),
+      addressOf("/nowhere"),
+      addressOf("/"),
       "https://partner.example/about/team",
     ].map((href) => ({ label: "Open", href }));
 
     for (const [page, found] of [
-      [team, links.slice(0, 3)],
-      [camp, links.slice(3, 4)],
-      [story, links.slice(4, 5)],
+      [team, links.slice(0, 2)],
+      [story, links.slice(2, 4)],
+      [camp, links.slice(4, 5)],
       [about, []],
-      [live.get("/")?.page ?? "", []],
+      [home, []],
     ] as const) {
       const visited = await db.query(
         `select link->>'href' as href

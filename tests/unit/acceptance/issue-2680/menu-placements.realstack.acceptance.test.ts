@@ -429,5 +429,27 @@ describe.skipIf(!ADMIN_URL)(
         expect((await ask(page)).rows).toEqual([{ res: [] }]);
       });
     });
+
+    it("counts no place for a typed link that names a closed fund, also after it is rolled back", async () => {
+      await aside(async () => {
+        const page = await publishPage("/wells");
+
+        const typed = link(
+          "Wells",
+          `https://${id.hosts.a3}/wells?fund_id=${id.funds.closed}`,
+        );
+
+        await publishMenu([typed, { label: "Give", items: [typed] }]);
+
+        const live = await places(page);
+
+        expect(live?.flatMap((menu) => menu.places)).toEqual([]);
+
+        await db.query(inTransaction(ROLLBACK));
+        await db.query("set local search_path = public");
+
+        expect((await ask(page)).rows).toEqual([{ res: [] }]);
+      });
+    });
   },
 );
