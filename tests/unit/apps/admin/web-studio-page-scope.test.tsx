@@ -527,7 +527,7 @@ describe("Studio list filters", () => {
           ...args,
           query: {
             page: 1,
-            where: { and: [{ and }, { or }, { updatedAt: field }] },
+            where: { and: [...and, ...or, { updatedAt: field }] },
           },
         },
       });
@@ -550,9 +550,9 @@ describe("Studio list filters", () => {
 
     const grouped = {
       limit: "10",
-      "where[and][0][and][0][title][equals]": "News",
-      "where[and][1][or][0][slug][in][0]": "here",
-      "where[and][1][or][0][slug][in][1]": "there",
+      "where[and][0][title][equals]": "News",
+      "where[and][1][slug][in][0]": "here",
+      "where[and][1][slug][in][1]": "there",
       "where[and][2][extra]": "1",
     };
 
@@ -586,9 +586,9 @@ describe("Studio list filters", () => {
     query.append("limit", "25");
 
     const grouped = {
-      "where[and][0][and][0][title][equals]": "Sons & daughters",
-      "where[and][1][or][0][id][in][0]": "a",
-      "where[and][1][or][0][id][in][1]": "b",
+      "where[and][0][title][equals]": "Sons & daughters",
+      "where[and][1][id][in][0]": "a",
+      "where[and][1][id][in][1]": "b",
     };
 
     for (const [key, value] of Object.entries(grouped)) {
@@ -620,7 +620,7 @@ describe("Studio list filters", () => {
     };
 
     const call = { name: "render-list", args };
-    const expected = { and: [{ and: [title, group] }] };
+    const expected = { and: [title, ...group.or] };
     expect(studioListArguments(call)).toEqual({
       ...call,
       args: { ...args, query: { limit: 10, where: expected } },

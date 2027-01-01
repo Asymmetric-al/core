@@ -77,5 +77,7 @@ export function groupedListQuery(params: Record<string, string | string[]>) {
 
   appendFilter(query, "where", z.json().parse(grouped));
 
-  return query.toString();
+  return isDeepStrictEqual(parseSearchParams(query).where, grouped)
+    ? query.toString()
+    : null;
 }

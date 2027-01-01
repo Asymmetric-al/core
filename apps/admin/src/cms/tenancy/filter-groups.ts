@@ -13,6 +13,34 @@ const listGroup = z.array(z.unknown());
 
 type ListFilter = z.infer<typeof listFilter>;
 
+function compactGroup(key: string, entries: unknown[]): ListFilter {
+  const children = entries.flatMap((entry) => {
+    const child = listFilter.safeParse(entry);
+    const fields = child.success ? Object.entries(child.data) : [];
+    const [field] = fields;
+
+    if (fields.length === 1 && field?.[0].toLowerCase() === key.toLowerCase()) {
+      const nested = listGroup.safeParse(field[1]);
+
+      if (nested.success) {
+        return nested.data;
+      }
+    }
+
+    return [entry];
+  });
+
+  if (children.length === 1) {
+    const only = listFilter.safeParse(children[0]);
+
+    if (only.success) {
+      return only.data;
+    }
+  }
+
+  return { [key]: children };
+}
+
 export function separateFilterGroups(where: Where): Where;
 export function separateFilterGroups(where: ListFilter): ListFilter;
 export function separateFilterGroups(where: ListFilter): ListFilter {
@@ -20,13 +48,14 @@ export function separateFilterGroups(where: ListFilter): ListFilter {
     const group = isGroup(key) ? listGroup.safeParse(condition) : null;
 
     if (group?.success) {
-      return {
-        [key]: group.data.map((entry) => {
+      return compactGroup(
+        key,
+        group.data.map((entry) => {
           const nested = listFilter.safeParse(entry);
 
           return nested.success ? separateFilterGroups(nested.data) : entry;
         }),
-      };
+      );
     }
 
     return { [key]: condition };
@@ -38,7 +67,9 @@ export function separateFilterGroups(where: ListFilter): ListFilter {
     return only;
   }
 
-  return Object.keys(where).some(isGroup) ? { and: conditions } : where;
+  return Object.keys(where).some(isGroup)
+    ? compactGroup("and", conditions)
+    : where;
 }
 
 export const applyEveryFilterGroup: CollectionBeforeOperationHook = ({
