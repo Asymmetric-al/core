@@ -171,13 +171,13 @@ test.describe("without scripts", () => {
   }) => {
     const activeWorld = requireWorld();
 
-    for (const path of [
-      "/",
-      activeWorld.paths.worker,
-      activeWorld.paths.project,
-    ]) {
+    for (const [path, id] of [
+      ["/", "release-giving"],
+      [activeWorld.paths.worker, "release-section"],
+      [activeWorld.paths.project, "release-section"],
+    ] as const) {
       expect((await page.goto(at(path)))?.status(), path).toBe(200);
-      const region = page.locator("section#release-section");
+      const region = page.locator(`section#${id}`);
       await expect(region).toBeVisible();
       const heading = region.getByRole("heading", { level: 2 });
       await expect(heading).toBeVisible();

@@ -1,10 +1,16 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
-import { RELEASE_ARTICLE_ID, RELEASE_SECTION_ID } from "./release-landmarks";
+import {
+  RELEASE_ARTICLE_ID,
+  RELEASE_GIVING_ID,
+  RELEASE_SECTION_ID,
+} from "./release-landmarks";
 
 export default function PublicReleasePageLoading() {
   return (
-    <div aria-owns={`${RELEASE_ARTICLE_ID} ${RELEASE_SECTION_ID}`}>
+    <div
+      aria-owns={`${RELEASE_ARTICLE_ID} ${RELEASE_SECTION_ID} ${RELEASE_GIVING_ID}`}
+    >
       <div
         className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 sm:px-6 sm:pt-28 lg:px-8"
         aria-busy="true"
