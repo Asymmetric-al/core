@@ -486,31 +486,49 @@ BEGIN
   definition := pg_get_functiondef(target);
   FOR part IN SELECT * FROM (VALUES
     ('review_site_page_branch',
-     $old$  v_blockers integer;$old$,
-     $new$  v_blockers integer;
-  v_position jsonb;$new$),
+     $old$  v_rows jsonb;
+  v_matches integer;
+  v_blockers integer;$old$,
+     $new$  v_position jsonb;
+  v_views jsonb;$new$),
     ('review_site_page_branch',
-     $old$  WITH checked AS MATERIALIZED ($old$,
+     $old$  WITH checked AS MATERIALIZED (
+    SELECT ord,CASE$old$,
      $new$  v_position := private.branch_review_position(v_ctx,p_site_id,p_page_doc_id,
     jsonb_build_object('destination',p_path,'count',v_branch->'count','digest',v_branch->'digest'));
   IF p_search IS NULL THEN
     p_search := coalesce(v_position->>'search','');
     p_offset := coalesce((v_position->>'offset')::integer,0);
   END IF;
-  WITH checked AS MATERIALIZED ($new$),
+  WITH checked AS MATERIALIZED (
+    SELECT ord,row_number() OVER (ORDER BY (item->>'oldPath') COLLATE "C") AS place,CASE$new$),
     ('review_site_page_branch',
      $old$WHEN item->>'blocker' IS NULL AND EXISTS ($old$,
      $new$WHEN (v_branch->>'picturesAllowed')::boolean IS NOT TRUE AND item->>'blocker' IS NULL AND EXISTS ($new$),
     ('review_site_page_branch',
-     $old$  RETURN v_branch || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,$old$,
-     $new$  RETURN (v_branch - 'picturesAllowed') || v_position || pg_catalog.jsonb_build_object('rows',v_rows,'matches',LEAST(v_matches,1001),$new$),
-    -- The release before this one can't prepare a move, so these answers keep its limit of 1,000
-    -- pages. An editor that prepares reads the same three under withPreparation.
+     $old$    SELECT item,ord FROM checked$old$,
+     $new$    SELECT item,ord,place FROM checked$new$),
+    -- The release before this one can't prepare a move. It keeps its limit of 1,000 pages, and its list
+    -- and every count come from the first 1,001 addresses. An editor that prepares reads withPreparation.
     ('review_site_page_branch',
-     $old$'tooLarge',(v_branch->>'count')::integer>1000$old$,
-     $new$'tooLarge',(v_branch->>'count')::integer>1000,'count',LEAST((v_branch->>'count')::integer,1001),
-    'withPreparation',pg_catalog.jsonb_build_object('count',v_branch->'count','matches',v_matches,
-      'tooLarge',(v_branch->>'count')::integer>2000)$new$),
+     $old$  SELECT (SELECT count(*) FROM matches),(SELECT count(item->>'blocker') FROM checked),
+         COALESCE(pg_catalog.jsonb_agg(item - 'releaseId' - 'revision' - 'lines'
+           ORDER BY (item->>'blocker') IS NULL,ord),'[]'::jsonb)
+    INTO v_matches,v_blockers,v_rows
+    FROM (SELECT * FROM matches ORDER BY (item->>'blocker') IS NULL,ord LIMIT 100 OFFSET p_offset) AS chunk;
+  RETURN v_branch || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,
+    'blockerCount',v_blockers,'tooLarge',(v_branch->>'count')::integer>1000);$old$,
+     $new$  SELECT pg_catalog.jsonb_object_agg(reader,pg_catalog.jsonb_build_object(
+           'count',LEAST((v_branch->>'count')::integer,pages+1),'tooLarge',(v_branch->>'count')::integer>pages,
+           'matches',(SELECT count(*) FROM matches WHERE place<=pages+1),
+           'blockerCount',(SELECT count(item->>'blocker') FROM checked WHERE place<=pages+1),
+           'rows',(SELECT COALESCE(pg_catalog.jsonb_agg(item - 'releaseId' - 'revision' - 'lines'
+               ORDER BY (item->>'blocker') IS NULL,ord),'[]'::jsonb)
+             FROM (SELECT * FROM matches WHERE place<=pages+1
+                    ORDER BY (item->>'blocker') IS NULL,ord LIMIT 100 OFFSET p_offset) AS chunk)))
+    INTO v_views
+    FROM (VALUES ('unprepared',1000),('withPreparation',2000)) AS limits(reader,pages);
+  RETURN (v_branch - 'picturesAllowed') || v_position || (v_views->'unprepared') || (v_views - 'unprepared');$new$),
     ('request_site_publish',
      $old$    PERFORM private.check_site_page_parent(v_ctx.tenant_id,p_site_id,p_page_doc_id,v_path,p_subject_kind);$old$,
      $new$    PERFORM private.check_site_page_parent(v_ctx.tenant_id,p_site_id,p_page_doc_id,v_path,p_subject_kind);

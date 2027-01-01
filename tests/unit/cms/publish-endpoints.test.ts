@@ -1645,26 +1645,49 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     },
   );
 
+  const branchPage = (pageId: string, oldPath: string) => ({
+    pageId,
+    title: "A letter",
+    oldPath,
+    newPath: `/work${oldPath}`,
+    blocker: null,
+  });
+
+  const lastUnprepared = {
+    count: 1001,
+    matches: 1001,
+    blockerCount: 0,
+    tooLarge: true,
+    rows: [branchPage(PAGE_DOC, "/about/page-907")],
+  };
+
+  const prepared = {
+    count: 1500,
+    matches: 1400,
+    blockerCount: 3,
+    tooLarge: false,
+    rows: [
+      branchPage(SITE, "/about/page-1"),
+      branchPage(TENANT, "/about/page-2"),
+    ],
+  };
+
   it.each([
-    ["", { count: 1001, matches: 1001, tooLarge: true }],
-    ["&prepares=1", { count: 1500, matches: 1400, tooLarge: false }],
+    ["", lastUnprepared],
+    ["&prepares=1", prepared],
   ] as const)(
-    "keeps a tab that can't prepare a large move at its own limit (%s)",
-    async (query, size) => {
+    "gives a tab that can't prepare a large move its own limit, list and counts (%s)",
+    async (query, pages) => {
       mocks.actorFind.mockResolvedValue([
         { id: PAGE_DOC, slug: "about", family: "standard" },
       ]);
 
       mocks.rpc.mockResolvedValueOnce({
         data: {
-          count: 1001,
-          matches: 1001,
-          tooLarge: true,
-          withPreparation: { count: 1500, matches: 1400, tooLarge: false },
+          ...lastUnprepared,
+          withPreparation: prepared,
           prepared: 0,
-          blockerCount: 0,
           rootBlocker: null,
-          rows: [],
           digest: "a".repeat(64),
         },
         error: null,
@@ -1679,7 +1702,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
       expect(reply.status).toBe(200);
       const answer: unknown = await reply.json();
-      expect(answer).toMatchObject(size);
+      expect(answer).toMatchObject(pages);
       expect(answer).not.toHaveProperty("withPreparation");
     },
   );

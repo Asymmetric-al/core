@@ -340,21 +340,11 @@ export async function readSitePageLinks(
   return { links, redirects, returning, unchangedParent };
 }
 
-const branchSize = z.object({
+const branchPages = z.object({
   count: z.number().int(),
   matches: z.number().int(),
-  tooLarge: z.boolean(),
-});
-
-const branchReview = branchSize.extend({
-  withPreparation: branchSize.optional(),
-  prepared: z.int().nonnegative().optional(),
-  changed: z.boolean().optional(),
-  search: z.string().optional(),
-  offset: z.int().nonnegative().optional(),
   blockerCount: z.number().int(),
-  rootBlocker: z.string().nullable(),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  tooLarge: z.boolean(),
   rows: z.array(
     z.object({
       pageId: z.guid(),
@@ -365,6 +355,16 @@ const branchReview = branchSize.extend({
       pictureBlocked: z.boolean().optional(),
     }),
   ),
+});
+
+const branchReview = branchPages.extend({
+  withPreparation: branchPages.optional(),
+  prepared: z.int().nonnegative().optional(),
+  changed: z.boolean().optional(),
+  search: z.string().optional(),
+  offset: z.int().nonnegative().optional(),
+  rootBlocker: z.string().nullable(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
 const branchProgress = z.object({ prepared: z.int().nonnegative() });
@@ -423,10 +423,15 @@ export async function readSitePageBranch(
   }
 
   const { withPreparation, ...parsed } = branchReview.parse(data);
-  const size = input.prepares ? withPreparation : undefined;
+
+  const review = {
+    ...parsed,
+    ...(input.prepares ? withPreparation : undefined),
+  };
+
   const pictures = new Map<string, string>();
 
-  const rows = parsed.rows.map(({ pictureBlocked, ...page }) => {
+  const rows = review.rows.map(({ pictureBlocked, ...page }) => {
     if (pictureBlocked) {
       pictures.set(page.pageId, page.oldPath);
     }
@@ -434,7 +439,7 @@ export async function readSitePageBranch(
     return page;
   });
 
-  return { review: { ...parsed, ...size, rows }, pictures };
+  return { review: { ...review, rows }, pictures };
 }
 
 export async function readBlockedPagePictures(

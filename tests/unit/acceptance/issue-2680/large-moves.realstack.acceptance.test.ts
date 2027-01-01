@@ -408,6 +408,96 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
     });
   });
 
+  it("takes the list, the search and every count of a release that can't prepare from the same 1,001 pages", async () => {
+    await withFixture(async (f, [db]) => {
+      const root = await publishPage(db, f, "about");
+      const shared = await seedChildren(db, f, 1101);
+      const unanswered = randomUUID();
+
+      await db.query(
+        `insert into public.media_assets
+          (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,created_by)
+         select $1::uuid,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,repeat(md5($1::uuid::text),2),'cms/'||$1::uuid,byte_size,width,height,created_by
+           from public.media_assets where id=$2`,
+        [unanswered, shared],
+      );
+
+      await db.query(
+        `insert into public.media_uses(tenant_id,asset_id,release_id,created_by)
+         select h.tenant_id,$1::uuid,h.release_id,$3::uuid from public.site_release_heads h
+          where h.site_id=$2 and h.path='/about/page-999'`,
+        [unanswered, f.site, f.publisher],
+      );
+
+      const view = z.object({
+        count: z.number(),
+        matches: z.number(),
+        blockerCount: z.number(),
+        rows: z.array(z.object({ oldPath: z.string() })),
+      });
+
+      const review = async (search: string, offset: number) => {
+        await beginAsUser(db, f.publisher, f.tenant, f.devAssignment);
+
+        const { rows } = await db.query(
+          "select public.review_site_page_branch($1,$2,$3,'/work',$4,$5) as review",
+          [f.tenant, f.site, root, search, offset],
+        );
+
+        await db.query("commit");
+
+        const { withPreparation, ...plain } = z
+          .object({
+            review: view.extend({ withPreparation: view }),
+          })
+          .parse(rows[0]).review;
+
+        const summary = ({ rows: pages, ...counts }: z.infer<typeof view>) => ({
+          ...counts,
+          shown: pages.length,
+          first: pages[0]?.oldPath,
+        });
+
+        return [summary(plain), summary(withPreparation)];
+      };
+
+      const plain = { count: 1001, matches: 1001, blockerCount: 0 };
+      const full = { count: 1101, matches: 1101, blockerCount: 1 };
+
+      await expect(review("", 0)).resolves.toEqual([
+        { ...plain, shown: 100, first: "/about/page-1" },
+        { ...full, shown: 100, first: "/about/page-999" },
+      ]);
+
+      await expect(review("letter", 1000)).resolves.toMatchObject([
+        { ...plain, shown: 1 },
+        { ...full, shown: 100 },
+      ]);
+
+      await expect(review("letter", 1100)).resolves.toMatchObject([
+        { ...plain, shown: 0 },
+        { ...full, shown: 1 },
+      ]);
+
+      await expect(review("page-99", 0)).resolves.toMatchObject([
+        { ...plain, matches: 0, shown: 0 },
+        { ...full, matches: 11, shown: 11, first: "/about/page-999" },
+      ]);
+
+      await beginAsUser(db, f.publisher, f.tenant, f.devAssignment);
+      await db.query(
+        "select public.record_cms_picture_use($1,$2,$3,1,null,null,null,'withdraw','rights')",
+        [f.tenant, f.site, shared],
+      );
+      await db.query("commit");
+
+      await expect(review("", 1000)).resolves.toMatchObject([
+        { ...plain, blockerCount: 1001, shown: 1 },
+        { ...full, blockerCount: 1101, shown: 100 },
+      ]);
+    });
+  }, 60_000);
+
   it("keeps reviews separate across people, assignments, organizations and websites and prunes only abandoned work", async () => {
     await withFixture(async (f, [one, two, db]) => {
       const root = await publishPage(db, f, "about");

@@ -26,13 +26,27 @@ BEGIN
   definition := pg_get_functiondef(target);
   FOR part IN SELECT * FROM (VALUES
     ('review_site_page_branch',
-     $old$'tooLarge',(v_branch->>'count')::integer>1000,'count',LEAST((v_branch->>'count')::integer,1001),
-    'withPreparation',pg_catalog.jsonb_build_object('count',v_branch->'count','matches',v_matches,
-      'tooLarge',(v_branch->>'count')::integer>2000)$old$,
-     $new$'tooLarge',(v_branch->>'count')::integer>1000$new$),
+     $old$  SELECT pg_catalog.jsonb_object_agg(reader,pg_catalog.jsonb_build_object(
+           'count',LEAST((v_branch->>'count')::integer,pages+1),'tooLarge',(v_branch->>'count')::integer>pages,
+           'matches',(SELECT count(*) FROM matches WHERE place<=pages+1),
+           'blockerCount',(SELECT count(item->>'blocker') FROM checked WHERE place<=pages+1),
+           'rows',(SELECT COALESCE(pg_catalog.jsonb_agg(item - 'releaseId' - 'revision' - 'lines'
+               ORDER BY (item->>'blocker') IS NULL,ord),'[]'::jsonb)
+             FROM (SELECT * FROM matches WHERE place<=pages+1
+                    ORDER BY (item->>'blocker') IS NULL,ord LIMIT 100 OFFSET p_offset) AS chunk)))
+    INTO v_views
+    FROM (VALUES ('unprepared',1000),('withPreparation',2000)) AS limits(reader,pages);
+  RETURN (v_branch - 'picturesAllowed') || v_position || (v_views->'unprepared') || (v_views - 'unprepared');$old$,
+     $new$  SELECT (SELECT count(*) FROM matches),(SELECT count(item->>'blocker') FROM checked),
+         COALESCE(pg_catalog.jsonb_agg(item - 'releaseId' - 'revision' - 'lines'
+           ORDER BY (item->>'blocker') IS NULL,ord),'[]'::jsonb)
+    INTO v_matches,v_blockers,v_rows
+    FROM (SELECT * FROM matches ORDER BY (item->>'blocker') IS NULL,ord LIMIT 100 OFFSET p_offset) AS chunk;
+  RETURN v_branch || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,
+    'blockerCount',v_blockers,'tooLarge',(v_branch->>'count')::integer>1000);$new$),
     ('review_site_page_branch',
-     $old$  RETURN (v_branch - 'picturesAllowed') || v_position || pg_catalog.jsonb_build_object('rows',v_rows,'matches',LEAST(v_matches,1001),$old$,
-     $new$  RETURN v_branch || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,$new$),
+     $old$    SELECT item,ord,place FROM checked$old$,
+     $new$    SELECT item,ord FROM checked$new$),
     ('review_site_page_branch',
      $old$WHEN (v_branch->>'picturesAllowed')::boolean IS NOT TRUE AND item->>'blocker' IS NULL AND EXISTS ($old$,
      $new$WHEN item->>'blocker' IS NULL AND EXISTS ($new$),
@@ -43,12 +57,16 @@ BEGIN
     p_search := coalesce(v_position->>'search','');
     p_offset := coalesce((v_position->>'offset')::integer,0);
   END IF;
-  WITH checked AS MATERIALIZED ($old$,
-     $new$  WITH checked AS MATERIALIZED ($new$),
+  WITH checked AS MATERIALIZED (
+    SELECT ord,row_number() OVER (ORDER BY (item->>'oldPath') COLLATE "C") AS place,CASE$old$,
+     $new$  WITH checked AS MATERIALIZED (
+    SELECT ord,CASE$new$),
     ('review_site_page_branch',
-     $old$  v_blockers integer;
-  v_position jsonb;$old$,
-     $new$  v_blockers integer;$new$),
+     $old$  v_position jsonb;
+  v_views jsonb;$old$,
+     $new$  v_rows jsonb;
+  v_matches integer;
+  v_blockers integer;$new$),
     ('request_site_publish',
      $old$    PERFORM private.check_site_page_parent(v_ctx.tenant_id,p_site_id,p_page_doc_id,v_path,p_subject_kind);
     PERFORM private.check_branch_size(v_ctx.tenant_id,p_site_id,p_page_doc_id,v_path);$old$,
