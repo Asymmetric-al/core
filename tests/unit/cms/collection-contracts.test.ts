@@ -213,7 +213,7 @@ describe("CMS collection contracts", () => {
     expect(collections.pages.admin?.useAsTitle).toBe("title");
   });
 
-  it("keeps navigation items to a page or an address, and media to its three editorial fields", () => {
+  it("keeps menu groups one level deep and media to its three editorial fields", () => {
     const items = named(collections.navigation.fields).get("items");
 
     if (items?.type !== "array") {
@@ -221,16 +221,39 @@ describe("CMS collection contracts", () => {
     }
 
     expect(items).toMatchObject({ type: "array", required: true });
-    expect([...named(items.fields).keys()]).toEqual([
-      "label",
-      "page",
-      "href",
-      "openInNewTab",
-    ]);
-    expect(named(items.fields).get("page")).toMatchObject({
-      type: "relationship",
-      relationTo: "pages",
+    expect(named(collections.navigation.fields).get("purpose")).toMatchObject({
+      type: "select",
+      required: true,
+      defaultValue: "primary",
+      options: [
+        { value: "primary", label: "Main menu" },
+        { value: "footer", label: "Footer menu" },
+      ],
     });
+
+    const links = named(items.fields).get("links");
+
+    if (links?.type !== "array") {
+      throw new Error("Missing group links array field");
+    }
+
+    const linkFields = ["label", "page", "sitePath", "href", "openInNewTab"];
+
+    expect([...named(items.fields).keys()]).toEqual([
+      "kind",
+      ...linkFields,
+      "prominent",
+      "links",
+    ]);
+    expect([...named(links.fields).keys()]).toEqual(linkFields);
+
+    for (const row of [items, links]) {
+      expect(named(row.fields).get("page")).toMatchObject({
+        type: "relationship",
+        relationTo: "pages",
+      });
+    }
+
     expect(collections.media.upload).toBeUndefined();
     expect([...named(collections.media.fields).keys()]).toEqual([
       "tenant",

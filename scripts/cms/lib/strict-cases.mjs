@@ -34,6 +34,7 @@ export const requiredCases = [
     "loads seeded Web Studio collections",
     "an editor watches preparation across a reload",
     "an editor recovers one picture across lost replies",
+    "a publisher qualifies an uploaded picture",
     "an editor uploads an image",
   ].map((name) => ({ name, file: happyFile })),
 ];

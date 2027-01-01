@@ -323,6 +323,27 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
     ).toBe("withdrawn_automatically");
   });
 
+  it("asks for the visitor's view of a live page with a closed fund link", async () => {
+    const client = createFakeSupabaseClient(async (_input, init) => {
+      const served =
+        new Headers(init?.headers).get("x-asym-live-fund-links") === "1";
+
+      return Response.json([
+        stands(R_LIVE, { served, fund_unavailable: true }),
+      ]);
+    });
+
+    const result = await readReleaseStandings(client, {
+      tenantId: TENANT,
+      releaseIds: [R_LIVE],
+    });
+
+    expect(result.get(R_LIVE)).toMatchObject({
+      visibility: "giving_off",
+      hasUnavailableFund: true,
+    });
+  });
+
   it("says what visitors get of a live page from the one reader (AL-2671 FR-65)", async () => {
     await expect(visibilityOf({})).resolves.toBe("shown");
     await expect(visibilityOf({ fund_unavailable: true })).resolves.toBe(

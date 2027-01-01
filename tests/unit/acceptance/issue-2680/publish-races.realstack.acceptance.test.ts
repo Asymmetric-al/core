@@ -1,3 +1,4 @@
+import { confirmPicture, removePictureEvidence } from "./picture-fixture";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { claimSql } from "../issue-2676/site-fixture";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -145,12 +146,13 @@ function fulfilQuery(
     navUpdatedAt?: string | null;
     navBody?: JsonBodyObject | null;
     digest: string;
+    pictures?: string[];
   },
 ) {
   return client.query(
     `select public.fulfil_site_publish(
        $1::uuid, $2::uuid, $3::uuid, $4::text, $5::jsonb,
-       '{}'::uuid[], '{}'::uuid[], '{}'::uuid[],
+       $10::uuid[], '{}'::uuid[], '{}'::uuid[],
        $6::uuid, $7::timestamptz, $8::jsonb, $9::text
      ) as res`,
     [
@@ -163,6 +165,7 @@ function fulfilQuery(
       opts.navUpdatedAt ?? null,
       opts.navBody ? JSON.stringify(opts.navBody) : null,
       opts.digest,
+      opts.pictures ?? [],
     ],
   );
 }
@@ -243,6 +246,8 @@ describe.skipIf(!ADMIN_URL)(
           await first.end().catch(() => undefined);
           await second.end().catch(() => undefined);
           await admin.query("rollback").catch(() => undefined);
+
+          await removePictureEvidence(admin, [f.tenant]);
 
           for (const sql of [
             "delete from public.audit_logs where tenant_id = $1",
@@ -468,6 +473,10 @@ describe.skipIf(!ADMIN_URL)(
         [asset, f.tenant, sha256(asset), `cms/${asset}`, f.publisher],
       );
 
+      await beginAsUser(db, f.publisher, f.tenant, f.devAssignment);
+      await db.query(confirmPicture(f.tenant, f.site, asset));
+      await db.query("commit");
+
       await db.query(
         `with intents as (
         insert into public.publish_intents
@@ -492,6 +501,51 @@ describe.skipIf(!ADMIN_URL)(
         [f.tenant, f.site, f.publisher, f.devAssignment, count, asset],
       );
     }
+
+    it("a withdrawal holding the website lock stops a simultaneous picture publication", async () => {
+      await withFixture(async (f, [writer, publisher, admin]) => {
+        const asset = randomUUID();
+        await admin.query(
+          `insert into public.media_assets
+          (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,created_by)
+          values ($1,$2,'ready',1000,'image/webp','image/webp',$3,$4,1000,10,10,$5)`,
+          [asset, f.tenant, sha256(asset), `cms/${asset}`, f.publisher],
+        );
+        await beginAsUser(admin, f.publisher, f.tenant, f.devAssignment);
+        await admin.query(confirmPicture(f.tenant, f.site, asset));
+        await admin.query("commit");
+        const page = await preparePage(admin, f, randomUUID(), "story");
+        const publishing = await backendPid(publisher);
+        const withdrawing = await backendPid(writer);
+        await beginAsUser(writer, f.publisher, f.tenant, f.devAssignment);
+        await writer.query(
+          "select public.record_cms_picture_use($1,$2,$3,1,null,null,null,'withdraw','rights')",
+          [f.tenant, f.site, asset],
+        );
+        await beginAsService(publisher);
+
+        const result = settle(
+          fulfilQuery(publisher, { ...page, pictures: [asset] }),
+        );
+
+        await waitsOn(admin, publishing, withdrawing);
+        await writer.query("commit");
+        await expect(result).resolves.toMatchObject({
+          ok: false,
+          hint: "picture_not_allowed",
+          message: "withdrawn",
+        });
+        await publisher.query("rollback");
+        expect(
+          (
+            await admin.query(
+              "select id from public.site_releases where intent_id=$1",
+              [page.intentId],
+            )
+          ).rows,
+        ).toEqual([]);
+      });
+    }, 20_000);
 
     it("refuses 1,001 children without changing a single address", async () => {
       await withFixture(async (f, [writer, , admin]) => {

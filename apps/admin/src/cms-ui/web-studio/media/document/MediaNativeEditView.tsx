@@ -11,6 +11,7 @@ import {
 } from "../../../../../lib/value-guards";
 import { getWebStudioCollectionConfig } from "../../collections/config";
 import { NativeCollectionEditView } from "../../collections/shared/document-workspace/NativeCollectionEditView";
+import { PicturePanel } from "../PicturePanel";
 import { useRouter } from "../../routing";
 import {
   MediaContainButton,
@@ -56,6 +57,13 @@ export function MediaNativeEditView({
       {...props}
       studioCollection="media"
       hideMediaPreview={contained || deleted}
+      documentPanel={
+        isString(id) && docPermissions?.update && !contained && !deleted ? (
+          <div className="p-4">
+            <PicturePanel key={id} assetId={id} />
+          </div>
+        ) : null
+      }
       documentActions={
         isString(id) && docPermissions?.update ? (
           <div className="flex flex-wrap items-center gap-2">

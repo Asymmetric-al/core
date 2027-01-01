@@ -9,17 +9,15 @@ import {
   isSupportAsked,
 } from "./support-fragment-scroll";
 
-type Visit = { asked: boolean; times: number };
+type Visit = { asked: boolean | null; isLate: boolean };
 
 const readVisit = (visit: Visit, asked: boolean): Visit =>
-  asked === visit.asked
-    ? visit
-    : { asked, times: asked ? visit.times + 1 : visit.times };
+  asked === visit.asked ? visit : { asked, isLate: visit.asked !== null };
 
 export function NoGiftsHere() {
-  const [{ asked, times }, setAsked] = useReducer(readVisit, {
-    asked: false,
-    times: 0,
+  const [{ asked, isLate }, setAsked] = useReducer(readVisit, {
+    asked: null,
+    isLate: false,
   });
 
   useEffect(() => {
@@ -45,10 +43,10 @@ export function NoGiftsHere() {
         className={cn(
           "border-t border-border bg-background py-16",
           !asked && "hidden",
-          times === 0 && "group-target:block",
+          asked === null && "group-target:block",
         )}
       >
-        {asked ? <SupportFragmentScroll isLateToShow={times > 1} /> : null}
+        {asked ? <SupportFragmentScroll isLateToShow={isLate} /> : null}
         <div className="container mx-auto max-w-5xl px-6">
           <h2
             id="support-our-ministry-heading"

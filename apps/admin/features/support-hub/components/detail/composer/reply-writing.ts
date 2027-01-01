@@ -81,7 +81,7 @@ export function startWriting(freshId: string, desk?: OpenDesk): Writing {
   };
 }
 
-function countingOwnReply(answers: Answered): Answered {
+export function countingOwnReply(answers: Answered): Answered {
   return { ...answers, messagesSeen: answers.messagesSeen + 1 };
 }
 
