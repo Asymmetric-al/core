@@ -75,7 +75,7 @@ export function StudioFlowFrame({
                 </h1>
               </CardTitle>
               <CardDescription>{description}</CardDescription>
-              {savedPath ? <SavedDraftLink path={savedPath} /> : null}
+              <SavedDraftLink path={savedPath ?? null} />
               {/* Controls carry `required`; this explains the mark to sight. */}
               <p aria-hidden="true" className="text-xs text-muted-foreground">
                 <span className="text-destructive">*</span> Required

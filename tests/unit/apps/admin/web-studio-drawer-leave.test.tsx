@@ -705,6 +705,8 @@ describe("opening the first save", () => {
     await openStudioEditor({ collection: "navigation", isNew: true });
     type("label", "Footer");
     await pass(500);
+    const heard = observeAnnouncements();
+
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("Full", "QuotaExceededError");
     });
@@ -714,6 +716,12 @@ describe("opening the first save", () => {
     expect(router.push).toHaveBeenCalledExactlyOnceWith(path);
     const link = screen.getByRole("link", { name: "Open saved draft" });
     expect(link.getAttribute("href")).toBe(path);
+    expect(heard.messages).toEqual(["Saved. Opening your draft."]);
+    expect(document.activeElement).not.toBe(link);
+    await pass(30_000);
+    expect(document.activeElement).toBe(link);
+    heard.disconnect();
+    expect(heard.messages).toEqual(["Saved. Opening your draft."]);
     expect(link.closest("[inert]")).toBeNull();
     expect(
       screen.getAllByRole("navigation").every((nav) => !nav.closest("[inert]")),

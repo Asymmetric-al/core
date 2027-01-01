@@ -1371,13 +1371,15 @@ function NativeCollectionEditor({
         sectionLabel={studioConfig.sectionLabel}
         currentLabel={model.heading}
       >
-        {opening ? (
-          <div className="px-4 pt-4 sm:px-6 lg:px-8">
-            <SavedDraftLink
-              path={`${studioConfig.listPath}/${encodeURIComponent(opening)}`}
-            />
-          </div>
-        ) : null}
+        <div className={opening ? "px-4 pt-4 sm:px-6 lg:px-8" : "contents"}>
+          <SavedDraftLink
+            path={
+              opening
+                ? `${studioConfig.listPath}/${encodeURIComponent(opening)}`
+                : null
+            }
+          />
+        </div>
         <div
           inert={Boolean(opening)}
           className="flex flex-col gap-4 px-4 py-4 sm:px-6 md:gap-6 md:py-6 lg:px-8"

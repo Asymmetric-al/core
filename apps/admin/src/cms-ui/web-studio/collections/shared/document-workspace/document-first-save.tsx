@@ -1,7 +1,7 @@
 import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { withAppBasePath } from "@asym/database/document-reload";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import {
@@ -46,14 +46,37 @@ export function useFirstSave(
   );
 }
 
-export function SavedDraftLink({ path }: { path: string }) {
+export function SavedDraftLink({ path }: { path: string | null }) {
+  const link = useRef<HTMLAnchorElement>(null);
+
+  useLayoutEffect(() => {
+    if (!path) {
+      return () => undefined;
+    }
+
+    const timer = window.setTimeout(
+      () => link.current?.focus(),
+      budgetLimit("save.requestTime"),
+    );
+
+    return () => window.clearTimeout(timer);
+  }, [path]);
+
   return (
-    <a
-      className={buttonVariants({ variant: "outline" })}
-      href={withAppBasePath(path)}
+    <div
+      className={path ? "flex flex-wrap items-center gap-3 text-sm" : "sr-only"}
     >
-      Open saved draft
-    </a>
+      <span role="status">{path ? "Saved. Opening your draft." : null}</span>
+      {path ? (
+        <a
+          ref={link}
+          className={buttonVariants({ variant: "outline" })}
+          href={withAppBasePath(path)}
+        >
+          Open saved draft
+        </a>
+      ) : null}
+    </div>
   );
 }
 

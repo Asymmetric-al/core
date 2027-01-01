@@ -182,6 +182,11 @@ async function firstSave(
   });
 
   const name = names(page, kind).first();
+
+  if (load === "stalled") {
+    await page.clock.install();
+  }
+
   const { save, field } = KINDS[kind];
   await page.getByRole("button", { name: save, exact: true }).click();
 
@@ -193,6 +198,11 @@ async function firstSave(
     await page.keyboard.type(" continued");
     await expect(prior).toHaveValue(slug);
     const open = page.getByRole("link", { name: "Open saved draft" });
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Saved. Opening your draft." }),
+    ).toBeVisible();
     await expect(open).toBeVisible();
     await expect(open).toHaveAttribute("href", target);
     await page.keyboard.press("Control+s");
@@ -200,8 +210,8 @@ async function firstSave(
     await prior.evaluate((input) => input.closest("form")?.requestSubmit());
 
     if (load === "stalled") {
-      await page.clock.install();
       await page.clock.fastForward(90_000);
+      await expect(open).toBeFocused();
       await expect(prior).toHaveValue(slug);
       await open.click();
       await page.waitForURL(routeToEditor);

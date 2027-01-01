@@ -276,6 +276,35 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     },
   );
 
+  it("offers keyboard access to a starter draft when opening stalls", async () => {
+    fixture.search = "template=standard";
+    const { client } = renderFlow();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "My page" },
+    });
+
+    const button = screen.getByRole("button", { name: "Create draft" });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    vi.useFakeTimers();
+
+    try {
+      fireEvent.click(button);
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      const link = screen.getByRole("link", { name: "Open saved draft" });
+
+      expect(
+        screen.getByText("Saved. Opening your draft.").getAttribute("role"),
+      ).toBe("status");
+      expect(document.activeElement).not.toBe(link);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(document.activeElement).toBe(link);
+    } finally {
+      vi.useRealTimers();
+      client.clear();
+    }
+  });
+
   it.each([
     { title: "a dated article", chosen: "2024-02-29", sent: "2024-02-29" },
     { title: "an article without a date", chosen: "", sent: null },
