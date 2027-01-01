@@ -68,18 +68,18 @@ vi.mock(
   }),
 );
 
-type Answer = () => Response;
+type Answer = () => Response | Promise<Response>;
 
-const refused: Answer = () => new Response("unavailable", { status: 503 });
+const refused = () => new Response("unavailable", { status: 503 });
 
-const publication: Answer = () =>
+const publication = () =>
   Response.json({
     states: { [PARENT]: "public" },
     visibility: { [PARENT]: "shown" },
     paths: { [PARENT]: "/about" },
   });
 
-const pageList: Answer = () =>
+const pageList = () =>
   Response.json({
     docs: [
       {
@@ -95,7 +95,7 @@ const pageList: Answer = () =>
     hasNextPage: false,
   });
 
-const savedPage: Answer = () =>
+const savedPage = () =>
   Response.json({
     id: PAGE,
     updatedAt: UPDATED_AT,
@@ -108,7 +108,7 @@ let publicationAnswers: Answer[] = [];
 let pageListAnswers: Answer[] = [];
 let asked: string[] = [];
 
-function next(answers: Answer[], last: Answer): Response {
+function next(answers: Answer[], last: Answer): ReturnType<Answer> {
   return (answers.shift() ?? last)();
 }
 
@@ -123,13 +123,13 @@ beforeEach(() => {
     if (pathname === "/web-studio-api/web-studio/page-publication") {
       asked.push("publication");
 
-      return next(publicationAnswers, publication);
+      return await next(publicationAnswers, publication);
     }
 
     if (pathname === "/web-studio-api/pages") {
       asked.push("pages");
 
-      return next(pageListAnswers, pageList);
+      return await next(pageListAnswers, pageList);
     }
 
     if (pathname === `/web-studio-api/pages/${PAGE}`) {
@@ -167,20 +167,40 @@ function renderControl(control: ReactNode) {
 
 const tryAgain = () => screen.getByRole("button", { name: "Try again" });
 
+const copyAddress = () => screen.getByRole("textbox", { name: "Web address" });
+
+async function openCopyWindow() {
+  renderControl(
+    <CopyDialog id={PAGE} article={false} close={() => undefined} />,
+  );
+  await screen.findByRole("textbox", { name: "Web address" });
+  fireEvent.change(copyAddress(), { target: { value: "team-copy" } });
+}
+
+const settled = () =>
+  waitFor(() => expect(screen.queryByText("Loading parent…")).toBeNull());
+
 describe("Try again after the full address couldn’t be checked", () => {
+  it("asks once for the parent page’s live address while the page list loads", async () => {
+    renderControl(<PageAddressField path="slug" />);
+
+    await screen.findByText("Web address: /about/team");
+    await screen.findByText("About (/about)");
+    expect(count("publication")).toBe(1);
+    expect(count("pages")).toBe(1);
+  });
+
   it("checks the parent page’s live address again from the address part", async () => {
-    publicationAnswers = [refused, refused, refused];
+    publicationAnswers = [refused];
     renderControl(<PageAddressField path="slug" />);
 
     await screen.findByText("Couldn’t check the full address.");
-    await waitFor(() => expect(count("pages")).toBe(1));
-    const before = count("publication");
-    publicationAnswers = [];
+    await settled();
     tryAgain().focus();
     fireEvent.click(tryAgain());
 
     await screen.findByText("Web address: /about/team");
-    expect(count("publication")).toBe(before + 1);
+    expect(count("publication")).toBe(2);
     expect(count("pages")).toBe(1);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     await waitFor(() =>
@@ -191,11 +211,11 @@ describe("Try again after the full address couldn’t be checked", () => {
   });
 
   it("keeps the button and its focus while it checks and when the check fails again", async () => {
-    publicationAnswers = [refused, refused, refused];
+    publicationAnswers = [refused];
     renderControl(<PageAddressField path="slug" />);
 
     await screen.findByText("Couldn’t check the full address.");
-    await waitFor(() => expect(count("pages")).toBe(1));
+    await settled();
 
     const { promise, resolve } = Promise.withResolvers<Response>();
     const button = tryAgain();
@@ -215,42 +235,72 @@ describe("Try again after the full address couldn’t be checked", () => {
     expect(screen.getByText("Couldn’t check the full address.")).toBeTruthy();
   });
 
-  it("loads the page list again too when that failed as well", async () => {
-    publicationAnswers = [refused, refused];
+  it("asks once for each when the page list failed as well", async () => {
+    publicationAnswers = [refused];
     pageListAnswers = [refused];
     renderControl(<PageAddressField path="slug" />);
 
     await screen.findByText("Couldn’t check the full address.");
-    await waitFor(() => expect(count("pages")).toBe(1));
-    publicationAnswers = [];
+    await settled();
     fireEvent.click(tryAgain());
 
     await screen.findByText("Web address: /about/team");
+    await screen.findByText("About (/about)");
+    expect(count("publication")).toBe(2);
     expect(count("pages")).toBe(2);
   });
 
-  it("checks the parent page’s live address again from the copy window", async () => {
-    publicationAnswers = [refused, refused, refused];
-    renderControl(<CopyDialog id={PAGE} article={false} close={() => {}} />);
+  it("shows the address although the page list fails again", async () => {
+    publicationAnswers = [refused];
+    pageListAnswers = [refused, refused];
+    renderControl(<PageAddressField path="slug" />);
 
-    fireEvent.change(
-      await screen.findByRole("textbox", { name: "Web address" }),
-      { target: { value: "team-copy" } },
-    );
+    await screen.findByText("Couldn’t check the full address.");
+    await settled();
+    fireEvent.click(tryAgain());
+
+    await screen.findByText("Web address: /about/team");
+    await settled();
+    expect(screen.getByText("Current parent")).toBeTruthy();
+    expect(count("publication")).toBe(2);
+  });
+
+  it("checks the parent page’s live address again from the copy window", async () => {
+    publicationAnswers = [refused];
+    await openCopyWindow();
+
     await screen.findByText("Couldn’t load the full address.");
     await waitFor(() => expect(count("pages")).toBe(1));
-    const before = count("publication");
-    publicationAnswers = [];
     tryAgain().focus();
     fireEvent.click(tryAgain());
 
     await screen.findByText("/about/team-copy");
-    expect(count("publication")).toBe(before + 1);
+    expect(count("publication")).toBe(2);
     expect(count("pages")).toBe(1);
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("textbox", { name: "Web address" }),
-      ),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(copyAddress()));
+  });
+
+  it("keeps the copy window’s button until the page list has answered too", async () => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    publicationAnswers = [refused];
+    pageListAnswers = [refused, () => promise];
+    await openCopyWindow();
+
+    await screen.findByText("Couldn’t load the full address.");
+    await waitFor(() => expect(count("pages")).toBe(1));
+    const button = tryAgain();
+    button.focus();
+    fireEvent.click(button);
+
+    await screen.findByText("/about/team-copy");
+    expect(button.textContent).toBe("Checking…");
+    expect(document.activeElement).toBe(button);
+
+    resolve(pageList());
+
+    await waitFor(() => expect(button.isConnected).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(copyAddress()));
+    expect(count("publication")).toBe(2);
+    expect(count("pages")).toBe(2);
   });
 });
