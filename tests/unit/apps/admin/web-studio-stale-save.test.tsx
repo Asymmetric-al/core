@@ -25,6 +25,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
+import { PageMenus } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/MenuPositions";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { findShownAlert, shownAlerts } from "../../helpers/shown-alerts";
 
@@ -579,6 +580,55 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
     });
 
     await screen.findAllByText("Public");
+  });
+
+  it("refreshes the open page’s menu positions after publishing without a reload", async () => {
+    const position = (live: boolean) => () =>
+      Response.json({
+        page: { id: DOC, title: "About" },
+        menus: [
+          {
+            id: OTHER_DOC,
+            label: "Menu",
+            purpose: "primary",
+            draft: true,
+            live,
+            updatedAt: OPENED,
+          },
+        ],
+      });
+
+    answers.push(position(false));
+    render(
+      studio(
+        <NativeCollectionEditView
+          studioCollection="pages"
+          documentSubViewType="default"
+          formState={{}}
+          viewType="document"
+          documentSummary={<PageMenus siteId={SITE} pageId={DOC} />}
+        />,
+      ),
+    );
+
+    const card = within(
+      await screen.findByRole("region", {
+        name: "Where visitors find this page",
+      }),
+    );
+
+    await card.findByText(/In the draft, not published yet/);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    answers.push(
+      () => Response.json({ intentId: HEAD, pageReleaseId: RELEASE }),
+      position(true),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Publish now" }));
+    await card.findByText(/· Live$/);
+    expect(
+      calls.filter(({ url }) => url.includes("/menu-placements?")),
+    ).toHaveLength(2);
   });
 
   it("publishes the version and save that are open", async () => {

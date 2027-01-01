@@ -1,42 +1,15 @@
 import { readSitePageLinks } from "@asym/api/cms/publish/reads";
 import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
 
-import {
-  isJsonBodyArray,
-  isJsonBodyRecord,
-  isString,
-} from "../../lib/value-guards";
+import { isString } from "../../lib/value-guards";
 import type { actorFind } from "./ports/actor-port";
 import { normalizeSitePagePath, readLinkAddresses } from "./publish-serializer";
 import { readLinkedSiteHosts } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
-import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
+import type { JsonBodyObject } from "../../lib/value-guards";
 import type { CoreSession } from "./tenancy/core-session";
 import type { PayloadRequest } from "payload";
-
-function replaceLinks(
-  doc: JsonBodyObject,
-  links: Map<string, string>,
-): JsonBodyObject {
-  function visit(value: JsonBodyValue, key = ""): JsonBodyValue {
-    if (isString(value) && readLinkAddresses(value, key).length > 0) {
-      return links.get(value) ?? value;
-    }
-
-    if (isJsonBodyArray(value)) {
-      return value.map((item) => visit(item));
-    }
-
-    return isJsonBodyRecord(value) ? replaceLinks(value, links) : value;
-  }
-
-  return links.size === 0
-    ? doc
-    : Object.fromEntries(
-        Object.entries(doc).map(([key, value]) => [key, visit(value, key)]),
-      );
-}
 
 export class ParentPageRequiredError extends Error {
   constructor(message: string) {
@@ -73,11 +46,16 @@ export async function publicationAddresses(input: {
   const current = pageId ? livePages.get(pageId) : undefined;
   const livePaths = new Set(livePages.values());
 
+  const menuAddresses = new Set(
+    readLinkAddresses(navigation).map((href) => href.trim()),
+  );
+
   const addresses = ownHosts
-    ? [...readLinkAddresses(page), ...readLinkAddresses(navigation)]
+    ? [...readLinkAddresses(page), ...menuAddresses]
     : [];
 
   const paths = new Map<string, string>();
+  const ownLinks: string[] = [];
 
   const linkedHosts = await readLinkedSiteHosts(
     session,
@@ -89,46 +67,32 @@ export async function publicationAddresses(input: {
   for (const href of addresses) {
     const path = readLinkedPageAddress(href, linkedHosts.siteHosts);
 
-    if (path && !livePaths.has(path)) {
+    if (path && path === current) {
+      ownLinks.push(href);
+    } else if (path && !livePaths.has(path)) {
       paths.set(href, path);
     }
   }
 
-  const links = new Map<string, string>();
+  const lookup =
+    paths.size > 0 || (parentId && !parentPath && current)
+      ? await readSitePageLinks(session.client, {
+          tenantId: session.tenantId,
+          siteId,
+          pageId,
+          parentId,
+          paths: [...new Set(paths.values())],
+        })
+      : undefined;
 
-  if (paths.size > 0 || (parentId && !parentPath && current)) {
-    const lookup = await readSitePageLinks(session.client, {
-      tenantId: session.tenantId,
-      siteId,
-      pageId,
-      parentId,
-      paths: [...new Set(paths.values())],
-    });
-
-    if (
-      parentId &&
-      !parentPath &&
-      current &&
-      lookup.unchangedParent &&
-      current.slice(current.lastIndexOf("/") + 1) === page?.slug
-    ) {
-      parentPath = current.slice(0, current.lastIndexOf("/"));
-    }
-
-    for (const [href, path] of paths) {
-      const destination = lookup.links[path];
-      const trimmed = href.trim();
-
-      const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
-        trimmed,
-      );
-
-      if (destination && parts) {
-        const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
-        links.set(href, replaced);
-        links.set(trimmed, replaced);
-      }
-    }
+  if (
+    parentId &&
+    !parentPath &&
+    current &&
+    lookup?.unchangedParent &&
+    current.slice(current.lastIndexOf("/") + 1) === page?.slug
+  ) {
+    parentPath = current.slice(0, current.lastIndexOf("/"));
   }
 
   if (parentId && (!parentPath || parentPath === "/")) {
@@ -149,6 +113,40 @@ export async function publicationAddresses(input: {
   }
 
   const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
+  const links = new Map<string, string>();
+  const menuLinks = new Map<string, string>();
+
+  const lead = (href: string, destination: string | undefined) => {
+    const trimmed = href.trim();
+
+    const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
+      trimmed,
+    );
+
+    if (destination && parts) {
+      const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
+
+      for (const spelling of [href, trimmed]) {
+        menuLinks.set(spelling, replaced);
+
+        if (destination !== "/" || path === "/") {
+          links.set(spelling, replaced);
+        }
+      }
+    }
+  };
+
+  for (const [href, spelling] of paths) {
+    const destination = lookup?.links[spelling];
+    const isThisPage = destination !== undefined && destination === current;
+    lead(href, isThisPage ? (path ?? destination) : destination);
+  }
+
+  if (current !== "/" && path !== current) {
+    for (const href of ownLinks) {
+      lead(href, path);
+    }
+  }
 
   return {
     linkedHosts,
@@ -156,6 +154,6 @@ export async function publicationAddresses(input: {
     path,
     page,
     oldLinks: links,
-    navigation: navigation ? replaceLinks(navigation, links) : null,
+    oldMenuLinks: menuLinks,
   };
 }

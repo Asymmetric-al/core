@@ -679,6 +679,19 @@ async function saveTransaction(req: PayloadRequest): Promise<WriteSession> {
   return session;
 }
 
+export async function lockMenuCreation(
+  req: PayloadRequest,
+  tenant: string,
+  site: string,
+  purpose: string,
+) {
+  const { db } = await saveTransaction(req);
+  const scope = `menu:${tenant}:${site}:en:${purpose}`;
+  await db.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${scope}::text,0))`,
+  );
+}
+
 export async function lockWebsiteForm(
   req: PayloadRequest,
   id: string,

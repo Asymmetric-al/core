@@ -194,10 +194,10 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
 
     const metadata = await layout.generateMetadata();
     const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
-    const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+    const brandHtml = renderToStaticMarkup(await chrome.siteFooterBrand());
 
     const footerHtml = renderToStaticMarkup(
-      <Footer credit={await chrome.SiteFooterCredit()} />,
+      <Footer credit={await chrome.siteFooterCredit()} />,
     );
 
     expect(siteTransport).not.toHaveBeenCalled();
@@ -232,8 +232,8 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
 
     const frame = [
       await chrome.SiteHeader(),
-      await chrome.SiteFooterBrand(),
-      await chrome.SiteFooterCredit(),
+      await chrome.siteFooterBrand(),
+      await chrome.siteFooterCredit(),
     ].map((part) => renderToStaticMarkup(part));
 
     expect(siteTransport).not.toHaveBeenCalled();
@@ -262,7 +262,7 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
     const metadata = await layout.generateMetadata();
 
     const footerHtml = renderToStaticMarkup(
-      <Footer credit={await chrome.SiteFooterCredit()} />,
+      <Footer credit={await chrome.siteFooterCredit()} />,
     );
 
     expect(siteTransport).not.toHaveBeenCalled();

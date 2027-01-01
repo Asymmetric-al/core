@@ -278,23 +278,46 @@ describe("verifySessionSelects", () => {
     expect(run).toMatchObject({ failures: [], stale: [], ambiguous: [] });
   });
 
-  it("R4: sweeps the editor's embedded release, its reach default and the list's separate release read on the caller's session", () => {
+  it("R4: checks editor releases, reach, pictures on moving pages and the list's separate release on the caller's session", () => {
     const editor = "packages/api/src/cms/publish/reads.ts";
     const lists = "packages/api/src/cms/publish/page-publication.ts";
     const reads = apiSelects().filter((site) => site.file === editor);
 
-    expect(reads).toHaveLength(2);
+    expect(reads).toHaveLength(4);
     expect(reads).toContainEqual(
       expect.objectContaining({ table: "publication_reach_defaults" }),
     );
     expect(
-      reads.find((site) => site.table === "site_release_heads")?.select,
-    ).toContain("release:site_releases!site_release_heads_release_fkey(");
+      reads
+        .filter((site) => site.table === "site_release_heads")
+        .map((site) => site.select),
+    ).toContainEqual(
+      expect.stringContaining(
+        "release:site_releases!site_release_heads_release_fkey(",
+      ),
+    );
+    expect(reads).toContainEqual(
+      expect.objectContaining({
+        table: "site_release_heads",
+        select: "doc_id, release_id, path",
+      }),
+    );
+    expect(reads).toContainEqual(
+      expect.objectContaining({
+        table: "media_uses",
+        select: "release_id, asset_id",
+      }),
+    );
     expect(
       SESSION_READ_SELECTS.filter((site) => site.file === editor)
         .map((site) => site.table)
         .toSorted(),
-    ).toEqual(["publication_reach_defaults", "site_release_heads"]);
+    ).toEqual([
+      "media_uses",
+      "publication_reach_defaults",
+      "site_release_heads",
+      "site_release_heads",
+    ]);
     expect(SESSION_READ_SELECTS).toContainEqual(
       expect.objectContaining({ file: lists, table: "site_releases" }),
     );

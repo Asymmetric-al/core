@@ -7,7 +7,8 @@ import {
   useRoutePathname,
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
-import { ExternalLink, Menu } from "lucide-react";
+import type { PublicMenuItem, PublicMenuLink } from "@asym/lib/cms/public-menu";
+import { ChevronDown, ExternalLink, Menu } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -16,10 +17,11 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, MouseEventHandler, ReactNode } from "react";
 
 import { SkipLink } from "../primitives/skip-link";
-import { Button } from "../shadcn/button";
+import { FooterHeading } from "./footer";
+import { Button, buttonVariants } from "../shadcn/button";
 import { cn } from "../../lib/utils";
 import {
   Sheet,
@@ -30,14 +32,10 @@ import {
   SheetTrigger,
 } from "../shadcn/sheet";
 
-export interface NavLink {
-  label: string;
-  href: string;
-  opensInNewTab?: boolean;
-}
+export type NavLink = PublicMenuLink;
 
 interface NavbarClientProps {
-  navLinks?: readonly NavLink[];
+  navLinks?: readonly PublicMenuItem[];
   homeHref?: string;
   siteName?: string;
   shortName?: string;
@@ -157,12 +155,243 @@ function menuLinkTabProps(link: NavLink) {
   return link.opensInNewTab === true ? NEW_TAB_PROPS : null;
 }
 
+function currentPage(pathname: string | null, href: string) {
+  if (pathname === href) {
+    return "page";
+  }
+
+  return pathname?.startsWith(`${href}/`) === true ? "true" : undefined;
+}
+
+function itemKey(item: PublicMenuItem) {
+  return "items" in item
+    ? `group:${item.label}:${item.items[0]?.href}`
+    : `${item.prominent ? "action" : "link"}:${item.href}:${item.label}`;
+}
+
+type Placement = "bar" | "drawer" | "footer" | "disclosure";
+
+type Follow = MouseEventHandler<HTMLAnchorElement>;
+
+const barLabel =
+  "flex min-h-11 min-w-28 items-center justify-center text-center text-sm font-semibold tracking-tight whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground lg:min-w-32";
+
+const linkStyles = {
+  bar: barLabel,
+  drawer:
+    "text-xl font-bold text-foreground wrap-anywhere py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+  footer:
+    "flex min-h-11 items-center gap-1 text-sm font-medium text-invert-foreground/85 hover:text-invert-foreground wrap-anywhere",
+  disclosure:
+    "block min-h-11 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-muted focus-visible:bg-muted wrap-anywhere",
+};
+
+function PublicLink({
+  link,
+  pathname,
+  placement,
+  follow,
+}: {
+  link: NavLink;
+  pathname: string | null;
+  placement: Placement;
+  follow?: Follow;
+}) {
+  return (
+    <MenuLink
+      href={link.href}
+      aria-current={currentPage(pathname, link.href)}
+      onClick={follow}
+      className={cn(
+        link.prominent ? buttonVariants() : linkStyles[placement],
+        link.prominent &&
+          "h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere",
+        "aria-[current=page]:underline underline-offset-4",
+      )}
+      {...menuLinkTabProps(link)}
+    >
+      <MenuItemContent link={link} />
+    </MenuLink>
+  );
+}
+
+function GroupLinks({
+  items,
+  pathname,
+  placement,
+  follow,
+}: {
+  items: readonly NavLink[];
+  pathname: string | null;
+  placement: Placement;
+  follow?: Follow;
+}) {
+  return (
+    <ul>
+      {items.map((link) => (
+        <li key={itemKey(link)}>
+          <PublicLink
+            link={link}
+            pathname={pathname}
+            placement={placement}
+            follow={follow}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function GroupDisclosure({
+  group,
+  pathname,
+}: {
+  group: Extract<PublicMenuItem, { items: readonly NavLink[] }>;
+  pathname: string | null;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const current = group.items.some((link) => currentPage(pathname, link.href));
+  useEffect(() => {
+    const details = ref.current;
+
+    if (!details) {
+      return () => undefined;
+    }
+
+    function dismiss(event: MouseEvent | KeyboardEvent) {
+      if (!details?.open) {
+        return;
+      }
+
+      const inside =
+        event.target instanceof Node && details.contains(event.target);
+
+      const keyboard = event instanceof KeyboardEvent;
+
+      if (keyboard ? event.key !== "Escape" : inside) {
+        return;
+      }
+
+      details.open = false;
+
+      const interactive =
+        event.target instanceof Element &&
+        event.target.closest(
+          'a[href], button, input, select, textarea, summary, label, [tabindex]:not([tabindex="-1"]), [contenteditable]',
+        ) !== null;
+
+      const focusLost =
+        event.target === document.body &&
+        document.activeElement === document.body;
+
+      if (keyboard ? inside || focusLost : !interactive) {
+        details.querySelector("summary")?.focus();
+      }
+    }
+
+    document.addEventListener("click", dismiss);
+    document.addEventListener("keydown", dismiss);
+
+    return () => {
+      document.removeEventListener("click", dismiss);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, []);
+
+  return (
+    <details ref={ref} name="main-navigation" className="group relative">
+      <summary
+        aria-current={current ? "true" : undefined}
+        className={cn(
+          barLabel,
+          "cursor-pointer list-none gap-1 underline-offset-4",
+          current && "underline",
+        )}
+      >
+        {group.label}
+        <ChevronDown
+          aria-hidden="true"
+          className="size-4 group-open:rotate-180"
+        />
+      </summary>
+      <div
+        data-menu-disclosure=""
+        className="absolute right-0 mt-2 max-h-60 w-60 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md"
+      >
+        <GroupLinks
+          items={group.items}
+          pathname={pathname}
+          placement="disclosure"
+          follow={(event) => {
+            if (ref.current && isPlainClick(event)) {
+              ref.current.open = false;
+            }
+          }}
+        />
+      </div>
+    </details>
+  );
+}
+
+interface FooterColumn {
+  key: string;
+  heading?: string;
+  links: NavLink[];
+}
+
+function footerColumns(items: readonly PublicMenuItem[]) {
+  const columns: FooterColumn[] = [];
+
+  for (const item of items) {
+    const key = itemKey(item);
+    const last = columns.at(-1);
+
+    if ("items" in item) {
+      columns.push({ key, heading: item.label, links: [...item.items] });
+    } else if (last && last.heading === undefined) {
+      last.links.push(item);
+    } else {
+      columns.push({ key, links: [item] });
+    }
+  }
+
+  return columns;
+}
+
+export function FooterNavigation({
+  items,
+}: {
+  items: readonly PublicMenuItem[];
+}) {
+  const isHydrated = useIsHydrated();
+  const [pathname, setPathname] = useState<string | null>(null);
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  return (
+    <nav
+      aria-label="Footer navigation"
+      className="grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-2 lg:flex-1 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none lg:gap-12"
+    >
+      {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
+      {footerColumns(items).map(({ key, heading, links }) => (
+        <div key={key} className="min-w-0">
+          {heading ? <FooterHeading>{heading}</FooterHeading> : null}
+          <GroupLinks items={links} pathname={pathname} placement="footer" />
+        </div>
+      ))}
+    </nav>
+  );
+}
+
 function MenuBar({
   navLinks,
   brand,
   siteName,
 }: {
-  navLinks: readonly NavLink[];
+  navLinks: readonly PublicMenuItem[];
   brand: ReactNode;
   siteName?: string;
 }) {
@@ -171,16 +400,13 @@ function MenuBar({
   const [pathname, setPathname] = useState<string | null>(null);
   const canShowLinks = navLinks.length <= MOST_LINKS_IN_THE_BAR;
   const available = useRef<HTMLDivElement>(null);
-  const links = useRef<HTMLDivElement>(null);
+  const links = useRef<HTMLUListElement>(null);
   const followed = useRef<string>(null);
   const [linksFit, setLinksFit] = useState(true);
 
-  const currentPage = (href: string) => {
-    if (pathname === href) {
-      return "page";
-    }
-
-    return pathname?.startsWith(`${href}/`) === true ? "true" : undefined;
+  const follow: Follow = (event) => {
+    followed.current = isPlainClick(event) ? event.currentTarget.href : null;
+    setIsMobileMenuOpen(false);
   };
 
   useLayoutEffect(() => {
@@ -224,7 +450,7 @@ function MenuBar({
       }}
     >
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
-      <header>
+      <header data-site-header="">
         <PublicSkipLink />
         <nav className={BAR_CLASS} aria-label="Main navigation">
           <div className={BAR_ROW_CLASS}>
@@ -233,28 +459,31 @@ function MenuBar({
               ref={available}
               className="relative ml-auto flex min-w-11 flex-1 items-center justify-end"
             >
-              {canShowLinks ? (
-                <div
-                  ref={links}
-                  className={cn(
-                    "hidden w-max shrink-0 items-center gap-2 md:flex lg:gap-4",
-                    !linksFit && "invisible absolute right-0",
-                  )}
-                >
-                  {navLinks.map((link) => (
-                    <MenuLink
-                      key={link.href}
-                      href={link.href}
-                      aria-current={currentPage(link.href)}
-                      className="flex min-h-11 min-w-28 items-center justify-center text-center text-sm font-semibold tracking-tight whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground lg:min-w-32"
-                      {...menuLinkTabProps(link)}
-                    >
-                      <MenuItemContent link={link} />
-                    </MenuLink>
-                  ))}
-                </div>
-              ) : null}
+              <ul
+                ref={links}
+                data-menu-list=""
+                className={cn(
+                  "hidden w-max shrink-0 items-center gap-2 lg:gap-4",
+                  canShowLinks && "md:flex",
+                  !linksFit && "invisible absolute right-0",
+                )}
+              >
+                {navLinks.map((item) => (
+                  <li key={itemKey(item)}>
+                    {"items" in item ? (
+                      <GroupDisclosure group={item} pathname={pathname} />
+                    ) : (
+                      <PublicLink
+                        link={item}
+                        pathname={pathname}
+                        placement="bar"
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
               <SheetTrigger
+                data-menu-trigger=""
                 render={
                   <Button variant="ghost" size="icon-touch">
                     <Menu aria-hidden="true" />
@@ -282,25 +511,32 @@ function MenuBar({
               </SheetDescription>
             </SheetHeader>
             <div className="container-responsive flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-20 pb-8">
-              <div className="flex flex-col gap-2">
-                {navLinks.map((link) => (
-                  <MenuLink
-                    key={link.href}
-                    href={link.href}
-                    aria-current={currentPage(link.href)}
-                    onClick={(event) => {
-                      followed.current = isPlainClick(event)
-                        ? event.currentTarget.href
-                        : null;
-                      setIsMobileMenuOpen(false);
-                    }}
-                    className="text-xl font-bold text-foreground wrap-anywhere py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    {...menuLinkTabProps(link)}
-                  >
-                    <MenuItemContent link={link} />
-                  </MenuLink>
+              <ul className="flex flex-col gap-2">
+                {navLinks.map((item) => (
+                  <li key={itemKey(item)}>
+                    {"items" in item ? (
+                      <>
+                        <h2 className="mt-4 mb-2 text-sm font-semibold text-muted-foreground wrap-anywhere">
+                          {item.label}
+                        </h2>
+                        <GroupLinks
+                          items={item.items}
+                          pathname={pathname}
+                          placement="drawer"
+                          follow={follow}
+                        />
+                      </>
+                    ) : (
+                      <PublicLink
+                        link={item}
+                        pathname={pathname}
+                        placement="drawer"
+                        follow={follow}
+                      />
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           </SheetContent>
         </nav>
@@ -309,7 +545,7 @@ function MenuBar({
   );
 }
 
-const NO_NAV_LINKS: readonly NavLink[] = [];
+const NO_NAV_LINKS: readonly PublicMenuItem[] = [];
 
 export function NavbarClient({
   navLinks = NO_NAV_LINKS,
@@ -328,7 +564,7 @@ export function NavbarClient({
   const Bar = homeHref !== undefined && siteName !== undefined ? "nav" : "div";
 
   return (
-    <header>
+    <header data-site-header="">
       <PublicSkipLink />
       <Bar
         className={BAR_CLASS}

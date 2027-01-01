@@ -1,8 +1,8 @@
 "use client";
 
-import { Button } from "@asym/ui/components/shadcn/button";
+import { UndoRemoval } from "../../collections/shared/document-workspace/UndoRemoval";
 import { useAllFormFields, useDocumentInfo, useForm } from "@payloadcms/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { FormState } from "payload";
 
@@ -37,15 +37,13 @@ function removedSection(before: FormState, after: FormState) {
     }
   }
 
-  return { rowIndex, blockType: row.blockType, subFieldState };
+  return { rowId: row.id, rowIndex, blockType: row.blockType, subFieldState };
 }
 
 export function UndoSectionRemoval() {
   const [fields] = useAllFormFields();
   const { id } = useDocumentInfo();
   const { addFieldRow, disabled } = useForm();
-  const button = useRef<HTMLButtonElement>(null);
-  const statusId = useId();
   const [previous, setPrevious] = useState({ fields, id });
 
   const [removed, setRemoved] =
@@ -69,47 +67,35 @@ export function UndoSectionRemoval() {
     }
   }
 
-  useEffect(() => {
-    if (removed) {
-      button.current?.focus();
-    }
-  }, [removed]);
-
-  const offered = removed && !disabled;
-
   function restore() {
     if (!removed) {
       return;
     }
 
-    addFieldRow({ ...removed, path: "layout", schemaPath: "pages.layout" });
+    const { rowIndex, blockType, subFieldState } = removed;
+    addFieldRow({
+      rowIndex,
+      blockType,
+      subFieldState,
+      path: "layout",
+      schemaPath: "pages.layout",
+    });
     setRemoved(null);
 
     requestAnimationFrame(() => {
       document
-        .querySelector(`#layout-row-${removed.rowIndex}`)
+        .querySelector(`#layout-row-${rowIndex}`)
         ?.querySelector<HTMLElement>("button, input, textarea")
         ?.focus();
     });
   }
 
   return (
-    <div className={offered ? "flex items-center gap-2 py-2" : undefined}>
-      <span role="status" aria-label="Section changes" className="text-sm">
-        <span id={statusId}>{offered ? "Section removed." : ""}</span>
-      </span>
-      {offered && (
-        <Button
-          ref={button}
-          aria-describedby={statusId}
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={restore}
-        >
-          Undo removal
-        </Button>
-      )}
-    </div>
+    <UndoRemoval
+      label="Section changes"
+      message="Section removed."
+      removalId={disabled ? undefined : removed?.rowId}
+      onUndo={restore}
+    />
   );
 }

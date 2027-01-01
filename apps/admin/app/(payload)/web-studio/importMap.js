@@ -1,5 +1,6 @@
 import { StudioSiteField as StudioSiteField_fc0cef2e73235c61b958264ed486fc00 } from "../../../src/cms-ui/web-studio/sites/StudioSiteField.tsx";
 import { ArticleDateField as ArticleDateField_edb81181ea07eee219b49352a8529d4c } from "../../../src/cms-ui/web-studio/pages/document/ArticleDateField.tsx";
+import { PicturePicker as PicturePicker_93889f8613e5e530dfdbe686f7d8c716 } from "../../../src/cms-ui/web-studio/media/PicturePicker.tsx";
 import { RscEntryLexicalCell as RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7b07e } from "@payloadcms/richtext-lexical/rsc";
 import { RscEntryLexicalField as RscEntryLexicalField_44fe37237e0ebf4470c9990d8cb7b07e } from "@payloadcms/richtext-lexical/rsc";
 import { LexicalDiffComponent as LexicalDiffComponent_44fe37237e0ebf4470c9990d8cb7b07e } from "@payloadcms/richtext-lexical/rsc";
@@ -30,6 +31,7 @@ import { PagesNativeEditView as PagesNativeEditView_d2240ecf8805c7d12a67f984df10
 import { StudioDocumentTab as StudioDocumentTab_267daf9b03f9c933ce8e6b3bd0d45b20 } from "../../../src/cms-ui/web-studio/shell/studio-document-tab.tsx";
 import { PagesNativeListView as PagesNativeListView_dab9c45d6a71ea658c503a573240982c } from "../../../src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx";
 import { StandardPageFromTemplateView as StandardPageFromTemplateView_49a7f949c7c0ce9ac71739fa03761464 } from "../../../src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx";
+import { NavigationItemsField as NavigationItemsField_5afe007d0e758901e48500f99222bf94 } from "../../../src/cms-ui/web-studio/navigation/document/NavigationItemsField.tsx";
 import { NavigationNativeEditView as NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa } from "../../../src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx";
 import { NavigationNativeListView as NavigationNativeListView_2a580cedc1cf71d6ae56d8fa0fc5ec54 } from "../../../src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx";
 import { FormBuilder as FormBuilder_b8b4f8b8433adf8ab40d01b321474e96 } from "../../../src/cms-ui/web-studio/forms/FormBuilder.tsx";
@@ -60,6 +62,8 @@ export const importMap = {
     StudioSiteField_fc0cef2e73235c61b958264ed486fc00,
   "/src/cms-ui/web-studio/pages/document/ArticleDateField.tsx#ArticleDateField":
     ArticleDateField_edb81181ea07eee219b49352a8529d4c,
+  "/src/cms-ui/web-studio/media/PicturePicker.tsx#PicturePicker":
+    PicturePicker_93889f8613e5e530dfdbe686f7d8c716,
   "@payloadcms/richtext-lexical/rsc#RscEntryLexicalCell":
     RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7b07e,
   "@payloadcms/richtext-lexical/rsc#RscEntryLexicalField":
@@ -120,6 +124,8 @@ export const importMap = {
     PagesNativeListView_dab9c45d6a71ea658c503a573240982c,
   "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView":
     StandardPageFromTemplateView_49a7f949c7c0ce9ac71739fa03761464,
+  "/src/cms-ui/web-studio/navigation/document/NavigationItemsField.tsx#NavigationItemsField":
+    NavigationItemsField_5afe007d0e758901e48500f99222bf94,
   "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView":
     NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa,
   "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView":

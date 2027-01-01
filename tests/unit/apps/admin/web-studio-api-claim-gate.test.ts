@@ -79,6 +79,7 @@ const ROOT: readonly Endpoint[] = [
   { method: "POST", path: "/web-studio/create-from-template" },
   { method: "POST", path: "/web-studio/media/register" },
   { method: "POST", path: "/web-studio/media/remove" },
+  { method: "POST", path: "/web-studio/media/answers" },
   { method: "POST", path: "/web-studio/publish" },
   { method: "POST", path: "/web-studio/publish-result" },
   { method: "POST", path: "/web-studio/withdraw" },
@@ -86,6 +87,7 @@ const ROOT: readonly Endpoint[] = [
   { method: "GET", path: "/web-studio/page-branch" },
   { method: "GET", path: "/web-studio/page-publication" },
   { method: "GET", path: "/web-studio/sites" },
+  { method: "GET", path: "/web-studio/menu-placements" },
 ];
 
 const COLLECTION: readonly Endpoint[] = [
@@ -169,14 +171,14 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
   });
 
-  it("include Core's ten custom endpoints (create from template, media register/remove, publish/publish result/withdraw/heads/page branch/page publication, sites), and no upload, orderable or global endpoint", () => {
+  it("include Core's twelve custom endpoints (create from template, media register/remove/answers, publish/publish result/withdraw/heads/page branch/page publication, sites and menu placements), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf-8",
     );
 
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*pictureEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*webStudioMenuPlacementsEndpoint,\s*\]/,
     );
 
     const media = readFileSync(
@@ -186,6 +188,13 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
 
     expect(media).toContain('path: "/web-studio/media/register"');
     expect(media).toContain('path: "/web-studio/media/remove"');
+
+    const answers = readFileSync(
+      path.join(process.cwd(), "apps/admin/src/cms/picture-endpoint.ts"),
+      "utf-8",
+    );
+
+    expect(answers).toContain('path: "/web-studio/media/answers"');
 
     const publish = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/publish-endpoints.ts"),
@@ -205,6 +214,16 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
 
     expect(sites).toContain('path: "/web-studio/sites"');
+
+    const menus = readFileSync(
+      path.join(
+        process.cwd(),
+        "apps/admin/src/cms/menu-placements-endpoint.ts",
+      ),
+      "utf-8",
+    );
+
+    expect(menus).toContain('path: "/web-studio/menu-placements"');
     expect(config).not.toMatch(/\bglobals:/);
 
     const collections = readFileSync(
