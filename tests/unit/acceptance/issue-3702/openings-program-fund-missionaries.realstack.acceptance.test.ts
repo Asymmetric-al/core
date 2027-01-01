@@ -27,6 +27,7 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 import { assigned } from "./missionary-gifts-harness";
+import { OPENING } from "./native-books-answers";
 import {
   approval,
   callBooks,
@@ -39,6 +40,7 @@ import {
   GIVEN,
   INCOMPLETE,
   disputed,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import {
   changeOfGift,
@@ -235,7 +237,7 @@ describe.skipIf(!ADMIN_URL)(
           giving.dispute(at.org, stage, {
             ...disputed(4000, "lost"),
             id,
-            at: "2026-01-05T12:00:00Z",
+            at: noonFromOpening(4),
           }),
         ).resolves.toMatchObject(APPLIED);
         await expect(namesIn(at.org)).resolves.toEqual([]);
@@ -245,8 +247,8 @@ describe.skipIf(!ADMIN_URL)(
         );
         await expect(
           giving.rows(
-            "SELECT private.accounting_gift_changes_since($1, $2, '2026-01-01') AS changed",
-            [at.org.tenant, at.org.entity],
+            "SELECT private.accounting_gift_changes_since($1, $2, $3) AS changed",
+            [at.org.tenant, at.org.entity, OPENING],
           ),
         ).resolves.toEqual([{ changed: true }]);
       });
