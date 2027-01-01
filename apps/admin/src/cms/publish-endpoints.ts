@@ -5,6 +5,7 @@ import { pictureRefusal } from "@asym/api/cms/media/picture-use";
 import {
   fulfilSitePublish,
   PictureRefusalError,
+  PUBLISH_ACCESS_CHANGED,
   PUBLISH_CODES,
   PUBLISH_REVOKED,
   PUBLISH_UNKNOWN,
@@ -552,7 +553,7 @@ function resultError(error: { code?: string; hint?: string | null }) {
       json(
         {
           code: PUBLISH_CODES.revoked,
-          error: "You no longer have permission to check this publication.",
+          error: PUBLISH_ACCESS_CHANGED,
         },
         403,
       )

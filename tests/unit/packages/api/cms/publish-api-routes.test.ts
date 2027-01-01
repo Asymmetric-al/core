@@ -303,7 +303,11 @@ describe("AL-2680 publish API routes & fulfilment", () => {
     {
       code: "42501",
       hint: null,
-      expected: { status: 403, code: "revoked" },
+      expected: {
+        status: 403,
+        code: "revoked",
+        message: "This website or your access changed.",
+      },
     },
     {
       code: "P0002",

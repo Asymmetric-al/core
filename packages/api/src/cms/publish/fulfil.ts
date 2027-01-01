@@ -56,6 +56,8 @@ export const PUBLISH_CODES = {
 export const PUBLISH_UNKNOWN =
   "We couldn't confirm the result. Please try again.";
 
+export const PUBLISH_ACCESS_CHANGED = "This website or your access changed.";
+
 export const PUBLISH_REVOKED =
   "You no longer have permission to publish on this website.";
 
@@ -291,7 +293,7 @@ export async function fulfilSitePublish(
 
       throw new ApiHttpError(
         403,
-        PUBLISH_REVOKED,
+        PUBLISH_ACCESS_CHANGED,
         undefined,
         PUBLISH_CODES.revoked,
       );

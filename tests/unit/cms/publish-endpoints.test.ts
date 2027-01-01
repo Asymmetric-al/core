@@ -1270,6 +1270,25 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       },
     );
 
+    it("keeps the reason neutral when a receipt lookup is refused without a hint", async () => {
+      mocks.rpc.mockResolvedValue({
+        data: null,
+        error: { code: "42501", message: "Cannot check this publication." },
+      });
+
+      for (const lookup of [check, replay]) {
+        const response = await lookup();
+        expect(response.status).toBe(403);
+
+        await expect(response.json()).resolves.toEqual({
+          code: "revoked",
+          error: "This website or your access changed.",
+        });
+      }
+
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+    });
+
     it("requires a new choice after expiry and rejects incomplete confirmations", async () => {
       mocks.rpc.mockResolvedValueOnce({
         data: { status: "expired" },
