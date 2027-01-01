@@ -61,6 +61,18 @@ test.skipIf(!ADMIN_URL)(
         subject: { kind: "project", fund: id.funds.open },
       });
 
+      for (const status of ["withdrawn", "live"] as const) {
+        await insertRelease(db, id, {
+          tenant,
+          site,
+          kind: "navigation",
+          menuPurpose: "footer",
+          path: null,
+          status,
+          body: { items: [{ href: `/menu-${status}` }] },
+        });
+      }
+
       const releasedPages: [string, string][] = [];
 
       for (const path of ["/first", "/second"]) {
@@ -250,7 +262,11 @@ test.skipIf(!ADMIN_URL)(
           expect.objectContaining({ path: "/gone", disposition: "unassigned" }),
         ]),
       );
-      expect(claims.filter((row) => row.kind === "menu")).toHaveLength(1);
+      expect(claims.filter((row) => row.kind === "menu")).toHaveLength(2);
+      expect(report.unassigned).toContainEqual(
+        expect.objectContaining({ site, path: "/menu-live", kind: "menu" }),
+      );
+      expect(claims.map((row) => row.path)).not.toContain("/menu-withdrawn");
       expect(report.exitCode).toBe(1);
       expect(report.message).toContain("Stop");
       expect(report.blocking).toContainEqual(
@@ -263,9 +279,7 @@ test.skipIf(!ADMIN_URL)(
       expect(report.unassigned).toContainEqual(
         expect.objectContaining({ site, path: "/missing", kind: "literal" }),
       );
-      expect(report.unassigned).toContainEqual(
-        expect.objectContaining({ site, path: "/retired", kind: "literal" }),
-      );
+      expect(claims.map((row) => row.path)).not.toContain("/retired");
       expect(report.totals.total).toBe(report.claims.length);
       expect(
         report.totals.mapped +

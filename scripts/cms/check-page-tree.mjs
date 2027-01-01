@@ -434,6 +434,7 @@ function checkPageTree() {
   try {
     const inventory = queryJson({
       databaseUrl: connection.settings.databaseUrl,
+      sqlStateErrors: true,
       sql: `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
            SET LOCAL row_security = off;
            ${query}
@@ -452,11 +453,18 @@ if (invokedDirectly(import.meta.url)) {
     process.stdout.write(`${JSON.stringify(report)}\n`);
     process.exitCode = report.exitCode;
   } catch (error) {
-    process.stderr.write(
-      error instanceof UpgradeStartedError
-        ? `${error.message}\n`
-        : "Could not verify the page inventory. Check the release target, flat schema, read access and legacy route file. Stop before migrating.\n",
-    );
+    if (error instanceof UpgradeStartedError) {
+      process.stderr.write(`${error.message}\n`);
+    } else if (error.code === "ENOBUFS") {
+      process.stderr.write(
+        "The page inventory is too large for the output limit. Stop before migrating.\n",
+      );
+    } else {
+      process.stderr.write(
+        "Could not verify the page inventory. Check the release target, flat schema, read access and legacy route file. Stop before migrating.\n",
+      );
+    }
+
     process.exitCode = 2;
   }
 }

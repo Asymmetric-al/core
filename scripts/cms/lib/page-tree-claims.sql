@@ -31,7 +31,7 @@ WITH drafts AS (
     FROM cms._pages_v WHERE latest
   UNION ALL
   SELECT tenant_id::text, site_id, locale, 'release:' || id, body, doc_kind = 'navigation', live
-    FROM releases
+    FROM releases WHERE live
 ), claims(tenant,site,locale,kind,source,page,path,live,issue,"subjectKind") AS (
   SELECT tenant, site, 'en', 'draft', coalesce(version,page)::text, page::text,
          CASE WHEN slug = 'home' THEN '/' ELSE '/' || slug END, false, issue, NULL::text
