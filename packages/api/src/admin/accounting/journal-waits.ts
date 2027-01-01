@@ -1,0 +1,149 @@
+import { compareText } from "./journal-order";
+
+export const JOURNAL_WAITS = {
+  account_missing: {
+    repair: "mapping",
+    words: "Choose the account for this.",
+  },
+  account_ambiguous: {
+    repair: "mapping",
+    words:
+      "Two accounts are chosen for this. Choose one account for all Funds, or one for each Fund.",
+  },
+  account_not_active: {
+    repair: "provider",
+    words:
+      "This account was made inactive or archived. Make it active again, or choose another one.",
+  },
+  account_not_allowed: {
+    repair: "mapping",
+    words:
+      "Journals can’t use this account. Choose one that isn’t a bank, receivable, payable or retained earnings account.",
+  },
+  account_code_missing: {
+    repair: "provider",
+    words: "This account has no code. Give it one in Xero.",
+  },
+  bank_account_missing: {
+    repair: "mapping",
+    words: "Choose the bank account that these payouts go to.",
+  },
+  bank_account_expected: {
+    repair: "mapping",
+    words: "Payouts go to a bank account. Choose one of that type.",
+  },
+  fund_missing: {
+    repair: "mapping",
+    words: "Say how this Fund appears in the accounting system.",
+  },
+  dimension_missing: {
+    repair: "mapping",
+    words: "Choose the class or tracking option of this Fund.",
+  },
+  dimension_ambiguous: {
+    repair: "mapping",
+    words:
+      "This Fund has too many classes or tracking options. QuickBooks takes one class, and Xero takes one option in each of two categories.",
+  },
+  dimension_not_active: {
+    repair: "provider",
+    words:
+      "The class or tracking option of this Fund was made inactive or archived. Make it active again, or choose another one.",
+  },
+  foreign_currency: {
+    repair: "source",
+    words: "This isn’t in the currency of the company’s books.",
+  },
+  amount_scale_not_supported: {
+    repair: "source",
+    words: "Asym sends only currencies with two decimals.",
+  },
+  amount_too_large: {
+    repair: "source",
+    words: "These amounts are larger than Asym can send exactly.",
+  },
+  country_not_supported: {
+    repair: "setup",
+    words:
+      "Asym can’t send journals to a QuickBooks company outside the United States yet.",
+  },
+  several_months: {
+    repair: "source",
+    words: "One release goes into one month.",
+  },
+  effect_repeated: {
+    repair: "source",
+    words: "The same record is in this release twice.",
+  },
+  effect_unbalanced: {
+    repair: "source",
+    words: "The debits and credits of this record aren’t the same.",
+  },
+  effect_without_fund: {
+    repair: "source",
+    words: "A line of this record doesn’t say which Fund it belongs to.",
+  },
+  tracking_on_one_side: {
+    repair: "source",
+    words:
+      "The debits and credits of this Fund aren’t the same, so its class or tracking would be on one side only.",
+  },
+  payout_amount_differs: {
+    repair: "source",
+    words: "The entry of this payout isn’t the amount that reached the bank.",
+  },
+  release_number_too_long: {
+    repair: "setup",
+    words: "The number of this release is too long for a reference.",
+  },
+} as const;
+
+export type JournalWaitReason = keyof typeof JOURNAL_WAITS;
+
+export interface JournalSubject {
+  readonly role?: string;
+  readonly fundId?: string;
+  readonly accountId?: string;
+  readonly destinationId?: string;
+  readonly factId?: string;
+}
+
+export interface JournalWait {
+  readonly reason: JournalWaitReason;
+  readonly repair: (typeof JOURNAL_WAITS)[JournalWaitReason]["repair"];
+  readonly words: string;
+  readonly subject: JournalSubject;
+}
+
+export type ReportWait = (
+  reason: JournalWaitReason,
+  subject?: JournalSubject,
+) => void;
+
+const keyOf = ({ reason, subject }: JournalWait) =>
+  JSON.stringify([
+    reason,
+    subject.role,
+    subject.fundId,
+    subject.accountId,
+    subject.destinationId,
+    subject.factId,
+  ]);
+
+export const collectWaits = () => {
+  const found = new Map<string, JournalWait>();
+
+  const report: ReportWait = (reason, subject = {}) => {
+    const wait = { reason, ...JOURNAL_WAITS[reason], subject };
+
+    found.set(keyOf(wait), wait);
+  };
+
+  return {
+    report,
+    list: (): JournalWait[] =>
+      [...found]
+        .sort(([left], [right]) => compareText(left, right))
+        .map(([, wait]) => wait),
+  };
+};
