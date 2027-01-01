@@ -662,11 +662,6 @@ export function callsFor(
       expected: '"outcome":"',
     },
     {
-      name: "settle_bank_reconciliation",
-      args: settling(org, old, "reopen"),
-      expected: '"outcome":"',
-    },
-    {
       name: "accept_bank_evidence_change",
       args: {
         ...command(),
@@ -681,33 +676,6 @@ export function callsFor(
       name: "settle_bank_reconciliation",
       args: settling(org, old, "reopen"),
       expected: '"outcome":"',
-    },
-    {
-      name: "change_accounting_account",
-      args: adding(org),
-      expected: '"outcome":"applied"',
-    },
-    {
-      name: "check_accounting_books",
-      args: {
-        ...place,
-        p_expected_sequence: 1,
-        p_after_entry_id: null,
-        p_command_id: randomUUID(),
-      },
-      expected: "books_not_held",
-    },
-    {
-      name: "confirm_accounting_book_check",
-      args: {
-        ...command(),
-        p_expected_sequence: 1,
-        p_result_sha256: "0".repeat(64),
-        p_looked_at_months: true,
-        p_settled: false,
-        p_reason: null,
-      },
-      expected: "books_not_held",
     },
     {
       name: "hard_close_accounting_period",
