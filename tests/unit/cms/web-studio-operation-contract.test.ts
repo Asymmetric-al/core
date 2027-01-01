@@ -109,11 +109,9 @@ const refused = [
     internal.filter((slug) => slug !== "principal-links"),
     ["POST /:id/duplicate"],
   ),
-  ...refuse(
-    "System records cannot be removed individually",
-    internal.filter((slug) => slug !== "payload-locked-documents"),
-    ["DELETE /:id"],
-  ),
+  ...refuse("System records cannot be removed individually", internal, [
+    "DELETE /:id",
+  ]),
   ...refuse(
     "Only locks and preferences have reset actions",
     ["principal-links", "payload-kv", "site-presentations", "page-orders"],

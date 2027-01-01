@@ -851,17 +851,17 @@ const lockRequestSchema = z.object({
   updateLastEdited: z.boolean().optional(),
 });
 
-function lockStatus(args: unknown) {
+function keepLock(args: unknown) {
   const { id, collectionSlug, returnLockStatus, updateLastEdited } =
     lockRequestSchema.parse(args);
 
-  return id && returnLockStatus
-    ? formStateServer.editing?.checkForm(
-        collectionSlug,
-        id,
-        updateLastEdited ?? false,
-      )
-    : undefined;
+  if (id && returnLockStatus) {
+    formStateServer.editing?.checkForm(
+      collectionSlug,
+      id,
+      updateLastEdited ?? false,
+    );
+  }
 }
 
 const documentRequestSchema = z.object({
@@ -912,16 +912,17 @@ const serverFunction: ComponentProps<
     return { items: [], page: 1, totalDocs: 0 };
   }
 
-  const lockedState = formStateServer.editing ? lockStatus(args) : undefined;
+  if (formStateServer.editing) {
+    keepLock(args);
+  }
 
   if (formStateServer.answer) {
-    return { lockedState, ...(await formStateServer.answer(args)) };
+    return await formStateServer.answer(args);
   }
 
   const request = formStateRequestSchema.parse(args);
 
   return {
-    lockedState,
     state: Object.fromEntries(
       Object.entries(request.formState ?? {}).map(([path, sent]) => [
         path,

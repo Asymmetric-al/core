@@ -305,14 +305,17 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
 });
 
 describe("Payload's document locks stay inside the organization (AL-2675, council C3 and round 2 CR2)", () => {
-  it("the built configuration admits no lock create, and only the selected organization's locks to read, take over or release (D-18: WP6 part 2b signs Web Studio in as principal-links)", async () => {
+  it("the built configuration admits no lock create, only the selected organization's locks to read or take over, and only the editor's own to release (D-18: WP6 part 2b signs Web Studio in as principal-links)", async () => {
     // Payload builds the lock collection with every signed-in user allowed
     // every operation (payload/dist/locked-documents/config.js). The access is
     // set on the configuration Payload is built from, so a development
     // server's hot reload, which rebuilds the collections from a fresh
     // configuration without running onInit again, keeps it (CR2, lens 1 I2).
-    const { lockAccessInOrganization, lockHeldByCaller } =
-      await import("../../../apps/admin/src/cms/document-locks");
+    const {
+      lockAccessInOrganization,
+      lockHeldByCaller,
+      ownLockInOrganization,
+    } = await import("../../../apps/admin/src/cms/document-locks");
 
     const locks = config.collections.find(
       (collection) => collection.slug === "payload-locked-documents",
@@ -336,16 +339,9 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
 
     expect(createAllowed).toBe(false);
 
-    const operations: ("read" | "update" | "delete")[] = [
-      "read",
-      "update",
-      "delete",
-    ];
-
-    for (const operation of operations) {
-      expect(access[operation], operation).toBe(lockAccessInOrganization);
-    }
-
+    expect(access.read).toBe(lockAccessInOrganization);
+    expect(access.update).toBe(lockAccessInOrganization);
+    expect(access.delete).toBe(ownLockInOrganization);
     expect(locks.hooks?.beforeChange).toContain(lockHeldByCaller);
     expect(config.onInit).toBeUndefined();
   });

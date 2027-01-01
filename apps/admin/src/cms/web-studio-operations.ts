@@ -135,12 +135,6 @@ export const WEB_STUDIO_OPERATIONS = [
   ),
   operation(
     "DELETE",
-    "/payload-locked-documents/:id",
-    "payload-locked-documents",
-    "Release a lock",
-  ),
-  operation(
-    "DELETE",
     "/payload-preferences",
     "payload-preferences",
     "Reset preferences",

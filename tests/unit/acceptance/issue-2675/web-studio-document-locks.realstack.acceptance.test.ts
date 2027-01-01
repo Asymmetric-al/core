@@ -385,12 +385,34 @@ describe.skipIf(!ADMIN_URL)(
       expect(String(readRequiredRow(rows[0]).user_id)).toBe(idOf(editorA1.id));
     });
 
-    it("a second editor of the organization sees who holds the lock, and no second lock is written", async () => {
-      const result = await formStateAs(editorA2, documentOfA);
-      expect(result.lockedState?.isLocked).toBe(true);
-      expect(idOf(result.lockedState?.user)).toBe(idOf(editorA1.id));
-      await expect(locksOn(documentOfA)).resolves.toHaveLength(1);
-      await expect(locksSeenBy(editorA2, documentOfA)).resolves.toHaveLength(1);
+    it.each(["the person who holds the lock", "a second editor"])(
+      "a check by %s writes no second lock and names no holder in its answer",
+      async (who) => {
+        const person = who === "a second editor" ? editorA2 : editorA1;
+        const held = await locksOn(documentOfA);
+        const result = await formStateAs(person, documentOfA);
+        expect(result.state).toBeDefined();
+        expect(result.lockedState).toBeUndefined();
+        expect(held).toHaveLength(1);
+        await expect(locksOn(documentOfA)).resolves.toEqual(held);
+        await expect(locksSeenBy(person, documentOfA)).resolves.toHaveLength(1);
+      },
+    );
+
+    it("an editor releases only the lock they hold", async () => {
+      const held = await locksOn(documentOfA);
+
+      await expect(
+        settled(
+          payload.delete({
+            collection: LOCKS,
+            id: readRequiredRow(held[0]).id,
+            overrideAccess: false,
+            user: editorA2,
+          }),
+        ),
+      ).resolves.toBe("Forbidden");
+      await expect(locksOn(documentOfA)).resolves.toEqual(held);
     });
 
     it("shows the current website's locks only, even with the same person and organization", async () => {

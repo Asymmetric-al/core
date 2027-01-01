@@ -225,11 +225,11 @@ async function departures() {
       id: string;
       returnLockStatus: boolean;
       updateLastEdited: boolean;
-    }) => args.returnLockStatus,
+    }) => ({ entered: args.returnLockStatus }),
   );
 
-  const enter = async (user: Person) =>
-    await check({
+  const enter = async (user: Person) => {
+    const { entered } = await check({
       req: await s.reqFor(
         user,
         new Headers({ "x-asym-web-studio-editor-call": `${tab}:1` }),
@@ -239,6 +239,9 @@ async function departures() {
       returnLockStatus: true,
       updateLastEdited: false,
     });
+
+    return entered;
+  };
 
   const leave = async (user: Person) =>
     await s.payload.delete({

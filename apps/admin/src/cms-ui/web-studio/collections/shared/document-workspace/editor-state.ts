@@ -102,7 +102,7 @@ export function isLockedByAnotherEditor({
   documentIsLocked: boolean;
   userId: unknown;
 }): boolean {
-  if (!documentIsLocked) {
+  if (!documentIsLocked || !currentEditor) {
     return false;
   }
 

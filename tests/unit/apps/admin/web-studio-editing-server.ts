@@ -152,16 +152,6 @@ export function startEditingServer(me: Person) {
         leases.set(key, { ...lease, lock: own.id, until });
       }
     }
-
-    const shown = activeRow(key);
-
-    return shown
-      ? {
-          isLocked: true,
-          lastEditedAt: instant(shown.updatedAt),
-          user: { ...shown.holder, collection: "users" },
-        }
-      : undefined;
   }
 
   function refusal(

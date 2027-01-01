@@ -1,7 +1,6 @@
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
-import { isString } from "../../../../apps/admin/lib/value-guards";
 import { handleFormStateLocking } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
 import { withOrganizationLocks } from "../../../../apps/admin/src/cms/document-locks";
 import { loadWithLimits } from "../../../fixtures/cms-capacity";
@@ -545,9 +544,10 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         const newest = await latest(id);
         expect(newest.id).not.toBe(current.id);
         const returning = randomUUID();
-        const status = await enterPage(ana, id, returning);
-        const holder: unknown = status?.user;
-        expect(isString(holder) ? holder : readRowId(holder)).toBe(editor.id);
+        await enterPage(ana, id, returning);
+        await expect(state()).resolves.toEqual([
+          { autosave: false, actor: editor.id, holder: editor.id },
+        ]);
 
         const open = await s.restAs(ana, "GET", locks, undefined, {
           headers: { [editorCall]: `${returning}:2` },

@@ -137,12 +137,14 @@ describe("Web Studio document lock IDs", () => {
         updateLastEdited: true,
       };
 
-      const readState = withOrganizationLocks(
-        async (args: typeof input) => args,
-      );
+      const readState = withOrganizationLocks(async (args: typeof input) => ({
+        ...args,
+        lockedState: args.returnLockStatus ? { user: "editor" } : undefined,
+      }));
 
       await expect(readState(input)).resolves.toStrictEqual({
         ...input,
+        lockedState: undefined,
         returnLockStatus: allowed,
         updateLastEdited: allowed,
       });

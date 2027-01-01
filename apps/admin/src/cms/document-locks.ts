@@ -174,11 +174,7 @@ export async function canLockDocument(
  * row, because `form-state` reads the lock and then creates one with
  * `req.payload.db.create`.
  */
-export const lockAccessInOrganization: Access = async ({ req }) => {
-  if (!req.user) {
-    return false;
-  }
-
+async function readableLocks(req: PayloadRequest): Promise<Where> {
   const { docs } = await req.payload.db.find<unknown>({
     collection: LOCKED_DOCUMENTS_SLUG,
     limit: 0,
@@ -229,7 +225,20 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
   return allowed.length > 0
     ? { id: { in: allowed } }
     : { id: { exists: false } };
-};
+}
+
+export const lockAccessInOrganization: Access = async ({ req }) =>
+  req.user ? await readableLocks(req) : false;
+
+export const ownLockInOrganization: Access = async ({ req }) =>
+  req.user
+    ? {
+        and: [
+          await readableLocks(req),
+          { "user.value": { equals: req.user.id } },
+        ],
+      }
+    : false;
 
 function releasedDocument(where: Where | undefined): EditedDocument | null {
   const asked = (path: string): JsonBodyValue => {
@@ -280,8 +289,6 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
     return;
   }
 
-  args.where = { ...args.where, "user.value": { equals: req.user.id } };
-
   const departure = await lockEditorDeparture(req, document, call, !!left);
 
   if (
@@ -314,7 +321,6 @@ async function releaseOwnLock(
     where: {
       "document.relationTo": { equals: collection },
       "document.value": { equals: id },
-      "user.value": { equals: req.user?.id },
     },
   });
 }
@@ -445,7 +451,7 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
       await releaseOwnLock(req, document);
     }
 
-    return result;
+    return { ...result, lockedState: undefined };
   };
 }
 
@@ -471,7 +477,7 @@ export function keepDocumentLocksInOrganization(
     create: noLockCreate,
     read: lockAccessInOrganization,
     update: lockAccessInOrganization,
-    delete: lockAccessInOrganization,
+    delete: ownLockInOrganization,
   };
   locks.hooks = {
     ...locks.hooks,
