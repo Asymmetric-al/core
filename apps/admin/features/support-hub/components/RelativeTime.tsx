@@ -3,7 +3,7 @@
 import { cn } from "@asym/ui/lib/utils";
 
 import { useSupportNow } from "../lib/now";
-import { formatRelative } from "../lib/time";
+import { formatRelative, minutesBetween } from "../lib/time";
 
 export function RelativeTime({
   value,
@@ -15,7 +15,9 @@ export function RelativeTime({
   className?: string;
 }) {
   const now = useSupportNow();
-  const relative = formatRelative(value, now);
+  const minutesAhead = minutesBetween(now, value) ?? 0;
+  const isSinceLastTick = minutesAhead > 0 && minutesAhead < 1;
+  const relative = isSinceLastTick ? "just now" : formatRelative(value, now);
   const date = new Date(value);
 
   if (!Number.isFinite(date.getTime())) {
@@ -35,7 +37,7 @@ export function RelativeTime({
 
   if (compact || relative === "just now") {
     label = relative;
-  } else if (date.getTime() > new Date(now).getTime()) {
+  } else if (minutesAhead > 0) {
     label = `in ${relative}`;
   }
 

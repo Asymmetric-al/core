@@ -43,6 +43,12 @@ const navigation = (page: Page) =>
 const filters = (page: Page) =>
   page.getByRole("button", { name: "Filters", exact: true });
 
+const notice = (page: Page, text: string) =>
+  page
+    .getByRole("region", { name: /^Notifications/ })
+    .getByRole("listitem")
+    .filter({ hasText: text });
+
 const owner = async (page: Page) =>
   await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
 
@@ -1949,7 +1955,7 @@ test.describe("Recording kinds in All records", () => {
       await expect(page).toHaveURL(/\/crm\/relationships/);
 
       release.resolve(undefined);
-      await expect(page.getByText("2 records are people now.")).toBeVisible();
+      await expect(notice(page, "2 records are people now.")).toBeVisible();
 
       await page.goBack();
       await expect(

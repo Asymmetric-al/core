@@ -19,6 +19,7 @@ import {
   stagePassLine,
 } from "../../../scripts/verify/ci-preflight.mjs";
 import { compareTypecheckPlans } from "../../../scripts/verify/ci-typecheck-pilot.mjs";
+import { createStackedRepository } from "../helpers/stacked-repository";
 
 const PREFLIGHT_PATH = "scripts/verify/ci-preflight.mjs";
 
@@ -303,6 +304,7 @@ function fastStages(
     getFastStages({
       changedFiles,
       exists,
+      affectedBase: "origin/develop",
     }),
   );
 }
@@ -807,6 +809,32 @@ describe("fast pre-push profile", () => {
     ]);
   });
 
+  it("compares lint and typecheck with one commit after a pull request below this branch has merged", () => {
+    const { root, mergeBases, remove } = createStackedRepository();
+
+    try {
+      const stages = z.array(stageSchema).parse(
+        getFastStages({
+          changedFiles: ["packages/api/src/index.ts"],
+          root,
+          exists: everyFileExists,
+        }),
+      );
+
+      const [lint, typecheck] = ["lint", "typecheck"].map((id) =>
+        stage(stages, id)
+          .runs?.map((run) => run.env?.TURBO_SCM_BASE)
+          .filter(Boolean),
+      );
+
+      expect(lint).toHaveLength(1);
+      expect(typecheck).toEqual(lint);
+      expect(mergeBases("origin/develop")).toContain(lint?.[0]);
+    } finally {
+      remove();
+    }
+  });
+
   it("skips both TypeScript stages only in the fast profile for a known documentation change", () => {
     const changedFiles = [
       "README.md",
@@ -941,6 +969,7 @@ describe("local typecheck pilot", () => {
       changedFiles,
       exists: everyFileExists,
       typecheckPilot: true,
+      affectedBase: "origin/develop",
     });
 
     return stage(z.array(stageSchema).parse(stages), "typecheck");
@@ -1465,7 +1494,7 @@ describe("fast profile stages scoped to their inputs", () => {
 
       const command =
         id === "typecheck"
-          ? "run: bunx turbo run typecheck //#typecheck:programs --affected"
+          ? "\n          bunx turbo run typecheck //#typecheck:programs --affected"
           : `run: bun run ${script}`;
 
       expect(

@@ -21,6 +21,7 @@ const actions = { assign, labels, priority, status };
 const visible = {
   tenant_id: TENANT,
   id: "visible",
+  channel: "email",
   status: "open",
   priority: "high",
   last_message_direction: "inbound",
@@ -34,6 +35,16 @@ let unavailable: { table: string; method: string; status: number } | null =
 
 const transferCheck = vi.fn(() => Response.json(false));
 
+const assignCommand = vi.fn<(input: unknown) => Response>(() => {
+  throw new Error("Unexpected assignment");
+});
+
+const assignment = {
+  requestId: "5d0a7a0c-52c5-4f0e-9f0e-0f2d8d5f3a11",
+  assigneeAgentId: "helper",
+  expectedAssigneeAgentId: null,
+};
+
 const insertChild = vi.fn<(table: string, row: unknown) => Response>(() => {
   throw new Error("Unexpected conversation insert");
 });
@@ -43,6 +54,10 @@ const staff = staffRequests("support-actions", async (url, request) => {
 
   if (table === "rpc/support_conversation_was_transferred") {
     return transferCheck();
+  }
+
+  if (table === "rpc/assign_support_conversation") {
+    return assignCommand(await request.json());
   }
 
   if (unavailable?.table === table && unavailable.method === request.method) {
@@ -121,11 +136,11 @@ describe("Support conversation actions", () => {
     conversationState = "present";
     unavailable = null;
     transferCheck.mockReset();
+    assignCommand.mockReset();
     insertChild.mockReset();
   });
 
   it.each([
-    ["assign", { assigneeAgentId: "helper" }],
     ["status", { status: "resolved" }],
     ["priority", { priority: "high" }],
     ["labels", { labelId: "label-finance" }],
@@ -138,92 +153,163 @@ describe("Support conversation actions", () => {
     },
   );
 
-  describe.each([
-    {
-      action: "assign",
-      body: { assigneeAgentId: "helper" },
-      table: "support_assignments",
-      conversationFk: "support_assignments_conversation_fk",
-      otherFk: "support_assignments_assignee_fk",
-      fallback: "Failed to assign conversation.",
-    },
-    {
-      action: "labels",
-      body: { labelId: "label-finance", mode: "add" },
-      table: "support_conversation_labels",
-      conversationFk: "support_conversation_labels_conversation_fk",
-      otherFk: "support_conversation_labels_label_fk",
-      fallback: "Failed to toggle label.",
-    },
-  ] as const)(
-    "$action after the conversation was found",
-    ({ action, body, table, conversationFk, otherFk, fallback }) => {
-      async function failedInsert(
-        state: typeof conversationState,
-        constraint: string,
-        code = "23503",
-      ) {
-        insertChild.mockImplementationOnce(() => {
-          conversationState = state;
+  describe("labels after the conversation was found", () => {
+    const conversationFk = "support_conversation_labels_conversation_fk";
+    const otherFk = "support_conversation_labels_label_fk";
 
-          return Response.json(
-            {
-              code,
-              message: `insert or update on table "${table}" violates foreign key constraint "${constraint}"`,
-            },
-            { status: 409 },
-          );
-        });
+    async function failedInsert(
+      state: typeof conversationState,
+      constraint: string,
+      code = "23503",
+    ) {
+      insertChild.mockImplementationOnce(() => {
+        conversationState = state;
 
-        const response = await patch(action, "visible", body);
-        expect(insertChild).toHaveBeenCalledExactlyOnceWith(
-          table,
-          expect.objectContaining({
-            tenant_id: TENANT,
-            conversation_id: "visible",
-          }),
+        return Response.json(
+          {
+            code,
+            message: `insert or update on table "support_conversation_labels" violates foreign key constraint "${constraint}"`,
+          },
+          { status: 409 },
         );
-
-        return response;
-      }
-
-      it("returns the neutral 404 when a transfer withdraws the conversation before insert", async () => {
-        const response = await failedInsert("withdrawn", conversationFk);
-        expect(response.status).toBe(404);
-        await expect(response.json()).resolves.toEqual({ error: "Not found." });
       });
 
-      it.each([
-        [
-          "the conversation is still visible",
-          "present",
-          conversationFk,
-          "23503",
-        ],
-        ["the recheck fails", "failure", conversationFk, "23503"],
-        [
-          "the recheck returns a bare HTTP 404",
-          "empty",
-          conversationFk,
-          "23503",
-        ],
-        ["a different target is missing", "withdrawn", otherFk, "23503"],
-        [
-          "the insert reports another error",
-          "withdrawn",
-          conversationFk,
-          "XX000",
-        ],
-      ] as const)(
-        "keeps the generic 500 when %s",
-        async (_, state, constraint, code) => {
-          const response = await failedInsert(state, constraint, code);
-          expect(response.status).toBe(500);
-          await expect(response.json()).resolves.toEqual({ error: fallback });
-        },
+      const response = await patch("labels", "visible", {
+        labelId: "label-finance",
+        mode: "add",
+      });
+
+      expect(insertChild).toHaveBeenCalledExactlyOnceWith(
+        "support_conversation_labels",
+        expect.objectContaining({
+          tenant_id: TENANT,
+          conversation_id: "visible",
+        }),
       );
-    },
-  );
+
+      return response;
+    }
+
+    it("returns the neutral 404 when a transfer withdraws the conversation before insert", async () => {
+      const response = await failedInsert("withdrawn", conversationFk);
+      expect(response.status).toBe(404);
+      await expect(response.json()).resolves.toEqual({ error: "Not found." });
+    });
+
+    it.each([
+      ["the conversation is still visible", "present", conversationFk, "23503"],
+      ["the recheck fails", "failure", conversationFk, "23503"],
+      ["the recheck returns a bare HTTP 404", "empty", conversationFk, "23503"],
+      ["a different target is missing", "withdrawn", otherFk, "23503"],
+      [
+        "the insert reports another error",
+        "withdrawn",
+        conversationFk,
+        "XX000",
+      ],
+    ] as const)(
+      "keeps the generic 500 when %s",
+      async (_, state, constraint, code) => {
+        const response = await failedInsert(state, constraint, code);
+        expect(response.status).toBe(500);
+        await expect(response.json()).resolves.toEqual({
+          error: "Failed to toggle label.",
+        });
+      },
+    );
+  });
+
+  describe("assign", () => {
+    it("assigns with one command and answers the conversation", async () => {
+      assignCommand.mockReturnValueOnce(Response.json({ outcome: "assigned" }));
+
+      const response = await patch("assign", "visible", assignment);
+
+      expect(assignCommand).toHaveBeenCalledExactlyOnceWith({
+        p_tenant_id: TENANT,
+        p_request_id: assignment.requestId,
+        p_conversation_id: "visible",
+        p_assignee_agent_id: "helper",
+        p_expected_agent_id: null,
+        p_reason: "manual",
+      });
+      expect(insertChild).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        conversation: { id: "visible", tenantId: TENANT },
+      });
+    });
+
+    it.each([
+      [{ name: "Ben" }, "Ben already has this conversation."],
+      [{ name: null }, "Somebody already has this conversation."],
+      [null, "Nobody has this conversation any more. Look at it again first."],
+    ])("says who has the conversation now: %j", async (assignee, error) => {
+      assignCommand.mockReturnValueOnce(
+        Response.json({ outcome: "changed", assignee }),
+      );
+
+      const response = await patch("assign", "visible", assignment);
+
+      expect(response.status).toBe(409);
+      expect(response.headers.has(ROUTE_REFUSAL_HEADER)).toBe(true);
+      await expect(response.json()).resolves.toEqual({
+        code: "assignment_changed",
+        error,
+      });
+    });
+
+    it("returns the neutral 404 when the conversation is absent or was transferred", async () => {
+      assignCommand.mockReturnValueOnce(
+        Response.json(
+          { code: "P0002", message: "support_conversation_not_found" },
+          { status: 400 },
+        ),
+      );
+
+      const response = await patch("assign", "visible", assignment);
+      expect(response.status).toBe(404);
+      await expect(response.json()).resolves.toEqual({ error: "Not found." });
+    });
+
+    it.each([
+      ["a bodyless 200", () => new Response(null, { status: 200 })],
+      ["a bodyless 204", () => new Response(null, { status: 204 })],
+      ["a bodyless 404", () => new Response(null, { status: 404 })],
+      [
+        "an outcome this release does not know",
+        () => Response.json({ outcome: "later" }),
+      ],
+    ])("keeps %s from the command unconfirmed", async (_, answer) => {
+      assignCommand.mockReturnValueOnce(answer());
+
+      const response = await patch("assign", "visible", assignment);
+
+      expect(assignCommand).toHaveBeenCalledOnce();
+      expect(response.status).toBe(500);
+      expect(response.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
+      await expect(response.json()).resolves.toEqual({
+        error: "Failed to assign conversation.",
+      });
+    });
+
+    it("keeps an assignment unconfirmed when the conversation cannot be read back", async () => {
+      unavailable = {
+        method: "GET",
+        table: "support_conversations",
+        status: 404,
+      };
+      assignCommand.mockReturnValueOnce(Response.json({ outcome: "assigned" }));
+
+      const response = await patch("assign", "visible", assignment);
+
+      expect(response.status).toBe(500);
+      expect(response.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
+      await expect(response.json()).resolves.toEqual({
+        error: "Failed to assign conversation.",
+      });
+    });
+  });
 
   it("keeps a bodyless transfer lookup unconfirmed when a conversation is missing", async () => {
     transferCheck.mockReturnValueOnce(new Response(null, { status: 204 }));
@@ -277,25 +363,6 @@ describe("Support conversation actions", () => {
       expect.soft(label.status).toBe(500);
       expect.soft(label.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
       expect(insertChild).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(["PATCH", "GET"])(
-    "keeps a bodyless %s on assignment unconfirmed",
-    async (method) => {
-      unavailable = { method, table: "support_conversations", status: 404 };
-      insertChild.mockReturnValueOnce(new Response(null, { status: 201 }));
-
-      const response = await patch("assign", "visible", {
-        assigneeAgentId: "helper",
-      });
-
-      expect(response.status).toBe(500);
-      expect(response.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
-      expect(insertChild).toHaveBeenCalledTimes(method === "GET" ? 1 : 0);
-      await expect(response.json()).resolves.toEqual({
-        error: "Failed to assign conversation.",
-      });
     },
   );
 

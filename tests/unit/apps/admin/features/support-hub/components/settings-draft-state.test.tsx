@@ -475,11 +475,20 @@ describe("Support Hub settings drafts", () => {
     expect(screen.getByRole("region", { name: "Inbox defaults" })).toBeTruthy();
   });
 
-  it("says plainly when no support inbox exists and that it can't be created here", () => {
+  it("says plainly when no support inbox exists and that one with an address can't be created here", () => {
+    hooks.inboxes = [];
     render(<InboxSettingsForm />);
     expect(screen.getByText(/No support inbox exists/)).toBeTruthy();
     expect(screen.getByText(/ask a support admin/i)).toBeTruthy();
     expect(screen.queryByText(/integrations area/)).toBeNull();
+  });
+
+  it("says that the settings are for email when no inbox has an address", () => {
+    render(<InboxSettingsForm />);
+    expect(
+      screen.getByText("No support inbox has an email address yet."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/No support inbox exists/)).toBeNull();
   });
 
   it("shows loading, not 'no inbox', while inbox settings load", () => {

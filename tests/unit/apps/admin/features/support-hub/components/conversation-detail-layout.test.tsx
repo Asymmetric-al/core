@@ -88,7 +88,7 @@ function mountDetail(layout: "sheet" | "inline") {
     emailHeaders: null,
     outboundSendLogId: null,
     inboundEmailId: null,
-    postedAt: conversation.lastMessageAt,
+    postedAt: conversation.createdAt,
     createdAt: conversation.createdAt,
     updatedAt: conversation.updatedAt,
   };
@@ -99,6 +99,11 @@ function mountDetail(layout: "sheet" | "inline") {
   client.setQueryData(keys.macros, []);
   client.setQueryData(keys.labels, []);
   client.setQueryData(keys.teams, []);
+  client.setQueryData(keys.inboxCover, {
+    inboxes: [],
+    agents: [],
+    staff: null,
+  });
   client.setQueryData(keys.inboxSettings, []);
 
   const open = () =>

@@ -17,6 +17,7 @@ import { BoardColumn } from "./BoardColumn";
 import { useBoardDnd } from "./use-board-dnd";
 import { useSetSupportConversationStatus } from "../../hooks/use-support-mutations";
 import { toastSupportWriteFailure } from "../../lib/api-client";
+import type { InboxNames } from "../../lib/inbox-choices";
 import {
   SUPPORT_SNOOZE_OPTIONS,
   formatSnoozeTime,
@@ -33,6 +34,8 @@ import type {
 
 interface SupportBoardViewProps {
   conversations: SupportConversation[];
+  laneTotals?: Partial<Record<SupportConversationStatus, number>>;
+  inboxNames?: InboxNames | undefined;
   selectedConversationId: string | null;
   onSelectConversation: (id: string) => void;
   // A card's Move menu or a drag starts moving a card.
@@ -119,6 +122,8 @@ const COLUMNS: ColumnDescriptor[] = [
  */
 export function SupportBoardView({
   conversations,
+  laneTotals,
+  inboxNames,
   selectedConversationId,
   onSelectConversation,
   onMoveStart,
@@ -241,6 +246,8 @@ export function SupportBoardView({
     lane.focus({ preventScroll: true });
   };
 
+  const isPaged = laneTotals !== undefined;
+
   const groupedByStatus = React.useMemo(() => {
     const result = new Map<SupportConversationStatus, SupportConversation[]>();
 
@@ -248,20 +255,25 @@ export function SupportBoardView({
       result.set(status, []);
     }
 
-    const sorted = [...conversations].sort((left, right) => {
-      if (left.boardOrder === right.boardOrder) {
-        return left.id.localeCompare(right.id);
-      }
+    const sorted = isPaged
+      ? conversations
+      : [...conversations].sort((left, right) => {
+          if (left.boardOrder === right.boardOrder) {
+            return left.id.localeCompare(right.id);
+          }
 
-      return left.boardOrder - right.boardOrder;
-    });
+          return left.boardOrder - right.boardOrder;
+        });
 
     for (const row of sorted) {
       result.get(row.status)?.push(row);
     }
 
     return result;
-  }, [conversations]);
+  }, [conversations, isPaged]);
+
+  const laneTotal = (status: SupportConversationStatus) =>
+    laneTotals?.[status] ?? groupedByStatus.get(status)?.length ?? 0;
 
   const dnd = useBoardDnd({
     onDrop: ({ conversationId, fromStatus }, toStatus) => {
@@ -368,9 +380,7 @@ export function SupportBoardView({
               className={cn("size-2 rounded-full", LANE_DOTS[column.status])}
             />
             {column.label}
-            <Badge variant="secondary">
-              {groupedByStatus.get(column.status)?.length ?? 0}
-            </Badge>
+            <Badge variant="secondary">{laneTotal(column.status)}</Badge>
           </Button>
         ))}
       </nav>
@@ -383,8 +393,13 @@ export function SupportBoardView({
         {COLUMNS.map((column) => {
           const rows = groupedByStatus.get(column.status) ?? [];
           const dropProps = dnd.getColumnDropProps(column.status);
-          const visibleRows = rows.slice(0, BOARD_CARD_PAGE_SIZE);
-          const overflow = Math.max(0, rows.length - BOARD_CARD_PAGE_SIZE);
+          const total = laneTotal(column.status);
+
+          const visibleRows = isPaged
+            ? rows
+            : rows.slice(0, BOARD_CARD_PAGE_SIZE);
+
+          const overflow = Math.max(0, total - visibleRows.length);
 
           return (
             <BoardColumn
@@ -392,7 +407,7 @@ export function SupportBoardView({
               status={column.status}
               label={column.label}
               description={column.description}
-              count={rows.length}
+              count={total}
               isHovered={dnd.hoverColumn === column.status}
               isDragging={dnd.isDragging}
               dropProps={dropProps}
@@ -403,12 +418,13 @@ export function SupportBoardView({
                   laneRefs.current.delete(column.status);
                 }
               }}
-              ariaLabel={`${column.label} conversations, ${rows.length} item${rows.length === 1 ? "" : "s"}`}
+              ariaLabel={`${column.label} conversations, ${total} item${total === 1 ? "" : "s"}`}
             >
               {visibleRows.map((conversation) => (
                 <BoardCard
                   key={conversation.id}
                   conversation={conversation}
+                  inboxName={inboxNames?.get(conversation.inboxId)}
                   isSelected={conversation.id === selectedConversationId}
                   isDragging={dnd.draggingId === conversation.id}
                   nowIso={nowIso}
@@ -423,7 +439,8 @@ export function SupportBoardView({
               ))}
               {overflow > 0 ? (
                 <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                  +{overflow} more, refine your filter to see them.
+                  +{overflow} more, {isPaged ? "load more or " : null}refine
+                  your filter to see them.
                 </p>
               ) : null}
             </BoardColumn>

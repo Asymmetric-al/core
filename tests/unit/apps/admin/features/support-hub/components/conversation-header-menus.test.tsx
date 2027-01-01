@@ -24,6 +24,9 @@ import {
   it,
   vi,
 } from "vitest";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConversationAssigneeMenu } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationAssigneeMenu";
 import { ConversationLabelMenu } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationLabelMenu";
@@ -46,6 +49,9 @@ const mocks = {
 let unexpected: Error | undefined;
 let currentAgentId: string | null;
 let loseAssignment = false;
+let takenBy: string | null = null;
+let assignable = ["agent-1", "agent-2"];
+let requestIds: unknown[] = [];
 
 function render(ui: React.ReactElement) {
   const { client, staffWrapper, fetchSupport } = supportQueries();
@@ -77,6 +83,10 @@ function render(ui: React.ReactElement) {
     if ((init.method ?? "GET") === "GET") {
       if (path === "/api/admin/support/agents") {
         return Response.json({ agents });
+      }
+
+      if (path === "/api/admin/support/inboxes/cover") {
+        return Response.json({ inboxes: [], agents: assignable, staff: null });
       }
 
       if (path === "/api/admin/support/labels") {
@@ -115,13 +125,23 @@ function render(ui: React.ReactElement) {
       const send = routes.get(path);
 
       if (send) {
-        send(supportWriteBody(init));
+        const { requestId, ...change } = supportWriteBody(init);
+        send(change);
+        requestIds.push(requestId);
 
         if (loseAssignment) {
           throw new Error("Lost assignment response");
         }
 
-        return Response.json({ conversation });
+        return takenBy
+          ? Response.json(
+              {
+                error: `${takenBy} already has this conversation.`,
+                code: "assignment_changed",
+              },
+              { status: 409, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
+            )
+          : Response.json({ conversation });
       }
     }
 
@@ -220,6 +240,9 @@ beforeEach(() => {
 
   currentAgentId = "agent-1";
   loseAssignment = false;
+  takenBy = null;
+  assignable = ["agent-1", "agent-2"];
+  requestIds = [];
 });
 
 afterEach(() => {
@@ -349,9 +372,83 @@ describe("conversation assignee menu", () => {
       expect(mocks.assign).toHaveBeenCalledWith({
         conversationId: "conversation-1",
         assigneeAgentId: "agent-1",
+        expectedAssigneeAgentId: "agent-2",
       }),
     );
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("says who already has the conversation when somebody else was first, and reads it again", async () => {
+    takenBy = "Cara Agent";
+
+    const prior = toast.getHistory().length;
+    render(<ConversationAssigneeMenu conversation={conversation} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Assigned to Ben Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: "Ada Agent" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        toast
+          .getHistory()
+          .slice(prior)
+          .map((shown) => ("title" in shown ? shown.title : null)),
+      ).toStrictEqual(["Cara Agent already has this conversation."]),
+    );
+    await waitFor(() => expect(mocks.readAgain).toHaveBeenCalledOnce());
+    expect(mocks.assign).toHaveBeenCalledOnce();
+  });
+
+  it("sends who had the conversation when the menu opened, not who took it since", async () => {
+    const free = { ...conversation, assignee: null };
+    const view = render(<ConversationAssigneeMenu conversation={free} />);
+    fireEvent.click(screen.getByRole("button", { name: "Unassigned" }));
+
+    const mine = await screen.findByRole("menuitem", { name: "Assign to me" });
+    view.rerender(<ConversationAssigneeMenu conversation={conversation} />);
+    fireEvent.click(mine);
+
+    await waitFor(() =>
+      expect(mocks.assign).toHaveBeenCalledExactlyOnceWith({
+        conversationId: "conversation-1",
+        assigneeAgentId: "agent-1",
+        expectedAssigneeAgentId: null,
+      }),
+    );
+    expect(z.tuple([z.uuid()]).safeParse(requestIds).success).toBe(true);
+  });
+
+  it("offers only the agents who can take a conversation now, also in turn", async () => {
+    assignable = ["agent-2"];
+    render(<ConversationAssigneeMenu conversation={conversation} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Assigned to Ben Agent" }),
+    );
+
+    await screen.findByRole("menuitemradio", { name: "Ben Agent" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("menuitemradio", { name: "Ada Agent" }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByRole("menuitem", { name: "Assign to me" })).toBeNull();
+
+    const prior = toast.getHistory().length;
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Round-robin assign" }),
+    );
+    await waitFor(() =>
+      expect(
+        toast
+          .getHistory()
+          .slice(prior)
+          .map((shown) => ("title" in shown ? shown.title : null)),
+      ).toStrictEqual(["No other agent is available."]),
+    );
+    expect(mocks.assign).not.toHaveBeenCalled();
   });
 
   it("checks no agent while unassigned and hides Assign to me without a current agent", async () => {
@@ -383,6 +480,7 @@ describe("conversation assignee menu", () => {
     expect(mocks.assign).toHaveBeenCalledExactlyOnceWith({
       conversationId: "conversation-1",
       assigneeAgentId: "agent-1",
+      expectedAssigneeAgentId: "agent-2",
     });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     loseAssignment = false;

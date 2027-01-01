@@ -53,6 +53,11 @@ function render(ui: React.ReactElement, settings: SupportInboxSettings[] = []) {
   const { client, staffWrapper, fetchSupport } = supportQueries();
   client.setQueryData(supportHubQueryKeys.inboxSettings, settings);
   client.setQueryData(supportHubQueryKeys.agents, []);
+  client.setQueryData(supportHubQueryKeys.inboxCover, {
+    inboxes: [],
+    agents: [],
+    staff: null,
+  });
   client.setQueryData(supportHubQueryKeys.labels, []);
   client.setQueryData(supportHubQueryKeys.conversations, { conversations: [] });
   onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());

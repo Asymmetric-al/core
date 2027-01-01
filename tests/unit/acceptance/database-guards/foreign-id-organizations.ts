@@ -1574,9 +1574,16 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       actions: JSON.stringify([{ type: "assign" }]),
       conditions: "[]",
     }),
+    "public.support_conversations": ({ marker }) => ({
+      external_contact_email: `${marker.toLowerCase()}-contact@example.test`,
+      first_message_at: "2026-01-05T09:00:00Z",
+      last_message_at: "2026-01-05T09:00:00Z",
+      last_message_direction: "inbound",
+    }),
     "public.support_inboxes": ({ marker }) => ({
       inbound_address: `${marker.toLowerCase()}-in@example.test`,
       from_address: `${marker.toLowerCase()}-from@example.test`,
+      from_name: marker,
     }),
     "public.support_teams": ({ marker }) => ({ initials: marker.slice(0, 2) }),
     "public.tenant_fee_cover_config": ({ year }) => ({
