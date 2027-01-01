@@ -10,11 +10,8 @@ import { idOf } from "./tenancy/reference-id";
 
 import type { PayloadRequest, Endpoint } from "payload";
 
-const query = z.object({
-  siteId: z.guid(),
-  pageId: z.guid(),
-  menuId: z.guid().optional(),
-});
+const id = z.guid().toLowerCase();
+const query = z.object({ siteId: id, pageId: id, menuId: id.optional() });
 
 const link = z.object({ page: z.guid().nullish() });
 const items = z.array(link.extend({ links: z.array(link).nullish() }));

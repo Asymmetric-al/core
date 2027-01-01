@@ -166,6 +166,15 @@ test.each([randomUUID(), null])(
   },
 );
 
+test("knows the chosen website and its page by their IDs in capital letters too", async () => {
+  const response = await read(
+    { siteId: siteId.toUpperCase(), pageId: pageId.toUpperCase() },
+    { ...staff, siteId },
+  );
+
+  expect(response.status).toBe(200);
+});
+
 test("keeps a failed live read distinct from an absent link", async () => {
   ports.live.mockResolvedValue(null);
   await expect((await read()).json()).resolves.toMatchObject({
