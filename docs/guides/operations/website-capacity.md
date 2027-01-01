@@ -54,7 +54,7 @@ When recording any operation as capacity evidence, include the exact build and i
 
 ### Take the migration back
 
-`rollback_20270357366838_al1416_capacity_profile.sql` works only until the first release records a version. After that it refuses and changes nothing, because the version is written once and exists nowhere else. It also refuses a role that may not see every release.
+`rollback_20270357366849_al1416_capacity_profile.sql` works only until the first release records a version. After that it refuses and changes nothing, because the version is written once and exists nowhere else. It also refuses a role that may not see every release.
 
 When it refuses, keep the column and repair forward:
 

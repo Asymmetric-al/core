@@ -29,7 +29,7 @@
 --   WHERE tenant_id IS NULL AND record_type = 'site_releases' AND field_key = 'capacity_profile'
 -- );
 -- Check ends
--- To reverse, use rollback_20270357366838_al1416_capacity_profile.sql. It works only
+-- To reverse, use rollback_20270357366849_al1416_capacity_profile.sql. It works only
 -- until the first release records its version. After that, leave this migration in place
 -- and repair forward.
 
