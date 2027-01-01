@@ -208,6 +208,13 @@ export const SERVICE_COMMANDS = {
     "No page is left to move",
     "folders/remove-folder",
   ),
+  releaseFolderName: command(
+    "Free the name of a folder that is being removed",
+    "library_folders",
+    "Organization and Site of the editing actor",
+    "Write the same name again",
+    "folders/remove-folder",
+  ),
   liftSubfolders: command(
     "Keep the folders inside a removed folder",
     "library_folders",
