@@ -441,6 +441,7 @@ describe("AL-2683 WP10 FR-84: the operators' organizations", () => {
       const stored = Promise.withResolvers<Response>();
       read.mockReturnValueOnce(rows(hope("active")));
       read.mockReturnValueOnce(stored.promise);
+      read.mockReturnValue(rows(hope("closed")));
       write.mockImplementation(answer);
       show();
       const dialog = await open("Close");
@@ -465,4 +466,108 @@ describe("AL-2683 WP10 FR-84: the operators' organizations", () => {
       expect(write).toHaveBeenCalledOnce();
     },
   );
+
+  it("does not release a held organization using another search's cached result", async () => {
+    const recovery = Promise.withResolvers<Response>();
+    const unfilteredReload = Promise.withResolvers<Response>();
+    const searchReload = Promise.withResolvers<Response>();
+    let unfilteredCalls = 0;
+    let hopeSearchCalls = 0;
+
+    read.mockImplementation((search) => {
+      if (search === "") {
+        unfilteredCalls += 1;
+
+        return unfilteredCalls === 1
+          ? rows(
+              hope("active"),
+              row(GRACE, "Grace Relief", "grace-relief", "active"),
+            )
+          : unfilteredReload.promise;
+      }
+
+      if (search === "hope") {
+        hopeSearchCalls += 1;
+
+        return hopeSearchCalls === 1
+          ? rows(hope("active"))
+          : searchReload.promise;
+      }
+
+      if (search === HOPE) {
+        return recovery.promise;
+      }
+
+      return rows();
+    });
+
+    write.mockImplementation(() => {
+      throw new TypeError("offline");
+    });
+
+    show();
+    await item("Hope Missions");
+
+    fireEvent.change(screen.getByLabelText("Find an organization"), {
+      target: { value: "hope" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(read).toHaveBeenCalledWith("hope"));
+
+    const dialog = await open("Suspend");
+    give(dialog, /^reason/i, "Billing hold");
+    confirm(dialog, "Suspend organization");
+
+    await screen.findByText("The status change may have been made");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.change(screen.getByLabelText("Find an organization"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(unfilteredCalls).toBe(2));
+
+    searchReload.resolve(rows(hope("suspended")));
+    await Promise.resolve();
+
+    expect(screen.queryByText("Hope Missions is active now.")).toBeNull();
+    expect(
+      screen.getByText("The status change may have been made"),
+    ).toBeTruthy();
+
+    const stillHeld = await item("Hope Missions");
+    expect(within(stillHeld).getByText(NOT_CONFIRMED)).toBeTruthy();
+
+    for (const button of within(stillHeld).getAllByRole("button")) {
+      expect(button).toHaveProperty("disabled", true);
+    }
+
+    recovery.resolve(rows(hope("suspended")));
+    await screen.findByText("Hope Missions is suspended now.");
+    expect(
+      screen.queryByText("The status change may have been made"),
+    ).toBeNull();
+    expect(read).toHaveBeenCalledWith(HOPE);
+
+    const updatedBeforeReload = await item("Hope Missions");
+    expect(within(updatedBeforeReload).getByText("Suspended")).toBeTruthy();
+    expect(
+      within(updatedBeforeReload).queryByRole("button", {
+        name: "Suspend Hope Missions",
+      }),
+    ).toBeNull();
+    expect(
+      within(updatedBeforeReload).getByRole("button", {
+        name: "Reactivate Hope Missions",
+      }),
+    ).toBeTruthy();
+
+    unfilteredReload.resolve(
+      rows(
+        hope("suspended"),
+        row(GRACE, "Grace Relief", "grace-relief", "active"),
+      ),
+    );
+    await screen.findByRole("button", { name: "Reactivate Hope Missions" });
+  });
 });

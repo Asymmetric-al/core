@@ -84,6 +84,10 @@ export function forgetUnconfirmedWrites() {
   notify();
 }
 
+export function heldThingsOf(queryKey: QueryKey): string[] {
+  return Object.keys(stateOf(JSON.stringify(queryKey)).holds);
+}
+
 export function isUnconfirmedWrite(error: unknown): error is Error {
   return isUnknownOutcome(error) || isIncompleteWrite(error);
 }

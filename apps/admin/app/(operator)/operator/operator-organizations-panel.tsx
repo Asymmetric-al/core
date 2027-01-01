@@ -23,7 +23,7 @@ import {
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 
 import {
@@ -39,7 +39,11 @@ import {
   NOT_CONFIRMED,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
-import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import {
+  heldThingsOf,
+  useRereadAfterUnknown,
+} from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 import { runDetached } from "@/lib/detached";
 
 const READ_AGAIN = "Read the list again";
@@ -151,6 +155,8 @@ export function OperatorOrganizationsPanel({
   const [change, setChange] = useState<StatusChange | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const queryClient = useQueryClient();
+
   const list = useQuery({
     queryKey: [...operatorOrganizationsKey, search],
     queryFn: () => readOperatorOrganizations(search),
@@ -158,19 +164,92 @@ export function OperatorOrganizationsPanel({
     staleTime: 0,
   });
 
+  const refreshLists = () =>
+    runDetached(
+      queryClient.invalidateQueries({ queryKey: operatorOrganizationsKey }),
+    );
+
+  const recoveryRead = {
+    async refetch(): Promise<
+      ReadResult<{ organizations: OperatorOrganization[]; more: boolean }>
+    > {
+      const ids = heldThingsOf(operatorOrganizationsKey);
+
+      if (ids.length === 0) {
+        return { isSuccess: false };
+      }
+
+      const settledReads = await Promise.allSettled(
+        ids.map(async (id) => {
+          const answer = await readOperatorOrganizations(id);
+
+          return answer.organizations.find((row) => row.id === id);
+        }),
+      );
+
+      const organizations: OperatorOrganization[] = [];
+      let anySuccess = false;
+      let sessionRefused = false;
+
+      for (const result of settledReads) {
+        if (result.status === "fulfilled") {
+          anySuccess = true;
+
+          if (result.value) {
+            organizations.push(result.value);
+          }
+        } else if (
+          result.reason instanceof Error &&
+          isSessionRefusedRead(result.reason)
+        ) {
+          sessionRefused = true;
+        }
+      }
+
+      if (sessionRefused) {
+        refreshLists();
+      }
+
+      if (!anySuccess) {
+        return { isSuccess: false };
+      }
+
+      return { isSuccess: true, data: { organizations, more: false } };
+    },
+  };
+
   const reread = useRereadAfterUnknown(
     operatorOrganizationsKey,
-    list,
+    recoveryRead,
     (things, data) => {
       const stored = data?.organizations.filter(({ id }) =>
         things.includes(id),
       );
+
+      if (stored && stored.length > 0) {
+        const byId = new Map(stored.map((row) => [row.id, row]));
+
+        queryClient.setQueriesData<{
+          organizations: OperatorOrganization[];
+          more: boolean;
+        }>({ queryKey: operatorOrganizationsKey }, (cached) =>
+          cached
+            ? {
+                ...cached,
+                organizations: cached.organizations.map(
+                  (row) => byId.get(row.id) ?? row,
+                ),
+              }
+            : cached,
+        );
+      }
 
       setMessage(
         stored
           ?.map(({ name, status }) => `${name} is ${status} now.`)
           .join(" ") ?? null,
       );
+      refreshLists();
     },
   );
 
