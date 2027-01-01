@@ -1673,10 +1673,12 @@ rollback/kill switches.
 - Different-organization selection routes to prospective replacement and
   cannot repair the old destination silently.
 - Local quarantine blocks new calls immediately while existing artifacts remain
-  accessible to authorized users. Of historical readbacks Core keeps what it sent,
-  the entry's number, the time, the result "agreed", and a fingerprint of what it
-  read. The provider's names, lists and texts are deleted within 30 days (working
-  default, to be confirmed by a lawyer before the first real customer).
+  accessible to authorized users. Quarantine deletes nothing while the connection
+  is not revoked.
+- After a disconnect Core keeps of historical readbacks what it sent, the entry's
+  number, the time, the result "agreed", and a fingerprint of what it read. The
+  provider's names, lists and texts are deleted within 30 days (working default, to
+  be confirmed by a lawyer before the first real customer).
 
 ### AC20-06 - Posting setup preserves tenant flexibility
 

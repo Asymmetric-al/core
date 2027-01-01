@@ -700,7 +700,7 @@ The arrival day of a payout is the calendar day in Stripe's `arrival_date`, read
 
 ### Requirement: A Payout That Takes Money From The Bank Swaps The Sides
 
-When Stripe takes money from the bank with a payout, the QuickBooks Online entry MUST debit Stripe balance and credit the bank account. For Xero the month's page MUST list an expected withdrawal, and Core MUST NOT send an entry.
+When Stripe takes money from the bank with a payout, the QuickBooks Online entry MUST debit Stripe balance and credit the bank account. For Xero the month's page MUST list an expected withdrawal, and Core MUST NOT send an entry. If such a payout fails, the rules for failed payouts MUST hold with the sides swapped, and the question is whether the money left the bank.
 
 #### Scenario: Stripe takes 40.00 from the bank
 
@@ -708,6 +708,13 @@ When Stripe takes money from the bank with a payout, the QuickBooks Online entry
 - WHEN the payout is paid
 - THEN the QuickBooks Online entry debits Stripe balance 40.00 and credits the
   bank account 40.00
+
+#### Scenario: The bank refuses to pay the 40.00
+
+- GIVEN that entry was sent
+- WHEN the payout fails, and the 40.00 is owed to the processor again on 9 November
+- THEN a new entry of 9 November debits the bank account 40.00 and credits Stripe
+  balance 40.00
 
 ### Requirement: A Failed Payout Is Its Own Entry
 
@@ -746,24 +753,58 @@ In QuickBooks Online, a failed payout MUST have two entries if the payout's entr
 - THEN Core first finds out if the entry exists, and only then sends the return or
   nothing
 
+### Requirement: The Return Of A Payout Never Goes Before The Payout
+
+Core MUST NOT send the return of a payout before the payout's own entry is in the books. If the payout's entry waits for a closed period or for review, its return MUST wait with it, and the page MUST say why.
+
+#### Scenario: October is closed, and the payout came back in November
+
+- GIVEN the bank took 500.00 on 31 October and gave it back on 6 November, neither
+  entry was sent, and October is closed
+- WHEN staff send all that is ready
+- THEN the entry of the payout waits for the accountant, and its return waits too
+- AND after the accountant chooses the day of the first entry, both can be sent
+
+### Requirement: A Failed Payout Changes What Xero Expects
+
+For Xero, Core MUST withdraw the expected deposit of a failed payout if the money never reached the bank, and no month-end amount of Stripe balance may count its arrival. Otherwise Core MUST keep the deposit and list the expected return with its day.
+
 #### Scenario: A payout fails for a Xero organization
 
-- GIVEN the page lists an expected deposit of 500.00 on 3 November
-- WHEN the payout fails
-- THEN the page withdraws the deposit if the money never reached the bank
-- AND otherwise it keeps the deposit and also lists the expected return of 500.00
-  with its day
+- GIVEN the page lists an expected deposit of 500.00 on 31 October
+- WHEN the payout fails, and the money never reached the bank
+- THEN the page withdraws the deposit
+- AND what Stripe balance should hold on 31 October includes the 500.00
 
-### Requirement: A Failed Payout Did Not Reach The Bank Unless Staff Say So
+#### Scenario: The bank of a Xero organization took the money first
 
-Stripe calls a payout failed when the bank could not take it, and may first call it paid. Core MUST take the money as never having reached the bank, unless staff say that the bank statement shows it. The page MUST ask this for each payout that was paid and then failed. If staff answer after Core sent nothing, both entries MUST be released then. A reversal is a payout of its own, because its money did reach the bank.
+- GIVEN the same payout, and the bank statement shows 500.00 in on 31 October and
+  500.00 out on 6 November
+- WHEN staff open the page
+- THEN it keeps the expected deposit of 31 October and lists an expected return of
+  500.00 on 6 November
+
+### Requirement: A Failed Payout Did Not Reach The Bank Unless The Statement Shows It
+
+Stripe calls a payout failed when the bank could not take it, and may first call it paid. Core MUST take the money as never having reached the bank, unless a Bank Match or staff show that it is on the bank statement. Without a Bank Match the page MUST ask this for each payout that was paid and then failed. If the answer comes after Core sent nothing, both entries become ready, each under the rules for closed periods and review.
 
 #### Scenario: Nobody has answered yet
 
 - GIVEN a payout was paid, its entry was not sent, and then it failed
+- AND no Bank Match shows the money
 - WHEN staff open the month's page
 - THEN it says that Core sends nothing for this payout, and asks if the bank
   statement shows the money
+
+#### Scenario: Core already has the bank statement
+
+- GIVEN a Bank Match ties a deposit of 500.00 on 31 October to the payout
+- WHEN the payout fails
+- THEN Core does not ask, and both entries become ready
+
+### Requirement: A Reversal Is A Payout Of Its Own
+
+When Stripe reverses a payout, its money did reach the bank. Core MUST treat the reversal as a payout of its own that takes money from the bank, and the first payout MUST NOT change.
 
 #### Scenario: A payout is reversed
 
@@ -771,6 +812,20 @@ Stripe calls a payout failed when the bank could not take it, and may first call
 - WHEN Stripe takes the 500.00 back with a reversal that arrives on 9 November
 - THEN the payout has its entry of 3 November, and the reversal has an entry of 9
   November that credits the bank account
+
+### Requirement: The Return Of A Payout From Other Books Is Booked Once
+
+If the other owner or the former books have booked a payout that fails, Core MUST NOT book the payout again. Its return MUST be booked once, in the current books, by Core unless setup names the other owner for it. If Core books it, what Stripe balance should hold MUST include the money from the day of the return.
+
+#### Scenario: The other owner's last payout fails
+
+- GIVEN the other connector booked its last payout of 500.00 on 2 December, and
+  setup does not name it for returns
+- WHEN the payout fails, and the money is back at the processor on 6 December
+- THEN Core sends only the return: an entry of 6 December that debits Stripe
+  balance 500.00 and credits the bank account 500.00
+- AND what Stripe balance should hold on 31 December includes the 500.00, if no
+  later payout has taken it
 
 ### Requirement: Setup Confirms What Stripe Balance Holds
 
@@ -802,7 +857,7 @@ Before Core posts online giving to an outside company, and at every change of bo
 
 ### Requirement: Core Leaves Out What The Other Owner Books
 
-Setup MUST list everything that the other owner has booked or will book with its payouts: gifts, fees, refunds, dispute results, and the payouts themselves. Core MUST NOT send any of it, and the amount that Stripe balance should hold at the end of a month MUST leave it out.
+Setup MUST list everything that the other owner has booked or will book with its payouts: gifts, fees, refunds, dispute results, and the payouts themselves. Core MUST NOT send any of it, and the amount that Stripe balance should hold at the end of a month MUST leave it out. The return of such a payout follows its own requirement.
 
 #### Scenario: The other owner's payout has gifts and a fee
 
@@ -941,6 +996,17 @@ After a disconnect Core MUST revoke the access first and then delete the key. Wi
 - GIVEN the data was deleted after a disconnect
 - WHEN staff reconnect
 - THEN the kept ID or fingerprint proves that it is the same company
+
+### Requirement: Access That Was Revoked Counts As A Disconnect
+
+When the access is revoked after a quarantine, or the customer disconnects at the provider, that day MUST count as the day of the disconnect for deleting provider data, unless the same company is connected again within the 30 days. This exception is a working default, to be confirmed by a lawyer before the first real customer.
+
+#### Scenario: The customer disconnects at the provider
+
+- GIVEN nobody pressed disconnect in Core
+- WHEN Core learns on 5 March that the customer revoked the access at the provider
+- THEN the page says so, and the provider's names, lists and texts are deleted by 4
+  April, unless the same company is connected again before
 
 ### Requirement: Provider Data Stays Out Of The Agent Doorway
 
@@ -1404,7 +1470,8 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-a821a83eea
   grants/connections are disclosed
 - AND immutable releases, artifacts, prior readback, and any certified staff-
   mediated lane remain available under their own permissions
-- AND the quarantine alone deletes nothing that came from the provider
+- AND nothing that came from the provider is deleted while the connection is not
+  revoked
 
 ### Requirement: D15 Direct-delivery Capacity Is Workload-shaped Certified Fair And Recovery-safe
 

@@ -47,6 +47,9 @@ both providers:
 - **Order.** Core stops at once, revokes the access, and then deletes the key. If the
   provider cannot be reached, the sealed key stays only for the revocation, for 7
   days at most.
+- **Without a click in Core.** Access that is revoked after a quarantine, or by the
+  customer at the provider, counts as a disconnect from that day, unless the same
+  company is connected again within the 30 days. A quarantine alone deletes nothing.
 - **What goes within 30 days.** Names, lists and texts that came from the provider:
   company details, lists of accounts, classes and tracking, and texts read back.
 - **What stays.** The company's ID or its fingerprint, so that a reconnect can prove
