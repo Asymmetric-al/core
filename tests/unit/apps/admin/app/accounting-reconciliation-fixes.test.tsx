@@ -440,6 +440,115 @@ describe("AL-3702: two people at one reconciliation", () => {
     expect(view.queryByLabelText("What did you check?")).toBeNull();
   });
 
+  const CHECKED_AGAIN = "I checked this reconciliation again.";
+
+  const CHANGED_MEANWHILE =
+    /^This reconciliation changed while you were writing/u;
+
+  const writing = async (
+    step: "finish" | "reopen",
+    from: Parameters<typeof one>,
+  ) => {
+    const isFinishing = step === "finish";
+    answers.one = one(...from);
+
+    const view = await work(
+      "finish",
+      isFinishing ? "Finish this reconciliation" : "This one is finished",
+    );
+
+    const button = isFinishing ? "Finish reconciliation" : "Reopen";
+
+    const why = isFinishing
+      ? "What did you check?"
+      : "Why are you reopening it?";
+
+    click(view, button);
+    type(view, why, "Every open check.");
+    expect(view.queryByText(CHANGED_MEANWHILE)).toBeNull();
+
+    return { view, button, why };
+  };
+
+  it.each([
+    [
+      "finish",
+      "a colleague’s change",
+      [{ figures: FINISHED.figures }],
+      [{ revision: 4, figures: FINISHED.figures }],
+      4,
+    ],
+    [
+      "finish",
+      "an entry that came into the books",
+      [{ figures: FINISHED.figures }],
+      [{ figures: { ...FINISHED.figures, linesOpen: 2, bookCents: 1 } }],
+      3,
+    ],
+    [
+      "reopen",
+      "a colleague who put it right and finished it again",
+      [{}, FINISHED],
+      [{ revision: 7 }, FINISHED],
+      7,
+    ],
+  ] as const)(
+    "asks again before a %s after %s came in unseen",
+    async (step, _, before, after, expectedRevision) => {
+      const { view, button, why } = await writing(step, [...before]);
+      answers.one = one(...after);
+      await reload();
+      await view.findByText(CHANGED_MEANWHILE);
+      click(view, button);
+      await view.findByText("This can’t be saved yet");
+      expect(sent).not.toHaveBeenCalled();
+      expect(view.getByLabelText(why)).toHaveProperty(
+        "value",
+        "Every open check.",
+      );
+      fireEvent.click(view.getByRole("checkbox", { name: CHECKED_AGAIN }));
+      click(view, button);
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledOnce();
+      });
+      expect(lastSent().body).toMatchObject({
+        action: step,
+        reason: "Every open check.",
+        expectedRevision,
+      });
+    },
+  );
+
+  it.each([
+    ["finish", [{ figures: FINISHED.figures }]],
+    ["reopen", [{}, FINISHED]],
+  ] as const)(
+    "asks nothing more before a %s when a reload brings the same",
+    async (step, from) => {
+      const { view, button } = await writing(step, [...from]);
+      await reload();
+      expect(view.queryByRole("checkbox", { name: CHECKED_AGAIN })).toBeNull();
+      click(view, button);
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledOnce();
+      });
+    },
+  );
+
+  it("starts clean after Cancel", async () => {
+    const { view, button } = await writing("finish", [
+      { figures: FINISHED.figures },
+    ]);
+
+    answers.one = one({ revision: 4, figures: FINISHED.figures });
+    await reload();
+    await view.findByText(CHANGED_MEANWHILE);
+    click(view, "Cancel");
+    click(view, button);
+    expect(view.queryByText(CHANGED_MEANWHILE)).toBeNull();
+    expect(view.queryByRole("checkbox", { name: CHECKED_AGAIN })).toBeNull();
+  });
+
   it("says that it was given up when a colleague changed the account", async () => {
     const view = await editing();
     answers.write = refused("not_found", "This isn’t here any more.", 404);
