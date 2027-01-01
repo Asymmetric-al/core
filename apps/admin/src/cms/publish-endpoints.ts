@@ -1220,8 +1220,8 @@ async function readDraftChecks(
       [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
     );
 
-    for (const [path, kind] of resolved.redirects ?? []) {
-      if (isPage || kind === "repair") {
+    if (isPage) {
+      for (const path of resolved.redirects?.keys() ?? []) {
         openPaths.add(path);
       }
     }

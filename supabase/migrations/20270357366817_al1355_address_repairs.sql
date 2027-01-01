@@ -453,7 +453,8 @@ GRANT EXECUTE ON FUNCTION public.repair_site_address(uuid,uuid,text,uuid,uuid,uu
 -- of read_public_old_address below, so that a repaired address and that of a
 -- withdrawn page with a chosen destination count as reachable in one step.
 -- Both only redirect for now, so the answer marks them. Publishing keeps such a
--- link as it was typed. It then opens the page again once that is back.
+-- link as it was typed. It then opens the page again once that is back. A menu
+-- takes the page behind a repaired address instead, so that its checks know it.
 
 DO $patch$
 DECLARE

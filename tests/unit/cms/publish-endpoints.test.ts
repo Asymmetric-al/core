@@ -1220,7 +1220,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
-  it("keeps a link to a replaced or repaired address as it was typed, so it opens the page again once it returns", async () => {
+  it("keeps a link to a replaced or repaired address as it was typed, and gives a menu the page behind a repaired one", async () => {
     mocks.hosts.mockReturnValue(["hope.example"]);
     mocks.siteOf.mockReturnValue(SITE);
     mocks.links.mockReturnValue({
@@ -1310,7 +1310,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         })),
       },
       navigationBody: {
-        items: ["/camp", "/cmap", "/new"].map((path) => ({
+        items: ["/camp", "/guide", "/new"].map((path) => ({
           href: `https://hope.example${path}`,
         })),
       },
@@ -3177,6 +3177,7 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
         "/camp": "replacement",
         "/cmap": "repair",
       });
+      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/guide" }]);
       menu([
         { label: "Camp", href: "https://hope.example/camp" },
         { label: "Map", href: "https://hope.example/cmap" },

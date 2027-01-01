@@ -1193,6 +1193,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         method: "GET" | "POST",
         command: string,
         body?: JsonBodyObject,
+        status = 200,
       ) => {
         const answer = await s.restAs(
           publisherA,
@@ -1202,7 +1203,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           { extraCookie: "sb-test-user=pub-a" },
         );
 
-        expect(answer.status, JSON.stringify(answer.json)).toBe(200);
+        expect(answer.status, JSON.stringify(answer.json)).toBe(status);
 
         return readRow(answer.json);
       };
@@ -1247,26 +1248,35 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           {
             menu,
             branchDigest,
+            reach = "listed",
+            status,
           }: {
             menu?: Awaited<ReturnType<CmsStack["navigation"]>>;
             branchDigest?: string;
+            reach?: "listed" | "link_only";
+            status?: number;
           } = {},
         ) =>
-          await ask("POST", "publish", {
-            siteId,
-            requestKey: randomUUID(),
-            expected: {
-              pageReleaseId: page && (await liveRelease(page.id)),
-              navigationReleaseId: menu ? await liveRelease(menu.id) : null,
+          await ask(
+            "POST",
+            "publish",
+            {
+              siteId,
+              requestKey: randomUUID(),
+              expected: {
+                pageReleaseId: page && (await liveRelease(page.id)),
+                navigationReleaseId: menu ? await liveRelease(menu.id) : null,
+              },
+              page: page && (await savedDraft(page.id)),
+              navigation: menu && {
+                docId: menu.id,
+                updatedAt: readText(menu.updatedAt),
+              },
+              branchDigest,
+              reach,
             },
-            page: page && (await savedDraft(page.id)),
-            navigation: menu && {
-              docId: menu.id,
-              updatedAt: readText(menu.updatedAt),
-            },
-            branchDigest,
-            reach: "listed",
-          });
+            status,
+          );
 
         const publishPage = async (
           title: string,
@@ -1300,14 +1310,14 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           host,
           publish,
           publishPage,
-          withdrawTo: async (page: { id: string }, target: { id: string }) =>
+          withdrawTo: async (page: { id: string }, target?: { id: string }) =>
             await ask("POST", "withdraw", {
               siteId,
               docKind: "page",
               docId: page.id,
               reason: "Season ended",
               expectedReleaseId: await liveRelease(page.id),
-              replacementReleaseId: await liveRelease(target.id),
+              replacementReleaseId: target && (await liveRelease(target.id)),
             }),
           repair: async (path: string, target: { id: string }) =>
             await ask("POST", "repair-address", {
@@ -1622,6 +1632,53 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           card: ["Camp at /camp?day=one#map"],
           menu: ["Camp at /camp", "Guide at /guide"],
         });
+      }, 60_000);
+
+      it("a menu takes the page behind a repaired address, so it refuses that page as Shared by link and leaves it out once it is withdrawn", async () => {
+        const site = await openWebsite();
+        await site.publishPage("Home");
+        await site.publishPage("Guide");
+        const camp = await site.publishPage("Camp");
+        await site.repair("/cmap", camp);
+
+        const menu = await s.navigation(A, site.siteId, [
+          { label: "Map", href: `https://${site.host}/cmap?from=menu#map` },
+          { label: "Guide", href: `https://${site.host}/guide` },
+        ]);
+
+        const refused = await site.publish(camp, {
+          menu,
+          reach: "link_only",
+          status: 400,
+        });
+
+        expect(refused.error).toBe(
+          "The page at /camp is Shared by link. Remove its link from the menu or publish the page as Listed.",
+        );
+
+        const published = await site.publish(null, { menu });
+
+        expect(
+          (await site.stored(published.navigationReleaseId)).body,
+        ).toMatchObject({
+          items: [
+            {
+              href: `https://${site.host}/camp?from=menu#map`,
+              pageId: camp.id,
+            },
+            { href: `https://${site.host}/guide` },
+          ],
+        });
+
+        const opened = async () =>
+          await site.follow(await linksIn(await site.visitorMenu()));
+
+        await expect(opened()).resolves.toEqual([
+          "Camp at /camp?from=menu#map",
+          "Guide at /guide",
+        ]);
+        await site.withdrawTo(camp);
+        await expect(opened()).resolves.toEqual(["Guide at /guide"]);
       }, 60_000);
     });
 
