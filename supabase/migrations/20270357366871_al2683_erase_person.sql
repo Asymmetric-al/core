@@ -314,6 +314,13 @@ BEGIN
 
   PERFORM 1 FROM public.parties AS p WHERE p.tenant_id = p_tenant_id AND p.id = ANY (v_parties)
     ORDER BY p.id FOR UPDATE;
+  -- Staff can record a kind until the lock is held, so the first check isn't enough.
+  -- This refusal also undoes the gift stops recorded above.
+  IF EXISTS (SELECT 1 FROM public.parties AS p
+              WHERE p.tenant_id = p_tenant_id AND p.id = ANY (v_parties)
+                AND p.party_kind IN ('household', 'org')) THEN
+    RAISE EXCEPTION 'party_is_not_a_person' USING ERRCODE = '22023';
+  END IF;
   PERFORM 1 FROM public.donors AS d WHERE d.tenant_id = p_tenant_id AND d.id = ANY (v_donors)
     ORDER BY d.id FOR NO KEY UPDATE;
   -- Gift stops precede the Party locks. Retry from the start if a merge or
