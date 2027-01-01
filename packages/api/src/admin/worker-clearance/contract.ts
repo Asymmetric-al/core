@@ -72,12 +72,17 @@ export const reviewBodySchema = z.strictObject({
 export const sensitiveReadsQuerySchema = z
   .strictObject({
     category: z.enum(["security", "care"]),
+    grantId: z.guid().nullable(),
     beforeAt: moment.nullable(),
     beforeId: z.guid().nullable(),
   })
   .refine(
     ({ beforeAt, beforeId }) => (beforeAt === null) === (beforeId === null),
     "Send both parts of the page mark.",
+  )
+  .refine(
+    ({ category, grantId }) => grantId === null || category === "security",
+    "Only security reads belong to an identity grant.",
   );
 
 export const clearanceRoleAnswerSchema = z.strictObject({
@@ -118,6 +123,8 @@ export const changedSchema = z.strictObject({ changed: z.boolean() });
 const grantType = z.enum(["requested", "break_glass"]);
 
 const queueItemSchema = z.strictObject({
+  assignment_id: z.guid().nullable(),
+  worker_label: z.string().nullable(),
   id: z.guid(),
   party_id: z.guid(),
   user_id: z.guid(),

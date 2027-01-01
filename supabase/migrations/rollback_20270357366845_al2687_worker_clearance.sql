@@ -31,7 +31,7 @@ BEGIN
 END
 $check$;
 
-DROP FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID);
+DROP FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID, UUID);
 DROP FUNCTION public.read_identity_access(UUID);
 DROP FUNCTION public.review_identity_emergency(UUID, TEXT);
 DROP FUNCTION public.end_identity_access(UUID);
@@ -137,7 +137,7 @@ $function$;
 COMMENT ON FUNCTION tenant_guard.reveal_worker_identity(UUID, UUID, TEXT) IS
   'Human command (plan 5.4 and line 1006, AL-2678 r2b1): returns a worker''s legal name, country and location and writes one worker_identity_revealed audit row holding the reason, never the values. Needs safety.restrict_publication and a reason.';
 
-DROP FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID);
+DROP FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID, UUID);
 DROP FUNCTION tenant_guard.read_identity_access(UUID, UUID);
 DROP FUNCTION tenant_guard.review_identity_emergency(UUID, UUID, TEXT);
 DROP FUNCTION tenant_guard.end_identity_access(UUID, UUID);

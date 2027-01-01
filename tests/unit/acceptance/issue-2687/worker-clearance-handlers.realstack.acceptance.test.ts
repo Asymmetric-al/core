@@ -403,6 +403,63 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("identifies the worker by the safe label and shows only openings for the chosen emergency", async () => {
+      const grant = readRowId((await emergency("finance")).answer);
+      await open("admin");
+      await open("finance");
+      await send("finance", reveal, {
+        params: party,
+        body: { reason: "Contact the consulate" },
+      });
+
+      const search = `?category=security&grantId=${grant}`;
+      const shown = await send("admin", readSensitiveReads, { search });
+
+      expect(shown).toMatchObject({
+        status: 200,
+        answer: {
+          has_more: false,
+          reads: [
+            { grant_id: grant, reason: "Contact the consulate" },
+            { grant_id: grant, reason: "Visa paperwork" },
+          ],
+        },
+      });
+      const access = await send("admin", readAccess);
+      expect(access).toMatchObject({
+        status: 200,
+        answer: {
+          queue: {
+            reviews: [
+              { assignment_id: id.wK, worker_label: "Birch", reads: 2 },
+            ],
+            live: [{ assignment_id: id.wK, worker_label: "Birch" }],
+          },
+        },
+      });
+      expect(JSON.stringify([shown.answer, access.answer])).not.toContain(
+        "Kestrel",
+      );
+      await expect(
+        send("care", readSensitiveReads, { search }),
+      ).resolves.toMatchObject({ status: 403 });
+      await expect(
+        send("admin", readSensitiveReads, {
+          search: `?category=security&grantId=${randomUUID()}`,
+        }),
+      ).resolves.toMatchObject({ status: 200, answer: { reads: [] } });
+
+      for (const invalid of [
+        `${search}&grantId=${grant}`,
+        "?category=security&grantId=no",
+        `?category=care&grantId=${grant}`,
+      ]) {
+        await expect(
+          send("admin", readSensitiveReads, { search: invalid }),
+        ).resolves.toMatchObject({ status: 422 });
+      }
+    });
+
     it("shows security reads to clearance and care reads to member care access only", async () => {
       await open("admin");
 

@@ -26950,6 +26950,7 @@ export type Database = {
           p_before_at: string | null;
           p_before_id: string | null;
           p_category: string | null;
+          p_grant_id?: string | null;
         };
         Returns: Json;
       };

@@ -1000,7 +1000,7 @@ The command-log scrub removes all historic `command_payload` values and revokes 
 
 ### Worker clearance (AL-2687)
 
-The signed-in worker identity command uses the current staff assignment. It checks the role decisions in `authz.security_clearance_roles` or a live grant for that assignment and worker in `authz.identity_access_grants`. Each opening records its basis, the caller, the record and the reason in `private.sensitive_read_audit` in the same transaction. The guard cannot update or delete a read. The review queue can be filtered by worker, and the separate audit reader checks the category on every page. See [worker identity access](../ops/worker-clearance.md) and [function grants](function-execute-grants/al-2687-worker-clearance.md).
+The signed-in worker identity command uses the current staff assignment. It checks the role decisions in `authz.security_clearance_roles` or a live grant for that assignment and worker in `authz.identity_access_grants`. Each opening records its basis, the caller, the record and the reason in `private.sensitive_read_audit` in the same transaction. The guard cannot update or delete a read. The review queue can be filtered by worker. The audit reader checks the category on every page and accepts a grant filter for security reads only. Approval, revocation and emergency review check clearance again after waiting for the grant and serialize that check with changes to the roles that confer clearance. A person can still surrender their own grant. See [worker identity access](../ops/worker-clearance.md) and [function grants](function-execute-grants/al-2687-worker-clearance.md).
 
 ### Sealed Member Care cases (AL-2899)
 

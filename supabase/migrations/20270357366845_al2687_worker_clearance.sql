@@ -859,6 +859,11 @@ BEGIN
     FROM authz.identity_access_grants AS g
    WHERE g.tenant_id = v_ctx.tenant_id AND g.id = p_grant_id
      FOR UPDATE;
+  -- A role switch may have committed while this command waited for the grant.
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+  );
+  PERFORM tenant_guard.require_security_clearance(v_ctx);
   IF private.is_same_person(v_ctx.actor_id, v_grant.user_id) THEN
     RAISE EXCEPTION 'Somebody else decides about this request'
       USING ERRCODE = '55000', HINT = 'IDENTITY_ACCESS_OWN';
@@ -1016,6 +1021,13 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'No access with that id' USING ERRCODE = 'P0002';
   END IF;
+  IF v_grant.membership_id <> v_ctx.assignment_id THEN
+    -- A role switch may have committed while this command waited for the grant.
+    PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+      pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+    );
+    PERFORM tenant_guard.require_security_clearance(v_ctx);
+  END IF;
   IF v_grant.state NOT IN ('requested', 'granted') OR v_grant.expires_at <= pg_catalog.clock_timestamp() THEN
     RETURN pg_catalog.jsonb_build_object('changed', false);
   END IF;
@@ -1077,6 +1089,11 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'No emergency access with that id' USING ERRCODE = 'P0002';
   END IF;
+  -- A role switch may have committed while this command waited for the grant.
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+  );
+  PERFORM tenant_guard.require_security_clearance(v_ctx);
   IF private.is_same_person(v_ctx.actor_id, v_grant.user_id) THEN
     RAISE EXCEPTION 'Somebody else reviews this access'
       USING ERRCODE = '55000', HINT = 'IDENTITY_ACCESS_OWN';
@@ -1160,6 +1177,9 @@ BEGIN
         SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                  'id', g.id,
                  'party_id', g.party_id,
+                 'assignment_id', worker.id,
+                 'worker_label', CASE WHEN worker.id IS NOT NULL THEN
+                   private.worker_public_name_in_tenant(g.tenant_id, worker.id) END,
                  'user_id', g.user_id,
                  'person_name', private.support_person_name(g.tenant_id, g.user_id),
                  'own', private.is_same_person(v_ctx.actor_id, g.user_id),
@@ -1185,11 +1205,19 @@ BEGIN
              ORDER BY q.requested_at, q.id
              LIMIT 200
           ) AS g
+          LEFT JOIN LATERAL (
+            SELECT m.id FROM public.missionaries AS m
+             WHERE m.tenant_id = g.tenant_id AND m.party_id = g.party_id
+             ORDER BY m.id LIMIT 1
+          ) AS worker ON true
       ),
       'live', (
         SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                  'id', g.id,
                  'party_id', g.party_id,
+                 'assignment_id', worker.id,
+                 'worker_label', CASE WHEN worker.id IS NOT NULL THEN
+                   private.worker_public_name_in_tenant(g.tenant_id, worker.id) END,
                  'user_id', g.user_id,
                  'person_name', private.support_person_name(g.tenant_id, g.user_id),
                  'own', private.is_same_person(v_ctx.actor_id, g.user_id),
@@ -1215,11 +1243,19 @@ BEGIN
              ORDER BY q.requested_at, q.id
              LIMIT 200
           ) AS g
+          LEFT JOIN LATERAL (
+            SELECT m.id FROM public.missionaries AS m
+             WHERE m.tenant_id = g.tenant_id AND m.party_id = g.party_id
+             ORDER BY m.id LIMIT 1
+          ) AS worker ON true
       ),
       'reviews', (
         SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                  'id', g.id,
                  'party_id', g.party_id,
+                 'assignment_id', worker.id,
+                 'worker_label', CASE WHEN worker.id IS NOT NULL THEN
+                   private.worker_public_name_in_tenant(g.tenant_id, worker.id) END,
                  'user_id', g.user_id,
                  'person_name', private.support_person_name(g.tenant_id, g.user_id),
                  'own', private.is_same_person(v_ctx.actor_id, g.user_id),
@@ -1245,6 +1281,11 @@ BEGIN
              ORDER BY q.requested_at, q.id
              LIMIT 200
           ) AS g
+          LEFT JOIN LATERAL (
+            SELECT m.id FROM public.missionaries AS m
+             WHERE m.tenant_id = g.tenant_id AND m.party_id = g.party_id
+             ORDER BY m.id LIMIT 1
+          ) AS worker ON true
       )
     ) END
   );
@@ -1260,7 +1301,8 @@ CREATE FUNCTION tenant_guard.read_sensitive_reads(
   p_tenant_id UUID,
   p_category TEXT,
   p_before_at TIMESTAMPTZ,
-  p_before_id UUID
+  p_before_id UUID,
+  p_grant_id UUID DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1275,6 +1317,7 @@ BEGIN
   PERFORM tenant_guard.lock_live_staff(v_ctx);
 
   IF (p_category = ANY (ARRAY['security', 'care'])) IS NOT TRUE
+     OR (p_grant_id IS NOT NULL AND p_category <> 'security')
      OR (p_before_at IS NULL) <> (p_before_id IS NULL) THEN
     RAISE EXCEPTION 'Unknown page of the record' USING ERRCODE = '22023';
   END IF;
@@ -1291,6 +1334,7 @@ BEGIN
         FROM private.sensitive_read_audit AS a
        WHERE a.tenant_id = v_ctx.tenant_id
          AND a.sensitivity_category = p_category
+         AND (p_grant_id IS NULL OR a.grant_id = p_grant_id)
          AND (p_before_at IS NULL OR (a.read_at, a.id) < (p_before_at, p_before_id))
        ORDER BY a.read_at DESC, a.id DESC
        LIMIT 51
@@ -1316,11 +1360,11 @@ BEGIN
   );
 END;
 $$;
-COMMENT ON FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID) IS
+COMMENT ON FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID, UUID) IS
   'The record of sensitive reads, newest first, 50 at a time (AL-2687): security for Security Clearance, care for care.access. Never a value that was read.';
-REVOKE ALL ON FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID)
+REVOKE ALL ON FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_sensitive_reads(UUID, TEXT, TIMESTAMPTZ, UUID, UUID) TO authenticated;
 
 CREATE OR REPLACE FUNCTION tenant_guard.reveal_worker_identity(
   p_tenant_id UUID,
@@ -1567,7 +1611,8 @@ GRANT EXECUTE ON FUNCTION public.read_identity_access(UUID) TO authenticated;
 CREATE FUNCTION public.read_sensitive_reads(
   p_category TEXT,
   p_before_at TIMESTAMPTZ,
-  p_before_id UUID
+  p_before_id UUID,
+  p_grant_id UUID DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE sql
@@ -1575,14 +1620,14 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.read_sensitive_reads(authz.current_tenant_id(), p_category, p_before_at, p_before_id);
+  SELECT tenant_guard.read_sensitive_reads(authz.current_tenant_id(), p_category, p_before_at, p_before_id, p_grant_id);
 $$;
-COMMENT ON FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID) IS
+COMMENT ON FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID, UUID) IS
   'Wrapper of tenant_guard.read_sensitive_reads for the Data API (AL-2687). Runs as the caller; EXECUTE for authenticated only.';
-ALTER FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID)
+ALTER FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.read_sensitive_reads(TEXT, TIMESTAMPTZ, UUID, UUID) TO authenticated;
 
 COMMIT;
 

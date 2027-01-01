@@ -116,6 +116,57 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it.each(["approve", "review", "revoke"] as const)(
+      "refuses to %s after the role lost clearance while waiting on the grant",
+      async (action) => {
+        const one = clearanceCalls(first, id);
+        const two = clearanceCalls(second, id);
+        await first.query("begin");
+        await one.must(one.people.admin, one.setRole("staff:hr", true));
+
+        const grant = grantId(
+          await one.must(
+            one.people.finance,
+            action === "review" ? one.emergency(id.pV) : one.request(id.pV),
+          ),
+        );
+
+        if (action === "review") {
+          await one.must(one.people.finance, one.end(grant));
+        }
+
+        await first.query("commit");
+
+        const call = {
+          approve: two.decide(grant, true),
+          review: two.review(grant),
+          revoke: two.end(grant),
+        }[action];
+
+        const result = await whileFirstHolds(
+          async () => {
+            await first.query(
+              "select id from authz.identity_access_grants where id=$1 for update",
+              [grant],
+            );
+            await one.must(one.people.admin, one.setRole("staff:hr", false));
+          },
+          () => two.ask(two.people.hr, call),
+        );
+
+        const observed = await grantRow(observer, grant);
+        await first.query("begin");
+        await one.must(one.people.admin, one.setRole("staff:hr", true));
+        await one.must(one.people.finance, one.end(grant));
+        await first.query("commit");
+        expect(result.code).toBe("42501");
+        expect(observed).toMatchObject({
+          state: action === "review" ? "revoked" : "requested",
+          reviewed_at: null,
+        });
+      },
+    );
+
     it("a membership that ends after the decision takes the access with it, and a decision after it allows nothing", async () => {
       const grant = await asked(id.pK);
       const one = clearanceCalls(first, id);
