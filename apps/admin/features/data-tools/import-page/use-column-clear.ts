@@ -5,7 +5,7 @@ import {
   MODE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import type { ClearPress } from "./column-clear";
 import { clearColumn } from "./import-api";
@@ -70,11 +70,6 @@ export function useColumnClear({
   const [waiting, setWaiting] = useState<readonly WaitingWish[]>([]);
   const [lost, setLost] = useState<readonly LostWish[]>([]);
 
-  const sent = useRef<{
-    readonly revision: number;
-    readonly failure: Error | null;
-  }>(null);
-
   const gone = waiting.filter(
     (wish) =>
       isHeld ||
@@ -127,21 +122,10 @@ export function useColumnClear({
   });
 
   useEffect(() => {
-    if (waits) {
-      sent.current = null;
-
-      return;
-    }
-
-    const isSent =
-      sent.current?.revision === view.revision &&
-      sent.current.failure === failure;
-
-    if (next !== undefined && !isSent) {
-      sent.current = { revision: view.revision, failure };
+    if (!waits && next !== undefined) {
       saveNext(next);
     }
-  }, [failure, next, view.revision, waits]);
+  }, [next, waits]);
 
   return {
     wait: (column: number) =>

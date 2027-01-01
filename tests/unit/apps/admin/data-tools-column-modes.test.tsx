@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ColumnMode } from "../../../../packages/api/src/admin/imports-migration/column-labels";
@@ -1154,6 +1160,40 @@ describe("#2575 Clear, on the Review step", () => {
     ]);
     expect(buttonsIn()).toEqual(["Don't clear", "Don't clear", "Don't clear"]);
     expect(button("Update 2 people")).toBeDefined();
+  });
+
+  it("sends the second of two quick presses only after the first is saved", async () => {
+    const after = [
+      threeClears(ADDED, OFFERED, OFFERED),
+      threeClears(ADDED, ADDED, OFFERED),
+    ];
+
+    shows(threeClears(OFFERED, OFFERED, OFFERED));
+
+    const finish = waitsForAnswer(() => {
+      const revision = 10 - after.length;
+      shows(after.shift() ?? [], { revision }, true);
+
+      return answer(saved(revision));
+    });
+
+    await openReview(server);
+    fireEvent.click(clearButton("Clear", {}, COMPANY));
+    fireEvent.click(clearButton("Clear", {}, MOBILE));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(server.askedFor("POST clear")).toHaveLength(1);
+    expect(waitsIn("Clear", MOBILE)).toBe(true);
+    await finish();
+    await finish();
+
+    expect(server.askedFor("POST clear")).toMatchObject([
+      { sent: { column: 2, action: "add", expectedRevision: 7 } },
+      { sent: { column: 3, action: "add", expectedRevision: 8 } },
+    ]);
+    expect(buttonsIn()).toEqual(["Don't clear", "Don't clear", "Clear"]);
   });
 
   it.each([

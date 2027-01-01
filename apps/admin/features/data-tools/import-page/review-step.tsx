@@ -244,7 +244,7 @@ export function ReviewStep({
   const clears = useColumnClear({
     view,
     planRevision: plan.revision,
-    waits: waits || checkWaits,
+    waits: waits || checkWaits || behind,
     isHeld,
     failure,
     sending,
