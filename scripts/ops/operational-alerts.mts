@@ -21,6 +21,7 @@ import {
   render,
 } from "./operational-alerts/decide.mts";
 import {
+  dropSupersededMail,
   newMessage,
   readDeliveries,
   sendWaiting,
@@ -185,6 +186,8 @@ async function check(config: AlertConfig, apply: boolean, tools: Tools) {
     );
   }
 
+  dropSupersededMail(state, findings);
+
   const { incidents, recoveries, notices } = decide(state, findings, {
     addresses,
     now,
@@ -264,7 +267,12 @@ async function confirm(config: AlertConfig, tools: Tools) {
 
   state.messages.push(...tests);
   await save();
-  await sendWaiting(state, channel, recipientsOf(config), save);
+  await sendWaiting(
+    { ...state, messages: tests },
+    channel,
+    recipientsOf(config),
+    save,
+  );
 
   const outcomes: Awaited<ReturnType<typeof readDeliveries>> = new Map();
 

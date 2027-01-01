@@ -605,6 +605,103 @@ describe("AL-2683: operations alerts", () => {
     expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
   });
 
+  it("never sends a refused recovery while the incident is open again, even during confirm", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    later(15 * MINUTE);
+    found = {};
+    await check();
+    capture.takeMails();
+    later(15 * MINUTE);
+    capture.answers.send = "refuse";
+    await expect(check()).resolves.toBe(2);
+    expect(capture.mails).toEqual([]);
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    capture.answers.send = "accept";
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    await check();
+
+    for (const person of [RESPONSIBLE, BACKUP]) {
+      expect(recoveriesTo(person)).toEqual([]);
+      expect(textsTo(person).join("\n")).toContain("NEW: Background work");
+    }
+
+    found = {};
+    later(15 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toEqual([]);
+    later(15 * MINUTE);
+    await check();
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toHaveLength(1);
+  });
+
+  it("rebuilds a mixed unsent digest without losing the other problem when an incident reopens", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    later(15 * MINUTE);
+    found = {};
+    await check();
+    capture.takeMails();
+    found.refund_uncertain = { count: 1, organizations: 1, since: START };
+    later(15 * MINUTE);
+    capture.answers.send = "refuse";
+    await expect(check()).resolves.toBe(2);
+    capture.answers.send = "accept";
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    later(MINUTE);
+    await check();
+
+    for (const person of [RESPONSIBLE, BACKUP]) {
+      expect(recoveriesTo(person)).toEqual([]);
+      expect(textsTo(person)).toHaveLength(1);
+      expect(textsTo(person)[0]).toContain("NEW: The result of a refund");
+      expect(textsTo(person)[0]).toContain("NEW: Background work");
+    }
+  });
+
+  it.each(["delivered", "bounced"] as const)(
+    "checks a late %s opening after a worse notice bounced before recovery",
+    async (outcome) => {
+      found.jobs_failed = { count: 1, organizations: 1, since: START };
+      await check();
+
+      const opening =
+        capture.mails.find(({ to }) => to === RESPONSIBLE)?.id ?? "";
+
+      capture.answers.delivery.set(opening, "sent");
+      capture.takeMails();
+      later(15 * MINUTE);
+      found.jobs_failed = { count: 2, organizations: 1, since: START };
+      await check();
+
+      const worse =
+        capture.mails.find(({ to }) => to === RESPONSIBLE)?.id ?? "";
+
+      capture.answers.delivery.set(worse, "bounced");
+      found = {};
+      later(15 * MINUTE);
+      await check();
+      later(15 * MINUTE);
+      await check();
+      expect(recoveriesTo(RESPONSIBLE)).toEqual([]);
+      capture.answers.delivery.set(opening, outcome);
+      later(15 * MINUTE);
+      await check();
+      later(MINUTE);
+      await expect(run("confirm")).resolves.toBe(0);
+      await check();
+      later(15 * MINUTE);
+      await check();
+      expect(recoveriesTo(RESPONSIBLE)).toHaveLength(
+        outcome === "delivered" ? 1 : 0,
+      );
+      expect(recoveriesTo(BACKUP)).toHaveLength(1);
+    },
+  );
+
   it("holds a missed recovery while the problem is open again", async () => {
     await openThenRecover();
     capture.answers.delivery.set(RESPONSIBLE, "bounced");

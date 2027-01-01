@@ -136,6 +136,17 @@ by default. Two consecutive clear results trigger recovery notices. If a
 reminder bounces, anyone who received the earlier alert still gets a recovery
 notice once their mailbox can receive mail again.
 
+The `confirm` command sends only its two test messages. The next check
+compares unsent mail with current findings before it retries. If a problem
+has returned, the check holds its recovery and rebuilds the other notices
+in that email. Messages already accepted by the provider cannot be recalled.
+
+Keep the state directory when updating. The new monitor can read earlier
+state. Older versions cannot read outstanding recoveries. For a rollback,
+stop the job, preserve the state separately and use a new empty directory
+for the old monitor. Confirm both contacts again and reconcile missed
+notices with them before resuming the schedule.
+
 A bounced message does not count as delivered. New alerts to that address
 wait an hour from the failed attempt. The next check after that hour sends
 open problems again, and recovery notices that did not arrive. A missed

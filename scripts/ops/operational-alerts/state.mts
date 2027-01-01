@@ -48,6 +48,7 @@ const contact = z.strictObject({
 const recovery = z.strictObject({
   address: digest,
   queuedAt: time.nullable(),
+  awaiting: z.array(z.uuid()).optional(),
 });
 
 const stateSchema = z.strictObject({

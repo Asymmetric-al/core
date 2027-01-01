@@ -184,10 +184,27 @@ export function decide(
         owed[role] = { address, queuedAt: null };
       }
 
+      if (incident && !owed[role]) {
+        const awaiting = state.messages
+          .filter(
+            (message) =>
+              message.role === role &&
+              message.address === address &&
+              message.queuedAt >= incident.openedAt &&
+              message.codes.includes(code),
+          )
+          .map((message) => message.id);
+
+        if (awaiting.length > 0) {
+          owed[role] = { address, queuedAt: null, awaiting };
+        }
+      }
+
       const recovery = owed[role];
 
       if (
         recovery?.address === address &&
+        !recovery.awaiting &&
         reachable.includes(role) &&
         !isWaiting(state, role, code, recovery.queuedAt)
       ) {

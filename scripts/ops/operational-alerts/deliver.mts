@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Role } from "./catalog.mts";
+import type { Findings, Role } from "./catalog.mts";
 import type { Channel } from "./channel.mts";
 import type { Addresses } from "./decide.mts";
 import type { Message, State } from "./state.mts";
@@ -32,6 +32,59 @@ function forget(state: State, { role, address, codes, queuedAt }: Message) {
     if (incident && told?.address === address && told.at <= queuedAt) {
       const { [role]: _forgotten, ...others } = incident.told;
       incident.told = others;
+    }
+  }
+}
+
+export function dropSupersededMail(state: State, findings: Findings) {
+  state.messages = state.messages.filter((message) => {
+    if (message.providerId !== null) {
+      return true;
+    }
+
+    const superseded = message.codes.some((code) => {
+      const recovery = state.recoveries[code]?.[message.role];
+      const latest = findings.get(code)?.state;
+
+      return (
+        recovery?.address === message.address &&
+        recovery.queuedAt === message.queuedAt &&
+        latest !== "off" &&
+        latest !== "clear"
+      );
+    });
+
+    if (superseded) {
+      forget(state, message);
+    }
+
+    return !superseded;
+  });
+}
+
+function settleLateOpening(
+  state: State,
+  { id, role, address, codes }: Message,
+  outcome: Outcome,
+) {
+  for (const code of codes) {
+    const { [role]: recovery, ...others } = state.recoveries[code] ?? {};
+
+    if (recovery?.address !== address || !recovery.awaiting?.includes(id)) {
+      continue;
+    }
+
+    const awaiting = recovery.awaiting.filter((pending) => pending !== id);
+
+    if (outcome === "delivered") {
+      state.recoveries[code] = {
+        ...others,
+        [role]: { address, queuedAt: null },
+      };
+    } else if (awaiting.length === 0) {
+      state.recoveries[code] = others;
+    } else {
+      recovery.awaiting = awaiting;
     }
   }
 }
@@ -106,6 +159,7 @@ export async function readDeliveries(
     }
 
     settle(state, message, outcome);
+    settleLateOpening(state, message, outcome);
     outcomes.set(message.id, outcome);
 
     if (outcome === "failed") {
