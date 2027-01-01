@@ -3,7 +3,12 @@
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useDocumentInfo, useFormModified } from "@payloadcms/ui";
+import { focusHeadingIfLost, focusOn, useFocusHandoff } from "@asym/ui/hooks";
+import {
+  useDocumentInfo,
+  useFormModified,
+  useFormProcessing,
+} from "@payloadcms/ui";
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
@@ -25,7 +30,7 @@ import {
 
 import type { AnnounceStatus } from "@asym/ui/components/primitives/status-announcer";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
-import type { FocusEvent, RefObject } from "react";
+import type { FocusEvent, Ref, RefObject } from "react";
 
 const SPOKEN_WHILE_PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
@@ -34,34 +39,23 @@ function PausedSaveNotice({
   attempt,
   isTrying,
   onTryAgain,
+  originRef,
+  ref,
 }: {
   attempt: number;
   isTrying: boolean;
   onTryAgain: () => void;
+  originRef: RefObject<HTMLElement | null>;
+  ref: Ref<HTMLDivElement>;
 }) {
-  const notice = useRef<HTMLDivElement>(null);
-  const cameFrom = useRef<HTMLElement | null>(null);
-
-  useLayoutEffect(() => {
-    const shown = notice.current;
-    const origin = cameFrom;
-
-    return () => {
-      if (shown?.contains(document.activeElement)) {
-        origin.current?.focus();
-      }
-    };
-  }, []);
-
   const rememberOrigin = ({ relatedTarget }: FocusEvent) => {
-    if (relatedTarget instanceof HTMLElement) {
-      cameFrom.current = relatedTarget;
-    }
+    originRef.current =
+      relatedTarget instanceof HTMLElement ? relatedTarget : null;
   };
 
   return (
     <div
-      ref={notice}
+      ref={ref}
       className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg"
       onFocus={rememberOrigin}
     >
@@ -180,8 +174,26 @@ export function DocumentSaveAnnouncer({
   const refusal = useWebStudioRefusalNotice();
   const closed = useWebStudioStaleRefusal();
   const stale = useStaleDocument();
+  const processing = useFormProcessing();
+  const originRef = useRef<HTMLElement | null>(null);
+  const visible = active && !refusal && !closed && !stale && status !== null;
 
-  if (!active || refusal || closed || stale || !status) {
+  const notice = useFocusHandoff((from) => {
+    if (!visible || status.outcome.kind === "paused") {
+      return true;
+    }
+
+    if (processing) {
+      return false;
+    }
+
+    return (
+      focusOn(originRef.current) ||
+      focusHeadingIfLost(from.closest("[data-web-studio-native-document]"))
+    );
+  });
+
+  if (!visible) {
     return null;
   }
 
@@ -190,6 +202,8 @@ export function DocumentSaveAnnouncer({
   if (outcome.kind === "paused" && documentId) {
     return (
       <PausedSaveNotice
+        ref={notice}
+        originRef={originRef}
         attempt={status.lastExplicit}
         isTrying={status.inFlight.size > 0}
         onTryAgain={() => askForRetry(loadedSaveKey("pages", documentId))}

@@ -14,6 +14,7 @@ import {
   field,
   asksBeforeUnload,
   failed,
+  formStatePace,
   held,
   openStudioEditor,
   payloadForm,
@@ -93,6 +94,17 @@ async function goOnline() {
   await pass(50);
 }
 
+async function saveFromRetry(button: HTMLElement) {
+  formStatePace.ms = 1500;
+  network.otherwise = saved;
+  fireEvent.keyDown(button, { key: "s", code: "KeyS", ctrlKey: true });
+  fireEvent.keyUp(button, { key: "s", code: "KeyS" });
+  await pass(500);
+  expect(button.isConnected).toBe(false);
+  expect(field("title").disabled).toBe(true);
+  expect(document.activeElement).toBe(document.body);
+}
+
 const tryNow = () =>
   screen.queryAllByRole("button", { name: "Try now", hidden: true }).at(0);
 
@@ -162,7 +174,32 @@ describe("FR-88: when a retry is sent", () => {
     expect(document.activeElement).toBe(field("title"));
   });
 
-  it("keeps the keyboard on Try again when a Save from there fails, and says so each time", async () => {
+  it.each(["still present", "gone"])(
+    "returns focus after a shortcut save from Try again with the original field %s",
+    async (origin) => {
+      await openStudioEditor();
+      network.otherwise = failed(503);
+      await typeAndWait("One");
+      await pass(3 * MINUTES);
+      const button = screen.getByRole("button", { name: "Try again" });
+      const title = field("title");
+      title.focus();
+      button.focus();
+      await saveFromRetry(button);
+
+      if (origin === "gone") {
+        title.remove();
+      }
+
+      await pass(3000);
+      expect(asksBeforeUnload()).toBe(false);
+      expect(document.activeElement).toBe(
+        origin === "gone" ? screen.getByRole("heading", { level: 1 }) : title,
+      );
+    },
+  );
+
+  it("keeps focus on Try again through repeated failures and respects a move during recovery", async () => {
     await openStudioEditor();
     network.otherwise = failed(503);
     await typeAndWait("One");
@@ -186,6 +223,13 @@ describe("FR-88: when a retry is sent", () => {
         `${PAUSED}Try again`,
       ]);
     }
+
+    await saveFromRetry(button);
+    const next = screen.getByRole("link", { name: "Another page" });
+    next.focus();
+    await pass(3000);
+    expect(field("title").disabled).toBe(false);
+    expect(document.activeElement).toBe(next);
   });
 
   it("tries once after the last marked field is corrected during a pause, then pauses again on failure", async () => {

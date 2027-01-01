@@ -395,6 +395,45 @@ async function offlineEdit(page: Page, kind: Kind, cdp: CDPSession) {
   return { field, value, heard };
 }
 
+async function saveFromRetry(page: Page, title: Locator, id: string) {
+  const matches = (url: URL) => url.pathname === `/web-studio/api/pages/${id}`;
+
+  await page.route(matches, (route) =>
+    route.request().method() === "PATCH"
+      ? route.fulfill({
+          status: 503,
+          headers: { "Retry-After": "90" },
+          json: { errors: [] },
+        })
+      : route.continue(),
+  );
+
+  await title.fill("Saved from the retry notice");
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const [reply] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          matches(new URL(response.url())) &&
+          response.request().method() === "PATCH",
+      ),
+      title.press("ControlOrMeta+s"),
+    ]);
+
+    expect(reply.status()).toBe(503);
+    await expect(title).toBeEditable();
+  }
+
+  const retry = page.getByRole("button", { name: "Try again", exact: true });
+  await expect(retry).toBeVisible();
+  await page.unroute(matches);
+  await title.focus();
+  await retry.press("ControlOrMeta+s");
+  await expect(retry).toHaveCount(0);
+  await expect(title).toBeEditable();
+  await expect(title).toBeFocused();
+}
+
 async function recover(page: Page, kind: Kind, db: Client, id: string) {
   if (kind === "menu") {
     await lengthenMenu(page);
@@ -552,6 +591,11 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   await expect(name).toBeEditable();
   await expect(name).not.toBeFocused();
   expect(await receipts(db, id)).toBe(before + 1);
+
+  if (kind === "page") {
+    await saveFromRetry(page, name, id);
+  }
+
   const closing = page.waitForEvent("close");
   await page.close({ runBeforeUnload: true });
   await closing;
