@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-1212: preparing a package of amounts owed writes the exact text that is hashed and handed over. One postgres-owned invoker, private.reimbursement_package_content, builds that text for the command and for the check that compares it, so both read the same amounts. A second, private.reimbursement_standing, computes from the stored facts where each amount owed stands. Both read only what the guard may already read, under the guard's own row security, and write nothing."
+  ],
+  "entries": [
+    "private.reimbursement_package_content(uuid,uuid,text,uuid[]) EXECUTE",
+    "private.reimbursement_standing(uuid) EXECUTE"
+  ]
+}

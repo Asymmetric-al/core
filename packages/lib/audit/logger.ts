@@ -21,6 +21,7 @@ export type AuditAction =
   | "crm_export_created"
   | "support_report_exported"
   | "receipt_file_downloaded"
+  | "reimbursement_package_downloaded"
   | "post_created"
   | "post_updated"
   | "post_deleted"
@@ -45,6 +46,7 @@ export type ExportAuditAction = Extract<
   | "crm_export_created"
   | "support_report_exported"
   | "receipt_file_downloaded"
+  | "reimbursement_package_downloaded"
 >;
 
 const NAMES_NO_BROWSER: ReadonlySet<ExportAuditAction> = new Set([

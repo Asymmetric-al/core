@@ -32,6 +32,7 @@ import {
 } from "@asym/ui/components/shadcn/sidebar";
 
 import { getNavGroups } from "./navigation-items";
+import { useExpensesOffered } from "./own-expenses-data";
 import { useSupportOffered } from "./own-support-data";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
 import { useResourcesOffered } from "./resources-offered";
@@ -63,7 +64,8 @@ export function AppSidebar({
   const support = useSupportOffered({ enabled: isMissionary });
   const guide = useStartingGuideEntry({ enabled: isMissionary });
   const checkIn = useCheckInOffered({ enabled: isMissionary });
-  const groups = getNavGroups(role, { resources, checkIn, support });
+  const expenses = useExpensesOffered({ enabled: isMissionary });
+  const groups = getNavGroups(role, { resources, checkIn, support, expenses });
   const taskCounts = knownCounts(useTaskCounts({ enabled: isMissionary }));
 
   const followRequests =

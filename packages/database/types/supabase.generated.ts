@@ -21727,6 +21727,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      close_expense_draft: {
+        Args: {
+          p_claim_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       close_monthly_follow_up: {
         Args: {
           p_item: string | null;
@@ -22867,6 +22877,17 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      decide_expense_claim: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_disposition: string | null;
+          p_note: string | null;
+          p_submission_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       decide_follower_request: {
         Args: {
@@ -26253,6 +26274,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      prepare_reimbursement_package: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_obligation_ids: string[] | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       press_protected_link: {
         Args: {
           p_existing_landing_digest: string | null;
@@ -27006,6 +27037,14 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_own_expenses: {
+        Args: {
+          p_before: string | null;
+          p_entry_only: boolean | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_own_support_accounts: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -27112,6 +27151,23 @@ export type Database = {
           worker_id: string;
         }[];
       };
+      read_reimbursement_packages: {
+        Args: {
+          p_before: string | null;
+          p_package_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_reimbursements: {
+        Args: {
+          p_before: string | null;
+          p_section: string | null;
+          p_tenant_id: string;
+          p_with_amount_id: string | null;
+        };
+        Returns: Json;
+      };
       read_remembered_mappings: {
         Args: {
           p_page: number | null;
@@ -27144,6 +27200,10 @@ export type Database = {
           p_tenant_id: string;
           p_withdrawal?: boolean | null;
         };
+        Returns: Json;
+      };
+      read_submitted_expenses: {
+        Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_support_address_review: {
@@ -27389,6 +27449,19 @@ export type Database = {
         };
         Returns: undefined;
       };
+      record_expense_card_payment: {
+        Args: {
+          p_amount_minor: number | null;
+          p_claim_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_submission_id: string | null;
+          p_tenant_id: string;
+          p_version: number | null;
+        };
+        Returns: Json;
+      };
       record_export_audit: {
         Args: {
           p_action: string | null;
@@ -27560,6 +27633,20 @@ export type Database = {
           p_attempt: number | null;
           p_op: string | null;
           p_res: Json | null;
+        };
+        Returns: Json;
+      };
+      record_reimbursement_payment: {
+        Args: {
+          p_amounts: Json | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_happened_on: string | null;
+          p_kind: string | null;
+          p_overpaid_minor: number | null;
+          p_record_id: string | null;
+          p_reference: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -27798,6 +27885,19 @@ export type Database = {
       release_link_issuance_lease: {
         Args: { p_account: string | null; p_token: string | null };
         Returns: undefined;
+      };
+      release_reimbursement_package: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_handed_on: string | null;
+          p_handed_to: string | null;
+          p_method: string | null;
+          p_package_id: string | null;
+          p_reference: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       release_sign_in: {
         Args: {
@@ -28476,6 +28576,23 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      save_expense_claim: {
+        Args: {
+          p_amount_minor: number | null;
+          p_business_purpose: string | null;
+          p_claim_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_expected_version: number | null;
+          p_incurred_on: string | null;
+          p_merchant: string | null;
+          p_paid_by_claimant: boolean | null;
+          p_support_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       save_expense_program: {
         Args: {
@@ -30139,6 +30256,16 @@ export type Database = {
       };
       stop_import_plan: {
         Args: { p_code: string | null; p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
+      submit_expense_claim: {
+        Args: {
+          p_claim_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       submit_ministry_update: {

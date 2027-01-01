@@ -538,6 +538,14 @@ const jsonArguments = {
       { kind: "fund", id: idOf(organization, "public.funds"), version: 0 },
     ],
   },
+  "record_reimbursement_payment.amounts": {
+    names: (organization) => [
+      {
+        amount_id: idOf(organization, "private.reimbursement_obligations"),
+        amount_minor: 1,
+      },
+    ],
+  },
   "update_crm_table_named_view.settings": tableLayout,
   "update_donor_portal_profile.donor_patch": {
     names: (organization) => ({

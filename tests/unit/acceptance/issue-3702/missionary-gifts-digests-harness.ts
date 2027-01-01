@@ -183,6 +183,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "pending_sealed_care_file",
   "pin_organization_fund",
   "place_accounting_login",
+  "prepare_reimbursement_package",
   "preview_posted_gift_change",
   "read_accounting_policy",
   "read_contribution_approval_policy",
