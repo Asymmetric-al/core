@@ -4650,6 +4650,197 @@
       },
       "isRLSEnabled": false
     },
+    "cms.publish_capacity_audit": {
+      "name": "publish_capacity_audit",
+      "schema": "cms",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant": {
+          "name": "tenant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "site_id": {
+          "name": "site_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "page_id": {
+          "name": "page_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "navigation_id": {
+          "name": "navigation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intent_id": {
+          "name": "intent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phase": {
+          "name": "phase",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "build": {
+          "name": "build",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "app_profile": {
+          "name": "app_profile",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "database_profile": {
+          "name": "database_profile",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "publish_capacity_intent": {
+          "name": "publish_capacity_intent",
+          "columns": [
+            {
+              "expression": "tenant",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "site_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "intent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "intent_id IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "publish_capacity_request": {
+          "name": "publish_capacity_request",
+          "columns": [
+            {
+              "expression": "tenant",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "site_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "request_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "request_key IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "publish_capacity_attempt_phase_key": {
+          "name": "publish_capacity_attempt_phase_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant", "site_id", "attempt", "phase"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "publish_capacity_audit_tenant_check": {
+          "name": "publish_capacity_audit_tenant_check",
+          "value": "tenant ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
+        },
+        "publish_capacity_audit_phase_check": {
+          "name": "publish_capacity_audit_phase_check",
+          "value": "phase IN ('started', 'intent', 'published', 'replay', 'refused', 'unknown')"
+        },
+        "publish_capacity_audit_build_check": {
+          "name": "publish_capacity_audit_build_check",
+          "value": "build ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'"
+        },
+        "publish_capacity_audit_app_profile_check": {
+          "name": "publish_capacity_audit_app_profile_check",
+          "value": "app_profile > 0"
+        },
+        "publish_capacity_audit_database_profile_check": {
+          "name": "publish_capacity_audit_database_profile_check",
+          "value": "database_profile > 0"
+        },
+        "publish_capacity_document_check": {
+          "name": "publish_capacity_document_check",
+          "value": "page_id IS NOT NULL OR navigation_id IS NOT NULL"
+        },
+        "publish_capacity_intent_check": {
+          "name": "publish_capacity_intent_check",
+          "value": "phase NOT IN ('intent', 'published', 'replay') OR intent_id IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "cms.library_folder_audit": {
       "name": "library_folder_audit",
       "schema": "cms",
@@ -4742,6 +4933,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "position": {
+          "name": "position",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4751,6 +4948,40 @@
         }
       },
       "indexes": {
+        "library_folder_latest": {
+          "name": "library_folder_latest",
+          "columns": [
+            {
+              "expression": "tenant",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "site_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "locale",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "first"
+            }
+          ],
+          "isUnique": true,
+          "where": "position IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "library_folder_audit_scope_idx": {
           "name": "library_folder_audit_scope_idx",
           "columns": [
@@ -4881,6 +5112,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "8c8bf4f7-9927-49ca-8806-24c0d2d79f9c",
+  "id": "8d6bbf0c-3a8a-4752-a284-b3da731a0917",
   "prevId": "00000000-0000-0000-0000-000000000000"
 }

@@ -1,6 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
 import net from "node:net";
+import path from "node:path";
 
 import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import type { Payload } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
@@ -73,6 +76,43 @@ describe("Payload PostgreSQL schema", () => {
     expect(payload.collections).not.toHaveProperty("save_receipts");
     expect(payload.db.tables.library_folder_audit).toBeDefined();
     expect(payload.collections).not.toHaveProperty("library_folder_audit");
+  });
+
+  it("needs no migration in either direction between the newest snapshot and the declared schema", async () => {
+    const directory = path.resolve(
+      import.meta.dirname,
+      "../../../apps/admin/src/migrations",
+    );
+
+    const latest = readdirSync(directory)
+      .filter((name) => name.endsWith(".json"))
+      .sort()
+      .at(-1);
+
+    assert.isDefined(latest);
+
+    const { generateDrizzleJson, generateMigration } =
+      await payload.db.requireDrizzleKit();
+
+    const postgresSnapshot = z.looseObject({
+      dialect: z.literal("postgresql"),
+      version: z.string(),
+      tables: z.record(z.string(), z.unknown()),
+    });
+
+    const declared = postgresSnapshot.parse(
+      await generateDrizzleJson(payload.db.schema),
+    );
+
+    const snapshot = postgresSnapshot.parse(
+      JSON.parse(readFileSync(path.join(directory, latest), "utf-8")),
+    );
+
+    const up = await generateMigration(snapshot, declared);
+    const down = await generateMigration(declared, snapshot);
+    expect({ up, down }).toEqual({ up: [], down: [] });
+    expect(connect).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("declares the private publication evidence and the folder audit sequence", async () => {
