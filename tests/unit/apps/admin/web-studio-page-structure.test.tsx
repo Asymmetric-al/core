@@ -1476,6 +1476,44 @@ describe("PageStructureList", () => {
     ).toBeTruthy();
   });
 
+  it("announces matching choices and focuses the first new choice on the last batch", async () => {
+    const pages = Array.from({ length: 102 }, (_, i) => ({
+      ...TEAM_PAGE,
+      parentPage: null,
+      id: `p-${i}`,
+      slug: `page-${i}`,
+      title: `Page ${String(i).padStart(3, "0")}`,
+    }));
+
+    render(
+      <PageStructureList
+        pages={pages}
+        positions={new Map()}
+        onMovePage={vi.fn<() => void>()}
+        onReorder={vi.fn<() => void>()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Actions for Page 000" }),
+    );
+    const menu = within(await screen.findByRole("menu"));
+    fireEvent.click(menu.getByRole("menuitem", { name: "Move after…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const input = dialog.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "Page 100" } });
+    expect(dialog.getByRole("status").textContent).toBe("1 page found");
+    fireEvent.change(input, { target: { value: "Page" } });
+    expect(dialog.getByRole("status").textContent).toBe("101 pages found");
+    const more = dialog.getByRole("button", { name: "Show more pages" });
+    more.focus();
+    fireEvent.click(more);
+    expect(document.activeElement).toBe(
+      dialog.getByRole("button", { name: /Page 101/ }),
+    );
+    expect(more.isConnected).toBe(false);
+  });
+
   it("renders a nested list with expand/collapse buttons, addresses, and row actions", async () => {
     const onMovePage = vi.fn<() => void>();
     const onReorder = vi.fn<() => void>();

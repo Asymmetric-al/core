@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { matchesQuery } from "../shared/page-tree-model";
 import type { PageTreeNode } from "../shared/page-tree-model";
@@ -34,6 +34,7 @@ export function PagePositionDialog({
 }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const firstNew = useRef<HTMLButtonElement>(null);
   const needle = search.trim().toLowerCase();
   const index = siblings.findIndex((sibling) => sibling.id === page.id);
   const unchanged = siblings[placement === "before" ? index + 1 : index - 1];
@@ -42,6 +43,12 @@ export function PagePositionDialog({
     (sibling) =>
       sibling.id !== page.id && matchesQuery(sibling, sibling.address, needle),
   );
+
+  useLayoutEffect(() => {
+    if (limit > PAGE_SIZE) {
+      firstNew.current?.focus();
+    }
+  }, [limit]);
 
   return (
     <Dialog
@@ -79,13 +86,15 @@ export function PagePositionDialog({
           }}
         />
         <div className="flex min-w-0 flex-col gap-1">
-          {choices.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No matching titles or draft addresses
-            </p>
-          ) : null}
-          {choices.slice(0, limit).map((sibling) => (
+          <p role="status" className="text-sm text-muted-foreground">
+            {choices.length === 0
+              ? "No matching titles or draft addresses"
+              : `${choices.length} ${choices.length === 1 ? "page" : "pages"} found`}
+          </p>
+          {choices.slice(0, limit).map((sibling, offset) => (
             <Button
+              ref={offset === limit - PAGE_SIZE ? firstNew : undefined}
+              focusableWhenDisabled
               type="button"
               key={sibling.id}
               variant="outline"

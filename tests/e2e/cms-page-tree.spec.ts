@@ -1040,6 +1040,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         "Search by title or draft address",
       );
       await position.getByRole("searchbox").fill(parentTitle);
+      await expect(position.getByRole("status")).toHaveText("1 page found");
       await position
         .getByRole("button", { name: new RegExp(parentTitle) })
         .press("Enter");
