@@ -1296,7 +1296,8 @@ Support accepts mail even when the sender line lacks one clear address. It
 shows the line as plain text, matches no person and refuses a reply with
 `sender_unreadable`, even if the message has a Reply-To address. This includes
 multiple senders, the placeholder `unknown@example.invalid`, control characters
-and direction marks. A quoted or encoded display name can still be valid.
+and direction marks. A missing sender appears as **No name given**. A quoted
+or encoded display name can still be valid.
 
 Migration `20270357366845` counts a failed delivery only after the worker has
 the locks it needs. A timeout, cancellation, deadlock, serialization failure,
@@ -1304,12 +1305,17 @@ lost connection or resource failure goes back to the caller without spending
 an attempt. After five failed deliveries the run list shows **On hold** with
 the reason `not_delivered` and asks the administrator to contact the sender.
 Replaying the message leaves it there. Logs record only the database error code
-and any constraint name.
+and any constraint name. If the first routing run for signed mail exhausts
+its retries before it can make a custody row, the failure record leaves the
+message waiting for the schedule. Lock waits still cost no delivery attempts.
 
 Every 30 minutes the schedule checks up to 200 addresses, 200 messages needing
 fresh proof and 200 older reviews per call. Organizations take turns. The
-database records when it last checked each address or message so the longest
-waiting ones come first. Activating an address or releasing older mail also
+database records separate turns for checking an address and offering a
+message. A message that times out gives others a turn on the next run.
+The worker follows the address cursor even on an empty page, until every
+address has had a turn or the 30 seconds run out. Activating an address or
+releasing older mail also
 requests a Support run through `support/mail-release.requested`. If that event
 gets lost, the regular schedule still runs.
 
@@ -1323,8 +1329,10 @@ constraint aborts a delivery still open at the deadline with `40001`.
 At the cutoff the run list shows **Expired** and delivery closes, even if
 cleanup is late. The schedule clears the stored text, sender, recipients,
 subject and headers in batches of up to 1,000. It skips a locked message or
-custody row and tries it again on a later pass. Pausing an organization does
-not stop cleanup.
+custody row and tries it again on a later pass. Pausing an organization or
+removing its connection does not stop cleanup. Signed messages that never
+reached routing also expire unless they are already in Support or in an open
+review. A late fetch cannot restore cleared text or reply headers.
 
 Older mail in human routing review has no automatic deadline while under
 review. If delivery fails five times after release, the original receipt sets

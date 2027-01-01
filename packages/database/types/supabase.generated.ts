@@ -29910,6 +29910,14 @@ export type Database = {
         Args: { p_asked: string[] | null; p_limit: number | null };
         Returns: Json;
       };
+      support_mail_page: {
+        Args: {
+          p_asked: string[] | null;
+          p_limit: number | null;
+          p_since?: string | null;
+        };
+        Returns: Json;
+      };
       support_member_names: {
         Args: { p_profile_ids: string[] | null; p_tenant_id: string };
         Returns: {

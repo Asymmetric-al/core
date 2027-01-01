@@ -110,7 +110,7 @@ const ORGANIZATION_ALONE = {
     "the replay after a restore, for the database's owner alone; takes the organization before every other shared row",
   "private.set_tenant_deductibility_default(uuid,text)":
     "takes the organization's queue through private.lock_tenant",
-  "private.support_mail_places()":
+  "private.support_mail_places(timestamp with time zone)":
     "reads whether the organization is active and locks only the oldest held row for each address (FOR UPDATE OF c)",
   "public.crm_duplicate_scans_due(integer)":
     "only the scan rows are locked for update, to rotate the next offer",
@@ -120,7 +120,7 @@ const ORGANIZATION_ALONE = {
     "the service job reads whether the organization is active and locks only the message and its custody row",
   "public.mail_receiving_due(text,integer)":
     "the receiving job, for the service key alone; it reads whether the organization is active and locks only receiving rows and messages (FOR UPDATE OF)",
-  "public.support_mail_due(integer,uuid[])":
+  "public.support_mail_page(integer,uuid[],timestamp with time zone)":
     "the mail schedule, for the service key alone; it reads whether the organization is active and locks only kept mail and reviews (FOR UPDATE OF)",
 };
 

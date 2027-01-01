@@ -27,7 +27,8 @@ import { addressOwners } from "./support-address-owners";
 import type { AddressOwners } from "./support-address-owners";
 import { supportDesks } from "./support-desk-harness";
 import type { Desk } from "./support-desk-harness";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
+import { dispatchClient } from "./wp8b-3-inbound-transport";
+import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -55,6 +56,12 @@ describe.skipIf(!ADMIN_URL)(
 
     const address = () => `care@${domain}`;
     const getsAnInbox = () => savedRoute("recipient", address(), desk.inbox);
+
+    const expired = {
+      status: "kept",
+      reason:
+        "The message expired 14 days after first receipt. Support can no longer take it in.",
+    };
 
     const take = (mail: string) =>
       rowsOf("SELECT public.support_take_inbound_mail($1, $2) AS answer", [
@@ -176,6 +183,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("mail whose sender is no address", () => {
       it.each([
         ["a word", "nobody"],
+        ["no sender", "unknown@example.invalid"],
         ["an empty pair of brackets", "<>"],
         ["a name without an address", "Jane Doe <jane>"],
         ["an address only in the name", '"jane@writer.example" <jane>'],
@@ -210,9 +218,9 @@ describe.skipIf(!ADMIN_URL)(
           {
             inbox: desk.inbox,
             email: "unknown@example.invalid",
-            name: from,
+            name: from === "unknown@example.invalid" ? null : from,
             person: null,
-            author: from,
+            author: from === "unknown@example.invalid" ? "No name given" : from,
           },
         ]);
         await expect(
@@ -256,9 +264,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("mail that cannot be delivered", () => {
-      it("does not spend a try waiting for the settings lock", async () => {
-        const mail = await waits();
-        await getsAnInbox();
+      async function missesSettingsLock(mail: string) {
         await whileLocked(
           "SELECT pg_advisory_xact_lock(hashtextextended('support_settings:' || $1::text, 0))",
           desk.tenant,
@@ -276,6 +282,48 @@ describe.skipIf(!ADMIN_URL)(
             }
           },
         );
+      }
+
+      it("empties only unclaimed signed mail after five missed locks", async () => {
+        const mail = await arrives({ at: address() });
+        const older = await arrives();
+        const pending = await arrives();
+        const delivered = await arrives({ to: [address()] });
+        await getsAnInbox();
+        await route(delivered);
+        await expect(inboxOf(delivered)).resolves.toHaveLength(1);
+        await db.query(
+          "INSERT INTO public.support_inbound_routing_reviews (tenant_id, inbound_email_id, reason) VALUES ($1,$2,'ambiguous')",
+          [desk.tenant, pending],
+        );
+        await db.query(
+          "UPDATE public.email_inbound_messages SET received_via_connection = id <> $1 WHERE id = ANY($2)",
+          [older, [mail, older, pending, delivered]],
+        );
+        await missesSettingsLock(mail);
+        await expect(keptOf(mail)).resolves.toBeUndefined();
+        await db.query(
+          "UPDATE public.email_inbound_messages SET received_at = now() - interval '337 hours' WHERE id = ANY($1)",
+          [[mail, older, pending, delivered]],
+        );
+        await expect(expireSupportMail(worker)).resolves.toBe(1);
+        await expect(keptOf(mail)).resolves.toMatchObject({
+          state: "expired",
+          emptied: true,
+          text: null,
+        });
+        await expect(
+          rowsOf(
+            "SELECT count(*)::integer AS intact FROM public.email_inbound_messages WHERE id = ANY($1) AND parsed_text IS NOT NULL",
+            [[older, pending, delivered]],
+          ),
+        ).resolves.toEqual([{ intact: 3 }]);
+      });
+
+      it("does not spend a try waiting for the settings lock", async () => {
+        const mail = await waits();
+        await getsAnInbox();
+        await missesSettingsLock(mail);
         await expect(
           rowsOf(
             "SELECT tries FROM private.support_address_mail WHERE inbound_email_id = $1",
@@ -370,6 +418,7 @@ describe.skipIf(!ADMIN_URL)(
         await getsAnInbox();
         await expect(runs(1)).resolves.toStrictEqual([1]);
         await agedBy(337, mail);
+        await expect(route(mail)).resolves.toMatchObject(expired);
         await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
           asked: 0,
         });
@@ -386,8 +435,9 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await agedBy(336, mail);
         await expect(take(mail)).resolves.toMatchObject([
-          { answer: { outcome: "kept" } },
+          { answer: { outcome: "kept", state: "expired" } },
         ]);
+        await expect(route(mail)).resolves.toMatchObject(expired);
         await expect(inboxOf(mail)).resolves.toStrictEqual([]);
         await expect(expireSupportMail(worker)).resolves.toBe(1);
       });
@@ -429,7 +479,7 @@ describe.skipIf(!ADMIN_URL)(
           received: new Date(Date.now() - 336 * 3_600_000),
         });
 
-        await expect(route(mail)).resolves.toMatchObject({ status: "kept" });
+        await expect(route(mail)).resolves.toMatchObject(expired);
         await expect(inboxOf(mail)).resolves.toStrictEqual([]);
         await expect(expireSupportMail(worker)).resolves.toBe(1);
       });
@@ -518,6 +568,82 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("much mail at once", () => {
+      it("offers a newer message first after four older ones use up the run", async () => {
+        const messages = [];
+
+        for (let n = 0; n < 5; n += 1) {
+          desk = await newDesk(n.toString());
+          domain = `${randomUUID().slice(0, 8)}.harbor.example`;
+          await owners.connects(desk.tenant, {
+            domains: { [domain]: "ready" },
+          });
+          messages.push(
+            await waits({ received: new Date(Date.now() - (5 - n) * 60_000) }),
+          );
+          await getsAnInbox();
+        }
+
+        const first = async () =>
+          (
+            await rowsOf(
+              "SELECT public.support_mail_due(100, NULL) -> 0 ->> 'inboundEmailId' AS id",
+            )
+          )[0]?.id;
+
+        await expect(first()).resolves.toBe(messages[0]);
+        await expect(first()).resolves.toBe(messages[4]);
+        await releaseDueSupportMail(worker);
+      });
+
+      it("saves the turn of an address whose message did not fit", async () => {
+        const one = await waits({ received: new Date(Date.now() - 60_000) });
+        const other = `second@${domain}`;
+        const two = await waits({ at: other });
+        await getsAnInbox();
+        await savedRoute("recipient", other, desk.inbox);
+
+        const first = async () =>
+          (
+            await rowsOf(
+              "SELECT public.support_mail_due(1, NULL) -> 0 ->> 'inboundEmailId' AS id",
+            )
+          )[0]?.id;
+
+        await expect(first()).resolves.toBe(one);
+        await expect(first()).resolves.toBe(two);
+        await releaseDueSupportMail(worker);
+      });
+
+      it("stops at the time limit even when there are more empty pages", async () => {
+        const started = Date.now();
+        const clock = vi.spyOn(Date, "now").mockReturnValue(started);
+
+        const page = vi
+          .fn<ReturnType<typeof serviceClient>["rpc"]>()
+          .mockRejectedValue(new Error("Another page after the deadline"))
+          .mockImplementationOnce(async () => {
+            clock.mockReturnValue(started + 30_000);
+
+            return {
+              data: { messages: [], next: new Date(started).toISOString() },
+              error: null,
+            };
+          });
+
+        const client = dispatchClient({
+          ...serviceClient(ADMIN_URL),
+          rpc: page,
+        });
+
+        await expect(releaseDueSupportMail(client)).resolves.toEqual({
+          asked: 0,
+          delivered: 0,
+          failed: 0,
+          finished: false,
+        });
+        expect(page).toHaveBeenCalledOnce();
+      });
+
       it.each(["organizations", "addresses"])(
         "delivers on the third call behind 450 pending %s",
         async (group) => {
@@ -554,6 +680,8 @@ describe.skipIf(!ADMIN_URL)(
                 SELECT tenant_id, id, 'held', 'in_setup', address, id, now() - interval '1 hour', 'provider',
                        now() + interval '335 hours', now() - interval '1 hour' FROM pending`);
 
+            await db.query("SAVEPOINT before_turns");
+
             const due = () =>
               rowsOf("SELECT public.support_mail_due(100, NULL) AS due");
 
@@ -567,9 +695,44 @@ describe.skipIf(!ADMIN_URL)(
                 "SELECT calls::int FROM pg_stat_xact_user_functions WHERE funcname = 'support_address_inbox'",
               ),
             ).resolves.toMatchObject([{ calls: 600 }]);
-            await expect(take(mail)).resolves.toMatchObject([
-              { answer: { outcome: "routed" } },
-            ]);
+            await db.query("ROLLBACK TO before_turns");
+            const service = serviceClient(ADMIN_URL);
+
+            const inTransaction = dispatchClient({
+              ...service,
+              rpc: async (name, params) => {
+                const args = readRow(params);
+
+                if (name === "support_mail_page") {
+                  const [row] = await rowsOf(
+                    "SELECT public.support_mail_page($1, $2, $3) AS due",
+                    [args.p_limit, args.p_asked, args.p_since],
+                  );
+
+                  return { data: row?.due ?? null, error: null };
+                }
+
+                if (
+                  name === "support_take_inbound_mail" &&
+                  args.p_inbound_email_id === mail
+                ) {
+                  return {
+                    data: (await take(mail))[0]?.answer ?? null,
+                    error: null,
+                  };
+                }
+
+                return await service.rpc(name, args);
+              },
+            });
+
+            await expect(
+              releaseDueSupportMail(inTransaction),
+            ).resolves.toMatchObject({
+              delivered: 1,
+              asked: 1,
+              finished: true,
+            });
             await expect(inboxOf(mail)).resolves.toMatchObject([
               { inbox: desk.inbox },
             ]);

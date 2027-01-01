@@ -134,7 +134,8 @@ BEGIN
 END;
 $held$;
 
-DROP FUNCTION private.support_mail_places();
+DROP FUNCTION public.support_mail_page(integer, uuid[], timestamptz);
+DROP FUNCTION private.support_mail_places(timestamptz);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -146,6 +147,22 @@ DECLARE
 BEGIN
   FOR v_edit IN
     SELECT * FROM (VALUES
+      ('tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)'::pg_catalog.regprocedure,
+       $old$'name', COALESCE(p_from_name, p_from_address)$old$,
+       $new$'name', COALESCE(p_from_name, NULLIF(p_from_address, 'unknown@example.invalid'), 'No name given')$new$),
+      ('tenant_guard.inbound_email_record_routing_failure(uuid,uuid,uuid)'::pg_catalog.regprocedure,
+       $old$  UPDATE public.email_inbound_messages SET routing_failure_dispatch_id = request.id$old$,
+       $new$  IF mail.received_via_connection THEN
+    INSERT INTO private.support_address_mail (
+      tenant_id, inbound_email_id, state, reason, received_at, receipt, expires_at)
+    VALUES (mail.tenant_id, mail.id, 'waiting', 'delivery_failed',
+            COALESCE(mail.received_at, mail.created_at),
+            CASE WHEN mail.received_at IS NULL THEN 'platform' ELSE 'provider' END,
+            LEAST(mail.received_at, mail.created_at) + interval '336 hours')
+    ON CONFLICT (tenant_id, inbound_email_id) DO NOTHING;
+  END IF;
+
+  UPDATE public.email_inbound_messages SET routing_failure_dispatch_id = request.id$new$),
       ('tenant_guard.read_support_address_review(uuid,uuid)'::pg_catalog.regprocedure,
        $old$c.tenant_id = v_ctx.tenant_id AND c.state = 'held'$old$,
        $new$c.tenant_id = v_ctx.tenant_id AND c.state = 'held' AND c.expires_at > pg_catalog.clock_timestamp()$new$),
@@ -353,7 +370,9 @@ BEGIN
       'tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)'::pg_catalog.regprocedure),
     $added$
   IF NOT private.mail_sender_is_readable(p_from_address) THEN
-    p_from_name := COALESCE(p_from_name, NULLIF(pg_catalog.btrim(p_from_address), ''));
+    IF pg_catalog.lower(pg_catalog.btrim(p_from_address)) <> 'unknown@example.invalid' THEN
+      p_from_name := COALESCE(p_from_name, NULLIF(pg_catalog.btrim(p_from_address), ''));
+    END IF;
     p_from_address := 'unknown@example.invalid';
   END IF;
 $added$, '');
@@ -374,13 +393,15 @@ $sender$;
 DROP FUNCTION private.support_delivery_failed(uuid, uuid);
 DROP FUNCTION private.mail_sender_is_readable(text);
 
+DROP TRIGGER keep_expired_support_mail_empty ON public.email_inbound_messages;
+DROP FUNCTION private.keep_expired_support_mail_empty();
 DROP TRIGGER support_mail_delivery_deadline ON private.support_address_mail;
 DROP FUNCTION private.check_support_mail_deadline();
 COMMENT ON TABLE private.support_address_mail IS
   'AL-1806: what became of a message that came through the signed address of an organization, or that is test mail of a setup. confirmation is the message with which a mail service asks to confirm a forwarding. The row never holds a word of the message. setup_id and generation are the setup its address belonged to when it was first judged. receipt says whose clock received_at is. expires_at is 14 days after Asym first stored the message and never changes. receiving_address is never taken back: when the proof of it stops counting, only the reason changes.';
 DROP INDEX private.support_address_mail_looks;
 DROP INDEX private.support_address_mail_ends;
-ALTER TABLE private.support_address_mail DROP COLUMN tries, DROP COLUMN looked_at, DROP COLUMN address_looked_at;
+ALTER TABLE private.support_address_mail DROP COLUMN tries, DROP COLUMN looked_at, DROP COLUMN address_looked_at, DROP COLUMN offered_at;
 ALTER TABLE public.support_inbound_routing_reviews DROP COLUMN delivery_tries, DROP COLUMN looked_at;
 
 NOTIFY pgrst, 'reload schema';

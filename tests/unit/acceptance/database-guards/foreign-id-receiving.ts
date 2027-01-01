@@ -48,7 +48,7 @@ const askedAt = () => new Date(Date.now() - 1000).toISOString();
 export const RECEIVING_CROSS_ORGANIZATION = {
   "public.expire_support_mail(integer)": {
     touches:
-      "Updates private.support_address_mail rows past expires_at and empties their public.email_inbound_messages across all organizations",
+      "Records overdue signed mail that has no custody, delivery or pending review and empties eligible public.email_inbound_messages across all organizations",
     whyCallerCannotChoose:
       "Takes only p_limit (integer); ends expired messages in turns of the organizations with no organization or row argument",
   },
@@ -64,6 +64,13 @@ export const RECEIVING_CROSS_ORGANIZATION = {
     whyCallerCannotChoose:
       "p_after is only the page cursor (the last secret ID of the page before); p_limit (integer) is the page size",
     allowedUuidOrTenantArgs: ["p_after"],
+  },
+  "public.support_mail_page(integer, uuid[], timestamp with time zone)": {
+    touches:
+      "Marks turns in private.support_address_mail and public.support_inbound_routing_reviews and returns due message and organization IDs for active organizations",
+    whyCallerCannotChoose:
+      "The limit and time cursor bound the scan. p_asked excludes messages already tried. No argument selects a tenant or message.",
+    allowedUuidOrTenantArgs: ["p_asked"],
   },
   "public.support_mail_due(integer, uuid[])": {
     touches:

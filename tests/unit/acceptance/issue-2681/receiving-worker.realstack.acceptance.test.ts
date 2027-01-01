@@ -21,7 +21,14 @@ import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
 } from "../../../../packages/api/src/email/inbound-delivery";
-import { routeReadyInboundEmail } from "../../../../packages/api/src/workflows/adapters/inbound-email";
+import {
+  expireSupportMail,
+  releaseDueSupportMail,
+} from "../../../../packages/api/src/admin/support-hub/address-mail";
+import {
+  recordInboundProcessingFailure,
+  routeReadyInboundEmail,
+} from "../../../../packages/api/src/workflows/adapters/inbound-email";
 import type {
   WorkflowDispatchInput,
   WorkflowDispatchResult,
@@ -273,6 +280,47 @@ describe.skipIf(!ADMIN_URL)(
 
       return readRow(rows[0]);
     };
+
+    async function custody(message: string) {
+      const { rows } = await db.query(
+        `SELECT m.from_email AS sender, m.subject, m.to_recipients AS recipients, m.parsed_text AS words, m.payload,
+                c.state, c.tries, c.emptied_at IS NOT NULL AS emptied,
+                c.expires_at = least(m.received_at, m.created_at) + interval '336 hours' AS original_limit
+           FROM public.email_inbound_messages m
+           LEFT JOIN private.support_address_mail c ON c.tenant_id = m.tenant_id AND c.inbound_email_id = m.id
+          WHERE m.resend_email_id = $1`,
+        [message],
+      );
+
+      return readRow(rows[0]);
+    }
+
+    async function expiresWithoutRouting(message: string) {
+      const client = createFakeSupabaseClient(databaseTransport);
+
+      await expect(custody(message)).resolves.toMatchObject({
+        state: null,
+        sender: "ana@person.example",
+        subject: "A question",
+      });
+      await expect(expireSupportMail(client)).resolves.toBe(0);
+      await db.query(
+        "UPDATE public.email_inbound_messages SET received_at = now() - interval '337 hours' WHERE resend_email_id = $1",
+        [message],
+      );
+      await expect(expireSupportMail(client)).resolves.toBe(1);
+      await expect(custody(message)).resolves.toMatchObject({
+        state: "expired",
+        emptied: true,
+        original_limit: true,
+        sender: "unknown@example.invalid",
+        recipients: [],
+        subject: null,
+        words: null,
+        payload: {},
+      });
+      await expect(expireSupportMail(client)).resolves.toBe(0);
+    }
 
     const conversationsOf = async (message: string) => {
       const { rows } = await db.query(
@@ -579,6 +627,92 @@ describe.skipIf(!ADMIN_URL)(
       await expect(unlinked()).resolves.toEqual([]);
     });
 
+    it("clears a signed message received during suspension", async () => {
+      await setStatus("suspended");
+
+      const message = await arrive();
+
+      expect(dispatch).not.toHaveBeenCalled();
+      await expiresWithoutRouting(message);
+      await setStatus("active");
+      await handOverAgain(readText((await rowOf(message)).id), message);
+      await work();
+      await expect(custody(message)).resolves.toMatchObject({
+        state: "expired",
+        words: null,
+        emptied: true,
+      });
+    });
+
+    it("clears the words when the organization is suspended after reading", async () => {
+      const message = await arrive();
+      const send = globalThis.fetch;
+
+      vi.stubGlobal(
+        "fetch",
+        async (input: string | URL, init?: RequestInit) => {
+          const response = await send(input, init);
+
+          if (
+            new Request(input, init).url.endsWith(
+              "/inbound_email_record_dispatch_reply_body",
+            )
+          ) {
+            await setStatus("suspended");
+          }
+
+          return response;
+        },
+      );
+      await expect(work()).resolves.toEqual({ held: true });
+      await expect(rowOf(message)).resolves.toMatchObject({
+        words: "May I ask something?",
+      });
+      await expiresWithoutRouting(message);
+    });
+
+    it("leaves the first failed signed dispatch for the mail schedule", async () => {
+      const message = await arrive();
+      const send = globalThis.fetch;
+
+      vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) =>
+        new Request(input, init).url.endsWith("/support_take_inbound_mail")
+          ? Response.json(
+              { code: "55P03", message: "settings busy" },
+              { status: 400 },
+            )
+          : await send(input, init),
+      );
+      await expect(work(LAST_TRY)).resolves.toBe("inbound_routing_failed");
+
+      const { rows } = await db.query(
+        "SELECT id, initial_dispatch_request_id AS request FROM public.email_inbound_messages WHERE resend_email_id = $1",
+        [message],
+      );
+
+      const row = readRow(rows[0]);
+      const client = createFakeSupabaseClient(databaseTransport);
+
+      await recordInboundProcessingFailure(
+        client,
+        {
+          tenantId: id.TA,
+          inboundEmailRowId: readText(row.id),
+          dispatchRequestId: readText(row.request),
+        },
+        "inbound_routing_failed",
+      );
+      await expect(custody(message)).resolves.toMatchObject({
+        state: "waiting",
+        tries: 0,
+        original_limit: true,
+      });
+      await expect(releaseDueSupportMail(client)).resolves.toMatchObject({
+        delivered: 1,
+      });
+      await expect(conversationsOf(message)).resolves.toHaveLength(1);
+    });
+
     it("says that a message cannot be read any more once receiving was removed", async () => {
       const message = await arrive();
       await change("remove");
@@ -590,6 +724,7 @@ describe.skipIf(!ADMIN_URL)(
         attempts: 1,
       });
       expect(used).toEqual([]);
+      await expiresWithoutRouting(message);
     });
 
     it("stops using a key that Resend refuses, and tells the administrators", async () => {

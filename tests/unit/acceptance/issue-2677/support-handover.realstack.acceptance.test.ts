@@ -74,12 +74,11 @@ const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
 const REPLIES = "20270357366781_al1743_support_reply.sql";
 
-const AFTER_REPLIES = [
+const COVER = [
   "20270357366795_al1668_support_cover.sql",
   "20270357366796_al1835_recorded_requests.sql",
   "20270357366798_al1668_unassigned_conversations.sql",
   "20270357366811_al1668_cover_refuses_first.sql",
-  ...RECEIVING_NEWEST_FIRST.toReversed(),
 ];
 
 const undoing = (files: readonly string[]) =>
@@ -106,9 +105,9 @@ async function reapplyDispatch(db: Client) {
 }
 
 async function rollBackLaterMigrations(db: Client) {
+  await db.query(undoing(RECEIVING_NEWEST_FIRST.toReversed()));
   await db.query(laterWorkflowReaders.back);
-
-  await db.query(undoing([REPLIES, ...AFTER_REPLIES]));
+  await db.query(undoing([REPLIES, ...COVER]));
   await db.query(migrationBody(`supabase/migrations/rollback_${CASE_FILES}`));
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`));
 }
@@ -2824,7 +2823,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint later_applied");
         await db.query(
           undoing(
-            [REPLIES, ...AFTER_REPLIES].filter((file) => file !== SAVED_ROUTES),
+            [REPLIES, ...COVER, ...RECEIVING_NEWEST_FIRST.toReversed()].filter(
+              (file) => file !== SAVED_ROUTES,
+            ),
           ),
         );
         await db.query("savepoint saved_routes_applied");
@@ -2869,11 +2870,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
 
-        for (const file of AFTER_REPLIES) {
+        for (const file of COVER) {
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 
         await db.query(laterWorkflowReaders.forward);
+
+        for (const file of RECEIVING_NEWEST_FIRST.toReversed()) {
+          await db.query(migrationBody(`supabase/migrations/${file}`));
+        }
+
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");

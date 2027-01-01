@@ -13,9 +13,10 @@ const RELEASE_MS = 30_000;
 const EXPIRY_LIMIT = 1000;
 const EXPIRY_MS = 10_000;
 
-const dueMailSchema = z.array(
-  z.object({ tenantId: z.guid(), inboundEmailId: z.guid() }),
-);
+const mailPageSchema = z.object({
+  messages: z.array(z.object({ tenantId: z.guid(), inboundEmailId: z.guid() })),
+  next: z.string().nullable(),
+});
 
 export async function readHeldSupportMail({
   session,
@@ -28,23 +29,41 @@ export async function readHeldSupportMail({
   );
 }
 
-async function* dueSupportMail(client: AdminSupabaseClient, pageSize: number) {
+async function* dueSupportMail(
+  client: AdminSupabaseClient,
+  pageSize: number,
+  endsAt: number,
+) {
   const asked: string[] = [];
-  let due: z.infer<typeof dueMailSchema>;
+  let fullPage: boolean;
 
   do {
-    due = commandAnswer(
-      "support_mail_due",
-      dueMailSchema,
-      await client.rpc("support_mail_due", {
-        p_limit: pageSize,
-        p_asked: asked,
-      }),
-    );
+    let since: string | null = null;
+    fullPage = false;
 
-    yield* due;
-    asked.push(...due.map(({ inboundEmailId }) => inboundEmailId));
-  } while (due.length === pageSize);
+    do {
+      if (Date.now() >= endsAt) {
+        yield null;
+
+        return;
+      }
+
+      const page: z.infer<typeof mailPageSchema> = commandAnswer(
+        "support_mail_page",
+        mailPageSchema,
+        await client.rpc("support_mail_page", {
+          p_limit: pageSize,
+          p_asked: asked,
+          p_since: since,
+        }),
+      );
+
+      yield* page.messages;
+      asked.push(...page.messages.map(({ inboundEmailId }) => inboundEmailId));
+      fullPage ||= page.messages.length === pageSize;
+      since = page.next;
+    } while (since !== null);
+  } while (fullPage);
 }
 
 export async function releaseDueSupportMail(
@@ -53,13 +72,12 @@ export async function releaseDueSupportMail(
 ) {
   const run = { asked: 0, delivered: 0, failed: 0, finished: true };
 
-  for await (const { tenantId, inboundEmailId } of dueSupportMail(
-    client,
-    pageSize,
-  )) {
-    if (Date.now() >= endsAt) {
+  for await (const message of dueSupportMail(client, pageSize, endsAt)) {
+    if (message === null || Date.now() >= endsAt) {
       return { ...run, finished: false };
     }
+
+    const { tenantId, inboundEmailId } = message;
 
     run.asked += 1;
 
