@@ -45,7 +45,17 @@ export type SaveOutcome =
       readonly reason: SaveStopReason;
     };
 
+export type MenuRestoreResult =
+  | "restored"
+  | {
+      version: string;
+      title: string;
+      message: string;
+      uncertain: boolean;
+    };
+
 export type SaveResult = {
+  readonly menuRestore?: MenuRestoreResult;
   readonly acknowledged?: boolean;
   readonly explicit?: boolean;
   readonly isUnknown: boolean;
@@ -60,6 +70,7 @@ type SaveRetry = {
 };
 
 export type SaveStatus = {
+  readonly menuRestore?: MenuRestoreResult | null;
   readonly attempt: number;
   readonly corrections: number;
   readonly decidedBy: number;
@@ -123,6 +134,17 @@ function subscribe(listener: () => void) {
   return () => {
     listeners.delete(listener);
   };
+}
+
+export function showMenuRestore(
+  key: string,
+  menuRestore: MenuRestoreResult | null,
+) {
+  const current = statuses.get(key);
+
+  if (current && current.menuRestore !== menuRestore) {
+    publish(key, { ...current, menuRestore });
+  }
 }
 
 export function readSaveStatus(key: string): SaveStatus | null {

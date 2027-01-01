@@ -37,6 +37,7 @@ import { saveAdvice } from "../../shell/web-studio-save-message";
 import {
   readSaveStatus,
   saveStopReason,
+  showMenuRestore,
   useSaveStatus,
 } from "../../shell/web-studio-save-status";
 import {
@@ -45,7 +46,10 @@ import {
   staleDocumentAnswer,
 } from "../../../../cms/stale-document";
 import { Link, usePathname } from "../../routing";
-import { versionsDocumentId } from "../../shell/web-studio-document-save";
+import {
+  reportMenuRestore,
+  versionsDocumentId,
+} from "../../shell/web-studio-document-save";
 import {
   loadedSaveKey,
   readLoadedSave,
@@ -204,8 +208,10 @@ async function restoreProblem(
       (await readJsonBody(response)).body,
     );
 
-    if (!menu && conflict?.code === "editing_moved") {
-      return PAGE_OPEN_IN_ANOTHER_TAB;
+    if (conflict?.code === "editing_moved") {
+      return menu
+        ? "Editing moved to another tab. Reload before restoring a version."
+        : PAGE_OPEN_IN_ANOTHER_TAB;
     }
 
     return "The draft has changed. Reload and compare again before restoring.";
@@ -226,18 +232,9 @@ function focusReload(button: HTMLButtonElement | null) {
   button?.focus();
 }
 
-type RestoreProblem = {
-  version: string;
-  title: string;
-  message: string;
-  uncertain: boolean;
-};
-
 type MenuActions = {
   select: (id?: string) => void;
-  restored: () => void;
-  problem: RestoreProblem | null;
-  report: (problem: RestoreProblem | null) => void;
+  problem?: string;
 };
 
 function RestoreDraft({
@@ -265,16 +262,7 @@ function RestoreDraft({
   const openRefusal = useWebStudioRefusalNotice();
   const status = useSaveStatus(key);
 
-  const message =
-    menu?.problem?.version === version ? menu.problem.message : error;
-
-  function report(reason: string, uncertain: boolean) {
-    if (menu) {
-      menu.report({ version, title, message: reason, uncertain });
-    } else {
-      setError(reason);
-    }
-  }
+  const message = menu?.problem ?? error;
 
   if (error === openRefusal) {
     setError("");
@@ -292,7 +280,23 @@ function RestoreDraft({
     setOpen(false);
     setSaving(true);
     setError("");
-    menu?.report(null);
+
+    if (menu) {
+      showMenuRestore(key, null);
+    }
+
+    function report(reason: string, uncertain: boolean) {
+      if (menu) {
+        reportMenuRestore(key, loaded, {
+          version,
+          title,
+          message: reason,
+          uncertain,
+        });
+      } else {
+        setError(reason);
+      }
+    }
 
     try {
       const response = menu
@@ -330,7 +334,7 @@ function RestoreDraft({
       }
 
       if (menu) {
-        menu.restored();
+        reportMenuRestore(key, loaded, "restored");
       } else {
         loadDocument(documentUrl(id), { replace: true });
       }
@@ -741,8 +745,10 @@ export function MenuHistory(status: MenuStatus) {
   const advice = menuAdvice(status);
   const [version, setVersion] = useState<string>();
   const [open, setOpen] = useState(false);
-  const [problem, setProblem] = useState<RestoreProblem | null>(null);
-  const [restored, setRestored] = useState(false);
+  const key = loadedSaveKey("navigation", id);
+  const result = useSaveStatus(key)?.menuRestore;
+  const restored = result === "restored";
+  const problem = result && result !== "restored" ? result : null;
   const [openedWithConflict, setOpenedWithConflict] = useState(false);
   const moved = !openedWithConflict && status.conflict === "editing_moved";
 
@@ -762,7 +768,10 @@ export function MenuHistory(status: MenuStatus) {
           setOpenedWithConflict(Boolean(status.conflict));
         } else {
           setVersion(undefined);
-          setProblem(null);
+
+          if (problem) {
+            showMenuRestore(key, null);
+          }
         }
       }}
     >
@@ -828,9 +837,10 @@ export function MenuHistory(status: MenuStatus) {
           version={version}
           actions={{
             select: setVersion,
-            problem,
-            report: setProblem,
-            restored: () => setRestored(true),
+            problem:
+              problem && problem.version === version
+                ? problem.message
+                : undefined,
           }}
           disabled={Boolean(advice)}
         />

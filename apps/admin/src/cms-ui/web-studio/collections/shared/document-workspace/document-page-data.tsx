@@ -20,6 +20,7 @@ import {
   resumeSave,
   takePageData,
 } from "../../../shell/web-studio-loaded-save";
+import { resumeMenuRestore } from "../../../shell/web-studio-document-save";
 import { useSavedTexts } from "../../../shell/web-studio-saved-texts";
 
 import type { RecordedText } from "../../../shell/web-studio-saved-texts";
@@ -170,7 +171,7 @@ export function DocumentPageData({
         : null;
 
     const received =
-      isSameDocument && hasLeft && saveKey
+      isSameDocument && hasLeft && saveKey && !resumeMenuRestore(saveKey)
         ? resumeSave(saveKey, typed !== null)
         : null;
 

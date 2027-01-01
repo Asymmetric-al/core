@@ -37,6 +37,7 @@ import {
   readSaveResult,
   refuseSave,
   resetSaveStatus,
+  showMenuRestore,
   settleEarlierSave,
   settleSave,
   STALE_SAVE,
@@ -47,7 +48,7 @@ import { content, nameSave, sendWithin } from "./web-studio-save-request";
 import { keepSavedForm, readForm } from "./web-studio-sent-form";
 
 import type { SaveCheckedCollection } from "../../../cms/stale-document";
-import type { SaveResult } from "./web-studio-save-status";
+import type { MenuRestoreResult, SaveResult } from "./web-studio-save-status";
 import type { DocumentScope } from "@asym/database/document-scope";
 import type { FormState } from "payload";
 
@@ -292,6 +293,37 @@ function skippedSave(refusal?: string | null): Response {
   );
 }
 
+export function reportMenuRestore(
+  key: string,
+  loaded: ReturnType<typeof readLoadedSave>,
+  result: MenuRestoreResult,
+) {
+  if (loaded?.owner && readLoadedSave(key)?.owner === loaded.owner) {
+    showMenuRestore(key, result);
+
+    return;
+  }
+
+  const answer = loaded?.whileAway?.current;
+
+  if (answer?.key === key) {
+    answer.result = { ...answer.result, menuRestore: result };
+  }
+}
+
+export function resumeMenuRestore(key: string) {
+  const away = readLoadedSave(key)?.whileAway;
+
+  if (away?.current?.key !== key || !away.current.result.menuRestore) {
+    return false;
+  }
+
+  showMenuRestore(key, away.current.result.menuRestore);
+  away.current = null;
+
+  return true;
+}
+
 export function refuseDocumentSave({ key }: DocumentSave): void {
   refuseSave(key, isSessionHeld() ? MISSED_SESSION : ENDED_SCOPE);
 }
@@ -474,7 +506,7 @@ export function sendDocumentSave(
         !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
 
       if (!isOpen()) {
-        if (loaded?.whileAway && !restoreRefused) {
+        if (loaded?.whileAway && (!restoreRefused || !replayedRestore)) {
           loaded.whileAway.current = {
             attempt,
             key,
@@ -486,6 +518,14 @@ export function sendDocumentSave(
             sentText: command.sentText,
             stale,
           };
+        }
+
+        if (
+          command.menuRestore &&
+          !replayedRestore &&
+          currentScope(command.scope)
+        ) {
+          return read?.response ?? failedAnswer(null);
         }
 
         return skippedSave(

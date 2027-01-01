@@ -1715,6 +1715,77 @@ test.each([400, 404])(
   },
 );
 
+async function leaveDuringRestore(typing = false) {
+  menuAnswers();
+  const editor = await openStudioEditor({ collection: "navigation" });
+  await chooseMenuVersion();
+  const gate = held();
+  network.answers.push(gate.answer);
+  await restoreMenu();
+  await closeMenuHistory();
+
+  if (typing) {
+    type("label", "Writing before I left");
+    await pass(100);
+  }
+
+  await editor.leave();
+
+  return { editor, gate };
+}
+
+test.each([
+  [400, "can no longer be restored"],
+  [404, "version is no longer available"],
+  [423, "Someone else is editing this menu"],
+  [409, "Editing moved to another tab"],
+] as const)(
+  "reports a refused restore %i on returning to a menu",
+  async (status, reason) => {
+    const { editor, gate } = await leaveDuringRestore();
+    gate.release(status === 409 ? movedMenu : failed(status));
+    await pass(200);
+    await editor.returnTo();
+    await pass(200);
+    expect(pageAlerts()).toEqual([expect.stringContaining(reason)]);
+    expect(pageAlerts()[0]).toContain("Old menu");
+    expect(asksBeforeUnload()).toBe(false);
+    expect(network.saves).toHaveLength(1);
+  },
+);
+
+test.each([false, true])(
+  "shows a restored draft on return from another view with newer typing %s",
+  async (typing) => {
+    const { editor, gate } = await leaveDuringRestore(typing);
+    const reload = vi.fn<() => void>();
+    vi.stubGlobal(
+      "location",
+      Object.assign(new URL(window.location.href), { reload }),
+    );
+    gate.release(saved);
+    await pass(200);
+    expect(reload).not.toHaveBeenCalled();
+    await editor.returnTo();
+    await pass(250);
+
+    expect(reload).toHaveBeenCalledTimes(typing ? 0 : 1);
+
+    if (!typing) {
+      return;
+    }
+
+    expect(pageAlerts()).toEqual([
+      expect.stringContaining("restored as a draft"),
+    ]);
+    expect(field("label").value).toBe("Writing before I left");
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+    await pass(150);
+    expect(columnText("Your unsaved work")).toContain("Writing before I left");
+  },
+);
+
 test("returns to the original saved status when the server refuses both restores", async () => {
   await openMenuVersion();
   network.answers.push(disconnected, failed(423), failed(423));
