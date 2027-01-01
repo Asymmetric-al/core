@@ -362,24 +362,36 @@ async function queries() {
 }
 
 async function order() {
-  const page = await s.page(tenant, site);
+  const { id: siteId } = await s.site(tenant);
+  const first = await s.page(tenant, siteId);
+  const second = await s.page(tenant, siteId);
+  const author = { ...editor, selectedWebsite: siteId };
 
   const send = (who: Person) =>
     s.restAs(who, "POST", "/web-studio/api/web-studio/page-order", {
-      siteId: site,
-      orderedPageIds: [page.id],
+      siteId,
+      parentPage: null,
+      pages: [
+        { id: second.id, position: null },
+        { id: first.id, position: null },
+      ],
     });
 
-  await expect(send(editor)).resolves.toMatchObject({ status: 200 });
-  await expect(send(editor)).resolves.toMatchObject({ status: 200 });
+  await expect(send(author)).resolves.toMatchObject({ status: 200 });
+  await expect(send(author)).resolves.toMatchObject({ status: 200 });
   expect(hidden).toContain((await send(outsider)).status);
-  expect([401, 403]).toContain((await send(revoked)).status);
+  expect([401, 403]).toContain(
+    (await send({ ...revoked, selectedWebsite: siteId })).status,
+  );
   await expect(
     rows(
-      "select position::int as n from cms.page_orders where page_id=$1",
-      page.id,
+      "select page_id as id, position::int as n from cms.page_orders where site_id=$1 order by position",
+      siteId,
     ),
-  ).resolves.toEqual([{ n: 0 }]);
+  ).resolves.toEqual([
+    { id: second.id, n: 0 },
+    { id: first.id, n: 1 },
+  ]);
 }
 
 async function rollingDraft() {
