@@ -19,7 +19,14 @@ import type { JsonBodyValue } from "../../../../lib/value-guards";
 const HEX_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const BYTES_PER_MB = 1024 * 1024;
+
 export const MEDIA_UPLOAD_MAX_BYTES = budgetLimit("picture.uploadBytes");
+export const MEDIA_UPLOAD_MAX_SIZE = `${MEDIA_UPLOAD_MAX_BYTES / BYTES_PER_MB} MB`;
+
+export const MEDIA_UPLOAD_MAX_MEGAPIXELS =
+  budgetLimit("picture.pixels") / 1_000_000;
+
 export const MEDIA_UPLOAD_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export const MEDIA_TEXT_MAX_LENGTH = budgetLimit("picture.textCharacters");
 
@@ -361,8 +368,8 @@ export function imageSize(bytes: number) {
     return "<1 KB";
   }
 
-  const mb = bytes >= 1024 * 1024;
-  const size = bytes / (mb ? 1024 * 1024 : 1024);
+  const mb = bytes >= BYTES_PER_MB;
+  const size = bytes / (mb ? BYTES_PER_MB : 1024);
 
   return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${mb ? "MB" : "KB"}`;
 }
@@ -634,7 +641,7 @@ export async function uploadMediaFile(
     return {
       ok: false,
       stage: "start",
-      message: "This image is larger than 15 MB.",
+      message: `This image is larger than ${MEDIA_UPLOAD_MAX_SIZE}.`,
     };
   }
 

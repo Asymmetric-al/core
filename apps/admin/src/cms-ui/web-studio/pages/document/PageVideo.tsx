@@ -6,9 +6,9 @@ import {
   videoFromLink,
   videoNode,
   videoUrls,
-  VIDEO_START_LIMIT,
 } from "@asym/database/cms-video";
 import type { CmsVideo } from "@asym/database/cms-video";
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Dialog,
@@ -49,6 +49,7 @@ import { VideoNode } from "../../../../cms/video-node";
 type Editing = { video: CmsVideo; nodeKey: string };
 
 const EDIT_VIDEO = createCommand<Editing>();
+const VIDEO_START_LIMIT = budgetLimit("video.startSeconds");
 
 function VideoSummary({ video, nodeKey }: Editing) {
   const [editor] = useLexicalComposerContext();
@@ -216,9 +217,9 @@ function VideoTools() {
           : "Paste a YouTube or Vimeo link.",
         title: visibleTitle.safeParse(title).success
           ? undefined
-          : "Write a visible title of up to 120 characters.",
+          : `Write a visible title of up to ${budgetLimit("video.titleCharacters")} characters.`,
         start: invalidStart
-          ? "Use a whole number from 0 to 86,400."
+          ? `Use a whole number from 0 to ${VIDEO_START_LIMIT.toLocaleString("en-US")}.`
           : undefined,
         disposition: choice
           ? undefined

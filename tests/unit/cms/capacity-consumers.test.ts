@@ -3,9 +3,11 @@ import type { BudgetName } from "@asym/lib/cms/capacity-profile";
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 
+import { isString } from "../../../apps/admin/lib/value-guards";
 import { readPictureUses } from "../../../packages/api/src/cms/media/reads";
 import { readReleaseStandings } from "../../../packages/api/src/cms/publish/page-publication";
 import { createFakeSupabaseClient } from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { loadWithLimits } from "../../fixtures/cms-capacity";
 
 async function withLimit(
   name: BudgetName,
@@ -21,22 +23,6 @@ async function withLimit(
   } finally {
     Object.assign(budget, { limit: original });
   }
-}
-
-async function loadWithLimits<Loaded>(
-  limits: [BudgetName, number][],
-  load: () => Promise<Loaded>,
-) {
-  vi.resetModules();
-
-  const { CAPACITY_PROFILE: profile } =
-    await import("@asym/lib/cms/capacity-profile");
-
-  for (const [name, limit] of limits) {
-    Object.assign(profile.budgets[name], { limit });
-  }
-
-  return await load();
 }
 
 test("the saved form title follows the profile even when its limit differs from the question label", async () => {
@@ -159,6 +145,40 @@ test("a full level can be reordered but one page above the website limit is refu
   expect(find).toHaveBeenCalledOnce();
 });
 
+test("the FAQ and impact fields show the profile limits for their items", async () => {
+  const { createPageLayoutField } = await loadWithLimits(
+    [
+      ["faq.items", 7],
+      ["impactStats.items", 3],
+    ],
+    () => import("../../../apps/admin/src/cms/collections/page-builders"),
+  );
+
+  const layout = createPageLayoutField();
+
+  if (layout.type !== "blocks") {
+    throw new Error("Expected page layout blocks");
+  }
+
+  const description = (slug: string) => {
+    const block = layout.blocks.find(
+      (entry) => !isString(entry) && entry.slug === slug,
+    );
+
+    if (block === undefined || isString(block)) {
+      throw new Error(`Missing ${slug} block`);
+    }
+
+    return block.fields.find((field) => field.type === "array")?.admin
+      ?.description;
+  };
+
+  expect([description("faq"), description("impact-stats")]).toEqual([
+    "Add up to 7 questions.",
+    "Add up to 3 numbers.",
+  ]);
+});
+
 test("a page address may have as many parts and characters as the profile says, and no more", async () => {
   const { isValidPublicPageAddress } = await loadWithLimits(
     [
@@ -235,6 +255,25 @@ test("the refusal of a menu that is too long names the profile's number of links
   expect(
     checkMenu("primary", links, 8).problems.map(({ message }) => message),
   ).toEqual(["A menu shows at most 7 links. Remove some."]);
+});
+
+test("a file over the upload limit names the allowed size", async () => {
+  const { uploadMediaFile } = await loadWithLimits(
+    [["picture.uploadBytes", 1024 * 1024]],
+    () =>
+      import("../../../apps/admin/src/cms-ui/web-studio/media/media-upload"),
+  );
+
+  const file = new File([new Uint8Array(1024 * 1024 + 1)], "photo.jpg", {
+    type: "image/jpeg",
+  });
+
+  await expect(
+    uploadMediaFile(file, { alt: "River", credit: null, folder: null }),
+  ).resolves.toMatchObject({
+    ok: false,
+    message: "This image is larger than 1 MB.",
+  });
 });
 
 test.each([0, Number.POSITIVE_INFINITY, 0.5])(

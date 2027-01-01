@@ -308,7 +308,9 @@ const pageLayoutBlocks: Block[] = [
         name: "items",
         type: "array",
         required: true,
-        admin: { description: "Add up to 30 questions." },
+        admin: {
+          description: `Add up to ${budgetLimit("faq.items")} questions.`,
+        },
         fields: [
           {
             name: "question",
@@ -339,7 +341,9 @@ const pageLayoutBlocks: Block[] = [
         name: "items",
         type: "array",
         required: true,
-        admin: { description: "Add up to 8 numbers." },
+        admin: {
+          description: `Add up to ${budgetLimit("impactStats.items")} numbers.`,
+        },
         fields: [
           {
             name: "label",

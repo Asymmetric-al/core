@@ -14,6 +14,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { FormBuilder } from "../../../../apps/admin/src/cms-ui/web-studio/forms/FormBuilder";
+import { loadWithLimits } from "../../../fixtures/cms-capacity";
 
 const THANKS = randomUUID();
 
@@ -115,6 +116,26 @@ async function pagePicker() {
 }
 
 describe("The form builder", () => {
+  it("shows the profile limit for extra questions", async () => {
+    const { FormQuestions } = await loadWithLimits(
+      [["form.extraQuestions", 3]],
+      () =>
+        import("../../../../apps/admin/src/cms-ui/web-studio/forms/FormQuestions"),
+    );
+
+    render(
+      <FormQuestions
+        value={newPublicForm("general_inquiry")}
+        change={vi.fn<() => void>()}
+        disabled={false}
+      />,
+    );
+
+    expect(screen.getByText(/extra questions/).textContent).toBe(
+      "Up to 3 extra questions.",
+    );
+  });
+
   it.each<FormPurpose>(["general_inquiry", "resource_request"])(
     "lets people with read access open every step of a %s and change nothing",
     async (purpose) => {
