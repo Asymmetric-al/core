@@ -205,7 +205,7 @@ const eventRow = z
     recordedByName: row.recorded_by_name,
   }));
 
-const evidenceChangeRow = z
+export const evidenceChangeRow = z
   .object({
     observation_id: z.string(),
     change: z.string(),

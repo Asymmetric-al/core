@@ -181,7 +181,8 @@ $new$),
                  'account_id', b.account_id, 'status', b.status,
                  'reconciled_through', b.reconciled_through,
                  'reconciliation_id', b.reconciliation_id, 'difference', b.difference,
-                 'changes_sha256', b.changes_sha256, 'may_accept', b.may_accept)
+                 'changes_sha256', b.changes_sha256, 'changes', b.changes,
+                 'may_accept', b.may_accept)
                ORDER BY b.number COLLATE "C", b.account_id), '[]'::JSONB)
         FROM private.close_bank_account_states(
           p_tenant_id, p_legal_entity_id, p_native_preparation, p_month) AS b),

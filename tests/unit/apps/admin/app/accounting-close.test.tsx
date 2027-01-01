@@ -288,6 +288,7 @@ const checking: CloseBankAccount = {
   status: "not_reconciled",
   reconciledThrough: "2025-12-31",
   differenceCents: 1,
+  changes: [],
   mayAccept: true,
 };
 
@@ -866,6 +867,36 @@ describe("AL-3702: bank accounts in the close of a month", () => {
     expect(todo).not.toContain("Fine");
     expect(todo).not.toMatch(/undefined|_|\bnull\b/u);
     expect(view.queryByRole("form")).toBeNull();
+  });
+
+  it("shows the bank rows covered by the acceptance before asking why", async () => {
+    const row = (
+      change: "unmatched" | "gone" | "added",
+      date: string,
+      amountCents: number,
+      description: string | null,
+    ) => ({ observationId: date, change, date, amountCents, description });
+
+    answers.close = closeOf(
+      banks([
+        { ...checking, changes: [row("unmatched", "2026-01-06", -1, null)] },
+        {
+          ...savings,
+          changes: [
+            row("gone", "2026-01-07", -50, "Bank fee"),
+            row("added", "2026-01-08", 50, "Refund"),
+          ],
+        },
+      ]),
+    );
+    const view = await filled();
+    const todo = todoOf(view);
+
+    expect(todo).toContain("Unmatched, January 6, 2026, -$0.01");
+    expect(todo).toContain("Removed, January 7, 2026, -$0.50, Bank fee");
+    expect(todo).toContain("Added, January 8, 2026, $0.50, Refund");
+    expect(todo).not.toMatch(/undefined|\bnull\b/u);
+    expect(view.getByLabelText(WHY_SAVINGS)).toBeTruthy();
   });
 
   it("asks for a reason for each account that isn’t reconciled, and sends them", async () => {

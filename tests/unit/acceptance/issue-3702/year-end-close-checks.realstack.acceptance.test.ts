@@ -174,52 +174,72 @@ describe.skipIf(!ADMIN_URL)(
       return made;
     };
 
-    it.each([
-      ["one other row", [40]],
-      ["two other rows", [15, 25]],
-      ["the opposite sign", [-40]],
-      ["a different pair", [-15, -25, 40]],
-    ] as const)(
-      "asks again when a reviewed statement is replaced by %s",
-      (_, amounts) =>
-        inTx(db, async () => {
-          const books = await desk(db);
-          const { org, bank } = books;
-          await yearEndsWith(db, org, THIRD);
-          await allowAtYearEnd(db, org, 80);
-          const id = await begunMonth(db, books, -3, OPENED_WITH);
-          await finish(db, org, id);
+    describe.each(["finished", "working"])("a %s statement", (state) => {
+      it.each([
+        ["one other row", [40]],
+        ["two other rows", [15, 25]],
+        ["the opposite sign", [-40]],
+        ["a different pair", [-15, -25, 40]],
+      ] as const)(
+        "asks again when a reviewed statement is replaced by %s",
+        (_, amounts) =>
+          inTx(db, async () => {
+            const books = await desk(db);
+            const { org, bank } = books;
+            await yearEndsWith(db, org, THIRD);
+            await allowAtYearEnd(db, org, 80);
+            const id = await begunMonth(db, books, -3, OPENED_WITH);
 
-          const original = await imported(
-            db,
-            books,
-            amounts.length === 3
-              ? late(-3)
-              : [bankRow(day(-3, 15), 40, "Original")],
-          );
+            if (state === "finished") {
+              await finish(db, org, id);
+            }
 
-          await softClose(db, org, THIRD);
+            const original = await imported(
+              db,
+              books,
+              amounts.length === 3
+                ? late(-3)
+                : [bankRow(day(-3, 15), 40, "Original")],
+            );
 
-          const args = await closing(
-            db,
-            org,
-            THIRD,
-            withExceptions(because(books)),
-          );
+            await softClose(db, org, THIRD);
 
-          await admitted(db, org, {
-            account: bank,
-            rows: amounts.map((cents, index) =>
-              bankRow(day(-3, 18 + index), cents, `Replacement ${index}`),
-            ),
-            replaces: original,
-          });
-          await expect(sendClose(db, org, args)).resolves.toStrictEqual(STALE);
-          await expect(
-            tryToClose(db, org, THIRD, withExceptions(because(books))),
-          ).resolves.toMatchObject(APPLIED);
-        }),
-    );
+            const args = await closing(
+              db,
+              org,
+              THIRD,
+              withExceptions(because(books)),
+            );
+
+            const [before] = await banksIn(db, org, THIRD);
+
+            await admitted(db, org, {
+              account: bank,
+              rows: amounts.map((cents, index) =>
+                bankRow(day(-3, 18 + index), cents, `Replacement ${index}`),
+              ),
+              replaces: original,
+            });
+            await expect(sendClose(db, org, args)).resolves.toStrictEqual(
+              STALE,
+            );
+            const [after] = await banksIn(db, org, THIRD);
+
+            expect(after?.changes_sha256).not.toBe(before?.changes_sha256);
+            expect(after?.changes).toMatchObject(
+              amounts.map((amount, index) => ({
+                change: state === "finished" ? "added" : "unmatched",
+                date: day(-3, 18 + index),
+                amount,
+                description: `Replacement ${index}`,
+              })),
+            );
+            await expect(
+              tryToClose(db, org, THIRD, withExceptions(because(books))),
+            ).resolves.toMatchObject(APPLIED);
+          }),
+      );
+    });
 
     it("counts both signs of withdrawn matches against the year limit", () =>
       inTx(db, async () => {
@@ -247,7 +267,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         await softClose(db, org, THIRD);
         await expect(banksIn(db, org, THIRD)).resolves.toMatchObject([
-          { status: "evidence_changed", difference: 80, may_accept: false },
+          {
+            status: "evidence_changed",
+            difference: 80,
+            may_accept: false,
+            changes: [
+              { change: "gone", amount: -40, description: "Fee -3" },
+              { change: "gone", amount: 40, description: "Given back -3" },
+            ],
+          },
         ]);
         await expect(
           tryToClose(db, org, THIRD, withExceptions(because(books))),

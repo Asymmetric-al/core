@@ -3,7 +3,8 @@
 --
 -- 1. A bank account must be reconciled through month end. A retired account without a link
 --    stops counting when its balance is zero. The review covers the rows of every changed
---    reconciliation the close can accept, including rows removed since the statement.
+--    reconciliation the close can accept and the unmatched rows of an unfinished statement.
+--    The list the person sees and the digest that asks again when it changes use the same rows.
 -- 2. An accepted exception belongs to one account in one month and is part of the close: a
 --    person with accounting.manage_setup and accounting.confirm_policy gives a reason for each
 --    account that isn't reconciled, or whose bank evidence changed. The record of the close
@@ -200,7 +201,7 @@ RETURNS TABLE (
   reconciled_through DATE,
   reconciliation_id UUID,
   difference BIGINT,
-  may_accept BOOLEAN, changes_sha256 TEXT
+  may_accept BOOLEAN, changes_sha256 TEXT, changes JSONB
 )
 LANGUAGE sql
 STABLE
@@ -251,7 +252,7 @@ AS $$
       JOIN book AS b ON r.end_date >= b.ends
      GROUP BY a.account_id
   ), statement AS MATERIALIZED (
-    SELECT a.account_id, r.id, r.number, r.end_date,
+    SELECT a.account_id, r.id, r.number, r.end_date, r.state,
            r.state = 'working' OR (
              COALESCE(c.evidence_changed, FALSE)
              AND (x.reconciliation_id IS NULL
@@ -291,14 +292,19 @@ AS $$
       ) AS o ON TRUE
   ), known AS MATERIALIZED (
     SELECT n.account_id, n.number, n.status,
-           (SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
-                     pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.reconciliation_id,
-                       c.observation_id, c.change) ORDER BY s.number, c.observation_id)::TEXT,
-                     'UTF8')), 'hex')
-              FROM private.bank_evidence_changes(p_tenant_id, n.bank_account_id) AS c
-              JOIN statement AS s ON s.id = c.reconciliation_id
-             WHERE s.account_id = n.account_id AND (n.covers IS NULL OR s.number <= n.covers)
-           ) AS changes_sha256,
+           -- Use the same two sides as rows_unmatched: a posted row without a match, or a
+           -- match whose row is gone. An earlier exception outside this close stays accepted.
+           (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                     'reconciliation_id', s.id, 'observation_id', r.observation_id,
+                     'change', CASE WHEN NOT r.counts THEN 'gone'
+                       WHEN s.state = 'working' THEN 'unmatched' ELSE 'added' END,
+                     'date', r.bank_date, 'amount', r.amount, 'description', r.description)
+                     ORDER BY s.number, r.bank_date, r.counts, r.observation_id)
+              FROM statement AS s
+             CROSS JOIN LATERAL private.bank_reconciliation_rows(p_tenant_id, s.id) AS r
+             WHERE s.account_id = n.account_id AND s.number >= n.opens
+               AND (n.covers IS NULL OR s.number <= n.covers)
+               AND r.counts = (r.group_id IS NULL)) AS changes,
            (SELECT pg_catalog.max(s.end_date) FROM statement AS s
              WHERE s.account_id = n.account_id AND (n.opens IS NULL OR s.number < n.opens)
            ) AS reconciled_through,
@@ -322,7 +328,9 @@ AS $$
            AND (NOT b.closes_year OR COALESCE((
              SELECT pg_catalog.bool_and(o.difference IS NOT NULL)
                     AND pg_catalog.sum(o.difference) <= e.amount
-               FROM known AS o), FALSE)), k.changes_sha256
+               FROM known AS o), FALSE)),
+         pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(k.changes::TEXT, 'UTF8')), 'hex'),
+         COALESCE(k.changes, '[]'::JSONB)
     FROM known AS k
    CROSS JOIN book AS b
    CROSS JOIN private.close_year_end_exception(p_tenant_id, p_legal_entity_id) AS e;
@@ -512,7 +520,8 @@ $old$,
                  'account_id', b.account_id, 'status', b.status,
                  'reconciled_through', b.reconciled_through,
                  'reconciliation_id', b.reconciliation_id, 'difference', b.difference,
-                 'changes_sha256', b.changes_sha256, 'may_accept', b.may_accept)
+                 'changes_sha256', b.changes_sha256, 'changes', b.changes,
+                 'may_accept', b.may_accept)
                ORDER BY b.number COLLATE "C", b.account_id), '[]'::JSONB)
         FROM private.close_bank_account_states(
           p_tenant_id, p_legal_entity_id, p_native_preparation, p_month) AS b),

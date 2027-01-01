@@ -249,6 +249,20 @@ describe.skipIf(!ADMIN_URL)(
               status: "evidence_changed",
               reconciledThrough: null,
               differenceCents: 80,
+              changes: [
+                {
+                  change: "added",
+                  date: day(-3, 27),
+                  description: "A fee",
+                  amountCents: -40,
+                },
+                {
+                  change: "added",
+                  date: day(-3, 28),
+                  description: "Given back",
+                  amountCents: 40,
+                },
+              ],
               mayAccept: true,
             },
           ],

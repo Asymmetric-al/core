@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { BLOCKED, BOOKS_REASON_LIMIT, policyBlockSchema } from "./answer";
+import { bankEvidenceSchema } from "./reconciliation-answer";
 
 import type { PolicyBlock } from "./answer";
 
@@ -89,6 +90,11 @@ const closeBankAccountSchema = z.object({
   status: z.enum(BANK_STATUSES),
   reconciledThrough: z.iso.date().nullable(),
   differenceCents: z.number().int().nullable(),
+  changes: z.array(
+    bankEvidenceSchema.shape.items.element.extend({
+      change: z.enum(["gone", "added", "unmatched"]),
+    }),
+  ),
   mayAccept: z.boolean(),
 });
 

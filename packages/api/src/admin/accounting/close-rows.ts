@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { accountingCloseSchema, closeRefusalSchema } from "./close-answer";
+import { evidenceChangeRow } from "./reconciliation-rows";
 
 const CARD_ROLES = new Set(["other_liability", "accrued_expense"]);
 
@@ -71,6 +72,7 @@ const viewRow = z.object({
       status: z.string(),
       reconciled_through: z.string().nullable(),
       difference: z.number().nullable(),
+      changes: z.array(evidenceChangeRow),
       may_accept: z.boolean(),
     }),
   ),
@@ -117,6 +119,7 @@ export const accountingCloseRow = z
         status: bank.status,
         reconciledThrough: bank.reconciled_through,
         differenceCents: bank.difference,
+        changes: bank.changes,
         mayAccept: bank.may_accept,
       };
     }),

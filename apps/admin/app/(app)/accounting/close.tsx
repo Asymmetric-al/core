@@ -112,6 +112,12 @@ function Items({ finding: { code, found, items } }: { finding: CloseFinding }) {
   ) : null;
 }
 
+const bankChange = {
+  added: "Added",
+  gone: "Removed",
+  unmatched: "Unmatched",
+} as const;
+
 function Banks({ close }: { close: AccountingClose }) {
   const dayName = useDayName();
   const open = openBanks(close);
@@ -135,6 +141,20 @@ function Banks({ close }: { close: AccountingClose }) {
         {open.map((bank) => (
           <li key={bank.accountId} className="wrap-anywhere tabular-nums">
             {bankName(bank)}: {bankWords(bank, { dayName })}
+            {bank.changes.length > 0 ? (
+              <ul
+                aria-label={`Bank rows for ${bankName(bank)}`}
+                className="flex list-disc flex-col gap-0.5 pl-5"
+              >
+                {bank.changes.map((row) => (
+                  <li key={`${row.observationId}-${row.change}`}>
+                    {bankChange[row.change]}, {dayName(row.date)},{" "}
+                    {inDollars(row.amountCents)}
+                    {row.description ? `, ${row.description}` : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </li>
         ))}
       </ul>
