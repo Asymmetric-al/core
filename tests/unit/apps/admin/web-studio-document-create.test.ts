@@ -555,9 +555,8 @@ describe("Web Studio create requests", () => {
       error: creates.paused("/navigation"),
       errors: [],
     });
-    expect(creates.paused("/navigation")).toContain("Sign in again");
     expect(creates.paused("/navigation")).toContain(
-      "You won't get a second one.",
+      "Copy your text first, then sign in again. It may already have been created.",
     );
     await submit("Two");
     expect(calls.map(({ method, body }) => [method, body])).toEqual([

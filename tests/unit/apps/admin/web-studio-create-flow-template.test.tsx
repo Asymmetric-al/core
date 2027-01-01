@@ -475,7 +475,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
       const retry = await screen.findByRole("button", { name: "Try again" });
       await expect(
-        screen.findByText(/Sign in again.*You won't get a second one\./),
+        screen.findByText(/sign in again\. It may already have been created\./),
       ).resolves.toBeTruthy();
       expect(hasUnsavedWork()).toBe(true);
       expect(field.hasAttribute("disabled")).toBe(true);
@@ -547,10 +547,22 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   );
 
   it.each([
-    [401, "no_session", /Sign in again/],
-    [409, "scope_mismatch", /original organization/],
-    [409, "site_mismatch", /original website/],
-    [403, "no_selection", /original organization/],
+    [
+      401,
+      "no_session",
+      /Sign in again.*Check the list before you create it again\./,
+    ],
+    [
+      409,
+      "scope_mismatch",
+      /original organization.*You won't get a second one\./,
+    ],
+    [409, "site_mismatch", /original website.*You won't get a second one\./],
+    [
+      403,
+      "no_selection",
+      /original organization.*You won't get a second one\./,
+    ],
   ] as const)(
     "keeps the form open after losing the reply and receiving %i %s",
     async (status, refusal, instruction) => {
@@ -627,7 +639,6 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       );
 
       expect(dialog.textContent).toMatch(instruction);
-      expect(dialog.textContent).toContain("You won't get a second one.");
       expect(
         within(dialog).queryByRole("button", { name: "Reload" }),
       ).toBeNull();

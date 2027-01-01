@@ -1,5 +1,6 @@
 import { SCOPE_GENERATION_HEADER } from "@asym/auth/request-headers";
 import { readDocumentScopeForSend } from "@asym/database/document-scope";
+import { isSessionHeld } from "@asym/database/session-hold";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { useEffect, useSyncExternalStore } from "react";
@@ -27,6 +28,9 @@ import type { DocumentScope } from "@asym/database/document-scope";
 
 export const UNCONFIRMED_CREATE =
   "We couldn't confirm that this was created. Check your connection, then try again. You won't get a second one.";
+
+export const MAYBE_CREATED =
+  "It may already have been created. Check the list before you create it again.";
 
 const UNCONFIRMED_EDIT =
   "This was created. We couldn't confirm your latest changes. Check your connection, then try again.";
@@ -134,10 +138,12 @@ export function createRequests() {
       const answer = await ask(command);
 
       if (answer?.response.status === 401) {
+        const advice = isSessionHeld()
+          ? "Your session has ended. Sign in again, then try again in this form. You won't get a second one."
+          : `Your session has ended. Copy your text first, then sign in again. ${MAYBE_CREATED}`;
+
         return unconfirmed(
-          form.created
-            ? WEB_STUDIO_REFUSAL_MESSAGES.no_session
-            : "Your session has ended. Sign in again, then try again in this form. You won't get a second one.",
+          form.created ? WEB_STUDIO_REFUSAL_MESSAGES.no_session : advice,
           401,
           "no_session",
         );

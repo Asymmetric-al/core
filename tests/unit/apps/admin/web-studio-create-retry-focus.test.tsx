@@ -41,6 +41,14 @@ test.each(["forms", "navigation"] as const)(
     );
     expect(advice).toContain("Copy your text first. Sign in again");
     expect(advice).not.toContain("Then try again here");
+
+    const message = document.querySelector("[data-create-retry]")?.textContent;
+    expect(message).toContain("Copy your text first, then sign in again.");
+
+    for (const text of [advice, message]) {
+      expect(text).toContain("Check the list before you create it again.");
+      expect(text).not.toContain("You won't get a second one.");
+    }
   },
 );
 

@@ -457,7 +457,11 @@ async function recoverMenu(
     expect(await refusal.text()).not.toContain(id);
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText(message);
-    await expect(dialog).toContainText("You won't get a second one.");
+    await expect(dialog).toContainText(
+      reason === "no_session"
+        ? "Check the list before you create it again."
+        : "You won't get a second one.",
+    );
     await dialog.getByRole("button", { name: "Keep form open" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(retry).toBeFocused();

@@ -20,7 +20,10 @@ import { Button } from "@asym/ui/components/shadcn/button";
 
 import { useSyncExternalStore } from "react";
 
-import { useUnconfirmedCreate } from "./web-studio-document-create";
+import {
+  MAYBE_CREATED,
+  useUnconfirmedCreate,
+} from "./web-studio-document-create";
 import {
   dismissWebStudioRefusal,
   useWebStudioRefusalNotice,
@@ -50,10 +53,21 @@ const RECOVERY: Record<WebStudioRefusal, string> = {
     "Switch back to the original website in another tab, if it is still available.",
 };
 
+const mayLoseText = (refusal: WebStudioRefusal) =>
+  refusal === "no_session" && !isSessionHeld();
+
 function recovery(refusal: WebStudioRefusal, action: "save" | "try") {
-  return refusal === "no_session" && !isSessionHeld()
+  return mayLoseText(refusal)
     ? `Copy your text first. ${RECOVERY[refusal]}`
     : `${RECOVERY[refusal]} Then ${action} again here.`;
+}
+
+function createMessage(refusal: WebStudioRefusal) {
+  const outcome = mayLoseText(refusal)
+    ? MAYBE_CREATED
+    : "You won't get a second one.";
+
+  return `Keep this form open. ${recovery(refusal, "try")} ${outcome}`;
 }
 
 function refusalMessage(refusal: WebStudioRefusal, unsaved: boolean) {
@@ -122,7 +136,7 @@ export function WebStudioRefusalDialog() {
           <AlertDialogTitle>{TITLES[refusal]}</AlertDialogTitle>
           <AlertDialogDescription>
             {unconfirmed
-              ? `Keep this form open. ${recovery(refusal, "try")} You won't get a second one.`
+              ? createMessage(refusal)
               : refusalMessage(refusal, unsaved)}
           </AlertDialogDescription>
         </AlertDialogHeader>
