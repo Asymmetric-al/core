@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import NextLink from "next/link";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import type { SubmitEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -74,6 +75,11 @@ const server: Server = {
 };
 
 const push = vi.fn<(url: string) => void>();
+
+const save = vi.fn<(event: SubmitEvent) => void>((event) =>
+  event.preventDefault(),
+);
+
 const ignore = () => undefined;
 
 beforeEach(() => {
@@ -116,6 +122,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   push.mockReset();
+  save.mockClear();
 });
 
 function openPage(before?: () => void) {
@@ -138,8 +145,10 @@ function openPage(before?: () => void) {
               new QueryClient({ defaultOptions: { queries: { retry: false } } })
             }
           >
-            <button type="button">Page title</button>
-            <PageMenus siteId={SITE} pageId={PAGE} />
+            <form onSubmit={save}>
+              <button type="button">Page title</button>
+              <PageMenus siteId={SITE} pageId={PAGE} />
+            </form>
           </QueryClientProvider>
         </ConfigProvider>
       </RouterAdapterContext>
@@ -321,6 +330,81 @@ describe("keyboard focus between the page and its menus", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("link", { name: "Show in the menu — Footer menu" }),
     );
+  });
+
+  it("checks the menus again without loading or saving the page, and hands the keyboard to the card", async () => {
+    server.menusStatus = 503;
+    openPage();
+
+    const again = await screen.findByRole("button", { name: "Check again" });
+    const firstAlert = within(card()).getByRole("alert");
+    expect(firstAlert.textContent).toBe("We couldn’t check the menus.");
+    again.focus();
+    const gate = Promise.withResolvers<null>();
+    server.hold = gate.promise;
+    fireEvent.click(again);
+    await screen.findByRole("button", { name: "Checking…" });
+    expect(document.activeElement).toBe(again);
+    gate.resolve(null);
+    await screen.findByRole("button", { name: "Check again" });
+    expect(document.activeElement).toBe(again);
+    expect(within(card()).getByRole("alert")).not.toBe(firstAlert);
+
+    server.menusStatus = 200;
+    fireEvent.click(again);
+    await screen.findByText("Not in a menu");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(card());
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("hands the keyboard to the card when the menus come back without a press", async () => {
+    server.menusStatus = 503;
+    openPage();
+    (await screen.findByRole("button", { name: "Check again" })).focus();
+
+    server.menusStatus = 200;
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByText("Not in a menu");
+    expect(document.activeElement).toBe(card());
+  });
+
+  it("hands the keyboard to the card when a later check fails and hides the links", async () => {
+    openPage();
+    (
+      await screen.findByRole("link", { name: "Add to a menu — Footer menu" })
+    ).focus();
+
+    server.menusStatus = 503;
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByText("We couldn’t check the menus.");
+    expect(within(card()).queryByRole("link")).toBeNull();
+    expect(document.activeElement).toBe(card());
+  });
+
+  it("keeps what the drafts say and offers another try while a live menu is unknown", async () => {
+    server.menus = [menu(MAIN, null, [team]), menu(FOOTER, [])];
+    openPage();
+
+    const again = await screen.findByRole("button", { name: "Check again" });
+    await screen.findByText(/In the draft. We couldn’t check/);
+    expect(within(card()).getByRole("alert").textContent).toBe(
+      "We couldn’t check every live menu.",
+    );
+
+    const gate = Promise.withResolvers<null>();
+    server.hold = gate.promise;
+    fireEvent.click(again);
+    await screen.findByRole("button", { name: "Checking…" });
+    expect(screen.getByText(/In the draft. We couldn’t check/)).toBeTruthy();
+    server.menus = [menu(MAIN, [team], [team]), menu(FOOTER, [])];
+    gate.resolve(null);
+    await screen.findByText("Live");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("remembers the chosen menu in this page’s history entry, but not for a new tab", async () => {
