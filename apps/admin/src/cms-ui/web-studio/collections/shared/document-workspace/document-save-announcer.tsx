@@ -25,7 +25,7 @@ import {
 
 import type { AnnounceStatus } from "@asym/ui/components/primitives/status-announcer";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
-import type { FocusEvent } from "react";
+import type { FocusEvent, RefObject } from "react";
 
 const SPOKEN_WHILE_PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
@@ -102,11 +102,13 @@ function SaveAdvice({
 function SaveFeedback({
   announce,
   message,
-  recovered,
+  recovery,
+  lastRecovery,
 }: {
   announce: AnnounceStatus;
   message: string | null;
-  recovered: boolean;
+  recovery: number | null;
+  lastRecovery: RefObject<number | null>;
 }) {
   const modified = useFormModified();
   const speech = useRef<AbortController | null>(null);
@@ -120,21 +122,29 @@ function SaveFeedback({
   );
 
   useLayoutEffect(() => {
-    if (!message || (recovered && modified)) {
+    if (
+      !message ||
+      (recovery !== null && (modified || lastRecovery.current === recovery))
+    ) {
       return () => undefined;
     }
 
     speech.current ??= new AbortController();
     const current = speech.current;
-    announce(message, current.signal);
+
+    announce(message, current.signal, () => {
+      if (recovery !== null) {
+        lastRecovery.current = recovery;
+      }
+    });
 
     return () => {
-      if (recovered) {
+      if (recovery !== null) {
         current.abort();
         speech.current = null;
       }
     };
-  }, [announce, message, modified, recovered]);
+  }, [announce, lastRecovery, message, modified, recovery]);
 
   return null;
 }
@@ -163,6 +173,7 @@ export function DocumentSaveAnnouncer({
   const { collectionSlug, id } = useDocumentInfo();
   const documentId = String(id ?? "");
   const announce = useStatusAnnouncer();
+  const lastRecovery = useRef<number | null>(null);
   const active = useFrontEditor();
   const refusal = useWebStudioRefusalNotice();
   const closed = useWebStudioStaleRefusal();
@@ -212,7 +223,8 @@ export function DocumentSaveAnnouncer({
       <SaveFeedback
         key={status.lastExplicit}
         announce={announce}
-        recovered={recovered}
+        recovery={recovered ? status.decidedBy : null}
+        lastRecovery={lastRecovery}
         message={message}
       />
       {adviceTarget && message && !recovered

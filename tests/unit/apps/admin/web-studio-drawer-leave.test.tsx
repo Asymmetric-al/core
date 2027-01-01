@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../../apps/admin/src/cms/save-key";
 import {
   DatePicker,
@@ -307,6 +308,40 @@ function ownQuestion(input: HTMLElement) {
 }
 
 describe("closing a drawer", () => {
+  it("confirms each page save once even after discarding a drawer edit", async () => {
+    await openStudioEditor({
+      summaryField: <PageLink id={original} name="Open page" />,
+    });
+
+    const heard = observeAnnouncements();
+    const savedMessage = "Your changes are saved.";
+
+    const confirmations = () =>
+      heard.messages.filter((message) => message === savedMessage);
+
+    const savePage = async (text: string) => {
+      type("title", text);
+      fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+      await pass(1500);
+    };
+
+    await savePage("First");
+    expect(confirmations()).toEqual([savedMessage]);
+    fireEvent.click(screen.getByRole("button", { name: "Open page" }));
+    await pass(500);
+    const input = title(within(screen.getByRole("dialog")));
+    input.focus();
+    fireEvent.change(input, { target: { value: "Discard this" } });
+    await attemptClose(input, "Escape");
+    fireEvent.click(question("Leave anyway"));
+    await pass(1500);
+    expect(input.isConnected).toBe(false);
+    expect(confirmations()).toEqual([savedMessage]);
+    await savePage("Second");
+    heard.disconnect();
+    expect(confirmations()).toEqual([savedMessage, savedMessage]);
+  });
+
   it("treats Escape from the body during the question as Stay and retries", async () => {
     const drawer = await pendingAutosave();
     const input = title(drawer);
