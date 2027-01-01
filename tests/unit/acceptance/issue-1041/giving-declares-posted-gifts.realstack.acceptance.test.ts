@@ -874,6 +874,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("when the check is due", () => {
       const START = "2026-01-05T00:17:00Z";
+      const SUMMER = "2026-07-06T00:17:00Z";
 
       const numbered = (tenant: string, count: number) =>
         tableRows(
@@ -885,15 +886,16 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, count],
         );
 
-      it.each<[string | null, number]>([
-        ["America/New_York", 5],
-        ["Asia/Kolkata", 19],
-        ["Pacific/Kiritimati", 10],
-        ["UTC", 0],
-        [null, 0],
+      it.each<[string | null, number, string]>([
+        ["America/New_York", 5, START],
+        ["America/New_York", 4, SUMMER],
+        ["Asia/Kolkata", 19, START],
+        ["Pacific/Kiritimati", 10, START],
+        ["UTC", 0, START],
+        [null, 0, START],
       ])(
-        "looks at a sound entity of the zone %s once a night, in one hour between 1 and 5",
-        (zone, utcAtMidnight) =>
+        "looks at a sound entity of the zone %s, with midnight at %i:00 UTC, once a night, in one hour between 1 and 5",
+        (zone, utcAtMidnight, start) =>
           inTxAlone(db, async () => {
             const org = await oneEntityTenant(db);
             await numbered(org.tenant, 40);
@@ -908,20 +910,18 @@ describe.skipIf(!ADMIN_URL)(
               await check(db, readText(id));
             }
 
-            const today = new Date().toISOString().slice(0, 10);
             const seen = new Map<string, number[]>();
 
-            for (const at of hoursAfter(`${today}T00:17:00Z`, 24)) {
+            for (const at of hoursAfter(start, 24)) {
               for (const entity of await dueAt(db, at)) {
                 const hour = new Date(at).getUTCHours();
                 seen.set(entity, [...(seen.get(entity) ?? []), hour]);
               }
             }
 
-            const night =
-              zone === "America/New_York"
-                ? [5, 6, 7, 8, 9]
-                : [1, 2, 3, 4].map((hour) => (utcAtMidnight + hour) % 24);
+            const night = new Set(
+              [1, 2, 3, 4].map((hour) => (utcAtMidnight + hour) % 24),
+            );
 
             expect(seen.size).toBe(entities.length);
             expect([...seen.values()].every(({ length }) => length === 1)).toBe(
@@ -929,8 +929,39 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             const hours = new Set([...seen.values()].flat());
-            expect(hours.size).toBe(4);
-            expect([...hours].every((hour) => night.includes(hour))).toBe(true);
+            expect(hours).toEqual(night);
+          }),
+      );
+
+      it.each([
+        ["skips an hour", "2026-03-08T00:17:00Z"],
+        ["repeats an hour", "2026-11-01T00:17:00Z"],
+      ])(
+        "leaves no sound entity unseen for two nights when the clock %s",
+        (_when, start) =>
+          inTxAlone(db, async () => {
+            const org = await oneEntityTenant(db);
+            await numbered(org.tenant, 40);
+
+            const entities = await tableRows(
+              db,
+              "UPDATE public.legal_entities SET tax_time_zone = 'America/New_York' WHERE tenant_id = $1 RETURNING id",
+              [org.tenant],
+            );
+
+            for (const { id } of entities) {
+              await check(db, readText(id));
+            }
+
+            const seen = new Set<string>();
+
+            for (const at of hoursAfter(start, 48)) {
+              for (const entity of await dueAt(db, at)) {
+                seen.add(entity);
+              }
+            }
+
+            expect(seen.size).toBe(entities.length);
           }),
       );
 

@@ -683,6 +683,11 @@ function toContactRef(value: Json | null): SupportConversation["contact"] {
     : { ...EMPTY_SUPPORT_CONTACT_REF };
 }
 
+const UNREADABLE_SENDER = "unknown@example.invalid";
+
+const readableSender = (value: string | null) =>
+  value?.toLowerCase() === UNREADABLE_SENDER ? null : value;
+
 function toConversation(
   row: Tables<"support_conversations">,
   snapshot: TenantSnapshot,
@@ -700,7 +705,7 @@ function toConversation(
       ? (snapshot.agents.get(row.assignee_agent_id) ?? null)
       : null,
     team: row.team_id ? (snapshot.teams.get(row.team_id) ?? null) : null,
-    externalContactEmail: row.external_contact_email,
+    externalContactEmail: readableSender(row.external_contact_email),
     externalContactName: row.external_contact_name,
     requestCallback: row.request_callback,
     requestReceivedAt: nullableIso(row.request_received_at),
@@ -935,6 +940,16 @@ type InboundAttachments = Pick<
   "inboundAttachmentStatus" | "inboundAttachmentCount"
 >;
 
+function toAuthor(value: Json): SupportMessage["author"] {
+  const author = supportMessageSchema.shape.author.parse(value);
+
+  return {
+    ...author,
+    name: readableSender(author.name) ?? "No sender named",
+    email: readableSender(author.email),
+  };
+}
+
 function toMessage(
   row: Tables<"support_messages">,
   attachments: SupportMessageAttachment[],
@@ -952,7 +967,7 @@ function toMessage(
     deliveryState: supportMessageSchema.shape.deliveryState.parse(
       row.delivery_state,
     ),
-    author: supportMessageSchema.shape.author.parse(row.author),
+    author: toAuthor(row.author),
     body: parsedBody.success
       ? parsedBody.data
       : { json: null, html: "", text: "" },

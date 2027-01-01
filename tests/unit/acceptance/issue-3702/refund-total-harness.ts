@@ -9,6 +9,7 @@ import {
   outcomeOf,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readRow, readStagedGift } from "../issue-2681/postgres-result";
+import { filesFrom, undoing } from "./books-files";
 import { sqlOf } from "./posted-gifts-harness";
 import { reference, settleKit } from "./settle-message-harness";
 
@@ -115,18 +116,32 @@ export function refundTotalKit() {
       ).rows[0],
     ).n;
 
-  const migration = "20270357366674_al3702_refund_totals.sql";
+  const refundTotals = "20270357366674_al3702_refund_totals.sql";
+
+  const migrations = [
+    refundTotals,
+    "20270357366728_al3702_provider_message_reads.sql",
+    ...filesFrom("20270357366842_al1051_change_of_books.sql"),
+  ];
+
+  async function apply(files: readonly string[]) {
+    for (const file of files) {
+      await db.query(`${sqlOf(file)}\nRESET search_path;`);
+    }
+  }
+
+  const downgrade = () => apply(undoing(migrations));
 
   async function upgrade() {
     await db.query("set constraints all immediate");
-    await db.query(`${sqlOf(migration)}\nRESET search_path;`);
+    await apply(migrations);
     await db.query("set constraints all deferred");
   }
 
   async function refuseDowngrade() {
     await db.query("set constraints all immediate");
     await expect(
-      attempt(db, sqlOf(`rollback_${migration}`)),
+      attempt(db, sqlOf(`rollback_${refundTotals}`)),
     ).resolves.toMatchObject({
       ok: false,
       code: "55000",
@@ -149,7 +164,7 @@ export function refundTotalKit() {
     allowPosting,
     postGift,
     open,
-    migration,
+    downgrade,
     upgrade,
     refuseDowngrade,
   };

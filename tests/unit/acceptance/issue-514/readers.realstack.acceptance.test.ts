@@ -16,6 +16,9 @@ import {
   tenant,
 } from "./harness";
 
+const daysAgo = (days: number) =>
+  new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
@@ -406,16 +409,19 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
         [tenant, survLeft.partyId, linkedUserId],
       );
 
+      const lastGiftOn = daysAgo(40);
       await db.query(
         `insert into public.donations (tenant_id, id, donor_id, missionary_id, amount, currency, status, intake_format, gift_date)
-         values ($1, $2, $3, $4, 5000, 'usd', 'completed', 'legacy_header', '2026-10-15'),
-                ($1, $5, $3, $4, 2500, 'cad', 'completed', 'legacy_header', '2026-11-20')`,
+         values ($1, $2, $3, $4, 5000, 'usd', 'completed', 'legacy_header', $6),
+                ($1, $5, $3, $4, 2500, 'cad', 'completed', 'legacy_header', $7)`,
         [
           tenant,
           randomUUID(),
           survLeft.donorId,
           id.otherWorkerRecord,
           randomUUID(),
+          daysAgo(80),
+          lastGiftOn,
         ],
       );
 
@@ -499,7 +505,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
           { currency: "cad", lifetime_cents: 2500 },
           { currency: "usd", lifetime_cents: 5000 },
         ],
-        last_gift_on: "2026-11-20",
+        last_gift_on: lastGiftOn,
       });
       expect(withGiving.right.kind_unknown).toBe(true);
       expect(withGiving.right.party_kind).toBeNull();

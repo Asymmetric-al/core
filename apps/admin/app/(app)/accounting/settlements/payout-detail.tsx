@@ -21,7 +21,7 @@ import { Day, Moment } from "../moment";
 import { ReadingStatus } from "../use-entries";
 import { payoutsHref } from "./payout-address";
 import { PayoutAmount } from "./payout-amount";
-import { PayoutParts } from "./payout-parts";
+import { BalanceActivity, PayoutParts } from "./payout-parts";
 import { PayoutTransactions } from "./payout-transactions";
 import {
   STATES,
@@ -29,6 +29,7 @@ import {
   comparesWithBank,
   differenceInWords,
   dueInWords,
+  feeCheckInWords,
   giftsInWords,
   transferInWords,
 } from "./payout-words";
@@ -76,6 +77,7 @@ function Standing({ detail }: { detail: Detail }) {
       </Fact>
       <Fact term="Transfer">{transferInWords(payout)}</Fact>
       <Fact term="Bank">{bankInWords(detail)}</Fact>
+      <Fact term="Fee check">{feeCheckInWords(detail)}</Fact>
       <Fact term="Books">
         Asym doesn’t enter payouts or their fees in your books yet.
       </Fact>
@@ -220,6 +222,9 @@ export function PayoutDetail({
       {detail ? (
         <>
           <Standing detail={detail} />
+          {detail.balanceWindow ? (
+            <BalanceActivity activity={detail.balanceWindow} />
+          ) : null}
           {composition ? (
             <section aria-labelledby={partsId} className="flex flex-col gap-3">
               <h3 id={partsId} className="font-semibold tracking-tight">

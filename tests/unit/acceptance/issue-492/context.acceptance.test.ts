@@ -28,9 +28,9 @@ const financeHat = H.assignment("staff", "finance");
 describe("#492 criterion 6: multi-hat resolves only the selected context", () => {
   it.each([
     ["donor", []],
-    ["missionary", H.MISSIONARY],
+    ["missionary", H.sorted(H.MISSIONARY)],
   ])(
-    "criterion 6: a selected %s assignment resolves to its own %j, nothing of the finance staff the person also holds (D-18, AL-2678 WP5 rest: a missionary holds partners.add; AL-1137: and field_accounts.view_own)",
+    "criterion 6: a selected %s assignment resolves to its own %j, nothing of the finance staff the person also holds (D-18, AL-2678 WP5 rest: a missionary holds partners.add; AL-1137: and field_accounts.view_own; AL-1184: and expenses.submit_own)",
     async (role, own) => {
       const { resolve, arity } = await loadResolver();
       const selected = H.assignment(role, null);

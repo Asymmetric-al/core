@@ -95,6 +95,23 @@ const restrictionRelease: JsonArgument = {
   }),
 };
 
+const fundTransfer: JsonArgument = {
+  names: (organization) => ({
+    entry_date: `${organization.year}-02-01`,
+    entry_kind: "ordinary",
+    reason: "The foreign ID sweep moves this money",
+    account_id: String(
+      seededRow(organization, "private.accounting_accounts").account_id,
+    ),
+    from_fund_id: idOf(organization, "public.funds"),
+    to_fund_id: idOf(organization, "worker fund"),
+    restriction_key: "no_words_saved",
+    same_terms: true,
+    reference: null,
+    amount: 1,
+  }),
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -301,6 +318,7 @@ const jsonArguments = {
     }),
   },
   "post_accounting_entry.entry": entryByHand,
+  "post_fund_transfer.transfer": fundTransfer,
   "post_restriction_release.release": restrictionRelease,
   "prepare_native_books.answers": {
     namesNoRow:
@@ -313,8 +331,14 @@ const jsonArguments = {
   },
   "import_bank_statement.rows": bankRows,
   "preview_accounting_entry.entry": entryByHand,
+  "preview_fund_transfer.transfer": fundTransfer,
   "preview_restriction_release.release": restrictionRelease,
   "read_accounting_policy.choices": accountingChoices,
+  "create_accounting_release.costs": {
+    namesNoRow:
+      "A release holds one kind of fact. This sweep sends gifts. The processor-fees test checks who can review and release costs.",
+    value: null,
+  },
   "create_accounting_release.refunds": {
     namesNoRow:
       "A release holds gifts or refunds, never both. This call sends gifts. The AL-1091 refund-release-routes test submits another organization's refund.",
@@ -512,6 +536,14 @@ const jsonArguments = {
   "set_field_support_source.sources": {
     names: (organization) => [
       { kind: "fund", id: idOf(organization, "public.funds"), version: 0 },
+    ],
+  },
+  "record_reimbursement_payment.amounts": {
+    names: (organization) => [
+      {
+        amount_id: idOf(organization, "private.reimbursement_obligations"),
+        amount_minor: 1,
+      },
     ],
   },
   "update_crm_table_named_view.settings": tableLayout,

@@ -109,6 +109,7 @@ const reviewing: AccountingConnection = {
     ...company,
     attemptId: ATTEMPT,
     expiresAt: "2026-12-24T11:00:00Z",
+    replacesSequence: null,
   },
 };
 
@@ -155,6 +156,7 @@ const choosing: AccountingConnection = {
     environment: "production",
     attemptId: ATTEMPT,
     expiresAt: "2026-12-24T11:00:00Z",
+    replacesSequence: null,
     companies: [mission, namesake],
   },
 };
@@ -514,29 +516,38 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
-  it("connects the company that was checked, and says that accounting isn't ready", async () => {
-    answers.connection = found(reviewing);
-    const view = await section("?connect=review");
-    answers.connection = found(connected);
-    press(view, CONNECT);
+  it.each([null, undefined])(
+    "connects the company without a move when replacesSequence is %s, and says that accounting isn't ready",
+    async (replacesSequence) => {
+      answers.connection = json({
+        state: "found",
+        connection: {
+          ...reviewing,
+          candidate: { ...reviewing.candidate, replacesSequence },
+        },
+      });
+      const view = await section("?connect=review");
+      answers.connection = found(connected);
+      press(view, CONNECT);
 
-    await expect(
-      view.findByText("Connected, setup not finished"),
-    ).resolves.toBeTruthy();
-    await focused();
-    expect(view.getByText("Live company")).toBeTruthy();
-    expect(view.getByText(/isn’t ready for accounting yet/u)).toBeTruthy();
-    expect(view.queryByRole("button")).toBeNull();
-    expect(sent).toHaveBeenCalledExactlyOnceWith(
-      `${ROUTE}/connection/confirm`,
-      {
-        legalEntityId: ENTITY,
-        provider: "quickbooks_online",
-        attemptId: ATTEMPT,
-        commandId: expect.any(String) as unknown,
-      },
-    );
-  });
+      await expect(
+        view.findByText("Connected, setup not finished"),
+      ).resolves.toBeTruthy();
+      await focused();
+      expect(view.getByText("Live company")).toBeTruthy();
+      expect(view.getByText(/isn’t ready for accounting yet/u)).toBeTruthy();
+      expect(view.queryByRole("button")).toBeNull();
+      expect(sent).toHaveBeenCalledExactlyOnceWith(
+        `${ROUTE}/connection/confirm`,
+        {
+          legalEntityId: ENTITY,
+          provider: "quickbooks_online",
+          attemptId: ATTEMPT,
+          commandId: expect.any(String) as unknown,
+        },
+      );
+    },
+  );
 
   it("tries a lost confirmation again with the same command", async () => {
     answers.connection = found(reviewing);
@@ -823,7 +834,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     },
   );
 
-  it("keeps a connected company on the page whatever else is there", async () => {
+  it("shows the connected company without offering a start from zero", async () => {
     answers.books = {
       ...beingPrepared,
       state: "external",
@@ -834,6 +845,10 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     const view = within(await page.findByRole("region", { name: TITLE }));
     await expect(view.findByText("Quiet Org Books")).resolves.toBeTruthy();
     expect(page.queryByText("Funds for your missionaries")).toBeNull();
+
+    expect(
+      page.getByText(/These books can’t start at zero in Asym/u),
+    ).toBeTruthy();
 
     for (const name of ["Abandon preparation", "Approve and start"]) {
       expect(page.queryByRole("button", { name })).toBeNull();

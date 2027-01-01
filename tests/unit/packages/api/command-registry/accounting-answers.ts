@@ -84,6 +84,7 @@ const GAPS = {
   terms_not_decided: 4,
   gifts_without_terms: 5,
   shared_cost_months: 6,
+  fees_not_released: 7,
   activity_location: "not_decided",
 };
 
@@ -199,7 +200,7 @@ export const RECORDED: readonly Recorded[] = [
     "found",
     says(GAPS),
     200,
-    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"activityLocation":"not_decided"}}',
+    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"activityLocation":"not_decided"}}',
   ),
   gaps(
     "books not started",

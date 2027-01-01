@@ -5,6 +5,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { WaitsForCheck } from "./book-check";
 import { RadioQuestion } from "./books-form";
 import { ChangeForm } from "./change-form";
 import { inDollars } from "./amounts";
@@ -18,6 +19,7 @@ import {
   nextSteps,
   waitWords,
 } from "./periods-words";
+import { useBookHold } from "./use-book-check";
 import { PeriodsStatus, usePeriodChange, usePeriods } from "./use-periods";
 
 import type {
@@ -244,10 +246,12 @@ function FiscalYear({
 function StepButtons({
   period,
   mayOpenFully,
+  waitsId,
   onStep,
 }: {
   period: Period;
   mayOpenFully: boolean;
+  waitsId: string | null;
   onStep: (step: Step) => void;
 }) {
   const month = useMonthName()(period.periodStart);
@@ -261,6 +265,9 @@ function StepButtons({
           variant="outline"
           size="sm"
           aria-label={`${STEP_WORDS[step]} ${month}`}
+          disabled={waitsId !== null}
+          focusableWhenDisabled
+          aria-describedby={waitsId ?? undefined}
           onClick={() => onStep(step)}
         >
           {STEP_WORDS[step]}
@@ -282,6 +289,8 @@ function PeriodList({
   const [task, setTask] = useState<Task | null>(null);
   const change = usePeriodChange(shown, heading, () => setTask(null));
   const { current, earlier, needsWork } = fiscalYears(shown);
+  const waitsId = useId();
+  const held = useBookHold() !== null;
 
   const leave = () => {
     setTask(null);
@@ -296,6 +305,7 @@ function PeriodList({
       <StepButtons
         period={period}
         mayOpenFully={shown.mayOpenFully}
+        waitsId={held ? waitsId : null}
         onStep={(step) => {
           change.reset();
           setTask({
@@ -329,7 +339,9 @@ function PeriodList({
             ? " When it is, someone other than the person who soft closed the month will have to do it."
             : null}
         </p>
-        {canManage ? null : (
+        {canManage ? (
+          <WaitsForCheck id={waitsId} />
+        ) : (
           <p className="text-sm text-muted-foreground">
             Finance staff and administrators of this organization can close and
             reopen months.

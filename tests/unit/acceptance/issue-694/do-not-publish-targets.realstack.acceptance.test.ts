@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
+import { DONOR_MOVE_DEPENDENTS } from "../issue-1133/field-files";
 import { CORE_DONOR_NAME } from "../issue-2671/n5-2-signed-in-checkout-harness";
 import {
   readCommand,
@@ -55,6 +56,7 @@ const LATER_MIGRATIONS = [
   "20270357366800_al2671_donor_login_release.sql",
   "20270357366801_al2671_donor_account_move.sql",
   "20270357366802_al2671_validate_donor_moves.sql",
+  ...DONOR_MOVE_DEPENDENTS,
 ];
 
 const databaseRefusal = z.object({

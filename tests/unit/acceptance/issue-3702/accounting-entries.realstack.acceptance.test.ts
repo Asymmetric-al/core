@@ -160,10 +160,16 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
 
   beforeAll(() => db.connect());
 
+  const clearCommitted = async () => {
+    await removeTenantsAndLogins(db, committed);
+    assert.deepEqual(await leftovers(db, committed), {});
+    committed.tenants.length = 0;
+    committed.users.length = 0;
+  };
+
   afterAll(async () => {
     try {
-      await removeTenantsAndLogins(db, committed);
-      assert.deepEqual(await leftovers(db, committed), {});
+      await clearCommitted();
       assert.deepEqual((await foreignKeyOrphans(db)).orphans, []);
     } finally {
       await db.end();
@@ -171,6 +177,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
   });
 
   describe("what the database itself refuses, at commit, from its owner too", () => {
+    afterAll(clearCommitted);
+
     const planting = async (
       row: (books: Books) => Parameters<typeof plant>[2],
     ) => {
@@ -914,6 +922,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           expense: "[]",
           processor_fee: because("processor_account"),
           dispute_fee: because("processor_account"),
+          fund_transfer: because("fund_transfer_account"),
         });
       });
     });
@@ -2302,17 +2311,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         POSTING_MIGRATION,
       ].map((name) => sqlOf(`rollback_${name}`));
 
-      await inBooks(db, async (books) => {
+      await inTx(db, async () => {
         await db.query("SAVEPOINT empty");
+        const books = await entryBooks(db);
+
         await posted(db, books.org, entryOf(books));
         await expect(db.query(down)).rejects.toMatchObject({ code: "23514" });
         await db.query("ROLLBACK TO SAVEPOINT empty");
-        await db.query(
-          `ALTER TABLE ${LINES} DISABLE TRIGGER USER;
-           ALTER TABLE ${ENTRIES} DISABLE TRIGGER USER;
-           DELETE FROM ${LINES};
-           DELETE FROM ${ENTRIES};`,
-        );
         await db.query(laterUndone.join("\n"));
         await db.query(down);
 

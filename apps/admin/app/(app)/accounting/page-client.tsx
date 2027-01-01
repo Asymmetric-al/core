@@ -54,6 +54,7 @@ import {
   startAccountingSetup,
 } from "./accounting-api";
 import { BankActivity } from "./bank";
+import { BookCheckSection } from "./book-check";
 import { Books, useBooks } from "./books";
 import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
@@ -68,10 +69,11 @@ import { reconciliationHref } from "./reconciliation/reconciliation-address";
 import { reportHref } from "./reports/report-address";
 import { payoutsHref } from "./settlements/payout-address";
 import { usePayoutsStatus } from "./settlements/use-payouts";
+import { SetsOfBooks } from "./sets-of-books";
 import { StartedBooks } from "./started-books";
 import { useAccountingDoorway } from "./use-accounting-doorway";
 import { useBankStatus } from "./use-bank";
-import { useConnectResult } from "./use-connection";
+import { useBookChanges, useConnectResult } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -466,6 +468,14 @@ function Doorway({
   const [connecting, setConnecting] = useState(false);
   const known = books.data?.state === "found" ? books.data.books : null;
   const inAsym = known ? booksInAsym(known) : null;
+
+  const bookChanges = useBookChanges(
+    known !== null && known.state !== "not_managed",
+  );
+
+  const changes =
+    bookChanges.data?.state === "found" ? bookChanges.data.changes : undefined;
+
   const waiting = started && books.isPending;
 
   const start = useMutation({
@@ -516,6 +526,7 @@ function Doorway({
 
   return (
     <div className="flex flex-col gap-8">
+      {started ? <BookCheckSection /> : null}
       {connectResult && !known && !waiting ? (
         <ReturnNotice result={connectResult} />
       ) : null}
@@ -574,7 +585,14 @@ function Doorway({
         </Empty>
       </section>
       <SourceList sources={sources} />
-      {started ? <Books answer={books} canManage={canManage} /> : null}
+      {started ? (
+        <Books
+          answer={books}
+          canManage={canManage}
+          changePlanned={changes?.refusal === "change_scheduled"}
+        />
+      ) : null}
+      {known ? <SetsOfBooks answer={bookChanges} /> : null}
       {inAsym === "books_exist" ? (
         <>
           <ReportsLink legalEntityId={legalEntity.id} />
@@ -594,6 +612,8 @@ function Doorway({
         <ConnectionSection
           canManage={canManage}
           blockedBy={inAsym}
+          changes={changes}
+          changesPending={bookChanges.isLoading}
           result={connectResult}
           onStep={() => {
             clearConnectResult();

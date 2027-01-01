@@ -13,6 +13,7 @@ import {
   role,
   said,
 } from "./n5-2-signed-in-checkout-harness";
+import { afterDonorMoves } from "../issue-2674/harness";
 import { asCaller, endClean } from "../issue-2681/wp8a-rest1-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -1599,6 +1600,7 @@ describe.skipIf(!ADMIN_URL)(
         await donorLogin(A, mailbox);
         await expect(refusal(down, [])).resolves.toMatch(/Donor logins exist/);
         await db.query("ROLLBACK TO SAVEPOINT used");
+        await db.query(afterDonorMoves.back);
         await db.query(migrationText(`rollback_${VALIDATE}`));
         await db.query(migrationText(`rollback_${MOVE}`));
         await db.query(down);
@@ -1610,6 +1612,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationText(RELEASE));
         await db.query(migrationText(MOVE));
         await db.query(migrationText(VALIDATE));
+        await db.query(afterDonorMoves.forward);
         await expect(value(functions)).resolves.toBe(after);
       }));
   },

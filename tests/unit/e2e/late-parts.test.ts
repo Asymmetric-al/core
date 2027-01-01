@@ -51,6 +51,62 @@ describe("parts of a page that the server sent late", () => {
     }
   });
 
+  describe("when the place showed a first version", () => {
+    const privacy = '<a href="/privacy">Privacy</a>';
+    const whole = `<nav>${link}${privacy}<p>Terms</p></nav>`;
+    const atOnce = page(`<!--$-->${whole}<!--/$-->`);
+
+    function replaced(first: string, content = whole) {
+      return page(
+        `<!--$?--><template id="B:0"></template>${first}<!--/$-->`,
+        timer + late(0, content, runtime),
+      );
+    }
+
+    it.each([
+      `<nav>${privacy}<p>Terms</p></nav>`,
+      `<nav>${privacy}</nav>`,
+      "<nav></nav>",
+    ])("counts as one page if the late part only adds to %s", (first) => {
+      expect(lateInPlace(replaced(first))).toBe(atOnce);
+      expect(documentMarkup(replaced(first))).toEqual(documentMarkup(atOnce));
+    });
+
+    it.each([
+      '<nav><a href="/privacy">Your privacy</a></nav>',
+      '<nav><a href="/private">Privacy</a></nav>',
+      '<nav><a href="/portal">Privacy</a></nav>',
+      '<nav><div></div><a href="/portal">Donor Portal</a></nav>',
+      "</nav><p>Seen before</p>",
+      "<nav>Seen before",
+      `<nav><p>Terms</p>${privacy}</nav>`,
+      `<nav>${privacy}${privacy}</nav>`,
+      `<nav><!--$-->${privacy}<!--/$--></nav>`,
+    ])("keeps %s, which the late part doesn't hold like this", (first) => {
+      expect(lateInPlace(replaced(first))).toBe(
+        replaced(first).replace(timer, ""),
+      );
+      expect(documentMarkup(replaced(first))).not.toEqual(
+        documentMarkup(atOnce),
+      );
+    });
+
+    const script = "<script>showBanner()</script>";
+
+    it.each([script, `<nav>${script}</nav>`])(
+      "keeps %s, which ran once more before the late part came",
+      (first) => {
+        const content = `<nav>${script}<p>Terms</p></nav>`;
+        const twice = replaced(first, content);
+
+        expect(lateInPlace(twice)).toBe(twice.replace(timer, ""));
+        expect(documentMarkup(twice)).not.toEqual(
+          documentMarkup(page(`<!--$-->${content}<!--/$-->`)),
+        );
+      },
+    );
+  });
+
   it("puts several late parts in their own places", () => {
     const split = page(
       '<!--$?--><template id="B:0"></template><!--/$--><!--$?--><template id="B:1"></template><!--/$-->',

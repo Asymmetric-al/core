@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as START } from "../../../../../packages/api/src/admin/accounting";
 import { POST as CONFIRM_CORRECTIONS } from "../../../../../packages/api/src/admin/accounting/corrections";
+import { POST as RELEASE_COSTS } from "../../../../../packages/api/src/admin/accounting/cost-releases";
 import { POST as CONFIRM } from "../../../../../packages/api/src/admin/accounting/policy";
 import { POST as RELEASE_REFUNDS } from "../../../../../packages/api/src/admin/accounting/refund-releases";
 import { POST as RELEASE } from "../../../../../packages/api/src/admin/accounting/releases";
@@ -27,6 +28,13 @@ const RELEASED_REFUNDS = {
   reason: RELEASED.reason,
 };
 
+const RELEASED_COSTS = {
+  costIds: [randomUUID()],
+  treatment: null,
+  reviewSha256: RELEASED.reviewSha256,
+  reason: RELEASED.reason,
+};
+
 const CONFIRMED = {
   choices: {
     refunds: "within_contribution_income",
@@ -44,6 +52,12 @@ const WRITES = [
     "a release of refunds",
     RELEASE_REFUNDS,
     RELEASED_REFUNDS,
+    "create_accounting_release",
+  ],
+  [
+    "a release of the payment processor's fees",
+    RELEASE_COSTS,
+    RELEASED_COSTS,
     "create_accounting_release",
   ],
   [

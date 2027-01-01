@@ -109,7 +109,7 @@ export const payoutsSchema = z.object({
 
 export type Payouts = z.infer<typeof payoutsSchema>;
 
-const transactionClassSchema = z.enum(TRANSACTION_CLASSES).nullable();
+export const transactionClassSchema = z.enum(TRANSACTION_CLASSES).nullable();
 
 export type TransactionClass = z.infer<typeof transactionClassSchema>;
 
@@ -175,15 +175,161 @@ const bankLineSchema = z.object({
 
 export type PayoutBankLine = z.infer<typeof bankLineSchema>;
 
-export const payoutDetailSchema = z.object({
+const costEvidenceSchema = z.object({
+  costCount: count,
+  missing: count,
+  differs: count,
+  unclassified: count,
+  totalMinor: cents.nullable(),
+});
+
+const providerLabel = z.string().regex(/^[a-z][a-z0-9_]{0,99}$/u);
+
+const balanceGroup = z.object({
+  class: transactionClassSchema,
+  count: count.positive(),
+  amountMinor: cents,
+  feeMinor: cents,
+  netMinor: cents,
+  example: z
+    .object({ type: providerLabel, reportingCategory: providerLabel })
+    .optional(),
+});
+
+const balanceWindowSchema = z.object({
+  mode: z.literal("balance_window"),
+  currency: payoutSchema.shape.currency,
+  balanceType: providerLabel,
+  fromAt: z.iso.datetime({ offset: true, precision: 0 }),
+  untilAt: z.iso.datetime({ offset: true, precision: 0 }),
+  readAt: z.iso.datetime({ offset: true }),
+  pages: count.positive(),
+  movementCount: count.positive(),
+  amountMinor: cents,
+  feeMinor: cents,
+  netMinor: cents,
+  unclassified: count,
+  classifications: z
+    .array(balanceGroup)
+    .min(1)
+    .max(TRANSACTION_CLASSES.length + 1),
+});
+
+export type PayoutBalanceWindow = z.infer<typeof balanceWindowSchema>;
+
+function validGroups(activity: PayoutBalanceWindow) {
+  const classes = new Set<TransactionClass>();
+  let total = 0;
+  let unknown = 0;
+  let amount = 0n;
+  let fee = 0n;
+
+  for (const group of activity.classifications) {
+    if (
+      classes.has(group.class) ||
+      (group.class === null) !== Boolean(group.example) ||
+      group.amountMinor - group.feeMinor !== group.netMinor
+    ) {
+      return false;
+    }
+
+    if (group.class === null) {
+      unknown = group.count;
+    }
+
+    classes.add(group.class);
+    total += group.count;
+    amount += BigInt(group.amountMinor);
+    fee += BigInt(group.feeMinor);
+  }
+
+  return (
+    classes.has("payout") &&
+    unknown === activity.unclassified &&
+    total === activity.movementCount &&
+    amount === BigInt(activity.amountMinor) &&
+    fee === BigInt(activity.feeMinor) &&
+    amount - fee === BigInt(activity.netMinor)
+  );
+}
+
+const payoutDetail = z.object({
   legalEntityId: z.string(),
   payout: payoutSchema,
   composition: compositionSchema.nullable(),
+  costEvidence: costEvidenceSchema.nullish(),
+  balanceWindow: balanceWindowSchema.nullish(),
   bankAccountCount: count,
   bankLines: z.array(bankLineSchema),
 });
 
-export type PayoutDetail = z.infer<typeof payoutDetailSchema>;
+export type PayoutDetail = z.infer<typeof payoutDetail>;
+
+function validCostEvidence({
+  payout,
+  composition,
+  costEvidence,
+}: PayoutDetail) {
+  if (!costEvidence) {
+    return true;
+  }
+
+  const { transactionCount } = payout;
+
+  if (payout.state !== "exact" || transactionCount === null || !composition) {
+    return false;
+  }
+
+  const { costCount, missing, differs, unclassified, totalMinor } =
+    costEvidence;
+
+  const unresolved = missing + differs + unclassified;
+  const recordsIncludingTransfer = transactionCount + 1;
+
+  if (
+    costCount > transactionCount ||
+    costCount + unresolved > recordsIncludingTransfer
+  ) {
+    return false;
+  }
+
+  if (unresolved > 0) {
+    return totalMinor === null;
+  }
+
+  return (
+    totalMinor ===
+      composition.transactionFeesMinor + composition.ownFeesMinor &&
+    (costCount > 0 || totalMinor === 0)
+  );
+}
+
+function validBalanceWindow({
+  balanceWindow,
+  payout,
+  composition,
+}: PayoutDetail) {
+  if (!balanceWindow) {
+    return true;
+  }
+
+  const { fromAt, untilAt, readAt, currency } = balanceWindow;
+
+  return (
+    composition === null &&
+    (payout.state === "not_attributable" ||
+      payout.state === "waiting" ||
+      payout.state === "not_read") &&
+    currency === payout.currency &&
+    Date.parse(fromAt) < Date.parse(untilAt) &&
+    Date.parse(untilAt) <= Date.parse(readAt) &&
+    validGroups(balanceWindow)
+  );
+}
+
+export const payoutDetailSchema = payoutDetail
+  .refine(validCostEvidence)
+  .refine(validBalanceWindow);
 
 const blockedSchema = z.object({
   state: z.literal("blocked"),
