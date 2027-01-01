@@ -2662,10 +2662,10 @@ describe("release database steps", () => {
     expect(runCommand).not.toHaveBeenCalled();
   });
 
-  it("records both candidate heads together so an interruption cannot close just one ledger", () => {
+  it("records both candidate heads in exactly one transaction, so an interruption cannot close just one ledger", () => {
     const fake = fakeDatabase({ ...source });
 
-    recordHeads({
+    const heads = recordHeads({
       settings: settings(),
       query: fake.query,
       run: fake.run,
@@ -2673,15 +2673,47 @@ describe("release database steps", () => {
       log: silent,
     });
 
+    const recorded = {
+      supabase: source.supabase.at(-1),
+      payload: source.payload.at(-1),
+    };
+
+    expect(heads).toEqual(recorded);
+    expect(fake.db.heads).toEqual(recorded);
     expect(fake.run).toHaveBeenCalledOnce();
-    expect(fake.run.mock.calls[0]?.[0].sql).toMatch(
-      /^BEGIN;.*'supabase'.*'payload'.*COMMIT;$/s,
-    );
-    expect(fake.run.mock.calls[0]?.[0].variables).toEqual({
-      SUPABASE_HEAD: source.supabase.at(-1),
-      PAYLOAD_HEAD: source.payload.at(-1),
+    const call = fake.run.mock.calls[0]?.[0];
+    assert.isDefined(call);
+    expect(call.sql?.split("\n")).toEqual([
+      "BEGIN;",
+      String.raw`\getenv supabase_head SUPABASE_HEAD`,
+      String.raw`\getenv payload_head PAYLOAD_HEAD`,
+      "SELECT platform.record_migration_head('supabase', :'supabase_head');",
+      "SELECT platform.record_migration_head('payload', :'payload_head');",
+      "COMMIT;",
+    ]);
+    expect(call.variables).toEqual({
+      SUPABASE_HEAD: recorded.supabase,
+      PAYLOAD_HEAD: recorded.payload,
     });
   });
+
+  it.each(["supabase", "payload"] as const)(
+    "records neither candidate head while the %s ledger is empty",
+    (ledger) => {
+      const fake = fakeDatabase({ ...source, [ledger]: [] });
+
+      expect(() =>
+        recordHeads({
+          settings: settings(),
+          query: fake.query,
+          run: fake.run,
+          together: true,
+          log: silent,
+        }),
+      ).toThrow("Both migration heads are required");
+      expect(fake.run).not.toHaveBeenCalled();
+    },
+  );
 
   it("records the heads the database holds, so an older release never lowers them", () => {
     const newer = "29991231000000";

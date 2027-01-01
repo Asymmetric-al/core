@@ -5113,7 +5113,9 @@ release environment to refuse `btewedpsxwsjczvmegby` (which serves as the
 disposable preview database) and `preview` to refuse `pnmlrbgjiqzzsthsoikm`
 (development, production's database until WP11). That `forbiddenRefs` line in
 `scripts/release/lib/release-environment.mjs` is the one WP11 changes when
-switching production to its own database.
+switching production to its own database. Naming a production candidate
+(`PRODUCTION_CANDIDATE_PROJECT_REF`) makes both environments refuse that
+project too, until WP11's reviewed promotion change admits it to `production`.
 
 The cms_owner login is derived from `RELEASE_DATABASE_URL` (same host,
 `cms_owner.<ref>`, `sslmode=verify-full`), so the job holds one connection

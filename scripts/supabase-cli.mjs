@@ -159,21 +159,30 @@ function resetOrSeedCommand(args) {
   return command.flag && !isOn(flags, command.flag) ? null : command;
 }
 
+function assertNoTargetFlagValue(args, action) {
+  const { flags } = splitArgs(args);
+
+  for (const name of ["--linked", "--local"]) {
+    if (flags.get(name)?.some((value) => value !== true)) {
+      throw new Error(
+        `refusing to ${action}: give ${name} without a value, or leave it out`,
+      );
+    }
+  }
+}
+
 function assertOneReading(args, action) {
   const { flags } = splitArgs(args);
 
   const unclear =
     ["--no-linked", "--no-local"].some((name) => flags.has(name)) ||
-    ["--linked", "--local"].some((name) =>
-      flags.get(name)?.includes("false"),
-    ) ||
     ["--db-url", "--project-ref", "--workdir"].some(
       (name) => (flags.get(name)?.length ?? 0) > 1,
     );
 
   if (unclear) {
     throw new Error(
-      `refusing to ${action}: the target flags can be read more than one way; give one of --db-url, --linked and --local, once, without a value of false`,
+      `refusing to ${action}: the target flags can be read more than one way; give one of --db-url, --linked and --local, once`,
     );
   }
 }
@@ -434,6 +443,8 @@ export function guardReset(
   }
 
   const { action } = command;
+
+  assertNoTargetFlagValue(args, action);
 
   if (productionCandidateRef !== null) {
     assertOneReading(args, action);

@@ -263,7 +263,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ],
     [
       "an unknown environment",
-      "CMS_SWEEP_ENVIRONMENT must be production or preview.",
+      "CMS_SWEEP_ENVIRONMENT must be production, preview or shared-development.",
       { CMS_SWEEP_ENVIRONMENT: "toString" },
     ],
     [

@@ -73,7 +73,9 @@ their own database:
 
 1. `PRODUCTION_CANDIDATE_PROJECT_REF` names production's project.
 2. The `production` release environment forbids the development project, so one
-   job migrates each database.
+   job migrates each database. Naming the candidate also makes both release
+   environments refuse it, so the same promotion change admits it to
+   `production`.
 3. Verify that the Site presentation sweep admits the selected development project with its runtime login. The sweep uses the same cutover checks as the migration command and refuses loopback connections.
 4. `scripts/release/core-surface-hosts.json` has a `shared-development` entry
    with development's own names. The first run moves the table from production's

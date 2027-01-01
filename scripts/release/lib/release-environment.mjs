@@ -1,26 +1,30 @@
 import { X509Certificate } from "node:crypto";
 
 import { ENVIRONMENT_MARKERS } from "../../../packages/api/src/health/release-contract.mjs";
-import { KNOWN_PROJECT_REFS } from "./database-target.mjs";
+import {
+  KNOWN_PROJECT_REFS,
+  PRODUCTION_CANDIDATE_PROJECT_REF,
+} from "../../lib/database-project-ref.mjs";
 
-export const PRODUCTION_CANDIDATE_PROJECT_REF = /** @type {string | null} */ (
-  null
-);
+export { PRODUCTION_CANDIDATE_PROJECT_REF } from "../../lib/database-project-ref.mjs";
 
 export function releaseEnvironmentsFor(
   /** @type {string | null} */ productionCandidateRef,
 ) {
+  const candidate =
+    productionCandidateRef === null ? [] : [productionCandidateRef];
+
   return Object.freeze({
     production: Object.freeze({
       markers: ENVIRONMENT_MARKERS,
-      forbiddenRefs: Object.freeze([KNOWN_PROJECT_REFS.preview]),
+      forbiddenRefs: Object.freeze([KNOWN_PROJECT_REFS.preview, ...candidate]),
       rebuild: "first-only",
     }),
     preview: Object.freeze({
       markers: Object.freeze(["disposable"]),
       forbiddenRefs: Object.freeze([
         KNOWN_PROJECT_REFS.development,
-        ...(productionCandidateRef === null ? [] : [productionCandidateRef]),
+        ...candidate,
       ]),
       rebuild: "disposable",
     }),

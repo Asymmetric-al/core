@@ -569,7 +569,7 @@ describe("the database's state", () => {
 
   it("stops before it migrates when the Site presentation sweep refuses this environment", async () => {
     const fake = harness({
-      sweepRefusal: `CMS_SWEEP_ENVIRONMENT must be production or preview. ${RUNTIME}`,
+      sweepRefusal: `CMS_SWEEP_ENVIRONMENT must be production, preview or shared-development. ${RUNTIME}`,
     });
 
     const attempt = runSharedDevelopmentStep(
@@ -578,7 +578,9 @@ describe("the database's state", () => {
       fake.options,
     );
 
-    await expect(attempt).rejects.toThrow("must be production or preview");
+    await expect(attempt).rejects.toThrow(
+      "must be production, preview or shared-development",
+    );
     await expect(attempt).rejects.not.toThrow(RUNTIME);
     expectUntouched(fake);
   });

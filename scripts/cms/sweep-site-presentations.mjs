@@ -36,7 +36,9 @@ export function assertSweepTarget(
   }
 
   if (!shared && !Object.hasOwn(RELEASE_ENVIRONMENTS, environment)) {
-    throw new Error("CMS_SWEEP_ENVIRONMENT must be production or preview.");
+    throw new Error(
+      "CMS_SWEEP_ENVIRONMENT must be production, preview or shared-development.",
+    );
   }
 
   const databaseUrl = env.PAYLOAD_DATABASE_URI ?? "";

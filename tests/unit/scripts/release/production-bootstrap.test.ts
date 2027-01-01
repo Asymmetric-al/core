@@ -34,6 +34,7 @@ import {
   runBootstrapStep,
 } from "../../../../scripts/release/production-bootstrap.mjs";
 import {
+  assertTarget,
   readReleaseSettings,
   rebuild,
   runStep,
@@ -210,15 +211,44 @@ describe("the production candidate's target", () => {
     }
   });
 
-  it("keeps the preview job off a named candidate and changes nothing while none is named", () => {
+  it("keeps both release environments off a named candidate and changes nothing while none is named", () => {
     expect(releaseEnvironmentsFor(null)).toEqual(RELEASE_ENVIRONMENTS);
     expect(RELEASE_ENVIRONMENTS.preview.forbiddenRefs).toEqual([
       KNOWN_PROJECT_REFS.development,
     ]);
+    expect(RELEASE_ENVIRONMENTS.production.forbiddenRefs).toEqual([
+      KNOWN_PROJECT_REFS.preview,
+    ]);
     const named = releaseEnvironmentsFor(ref);
-    expect(named.preview.forbiddenRefs).toContain(ref);
-    expect(named.production).toEqual(RELEASE_ENVIRONMENTS.production);
+    expect(named.preview.forbiddenRefs).toEqual([
+      KNOWN_PROJECT_REFS.development,
+      ref,
+    ]);
+    expect(named.production).toEqual({
+      ...RELEASE_ENVIRONMENTS.production,
+      forbiddenRefs: [KNOWN_PROJECT_REFS.preview, ref],
+    });
   });
+
+  it.each(["production", "preview"] as const)(
+    "refuses a named candidate as a regular %s release target",
+    (environment) => {
+      const settings = readReleaseSettings({
+        RELEASE_ENVIRONMENT: environment,
+        RELEASE_SUPABASE_PROJECT_REF: ref,
+        RELEASE_DATABASE_URL: url(),
+      });
+
+      const target = (candidateRef: string | null) => () =>
+        assertTarget({
+          ...settings,
+          policy: releaseEnvironmentsFor(candidateRef)[environment],
+        });
+
+      expect(target(null)).not.toThrow();
+      expect(target(ref)).toThrow(`must not touch Supabase project ${ref}`);
+    },
+  );
 
   it.each(["first", "disposable"])(
     "never rebuilds, and so never seeds, the candidate (%s)",

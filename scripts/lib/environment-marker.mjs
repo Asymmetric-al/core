@@ -5,10 +5,10 @@
 // `disposable`. A database with no marker, including one that predates the
 // marker migration, counts as not disposable.
 import {
+  PRODUCTION_CANDIDATE_PROJECT_REF,
   databaseProjectRef,
   isProjectRef,
-} from "../release/lib/database-target.mjs";
-import { PRODUCTION_CANDIDATE_PROJECT_REF } from "../release/lib/release-environment.mjs";
+} from "./database-project-ref.mjs";
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "./psql.mjs";
 
 export const DISPOSABLE = "disposable";

@@ -446,10 +446,30 @@ describe("guardReset on seed and rollback commands (ADR-0226)", () => {
     ).toThrow(/^refusing to seed the linked project: it is marked shared/);
   });
 
+  it.each(
+    [null, "abcdefghijklmnopqrst"].flatMap((candidate) =>
+      ["0", "f", "FALSE", "false", "1", "true", ""].flatMap((value) =>
+        ["--local", "--linked"].map(
+          (flag) => [`${flag}=${value}`, candidate] as const,
+        ),
+      ),
+    ),
+  )("refuses %s, with the production candidate %s", (flag, candidate) => {
+    for (const command of [
+      ["db", "reset"],
+      ["db", "push", "--include-seed"],
+      ["seed", "buckets"],
+    ]) {
+      const { seen, target } = run([...command, flag], candidate);
+      expect(target).toThrow(
+        /^refusing to (reset|seed): give --(local|linked) without a value/,
+      );
+      expect(seen).toEqual([]);
+    }
+  });
+
   it.each([
-    [["db", "reset", "--linked=false"]],
     [["db", "reset", "--no-linked"]],
-    [["db", "push", "--include-seed", "--local=false"]],
     [["db", "push", "--include-seed", "--no-local"]],
     [["db", "reset", "--db-url", "postgresql://a/d", "--db-url=b"]],
     [["db", "reset", "--linked", "--project-ref=a", "--project-ref=b"]],

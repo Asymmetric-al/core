@@ -1,6 +1,6 @@
 # Prepare an empty production database
 
-**Proposed WP11 procedure, disabled.** [ADR-0226](../adr/0226-one-release-job-environment-marker-and-repair-not-reset.md) and the [release job](release-job.md) still govern hosted changes. Only a separately reviewed change with owner approval may adopt this two-project procedure, name a candidate, or run it against a hosted database. The release workflow does not call the candidate command. The candidate reference in `scripts/release/lib/release-environment.mjs` is null.
+**Proposed WP11 procedure, disabled.** [ADR-0226](../adr/0226-one-release-job-environment-marker-and-repair-not-reset.md) and the [release job](release-job.md) still govern hosted changes. Only a separately reviewed change with owner approval may adopt this two-project procedure, name a candidate, or run it against a hosted database. The release workflow does not call the candidate command. The candidate reference in `scripts/lib/database-project-ref.mjs` is null. Once named, the candidate is refused by both regular release environments, `production` and `preview`, until a separately reviewed promotion change admits it.
 
 ## Keep rehearsal and launch separate
 
@@ -12,7 +12,15 @@ Use the same reviewed commit for both projects. Rehearsal proves the artifacts. 
 
 Use a fresh, disposable, loopback database. Run the CI integration migration setup through Supabase and pinned Payload migrations, stopping before the demo seed. With the runner's local database environment, run `node scripts/verify/production-bootstrap.mjs`. This checks that an unmodified fixture can be removed and rejects changed fund details, view names, relationship labels and unrelated application data. Each trial rolls back. The migration-created GiveHope organization must still exist afterward. The ordinary CI job can then continue with its demo seed.
 
-Skipping the seed alone leaves a migration-created organization across nine tables. The candidate command verifies counts and whole-row fingerprints of those records under exclusive locks. It omits generated IDs and audit clocks, verifies derived fund codes and their legal entity separately, and checks for unexpected records. It removes only that fixture, in one transaction. If a migration deliberately changes the fixture, compare two fresh replays field by field and review the new expected values before changing the pins. Never derive the expected values from the target being prepared.
+Skipping the seed alone leaves a migration-created organization, GiveHope, across nine tables. `scripts/release/lib/bootstrap-data.mjs` removes only that fixture, in one transaction that locks those nine tables, the environment marker and the migration heads. Before it deletes anything, it checks:
+
+- **The nine fixture tables.** Each row count and a fingerprint of the rows must match the pinned values. The fingerprint omits generated IDs, `created_at` and `updated_at`. For funds it also omits the fund code and legal entity, which are checked separately.
+- **Every other application table.** It must be empty, unless it is one of the 20 tables in `REFERENCE_TABLES`. Application tables are those outside the schemas Supabase manages.
+- **People and files.** `auth.users`, `auth.identities`, `storage.objects`, memberships, profiles, parties, donors and donations must be empty, and the Supabase CLI must have recorded no seed run.
+
+These checks have limits. A reference table may hold rows, and their contents are not compared. They are refused only when a `tenant_id` column holds a value, so a reference table without that column gets no organization check. Storage buckets are counted only to tell a pristine project from one already started. Their names and settings are not compared, and existing buckets do not stop the removal or the final data scan. Other data in Supabase-managed schemas, such as Vault secrets and scheduled jobs, is not inspected. Check reference data, buckets and those schemas by hand.
+
+If a migration deliberately changes the fixture, compare two fresh replays field by field and review the new expected values before changing the pins. Never derive the expected values from the target being prepared.
 
 ## Keep the evidence with the release
 
