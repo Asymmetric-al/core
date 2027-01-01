@@ -70,7 +70,7 @@ $old$,
 $new$),
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$       AND (r.reach='listed' OR (a.kind='page' AND page.status='live' AND a.reach='link_only'))
-     WHERE private.valid_old_site_path(source.path) AND private.valid_old_site_path(h.path)
+     WHERE private.valid_old_site_path(source.path) AND (h.path='/' OR private.valid_old_site_path(h.path))
        AND private.site_release_servable($old$,
      $new$       AND (r.reach='listed' OR a.reach='link_only')
      WHERE private.site_release_servable($new$),
@@ -88,12 +88,12 @@ $new$),
       JOIN public.site_release_heads h
         ON h.tenant_id=a.tenant_id AND h.site_id=a.site_id AND h.locale=a.locale AND h.doc_kind='page'
        AND h.doc_id=CASE WHEN page.status='live' THEN a.page_id ELSE chosen.target_page_id END
-       AND h.status='live' AND h.path<>(source.path COLLATE "C") AND h.path<>'/'$old$,
+       AND h.status='live' AND h.path<>(source.path COLLATE "C")$old$,
      $new$        ON a.tenant_id=p_tenant_id AND a.site_id=p_site_id AND a.locale='en' AND a.kind='page'
        AND a.path_key=pg_catalog.sha256(pg_catalog.convert_to(source.path,'UTF8')) AND a.left_at IS NOT NULL
       JOIN public.site_release_heads h
         ON h.tenant_id=a.tenant_id AND h.site_id=a.site_id AND h.locale=a.locale
-       AND h.doc_kind='page' AND h.doc_id=a.page_id AND h.status='live' AND h.path<>'/'$new$),
+       AND h.doc_kind='page' AND h.doc_id=a.page_id AND h.status='live'$new$),
     ('private.site_withdrawal_receipt(uuid,uuid,uuid,uuid,uuid,text)'::regprocedure,
      $old$     AND (p_reason IS NULL OR x.target_release_id IS NULL)
      AND a.details ? 'reason' AND$old$,

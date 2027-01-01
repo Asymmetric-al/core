@@ -453,10 +453,11 @@ GRANT EXECUTE ON FUNCTION public.repair_site_address(uuid,uuid,text,uuid,uuid,uu
 -- of read_public_old_address below, so that a repaired address and that of a
 -- withdrawn page with a chosen destination count as reachable in one step.
 -- Both only redirect for now, so the answer marks them. Publishing keeps such a
--- link as it was typed. It then opens the page again once that is back. A menu
--- takes the page behind a repaired address instead, so that its checks know it.
--- That also holds while the page is withdrawn. The public menu then leaves the
--- link out. A page that returns learns which of the addresses are its own.
+-- link as it was typed. It then opens the page again once that is back. The
+-- public menu looks for the page behind a repaired address at every visit and
+-- leaves the link out while that page is away. It also leads to Home, where no
+-- old address redirects, so the answer names Home as a destination too. A page
+-- that returns learns which of the addresses are its own.
 
 DO $patch$
 DECLARE
@@ -511,7 +512,7 @@ $new$),
        AND a.path_key=pg_catalog.sha256(pg_catalog.convert_to(source.path,'UTF8')) AND a.left_at IS NOT NULL
       JOIN public.site_release_heads h
         ON h.tenant_id=a.tenant_id AND h.site_id=a.site_id AND h.locale=a.locale
-       AND h.doc_kind='page' AND h.doc_id=a.page_id AND h.status='live' AND h.path<>'/'$old$,
+       AND h.doc_kind='page' AND h.doc_id=a.page_id AND h.status='live'$old$,
      $new$        ON a.tenant_id=p_tenant_id AND a.site_id=p_site_id AND a.locale='en'
        AND a.path_key=pg_catalog.sha256(pg_catalog.convert_to(source.path,'UTF8'))
       JOIN public.site_release_heads page
@@ -525,12 +526,12 @@ $new$),
       JOIN public.site_release_heads h
         ON h.tenant_id=a.tenant_id AND h.site_id=a.site_id AND h.locale=a.locale AND h.doc_kind='page'
        AND h.doc_id=CASE WHEN page.status='live' THEN a.page_id ELSE chosen.target_page_id END
-       AND h.status='live' AND h.path<>(source.path COLLATE "C") AND h.path<>'/'$new$),
+       AND h.status='live' AND h.path<>(source.path COLLATE "C")$new$),
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$       AND (r.reach='listed' OR a.reach='link_only')
      WHERE private.site_release_servable($old$,
      $new$       AND (r.reach='listed' OR (a.kind='page' AND page.status='live' AND a.reach='link_only'))
-     WHERE private.valid_old_site_path(source.path) AND private.valid_old_site_path(h.path)
+     WHERE private.valid_old_site_path(source.path) AND (h.path='/' OR private.valid_old_site_path(h.path))
        AND private.site_release_servable($new$),
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$     SELECT FROM private.screened_address_lines(m.spelling) AS l(line)

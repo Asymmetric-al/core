@@ -1319,18 +1319,32 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               expectedReleaseId: await liveRelease(page.id),
               replacementReleaseId: target && (await liveRelease(target.id)),
             }),
-          repair: async (path: string, target: { id: string }) =>
+          repair: async (
+            path: string,
+            target: { id: string },
+            revision: string | null = null,
+          ) =>
             await ask("POST", "repair-address", {
               siteId,
               path,
               targetReleaseId: await liveRelease(target.id),
-              revision: null,
+              revision,
               requestKey: randomUUID(),
             }),
-          checkDraft: async (page: { id: string }) =>
+          moveTo: async (page: { id: string }, slug: string) =>
+            await s.service.serviceUpdate(s.payload, {
+              collection: "pages",
+              draft: true,
+              id: page.id,
+              data: { slug },
+            }),
+          checkDraft: async (
+            doc: { id: string },
+            docKind: "page" | "navigation" = "page",
+          ) =>
             await ask(
               "GET",
-              `heads?docKind=page&docId=${page.id}&siteId=${siteId}`,
+              `heads?docKind=${docKind}&docId=${doc.id}&siteId=${siteId}`,
             ),
           stored: async (releaseId: unknown) => {
             const { rows } = await s.admin.query(
@@ -1499,38 +1513,60 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         });
       }, 60_000);
 
-      it("a page that moves twice takes links to its former address along and leaves a repaired address as typed", async () => {
-        const site = await openWebsite();
-        const camp = await site.publishPage("Camp");
-        await site.repair("/cmap", camp);
+      it.each([
+        { moves: "twice", slugs: ["summer", "winter"] },
+        { moves: "away from Home", slugs: ["home", "summer"] },
+      ])(
+        "a page that moves $moves takes links to its former address along and leaves a repaired address as typed",
+        async ({ slugs }) => {
+          const site = await openWebsite();
 
-        for (const slug of ["summer", "winter"]) {
-          await s.service.serviceUpdate(s.payload, {
-            collection: "pages",
-            draft: true,
-            id: camp.id,
-            data: {
-              slug,
-              layout: [
-                button("Dates", "/camp?day=one#dates"),
-                button("Map", "/cmap?day=two#map"),
-              ],
-            },
-          });
-
-          const moved = await site.publish(camp);
-          const release = await site.stored(moved.pageReleaseId);
-          const links = await linksIn(release.body);
-
-          expect({ links, opens: await site.follow(links) }).toEqual({
-            links: [`/${slug}?day=one#dates`, "/cmap?day=two#map"],
-            opens: [
-              `Camp at /${slug}?day=one#dates`,
-              `Camp at /${slug}?day=two#map`,
+          const camp = await site.publishPage("Camp", {
+            layout: [
+              button("Dates", "/camp?day=one#dates"),
+              button("Map", "/cmap?day=two#map"),
             ],
           });
-        }
-      }, 60_000);
+
+          await site.repair("/cmap", camp);
+
+          const steps = [];
+
+          for (const slug of slugs) {
+            await site.moveTo(camp, slug);
+            const { missingPagePaths } = await site.checkDraft(camp);
+            const moved = await site.publish(camp);
+            const release = await site.stored(moved.pageReleaseId);
+            const links = await linksIn(release.body);
+
+            steps.push({
+              links,
+              opens: await site.follow(links),
+              warnsAbout: missingPagePaths,
+            });
+          }
+
+          expect(steps).toEqual(
+            slugs.map((slug) =>
+              slug === "home"
+                ? {
+                    links: ["/?day=one#dates", "/cmap?day=two#map"],
+                    opens: ["Camp at /?day=one#dates", ""],
+                    warnsAbout: ["/cmap"],
+                  }
+                : {
+                    links: [`/${slug}?day=one#dates`, "/cmap?day=two#map"],
+                    opens: [
+                      `Camp at /${slug}?day=one#dates`,
+                      `Camp at /${slug}?day=two#map`,
+                    ],
+                    warnsAbout: [],
+                  },
+            ),
+          );
+        },
+        60_000,
+      );
 
       it("Cards on another page open a repaired address and a replaced page like any other button, in the draft check and once published", async () => {
         const site = await openWebsite();
@@ -1634,51 +1670,49 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         });
       }, 60_000);
 
-      it("a menu takes the page behind a repaired address, so it refuses that page as Shared by link and leaves it out once it is withdrawn", async () => {
+      it("a menu keeps a repaired address as typed and follows it to the page behind it, also once that is another page", async () => {
         const site = await openWebsite();
         await site.publishPage("Home");
-        await site.publishPage("Guide");
+        const guide = await site.publishPage("Guide");
         const camp = await site.publishPage("Camp");
-        await site.repair("/cmap", camp);
+        const { revision } = await site.repair("/cmap", camp);
+        const map = `https://${site.host}/cmap?from=menu#map`;
 
         const menu = await s.navigation(A, site.siteId, [
-          { label: "Map", href: `https://${site.host}/cmap?from=menu#map` },
+          { label: "Map", href: map },
           { label: "Guide", href: `https://${site.host}/guide` },
         ]);
 
-        const refused = await site.publish(camp, {
-          menu,
-          reach: "link_only",
-          status: 400,
+        const seen = async () => ({
+          opens: await site.follow(await linksIn(await site.visitorMenu())),
+          warnsAbout: (await site.checkDraft(menu, "navigation"))
+            .missingPagePaths,
         });
-
-        expect(refused.error).toBe(
-          "The page at /camp is Shared by link. Remove its link from the menu or publish the page as Listed.",
-        );
 
         const published = await site.publish(null, { menu });
+        const { body } = await site.stored(published.navigationReleaseId);
 
-        expect(
-          (await site.stored(published.navigationReleaseId)).body,
-        ).toMatchObject({
-          items: [
-            {
-              href: `https://${site.host}/camp?from=menu#map`,
-              pageId: camp.id,
-            },
-            { href: `https://${site.host}/guide` },
-          ],
+        expect(readRows([body.items].flat())[0]).toEqual({
+          label: "Map",
+          href: map,
+          openInNewTab: false,
+        });
+        await expect(seen()).resolves.toEqual({
+          opens: ["Camp at /camp?from=menu#map", "Guide at /guide"],
+          warnsAbout: [],
         });
 
-        const opened = async () =>
-          await site.follow(await linksIn(await site.visitorMenu()));
+        await site.publish(camp, { menu, reach: "link_only" });
+        await expect(seen()).resolves.toEqual({
+          opens: ["Guide at /guide"],
+          warnsAbout: ["/cmap"],
+        });
 
-        await expect(opened()).resolves.toEqual([
-          "Camp at /camp?from=menu#map",
-          "Guide at /guide",
-        ]);
-        await site.withdrawTo(camp);
-        await expect(opened()).resolves.toEqual(["Guide at /guide"]);
+        await site.repair("/cmap", guide, readText(revision));
+        await expect(seen()).resolves.toEqual({
+          opens: ["Guide at /guide?from=menu#map", "Guide at /guide"],
+          warnsAbout: [],
+        });
       }, 60_000);
 
       it("a page that returns together with a menu stays behind its repaired and former addresses there, also as the new Home page", async () => {
@@ -1694,14 +1728,6 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
         const opened = async () =>
           await site.follow(await linksIn(await site.visitorMenu()));
-
-        const moveTo = async (page: { id: string }, slug: string) =>
-          await s.service.serviceUpdate(s.payload, {
-            collection: "pages",
-            draft: true,
-            id: page.id,
-            data: { slug },
-          });
 
         await site.withdrawTo(camp);
         await site.publish(null, { menu });
@@ -1725,18 +1751,25 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await site.withdrawTo(camp);
         await expect(opened()).resolves.toEqual([]);
 
-        await moveTo(home, "welcome");
+        await site.moveTo(home, "welcome");
         await site.publish(home);
-        await moveTo(camp, "home");
-        await site.publish(camp, { menu });
-        await expect(opened()).resolves.toEqual([
-          "Camp at /?from=menu#map",
-          "Camp at /?from=menu",
-        ]);
+        await site.moveTo(camp, "home");
 
-        await moveTo(camp, "summer");
+        for (const page of [camp, null]) {
+          await site.publish(page, { menu });
+          await expect(opened()).resolves.toEqual([
+            "Camp at /?from=menu#map",
+            "Camp at /?from=menu",
+          ]);
+        }
+
+        await expect(
+          site.checkDraft(menu, "navigation"),
+        ).resolves.toMatchObject({ missingPagePaths: [] });
+
+        await site.moveTo(camp, "summer");
         await site.publish(camp);
-        await moveTo(home, "home");
+        await site.moveTo(home, "home");
         await site.publish(home);
         await expect(opened()).resolves.toEqual([
           "Camp at /summer?from=menu#map",

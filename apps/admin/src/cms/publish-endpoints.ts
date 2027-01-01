@@ -1216,15 +1216,10 @@ async function readDraftChecks(
 
     const { siteHosts, uncheckedHosts } = resolved.linkedHosts;
 
-    const openPaths = new Set(
-      [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
-    );
-
-    if (isPage) {
-      for (const path of resolved.redirects) {
-        openPaths.add(path);
-      }
-    }
+    const openPaths = new Set([
+      ...[...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
+      ...resolved.redirects,
+    ]);
 
     const missing = new Set(
       links.flatMap(

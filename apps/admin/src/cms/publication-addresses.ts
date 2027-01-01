@@ -194,14 +194,10 @@ export async function publicationAddresses(
       page.family === "article");
 
   const links = new Map<string, string>();
-  const repairedLinks = new Map<string, string>();
-  const redirects = new Set(lookup?.redirects.keys());
+  const menuLinks = new Map<string, string>();
+  const redirects = new Set<string>();
 
-  const lead = (
-    href: string,
-    destination: string | undefined,
-    found = links,
-  ) => {
+  const lead = (href: string, destination: string | undefined) => {
     const trimmed = href.trim();
 
     const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
@@ -210,31 +206,36 @@ export async function publicationAddresses(
 
     if (destination && parts) {
       const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
-      found.set(href, replaced);
-      found.set(trimmed, replaced);
+
+      for (const spelling of [href, trimmed]) {
+        menuLinks.set(spelling, replaced);
+
+        if (destination !== "/" || path === "/") {
+          links.set(spelling, replaced);
+        }
+      }
     }
   };
 
   for (const [href, spelling] of paths) {
     const own = isReturning ? lookup?.returning.get(spelling) : undefined;
     const kind = own ?? lookup?.redirects.get(spelling);
+    const found = lookup?.links[spelling];
 
-    if (own === "repair" && path !== "/") {
-      redirects.add(spelling);
+    const isThisPage =
+      own !== undefined || (found !== undefined && found === current);
+
+    const destination = isThisPage ? (path ?? found) : found;
+
+    if (kind !== "repair" && kind !== "replacement") {
+      lead(href, destination);
+      continue;
     }
 
-    if (kind !== "replacement") {
-      const destination = lookup?.links[spelling];
+    const opens = page ? destination !== "/" : kind === "repair";
 
-      const isThisPage =
-        own !== undefined ||
-        (destination !== undefined && destination === current);
-
-      lead(
-        href,
-        isThisPage ? (path ?? destination) : destination,
-        kind === "repair" ? repairedLinks : links,
-      );
+    if (opens) {
+      redirects.add(spelling);
     }
   }
 
@@ -250,9 +251,7 @@ export async function publicationAddresses(
     path,
     page,
     oldLinks: links,
-    oldMenuLinks: new Map(
-      [...links, ...repairedLinks].filter(([href]) => menuAddresses.has(href)),
-    ),
+    oldMenuLinks: menuLinks,
     redirects,
   };
 }

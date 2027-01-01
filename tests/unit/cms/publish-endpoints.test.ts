@@ -1225,28 +1225,25 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     links: Record<string, string>;
     redirects: Record<string, "repair" | "replacement">;
     returning: Record<string, "page" | "repair">;
-    onPage: string[];
-    inMenu: string[];
+    published: string[];
   }>([
     {
       address: "another page",
       links: { "/camp": "/guide", "/cmap": "/guide" },
       redirects: { "/camp": "replacement", "/cmap": "repair" },
       returning: {},
-      onPage: ["/camp", "/cmap", "/new"],
-      inMenu: ["/camp?from=camp", "/guide?from=cmap", "/new?from=old"],
+      published: ["/camp", "/cmap", "/new"],
     },
     {
-      address: "the page itself, which returns",
+      address: "the returning page itself",
       links: {},
       redirects: {},
       returning: { "/camp": "page", "/cmap": "repair" },
-      onPage: ["/about", "/cmap", "/new"],
-      inMenu: ["/about?from=camp", "/about?from=cmap", "/new?from=old"],
+      published: ["/about", "/cmap", "/new"],
     },
   ])(
-    "keeps a link to a repaired address of $address as it was typed, and gives a menu the page behind it",
-    async ({ links, redirects, returning, onPage, inMenu }) => {
+    "keeps a link as it was typed, on the page and in the menu, when it names a repaired address of $address",
+    async ({ links, redirects, returning, published }) => {
       mocks.hosts.mockReturnValue(["hope.example"]);
       mocks.siteOf.mockReturnValue(SITE);
       mocks.links.mockReturnValue({ "/old": "/new", ...links });
@@ -1324,10 +1321,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
       expect(response.status).toBe(200);
       expect(mocks.fulfilSitePublish.mock.calls[0]?.[0]).toMatchObject({
-        pageBody: { blocks: onPage.map((buttonHref) => ({ buttonHref })) },
+        pageBody: { blocks: published.map((buttonHref) => ({ buttonHref })) },
         navigationBody: {
-          items: inMenu.map((path) => ({
-            href: `https://hope.example${path}`,
+          items: published.map((path, i) => ({
+            href: `https://hope.example${path}?from=${["camp", "cmap", "old"][i]}`,
           })),
         },
       });
@@ -2894,19 +2891,47 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     },
   );
 
-  it("counts a replaced or repaired address as open", async () => {
-    mocks.links.mockReturnValue({ "/camp": "/guide", "/cmap": "/guide" });
+  it("counts a replaced or repaired address as open, unless it would have to redirect to Home", async () => {
+    mocks.links.mockReturnValue({
+      "/camp": "/guide",
+      "/cmap": "/guide",
+      "/hmoe": "/",
+      "/start": "/",
+    });
     mocks.redirects.mockReturnValue({
       "/camp": "replacement",
       "/cmap": "repair",
+      "/hmoe": "repair",
+      "/start": "replacement",
     });
 
     await expect(
       heads({
-        version: draft(["/camp", "/cmap", "/no-page"].map(button)),
+        version: draft(
+          ["/camp", "/cmap", "/hmoe", "/no-page", "/start"].map(button),
+        ),
       }),
-    ).resolves.toMatchObject({ missingPagePaths: ["/no-page"] });
+    ).resolves.toMatchObject({
+      missingPagePaths: ["/hmoe", "/no-page", "/start"],
+    });
   });
+
+  it.each([
+    ["/camp", "home", ["/cmap"]],
+    ["/", "camp", []],
+    ["/", "home", ["/cmap"]],
+  ])(
+    "checks a live page's own repaired address where the page will stand, from %s to %s",
+    async (current, slug, missingPagePaths) => {
+      mocks.livePages.mockReturnValue([{ doc_id: PAGE_DOC, path: current }]);
+      mocks.links.mockReturnValue({ "/cmap": current });
+      mocks.redirects.mockReturnValue({ "/cmap": "repair" });
+
+      await expect(
+        heads({ version: draft([button("/cmap")], slug) }),
+      ).resolves.toMatchObject({ missingPagePaths });
+    },
+  );
 
   it("names the missing page linked from a nested card", async () => {
     await expect(
@@ -3201,15 +3226,24 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
 
     it("warns about a page that was replaced, because a menu leaves it out until it returns", async () => {
-      mocks.links.mockReturnValue({ "/camp": "/guide", "/cmap": "/guide" });
+      mocks.links.mockReturnValue({
+        "/camp": "/guide",
+        "/cmap": "/guide",
+        "/hmoe": "/",
+      });
       mocks.redirects.mockReturnValue({
         "/camp": "replacement",
         "/cmap": "repair",
+        "/hmoe": "repair",
       });
-      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/guide" }]);
+      mocks.livePages.mockReturnValue([
+        { doc_id: OTHER_PAGE, path: "/guide" },
+        { doc_id: randomUUID(), path: "/" },
+      ]);
       menu([
         { label: "Camp", href: "https://hope.example/camp" },
         { label: "Map", href: "https://hope.example/cmap" },
+        { label: "Start", href: "https://hope.example/hmoe" },
       ]);
 
       await expect(heads({ docKind: "navigation" })).resolves.toMatchObject({
