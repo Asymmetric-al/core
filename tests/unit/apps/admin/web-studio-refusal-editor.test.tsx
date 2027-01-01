@@ -6,9 +6,13 @@ import { afterEach, expect, test } from "vitest";
 import {
   closeStudio,
   connectStudio,
+  DOC,
   failed,
+  held,
+  OPENED,
   openStudioEditor,
   pass,
+  saved,
   type,
 } from "./web-studio-payload-editor";
 
@@ -20,6 +24,16 @@ const notice = () =>
   });
 
 type Network = ReturnType<typeof connectStudio>;
+
+const refused = failed(409, undefined, {
+  "x-asym-web-studio-refusal": "site_mismatch",
+});
+
+async function refuseSave(network: Network) {
+  network.answers.push(refused);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(1500);
+}
 
 async function refuseFormCheck(network: Network) {
   network.session = (_pathname, headers) =>
@@ -69,6 +83,110 @@ test.each([
   },
 );
 
+test.each([
+  ["a form check", "on screen", refuseFormCheck],
+  ["a form check", "left", refuseFormCheck],
+  ["its own save", "on screen", refuseSave],
+  ["its own save", "left", refuseSave],
+])(
+  "a confirmed save ends the refusal of %s while the menu is %s",
+  async (_refused, place, refuse) => {
+    const network = connectStudio();
+
+    const { leave, returnTo } = await openStudioEditor({
+      collection: "navigation",
+    });
+
+    type("label", "Main");
+    await pass(200);
+    await refuse(network);
+    await keepForm();
+
+    const { answer, release } = held();
+    network.answers.push(answer);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(500);
+
+    if (place === "left") {
+      await leave();
+    }
+
+    release(saved);
+    await pass(1500);
+    await returnTo();
+    expect(network.saves.at(-1)?.body.label).toBe("Main");
+    expect(notice()).toBeNull();
+  },
+);
+
+test.each([
+  {
+    outcome: "invalid",
+    notices: 0,
+    error: {
+      message: "The following field is invalid: Label",
+      name: "ValidationError",
+      data: { errors: [{ message: "Choose another label.", path: "label" }] },
+    },
+    status: 400,
+  },
+  {
+    outcome: "overtaken",
+    notices: 1,
+    error: {
+      message: "Somebody else saved this menu.",
+      data: {
+        code: "stale_document",
+        collection: "navigation",
+        id: DOC,
+        loadedAt: OPENED,
+        savedAt: "2026-12-01T08:05:00.000Z",
+      },
+    },
+    status: 409,
+  },
+])(
+  "a save answered as $outcome replaces the refusal of the one before",
+  async ({ error, notices, status }) => {
+    const network = connectStudio();
+    await openStudioEditor({ collection: "navigation" });
+    type("label", "Main");
+    await pass(200);
+    await refuseSave(network);
+    await keepForm();
+
+    network.answers.push(failed(status, { errors: [error] }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(1500);
+    expect(notice()).toBeNull();
+    expect(
+      screen.queryAllByText("Your changes are not being saved"),
+    ).toHaveLength(notices);
+  },
+);
+
+test("a save refused after the menu was left is told on its return", async () => {
+  const network = connectStudio();
+
+  const { leave, returnTo } = await openStudioEditor({
+    collection: "navigation",
+  });
+
+  const { answer, release } = held();
+  type("label", "Main");
+  await pass(200);
+  network.answers.push(answer);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(500);
+  await leave();
+  release(refused);
+  await pass(1500);
+  expect(notice()).toBeNull();
+
+  await returnTo();
+  expect(notice()).toBeTruthy();
+});
+
 test("the notice leaves with its editor and returns with the kept form", async () => {
   const network = connectStudio();
 
@@ -78,9 +196,7 @@ test("the notice leaves with its editor and returns with the kept form", async (
 
   type("label", "Main");
   await pass(200);
-  network.answers.push(
-    failed(409, undefined, { "x-asym-web-studio-refusal": "site_mismatch" }),
-  );
+  network.answers.push(refused);
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await pass(1500);
   await keepForm();

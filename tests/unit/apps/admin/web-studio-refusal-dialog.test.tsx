@@ -90,6 +90,7 @@ beforeEach(async () => {
   vi.resetModules();
   saves.length = 0;
   reload.mockClear();
+  underlyingFetch.mockReset();
   // A Web Studio page: the document's scope, which the fetch wrapper reads,
   // is valid inside `/web-studio` only (slice B's segment, at the join).
   window.history.replaceState(null, "", "/web-studio/collections/pages/7");
@@ -148,13 +149,13 @@ function NewMenu() {
   return <p>Writing a menu</p>;
 }
 
+const sendSave = (id = "7") =>
+  window.fetch(`/web-studio/api/pages/${id}`, { method: "PATCH", body: "{}" });
+
 async function save(id = "7") {
   let response: Response | undefined;
   await act(async () => {
-    response = await window.fetch(`/web-studio/api/pages/${id}`, {
-      method: "PATCH",
-      body: "{}",
-    });
+    response = await sendSave(id);
   });
 
   assert.isDefined(response);
@@ -346,7 +347,12 @@ test("a second refusal updates the closed notice with the current reason", async
 });
 
 function confirmed() {
-  return Response.json({ doc: { updatedAt: "2026-12-01T08:01:00.000Z" } });
+  return Response.json({
+    doc: {
+      id: "77777777-7777-4777-8777-777777777777",
+      updatedAt: "2026-12-01T08:01:00.000Z",
+    },
+  });
 }
 
 async function answerNext(response: Response, call: () => Promise<Response>) {
@@ -423,21 +429,12 @@ test.each([
     closeDialog();
     expect(screen.getByRole("status")).toBeTruthy();
 
-    await answerNext(
-      Response.json({
-        doc: {
-          id: "77777777-7777-4777-8777-777777777777",
-          updatedAt: "2026-12-01T08:01:00.000Z",
-        },
-      }),
-      change,
-    );
+    await answerNext(confirmed(), change);
     expect(screen.queryByRole("status")).toBeNull();
   },
 );
 
 test.each([
-  ["list", () => listPages()],
   [
     "check of permissions",
     () => window.fetch("/web-studio/api/pages/access/7", { method: "POST" }),
@@ -447,8 +444,12 @@ test.each([
     () =>
       window.fetch("/web-studio/api/users/refresh-token", { method: "POST" }),
   ],
+  [
+    "stored choice",
+    () => window.fetch("/web-studio/api/payload-preferences/pages-list"),
+  ],
 ])(
-  "an answered %s leaves the notice, because nobody changed anything",
+  "an answered %s leaves the notice, because anybody gets that answer",
   async (_read, read) => {
     openDocument();
     await answerNext(changedWebsite(), listPages);
@@ -503,11 +504,6 @@ test("a confirmed save clears the refused copy of its document", async () => {
 test.each([
   ["a page", <PageEditor key="first" id="7" />, () => save()],
   ["a new menu", <NewMenu key="first" />, () => submitMenu()],
-  [
-    "a page whose state couldn’t be read",
-    <PageEditor key="first" id="7" />,
-    () => listPages(),
-  ],
 ])(
   "the notice ends with %s and doesn’t follow to the next one",
   async (_place, editor, call) => {
@@ -523,6 +519,228 @@ test.each([
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   },
 );
+
+const callServerFunction = () =>
+  window.fetch(window.location.pathname, {
+    method: "POST",
+    headers: { "next-action": "form-state" },
+  });
+
+const readPicture = () =>
+  window.fetch("/web-studio/api/web-studio/media/answers", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "read" }),
+  });
+
+const askWhetherPublished = () =>
+  window.fetch("/web-studio/api/web-studio/publish-result", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+
+test.each([
+  ["list", () => listPages()],
+  ["form check", () => callServerFunction()],
+  ["picture", () => readPicture()],
+  ["answer about a publication", () => askWhetherPublished()],
+])(
+  "the next accepted %s ends a refusal of the whole tab, not the one of a document",
+  async (_call, call) => {
+    openDocument(<PageEditor id="7" />);
+    await answerNext(changedWebsite(), listPages);
+    closeDialog();
+    expect(screen.getByRole("status")).toBeTruthy();
+    await answerNext(Response.json({ docs: [] }), call);
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await answerNext(changedWebsite(), () => save());
+    closeDialog();
+    await answerNext(Response.json({ docs: [] }), call);
+    expect(screen.getByRole("status")).toBeTruthy();
+    await answerNext(confirmed(), () => save());
+    expect(screen.queryByRole("status")).toBeNull();
+  },
+);
+
+test("a refused read stays true on the next screen until a call is accepted", async () => {
+  const show = openDocument(<PageEditor key="first" id="7" />);
+  await answerNext(changedWebsite(), listPages);
+  closeDialog();
+  show(<PageEditor key="second" id="8" />);
+  expect(screen.getByRole("status")).toBeTruthy();
+
+  await answerNext(Response.json({ docs: [] }), listPages);
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+async function holdNext(call: () => Promise<Response>) {
+  const delivery = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<boolean>();
+  underlyingFetch.mockImplementationOnce(() => {
+    started.resolve(true);
+
+    return delivery.promise;
+  });
+  const pending = call();
+  await started.promise;
+
+  return async (answer: Response) => {
+    await act(async () => {
+      delivery.resolve(answer);
+      await pending;
+    });
+  };
+}
+
+const refusedFormCheck = () =>
+  new Response('1:E{"digest":"ASYM_WEB_STUDIO_REFUSAL;site_mismatch"}\n', {
+    status: 500,
+  });
+
+test.each([
+  ["list", listPages, changedWebsite],
+  ["form check", callServerFunction, refusedFormCheck],
+])(
+  "a refused %s that answers late says nothing once a later call was accepted",
+  async (_call, call, refusal) => {
+    openDocument();
+    const answerEarlier = await holdNext(call);
+    await answerNext(Response.json({ docs: [] }), readPicture);
+    await answerEarlier(refusal());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+
+    const answerLatest = await holdNext(call);
+    await answerLatest(refusal());
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
+  },
+);
+
+const hiddenOrShown = (shown: boolean, key: string, editor: ReactNode) => (
+  <Activity key={key} mode={shown ? "visible" : "hidden"}>
+    {editor}
+  </Activity>
+);
+
+test.each([
+  ["page", <PageEditor key="page" id="7" />, () => save()],
+  ["new menu", <NewMenu key="menu" />, () => submitMenu()],
+])(
+  "two open copies of one %s keep their own refusals",
+  async (_name, editor, call) => {
+    const both = (first: boolean) => (
+      <>
+        {hiddenOrShown(first, "first", editor)}
+        {hiddenOrShown(!first, "second", editor)}
+      </>
+    );
+
+    const show = openDocument(both(true));
+    await answerNext(changedWebsite(), call);
+    closeDialog();
+    show(both(false));
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await answerNext(changedWebsite(), call);
+    closeDialog();
+    show(both(true));
+    expect(screen.getByRole("status")).toBeTruthy();
+  },
+);
+
+test.each([
+  ["refused", changedWebsite, 1],
+  ["confirmed", confirmed, 0],
+])(
+  "a page that was left remembers its late answer: %s",
+  async (_answer, answer, notices) => {
+    const places = (page: boolean) => (
+      <>
+        {hiddenOrShown(page, "page", <PageEditor id="7" />)}
+        {hiddenOrShown(!page, "menu", <NewMenu />)}
+      </>
+    );
+
+    const show = openDocument(places(true));
+    await answerNext(changedWebsite(), () => save());
+    closeDialog();
+    const answerSave = await holdNext(sendSave);
+    show(places(false));
+    await answerSave(answer());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+
+    show(places(true));
+    expect(screen.queryAllByRole("status")).toHaveLength(notices);
+  },
+);
+
+async function refuseUnconfirmedMenu() {
+  underlyingFetch.mockRejectedValueOnce(new Error("Lost reply"));
+  await answerNext(changedWebsite(), () => submitMenu());
+  expect(screen.getByRole("alertdialog").textContent).toContain(
+    "Keep this form open",
+  );
+}
+
+function keepFormOpen() {
+  fireEvent.click(screen.getByRole("button", { name: "Keep form open" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+}
+
+test("keeping an unconfirmed creation open forgets no other document", async () => {
+  openDocument(
+    <>
+      <PageEditor id="7" />
+      <NewMenu />
+    </>,
+  );
+  await refuseUnconfirmedMenu();
+  await answerNext(changedWebsite(), () => save());
+  keepFormOpen();
+  expect(screen.queryByRole("button", { name: /^Reload/ })).toBeNull();
+
+  await answerNext(confirmed(), () => submitMenu());
+  expect(screen.getByRole("status")).toBeTruthy();
+  await answerNext(confirmed(), () => save());
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a field error in a kept creation replaces the refusal before it", async () => {
+  openDocument(<NewMenu />);
+  await refuseUnconfirmedMenu();
+  keepFormOpen();
+  await answerNext(
+    Response.json(
+      { errors: [{ message: "The following field is invalid: Label" }] },
+      { status: 400 },
+    ),
+    () => submitMenu(),
+  );
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a closed notice offers no reload while a creation is unanswered", async () => {
+  openDocument(
+    <>
+      <PageEditor id="7" />
+      <NewMenu />
+    </>,
+  );
+  await answerNext(changedWebsite(), () => save());
+  closeDialog();
+  expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+
+  await refuseUnconfirmedMenu();
+  expect(screen.queryByRole("button", { name: /^Reload/ })).toBeNull();
+  keepFormOpen();
+  expect(screen.queryByRole("button", { name: /^Reload/ })).toBeNull();
+});
 
 test("the notice returns with the form that was kept, not with a fresh one", async () => {
   const kept = (mode: "hidden" | "visible") => (

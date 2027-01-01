@@ -17,10 +17,6 @@ export function openEditors(key?: string): OpenEditor[] {
   );
 }
 
-export function isEditorOpen(editor: OpenEditor): boolean {
-  return editors.has(editor);
-}
-
 export function subscribeOpenEditors(listener: () => void) {
   listeners.add(listener);
 

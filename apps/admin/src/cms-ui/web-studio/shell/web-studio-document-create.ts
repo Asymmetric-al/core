@@ -228,7 +228,7 @@ export function createRequests() {
       scope = submission.scope;
     }
 
-    const path = endpoint(submission.request);
+    const path = endpoint(new URL(submission.request.url));
 
     const form: Form = forms.get(path) ?? {
       message: null,

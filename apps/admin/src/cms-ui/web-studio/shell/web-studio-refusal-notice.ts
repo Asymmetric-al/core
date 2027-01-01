@@ -1,24 +1,25 @@
 import { useSyncExternalStore } from "react";
 
 import { documentCreates } from "./web-studio-document-create";
-import {
-  isEditorOpen,
-  openEditors,
-  subscribeOpenEditors,
-} from "./web-studio-open-editors";
+import { openEditors, subscribeOpenEditors } from "./web-studio-open-editors";
 import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
 import type { OpenEditor } from "./web-studio-open-editors";
 import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
-type Notice = {
-  readonly refusal: WebStudioRefusal;
-  readonly editors: readonly OpenEditor[];
-};
+type Refused = { readonly order: number; readonly refusal: WebStudioRefusal };
 
+type Fetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
+
+let sentCalls = 0;
+let newestAccepted = 0;
+let refusedInTab: Refused | null = null;
 let openRefusal: WebStudioRefusal | null = null;
 
-const notices = new Map<string | undefined, Notice>();
+const refusedSaves = new WeakMap<OpenEditor, Refused>();
 const listeners = new Set<() => void>();
 
 function publish() {
@@ -27,39 +28,100 @@ function publish() {
   }
 }
 
-function shownRefusal(): WebStudioRefusal | null {
-  const shown = [...notices.values()].filter(
-    ({ editors }) => editors.length === 0 || editors.some(isEditorOpen),
-  );
+function newestRefused(): Refused | null {
+  let newest =
+    refusedInTab && refusedInTab.order > newestAccepted ? refusedInTab : null;
 
-  return shown.at(-1)?.refusal ?? null;
-}
+  for (const editor of openEditors()) {
+    const refused = refusedSaves.get(editor);
 
-export function noticeWebStudioRefusal(
-  header: string | null,
-  key?: string,
-): boolean {
-  if (!isWebStudioRefusal(header) || documentCreates.keptOpen()) {
-    return false;
+    if (refused && (!newest || refused.order > newest.order)) {
+      newest = refused;
+    }
   }
 
-  const isFirst = openRefusal === null && shownRefusal() === null;
-  const own = key === undefined ? [] : openEditors(key);
-  const place = own.length > 0 ? key : undefined;
+  return newest;
+}
 
-  notices.delete(place);
-  notices.set(place, {
-    refusal: header,
-    editors: own.length > 0 ? own : openEditors(),
-  });
+function closedRefusal(): WebStudioRefusal | null {
+  return openRefusal === null && !documentCreates.hasUnconfirmedCreate()
+    ? (newestRefused()?.refusal ?? null)
+    : null;
+}
+
+function recordAccepted(order: number) {
+  newestAccepted = Math.max(newestAccepted, order);
+  publish();
+}
+
+function recordRefused(
+  refused: Refused,
+  savedBy: readonly OpenEditor[],
+): boolean {
+  const isTold =
+    openRefusal !== null ||
+    documentCreates.keptOpen() ||
+    closedRefusal() !== null;
+
+  for (const editor of savedBy) {
+    refusedSaves.set(editor, refused);
+  }
+
+  if (
+    savedBy.length === 0 &&
+    (!refusedInTab || refused.order > refusedInTab.order)
+  ) {
+    refusedInTab = refused;
+  }
+
+  const isFirst = !isTold && newestRefused() === refused;
 
   if (isFirst) {
-    openRefusal = header;
+    openRefusal = refused.refusal;
   }
 
   publish();
 
   return isFirst;
+}
+
+export function followCall({
+  fetch,
+  provesChoice,
+  savedKey,
+}: {
+  fetch: Fetch;
+  provesChoice: boolean;
+  savedKey?: string;
+}) {
+  const savedBy = savedKey === undefined ? [] : openEditors(savedKey);
+  let order = 0;
+
+  return {
+    send: async (input: RequestInfo | URL, init?: RequestInit) => {
+      sentCalls += 1;
+      const sent = sentCalls;
+      order = sent;
+      const response = await fetch(input, init);
+
+      if (response.ok && provesChoice) {
+        recordAccepted(sent);
+      }
+
+      return response;
+    },
+    accepted: () => {
+      for (const editor of savedBy) {
+        refusedSaves.delete(editor);
+      }
+
+      recordAccepted(order);
+    },
+    refused: (refusal: string | null): boolean =>
+      order > 0 &&
+      isWebStudioRefusal(refusal) &&
+      recordRefused({ order, refusal }, savedBy),
+  };
 }
 
 export function dismissWebStudioRefusal(retryCreate = false): void {
@@ -69,28 +131,19 @@ export function dismissWebStudioRefusal(retryCreate = false): void {
 
   if (retryCreate) {
     documentCreates.keepOpen();
-    notices.clear();
   }
 
   openRefusal = null;
   publish();
 }
 
-export function clearStaleRefusal(key?: string): void {
-  if (openRefusal !== null) {
-    return;
-  }
-
-  notices.delete(key);
-  notices.delete(undefined);
-  publish();
-}
-
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const ignoreEditors = subscribeOpenEditors(listener);
+  const ignoreCreates = documentCreates.subscribe(listener);
 
   return () => {
+    ignoreCreates();
     ignoreEditors();
     listeners.delete(listener);
   };
@@ -106,9 +159,5 @@ export function useWebStudioRefusalNotice(): WebStudioRefusal | null {
 }
 
 export function useWebStudioStaleRefusal(): WebStudioRefusal | null {
-  return useSyncExternalStore(
-    subscribe,
-    () => (openRefusal === null ? shownRefusal() : null),
-    () => null,
-  );
+  return useSyncExternalStore(subscribe, closedRefusal, () => null);
 }

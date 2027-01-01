@@ -232,6 +232,7 @@ describe("on: the Web Studio document sends the name's generation", () => {
         },
         sentText: null,
         send,
+        onAccepted: () => undefined,
         withoutMessage: (response) => response,
       },
     );
