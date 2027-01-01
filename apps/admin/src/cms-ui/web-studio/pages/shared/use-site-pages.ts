@@ -6,7 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
-import { MAX_SITE_PAGES } from "../../../../cms/page-limits";
 import { buildPageAddressMap } from "../../../../cms/page-address";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
 
@@ -21,7 +20,10 @@ export const SITE_PAGE_ORDERS_QUERY_KEY = [
 ] as const;
 
 const PAGE_BATCH_LIMIT = budgetLimit("studio.listRows");
-const MAX_BATCHES = MAX_SITE_PAGES / PAGE_BATCH_LIMIT;
+const MAX_SITE_PAGES = budgetLimit("studio.sitePages");
+
+const MAX_BATCHES =
+  PAGE_BATCH_LIMIT > 0 ? Math.ceil(MAX_SITE_PAGES / PAGE_BATCH_LIMIT) : 0;
 
 const rawPageSchema = z.object({
   id: z.union([z.string(), z.number().transform(String)]).nullable(),
@@ -116,6 +118,10 @@ export async function fetchSitePages({
       }
 
       collected.push(summary);
+
+      if (collected.length >= MAX_SITE_PAGES) {
+        return collected;
+      }
     }
 
     if (
@@ -170,7 +176,7 @@ export async function fetchSitePageOrders({
       await response.json(),
     ).data;
 
-    if (!parsed) {
+    if (!parsed || positions.size + parsed.docs.length > MAX_SITE_PAGES) {
       throw new Error("Couldn’t load the page order.");
     }
 

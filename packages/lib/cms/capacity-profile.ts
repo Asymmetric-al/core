@@ -630,6 +630,13 @@ const budgets = {
       "AL-1416, docs/ops/phase-evidence/2026-12-29_website-capacity.md",
     ),
   },
+  "studio.sitePages": {
+    lane: "staff",
+    unit: "pages per website",
+    limit: 10_000,
+    owner: "apps/admin/src/cms/page-order-endpoint.ts",
+    basis: inherited("AL-1354"),
+  },
   "public.readTime": {
     lane: "public",
     unit: "milliseconds",

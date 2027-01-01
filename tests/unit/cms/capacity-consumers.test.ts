@@ -55,6 +55,110 @@ test("the saved form title follows the profile even when its limit differs from 
   );
 });
 
+test("the website page list stops at the profile limit even partway through a batch", async ({
+  onTestFinished,
+}) => {
+  const { fetchSitePages, fetchSitePageOrders } = await loadWithLimits(
+    [
+      ["studio.sitePages", 3],
+      ["studio.listRows", 2],
+    ],
+    () =>
+      import("../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages"),
+  );
+
+  const fetcher = vi.fn(async (url: string) => {
+    const { searchParams } = new URL(url, "https://admin.local");
+    const page = Number(searchParams.get("page"));
+
+    const docs = [page * 2 - 1, page * 2].map((id) => ({
+      id,
+      page: String(id),
+      position: id,
+    }));
+
+    return Response.json({
+      docs,
+      hasNextPage: page < 2,
+      nextPage: page + 1,
+    });
+  });
+
+  vi.stubGlobal("fetch", fetcher);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const site = { apiRoute: "/api", siteId: randomUUID() };
+  const pages = await fetchSitePages(site);
+
+  expect.soft(pages.map(({ id }) => id)).toEqual(["1", "2", "3"]);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await expect(fetchSitePageOrders(site)).rejects.toThrow(
+    "Couldn’t load the page order.",
+  );
+});
+
+test("a full level can be reordered but one page above the website limit is refused", async () => {
+  const { createPageOrderEndpoint } = await loadWithLimits(
+    [["studio.sitePages", 2]],
+    () => import("../../../apps/admin/src/cms/page-order-endpoint"),
+  );
+
+  const { BasePayload, createPayloadRequest } =
+    await import("../../../apps/admin/node_modules/payload/dist/index.js");
+
+  const payload = new BasePayload();
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  const siteId = randomUUID();
+
+  const pages = [randomUUID(), randomUUID(), randomUUID()].map((id) => ({
+    id,
+    position: null,
+  }));
+
+  const find = vi.fn(async () => pages.map(({ id }) => ({ id, site: siteId })));
+
+  const endpoint = createPageOrderEndpoint({
+    find,
+    writeOrders: async () => ({ ok: true, positions: {} }),
+  });
+
+  const user = {
+    id: randomUUID(),
+    collection: "principal-links",
+    tenantId: randomUUID(),
+    assignmentId: randomUUID(),
+    staffRole: "development",
+    isTenantAdmin: false,
+    siteId,
+  };
+
+  async function order(count: number) {
+    const request = await createPayloadRequest({
+      payload,
+      user,
+      req: new Request(
+        "https://admin.local/web-studio/api/web-studio/page-order",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ siteId, pages: pages.slice(0, count) }),
+        },
+      ),
+    });
+
+    return await endpoint.handler(request);
+  }
+
+  await expect(order(2)).resolves.toMatchObject({ status: 200 });
+  await expect(order(3)).resolves.toMatchObject({ status: 400 });
+  expect(find).toHaveBeenCalledOnce();
+});
+
 test("a page address may have as many parts and characters as the profile says, and no more", async () => {
   const { isValidPublicPageAddress } = await loadWithLimits(
     [

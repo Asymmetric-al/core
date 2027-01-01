@@ -18,6 +18,8 @@ The lanes keep different kinds of work apart, so that one cannot be used to excu
 | `staff`      | Editing, uploading and publishing           | The owner of Web Studio                     |
 | `background` | Clean-up and other work with nobody waiting | The owner of the scheduled job that does it |
 
+Web Studio reads the page tree in batches of up to `studio.listRows` rows, stopping at `studio.sitePages` pages per website. The same page limit applies when someone reorders a whole level.
+
 A website or an organization cannot change a limit. The list names no hosting provider. Provider limits, plans and costs belong to task 9.2 of the `add-web-studio-cms` change.
 
 ## What happens at a limit
