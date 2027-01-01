@@ -77,13 +77,13 @@ BEGIN
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
 DROP FUNCTION
-  tenant_guard.mail_receiving_read_key(uuid, uuid, text),
+  tenant_guard.admin_unread_mail_reasons(uuid, uuid[]), tenant_guard.mail_receiving_read_key(uuid, uuid, text),
   tenant_guard.mail_receiving_record_origin(uuid, uuid, uuid, jsonb);
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION
-  public.mail_receiving_door(uuid, text), public.mail_receiving_refused(uuid, text),
+  public.admin_unread_mail_reasons(uuid, uuid[]), public.mail_receiving_door(uuid, text), public.mail_receiving_refused(uuid, text),
   public.mail_receiving_store(uuid, uuid, text, jsonb), public.mail_receiving_apply_event(uuid, uuid, text, jsonb),
   public.mail_receiving_due(text, integer),
   public.mail_receiving_note_lookup(uuid, integer, timestamptz, text, boolean),
@@ -95,7 +95,8 @@ DROP TRIGGER forget_mail_origin ON public.email_inbound_messages;
 DROP FUNCTION
   private.lock_mail_waiting_change(), private.forget_mail_origin(), private.end_receiving_overlap(uuid, uuid),
   private.mail_names_other_organization(uuid, integer, text[]), private.mail_domain_comes_in(uuid, text),
-  private.mail_domain_moved(uuid, text), private.mail_receiving_evidence(uuid, uuid),
+  private.mail_domain_moved(uuid, text), private.mail_delivery_evidence(uuid, uuid),
+  private.mail_receiving_evidence(uuid, uuid),
   private.arrived_mail_keys(uuid, text, uuid[]), private.usable_receiving_secrets(uuid, text);
 DROP TABLE private.mail_receiving_origins, private.mail_receiving_arrivals;
 DROP INDEX private.mail_event_hold_arriving;

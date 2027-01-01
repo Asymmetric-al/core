@@ -16,7 +16,7 @@ import {
   serverOk,
 } from "./receiving-harness";
 import type { Ids, Person } from "./receiving-harness";
-import { ADDRESS_SETUP_NEWEST_FIRST } from "./support-address-migrations";
+import { RECEIVING_ONLY_NEWEST_FIRST } from "./support-address-migrations";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -264,7 +264,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("set constraints all immediate");
 
-        for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+        for (const file of RECEIVING_ONLY_NEWEST_FIRST) {
           await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
         }
 

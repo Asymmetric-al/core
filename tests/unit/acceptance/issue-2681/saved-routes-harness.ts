@@ -65,7 +65,7 @@ export function savedRoutes(url: string) {
 
   async function rowOf(
     sql: string,
-    args: (string | string[] | number | boolean | null)[] = [],
+    args: (string | (string | null)[] | number | boolean | null)[] = [],
     on = db,
   ) {
     return readRow((await on.query(sql, args)).rows[0]);

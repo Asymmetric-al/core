@@ -189,7 +189,6 @@ export function useReceiving() {
       lastAct?.kind === "check_domain" && problem
         ? { name: lastAct.domain, problem }
         : null,
-    isRefreshing: query.isFetching,
     error: query.error,
     unconfirmed: {
       write: reread.write,

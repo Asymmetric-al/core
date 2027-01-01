@@ -1061,6 +1061,13 @@ describe("Next to the sending connection", () => {
   });
 });
 
+const DISCONNECTED = {
+  success: true,
+  connected: false,
+  sendReady: false,
+  persisted: true,
+};
+
 const review = async (name: string) => {
   fireEvent.click(await screen.findByRole("button", { name }));
 
@@ -1075,20 +1082,79 @@ const impact = {
 };
 
 describe("Reviewing the consequences for arriving mail", () => {
-  it("withholds Disconnect and reply assurances until receiving can be read", async () => {
+  it("promises no replies until receiving was read", async () => {
     const delay = Promise.withResolvers<Response>();
-    serve("GET /api/email/receiving", () => delay.promise, answer(READY));
+    serve("GET /api/email/receiving", () => delay.promise);
     await openPage();
-    const disconnect = screen.getByRole("button", { name: "Disconnect" });
-    expect(disconnect).toHaveProperty("disabled", true);
     expect(screen.queryByText(/Replies to .* are enabled/)).toBeNull();
-    delay.resolve(Response.json({}, { status: 500 }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Read receiving again" }),
+    delay.resolve(Response.json(PROVED));
+    await expect(
+      screen.findByText(/Replies to help.example.org are enabled/),
+    ).resolves.toBeTruthy();
+  });
+
+  it("keeps the last answer about replies, and Disconnect, while receiving is read again", async () => {
+    const delay = Promise.withResolvers<Response>();
+    serve("GET /api/email/receiving", answer(PROVED), () => delay.promise);
+    await openPage();
+    await screen.findByText(/Replies to help.example.org are enabled/);
+    fireEvent(globalThis.window, new Event("visibilitychange"));
+    await waitFor(() =>
+      expect(sent("GET /api/email/receiving")).toHaveLength(2),
     );
+
+    expect(
+      screen.getByText(/Replies to help.example.org are enabled/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/hasn’t been confirmed/)).toBeNull();
+    const dialog = await review("Disconnect");
+    expect(dialog.getByText(/all receiving keys/)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Disconnect" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    delay.resolve(Response.json(PROVED));
+  });
+
+  it.each([
+    ["fails", answer({}, 500)],
+    ["gives no answer", () => Promise.withResolvers<Response>().promise],
+  ] as const)(
+    "can disconnect while reading receiving %s, and says that all of it ends",
+    async (_name, reply) => {
+      serve("GET /api/email/receiving", reply);
+      serve("DELETE /api/email/connect", answer(DISCONNECTED));
+      await openPage();
+      const dialog = await review("Disconnect");
+      expect(dialog.getByText(/couldn’t read what is set up/)).toBeTruthy();
+      expect(
+        dialog.getByText(/erases all receiving keys and signing secrets/),
+      ).toBeTruthy();
+      expect(dialog.getByText(/messages that still wait/)).toBeTruthy();
+      fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+      await waitFor(() =>
+        expect(sent("DELETE /api/email/connect")).toEqual([
+          { unreviewed: true },
+        ]),
+      );
+      await expect(
+        screen.findByRole("button", { name: /Connect/ }),
+      ).resolves.toBeTruthy();
+    },
+  );
+
+  it("asks for the password before it disconnects, and goes on with the same decision", async () => {
+    serveStatus(READY);
+    serve("DELETE /api/email/connect", askForPassword, answer(DISCONNECTED));
+    await openPage();
     await screen.findByText(ADDRESS);
-    expect(disconnect).toHaveProperty("disabled", false);
-    expect(sent("DELETE /api/email/connect")).toEqual([]);
+    const dialog = await review("Disconnect");
+    fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+    await expect(dialog.findByText(FRESH_PROOF)).resolves.toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const [first, second] = sent("DELETE /api/email/connect");
+    expect(second).toEqual(first);
   });
 
   it("includes waiting mail, lookups and moved domains even after Stop, and sends that review", async () => {
@@ -1252,10 +1318,7 @@ describe("Current status after a write", () => {
       expect(card.queryByRole("button", { name: "Stop key now" })).toBeNull();
       expect(card.queryByText(/latest state/)).toBeNull();
       expect(card.getByText(known, { exact: false })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Disconnect" })).toHaveProperty(
-        "disabled",
-        true,
-      );
+      expect(screen.queryByText(/Replies to .* are enabled/)).toBeNull();
       expect(screen.queryByRole("alertdialog")).toBeNull();
     },
   );

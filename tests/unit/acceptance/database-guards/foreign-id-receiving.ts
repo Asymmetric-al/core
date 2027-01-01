@@ -195,14 +195,18 @@ export const RECEIVING_JSON_ARGUMENTS = {
     }),
   },
   "mail_receiving_save_key.key": {
-    namesNoRow: "A new sealed key under an ID that the server just made",
-    value: {
+    names: (organization: Organization): Json => ({
       id: randomUUID(),
       sealed: "v1:sweep",
       key_id: "sweep",
       fingerprint: "b".repeat(64),
       hint: "1a2b",
-    },
+      compared_with: text(
+        organization,
+        "public.tenant_email_settings",
+        "resend_api_key_encrypted",
+      ),
+    }),
   },
   "mail_receiving_store.message": {
     names: (organization: Organization): Json => ({
@@ -240,7 +244,7 @@ async function proveReceivingConnection(
     await db.query(
       `INSERT INTO private.tenant_resend_evidence (
          tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id,
-         provider_object_id, sending_verified_at, sending_fingerprint, facts, checked_at)
+         resend_object_id, sending_verified_at, sending_fingerprint, facts, checked_at)
        SELECT x.tenant_id, x.connection_id, x.environment, x.generation, 'account', 'same', x.id,
               're_sweep', s.connection_verified_at, repeat('a', 64), '{"basis": "message"}',
               clock_timestamp() - interval '1 minute'

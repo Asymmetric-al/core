@@ -321,6 +321,7 @@ describe("listing what Resend received", () => {
     await expect(listReceivedPage(KEY, null)).resolves.toStrictEqual({
       outcome: "read",
       hasMore: true,
+      unreadable: 0,
       mails: [
         {
           id: ID,
@@ -388,6 +389,7 @@ describe("listing what Resend received", () => {
     await expect(listReceivedPage(KEY, ID)).resolves.toStrictEqual({
       outcome: "read",
       hasMore: false,
+      unreadable: 0,
       mails: [],
     });
     expect(paths()).toEqual([`/emails/receiving?limit=100&after=${ID}`]);
@@ -420,8 +422,29 @@ describe("listing what Resend received", () => {
     ["has no time at all", { created_at: undefined }],
     ["has recipients of another kind", { to: "help@in.example.org" }],
     ["has a recipient that is no text", { cc: ["ana@home.example", 7] }],
-  ])("takes no page in which a message %s", async (_name, changes) => {
-    requests.mockResolvedValueOnce(page([listed, { ...listed, ...changes }]));
+  ])(
+    "leaves out and counts a message that %s, and goes on after the others",
+    async (_name, changes) => {
+      for (const mails of [
+        [{ ...listed, ...changes }, listed],
+        [listed, { ...listed, ...changes }],
+      ]) {
+        requests.mockResolvedValueOnce(page(mails, true));
+
+        await expect(listReceivedPage(KEY, null)).resolves.toMatchObject({
+          outcome: "read",
+          hasMore: true,
+          unreadable: 1,
+          mails: [{ id: ID }],
+        });
+      }
+    },
+  );
+
+  it("takes no page that goes on and holds nothing readable", async () => {
+    requests.mockResolvedValueOnce(
+      page([{ ...listed, created_at: "yesterday" }], true),
+    );
 
     await expect(listReceivedPage(KEY, null)).resolves.toStrictEqual({
       outcome: "incomplete",

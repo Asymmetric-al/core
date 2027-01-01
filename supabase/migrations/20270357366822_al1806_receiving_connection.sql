@@ -45,7 +45,12 @@
 -- 13. A trigger on public.tenant_email_settings: disconnecting Resend ends receiving too.
 --
 -- 14. A reviewed disconnect for the same session command. The one-argument form still disconnects
---     a sender without receiving. Neither form can silently erase a changed receiving setup.
+--     a sender without receiving. Neither form can silently erase a changed receiving setup. When
+--     receiving cannot be read, the person is told that all of it ends, and the request says so.
+-- 15. One key never serves both sides. tenant_guard.upsert_tenant_email_settings, replaced here with
+--     the same signature and rights, refuses a sending key that is or was saved for receiving.
+--     mail_receiving_save_key refuses when the sending key is not the one that the server compared.
+--     Both look under the lock of the sender, so two people who save at once cannot pass each other.
 --
 -- Changes: no stored message, setting or right changes.
 --
@@ -181,7 +186,7 @@ CREATE TABLE private.tenant_resend_evidence (
   kind text NOT NULL CHECK (kind IN ('account', 'signed_address', 'domains', 'domain')),
   outcome text NOT NULL,
   receiving_key_id uuid NOT NULL,
-  provider_object_id text CHECK (pg_catalog.char_length(provider_object_id) BETWEEN 1 AND 256),
+  resend_object_id text CHECK (pg_catalog.char_length(resend_object_id) BETWEEN 1 AND 256),
   sending_verified_at timestamptz,
   sending_fingerprint text CHECK (sending_fingerprint ~ '^[0-9a-f]{64}$'),
   facts jsonb NOT NULL DEFAULT '{}'
@@ -202,7 +207,7 @@ CREATE TABLE private.tenant_resend_evidence (
     ELSE ARRAY['read', 'missing', 'not_receiving', 'in_use', 'unavailable'] END)),
   CHECK ((kind = 'account') = (sending_verified_at IS NOT NULL)),
   CHECK (kind <> 'account' OR outcome <> 'same'
-         OR (provider_object_id IS NOT NULL AND sending_fingerprint IS NOT NULL)),
+         OR (resend_object_id IS NOT NULL AND sending_fingerprint IS NOT NULL)),
   CHECK ((kind = 'domain') = (facts ->> 'name' IS NOT NULL)),
   CHECK (kind <> 'domain' OR (outcome = 'read') = (facts #>> '{item,name}' IS NOT NULL))
 );
@@ -211,7 +216,7 @@ CREATE INDEX tenant_resend_evidence_latest
 CREATE INDEX tenant_resend_evidence_key
   ON private.tenant_resend_evidence (tenant_id, receiving_key_id);
 CREATE INDEX tenant_resend_evidence_address
-  ON private.tenant_resend_evidence (provider_object_id) WHERE kind = 'signed_address';
+  ON private.tenant_resend_evidence (resend_object_id) WHERE kind = 'signed_address';
 COMMENT ON TABLE private.tenant_resend_evidence IS
   'AL-1806: what each check of the receiving connection found at Resend. checked_at is when the check began. Rows are only added, never changed. It holds no key, secret, personal address or message text.';
 
@@ -294,7 +299,7 @@ AS $$
          r.paused_at IS NULL AND proof.outcome IS NOT DISTINCT FROM 'same',
          k.id, k.hint, w.id, w.hint, x.id,
          answer.outcome, answer.checked_at,
-         a.outcome, a.checked_at, a.provider_object_id, a.facts -> 'missing_events',
+         a.outcome, a.checked_at, a.resend_object_id, a.facts -> 'missing_events',
          asked.outcome, d.checked_at, (d.facts ->> 'complete')::boolean
     FROM public.tenant_email_settings AS s
     LEFT JOIN private.tenant_resend_receiving AS r ON r.tenant_id = s.tenant_id
@@ -324,7 +329,7 @@ AS $$
        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1
     ) AS proof ON true
     LEFT JOIN LATERAL (
-      SELECT e.outcome, e.checked_at, e.provider_object_id, e.facts FROM private.tenant_resend_evidence AS e
+      SELECT e.outcome, e.checked_at, e.resend_object_id, e.facts FROM private.tenant_resend_evidence AS e
        WHERE up.live AND e.tenant_id = s.tenant_id AND e.generation = r.generation AND e.kind = 'signed_address'
          AND e.outcome <> 'unavailable'
        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1
@@ -490,7 +495,7 @@ BEGIN
   RETURN EXISTS (
     SELECT 1 FROM private.tenant_resend_evidence AS e
      WHERE e.kind = 'signed_address' AND e.outcome IN ('ready', 'events_missing', 'secret_stopped')
-       AND e.provider_object_id = ANY (p_webhook_ids) AND e.tenant_id <> p_tenant_id
+       AND e.resend_object_id = ANY (p_webhook_ids) AND e.tenant_id <> p_tenant_id
        AND private.receiving_account_in_use(e.tenant_id, e.generation)
   ) OR EXISTS (
     SELECT 1 FROM private.mail_domain_claims(p_domains) AS claim WHERE claim.tenant_id <> p_tenant_id
@@ -877,7 +882,10 @@ BEGIN
     RETURN NULL;
   END IF;
   PERFORM 1 FROM private.tenant_resend_receiving AS r WHERE r.tenant_id = v_ctx.tenant_id FOR UPDATE;
-  IF NOT private.mail_receiving_reviewed(v_ctx.tenant_id, p_impact) THEN
+  -- Receiving may be what cannot be read. Somebody who was told that all of it ends must still be able to
+  -- disconnect, and says so in words that no reviewed state can have.
+  IF NOT private.mail_receiving_reviewed(v_ctx.tenant_id, p_impact)
+     AND p_impact IS DISTINCT FROM '{"unreviewed":true}'::jsonb THEN
     RAISE EXCEPTION 'receiving_impact_changed' USING ERRCODE = '40001';
   END IF;
 
@@ -935,6 +943,136 @@ $$;
 REVOKE ALL ON FUNCTION tenant_guard.disconnect_tenant_email_settings(uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.disconnect_tenant_email_settings(uuid, jsonb) TO authenticated;
+
+-- The same save as in 20270144010000, which now refuses a key that is or was saved for receiving.
+CREATE OR REPLACE FUNCTION tenant_guard.upsert_tenant_email_settings(
+  p_tenant_id UUID,
+  p_settings JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_is_tenant_admin BOOLEAN;
+  v_now TIMESTAMPTZ;
+  v_result JSONB;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
+
+  SELECT m.is_tenant_admin
+    INTO v_is_tenant_admin
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = v_ctx.assignment_id
+     FOR SHARE;
+  IF v_is_tenant_admin IS NOT TRUE THEN
+    RAISE EXCEPTION 'Tenant administrator access is required to manage the Resend connection.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_settings IS NULL
+     OR pg_catalog.jsonb_typeof(p_settings) <> 'object'
+     OR EXISTS (
+       SELECT 1
+         FROM pg_catalog.jsonb_object_keys(p_settings) AS k(key)
+        WHERE k.key NOT IN (
+          'default_from_email', 'default_from_name', 'reply_to_email',
+          'resend_api_key_encrypted', 'resend_api_key_hint', 'resend_api_key_fingerprint', 'webhook_url'
+        )
+     )
+     OR pg_catalog.btrim(COALESCE(p_settings ->> 'default_from_email', '')) = ''
+     OR pg_catalog.btrim(COALESCE(p_settings ->> 'default_from_name', '')) = ''
+     OR pg_catalog.btrim(COALESCE(p_settings ->> 'resend_api_key_encrypted', '')) = ''
+     OR pg_catalog.btrim(COALESCE(p_settings ->> 'resend_api_key_hint', '')) = '' THEN
+    RAISE EXCEPTION 'The Resend connection settings are not valid.' USING ERRCODE = '22023';
+  END IF;
+
+  v_now := pg_catalog.now();
+
+  INSERT INTO public.tenant_email_settings AS s (
+    tenant_id, is_connected, connection_verified_at, last_error,
+    default_from_email, default_from_name, reply_to_email,
+    resend_api_key_encrypted, resend_api_key_hint, domain_authenticated,
+    dkim_verified, spf_verified, deliverability_score, webhook_url,
+    validation_snapshot, inbound_domain_proven, inbound_domain_proven_at,
+    created_by, updated_at
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    true,
+    v_now,
+    NULL,
+    p_settings ->> 'default_from_email',
+    p_settings ->> 'default_from_name',
+    NULLIF(p_settings ->> 'reply_to_email', ''),
+    p_settings ->> 'resend_api_key_encrypted',
+    p_settings ->> 'resend_api_key_hint',
+    false,
+    false,
+    false,
+    NULL,
+    NULLIF(p_settings ->> 'webhook_url', ''),
+    NULL,
+    NULL,
+    NULL,
+    private.caller_profile_id(),
+    v_now
+  )
+  ON CONFLICT (tenant_id) DO UPDATE
+    SET is_connected = EXCLUDED.is_connected,
+        connection_verified_at = EXCLUDED.connection_verified_at,
+        last_error = EXCLUDED.last_error,
+        default_from_email = EXCLUDED.default_from_email,
+        default_from_name = EXCLUDED.default_from_name,
+        reply_to_email = EXCLUDED.reply_to_email,
+        resend_api_key_encrypted = EXCLUDED.resend_api_key_encrypted,
+        resend_api_key_hint = EXCLUDED.resend_api_key_hint,
+        domain_authenticated = EXCLUDED.domain_authenticated,
+        dkim_verified = EXCLUDED.dkim_verified,
+        spf_verified = EXCLUDED.spf_verified,
+        deliverability_score = EXCLUDED.deliverability_score,
+        webhook_url = EXCLUDED.webhook_url,
+        validation_snapshot = EXCLUDED.validation_snapshot,
+        inbound_domain_proven = EXCLUDED.inbound_domain_proven,
+        inbound_domain_proven_at = EXCLUDED.inbound_domain_proven_at,
+        updated_at = EXCLUDED.updated_at
+  RETURNING pg_catalog.jsonb_build_object(
+    'id', s.id,
+    'tenant_id', s.tenant_id,
+    'is_connected', s.is_connected,
+    'connection_verified_at', s.connection_verified_at,
+    'last_error', s.last_error,
+    'inbound_domain_proven', s.inbound_domain_proven,
+    'inbound_domain_proven_at', s.inbound_domain_proven_at,
+    'default_from_email', s.default_from_email,
+    'default_from_name', s.default_from_name,
+    'reply_to_email', s.reply_to_email,
+    'resend_api_key_hint', s.resend_api_key_hint,
+    'domain_authenticated', s.domain_authenticated,
+    'dkim_verified', s.dkim_verified,
+    'spf_verified', s.spf_verified,
+    'deliverability_score', s.deliverability_score,
+    'webhook_url', s.webhook_url,
+    'validation_snapshot', s.validation_snapshot,
+    'updated_at', s.updated_at
+  ) INTO v_result;
+
+  -- The sender is locked now, and a receiving key is saved only under that lock. So this sees every one that was
+  -- saved before, whoever asked first. The release before AL-1806 sends no fingerprint and has no receiving keys.
+  IF EXISTS (SELECT 1 FROM private.tenant_resend_secret_revisions AS x
+              WHERE x.tenant_id = v_ctx.tenant_id AND x.purpose = 'receiving_key'
+                AND x.fingerprint = p_settings ->> 'resend_api_key_fingerprint') THEN
+    RAISE EXCEPTION 'key_saved_for_receiving' USING ERRCODE = '23505';
+  END IF;
+
+  RETURN v_result;
+END;
+$$;
 
 CREATE FUNCTION tenant_guard.mail_receiving_status(
   p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_environment text
@@ -1001,14 +1139,20 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
   v_connection uuid;
+  v_sender text;
   v_row private.tenant_resend_receiving%ROWTYPE;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   PERFORM tenant_guard.require_receiving_administrator(p_tenant_id, p_membership_id, p_actor_user_id);
-  SELECT s.id INTO v_connection FROM public.tenant_email_settings AS s
+  SELECT s.id, s.resend_api_key_encrypted INTO v_connection, v_sender FROM public.tenant_email_settings AS s
    WHERE s.tenant_id = p_tenant_id AND s.is_connected FOR SHARE;
   IF NOT FOUND THEN
     RETURN '{"outcome":"not_connected"}'::jsonb;
+  END IF;
+  -- Only the server can open the sending key. It compared the two and names the sealed text that it opened.
+  -- Another text means that somebody saved a sending key meanwhile, and it may be this one.
+  IF v_sender IS DISTINCT FROM p_key ->> 'compared_with' THEN
+    RETURN '{"outcome":"stale"}'::jsonb;
   END IF;
 
   SELECT r.* INTO v_row FROM private.tenant_resend_receiving AS r WHERE r.tenant_id = p_tenant_id FOR UPDATE;
@@ -1099,11 +1243,11 @@ BEGIN
     'key_proved', v_now.waiting_key_id IS NULL AND v_now.key_proved,
     'sending_key', v_sender.sealed, 'sending_verified_at', v_sender.verified_at,
     'proved_sending_fingerprint', v_proof.sending_fingerprint,
-    'known_webhook', (SELECT e.provider_object_id FROM private.tenant_resend_evidence AS e
+    'known_webhook', (SELECT e.resend_object_id FROM private.tenant_resend_evidence AS e
                        WHERE e.tenant_id = p_tenant_id AND e.generation = v_now.generation
                          AND e.kind = 'signed_address' AND e.outcome IN ('ready', 'events_missing')
                        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1),
-    'known_message', (SELECT e.provider_object_id FROM private.tenant_resend_evidence AS e
+    'known_message', (SELECT e.resend_object_id FROM private.tenant_resend_evidence AS e
                        WHERE e.tenant_id = p_tenant_id AND e.generation = v_now.generation
                          AND e.kind = 'account' AND e.outcome = 'same' AND e.facts ->> 'basis' = 'message'
                        ORDER BY e.checked_at DESC, e.id DESC LIMIT 1),
@@ -1182,12 +1326,12 @@ BEGIN
     ELSIF v_same_sender AND EXISTS (
         SELECT 1 FROM private.tenant_resend_evidence AS e
          WHERE e.tenant_id = p_tenant_id AND e.generation = v_row.generation AND e.kind = 'signed_address'
-           AND e.outcome IN ('ready', 'events_missing') AND e.provider_object_id = v_account ->> 'webhook_id') THEN
+           AND e.outcome IN ('ready', 'events_missing') AND e.resend_object_id = v_account ->> 'webhook_id') THEN
       v_basis := 'webhook';
       v_proved_by := v_account ->> 'webhook_id';
     ELSIF v_same_sender AND v_now.key_proved AND v_now.key_id = v_key.id THEN
       v_basis := 'keys';
-      v_proved_by := v_proof.provider_object_id;
+      v_proved_by := v_proof.resend_object_id;
     END IF;
     IF v_basis IS NULL THEN
       v_outcome := 'no_recent_message';
@@ -1240,7 +1384,7 @@ BEGIN
     v_address := NULL;
   END IF;
   INSERT INTO private.tenant_resend_evidence
-    (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, provider_object_id,
+    (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, resend_object_id,
      sending_verified_at, sending_fingerprint, facts, checked_by, checked_at)
   VALUES (p_tenant_id, v_row.connection_id, v_row.environment, v_row.generation, 'account', v_outcome, v_key.id,
           v_proved_by, v_verified_at, v_account ->> 'sending_fingerprint',
@@ -1273,7 +1417,7 @@ BEGIN
       END IF;
     END IF;
     INSERT INTO private.tenant_resend_evidence
-      (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, provider_object_id, facts,
+      (tenant_id, connection_id, environment, generation, kind, outcome, receiving_key_id, resend_object_id, facts,
        checked_by, checked_at)
     VALUES (p_tenant_id, v_row.connection_id, v_row.environment, v_row.generation, 'signed_address', v_address_outcome,
             v_key.id, v_address ->> 'webhook_id',

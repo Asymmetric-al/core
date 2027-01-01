@@ -5,7 +5,7 @@ import {
   sameReceivingImpact,
 } from "@asym/api/email/receiving/answers";
 import type {
-  ReceivingImpact,
+  DisconnectDecision,
   ReceivingStatus,
 } from "@asym/api/email/receiving/answers";
 import {
@@ -75,7 +75,7 @@ import {
 } from "../../../_lib/route-guards";
 
 import { ReceivingProblem } from "./receiving/receiving-parts";
-import { endOfReceiving, hasKey } from "./receiving/receiving-words";
+import { endOfDisconnect } from "./receiving/receiving-words";
 import { formatValidatedAtUtcLabel } from "./validated-at";
 
 import type { ResendConnectFormApi } from "./use-resend-forms";
@@ -118,9 +118,8 @@ interface ResendConnectedViewProps {
   canSendTestEmail: boolean;
   connection: ConnectedConnectionSummary;
   receivingStatus: ReceivingStatus | undefined;
-  receivingBusy?: boolean;
   unconfirmed?: boolean;
-  onDisconnect: (reviewed: ReceivingImpact) => Promise<boolean>;
+  onDisconnect: (decision: DisconnectDecision) => Promise<boolean>;
   onReconnect?: () => void;
   onOpenTestDialog: () => void;
 }
@@ -272,27 +271,28 @@ export function ResendConnectedView({
   canSendTestEmail,
   connection,
   receivingStatus,
-  receivingBusy = false,
   unconfirmed = false,
   onReconnect,
   onDisconnect,
   onOpenTestDialog,
 }: ResendConnectedViewProps) {
-  const [reviewed, setReviewed] = useState<ReceivingImpact | null>(null);
+  const [reviewed, setReviewed] = useState<ReceivingStatus | "unread" | null>(
+    null,
+  );
+
+  const latest = reviewed === "unread" ? null : (receivingStatus ?? reviewed);
 
   const changed =
-    reviewed &&
-    receivingStatus &&
-    !sameReceivingImpact(reviewed, receivingStatus);
+    reviewed !== null &&
+    reviewed !== "unread" &&
+    latest !== null &&
+    !sameReceivingImpact(reviewed, latest);
 
-  const unavailable = !receivingStatus || receivingBusy || unconfirmed;
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   let disconnectProblem = disconnectError;
 
-  if (!receivingStatus) {
-    disconnectProblem = "Cancel and check receiving before disconnecting.";
-  } else if (changed) {
+  if (changed) {
     disconnectProblem =
       "Receiving changed. Cancel and review the new details before disconnecting.";
   }
@@ -311,7 +311,7 @@ export function ResendConnectedView({
   );
 
   async function handleDisconnect() {
-    if (!reviewed || changed || unavailable) {
+    if (reviewed === null || changed || unconfirmed) {
       return;
     }
 
@@ -327,7 +327,12 @@ export function ResendConnectedView({
     setDisconnectError(null);
 
     try {
-      if (!(await onDisconnect(reviewed))) {
+      const decision =
+        reviewed === "unread"
+          ? ({ unreviewed: true } as const)
+          : receivingImpactSchema.parse(reviewed);
+
+      if (!(await onDisconnect(decision))) {
         throw new Error("Unable to disconnect Resend. Try again.");
       }
 
@@ -428,11 +433,7 @@ export function ResendConnectedView({
                   return;
                 }
 
-                setReviewed(
-                  open && receivingStatus
-                    ? receivingImpactSchema.parse(receivingStatus)
-                    : null,
-                );
+                setReviewed(open ? (receivingStatus ?? "unread") : null);
 
                 if (open) {
                   setDisconnectError(null);
@@ -441,7 +442,7 @@ export function ResendConnectedView({
             >
               <AlertDialogTrigger
                 render={
-                  <Button size="sm" variant="outline" disabled={unavailable}>
+                  <Button size="sm" variant="outline" disabled={unconfirmed}>
                     Disconnect
                   </Button>
                 }
@@ -456,16 +457,9 @@ export function ResendConnectedView({
                         a key again. Your Resend account and domains are not
                         changed.
                       </p>
-                      {receivingStatus && hasKey(receivingStatus) ? (
-                        <p>
-                          Asym erases all receiving keys and signing secrets,
-                          too.
-                        </p>
-                      ) : null}
-                      {receivingStatus &&
-                        endOfReceiving(receivingStatus).map((line) => (
-                          <p key={line}>{line}</p>
-                        ))}
+                      {endOfDisconnect(latest ?? "unread").map((line) => (
+                        <p key={line}>{line}</p>
+                      ))}
                     </div>
                   </AlertDialogDescription>
                 </AlertDialogHeader>
@@ -476,9 +470,7 @@ export function ResendConnectedView({
                   </AlertDialogCancel>
                   <Button
                     variant="destructive"
-                    disabled={
-                      isDisconnecting || unavailable || Boolean(changed)
-                    }
+                    disabled={isDisconnecting || unconfirmed || changed}
                     aria-busy={isDisconnecting}
                     onClick={() => runDetached(handleDisconnect())}
                   >

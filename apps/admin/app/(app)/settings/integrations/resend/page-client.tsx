@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReceivingImpact } from "@asym/api/email/receiving/answers";
+import type { DisconnectDecision } from "@asym/api/email/receiving/answers";
 import {
   resendConnectAnswerSchema,
   resendConnectionStateAnswerSchema,
@@ -425,14 +425,14 @@ export default function ResendSettingsPage() {
   }, [connectForm, storedSender]);
 
   const handleDisconnect = async (
-    reviewed: ReceivingImpact,
+    decision: DisconnectDecision,
   ): Promise<boolean> => {
     try {
       const data = await writeRoute(
         () =>
           ownApiFetch("/api/email/connect", {
             method: "DELETE",
-            body: JSON.stringify(reviewed),
+            body: JSON.stringify(decision),
             headers: JSON_HEADERS,
           }),
         resendDisconnectAnswerSchema,
@@ -535,10 +535,7 @@ export default function ResendSettingsPage() {
           <ResendConnectedView
             canSendTestEmail={canSendTestEmail}
             connection={connection}
-            receivingStatus={
-              receiving.isRefreshing ? undefined : receiving.status
-            }
-            receivingBusy={receiving.isBusy}
+            receivingStatus={receiving.status}
             unconfirmed={disconnectHeld}
             onReconnect={() => {
               setPreviousConnection({

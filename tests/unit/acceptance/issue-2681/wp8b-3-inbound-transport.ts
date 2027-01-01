@@ -330,7 +330,7 @@ function summaryTransport(
     }
 
     const command =
-      /^\/rest\/v1\/rpc\/(admin_workflow_run_summaries|read_support_mail_status)$/.exec(
+      /^\/rest\/v1\/rpc\/(admin_workflow_run_summaries|read_support_mail_status|admin_unread_mail_reasons)$/.exec(
         pathname,
       )?.[1];
 

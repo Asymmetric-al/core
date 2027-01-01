@@ -2148,6 +2148,7 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       initial_dispatch_request_id: rows.get("inbound body dispatch")?.id,
       resend_email_id: randomUUID(),
       body_retrieval_status: "failed",
+      body_retrieval_error: "inbound_receiving_key_gone",
       body_retrieval_attempts: 1,
     }),
   ],

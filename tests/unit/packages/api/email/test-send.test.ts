@@ -355,7 +355,7 @@ describe("api/email/test-send", () => {
 
     expect(response.status).toBe(422);
     expect(body.error).toBe(
-      "This key reads arriving mail. Create another key in Resend for sending.",
+      "This key is or was saved here for reading arriving mail. Create another key in Resend for sending.",
     );
     expect(isReceivingKeyMock).toHaveBeenCalledExactlyOnceWith({
       p_membership_id: "assignment_1",

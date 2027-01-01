@@ -177,6 +177,18 @@ function rpcAnswer(fn: string) {
       return { data: null, error: null };
     }
 
+    case "check_staff_session": {
+      return {
+        data: {
+          state: "active",
+          user_id: USER_ID,
+          session_id: "50000000-0000-4000-8000-000000000001",
+          proof: "password",
+        },
+        error: null,
+      };
+    }
+
     case "disconnect_tenant_email_after_review": {
       return { data: null, error: null };
     }

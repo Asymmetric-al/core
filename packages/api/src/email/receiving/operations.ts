@@ -165,9 +165,11 @@ export function receivingOperations({
       const { tenantId } = caller;
       const sender = await readSender(tenantId);
 
+      const sealedSender = sender?.resend_api_key_encrypted ?? null;
+
       if (
-        sender?.resend_api_key_encrypted &&
-        decryptResendApiKey(sender.resend_api_key_encrypted) === key
+        sealedSender !== null &&
+        decryptResendApiKey(sealedSender).trim() === key.trim()
       ) {
         return { outcome: "same_key" };
       }
@@ -184,6 +186,7 @@ export function receivingOperations({
               purpose: "receiving_key",
             }),
             hint: key.slice(-4),
+            compared_with: sealedSender,
           },
         }),
       );

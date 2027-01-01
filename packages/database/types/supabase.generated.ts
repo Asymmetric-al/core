@@ -20354,6 +20354,13 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      admin_unread_mail_reasons: {
+        Args: { p_inbound_email_ids: string[] | null; p_tenant_id: string };
+        Returns: {
+          inbound_email_id: string;
+          reason: string;
+        }[];
+      };
       admin_workflow_run_summaries: {
         Args: Record<PropertyKey, never>;
         Returns: {

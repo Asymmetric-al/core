@@ -136,6 +136,7 @@ const NAMED_ROW = new Map<string, string | null>(
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
     "admin_inbound_processing_issues.after_id": "first inbound email",
+    "admin_unread_mail_reasons.inbound_email_ids": "failed inbound body",
     "create_support_inbox.user_ids": "public.profiles:user_id",
     "set_support_inbox_cover.user_ids": "public.profiles:user_id",
     "set_support_inbox_cover.expected_user_ids": "public.profiles:user_id",

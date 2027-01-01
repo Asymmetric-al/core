@@ -14,7 +14,7 @@ import {
   migrationBody,
 } from "../issue-2674/harness";
 import { savedRoutes } from "./saved-routes-harness";
-import { ADDRESS_SETUP_NEWEST_FIRST } from "./support-address-migrations";
+import { RECEIVING_ONLY_NEWEST_FIRST } from "./support-address-migrations";
 
 const MIGRATION = "20270357366820_al1806_legacy_route_safety.sql";
 
@@ -744,6 +744,51 @@ describe.skipIf(!ADMIN_URL)(
         }, "ROLLBACK");
       });
 
+      it("are read by every address once, in the order of the email", async () => {
+        const { named } = await rowOf(
+          "SELECT array(SELECT address FROM private.support_named_addresses($1)) AS named",
+          [
+            [
+              "Zoe <Z@b.example.test>",
+              "a@b.example.test",
+              "no address",
+              "z@B.example.test",
+              null,
+              "\uFF41@b.example.test",
+              "A@b.example.test",
+              "m@b.example.test",
+            ],
+          ],
+        );
+
+        expect(named).toEqual([
+          "z@b.example.test",
+          "a@b.example.test",
+          "m@b.example.test",
+        ]);
+        await expect(
+          rowOf(
+            "SELECT count(*)::integer AS none FROM private.support_named_addresses(NULL)",
+          ),
+        ).resolves.toEqual({ none: 0 });
+      });
+
+      it("are read in time that grows with their number, not with its square", async () => {
+        await connected(async (on) => {
+          await on.query("SET LOCAL statement_timeout = '8s'");
+
+          const { found } = await rowOf(
+            `SELECT count(*)::integer AS found
+               FROM private.support_named_addresses(
+                 array(SELECT 'p' || n || '@crowd.example.test' FROM generate_series(1, 60000) AS n))`,
+            [],
+            on,
+          );
+
+          expect(found).toBe(60_000);
+        }, "ROLLBACK");
+      });
+
       it("stay in review when the worker could not read their address", async () => {
         const desk = await newDesk();
         const unusual = await waiting(desk, `\uFB01nance@${desk.domain}`);
@@ -1184,7 +1229,14 @@ describe.skipIf(!ADMIN_URL)(
         const down = migrationBody(`supabase/migrations/rollback_${MIGRATION}`);
 
         await connected(async (on) => {
-          for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+          await on.query("SAVEPOINT receiving");
+          await expect(on.query(down)).rejects.toMatchObject({
+            code: "55000",
+            message: "al1806: roll back 20270357366822 first",
+          });
+          await on.query("ROLLBACK TO SAVEPOINT receiving");
+
+          for (const file of RECEIVING_ONLY_NEWEST_FIRST) {
             await on.query(
               migrationBody(`supabase/migrations/rollback_${file}`),
             );
