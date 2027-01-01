@@ -1162,11 +1162,26 @@ function OpenImport({
   const waitsOnReview =
     isSaving || isUnseen || choices.review.finished.length > 0;
 
+  const isSaidAbove =
+    shown === "review" &&
+    view.cannotConfirm !== null &&
+    view.cannotConfirm.happened === refusalOf(currentError)?.error;
+
+  const shownError =
+    keepsChoices ||
+    isOver ||
+    readRefreshed ||
+    confirmedSince ||
+    (readingChanged && refused === "check_out_of_date") ||
+    isSaidAbove
+      ? null
+      : currentError;
+
   const clears = useColumnClears({
     view,
     waits: waits || waitsOnReview || isChanging,
-    last: lastAsked,
-    isPending: change.isPending,
+    saving: change.isPending ? lastAsked : undefined,
+    told: shownError === null ? undefined : lastAsked,
     send: async (asked, onSuccess) => {
       forgetNews();
       setMessage(messageAt({ view, turn }));
@@ -1190,24 +1205,10 @@ function OpenImport({
 
   const showsResults = shown === "results" && plan !== null;
 
-  const isSaidAbove =
-    shown === "review" &&
-    view.cannotConfirm !== null &&
-    view.cannotConfirm.happened === refusalOf(currentError)?.error;
-
   const problem = (
     <Problem
       ref={reason}
-      error={
-        keepsChoices ||
-        isOver ||
-        readRefreshed ||
-        confirmedSince ||
-        (readingChanged && refused === "check_out_of_date") ||
-        isSaidAbove
-          ? null
-          : currentError
-      }
+      error={shownError}
       otherwise={changeProblem(currentError)}
       nextStep={
         outOfDate && prepared === null
@@ -1487,7 +1488,12 @@ function clearImport(
     runDetached(client.resetQueries({ queryKey: scope }));
   }
 
-  for (const mutation of mutations.findAll({ mutationKey: scope })) {
+  const ended = mutations.findAll({
+    mutationKey: scope,
+    predicate: ({ state }) => state.status !== "pending",
+  });
+
+  for (const mutation of ended) {
     mutations.remove(mutation);
   }
 }

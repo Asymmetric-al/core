@@ -31,6 +31,7 @@ import { readFile } from "./file-fixture";
 import {
   answer,
   button,
+  checking,
   groupsOf,
   importWith,
   mountReview,
@@ -1374,6 +1375,40 @@ describe("#2575 Clear, on the Review step", () => {
     expect(isNoted()).toBe(true);
   });
 
+  it.each<[string, Partial<ImportAnswer>, number]>([
+    [
+      "stands above Confirm",
+      {
+        cannotConfirm: {
+          happened: OUTCOMES.check_out_of_date.reason,
+          nextStep: OUTCOMES.check_out_of_date.nextStep,
+        },
+      },
+      1,
+    ],
+    ["is that the file is read anew", { readingChanged: true }, 0],
+  ])(
+    "says at its column that a Clear wasn't saved when the reason %s",
+    async (_what, changes, times) => {
+      shows(TO_TAKE_BACK);
+
+      const finish = waitsForAnswer(() => {
+        shows(TO_TAKE_BACK, { ...changes, confirm: null, revision: 9 }, true);
+
+        return refuse("check_out_of_date");
+      });
+
+      await openReview(server);
+      await takeBack();
+      await finish();
+
+      expect(
+        screen.queryAllByText(OUTCOMES.check_out_of_date.reason),
+      ).toHaveLength(times);
+      expect(isNoted()).toBe(true);
+    },
+  );
+
   it("says at its column that a Clear wasn't saved once another choice takes the reason away", async () => {
     shows(TO_TAKE_BACK);
     const finish = refusesIn(9);
@@ -1387,6 +1422,28 @@ describe("#2575 Clear, on the Review step", () => {
     await pressFocused(clearButton("Clear", {}, COMPANY));
     expect(refusedText()).toBeNull();
     expect(isNoted()).toBe(true);
+  });
+
+  it("says at its column that a Clear wasn't saved once a colleague's new check has ended", async () => {
+    shows(TO_TAKE_BACK);
+
+    const finish = waitsForAnswer(() => {
+      shows(TO_TAKE_BACK, { ...checking(true), revision: 9 });
+
+      return refuse("changed_elsewhere");
+    });
+
+    await openReview(server);
+    await takeBack();
+    await finish();
+    expect(refusedText()).not.toBeNull();
+
+    shows(TO_TAKE_BACK, { revision: 10 });
+    await readAgain();
+    await pass(1500);
+    expect(refusedText()).toBeNull();
+    expect(isNoted()).toBe(true);
+    expect(server.spoken).toContain(CLEAR_NOTES.notSaved);
   });
 
   it.each<[string, Partial<Columns[number]>, Partial<ImportAnswer>]>([
@@ -1474,6 +1531,37 @@ describe("#2575 Clear, on the Review step", () => {
     expect(startsOnPress()).toBe(true);
   });
 
+  const startsAgain = async () => {
+    const answers = [{ cellsWithheld: true as const }];
+
+    server.on("GET rows", () =>
+      answer(pageOf([plainRow(4, "needs_fixing")], answers.shift())),
+    );
+
+    const reads = server.askedFor("GET").length;
+    await readAgain();
+    expect(server.askedFor("GET")).toHaveLength(reads + 2);
+  };
+
+  it("waits for a Clear on its way when the page starts again because the access changed", async () => {
+    shows(TO_TAKE_BACK, { groups: groupsOf({ needs_fixing: 1 }) });
+    server.on("GET rows", () => answer(pageOf([plainRow(4, "needs_fixing")])));
+    const finish = takesBack();
+    await openReview(server, "?group=needs_fixing");
+    await takeBack();
+
+    await startsAgain();
+
+    await press(button("Update 2 people"));
+    expect(startsOnPress()).toBe(false);
+    expect(waitsIn("Don't clear", MOBILE)).toBe(true);
+    await finish();
+
+    expect(server.askedFor("POST confirm")).toEqual([]);
+    expect(buttonsIn()).toEqual(["Clear", "Clear", "Don't clear"]);
+    expect(startsOnPress()).toBe(true);
+  });
+
   it("says on a page opened again that the Clear from before wasn't saved", async () => {
     shows(TO_TAKE_BACK);
     const finish = refusesIn(9);
@@ -1487,6 +1575,19 @@ describe("#2575 Clear, on the Review step", () => {
 
     expect(isNoted()).toBe(true);
     expect(server.spoken).toContain(CLEAR_NOTES.notSaved);
+  });
+
+  it("says what isn't saved also when the page starts again because the access changed", async () => {
+    shows(TO_TAKE_BACK, { groups: groupsOf({ needs_fixing: 1 }) });
+    const finish = refusesIn(9);
+    await openReview(server, "?group=needs_fixing");
+    await takeBack();
+    await finish();
+    expect(refusedText()).not.toBeNull();
+
+    await startsAgain();
+    expect(refusedText()).toBeNull();
+    expect(isNoted()).toBe(true);
   });
 
   it("says what isn't saved when the values are hidden meanwhile", async () => {

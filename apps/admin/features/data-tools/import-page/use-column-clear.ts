@@ -15,7 +15,7 @@ import { useEffect } from "react";
 import { askBeforeUnload } from "./choice-saves";
 import type { ClearPress } from "./column-clear";
 import type { ModeColumn } from "./column-modes";
-import { clearColumn, importScope } from "./import-api";
+import { clearColumn } from "./import-api";
 import type { ImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
@@ -44,21 +44,21 @@ export interface ColumnClears {
 export function useColumnClears({
   view,
   waits,
-  last,
-  isPending,
+  saving,
+  told,
   send,
 }: {
   view: ImportAnswer;
   waits: boolean;
-  last: string | undefined;
-  isPending: boolean;
+  saving: string | undefined;
+  told: string | undefined;
   send: (asked: ImportChange, onSaved: () => void) => Promise<SavedAnswer>;
 }): ColumnClears {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
-  const queryKey = [...importScope(view.id), "clears-not-saved"];
+  const queryKey = ["data-tools", "clears-not-saved", view.id];
   const fileId = view.prepared?.file?.id;
-  const isSaving = isPending && last?.startsWith("clear/") === true;
+  const isSaving = saving?.startsWith("clear/") === true;
 
   const { data: unsaved = NONE } = useQuery<readonly UnsavedClear[]>({
     queryKey,
@@ -85,7 +85,7 @@ export function useColumnClears({
       );
 
       return own !== undefined &&
-        own.same !== last &&
+        own.same !== told &&
         isAtStake(shown, own.action)
         ? own.words
         : undefined;
