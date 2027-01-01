@@ -71,24 +71,26 @@ function config(fee: unknown, signedIn = false) {
     recipient_name: "Clean water",
   };
 
-  const rpc = vi.fn(async (fn: string, _args: JsonObject) => {
-    if (fn === "checkout_shown_terms") {
-      return { data: [], error: null };
-    }
-
-    if (fn === "checkout_card_fee") {
-      if (fee instanceof Error) {
-        throw fee;
+  const rpc = vi.fn(
+    async (fn: string, _args: JsonObject, _signal?: AbortSignal) => {
+      if (fn === "checkout_shown_terms") {
+        return { data: [], error: null };
       }
 
-      return { data: fee, error: null };
-    }
+      if (fn === "checkout_card_fee") {
+        if (fee instanceof Error) {
+          throw fee;
+        }
 
-    return {
-      data: signedIn ? { ...row, card_fee: fee } : [row],
-      error: null,
-    };
-  });
+        return { data: fee, error: null };
+      }
+
+      return {
+        data: signedIn ? { ...row, card_fee: fee } : [row],
+        error: null,
+      };
+    },
+  );
 
   const handler = createGivingConfigHandler({
     enabled: () => true,

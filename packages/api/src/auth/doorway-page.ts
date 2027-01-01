@@ -214,8 +214,8 @@ export interface DoorwayAdmission {
   csrf: string;
 }
 
-export interface DoorwayProducer {
-  kind: string;
+export interface DoorwayProducer<Kind extends string = string> {
+  kind: Kind;
   admit?: (admission: DoorwayAdmission) => Promise<Response | null>;
   stillFinishing?: (context: DoorwayContext) => Promise<Response>;
   landing: (

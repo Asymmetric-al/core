@@ -28,7 +28,7 @@ export async function pressSignIn(press: {
   const attempt = await proveMailbox({
     tenantId,
     selector,
-    proof: { verifierDigest: verifierDigest(selector, verifier) },
+    proof: { kind: "link", digest: verifierDigest(selector, verifier) },
   });
 
   if (attempt.status === "refused") {

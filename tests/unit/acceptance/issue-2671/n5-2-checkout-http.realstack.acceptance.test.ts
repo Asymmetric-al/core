@@ -99,7 +99,11 @@ function onDatabase(
   const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
   const sent = new Map<string, string>();
 
-  const rpc = async (fn: string, args: RecurringRpcArgs) => {
+  const rpc = async (
+    fn: string,
+    args: RecurringRpcArgs,
+    _signal?: AbortSignal,
+  ) => {
     const monthly = MONTHLY.get(fn);
 
     const sql =

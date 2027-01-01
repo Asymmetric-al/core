@@ -45,8 +45,13 @@ describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is named in
   it("reads the key once, and imports no Supabase client, database client or server client factory", () => {
     const text = readFileSync(path.join(ROOT, MODULE), "utf-8");
     expect(text.split(KEY)).toHaveLength(2);
-    const imports = [...text.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
-    expect(imports).toEqual([
+
+    const imports = new Set(
+      Array.from(text.matchAll(/from\s+"([^"]+)"/g), (m) => m[1]),
+    );
+
+    expect([...imports]).toEqual([
+      "@asym/auth/login-mailbox",
       "@asym/database/supabase/config",
       "zod",
       "./unkept-password",

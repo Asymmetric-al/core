@@ -1,4 +1,5 @@
 import { stubIdentityRequests } from "./identity-transport";
+import { providerAddress } from "./provider-address";
 import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
@@ -205,7 +206,7 @@ beforeEach(() => {
       admitLinkRecipient: h.admit,
       readSoleRecoveryAssignment: h.sole,
       readOrganizationAccountSite: h.site,
-      reserveDonorLogin: async (_anchor, mailbox) => mailbox,
+      reserveDonorLogin: async (_anchor, mailbox) => providerAddress(mailbox),
       takeLinkIssuanceLease: h.lease,
       releaseLinkIssuanceLease: h.release,
       extendLinkIssuanceLease: h.extend,
@@ -396,13 +397,13 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     h.token
       .mockResolvedValueOnce({
         userId: USER,
-        email: "new@example.test",
+        email: providerAddress("new@example.test"),
         tokenHash: HASH,
         verificationType: "signup",
       })
       .mockResolvedValueOnce({
         userId: USER,
-        email: "unconfirmed@example.test",
+        email: providerAddress("unconfirmed@example.test"),
         tokenHash: HASH,
         verificationType: "signup",
       })
@@ -504,7 +505,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
   it("admits the address as a registration on the donor surface before any provider call, then asks the provider for a sign-up token, never with anything the visitor typed but the address", async () => {
     h.token.mockResolvedValue({
       userId: USER,
-      email: "new@example.test",
+      email: providerAddress("new@example.test"),
       tokenHash: HASH,
       verificationType: "signup",
     });
@@ -551,7 +552,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
   it("sends from the organization's sender a registration doorway link on the stored Core host, sealed to the sign-up token, with the verifier only in the fragment", async () => {
     h.token.mockResolvedValue({
       userId: USER,
-      email: "new@example.test",
+      email: providerAddress("new@example.test"),
       tokenHash: HASH,
       verificationType: "signup",
     });
@@ -618,7 +619,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       h.name.mockReturnValue(Response.json([{ name: "Harbor Trust" }]));
       h.token.mockResolvedValue({
         userId: USER,
-        email: "new@example.test",
+        email: providerAddress("new@example.test"),
         tokenHash: HASH,
         verificationType: "signup",
       });
@@ -695,7 +696,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
 
     h.token.mockResolvedValue({
       userId: USER,
-      email: "new@example.test",
+      email: providerAddress("new@example.test"),
       tokenHash: HASH,
       verificationType: "signup",
     });
@@ -716,7 +717,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     it("keeps the gift's terms in this browser with one answer for every address, and puts them in no link and no mail", async () => {
       h.token.mockResolvedValueOnce({
         userId: USER,
-        email: "new@example.test",
+        email: providerAddress("new@example.test"),
         tokenHash: HASH,
         verificationType: "signup",
       });
