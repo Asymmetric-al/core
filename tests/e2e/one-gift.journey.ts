@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 import { Client } from "pg";
@@ -8,6 +8,7 @@ import { pressCoreLink } from "./helpers/auth-mail-core";
 import { journeySteps } from "./helpers/one-gift/journey-steps";
 import { startProviders } from "./helpers/one-gift/providers";
 import type { Providers } from "./helpers/one-gift/providers";
+import { digestOf, matchesReceipt } from "./helpers/one-gift/receipt";
 import { requiredSetting } from "./helpers/one-gift/settings";
 import {
   giveAsGuest,
@@ -68,9 +69,6 @@ async function row<T extends z.ZodType>(
 
   return schema.parse(rows[0]);
 }
-
-const digestOf = (bytes: Buffer) =>
-  createHash("sha256").update(bytes).digest("hex");
 
 const count = async (sql: string, values: unknown[]) =>
   (
@@ -378,9 +376,9 @@ test(journeySteps.approval, async () => {
   );
 
   expect(facts).toMatchObject({ total: GIFT_CENTS, n: 1 });
-  expect(mails[0]?.attachments.map(({ content }) => digestOf(content))).toEqual(
-    [facts.sha256],
-  );
+  const original = requireValue(mails[0], "the original receipt email");
+
+  expect(matchesReceipt(original.attachments, facts.sha256)).toBe(true);
   gift.receipt = { url: "", facts: facts.id, sha256: facts.sha256 };
 });
 
@@ -686,8 +684,20 @@ test(journeySteps.refund, async () => {
     total: String(GIFT_CENTS - REFUND_CENTS),
     version: 2,
   });
-  expect(rows[1]?.sha256).not.toBe(gift.receipt.sha256);
-  expect(providers.mail.to(world.giver.email)).toHaveLength(mailsBefore + 1);
+
+  const successor = requireValue(
+    rows[1]?.sha256,
+    "the replacement receipt file",
+  );
+
+  const delivered = providers.mail.to(world.giver.email).slice(mailsBefore);
+
+  expect(successor).not.toBe(gift.receipt.sha256);
+  expect(delivered).toHaveLength(1);
+
+  const correction = requireValue(delivered[0], "the correction email");
+
+  expect(matchesReceipt(correction.attachments, successor)).toBe(true);
 
   const portal = requireValue(donor, "the signed-in giver").page;
   await portal.goto(`${surface.portal}/donor-dashboard/history`);
