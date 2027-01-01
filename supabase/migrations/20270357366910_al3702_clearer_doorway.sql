@@ -1,4 +1,5 @@
--- AL-3702 (agents, AL-2898): the two report reads say more about what they answer.
+-- AL-3702 (agents, AL-2898): the two report reads say more about what they answer,
+-- and read no later month than they need.
 --
 -- 1. What a report may be missing (private.accounting_report_gaps), asked for a month before
 --    the books: the refusal names the day the books start (opening_date). The reason stays
@@ -9,15 +10,21 @@
 --    more (more_shared_cost_months). The number (shared_cost_months) stays.
 -- 3. Both reads name the currency of the books: the one of their legal entity, in which every
 --    entry is kept. A report that has no figures names none.
+-- 4. Three reads under them read only up to the end of the month they are asked for
+--    (private.native_shared_cost_left, private.accounting_report_figures and
+--    private.accounting_report_figure_lines). They compared entry_date with a timestamp.
+--    Row security lets only a leakproof comparison limit an index, and a date with a timestamp
+--    isn't one, so each month also read every later entry. A date plus one month is always
+--    midnight, so its date is the same limit and no answer changes.
 --
--- Nothing else in the two functions changes: each old text must be there exactly once.
+-- Nothing else in the five functions changes: each old text must be there exactly once.
 -- CREATE OR REPLACE keeps their owner, grants, settings and comments. They stay reads, and
 -- nothing new in them is a name or comes from a provider.
 --
 -- Running release: every field it reads is still there, and it leaves out the ones it doesn't
 -- know.
 --
--- Locks. Catalog locks on the two functions, bounded by lock_timeout = '5s'. No table.
+-- Locks. Catalog locks on the five functions, bounded by lock_timeout = '5s'. No table.
 --
 -- Recovery. This file runs in one transaction. A second run stops with "Unexpected text of"
 -- and changes nothing. The check is true only once this file has committed. Then follow
@@ -30,7 +37,7 @@
 -- Check ends
 --
 -- Grants: docs/security/function-execute-grants/al-3702-clearer-doorway.md.
--- Down: rollback_20270357366960_al3702_clearer_doorway.sql.
+-- Down: rollback_20270357366910_al3702_clearer_doorway.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -131,10 +138,23 @@ $old$,
     INTO v_today, v_currency
 $new$),
       ('private.accounting_report(tenant_guard.command_context,uuid,date,date)', 3,
-       $old$  RETURN v_scope OPERATOR(pg_catalog.||) v_report OPERATOR(pg_catalog.-) 'period_revision';
+       $old$  RETURN v_scope OPERATOR(pg_catalog.||) v_report$old$,
+       $new$  RETURN v_scope OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object('currency', v_currency)
+    OPERATOR(pg_catalog.||) v_report$new$),
+      ('private.native_shared_cost_left(uuid,uuid,bigint,date)', 1,
+       $old$AND e.entry_date < p_period_start + INTERVAL '1 month'
 $old$,
-       $new$  RETURN v_scope OPERATOR(pg_catalog.||) v_report OPERATOR(pg_catalog.-) 'period_revision'
-    OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object('currency', v_currency);
+       $new$AND e.entry_date < (p_period_start + INTERVAL '1 month')::DATE
+$new$),
+      ('private.accounting_report_figures(uuid,uuid,bigint,date,date)', 1,
+       $old$AND e.entry_date < p_last_month + INTERVAL '1 month'
+$old$,
+       $new$AND e.entry_date < (p_last_month + INTERVAL '1 month')::DATE
+$new$),
+      ('private.accounting_report_figure_lines(uuid,uuid,bigint,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)', 1,
+       $old$AND e.entry_date < p_last_month + INTERVAL '1 month'
+$old$,
+       $new$AND e.entry_date < (p_last_month + INTERVAL '1 month')::DATE
 $new$)
       ) AS v(target, place, old_text, new_text)
      GROUP BY v.target

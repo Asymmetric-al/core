@@ -295,7 +295,7 @@ export const reportGapsSchema = z
       .boolean()
       .optional()
       .describe(
-        "True when older months than the ones in sharedCostMonthStarts also have shared costs still to divide.",
+        "True when older months than the newest 24 also have shared costs still to divide, whichever page you are on. nextCursor brings the rest of those 24. For older ones, ask again with an earlier lastMonth.",
       ),
     feesNotReleased: count
       .optional()

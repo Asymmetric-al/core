@@ -1,6 +1,6 @@
--- Rollback for 20270357366960_al3702_clearer_doorway.sql.
+-- Rollback for 20270357366910_al3702_clearer_doorway.sql.
 --
--- Gives the two functions the text they had before it, byte for byte. The release that reads
+-- Gives the five functions the text they had before it, byte for byte. The release that reads
 -- the new fields goes on without them: they are optional in its answers, and a month before the
 -- books is then an unknown month again. No stored fact is changed.
 
@@ -103,10 +103,23 @@ $new$,
     INTO v_today
 $old$),
       ('private.accounting_report(tenant_guard.command_context,uuid,date,date)', 3,
-       $new$  RETURN v_scope OPERATOR(pg_catalog.||) v_report OPERATOR(pg_catalog.-) 'period_revision'
-    OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object('currency', v_currency);
+       $new$  RETURN v_scope OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object('currency', v_currency)
+    OPERATOR(pg_catalog.||) v_report$new$,
+       $old$  RETURN v_scope OPERATOR(pg_catalog.||) v_report$old$),
+      ('private.native_shared_cost_left(uuid,uuid,bigint,date)', 1,
+       $new$AND e.entry_date < (p_period_start + INTERVAL '1 month')::DATE
 $new$,
-       $old$  RETURN v_scope OPERATOR(pg_catalog.||) v_report OPERATOR(pg_catalog.-) 'period_revision';
+       $old$AND e.entry_date < p_period_start + INTERVAL '1 month'
+$old$),
+      ('private.accounting_report_figures(uuid,uuid,bigint,date,date)', 1,
+       $new$AND e.entry_date < (p_last_month + INTERVAL '1 month')::DATE
+$new$,
+       $old$AND e.entry_date < p_last_month + INTERVAL '1 month'
+$old$),
+      ('private.accounting_report_figure_lines(uuid,uuid,bigint,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)', 1,
+       $new$AND e.entry_date < (p_last_month + INTERVAL '1 month')::DATE
+$new$,
+       $old$AND e.entry_date < p_last_month + INTERVAL '1 month'
 $old$)
       ) AS v(target, place, old_text, new_text)
      GROUP BY v.target

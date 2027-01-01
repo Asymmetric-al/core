@@ -2,7 +2,7 @@ export const RECONCILIATION_MIGRATION =
   "20270357366803_al3702_bank_reconciliation.sql";
 
 export const CLEARER_DOORWAY_MIGRATION =
-  "20270357366960_al3702_clearer_doorway.sql";
+  "20270357366910_al3702_clearer_doorway.sql";
 
 const FILES = [
   "20270357366772_al3702_dispute_above_balance.sql",

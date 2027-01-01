@@ -952,6 +952,73 @@ describe("AL-2898: the endpoint for agents", () => {
       });
     });
 
+    it("gives each month once over two pages, and says on both that there are no older ones", async () => {
+      const months = Array.from(
+        { length: 10 },
+        (_, back) => `2026-${String(10 - back).padStart(2, "0")}-01`,
+      );
+
+      const reply = RECORDED.find(
+        (row) => row.handler === "accounting.report_gaps.read",
+      );
+
+      replies.set(
+        "agent_read_accounting_report_gaps",
+        says({
+          ...z.record(z.string(), z.unknown()).parse(reply?.database.data),
+          shared_cost_months: months.length,
+          shared_cost_month_starts: months,
+          more_shared_cost_months: false,
+        }),
+      );
+
+      const pageSchema = z.object({
+        answer: z.object({
+          gaps: z.object({
+            sharedCostMonths: z.number(),
+            sharedCostMonthStarts: z.array(z.string()),
+            moreSharedCostMonths: z.boolean(),
+          }),
+        }),
+        nextCursor: z.string().optional(),
+      });
+
+      const page = async (args: { cursor?: string }) => {
+        const { result } = await rpc(
+          await call(GAPS_TOOL, {
+            lastMonth: "2026-10-01",
+            limit: 5,
+            ...args,
+          }),
+        );
+
+        return pageSchema.parse(result.structuredContent);
+      };
+
+      const first = await page({});
+      const second = await page({ cursor: first.nextCursor });
+
+      expect(first.nextCursor).toBeDefined();
+      expect(second.nextCursor).toBeUndefined();
+      expect(
+        [first, second].map(
+          ({ answer }) => answer.gaps.sharedCostMonthStarts.length,
+        ),
+      ).toEqual([5, 5]);
+      expect(
+        [first, second].flatMap(
+          ({ answer }) => answer.gaps.sharedCostMonthStarts,
+        ),
+      ).toEqual(months);
+
+      for (const { answer } of [first, second]) {
+        expect(answer.gaps).toMatchObject({
+          sharedCostMonths: 10,
+          moreSharedCostMonths: false,
+        });
+      }
+    });
+
     it.each([
       [
         "starts later",

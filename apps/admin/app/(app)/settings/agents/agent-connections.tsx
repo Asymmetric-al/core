@@ -38,7 +38,7 @@ const KEEPS_WHAT_IT_READ = "It may still have what it already read.";
 
 const disconnect = (connection: AgentConnection): Ending => ({
   title: `Disconnect ${connection.programHost}?`,
-  description: `This ends its access to this agent now and for good. This program can’t read anything new through this agent after this. ${KEEPS_WHAT_IT_READ} To use it again, connect it again in the program.`,
+  description: `This ends this connection now and for good. This program can’t read anything new through this connection after this. ${KEEPS_WHAT_IT_READ} To end all its connections, use Disconnect everywhere. To use it again, connect it again in the program.`,
   action: "Disconnect",
   pending: "Disconnecting…",
   run: async () => {
@@ -55,7 +55,7 @@ const countOf = (connections: number) =>
 
 const disconnectEverywhere = (connection: AgentConnection): Ending => ({
   title: `Disconnect ${connection.programHost} everywhere?`,
-  description: `This ends every connection of this program in your organization, for every agent and every person, now and for good. This program can’t read anything new after this. ${KEEPS_WHAT_IT_READ}`,
+  description: `This ends every connection of this program in your organization, for every agent and every person, now and for good. This program can’t read anything new after this, unless someone connects it again. ${KEEPS_WHAT_IT_READ}`,
   action: "Disconnect everywhere",
   pending: "Disconnecting…",
   run: async () => {

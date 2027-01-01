@@ -1194,6 +1194,58 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it.each([
+        ["the shared costs left", "native_shared_cost_left($1, $2, 1, $3)"],
+        ["the figures", "accounting_report_figures($1, $2, 1, $3, $3)"],
+        [
+          "the lines behind a figure",
+          "accounting_report_figure_lines($1, $2, 1, $3, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+        ],
+      ])(
+        "ends at a date, the only limit that row security lets an index use: %s",
+        async (_read, call) => {
+          const plans: string[] = [];
+
+          const keep = ({ message = "" }: { message?: string }) => {
+            plans.push(message);
+          };
+
+          db.on("notice", keep);
+
+          try {
+            await inTx(db, async () => {
+              const { org } = await sampleBook(db);
+              await role(db, null);
+              await db.query(
+                "SELECT set_config('app.current_tenant_id', $1, true)",
+                [org.tenant],
+              );
+              await db.query(`LOAD 'auto_explain';
+                SET LOCAL auto_explain.log_nested_statements = on;
+                SET LOCAL auto_explain.log_min_duration = 0;
+                SET LOCAL client_min_messages = 'log';
+                SET LOCAL ROLE tenant_guard`);
+              await db.query(`SELECT private.${call}`, [
+                org.tenant,
+                org.entity,
+                OPENED,
+              ]);
+            });
+          } finally {
+            db.off("notice", keep);
+          }
+
+          const ends = plans
+            .join("\n")
+            .match(
+              /entry_date < (?:\(\(?\$\d[^)]*\)+(?:::\w+)?|'[^']+'::\w+)/g,
+            );
+
+          expect(ends?.length).toBeGreaterThan(0);
+          expect(ends?.filter((end) => !end.endsWith("::date"))).toEqual([]);
+        },
+      );
+
       it("counts no gift that was voided or written off", async () => {
         await inTx(db, async () => {
           const book = await emptyBook(db);
