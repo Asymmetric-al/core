@@ -7,7 +7,7 @@ export function createDonor(overrides: Partial<Donor>): Donor {
     initials: "DD",
     type: "Person",
     status: "Active",
-    total_given: 0,
+    total_given: null,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",
@@ -22,6 +22,9 @@ export function createDonor(overrides: Partial<Donor>): Donor {
     activities: [],
     recurring_donations: [],
     has_active_pledge: false,
+    is_anonymous: false,
+    own_partner: true,
+    can_edit: true,
     ...overrides,
   };
 }
@@ -35,7 +38,7 @@ export function createPartner(
     id,
     name,
     initials: name.slice(0, 2).toUpperCase(),
-    total_given: 100,
+    total_given: null,
     email: `${id}@example.test`,
     location: "Fixture City",
     joined_date: "2026-01-01T12:00:00Z",

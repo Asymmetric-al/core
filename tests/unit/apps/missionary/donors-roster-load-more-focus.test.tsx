@@ -51,7 +51,7 @@ function partner(id: string, name: string, lastGift: string | null): Donor {
       .join(""),
     type: "Person",
     status: "Active",
-    total_given: 100,
+    total_given: null,
     last_gift_date: lastGift,
     last_gift_amount: null,
     frequency: "One-time",
@@ -66,6 +66,9 @@ function partner(id: string, name: string, lastGift: string | null): Donor {
     activities: [],
     recurring_donations: [],
     has_active_pledge: false,
+    is_anonymous: false,
+    own_partner: true,
+    can_edit: true,
   };
 }
 

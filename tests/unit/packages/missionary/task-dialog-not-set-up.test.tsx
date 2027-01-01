@@ -132,7 +132,7 @@ afterEach(() => {
 const saveRefused = () =>
   boundary.fetch.mockImplementation(async (_path: string, init?: RequestInit) =>
     (init?.method ?? "GET") === "GET"
-      ? Response.json({ donors: [], hasMore: false })
+      ? Response.json({ donors: [], hasMore: false, nextOffset: null })
       : Response.json(NOT_SET_UP, { status: 409 }),
   );
 
@@ -210,7 +210,7 @@ test("2884 F4: any other failure of that read is shown in the dialog with a way 
   });
   expect(reads()).toHaveLength(1);
   boundary.fetch.mockImplementation(async () =>
-    Response.json({ donors: [], hasMore: false }),
+    Response.json({ donors: [], hasMore: false, nextOffset: null }),
   );
   fireEvent.click(retry);
   await waitFor(() => expect(reads()).toHaveLength(2));

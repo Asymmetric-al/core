@@ -123,7 +123,7 @@ describe("donors page model helpers", () => {
       activities: [createActivity({ title: "Called Jane at home" })],
       is_anonymous: true,
       recurring_donations: [createRecurringDonation({ amount: 100 })],
-      total_given: 500,
+      total_given: null,
       status: "Active",
       has_active_pledge: true,
     });
@@ -150,7 +150,7 @@ describe("donors page model helpers", () => {
     expect(safe.tags).toEqual([]);
     expect(safe.activities).toEqual([]);
     expect(safe.recurring_donations).toEqual([]);
-    expect(safe.total_given).toBe(500);
+    expect(safe.total_given).toBeNull();
     expect(safe.status).toBe("Active");
     expect(safe.has_active_pledge).toBe(true);
     expect(safe.is_anonymous).toBe(true);
