@@ -23,6 +23,7 @@ import {
   readStrings,
 } from "../../../fixtures/pg-results";
 import { readMembershipIds } from "../issue-2676/membership-ids";
+import { confirmPicture } from "../issue-2680/picture-fixture";
 import { readPgFailure } from "./harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -1122,6 +1123,13 @@ describe.skipIf(!ADMIN_URL)(
         const ordIntentId = readText(
           readColumn(publishOrdinaryRes.rows[0], "r", "intent_id"),
         );
+
+        const confirmed = await asKeep(
+          scopeStaffA,
+          confirmPicture(id.TA, siteId, ordinaryAsset),
+        );
+
+        expect(confirmed.code, confirmed.message).toBeNull();
 
         await db.query("savepoint mp2a_pub_ord");
         await db.query("set local role service_role");

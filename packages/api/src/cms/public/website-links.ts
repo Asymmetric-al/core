@@ -6,7 +6,10 @@ import {
   isCoreName,
 } from "@asym/auth/core-names";
 import { isSessionRootPath } from "@asym/auth/organization-name";
-import { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
+import {
+  isPublicReleaseAdmissionOn,
+  withinPublicReadDeadline,
+} from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import {
   DONOR_ROOT_STATIC_FILES,
@@ -276,9 +279,15 @@ export async function readVerifiedWebsite(host: string): Promise<{
       return null;
     }
 
-    const { data, error } = await client.rpc("resolve_verified_host", {
-      p_host: host,
-    });
+    const answer = await withinPublicReadDeadline((signal) =>
+      client.rpc("resolve_verified_host", { p_host: host }).abortSignal(signal),
+    );
+
+    if (!answer) {
+      return null;
+    }
+
+    const { data, error } = answer;
 
     if (error || !Array.isArray(data) || data.length !== 1) {
       return null;

@@ -19,6 +19,8 @@ import type { MessageGift } from "./settle-message-harness";
 
 const day = (number: number) => 1_760_000_000 + number * 86_400;
 
+const STILL_TO_COME = "2999-01-01";
+
 const LATE = "A lost dispute took";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
@@ -73,8 +75,8 @@ describe.skipIf(!ADMIN_URL)(
         `select (select s.decision::text from private.current_receipt_source($1,$2) s) receipt,
                 (select sum(l.effective_amount_cents)::int from private.posted_gift_current_lines l
                   where l.tenant_id=$1 and l.posted_gift_id=$2) funds,
-                (select sum(b.amount)::int from private.accounting_gifts_left($1,$3,'2027-01-01',array[$2::uuid]) b) books,
-                private.accounting_dispute_cash($1,$3,'2027-01-01',$4)::int cash`,
+                (select sum(b.amount)::int from private.accounting_gifts_left($1,$3,'${STILL_TO_COME}',array[$2::uuid]) b) books,
+                private.accounting_dispute_cash($1,$3,'${STILL_TO_COME}',$4)::int cash`,
         [f.A.tenant, gift, f.A.entity, f.id],
       );
 

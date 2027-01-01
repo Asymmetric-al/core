@@ -21,6 +21,7 @@ import {
   lit,
   who,
 } from "./harness";
+import { confirmPicture } from "./picture-fixture";
 import { readColumn, readRow, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -59,6 +60,16 @@ describe.skipIf(!ADMIN_URL)("Web Studio confirmations", () => {
           encode(sha256(convert_to($1::text,'UTF8')),'hex'),'cms/' || $1::text,1000,10,10,$3)`,
       [media, id.TA, id.UST],
     );
+
+    const confirmation = await run(
+      "authenticated",
+      author,
+      confirmPicture(id.TA, site, media),
+    );
+
+    if (confirmation.code !== null) {
+      throw new Error(confirmation.message);
+    }
   });
 
   beforeEach(async () => {

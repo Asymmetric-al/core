@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-1390 (D-18). The website editor reads the current permission for one organization's pictures and active websites through private.cms_picture_decision.",
+    "AL-1390 (D-18). The command checks the active editing assignment and requires publishing rights for confirmation or withdrawal before private.append_cms_picture_use records an answer.",
+    "AL-1390 (D-18). Publication calls private.require_cms_picture for the selected website, language and picture before either the page or its menu goes live."
+  ],
+  "entries": [
+    "private.append_cms_picture_use(tenant_guard.command_context,uuid,uuid,integer,text,date,text,text,text) EXECUTE",
+    "private.cms_picture_decision(uuid,uuid,text,uuid) EXECUTE",
+    "private.require_cms_picture(uuid,uuid,text,uuid,uuid) EXECUTE"
+  ]
+}

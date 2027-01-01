@@ -65,6 +65,7 @@ export const SERVICE_PORT_CALLERS = Object.freeze([
   "apps/admin/src/cms/site-presentation-step.ts",
   "apps/admin/src/cms/starters/index.ts",
   "apps/admin/src/cms/tenancy/form-rules.ts",
+  "apps/admin/src/cms/tenancy/navigation-rules.ts",
   "apps/admin/src/cms/tenancy/page-rules.ts",
   "apps/admin/src/cms/tenancy/page-tree.ts",
   "apps/admin/src/cms/tenancy/reference-guard.ts",

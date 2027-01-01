@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 
+import { VERIFIED_NAME_TIMEOUT_MS } from "../../packages/auth/verified-name";
 import {
   claimSql,
   setProofsSql,
@@ -160,6 +161,34 @@ test.describe("giving from a worker page by touch", () => {
     await expect(page.getByTestId("stripe-stub-payment")).toHaveCount(1);
     expect(escaped).toEqual([]);
     expect(donations).toEqual([]);
+  });
+});
+
+test.describe("without scripts", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the giving list and both page frames keep their names and Give links", async ({
+    page,
+  }) => {
+    const activeWorld = requireWorld();
+
+    for (const [path, id] of [
+      ["/", "release-giving"],
+      [activeWorld.paths.worker, "release-section"],
+      [activeWorld.paths.project, "release-section"],
+    ] as const) {
+      expect((await page.goto(at(path)))?.status(), path).toBe(200);
+      const region = page.locator(`section#${id}`);
+      await expect(region).toBeVisible();
+      const heading = region.getByRole("heading", { level: 2 });
+      await expect(heading).toBeVisible();
+      await expect(page.getByRole("main")).toMatchAriaSnapshot(
+        `- region ${JSON.stringify(await heading.textContent())}`,
+      );
+      const give = region.getByRole("link", { name: /Give/ }).first();
+      await expect(give).toBeVisible();
+      await expect(give).toHaveAttribute("href", GIVE_ADDRESS);
+    }
   });
 });
 
@@ -405,6 +434,47 @@ async function expectPageRestsAtSupportPlace(page: Page) {
   await expect.poll(pixelsToGo).toBe(0);
 }
 
+const orgFundLink = (page: Page) =>
+  supportPlace(page).getByRole("link", {
+    name: `Give to ${FRAME_WORDS.orgFund}`,
+  });
+
+async function whileGivingListIsOnItsWay(
+  page: Page,
+  openPlace: () => Promise<void>,
+  checkPlace?: (rest: { timeout: number }) => Promise<void>,
+) {
+  const activeDb = requireDb();
+
+  for (let visit = 1; visit <= 5; visit += 1) {
+    await page.goto("about:blank");
+    const siteWaitsUntil = performance.now() + VERIFIED_NAME_TIMEOUT_MS;
+    const timeLeft = () => siteWaitsUntil - performance.now();
+    await activeDb.query("BEGIN");
+
+    try {
+      await activeDb.query(
+        "LOCK TABLE public.payment_account_bindings IN ACCESS EXCLUSIVE MODE",
+      );
+      await openPlace();
+
+      if (timeLeft() < VERIFIED_NAME_TIMEOUT_MS / 3) {
+        continue;
+      }
+
+      await checkPlace?.({ timeout: timeLeft() });
+    } finally {
+      await activeDb.query("ROLLBACK");
+    }
+
+    if (timeLeft() > 0) {
+      return;
+    }
+  }
+
+  throw new Error("Every visit took longer than the site waits for the list");
+}
+
 async function whileNoFundTakesAGift(work: () => Promise<void>) {
   const activeDb = requireDb();
   const activeWorld = requireWorld();
@@ -432,12 +502,59 @@ function reactErrors(page: Page) {
   return messages;
 }
 
+async function holdThePagesCode(page: Page) {
+  const { promise: codeSent, resolve: sendCode }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
+
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await codeSent;
+    await route.continue();
+  });
+
+  return sendCode;
+}
+
 const missionariesAnswer = (page: Page) =>
   page.waitForResponse(
     (response) =>
       response.request().method() === "HEAD" &&
       response.url() === at("/missionaries"),
   );
+
+test("AL-1356: a visitor sent to Support our ministry rests there, though its list is drawn just after the rest of the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = page.getByRole("heading", { name: "Home", level: 1 });
+
+  for (const visit of ["first", "second", "third", "fourth"]) {
+    await whileGivingListIsOnItsWay(page, async () => {
+      await page.goto(at("/#support-our-ministry"), { waitUntil: "commit" });
+      await title.waitFor();
+    });
+    await expect(orgFundLink(page), visit).toBeVisible();
+    await expectPageRestsAtSupportPlace(page);
+  }
+});
+
+test("AL-1356: a visitor who opens the home page sees no empty room where its giving list is still missing", async ({
+  page,
+}) => {
+  await whileGivingListIsOnItsWay(
+    page,
+    async () => {
+      await page.goto(at("/"), { waitUntil: "commit" });
+      await page.getByRole("heading", { name: "Home", level: 1 }).waitFor();
+    },
+    (rest) =>
+      expect(page.locator("#main-content #support-our-ministry")).toHaveCSS(
+        "height",
+        "0px",
+        rest,
+      ),
+  );
+  await expect(orgFundLink(page)).toBeVisible();
+});
 
 test("AL-2671: while no fund of the organization takes a gift, Give leads to a sentence that says so, and on to the missionaries only while that page is listed", async ({
   page,
@@ -538,14 +655,7 @@ test("AL-2671: the sentence is there before the page's own code arrives, and sta
   await page.setViewportSize({ width: 390, height: 844 });
   const failures = reactErrors(page);
   await page.goto(at(requireWorld().paths.untouchedStandard));
-
-  const { promise: codeSent, resolve: sendCode }: PromiseWithResolvers<void> =
-    Promise.withResolvers();
-
-  await page.route("**/_next/static/**/*.js*", async (route) => {
-    await codeSent;
-    await route.continue();
-  });
+  const sendCode = await holdThePagesCode(page);
 
   await whileNoFundTakesAGift(async () => {
     const drawnByThePage = missionariesAnswer(page);
@@ -683,6 +793,40 @@ const expectRouterKnowsEntry = (page: Page) =>
   expect
     .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
     .toContain('"__NA":true');
+
+test("AL-1356: Give pressed before the page's own code arrives finds a whole screen of room where the list is on its way", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sendCode = await holdThePagesCode(page);
+
+  await whileGivingListIsOnItsWay(
+    page,
+    async () => {
+      await page.goto(at("/"), { waitUntil: "commit" });
+      await giveButton(page).click();
+      await expect(page).toHaveURL(at("/#support-our-ministry"));
+    },
+    (rest) =>
+      expect
+        .poll(
+          () =>
+            page
+              .locator("#main-content #support-our-ministry")
+              .evaluate(
+                (place) =>
+                  place.getBoundingClientRect().height >= window.innerHeight,
+              ),
+          rest,
+        )
+        .toBe(true),
+  );
+  await expect(orgFundLink(page)).toBeVisible();
+  await expectPageRestsAtSupportPlace(page);
+  sendCode();
+  await expectRouterKnowsEntry(page);
+  await expectPageRestsAtSupportPlace(page);
+});
 
 const countEntries = (page: Page) => page.evaluate(() => window.history.length);
 
