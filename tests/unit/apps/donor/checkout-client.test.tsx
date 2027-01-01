@@ -13541,3 +13541,64 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     );
   });
 });
+
+describe("AL-2671: a challenge token that changes while Give is still working", () => {
+  const holdCardStep = () => {
+    const gate = Promise.withResolvers<SubmitResult>();
+    stripe.submit.mockImplementationOnce(async () => await gate.promise);
+
+    return () => gate.resolve({});
+  };
+
+  const sentTokens = () => donates().map(({ body }) => body.challengeToken);
+
+  it("sends a fresh token that arrives while the press waits for the card step", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
+    donateAnswers = [
+      { status: 409, body: { error: "payment_unconfirmed" } },
+      created(),
+    ];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await alerted();
+    const deliverChallenge = await refresh.promise;
+    await waitForEnabledGive();
+
+    const finishCardStep = holdCardStep();
+    const earlierSteps = stripe.submit.mock.calls.length;
+    fireEvent.click(giveButton());
+    await waitFor(() =>
+      expect(stripe.submit).toHaveBeenCalledTimes(earlierSteps + 1),
+    );
+    await act(async () => deliverChallenge());
+    await act(async () => finishCardStep());
+
+    await waitFor(() => expect(sentTokens()).toEqual(["token-0", "token-1"]));
+    expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
+  });
+
+  it("doesn't send a token that expires while the press waits, and sends the next one once", async () => {
+    const challenge = window.turnstile;
+    assert.isDefined(challenge);
+    const drawn = vi.spyOn(challenge, "render");
+    render(<CheckoutPageClient {...props()} />);
+    await fill();
+    const options = drawn.mock.calls[0]?.[1];
+
+    const finishCardStep = holdCardStep();
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(stripe.submit).toHaveBeenCalledOnce());
+    await act(async () => options?.["expired-callback"]());
+    await act(async () => finishCardStep());
+    await screen.findByText(CHECKOUT_WORDS.challenge);
+    expect(sentTokens()).toEqual([]);
+
+    await act(async () => options?.callback("token-new"));
+    await waitForEnabledGive();
+    fireEvent.click(giveButton());
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(sentTokens()).toEqual(["token-new"]);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+});
