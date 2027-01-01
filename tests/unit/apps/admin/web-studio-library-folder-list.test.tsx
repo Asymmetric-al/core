@@ -27,6 +27,7 @@ import {
   folderButton,
   folderColumn,
   folderId,
+  idOf,
   openLibrary,
   pageRow,
   press,
@@ -54,6 +55,74 @@ afterEach(() => {
 });
 
 describe("where a page lies", () => {
+  it.each([
+    ["a folder", CAMPAIGN, ""],
+    ["Unfiled", null, ""],
+    ["a grouped folder", CAMPAIGN, "&groupBy=family"],
+  ] as const)(
+    "deletes only the ticks left in %s after a row move",
+    async (_, folder, group) => {
+      const server = createLibraryServer({
+        sites,
+        folders: [campaign, { id: SPRING, name: "Letters", parentId: null }],
+        pages: [
+          pageRow(1, "First", folder),
+          pageRow(2, "Second", folder),
+          pageRow(3, "Third", folder, { family: "article" }),
+          pageRow(4, "Fourth", folder),
+        ],
+      });
+
+      openLibrary(server, {
+        address: `?folder=${folder ?? "unfiled"}${group}`,
+      });
+      await screen.findByRole("button", { name: "Actions for First" });
+
+      for (const title of ["First", "Second", "Third"]) {
+        fireEvent.click(
+          screen.getByRole("checkbox", { name: `Select ${title}` }),
+        );
+      }
+
+      await chooseFromMenu("Actions for First", "Move to folder");
+      fireEvent.click(await screen.findByRole("radio", { name: "Letters" }));
+      press("Move");
+      await waitFor(() =>
+        expect(screen.queryByRole("link", { name: "First" })).toBeNull(),
+      );
+      expect(
+        screen.getAllByRole("checkbox", {
+          name: /^Select (Second|Third|Fourth)$/,
+          checked: true,
+        }),
+      ).toHaveLength(2);
+      expect
+        .soft(screen.queryByRole("group", { name: "2 pages selected" }))
+        .toBeTruthy();
+
+      press("Delete");
+      fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+      await waitFor(() => {
+        const ids = vi.mocked(fetch).mock.calls.flatMap(([url, init]) => {
+          if (init?.method?.toLowerCase() !== "delete") {
+            return [];
+          }
+
+          const { searchParams } = new URL(
+            url instanceof Request ? url.url : url,
+            "http://localhost",
+          );
+
+          return [...searchParams].flatMap(([key, value]) =>
+            key.includes("[id][in]") ? [value] : [],
+          );
+        });
+
+        expect(ids.sort()).toEqual([idOf(2), idOf(3)]);
+      });
+    },
+  );
+
   it("is named for every page of a grouped list, with its move action", async () => {
     const server = createLibraryServer({
       sites,

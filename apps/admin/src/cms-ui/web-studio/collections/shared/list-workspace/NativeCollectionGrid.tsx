@@ -49,6 +49,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1505,6 +1506,22 @@ function CollectionGrid({
   const listedDocs = grouped
     ? (groupedData ?? []).flatMap((group): unknown[] => group.data?.docs ?? [])
     : rows.map((row) => row.doc);
+
+  useLayoutEffect(() => {
+    if (!selectable || !data || selection.selectedIDs.length === 0) {
+      return;
+    }
+
+    const shown = new Set(
+      listedDocs.filter(isJsonBodyRecord).map(rawIdFromDoc),
+    );
+
+    for (const id of selection.selectedIDs) {
+      if (!shown.has(id)) {
+        selection.setSelection(id);
+      }
+    }
+  }, [data, listedDocs, selectable, selection]);
 
   const showsUnnamedIds = ({ accessor }: Column) =>
     unnamedReferences.includes(accessor) &&
