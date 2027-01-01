@@ -293,6 +293,11 @@
       jobs and the gate in GitHub. Compare elapsed time, runner wait and
       runner use against §11 before considering further splits.
       See the [mail jobs and gate](verification.md#what-ran).
+- [x] 15.9 Split `b-3`, which lost its runner three times on 1 January 2027, into
+      `b-3` and `b-5`. Pins first, then the workflow, the gate and
+      `docs/ci.md`. The reasons are in `design.md` §11.
+- [ ] 15.10 After the merge, compare the minutes of `b-3` and `b-5` in the next
+      merge groups, and check that neither loses its runner.
 
 ## 16. The program database jobs split into four shards (AL-3450)
 

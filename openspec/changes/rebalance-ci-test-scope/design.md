@@ -635,6 +635,22 @@ first time. Its mail steps took 13:14 for `b-1`, 25:59 for `b-2`, 17:25 for
 move from `b-2` to `b-4`, which runs with the same settings. By those times
 `b-2` needs about 18 minutes and `b-4` about 18.
 
+#### The largest mail job is split (1 January 2027)
+
+`b-3` had grown to 13 specs. In the eight runs that passed between 30 December
+and 1 January its test step took 23 to 32 minutes, with a median of 30. The
+medians of the other jobs were 13 (`b-1`), 17 (`-a`), 21 (`b-4`) and 23 (`b-2`).
+On 1 January it also lost its runner in three runs: 53097347221, 53104902763 and
+53105278423. Each time no test failure was reported, and GitHub skipped the
+artifact upload and every clean-up step. No other mail job did that. One job
+compiles the pages of three development servers in one machine, so the likely
+cause is memory. GitHub gave no reason, so this is not proved.
+
+`b-5` takes accounting-doorway, bank-evidence, the two field-accounts specs,
+member-care and sealed-care. `b-3` keeps the three donor login specs, which need
+the donor app's own address zone, and the Support specs. The queue starts one
+more job for each merge group.
+
 ### 12. The slow program database jobs are split into four shards (AL-3450)
 
 #### First split, 25 December 2026

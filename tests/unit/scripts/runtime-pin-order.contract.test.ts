@@ -204,6 +204,7 @@ describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", (
         "local-supabase.yml local-supabase-auth-mail-b-2",
         "local-supabase.yml local-supabase-auth-mail-b-3",
         "local-supabase.yml local-supabase-auth-mail-b-4",
+        "local-supabase.yml local-supabase-auth-mail-b-5",
         "qa-smoke-preview-deploy.yml preview-database",
         "release.yml database",
       ]),
