@@ -199,6 +199,7 @@ export function usePagesFolderWorkspace({
           <>
             <FolderListHeader />
             <FolderDialogs
+              showsAllFolders={showsPlaces}
               task={task}
               returnFocus={() =>
                 invoker.current?.isConnected

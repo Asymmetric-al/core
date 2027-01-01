@@ -44,7 +44,7 @@ export function MovePagesButton() {
           {
             kind: "place",
             pages: movable,
-            clearSelection: () => selection.toggleAll(),
+            fromSelection: true,
           },
           event.currentTarget,
         )

@@ -103,9 +103,10 @@ describe("where a page lies", () => {
         ],
       });
 
-      openLibrary(server, {
+      const { holdNavigation } = openLibrary(server, {
         address: `?folder=${folder ?? "unfiled"}${group}`,
       });
+
       await screen.findByRole("button", { name: "Actions for First" });
 
       for (const title of ["First", "Second", "Third"]) {
@@ -116,7 +117,16 @@ describe("where a page lies", () => {
 
       await chooseFromMenu("Actions for First", "Move to folder");
       fireEvent.click(await screen.findByRole("radio", { name: "Letters" }));
+      const arrive = holdNavigation();
       press("Move");
+      await waitFor(() =>
+        expect(resultLine().textContent).toBe("Moved 1 item to “Letters”."),
+      );
+      expect(screen.getByRole("link", { name: "First" })).toBeTruthy();
+      expect(
+        screen.queryByRole("group", { name: "2 pages selected" }),
+      ).toBeTruthy();
+      arrive();
       await waitFor(() =>
         expect(screen.queryByRole("link", { name: "First" })).toBeNull(),
       );
@@ -152,6 +162,29 @@ describe("where a page lies", () => {
       });
     },
   );
+
+  it("keeps a moved page ticked in All content before and after the list arrives", async () => {
+    const { holdNavigation } = openLibrary(campaignLibrary());
+    const choice = { name: "Select Loose page" };
+    fireEvent.click(await screen.findByRole("checkbox", choice));
+    await chooseFromMenu("Actions for Loose page", "Move to folder");
+    fireEvent.click(await screen.findByRole("radio", { name: "Campaign" }));
+    const arrive = holdNavigation();
+    press("Move");
+    await waitFor(() =>
+      expect(resultLine().textContent).toBe("Moved 1 item to “Campaign”."),
+    );
+    expect(
+      screen.getByRole("checkbox", { ...choice, checked: true }),
+    ).toBeTruthy();
+    arrive();
+    await waitFor(() =>
+      expect(rowOf("Loose page").getByText("Campaign")).toBeTruthy(),
+    );
+    expect(
+      screen.getByRole("checkbox", { ...choice, checked: true }),
+    ).toBeTruthy();
+  });
 
   it("is named for every page of a grouped list, with its move action", async () => {
     const server = createLibraryServer({

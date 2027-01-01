@@ -1,8 +1,10 @@
 "use client";
 
+import { useSelection } from "@payloadcms/ui";
+
 import { CreateFolderDialog } from "./CreateFolderDialog";
 import type { FolderDialogProps } from "./folder-dialog-parts";
-import { ALL_FOLDERS_VIEW } from "./folder-view";
+import { UNFILED_VIEW } from "./folder-view";
 import { FolderPickerDialog } from "./FolderPickerDialog";
 import { MoveFolderDialog } from "./MoveFolderDialog";
 import { usePagesFolders } from "./pages-folder-context";
@@ -21,15 +23,18 @@ export type FolderChange = {
 
 export function FolderDialogs({
   task,
+  showsAllFolders,
   onChanged,
   onRemoved,
   ...dialog
 }: Pick<FolderDialogProps, "onClose" | "returnFocus"> & {
   task: FolderTask | null;
+  showsAllFolders: boolean;
   onChanged: (change: FolderChange) => void;
   onRemoved: (folderId: string, aboveId: string | null) => string;
 }) {
   const { address, expansion, library } = usePagesFolders();
+  const { selected, setSelection } = useSelection();
 
   if (task === null || library.siteId === null) {
     return null;
@@ -102,12 +107,19 @@ export function FolderDialogs({
         const place = folder ? `“${folder.name}”` : "Unfiled";
 
         const staysInView =
-          address.view === ALL_FOLDERS_VIEW || address.searchesEverywhere;
+          showsAllFolders || address.view === (folder?.id ?? UNFILED_VIEW);
 
-        task.clearSelection?.();
+        if (!staysInView) {
+          for (const id of task.pages) {
+            if (selected.get(id)) {
+              setSelection(id);
+            }
+          }
+        }
+
         onChanged({
           text: `Moved ${itemsInWords(count)} to ${place}.`,
-          focus: task.clearSelection || !staysInView ? "result" : "invoker",
+          focus: task.fromSelection || !staysInView ? "result" : "invoker",
         });
       }}
     />

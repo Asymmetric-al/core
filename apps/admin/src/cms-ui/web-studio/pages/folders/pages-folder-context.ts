@@ -20,7 +20,7 @@ export type FolderTask =
   | {
       kind: "place";
       pages: readonly string[];
-      clearSelection?: () => void;
+      fromSelection?: boolean;
     };
 
 export type PagesFolders = {

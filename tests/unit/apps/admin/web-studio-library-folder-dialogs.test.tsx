@@ -564,6 +564,9 @@ describe("the keyboard", () => {
       expect(resultLine().textContent).toBe("Moved 2 items to “Campaign”."),
     );
     await waitFor(() => expect(document.activeElement).toBe(resultLine()));
+    expect(
+      screen.queryByRole("group", { name: "2 pages selected" }),
+    ).toBeTruthy();
   });
 
   it("returns to the phone's folder button, because the sheet closes when a dialog opens", async () => {
