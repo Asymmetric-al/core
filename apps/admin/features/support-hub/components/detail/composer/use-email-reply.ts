@@ -16,6 +16,7 @@ import { useSupportReplyDesk } from "../../../hooks/use-support-reply-desk";
 import { isRichTextPayloadDirty } from "../../../lib/rich-text-dirty";
 import {
   answeredBy,
+  countingOwnReply,
   sameAddress,
   sameMessage,
   sameReply,
@@ -146,7 +147,7 @@ export function useEmailReply({
 
   const current = open ? answeredBy(open.target) : null;
 
-  const hasNewerThan = ({ answers }: Writing) =>
+  const hasNewerThan = ({ answers }: Pick<Writing, "answers">) =>
     current !== null && answers !== null && !sameMessage(answers, current);
 
   const kept = edited ?? startWriting(freshId, open);
@@ -162,8 +163,6 @@ export function useEmailReply({
     : kept;
 
   const answers = writing.answers ?? current;
-  const newerMessage = hasNewerThan(writing);
-
   let action = pendingAction;
 
   if (sendPrepared.isPending) {
@@ -171,6 +170,13 @@ export function useEmailReply({
   } else if (storeDraft.isPending) {
     action ??= "draft";
   }
+
+  const isOwnReplyCounted =
+    action === "send" &&
+    submitted?.draftId === writing.draftId &&
+    !hasNewerThan({ answers: countingOwnReply(submitted.answers) });
+
+  const newerMessage = hasNewerThan(writing) && !isOwnReplyCounted;
 
   const isFound = isInConversation && takenId !== kept.draftId && !action;
 
@@ -326,6 +332,7 @@ export function useEmailReply({
       ready.draftId,
       sendPrepared.mutateAsync({
         conversationId,
+        answers: ready.answers,
         request: {
           draftId: ready.draftId,
           revision: ready.revision,
