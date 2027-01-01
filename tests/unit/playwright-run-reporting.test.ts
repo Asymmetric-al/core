@@ -28,6 +28,18 @@ describe("Playwright run reporting", () => {
     );
   });
 
+  it("attaches the reporter that fails a runner whose share has no tests, without a step summary too", async () => {
+    vi.stubEnv("CI", "1");
+    vi.stubEnv("GITHUB_STEP_SUMMARY", "");
+    vi.stubEnv("VITEST_WORKER_ID", "");
+    vi.resetModules();
+    const { default: config } = await import("../../playwright.config");
+
+    expect(config.reporter).toContainEqual([
+      path.resolve("scripts/ci/guarded-failure-summary.cjs"),
+    ]);
+  });
+
   it("isolates each invocation and retains a running verdict until finalization", async () => {
     const directory = "playwright-report/production-gate";
     vi.stubEnv("PLAYWRIGHT_REPORT_DIR", directory);
