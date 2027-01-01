@@ -280,14 +280,6 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
-  function waitForFocusFrames() {
-    return new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => resolve());
-      });
-    });
-  }
-
   it("leaves the keyboard alone after a person blurs the retry button", async () => {
     const recovered = Promise.withResolvers<Response>();
     vi.spyOn(globalThis, "fetch")
@@ -652,6 +644,12 @@ describe("PageStructureWorkspace", () => {
     return within(await screen.findByRole("menu"));
   }
 
+  async function chooseAction(title: string, name: string) {
+    const menu = await openActions(title);
+    fireEvent.click(menu.getByRole("menuitem", { name }));
+    await waitForFocusFrames();
+  }
+
   it("checks publication once for at most 100 rows after typing on a 2,000-page site", async () => {
     const id = (number: number) =>
       `10000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
@@ -833,8 +831,7 @@ describe("PageStructureWorkspace", () => {
 
     expect(screen.queryByText("North")).toBeNull();
     fireEvent.change(search, { target: { value: "north" } });
-    const menu = await openActions("North");
-    fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    await chooseAction("North", "Move up");
     await started.promise;
 
     const release = () => post.resolve(Response.json({ positions: {} }));
@@ -1250,16 +1247,14 @@ describe("PageStructureWorkspace", () => {
 
   async function refuseReorder() {
     const pending = await renderWithPageReload();
-    const actions = await openActions("Who we are");
-    fireEvent.click(actions.getByRole("menuitem", { name: "Move up" }));
+    await chooseAction("Who we are", "Move up");
     await screen.findByText(conflict);
 
     return pending;
   }
 
   async function openMove(title: string) {
-    const menu = await openActions(title);
-    fireEvent.click(menu.getByRole("menuitem", { name: "Move page…" }));
+    await chooseAction(title, "Move page…");
 
     return within(await screen.findByRole("dialog"));
   }
@@ -1294,8 +1289,7 @@ describe("PageStructureWorkspace", () => {
     const pending = await renderWithPageReload(PAGES, order);
 
     if (kind === "order") {
-      const menu = await openActions("Who we are");
-      fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+      await chooseAction("Who we are", "Move up");
     } else {
       const toggle = await screen.findByRole("button", {
         name: "Collapse pages below About",
@@ -1341,8 +1335,7 @@ describe("PageStructureWorkspace", () => {
       timeout: 5000,
     });
     const first = spoken?.firstChild;
-    const menu = await openActions("Report 101");
-    fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    await chooseAction("Report 101", "Move up");
     post.resolve(Response.json({ positions: {} }));
     await pending.reading;
     await pending.finish(swappedReports());
@@ -1404,7 +1397,6 @@ describe("PageStructureWorkspace", () => {
     "waits a frame for the person to move on after a row disappears (%s)",
     async (where) => {
       const pending = await refuseReorder();
-      await waitForFocusFrames();
       const frames = controlFrames();
       const row = screen.getByText("About");
       row.focus();
@@ -1474,7 +1466,9 @@ describe("PageStructureWorkspace", () => {
 
   it("keeps the place of the second row when a list is shortened", async () => {
     const pending = await refuseReorder();
-    screen.getByText("About").focus();
+    const about = screen.getByText("About");
+    about.focus();
+    expect(document.activeElement).toBe(about);
     await pending.finish(
       PAGES.filter(({ id, parentPage }) => id !== "p-about" && !parentPage),
     );
@@ -1639,8 +1633,7 @@ describe("PageStructureWorkspace", () => {
     async (place) => {
       const post = Promise.withResolvers<Response>();
       const pending = await renderWithPageReload(reports, post.promise);
-      const actions = await openActions("Report 100");
-      fireEvent.click(actions.getByRole("menuitem", { name: "Move down" }));
+      await chooseAction("Report 100", "Move down");
 
       const target =
         place === "menu"
@@ -1685,8 +1678,7 @@ describe("PageStructureWorkspace", () => {
 
   it("returns to the nearest sibling after the position dialog loses its page", async () => {
     const pending = await renderWithPageReload();
-    const menu = await openActions("Team");
-    fireEvent.click(menu.getByRole("menuitem", { name: "Move before…" }));
+    await chooseAction("Team", "Move before…");
     const dialog = within(await screen.findByRole("dialog"));
     const search = dialog.getByRole("searchbox");
     search.focus();
@@ -1727,9 +1719,7 @@ describe("PageStructureWorkspace", () => {
         post.promise,
       );
 
-      const menu = await openActions("Who we are");
-      fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
-      await waitForFocusFrames();
+      await chooseAction("Who we are", "Move up");
       screen.getByRole("button", { name: "Actions for Team" }).focus();
       await moveTeam();
       await pending.reading;
@@ -1805,11 +1795,9 @@ describe("PageStructureWorkspace", () => {
           ? await saveAndHoldRead("move")
           : await renderWithPageReload();
 
-      const menu = await openActions("About");
-      fireEvent.click(
-        menu.getByRole("menuitem", {
-          name: kind === "move" ? "Move page…" : "Move before…",
-        }),
+      await chooseAction(
+        "About",
+        kind === "move" ? "Move page…" : "Move before…",
       );
       const dialog = within(await screen.findByRole("dialog"));
 
@@ -1872,8 +1860,7 @@ describe("PageStructureWorkspace", () => {
       );
 
       if (order) {
-        const actions = await openActions("Report 100");
-        fireEvent.click(actions.getByRole("menuitem", { name: "Move down" }));
+        await chooseAction("Report 100", "Move down");
       } else {
         await submitMove(
           kind === "old parent" ? "Team" : "Report 003",
@@ -1943,8 +1930,7 @@ describe("PageStructureWorkspace", () => {
         await screen.findByRole("region", { name: "Move result" });
         await pending.reading;
       } else {
-        const menu = await openActions("Report 100");
-        fireEvent.click(menu.getByRole("menuitem", { name: "Move down" }));
+        await chooseAction("Report 100", "Move down");
       }
 
       const next = screen.getByRole("button", { name: "Next results" });
@@ -1972,8 +1958,7 @@ describe("PageStructureWorkspace", () => {
     async (title) => {
       const post = Promise.withResolvers<Response>();
       const pending = await renderWithPageReload(reports, post.promise);
-      const menu = await openActions("Report 100");
-      fireEvent.click(menu.getByRole("menuitem", { name: "Move down" }));
+      await chooseAction("Report 100", "Move down");
       const otherWindow = title.startsWith("Actions");
 
       if (otherWindow) {
@@ -1997,8 +1982,7 @@ describe("PageStructureWorkspace", () => {
   it("keeps the newer level window and focused row when an order arrives", async () => {
     const post = Promise.withResolvers<Response>();
     const pending = await renderWithPageReload(reports, post.promise);
-    const menu = await openActions("Report 003");
-    fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    await chooseAction("Report 003", "Move up");
     const next = screen.getByRole("button", { name: "Next 50 pages" });
     next.focus();
     fireEvent.click(next);
@@ -2024,8 +2008,7 @@ describe("PageStructureWorkspace", () => {
         await screen.findByText("3 pages found");
       }
 
-      const menu = await openActions("Team");
-      fireEvent.click(menu.getByRole("menuitem", { name: "Move down" }));
+      await chooseAction("Team", "Move down");
 
       const toggle = screen.getByRole("button", {
         name: "Collapse pages below About",
@@ -2154,6 +2137,7 @@ describe("PageStructureWorkspace", () => {
 
         if (place === "dialog") {
           fireEvent.click(target);
+          await waitForFocusFrames();
           target = within(await screen.findByRole("dialog")).getByRole(
             "button",
             { name: "Cancel" },
@@ -2241,6 +2225,7 @@ describe("PageStructureWorkspace", () => {
     );
 
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitForFocusFrames();
     expect(screen.queryByText(conflict)).toBeNull();
     expect(pending.otherReads()).toBe(2);
     await chooseWebsite("Main");
@@ -2546,8 +2531,7 @@ describe("PageStructureWorkspace", () => {
 
   it("keeps the newer reorder focus when the earlier move loses its row", async () => {
     const pending = await moveVanishingPage();
-    const actions = await openActions("Team");
-    fireEvent.click(actions.getByRole("menuitem", { name: "Move up" }));
+    await chooseAction("Team", "Move up");
     await waitFor(() => expect(pending.ordered()).toBe(true));
 
     const trigger = screen.getByRole("button", { name: "Actions for Team" });
@@ -2968,6 +2952,7 @@ describe("PageStructureList", () => {
     );
     const menu = within(await screen.findByRole("menu"));
     fireEvent.click(menu.getByRole("menuitem", { name: "Move after…" }));
+    await waitForFocusFrames();
     const dialog = within(await screen.findByRole("dialog"));
     const input = dialog.getByRole("searchbox");
     fireEvent.change(input, { target: { value: "Page 100" } });
