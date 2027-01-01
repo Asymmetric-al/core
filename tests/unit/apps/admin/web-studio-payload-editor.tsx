@@ -230,7 +230,7 @@ export const failed =
 
     const checked =
       status === 423 ||
-      (status === 400 && data?.errors) ||
+      (status === 400 && Boolean(data?.errors)) ||
       (data?.code === "stale_document" && !data.acknowledgedAt);
 
     return Response.json(
