@@ -254,9 +254,80 @@ describe("Refresh after somebody else's change", () => {
     ).toBeTruthy();
     press("Move folder");
     await waitFor(() =>
-      expect(resultLine().textContent).toBe("Moved folder “Spring”."),
+      expect(resultLine().textContent).toBe(
+        "Moved folder “Spring” to “Archive”.",
+      ),
     );
     expect(folderOn(server, SPRING).parentId).toBe(folderId(3));
+  });
+
+  it.each([
+    { entry: "New subfolder", submit: "Create folder", source: "Campaign" },
+    { entry: "Move folder", submit: "Move folder", source: "Archive" },
+  ])(
+    "clears the chosen place after its path changes in $entry",
+    async ({ entry, submit, source }) => {
+      const server = campaignLibrary();
+      addTopFolder(server, "Archive");
+      openLibrary(server);
+
+      const dialog = await openDialog(`Folder actions for ${source}`, entry);
+
+      if (entry === "New subfolder") {
+        typeName("Summer");
+      } else {
+        await chooseParent("Campaign / Spring");
+      }
+
+      await renameCampaign(server);
+      server.control.intercept = ({ command }, answer) =>
+        command &&
+        command.action !== "previewRemove" &&
+        command.expectedGeneration !== server.generation()
+          ? Response.json(
+              { code: "stale_state", error: "Folders changed." },
+              { status: 409 },
+            )
+          : answer();
+      await refusedThenRefreshed(submit);
+      expect(dialog.getByRole("status").textContent).toContain(
+        "The folder you chose was renamed or moved. Choose a place again.",
+      );
+      expect(dialog.getByRole("combobox").textContent).toContain(
+        "Choose a place",
+      );
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", { name: submit })
+          .disabled,
+      ).toBe(true);
+      await chooseParent("Winter");
+      press(submit);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const name = entry === "New subfolder" ? "Summer" : "Archive";
+      expect(
+        server.folders.find((folder) => folder.name === name)?.parentId,
+      ).toBe(CAMPAIGN);
+    },
+  );
+
+  it("reports the current parent without clearing an untouched Move folder field", async () => {
+    const server = campaignLibrary();
+    const { client } = openLibrary(server, { address: `?folder=${SPRING}` });
+    const dialog = await openDialog("Folder actions for Spring", "Move folder");
+    await renameCampaign(server);
+    await client.invalidateQueries({
+      queryKey: ["web-studio", "folders-workspace"],
+    });
+    await waitFor(() =>
+      expect(dialog.getByRole("combobox").textContent).toContain("Winter"),
+    );
+    expect(dialog.getByRole("status").textContent).toBe(
+      "This folder is now inside “Winter”.",
+    );
+    expect(
+      dialog.getByRole<HTMLButtonElement>("button", { name: "Move folder" })
+        .disabled,
+    ).toBe(true);
   });
 
   it("tells the new place of a page, and the next try to move it works", async () => {
@@ -450,7 +521,9 @@ describe("another choice after a try without an answer", () => {
     await chooseParent("Top level");
     press("Move folder");
     await waitFor(() =>
-      expect(resultLine().textContent).toBe("Moved folder “Spring”."),
+      expect(resultLine().textContent).toBe(
+        "Moved folder “Spring” to the top level.",
+      ),
     );
     expect(folderOn(server, SPRING).parentId).toBeNull();
   });
@@ -728,7 +801,9 @@ describe("the keyboard", () => {
     await chooseParent("Top level");
     press("Move folder");
     await waitFor(() =>
-      expect(resultLine().textContent).toBe("Moved folder “Spring”."),
+      expect(resultLine().textContent).toBe(
+        "Moved folder “Spring” to the top level.",
+      ),
     );
     await waitFor(() => expect(document.activeElement).toBe(resultLine()));
   });

@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { runDetached } from "../../../../../lib/detached";
 import { FOLDER_HELPER_TEXT } from "../../../../cms/folders/copy";
@@ -228,22 +228,55 @@ export function FolderNameField({
   );
 }
 
+type FolderChoice =
+  | { id: string; path: string | undefined }
+  | { reason: string };
+
+export function useFolderChoice(
+  tree: FolderTree,
+  initial: string | null,
+  special: string,
+  options: readonly FolderTreeNode[],
+) {
+  const capture = (id: string) => ({ id, path: tree.byId.get(id)?.pathLabel });
+
+  const [choice, setChoice] = useState<FolderChoice | null>(() =>
+    initial === null ? null : capture(initial),
+  );
+
+  if (choice && "id" in choice && choice.id !== special) {
+    const target = options.find(({ id }) => id === choice.id);
+
+    if (!target || target.pathLabel !== choice.path) {
+      setChoice({
+        reason: target
+          ? "The folder you chose was renamed or moved. Choose a place again."
+          : "The folder you chose is no longer available. Choose another place.",
+      });
+    }
+  }
+
+  return {
+    picked: choice && "id" in choice ? choice.id : null,
+    untouched: choice === null,
+    changes: choice && "reason" in choice ? [choice.reason] : [],
+    choose: (id: string) => setChoice(capture(id)),
+  };
+}
+
 export function useParentChoice(
   tree: FolderTree,
-  chosen: string,
+  initial: string | null,
   moving?: FolderTreeNode,
 ) {
   const parents = eligibleParentOptions(tree.flat, moving);
-
-  const isThere =
-    chosen === TOP_LEVEL || parents.some(({ id }) => id === chosen);
+  const choice = useFolderChoice(tree, initial, TOP_LEVEL, parents);
 
   return {
     parents,
-    value: isThere ? chosen : null,
-    changes: isThere
-      ? []
-      : ["The folder you chose is no longer available. Choose another place."],
+    value: choice.untouched ? (moving?.parentId ?? TOP_LEVEL) : choice.picked,
+    changes: choice.changes,
+    choose: choice.choose,
   };
 }
 

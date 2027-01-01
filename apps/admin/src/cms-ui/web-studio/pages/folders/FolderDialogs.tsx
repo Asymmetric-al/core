@@ -87,7 +87,16 @@ export function FolderDialogs({
         folderId={task.folderId}
         onMoved={({ name, parentId }) => {
           expansion.reveal(parentId);
-          onChanged({ text: `Moved folder “${name}”.`, focus: "result" });
+          const destination = parentId ? library.tree.byId.get(parentId) : null;
+
+          const place = destination
+            ? `“${destination.pathLabel}”`
+            : "the top level";
+
+          onChanged({
+            text: `Moved folder “${name}” to ${place}.`,
+            focus: "result",
+          });
         }}
       />
     );
