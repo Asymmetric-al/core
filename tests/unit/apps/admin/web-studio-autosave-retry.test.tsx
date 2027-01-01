@@ -610,14 +610,107 @@ describe("FR-88: when a retry is sent", () => {
   });
 
   it.each([
+    [401, "Your session has ended."],
+    [403, "You don't have access"],
+    [413, "too large"],
+    [404, "no longer here"],
+    [400, "refused"],
+  ] as const)(
+    "checks the same page save after a %i before receipt lookup",
+    async (status, reason) => {
+      await openStudioEditor();
+      network.answers.push(disconnected, failed(status));
+      await typeAndWait("One");
+      await pass(5100);
+      expect(state().badge).toBe("Save unconfirmed");
+      expect(fireEvent.click(previewLink())).toBe(false);
+
+      const advice = shownAlerts()
+        .map((alert) => alert.textContent)
+        .join(" ");
+
+      expect(advice).toContain("We couldn’t confirm the save.");
+      expect(advice).toContain(reason);
+      expect(advice).not.toMatch(/not saved/i);
+      type("title", "Two");
+      await pass(30_000);
+      expect(titles()).toEqual(["One", "One"]);
+      fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+      await pass(1500);
+      expect(titles()).toEqual(["One", "One", "One", "Two"]);
+      expect(network.saves[2]?.bytes).toEqual(network.saves[0]?.bytes);
+      expect(network.saves[2]?.headers.get(KEY)).toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(network.saves[3]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(fireEvent.click(previewLink())).toBe(true);
+    },
+  );
+
+  it("checks an unanswered menu save after access returns before sending newer words", async () => {
+    await openStudioEditor({ collection: "navigation" });
+    network.answers.push(disconnected, failed(403));
+    type("label", "One");
+    const save = screen.getByRole("button", { name: "Save" });
+    const heard = observeAnnouncements();
+    fireEvent.click(save);
+    await pass(1500);
+    fireEvent.click(save);
+    await pass(1500);
+    heard.disconnect();
+    expect(state().badge).toBe("Save unconfirmed");
+    expect(heard.messages.at(-1)).toContain(
+      "We couldn’t confirm the save. You don't have access",
+    );
+    expect(heard.messages.join(" ")).not.toMatch(/not saved/i);
+    type("label", "Two");
+    fireEvent.click(save);
+    await pass(1500);
+    expect(network.saves.map(({ body }) => body.label)).toEqual([
+      "One",
+      "One",
+      "One",
+      "Two",
+    ]);
+    expect(network.saves[2]?.headers.get(KEY)).toBe(
+      network.saves[0]?.headers.get(KEY),
+    );
+    expect(network.saves[3]?.headers.get(KEY)).not.toBe(
+      network.saves[0]?.headers.get(KEY),
+    );
+  });
+
+  it.each([
     ["a 400 that names a field", invalid],
-    ["a 400 without a field", failed(400)],
-    ["a 403", failed(403)],
-    ["a 404", failed(404)],
+    [
+      "a 400 after lookup",
+      failed(400, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
+    [
+      "a 403 after lookup",
+      failed(403, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
+    [
+      "a 404 after lookup",
+      failed(404, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
     ["a 409 for a newer save", stale()],
-    ["a 410", failed(410)],
-    ["a 413", failed(413)],
-    ["a 423", failed(423)],
+    [
+      "a 410",
+      failed(410, {
+        errors: [{ message: "Gone", data: { code: "saved_document_gone" } }],
+      }),
+    ],
+    [
+      "a 413 after lookup",
+      failed(413, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
+    [
+      "a 423 after lookup",
+      failed(423, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
   ])(
     "holds nothing back once the missing answer turned out to be %s",
     async (_name, answer) => {

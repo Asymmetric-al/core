@@ -388,7 +388,9 @@ export function describeStoppedSave({
   | string
   | null {
   if (saveOutcome?.kind === "ended") {
-    return `Your session has ended. ${KEEP_THEN_RELOAD}`;
+    return saveOutcomeUnknown
+      ? "We couldn’t confirm the save. Your session has ended. Sign in again, then save again."
+      : `Your session has ended. ${KEEP_THEN_RELOAD}`;
   }
 
   if (saveOutcome?.kind !== "stopped" && !saveRefused) {
@@ -401,6 +403,12 @@ export function describeStoppedSave({
     return LOST_ANSWER_MESSAGE;
   }
 
+  if (saveOutcomeUnknown) {
+    return reason === "session"
+      ? "We couldn’t confirm the save. Your session ended. Save again to check it."
+      : `We couldn’t confirm the save. ${STOP_REASON_TEXT[reason]} Keep this page open and save again when you can.`;
+  }
+
   return `${STOP_REASON_TEXT[reason]} ${reason === "session" ? SAVE_AGAIN : KEEP_THEN_RELOAD}`;
 }
 
@@ -411,6 +419,9 @@ export function needsFixes({
 }: Pick<SaveStateInput, "isValid" | "saveOutcome" | "submitted">): boolean {
   return (submitted && !isValid) || saveOutcome?.kind === "invalid";
 }
+
+export const UNCONFIRMED_FIELDS_MESSAGE =
+  "We couldn’t confirm the save. Fix the marked fields so we can check it.";
 
 export const SAVE_PAUSED_MESSAGE =
   "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
@@ -564,7 +575,7 @@ export function resolveNativeDocumentPrimaryState(
         input.saveRefused && !input.saveOutcomeUnknown
           ? `A newer version was saved somewhere else after you opened this. ${KEEP_THEN_RELOAD}`
           : stopped,
-      label: "Not saved",
+      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Not saved",
       tone: "danger",
     };
   }
@@ -629,8 +640,10 @@ export function resolveNativeDocumentPrimaryState(
 
   if (needsFixes(input)) {
     return {
-      description: "Some fields need fixing before this can save.",
-      label: "Needs fixes",
+      description: input.saveOutcomeUnknown
+        ? UNCONFIRMED_FIELDS_MESSAGE
+        : "Some fields need fixing before this can save.",
+      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Needs fixes",
       tone: "danger",
     };
   }

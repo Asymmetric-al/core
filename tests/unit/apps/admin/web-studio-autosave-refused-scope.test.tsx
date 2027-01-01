@@ -48,17 +48,19 @@ test("stops for good when the page belongs to another organization, and neither 
   expect(savedTitles(network)).toEqual(["One", "One"]);
   expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
   expect(field("title").value).toBe("Two");
-  expect(state().badge).toBe("Not saved");
+  expect(state().badge).toBe("Save unconfirmed");
   const [label, description] = state().autosave;
   expect(label).toBe("Stopped");
   expect(description).toContain("This page belongs to another organization.");
-  expect(description).toContain("Copy anything you want to keep, then reload.");
+  expect(description).toContain("We couldn’t confirm the save.");
   expect(asksBeforeUnload()).toBe(true);
   expect(
     document.querySelectorAll("[data-web-studio-save-announcer][role=alert]"),
   ).toHaveLength(0);
 
-  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(screen.getByRole("alertdialog").textContent).toContain(
+    "We couldn’t confirm the save.",
+  );
   expect(reload()).toEqual([false, true]);
   await pass(500);
   expect(screen.queryByRole("alertdialog")).toBeNull();

@@ -313,15 +313,26 @@ describe("AL-2671: restoring from the Versions view", () => {
   });
 
   it.each([403, 404, 409, 410])(
-    "lets the person leave once the restore turned out to be refused with a %i",
+    "keeps the restore through a %i until the receipt lookup confirms the refusal",
     async (status) => {
-      const { network, restore } = openVersions(VERSION_PAGE);
+      const { network, restore, sent } = openVersions(VERSION_PAGE);
+
       network
         .mockRejectedValueOnce(new Error("Disconnected"))
-        .mockResolvedValueOnce(Response.json({ errors: [] }, { status }));
+        .mockResolvedValueOnce(Response.json({ errors: [] }, { status }))
+        .mockResolvedValueOnce(
+          Response.json(
+            { errors: [] },
+            { status, headers: { "x-asym-web-studio-receipt-checked": "1" } },
+          ),
+        );
+
       await restore();
       expect(asksBeforeUnload()).toBe(true);
       await restore();
+      expect(asksBeforeUnload()).toBe(true);
+      await restore();
+      expect(new Set(sent("save-key")).size).toBe(1);
       expect(asksBeforeUnload()).toBe(false);
     },
   );

@@ -106,7 +106,22 @@ const refusal = z.object({
   ),
 });
 
-async function restoreProblem(response: Response) {
+const checkRefusals = new Map([
+  [401, "Sign in again."],
+  [403, "You don't have access to this version."],
+  [404, "This version is no longer available to you."],
+  [413, "This request is too large."],
+  [423, "Someone else is editing this page."],
+]);
+
+async function restoreProblem(response: Response, unconfirmed: boolean) {
+  if (unconfirmed) {
+    const reason =
+      checkRefusals.get(response.status) ?? "The server refused the check.";
+
+    return `We couldn’t confirm the restore. ${reason} Choose Restore as a new draft again to check it.`;
+  }
+
   if (response.status === 400) {
     const result = refusal.safeParse((await readJsonBody(response)).body);
     const field = result.data?.errors[0]?.data?.errors[0]?.message;
@@ -188,7 +203,9 @@ function RestoreDraft({
           !readLoadedSave(key)?.conflict &&
           !(status?.outcome.kind === "retrying" && status.hasUnconfirmedSave)
         ) {
-          setError(await restoreProblem(response));
+          setError(
+            await restoreProblem(response, Boolean(status?.hasUnconfirmedSave)),
+          );
         }
 
         return;

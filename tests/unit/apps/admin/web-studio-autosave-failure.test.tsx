@@ -669,11 +669,23 @@ describe("FR-88: what a screen reader hears", () => {
   });
 
   it.each([
-    ["the server refuses a field on a later try", [invalid, invalid], "Two"],
-    ["a required field is emptied between tries", [], ""],
-  ])(
-    "says what the row says, Paused, when %s",
-    async (_name, answers, title) => {
+    [
+      "the server refuses a field on a later try",
+      [invalid, invalid],
+      "Two",
+      PAUSED,
+      "Needs fixes",
+    ],
+    [
+      "a required field is emptied between tries",
+      [],
+      "",
+      "We couldn’t confirm the save. Fix the marked fields so we can check it.",
+      "Save unconfirmed",
+    ],
+  ] as const)(
+    "explains why autosave is paused when %s",
+    async (_name, answers, title, message, badge) => {
       await openStudioEditor();
       network.answers.push(failed(503), ...answers);
       await typeAndWait("One");
@@ -684,7 +696,8 @@ describe("FR-88: what a screen reader hears", () => {
         "Paused",
         "Fix the marked fields and autosave will continue.",
       ]);
-      expect(statusRegion()?.textContent).toBe(PAUSED);
+      expect(statusRegion()?.textContent).toBe(message);
+      expect(state().badge).toBe(badge);
 
       await typeAndWait("Three");
       expect(state().autosave[0]).toBe("Saved");

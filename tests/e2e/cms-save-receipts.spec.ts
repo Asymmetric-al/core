@@ -465,9 +465,15 @@ async function recoverMenu(
 
     expect(refusal.status()).toBe(reason === "no_session" ? 401 : 409);
     expect(refusal.headers()["x-asym-web-studio-refusal"]).toBe(reason);
+    expect(
+      refusal.headers()["x-asym-web-studio-receipt-checked"],
+    ).toBeUndefined();
     expect(await refusal.text()).not.toContain(id);
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText(message);
+    await expect(dialog).toContainText(
+      "We couldn’t confirm that this was created.",
+    );
     await expect(dialog).toContainText(
       reason === "no_session"
         ? "Check the list before you create it again."

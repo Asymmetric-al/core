@@ -13,6 +13,7 @@ import {
   staleDocumentAnswer,
   readInstant,
 } from "../../../cms/stale-document";
+import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
 import {
   advanceLoadedSave,
@@ -24,6 +25,7 @@ import {
 } from "./web-studio-loaded-save";
 import { isTextUnsent } from "./web-studio-open-text";
 import {
+  checkedSaveReceipt,
   ENDED_SCOPE,
   fieldRefusalSchema,
   holdSave,
@@ -227,7 +229,7 @@ function readAnswer(
           ? fieldRefusalSchema.safeParse(answer).data?.errors
           : undefined;
 
-      const result = stale
+      let result = stale
         ? {
             ...STALE_SAVE,
             acknowledged: readInstant(stale.acknowledgedAt) !== null,
@@ -237,6 +239,14 @@ function readAnswer(
             fieldErrors !== undefined,
             response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
           );
+
+      if (
+        result.outcome.kind === "stopped" &&
+        !stale &&
+        checkedSaveReceipt(response, isJsonBodyRecord(answer) ? answer : null)
+      ) {
+        result = { ...result, acknowledged: true };
+      }
 
       return { response, answer, fieldErrors, savedAt, stale, result };
     },
@@ -352,10 +362,6 @@ export function sendDocumentSave(
       }
 
       if (!current) {
-        if (requests) {
-          requests.unconfirmed = null;
-        }
-
         settle(ENDED_SCOPE);
 
         return skippedSave();
@@ -379,7 +385,10 @@ export function sendDocumentSave(
       if (requests) {
         const staysOpen =
           requests.unconfirmed !== null &&
-          (expired || result.outcome.kind === "retrying");
+          !read?.stale &&
+          !result.acknowledged &&
+          result.outcome.kind !== "saved" &&
+          result.outcome.kind !== "invalid";
 
         const mustAsk =
           (unanswered || staysOpen) &&

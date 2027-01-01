@@ -96,13 +96,21 @@ async function saveDraft() {
   await pass(1000);
 }
 
-function expectStopped(reason: string) {
+function expectStopped(reason: string, unknown = false) {
   const { autosave, badge } = state();
+
+  const retry =
+    reason === "Your session has ended."
+      ? "Sign in again, then save again."
+      : "Keep this page open and save again when you can.";
+
   expect(autosave).toEqual([
     "Stopped",
-    `${reason} Copy anything you want to keep, then reload.`,
+    unknown
+      ? `We couldn’t confirm the save. ${reason} ${retry}`
+      : `${reason} Copy anything you want to keep, then reload.`,
   ]);
-  expect(badge).toBe("Not saved");
+  expect(badge).toBe(unknown ? "Save unconfirmed" : "Not saved");
   expect(asksBeforeUnload()).toBe(true);
   expect(
     document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
@@ -120,7 +128,7 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
       const sent = ["One", "Two", ...(isOpen ? ["Two"] : []), "Three"];
       expect(titles()).toEqual(["One", "Two"]);
       expect(toasts()).toEqual([]);
-      expectStopped(reason);
+      expectStopped(reason, isOpen);
 
       fireEvent(window, new Event("online"));
       fireEvent(document, new Event("visibilitychange"));
@@ -128,7 +136,7 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
       type("title", "Three");
       await pass(5000);
       expect(autosaves()).toHaveLength(1);
-      expectStopped(reason);
+      expectStopped(reason, isOpen);
 
       await saveDraft();
       expect(titles()).toEqual(sent);
@@ -152,7 +160,7 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
     await stopWith(failed(403));
     network.answers.push(disconnected, stale);
     await saveDraft();
-    expectStopped("You don't have access to save this.");
+    expectStopped("You don't have access to save this.", true);
     await saveDraft();
     expect(state().autosave[1]).toContain(
       "An earlier save may have gone through",

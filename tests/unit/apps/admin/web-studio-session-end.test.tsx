@@ -41,6 +41,9 @@ const MINUTES = 60_000;
 const NOT_SAVED =
   "Your session ended before your latest changes were saved. Save again to keep them.";
 
+const UNCONFIRMED =
+  "We couldn’t confirm the save. Your session ended. Save again to check it.";
+
 const TOLD = "Your last change may not have been saved";
 
 let network: ReturnType<typeof connectStudio>;
@@ -168,8 +171,13 @@ async function expectKeptUntilSaved(
   { repeated = [], shown = NEWEST_IS_A_SAVE_DRAFT }: KeptText = {},
 ) {
   expect(field("title").value).toBe(text);
-  expect(state().badge).toBe("Not saved");
-  expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+  expect(state().badge).toBe(
+    repeated.length ? "Save unconfirmed" : "Not saved",
+  );
+  expect(state().autosave).toEqual([
+    "Stopped",
+    repeated.length ? UNCONFIRMED : NOT_SAVED,
+  ]);
   expect(asksBeforeUnload()).toBe(true);
   const attempts = readSaveStatus(`pages/${DOC}`)?.attempt;
   await pass(10 * MINUTES);
@@ -235,7 +243,8 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     await pass(9000);
     await expectCovered("Two");
     await comeBack();
-    expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+    expect(state().badge).toBe("Save unconfirmed");
+    expect(state().autosave).toEqual(["Stopped", UNCONFIRMED]);
 
     const link = document.createElement("a");
     link.href = `/web-studio/preview/pages/${DOC}`;
@@ -387,7 +396,8 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     await pass(1000);
 
     await comeBack();
-    expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+    expect(state().badge).toBe("Save unconfirmed");
+    expect(state().autosave).toEqual(["Stopped", UNCONFIRMED]);
     network.answers.push(newerElsewhere);
     saveDraft();
     await pass(3000);

@@ -29,6 +29,7 @@ import {
   useWebStudioRefusalNotice,
   useWebStudioStaleRefusal,
 } from "./web-studio-refusal-notice";
+import { useUnconfirmedSave } from "./web-studio-save-status";
 import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../cms/auth/web-studio-refusal";
 import {
   hasUnsavedForm,
@@ -67,10 +68,18 @@ function createMessage(refusal: WebStudioRefusal) {
     ? MAYBE_CREATED
     : "You won't get a second one.";
 
-  return `Keep this form open. ${recovery(refusal, "try")} ${outcome}`;
+  return `We couldn’t confirm that this was created. Keep this form open. ${recovery(refusal, "try")} ${outcome}`;
 }
 
-function refusalMessage(refusal: WebStudioRefusal, unsaved: boolean) {
+function refusalMessage(
+  refusal: WebStudioRefusal,
+  unsaved: boolean,
+  pending: boolean,
+) {
+  if (pending) {
+    return `We couldn’t confirm the save. ${recovery(refusal, "save")}`;
+  }
+
   return unsaved
     ? `Your changes are still here. ${recovery(refusal, "save")} Reloading will discard your changes.`
     : WEB_STUDIO_REFUSAL_MESSAGES[refusal];
@@ -79,16 +88,18 @@ function refusalMessage(refusal: WebStudioRefusal, unsaved: boolean) {
 function WebStudioStaleNotice({
   refusal,
   unsaved,
+  pending,
 }: {
   refusal: WebStudioRefusal;
   unsaved: boolean;
+  pending: boolean;
 }) {
   return (
     <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
       <Alert role="status" variant="destructive">
         <AlertTitle>{TITLES[refusal]}</AlertTitle>
         <AlertDescription>
-          {refusalMessage(refusal, unsaved)}
+          {refusalMessage(refusal, unsaved, pending)}
           <Button
             className="mt-2"
             size="sm"
@@ -114,8 +125,16 @@ export function WebStudioRefusalDialog() {
     () => false,
   );
 
+  const pending = useUnconfirmedSave();
+
   if (stale !== null) {
-    return <WebStudioStaleNotice refusal={stale} unsaved={unsaved} />;
+    return (
+      <WebStudioStaleNotice
+        refusal={stale}
+        unsaved={unsaved}
+        pending={pending}
+      />
+    );
   }
 
   if (refusal === null) {
@@ -137,7 +156,7 @@ export function WebStudioRefusalDialog() {
           <AlertDialogDescription>
             {unconfirmed
               ? createMessage(refusal)
-              : refusalMessage(refusal, unsaved)}
+              : refusalMessage(refusal, unsaved, pending)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

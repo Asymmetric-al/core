@@ -26,6 +26,7 @@ import {
   describeStoppedSave,
   retryMessage,
   SAVE_PAUSED_MESSAGE,
+  UNCONFIRMED_FIELDS_MESSAGE,
 } from "./editor-state";
 
 import type { AnnounceStatus } from "@asym/ui/components/primitives/status-announcer";
@@ -147,6 +148,10 @@ function SaveFeedback({
 
 function failingMessage(status: SaveStatus, menu: boolean, paused: boolean) {
   if (paused || status.outcome.kind === "invalid") {
+    if (status.isOutcomeUnknown) {
+      return UNCONFIRMED_FIELDS_MESSAGE;
+    }
+
     return menu
       ? "Fix the marked fields and save the menu again."
       : SPOKEN_WHILE_PAUSED;
@@ -212,13 +217,22 @@ export function DocumentSaveAnnouncer({
   }
 
   if (outcome.kind === "ended" || outcome.kind === "stopped") {
-    return outcome.noticed || !adviceTarget
+    const advice = describeStoppedSave({
+      saveOutcome: outcome,
+      saveOutcomeUnknown: status.isOutcomeUnknown,
+    });
+
+    return outcome.noticed || !adviceTarget || !advice
       ? null
       : createPortal(
           <SaveAdvice
             key={status.lastExplicit}
             urgent
-            message={`Your latest changes are not saved. ${describeStoppedSave({ saveOutcome: outcome })}`}
+            message={
+              status.isOutcomeUnknown
+                ? advice
+                : `Your latest changes are not saved. ${advice}`
+            }
           />,
           adviceTarget,
         );

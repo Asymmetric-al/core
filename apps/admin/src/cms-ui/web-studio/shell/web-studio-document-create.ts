@@ -13,6 +13,7 @@ import {
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { useOpenEditor } from "./web-studio-open-editors";
 import { rememberEditorFocus } from "./web-studio-open-created";
+import { checkedSaveReceipt } from "./web-studio-save-status";
 import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
 import {
@@ -63,14 +64,33 @@ export function isDocumentCreate(method: string, pathname: string) {
   );
 }
 
-async function siteRefusedAfterLookup(path: string, response: Response) {
-  if (path !== TEMPLATE || response.headers.has(WEB_STUDIO_REFUSAL_HEADER)) {
+async function refusedAfterLookup(path: string, response: Response) {
+  if (response.headers.has(WEB_STUDIO_REFUSAL_HEADER)) {
     return false;
   }
 
   const { body } = await readJsonBody(response.clone());
 
-  return isJsonBodyRecord(body) && body.code === "website_unavailable";
+  return (
+    checkedSaveReceipt(response, isJsonBodyRecord(body) ? body : null) ||
+    (path === TEMPLATE &&
+      isJsonBodyRecord(body) &&
+      (body.code === "website_unavailable" || response.status === 422))
+  );
+}
+
+function uncheckedMessage(status: number, created: boolean) {
+  let reason = "The server refused the check.";
+
+  if (status === 413) {
+    reason = "The request is too large.";
+  } else if (status === 403) {
+    reason = "You don't have access.";
+  }
+
+  return created
+    ? `This was created. We couldn't confirm your latest changes. ${reason} Keep this form open and try again here.`
+    : `We couldn't confirm that this was created. ${reason} Keep this form open and try again here. You won't get a second one.`;
 }
 
 function isUnconfirmed(form: Form) {
@@ -106,7 +126,7 @@ export function createRequests() {
   ): Promise<Response> {
     const { request } = submission;
     const text = await content(request);
-    const retrying = form.pending !== null;
+    const retrying = form.pending;
     form.pending ??= await commandFor(request, text, form.created);
 
     const ask = (command: Command) =>
@@ -160,18 +180,12 @@ export function createRequests() {
       const { response, doc } = answer;
 
       if (
-        !form.created &&
-        (retrying || answer.retried) &&
-        ((response.status === 403 &&
-          !(await siteRefusedAfterLookup(path, response))) ||
-          (response.status === 409 &&
-            (response.headers.get(WEB_STUDIO_REFUSAL_HEADER) ===
-              "scope_mismatch" ||
-              response.headers.get(WEB_STUDIO_REFUSAL_HEADER) ===
-                "site_mismatch")))
+        !response.ok &&
+        (retrying === command || answer.retried) &&
+        !(await refusedAfterLookup(path, response))
       ) {
         return unconfirmed(
-          "We couldn't confirm that this was created. Keep this form open and try again here when you have access. You won't get a second one.",
+          uncheckedMessage(response.status, Boolean(form.created)),
           response.status,
           response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
         );

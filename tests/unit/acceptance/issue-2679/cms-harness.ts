@@ -279,6 +279,10 @@ export async function bootCmsStack() {
     return {
       status: response.status,
       json,
+      ...(!response.ok &&
+      response.headers.get("x-asym-web-studio-receipt-checked") === "1"
+        ? { receiptChecked: true }
+        : undefined),
       acknowledgedAt: response.headers.get("x-asym-web-studio-acknowledged-at"),
       refusal: response.headers.get("x-asym-web-studio-refusal"),
     };

@@ -244,7 +244,10 @@ describe("Restore from the page comparison", () => {
 
   it("announces a lost answer once and returns focus to the action that checks it", async () => {
     const trigger = await compare();
-    network.answers.push(disconnected, failed(423));
+    network.answers.push(
+      disconnected,
+      failed(423, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    );
     await confirmRestore(trigger);
     expectUnconfirmed(true);
     expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -285,13 +288,27 @@ describe("Restore from the page comparison", () => {
 
 test("preserves a pending confirmation through sign-in and checks it before a new write", async () => {
   const trigger = await compare();
-  network.answers.push(disconnected, failed(401), failed(423));
+  network.answers.push(
+    disconnected,
+    failed(401),
+    failed(403),
+    failed(423, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+  );
   await confirmRestore(trigger);
   await confirmRestore(trigger);
   expect(screen.getByRole("alert").textContent).toContain("Sign in again");
+  expect(screen.getByRole("alert").textContent).toContain(
+    "We couldn’t confirm the restore.",
+  );
   expect(asksBeforeUnload()).toBe(true);
   await confirmRestore(trigger);
-  expect(sent("loaded-at")).toEqual([OPENED, OPENED, OPENED]);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "We couldn’t confirm the restore.",
+  );
+  expect(screen.getByRole("alert").textContent).toContain("access");
+  expect(asksBeforeUnload()).toBe(true);
+  await confirmRestore(trigger);
+  expect(sent("loaded-at")).toEqual([OPENED, OPENED, OPENED, OPENED]);
   expect(new Set(sent("save-key")).size).toBe(1);
   expectUnconfirmed(false);
 });

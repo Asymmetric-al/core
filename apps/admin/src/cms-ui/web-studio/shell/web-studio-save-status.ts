@@ -2,12 +2,19 @@ import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useEffect, useSyncExternalStore } from "react";
 import { z } from "zod";
 
+import {
+  SAVED_DOCUMENT_GONE,
+  SAVE_KEY_USED,
+  WEB_STUDIO_RECEIPT_CHECKED_HEADER,
+} from "../../../cms/save-key";
 import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 import {
   hasOpenText,
   hasPersonActedSince,
   isTextUnsent,
 } from "./web-studio-open-text";
+
+import type { JsonBodyObject } from "../../../../lib/value-guards";
 
 export type SaveFailureCause = "connection" | "server";
 
@@ -180,6 +187,33 @@ export const fieldRefusalSchema = z
   .refine(({ errors }) =>
     errors.some(({ data }) => data !== null && data.errors.length > 0),
   );
+
+const receiptRefusal = z.object({
+  errors: z
+    .array(
+      z.object({
+        data: z.object({
+          code: z.enum([
+            SAVE_KEY_USED.data.code,
+            SAVED_DOCUMENT_GONE.data.code,
+            "stale_document",
+          ]),
+        }),
+      }),
+    )
+    .min(1),
+});
+
+export function checkedSaveReceipt(
+  response: Response,
+  body: JsonBodyObject | null,
+) {
+  return (
+    response.headers.get(WEB_STUDIO_RECEIPT_CHECKED_HEADER) === "1" ||
+    receiptRefusal.safeParse(body).success ||
+    (response.status === 400 && fieldRefusalSchema.safeParse(body).success)
+  );
+}
 
 function readRetryAfter(header: string | null): number {
   if (!header) {
@@ -523,6 +557,14 @@ export function isAnswerMissing(status: SaveStatus | null): boolean {
 
 export function isSaveUnsettled(status: SaveStatus | null): boolean {
   return (status?.inFlight.size ?? 0) > 0 || isAnswerMissing(status);
+}
+
+export function useUnconfirmedSave() {
+  return useSyncExternalStore(
+    subscribe,
+    () => [...statuses.values()].some(isAnswerMissing),
+    () => false,
+  );
 }
 
 export function useSaveStatus(key: string | null): SaveStatus | null {
