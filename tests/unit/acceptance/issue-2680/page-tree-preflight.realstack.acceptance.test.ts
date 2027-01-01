@@ -273,7 +273,7 @@ test.skipIf(!ADMIN_URL)(
       const result = await db.query<{ inventory: unknown }>(sql);
       const report = reconcilePageTree(result.rows[0]?.inventory);
 
-      const claims = z
+      const allClaims = z
         .array(
           z.object({
             site: z.string(),
@@ -284,10 +284,11 @@ test.skipIf(!ADMIN_URL)(
             page: z.string().nullable(),
           }),
         )
-        .parse(report.claims)
-        .filter((row) => row.site === site);
+        .parse(report.claims);
 
-      const closedLinks = report.claims.filter(
+      const claims = allClaims.filter((row) => row.site === site);
+
+      const closedLinks = allClaims.filter(
         (row) => row.site === closedSite && row.kind === "literal",
       );
 
@@ -310,13 +311,12 @@ test.skipIf(!ADMIN_URL)(
             row.kind === "draft" && row.reason === "page has left this address",
         ),
       ).toHaveLength(3);
-      expect(claims).toContainEqual(
-        expect.objectContaining({
-          kind: "draft",
-          path: expect.stringMatching(/-last$/),
-          disposition: "mapped",
-        }),
+
+      const lastDraft = claims.find(
+        (row) => row.kind === "draft" && row.path?.endsWith("-last"),
       );
+
+      expect(lastDraft?.disposition).toBe("mapped");
       expect(report.exitCode).toBe(1);
       expect(report.message).toContain("Stop");
       expect(report.blocking).toContainEqual(

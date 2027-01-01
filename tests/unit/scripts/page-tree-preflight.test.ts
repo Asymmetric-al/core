@@ -247,7 +247,9 @@ test("lists unresolved links without stopping for their destination, source or s
   expect(report.unassigned).toHaveLength(links.length);
 
   for (const row of report.unassigned) {
-    expect(row.reason).toBe("no page on this list has this address");
+    expect(row).toMatchObject({
+      reason: "no page on this list has this address",
+    });
   }
 });
 
