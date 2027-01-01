@@ -125,6 +125,10 @@ function usePagesNow(library: LibraryFolders, pages: readonly string[]) {
   };
 }
 
+type Destination =
+  | { id: string; path: string | undefined }
+  | { reason: string };
+
 export function FolderPickerDialog({
   siteId,
   address,
@@ -143,18 +147,41 @@ export function FolderPickerDialog({
 }) {
   const command = useFolderCommand(library.refresh);
   const { placed, changes, count, current } = usePagesNow(library, pages);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [choice, setChoice] = useState<Destination | null>(null);
   const [query, setQuery] = useState("");
   const { tree } = library;
+  const picked = choice && "id" in choice ? choice.id : null;
   const target = picked === null ? undefined : tree.byId.get(picked);
-  const isTargetGone = picked !== null && picked !== UNFILED_VIEW && !target;
+
+  if (
+    choice &&
+    "id" in choice &&
+    choice.id !== UNFILED_VIEW &&
+    (!target || target.pathLabel !== choice.path)
+  ) {
+    setChoice({
+      reason: target
+        ? "The folder you chose was renamed or moved. Choose a destination again."
+        : "The folder you chose is no longer available. Choose another place.",
+    });
+  }
+
   const searching = query.trim() !== "";
   const folders = inListOrder(filterFolderNodes(tree.roots, query).nodes);
 
   const showUnfiled =
     !searching || UNFILED_VIEW.includes(query.trim().toLowerCase());
 
+  const visible =
+    picked === UNFILED_VIEW
+      ? showUnfiled
+      : folders.some((folder) => folder.id === picked);
+
   async function move() {
+    if (!visible) {
+      return;
+    }
+
     const answer = await command.send((requestKey) => ({
       action: "moveItems",
       siteId,
@@ -216,20 +243,15 @@ export function FolderPickerDialog({
         <FolderCommandMessages
           command={command}
           changes={
-            isTargetGone
-              ? [
-                  ...changes,
-                  "The folder you chose is no longer available. Choose another place.",
-                ]
-              : changes
+            choice && "reason" in choice ? [...changes, choice.reason] : changes
           }
         />
         <RadioGroup
           aria-label="Choose a destination folder"
-          value={isTargetGone ? null : (picked ?? current)}
+          value={choice === null ? current : picked}
           disabled={command.isSending}
           onValueChange={(next: string) => {
-            setPicked(next);
+            setChoice({ id: next, path: tree.byId.get(next)?.pathLabel });
             command.startOver();
           }}
         >
@@ -292,9 +314,8 @@ export function FolderPickerDialog({
             disabled={
               command.isSending ||
               command.isRefreshing ||
-              picked === null ||
+              !visible ||
               picked === current ||
-              isTargetGone ||
               placed.length === 0 ||
               command.failure?.permissionLost === true
             }

@@ -148,6 +148,12 @@ test.describe("@cms Content Library folders in the browser", () => {
     await place.focus();
     await page.keyboard.press("Space");
     await expect(place).toBeChecked();
+    const filter = picker.getByRole("searchbox", { name: "Search folders" });
+    await filter.fill("No such destination");
+    await expect(place).toHaveCount(0);
+    await expect(move).toBeDisabled();
+    await filter.clear();
+    await expect(place).toBeChecked();
     await move.focus();
     await page.keyboard.press("Enter");
     await expect(picker).toHaveCount(0);

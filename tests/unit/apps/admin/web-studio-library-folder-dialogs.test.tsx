@@ -293,6 +293,79 @@ describe("Refresh after somebody else's change", () => {
     ).toBe(true);
   });
 
+  it.each(["Campaign", "Spring"])(
+    "clears a destination when its full path changes on refresh (%s)",
+    async (name) => {
+      const server = campaignLibrary();
+      openLibrary(server);
+
+      const dialog = await openDialog(
+        "Actions for Loose page",
+        "Move to folder",
+      );
+
+      const search = dialog.getByLabelText("Search folders");
+
+      if (name === "Campaign") {
+        fireEvent.change(search, { target: { value: name } });
+      }
+
+      fireEvent.click(dialog.getByRole("radio", { name }));
+      await renameCampaign(server);
+
+      server.control.intercept = ({ command }, answer) =>
+        command?.action === "moveItems" &&
+        command.expectedGeneration !== server.generation()
+          ? Response.json(
+              { code: "stale_state", error: "Folders changed." },
+              { status: 409 },
+            )
+          : answer();
+
+      await refusedThenRefreshed("Move");
+      expect(dialog.getByRole("status").textContent).toContain(
+        "The folder you chose was renamed or moved. Choose a destination again.",
+      );
+      expect(dialog.queryByRole("radio", { checked: true })).toBeNull();
+      const move = dialog.getByRole("button", { name: "Move" });
+      expect(move.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(move);
+      expect(pageOn(server, 2).folder).toBeNull();
+      fireEvent.change(search, { target: { value: "" } });
+      expect(dialog.queryByRole("radio", { checked: true })).toBeNull();
+      fireEvent.click(dialog.getByRole("radio", { name: "Winter" }));
+      press("Move");
+      await waitFor(() => expect(pageOn(server, 2).folder).toBe(CAMPAIGN));
+    },
+  );
+
+  it.each(["Campaign", "Unfiled"])(
+    "blocks Move while the filter hides the chosen destination (%s)",
+    async (name) => {
+      const server = campaignLibrary();
+      openLibrary(server);
+
+      const dialog = await openDialog(
+        name === "Campaign"
+          ? "Actions for Loose page"
+          : "Actions for Appeal letter",
+        "Move to folder",
+      );
+
+      fireEvent.click(dialog.getByRole("radio", { name }));
+      const search = dialog.getByLabelText("Search folders");
+      fireEvent.change(search, { target: { value: "nothing" } });
+      expect(dialog.queryByRole("radio", { checked: true })).toBeNull();
+      const move = dialog.getByRole("button", { name: "Move" });
+      expect(move.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(move);
+      expect(server.commands()).toHaveLength(0);
+      fireEvent.change(search, { target: { value: "" } });
+      expect(dialog.getByRole("radio", { checked: true, name })).toBeTruthy();
+      expect(move.getAttribute("aria-disabled")).not.toBe("true");
+    },
+  );
+
   it("asks for another place when the chosen folder is gone", async () => {
     const server = campaignLibrary();
     openLibrary(server);
