@@ -1501,7 +1501,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
         sitePageSubjects: new Map(),
         sitePagePaths: new Map(),
-        mediaAltById: new Map(),
+        readMediaAlt: async () => new Map<string, string>(),
       });
       mocks.rpc.mockResolvedValueOnce({
         data: { intent_id: INTENT, resolved_reach: "listed" },
