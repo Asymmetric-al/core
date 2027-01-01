@@ -373,6 +373,11 @@ test.skipIf(!ADMIN_URL)(
         "alter table public.publish_intents rename column branch_digest to saved_branch_digest",
       );
 
+      await db.query("savepoint payload_only");
+      await db.query("alter table cms.pages add column parent_page_id uuid");
+      await checkInstalled();
+      await db.query("rollback to payload_only");
+
       const result = await db.query<{ inventory: unknown }>(sql);
       const report = reconcilePageTree(result.rows[0]?.inventory);
 
