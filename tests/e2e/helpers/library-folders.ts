@@ -14,6 +14,7 @@ import {
 } from "../cms-skip-if-no-payload";
 import {
   fixturePerson,
+  NO_IDLE_CONNECTION,
   signInAs,
   switchOrganization,
   writeHeaders,
@@ -120,7 +121,9 @@ export const test = base.extend<{ library: FolderLibrary }>({
     };
 
     const state = async () => {
-      const response = await page.request.get(`${api}/folders`);
+      const response = await page.request.get(`${api}/folders`, {
+        headers: NO_IDLE_CONNECTION,
+      });
 
       expect(response.status()).toBe(200);
 
