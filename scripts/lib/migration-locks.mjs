@@ -224,8 +224,10 @@ export const LARGE_TABLES = Object.freeze({
     "at most one row per field and run of an import, kept as run evidence",
   "public.imports_migration_row_duplicates":
     "one row per person an import added after an uncertain match, kept as run evidence",
+  "public.media_uses":
+    "one row per picture in every published page release and approved update",
   "private.cms_media_site_uses":
-    "one row per saved answer about a picture on a website, kept as evidence",
+    "one row per answer, confirmation or withdrawal for a picture on a website, kept as evidence",
   "private.cms_media_release_answers":
     "one row per picture in every published page release, kept as evidence",
 });
