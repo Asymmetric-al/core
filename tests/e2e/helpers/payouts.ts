@@ -570,6 +570,12 @@ export async function placePayouts(env: AuthMailEnv, person: Person) {
     );
 
     await db.query(
+      `select private.keep_settlement_balance_windows(a)
+         from private.settlement_accounts as a where a.id = $1`,
+      [account],
+    );
+
+    await db.query(
       `update private.settlement_accounts
           set complete_until = pass_until, payouts_complete_until = pass_until,
               last_complete_pass_at = clock_timestamp(), last_read_at = pass_started_at,
