@@ -15,6 +15,7 @@ import {
   DialogTrigger,
   DialogClose,
 } from "@asym/ui/components/shadcn/dialog";
+import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
@@ -316,23 +317,24 @@ function History({ id, version }: { id: string; version: string | undefined }) {
         </p>
       )}
       {entries.length === 0 ? <p>No saved versions yet.</p> : null}
-      <ol className="list-none divide-y rounded-lg border p-0">
+      <ol className="grid list-none gap-2 p-0">
         {entries.map((item, index) => (
-          <li
-            key={item.id}
-            className="flex flex-wrap items-center justify-between gap-3 p-4"
-          >
-            <SavedEntry item={item} />
-            <Link
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              href={`${url}/${item.id}`}
-            >
-              {item.current ? "View" : "Compare"}{" "}
-              <span className="sr-only">
-                {item.title}, {savedTime.format(new Date(item.savedAt))}, entry{" "}
-                {index + 1} of {entries.length}
-              </span>
-            </Link>
+          <li key={item.id} className="min-w-0">
+            <Item variant="outline" render={<div />}>
+              <ItemContent>
+                <SavedEntry item={item} />
+              </ItemContent>
+              <Link
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                href={`${url}/${item.id}`}
+              >
+                {item.current ? "View" : "Compare"}{" "}
+                <span className="sr-only">
+                  {item.title}, {savedTime.format(new Date(item.savedAt))},
+                  entry {index + 1} of {entries.length}
+                </span>
+              </Link>
+            </Item>
           </li>
         ))}
       </ol>

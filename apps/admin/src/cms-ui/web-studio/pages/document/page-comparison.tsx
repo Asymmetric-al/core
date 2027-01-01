@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import type { Data } from "payload";
 import { useState } from "react";
@@ -283,36 +284,45 @@ export function PageColumn({
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-medium">{heading}</h3>
-        {text ? (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={`Copy ${heading}`}
-            onClick={() => runDetached(copy())}
-          >
-            Copy
-          </Button>
-        ) : null}
-      </div>
-      {feedback ? (
-        <span role="status" className="text-sm">
-          {feedback === "copied"
-            ? "Copied"
-            : "Text selected. Use your keyboard or the browser menu to copy it."}
-        </span>
-      ) : null}
-      {feedback === "manual" && text ? (
-        <Textarea readOnly ref={selectCopy} aria-label={heading} value={text} />
-      ) : (
-        <p className="select-text text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
-          {loading
-            ? "Loading the draft…"
-            : (text ?? "This text is unavailable.")}
-        </p>
-      )}
+    <section className="min-w-0">
+      <Card className="h-full">
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-medium">{heading}</h3>
+            {text ? (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={`Copy ${heading}`}
+                onClick={() => runDetached(copy())}
+              >
+                Copy
+              </Button>
+            ) : null}
+          </div>
+          {feedback ? (
+            <span role="status" className="text-sm">
+              {feedback === "copied"
+                ? "Copied"
+                : "Text selected. Use your keyboard or the browser menu to copy it."}
+            </span>
+          ) : null}
+          {feedback === "manual" && text ? (
+            <Textarea
+              readOnly
+              ref={selectCopy}
+              aria-label={heading}
+              value={text}
+            />
+          ) : (
+            <p className="select-text text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
+              {loading
+                ? "Loading the draft…"
+                : (text ?? "This text is unavailable.")}
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }
