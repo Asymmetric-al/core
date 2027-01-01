@@ -336,10 +336,10 @@ test("@cms a lost reply cannot publish twice or replace another publisher's work
     const beforeReload = connection.reads;
     await page.reload();
 
-    const checkAgain = page.getByRole("button", {
-      name: "Check again",
-      exact: true,
-    });
+    const checkAgain = page
+      .getByRole("button", { name: "Withdraw", exact: true })
+      .locator("..")
+      .getByRole("button", { name: "Check again", exact: true });
 
     await expect(checkAgain).toBeVisible({ timeout: 90_000 });
     await expect(
