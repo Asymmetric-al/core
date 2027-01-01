@@ -2,17 +2,10 @@ import { z } from "zod";
 
 import { REFUND_EVENTS } from "./corrections-answer";
 import { COST_EVENTS } from "./processor-costs";
+import { PAYOUT_EVENTS } from "./processor-payouts";
 import { RELEASE_ROLES } from "./releases-answer";
 
-const PAYOUT_STEPS = [
-  "payout_left",
-  "payout_arrived",
-  "payout_returned",
-] as const;
-
-const JOURNAL_ROLES = [...RELEASE_ROLES, "payout_in_transit", "bank"] as const;
-
-export type JournalRole = (typeof JOURNAL_ROLES)[number];
+export type JournalRole = (typeof RELEASE_ROLES)[number];
 
 export const STRIPE_BALANCE = "processor_clearing";
 
@@ -31,7 +24,7 @@ export type OutsideRole = Exclude<JournalRole, (typeof NEVER_OUTSIDE)[number]>;
 export type BoundRole = Exclude<OutsideRole, "bank">;
 
 const boundRoleSchema = z
-  .enum(JOURNAL_ROLES)
+  .enum(RELEASE_ROLES)
   .exclude(["bank", ...NEVER_OUTSIDE]);
 
 const id = z.string().min(1);
@@ -40,7 +33,7 @@ const cents = z.number().int().positive();
 
 const lineSchema = z.object({
   side: z.enum(["debit", "credit"]),
-  accountRole: z.enum(JOURNAL_ROLES),
+  accountRole: z.enum(RELEASE_ROLES),
   fundId: id.nullable(),
   donorRestriction: z
     .enum([
@@ -72,7 +65,7 @@ export type ActivityEffect = z.infer<typeof activityEffectSchema>;
 
 const payoutEffectSchema = z.object({
   ...effectFacts,
-  event: z.enum(PAYOUT_STEPS),
+  event: z.enum(PAYOUT_EVENTS),
   payoutId: id,
   destinationId: id.nullable(),
   payoutAmount: z.number().int(),
