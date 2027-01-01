@@ -1696,7 +1696,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       },
     );
     await field.fill("Typed before the session ended");
-    await expect(editorBadge(page)).toHaveText("Not saved");
+    await expect(editorBadge(page)).toHaveText("Save unconfirmed");
     expect(sent).toBeGreaterThan(0);
 
     const before = sent;
