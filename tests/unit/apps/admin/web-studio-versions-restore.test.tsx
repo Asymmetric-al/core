@@ -215,6 +215,24 @@ describe("Restore from the page comparison", () => {
     },
   );
 
+  it("shows only the website refusal when the website changed before restore", async () => {
+    const trigger = await compare();
+    network.answers.push(
+      failed(409, undefined, { "x-asym-web-studio-refusal": "site_mismatch" }),
+    );
+
+    await confirmRestore(trigger);
+
+    const dialog = screen.getByRole("alertdialog", {
+      name: "This page is for a website that isn't open now",
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
+    await pass(300);
+    expect(screen.queryByText(/The draft has changed/)).toBeNull();
+    expect(network.saves).toHaveLength(1);
+  });
+
   it("announces a lost answer once and returns focus to the action that checks it", async () => {
     const trigger = await compare();
     network.answers.push(disconnected, failed(423));

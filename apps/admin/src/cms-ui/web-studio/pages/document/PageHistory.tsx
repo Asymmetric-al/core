@@ -25,6 +25,7 @@ import {
   loadDocument,
   reloadWebStudioDocument,
 } from "../../../../cms/web-studio-document-load";
+import { WEB_STUDIO_REFUSAL_HEADER } from "../../../../cms/auth/web-studio-refusal";
 import { historyNameInSentence } from "../../../../cms/page-history-name";
 import { readSaveStatus } from "../../shell/web-studio-save-status";
 import { sameInstant } from "../../../../cms/stale-document";
@@ -171,6 +172,7 @@ function RestoreDraft({
         const status = readSaveStatus(key);
 
         if (
+          !response.headers.has(WEB_STUDIO_REFUSAL_HEADER) &&
           !readLoadedSave(key)?.conflict &&
           !(status?.outcome.kind === "retrying" && status.hasUnconfirmedSave)
         ) {
