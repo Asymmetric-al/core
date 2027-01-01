@@ -141,7 +141,7 @@ export function createFoldersEndpoints(ports: typeof folderPorts) {
       if (command.action === "reload") {
         return json(
           {
-            code: "stale_state",
+            code: "reload_required",
             error: "Web Studio was updated. Reload this page and try again.",
             reload: true,
           },

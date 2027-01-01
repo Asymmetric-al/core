@@ -407,7 +407,21 @@ test.describe("@cms Content Library folders in the browser", () => {
         .parse(route.request().postDataJSON());
 
       Reflect.deleteProperty(command, "expectedGeneration");
-      await route.continue({ postData: JSON.stringify(command) });
+      const postData = JSON.stringify(command);
+
+      if (command.action === "remove") {
+        const response = await route.fetch({ postData });
+
+        const legacyFields = z
+          .object({ code: z.string(), error: z.string() })
+          .parse(await response.json());
+
+        await route.fulfill({ response, json: legacyFields });
+
+        return;
+      }
+
+      await route.continue({ postData });
     });
     await dialog.getByRole("button", { name: "Save name" }).click();
     await expect(dialog.getByRole("alert")).toContainText(
@@ -418,6 +432,30 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(
       column.getByRole("button", { name: folder.name, exact: true }),
     ).toBeVisible();
+
+    await chooseFromMenu(
+      page,
+      actionsFor(column, folder.name),
+      "Remove folder",
+    );
+
+    const removal = page.getByRole("alertdialog", {
+      name: `Remove “${folder.name}”?`,
+    });
+
+    const remove = removal.getByRole("button", { name: "Remove folder" });
+
+    await expect(remove).toBeEnabled();
+    await remove.press("Enter");
+    await expect(removal.getByRole("alert")).toContainText(
+      "Web Studio was updated. Reload this page and try again.",
+    );
+    await expect(
+      removal.getByRole("button", { name: /Refresh|Try again|Reload page/ }),
+    ).toHaveCount(0);
+    await expect(removal.getByRole("status")).not.toContainText(
+      "Review the updated summary",
+    );
   });
 
   test("works on after somebody else renamed or removed a folder", async ({

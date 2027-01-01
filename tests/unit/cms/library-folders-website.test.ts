@@ -236,16 +236,28 @@ describe("changing the folders", () => {
     return reply;
   }
 
-  it("asks a page opened before generations to reload without renaming the folder", async () => {
-    const reply = await refusedCommand(oldRename);
+  const oldRemove = {
+    action: "remove",
+    siteId: second,
+    folderId,
+    requestKey: randomUUID(),
+    expectedRevision: 1,
+    expectedConsequenceDigest: "a".repeat(64),
+  };
 
-    expect(reply.status).toBe(409);
-    await expect(reply.json()).resolves.toEqual({
-      code: "stale_state",
-      error: "Web Studio was updated. Reload this page and try again.",
-      reload: true,
-    });
-  });
+  it.each([oldRename, oldRemove])(
+    "asks an older page to reload without applying $action",
+    async (request) => {
+      const reply = await refusedCommand(request);
+
+      expect(reply.status).toBe(409);
+      await expect(reply.json()).resolves.toEqual({
+        code: "reload_required",
+        error: "Web Studio was updated. Reload this page and try again.",
+        reload: true,
+      });
+    },
+  );
 
   const invalidChanges: FolderRequest[] = [
     { action: "unknown" },

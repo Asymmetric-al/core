@@ -118,6 +118,40 @@ const refusedThenRefreshed = async (submit: string) => {
 };
 
 describe("A folder command from an older page", () => {
+  const error = "Web Studio was updated. Reload this page and try again.";
+
+  it("keeps the server's removal message when the page only reads the code and error", async () => {
+    const server = campaignLibrary();
+    openLibrary(server);
+
+    const dialog = await openDialog(
+      "Folder actions for Campaign",
+      "Remove folder",
+    );
+
+    await dialog.findByText(/^1 item will become Unfiled/);
+
+    server.control.intercept = () => {
+      server.control.intercept = null;
+
+      return Response.json({ code: "reload_required", error }, { status: 409 });
+    };
+
+    press("Remove folder");
+    await dialog.findByText(error);
+    expect(
+      dialog.queryByRole("button", { name: /Refresh|Try again|Reload page/ }),
+    ).toBeNull();
+    expect(dialog.getByRole("status").textContent).not.toContain(
+      "Folders changed",
+    );
+    expect(server.commands().map(({ action }) => action)).toEqual([
+      "previewRemove",
+      "remove",
+    ]);
+    expect(folderOn(server, CAMPAIGN).name).toBe("Campaign");
+  });
+
   it.each([
     { entry: "Rename", submit: "Save name" },
     { entry: "Remove folder", submit: "Remove folder" },
@@ -128,7 +162,6 @@ describe("A folder command from an older page", () => {
       openLibrary(server);
 
       const dialog = await openDialog("Folder actions for Campaign", entry);
-      const error = "Web Studio was updated. Reload this page and try again.";
 
       if (entry === "Rename") {
         typeName("Autumn");
@@ -140,7 +173,7 @@ describe("A folder command from an older page", () => {
         server.control.intercept = null;
 
         return Response.json(
-          { code: "stale_state", error, reload: true },
+          { code: "reload_required", error, reload: true },
           { status: 409 },
         );
       };

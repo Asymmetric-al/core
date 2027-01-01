@@ -374,7 +374,7 @@ function refusedAs(
   const code = answer?.code ?? fallback.code;
 
   const reload =
-    status === 409 && code === "stale_state" && answer?.reload === true;
+    status === 409 && code === "reload_required" && answer?.reload === true;
 
   return failed({
     status,
@@ -384,7 +384,7 @@ function refusedAs(
     reload,
     stale:
       status === 404 ||
-      (code === "stale_state" && !reload) ||
+      code === "stale_state" ||
       code === "consequence_changed",
   });
 }
