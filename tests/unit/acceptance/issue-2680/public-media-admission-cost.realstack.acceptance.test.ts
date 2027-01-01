@@ -203,14 +203,18 @@ describe.skipIf(!ADMIN_URL)(
       await expect(answers(CURRENT)).resolves.toEqual(before);
     };
 
-    const servabilityChecks = async (asset: string) => {
+    const servabilityChecks = async (
+      asset: string,
+      counter = "private.site_release_servable(uuid,uuid[],uuid[],text)",
+    ) => {
       const calls = async () =>
         readRequiredRow(
           (
             await rows<{ calls: number }>(
               `select coalesce(sum(pg_stat_get_xact_function_calls(p.oid)), 0)::int as calls
                  from pg_proc as p
-                where p.oid = 'private.site_release_servable(uuid,uuid[],uuid[],text)'::regprocedure`,
+                where p.oid = $1::regprocedure`,
+              [counter],
             )
           )[0],
         ).calls;
@@ -430,6 +434,49 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await expect(measured()).resolves.toEqual(expected);
+
+          const counter = "private.cms_picture_decision(uuid,uuid,text,uuid)";
+
+          await db.query(
+            `insert into private.cms_media_site_uses(tenant_id,site_id,locale,asset_id,revision,continuous_from_revision,source,safety,action,actor_id,assignment_id)
+            values($1,$2,'en',$3,1,0,'own','no','confirm',$4,$5)`,
+            [id.TA, id.sites.a, images.page, id.user, id.assignment],
+          );
+
+          await db.query(
+            `insert into private.cms_media_release_answers(tenant_id,site_id,locale,asset_id,revision,release_id)
+            values($1,$2,'en',$3,1,$4)`,
+            [
+              id.TA,
+              id.sites.a,
+              images.page,
+              releaseFor(seeded.releases, "/about-us"),
+            ],
+          );
+
+          await expect(
+            servabilityChecks(images.page, counter),
+          ).resolves.toEqual({ admitted: 1, checks: 1 });
+
+          for (const asset of [
+            images.photo,
+            images.update,
+            images.unused,
+            images.foreign,
+            images.unknown,
+          ]) {
+            expect((await servabilityChecks(asset, counter)).checks).toBe(0);
+          }
+
+          await db.query(
+            `insert into private.cms_media_site_uses(tenant_id,site_id,locale,asset_id,revision,continuous_from_revision,action,withdrawal_reason,actor_id,assignment_id)
+            values($1,$2,'en',$3,2,2,'withdraw','safety',$4,$5)`,
+            [id.TA, id.sites.a, images.page, id.user, id.assignment],
+          );
+
+          await expect(
+            servabilityChecks(images.page, counter),
+          ).resolves.toEqual({ admitted: 0, checks: 1 });
         });
       },
     );

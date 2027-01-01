@@ -38,6 +38,7 @@ import {
 import type {
   SupportCover,
   SupportReplyDesk,
+  SupportReplyDestination,
 } from "@asym/api/admin/support-hub/answers";
 import type {
   createSupportInboxSchema,
@@ -862,6 +863,30 @@ function keepReplyDraft(
   );
 }
 
+type AnsweredMessages = Pick<
+  SupportReplyDestination,
+  "messageId" | "messagesSeen"
+>;
+
+function countOwnReply(
+  queryClient: QueryClient,
+  conversationId: string,
+  { messageId, messagesSeen }: AnsweredMessages,
+) {
+  queryClient.setQueryData<SupportReplyDesk>(
+    supportHubQueryKeys.replyDesk(conversationId),
+    (desk) =>
+      desk?.enabled &&
+      desk.target.messageId === messageId &&
+      desk.target.messagesSeen <= messagesSeen
+        ? {
+            ...desk,
+            target: { ...desk.target, messagesSeen: messagesSeen + 1 },
+          }
+        : desk,
+  );
+}
+
 export function useSaveSupportReplyDraft() {
   const queryClient = useQueryClient();
   const onNotFound = useMissingConversationHandler();
@@ -898,6 +923,7 @@ export function useSaveSupportReplyDraft() {
 
 export interface SendPreparedSupportReplyInput {
   conversationId: string;
+  answers: AnsweredMessages;
   request: z.input<typeof sendPreparedReplySchema>;
 }
 
@@ -908,7 +934,11 @@ export function useSendPreparedSupportReply() {
   return useSupportWrite(
     (input: SendPreparedSupportReplyInput) =>
       messagesTarget(input.conversationId),
-    async ({ conversationId, request }: SendPreparedSupportReplyInput) => {
+    async ({
+      answers,
+      conversationId,
+      request,
+    }: SendPreparedSupportReplyInput) => {
       const { message } = await supportApiWrite(
         conversationPath(conversationId, "email-reply"),
         "POST",
@@ -919,6 +949,7 @@ export function useSendPreparedSupportReply() {
       );
 
       keepReplyDraft(queryClient, conversationId, null);
+      countOwnReply(queryClient, conversationId, answers);
 
       return message;
     },

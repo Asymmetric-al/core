@@ -9,6 +9,8 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
 
+import { RELEASE_SECTION_ID } from "./release-landmarks";
+
 import type { PublicWorkerUpdate } from "@asym/api/cms/public";
 import type { ReactNode } from "react";
 
@@ -62,7 +64,11 @@ function FrameShell({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={HEADING_ID} className="mt-10">
+    <section
+      id={RELEASE_SECTION_ID}
+      aria-labelledby={HEADING_ID}
+      className="mt-10"
+    >
       <Card>
         <CardContent className="flex flex-col gap-4 p-6">
           <h2

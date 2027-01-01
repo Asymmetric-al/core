@@ -14,11 +14,17 @@ import {
 } from "@asym/auth/request-headers";
 import { siteConfig } from "@asym/config/site";
 import { pageMetadata } from "@asym/lib/seo";
-import { FooterBrand, FooterCredit } from "@asym/ui/components/public/footer";
+import {
+  CoreFooterIntroduction,
+  Footer,
+  FooterBrand,
+  FooterCredit,
+} from "@asym/ui/components/public/footer";
 import {
   Navbar,
   NavbarClient,
   SiteFooterBrandSlot,
+  SiteFooterMenuSlot,
   SiteFooterCreditSlot,
   SiteNavbar,
   SyncSiteChrome,
@@ -26,7 +32,7 @@ import {
 import { headers } from "next/headers";
 import { cache } from "react";
 
-import { portalHref } from "./website-portal-link";
+import { footerPortalSection, portalHref } from "./website-portal-link";
 
 import type { PublicSite } from "@asym/api/cms/public";
 import type { Metadata } from "next";
@@ -140,12 +146,18 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
     return <SiteNavbar site={served.site} />;
   }
 
-  async function SiteFooterBrand() {
+  async function siteFooterBrand() {
     const served = await servedSite();
 
     if (served.kind === "core") {
       return (
-        <FooterBrand name={siteConfig.name} shortName={siteConfig.shortName} />
+        <>
+          <FooterBrand
+            name={siteConfig.name}
+            shortName={siteConfig.shortName}
+          />
+          <CoreFooterIntroduction />
+        </>
       );
     }
 
@@ -161,14 +173,22 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
     return <SiteFooterBrandSlot initialName={served.site?.name ?? null} />;
   }
 
-  return { servedSite, SiteHeader, SiteFooterBrand };
+  return { servedSite, SiteHeader, siteFooterBrand };
 }
 
-export const { servedSite, SiteHeader, SiteFooterBrand } = createSiteChrome(
+export const { servedSite, SiteHeader, siteFooterBrand } = createSiteChrome(
   verifySiteChromeProof,
 );
 
-export async function SiteFooterCredit() {
+export async function siteFooterMenu() {
+  const served = await servedSite();
+
+  return served.kind === "organization" ? (
+    <SiteFooterMenuSlot initialMenu={served.site?.footerMenu ?? []} />
+  ) : null;
+}
+
+export async function siteFooterCredit() {
   const served = await servedSite();
 
   if (served.kind === "core") {
@@ -182,6 +202,17 @@ export async function SiteFooterCredit() {
   return (
     <SiteFooterCreditSlot initialCredit={served.site?.footerCredit ?? false} />
   );
+}
+
+export async function SiteFooter() {
+  const [menu, brand, giving, credit] = await Promise.all([
+    siteFooterMenu(),
+    siteFooterBrand(),
+    footerPortalSection(),
+    siteFooterCredit(),
+  ]);
+
+  return <Footer menu={menu} brand={brand} giving={giving} credit={credit} />;
 }
 
 export async function SiteChromeSync() {

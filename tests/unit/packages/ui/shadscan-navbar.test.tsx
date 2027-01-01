@@ -25,9 +25,15 @@ import {
 import {
   SiteChromeProvider,
   SiteFooterBrandSlot,
+  SiteFooterMenuSlot,
   SiteNavbar,
   SyncSiteChrome,
 } from "../../../../packages/ui/components/public/navbar";
+import {
+  Footer,
+  FooterBrand,
+  FooterLinkSection,
+} from "../../../../packages/ui/components/public/footer";
 import { NavbarClient } from "../../../../packages/ui/components/public/navbar-client";
 
 const navigation = vi.hoisted(() => ({ pathname: "/", reads: 0 }));
@@ -159,6 +165,22 @@ test("shows an organization's Site by its own name and initials, links the name 
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
   ).toEqual(["/", "/about-us"]);
+});
+
+test("keeps two links to the same page apart", () => {
+  const complaint = vi.spyOn(console, "error").mockReturnValue();
+  const guide = { label: "Guide", href: "/guide" };
+  const camp = { label: "Camp", href: "/guide" };
+
+  const view = render(<NavbarClient navLinks={[guide, camp]} />);
+  view.rerender(<NavbarClient navLinks={[camp, guide]} />);
+
+  expect(
+    within(screen.getByRole("navigation", { name: "Main navigation" }))
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Camp", "Guide"]);
+  expect(complaint).not.toHaveBeenCalled();
 });
 
 test("keeps keyboard focus on the skip link when the streamed header replaces its fallback", () => {
@@ -636,4 +658,296 @@ test("AL-2671: a menu link to a place on this page leaves the keyboard at that p
     within(await openMenu()).getByRole("button", { name: "Close" }),
   );
   await expect(focusOnceClosed()).resolves.toBe(trigger);
+});
+
+test("closing a group on plain article text returns focus to its label, while a link keeps focus", () => {
+  render(
+    <>
+      <NavbarClient
+        navLinks={[
+          { label: "About", items: [{ label: "Story", href: "/story" }] },
+        ]}
+      />
+      <main tabIndex={-1}>
+        <p>News from the field</p>
+        <a href="#news">Other news</a>
+      </main>
+    </>,
+  );
+
+  const about = within(
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  ).getByText("About");
+
+  fireEvent.click(about);
+  expect(about.closest("details")?.open).toBe(true);
+  screen.getByRole("main").focus();
+  fireEvent.click(screen.getByText("News from the field"));
+  expect(about.closest("details")?.open).toBe(false);
+  expect(document.activeElement).toBe(about);
+
+  const link = screen.getByRole("link", { name: "Other news" });
+  fireEvent.click(about);
+  expect(about.closest("details")?.open).toBe(true);
+  link.focus();
+  fireEvent.click(link);
+  expect(about.closest("details")?.open).toBe(false);
+  expect(document.activeElement).toBe(link);
+});
+
+test("an open group stays open for a link that opens in a new tab, and closes when its page opens here", () => {
+  render(
+    <NavbarClient
+      navLinks={[
+        {
+          label: "About",
+          items: [
+            { label: "Story", href: "/story" },
+            {
+              label: "Partner",
+              href: "https://partner.example",
+              opensInNewTab: true,
+            },
+          ],
+        },
+      ]}
+    />,
+  );
+
+  const bar = within(
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  );
+
+  const about = bar.getByText("About");
+  fireEvent.click(about);
+  const group = about.closest("details");
+  const partner = bar.getByRole("link", { name: /^Partner/ });
+  const story = bar.getByRole("link", { name: "Story" });
+
+  partner.focus();
+  fireEvent.click(partner);
+  expect(group?.open).toBe(true);
+  expect(document.activeElement).toBe(partner);
+
+  story.focus();
+
+  for (const key of ["ctrlKey", "metaKey", "shiftKey"]) {
+    fireEvent.click(story, { [key]: true });
+    expect(group?.open).toBe(true);
+    expect(document.activeElement).toBe(story);
+  }
+
+  fireEvent.click(story);
+  expect(group?.open).toBe(false);
+});
+
+test("Escape returns to the open group's label when its link loses focus to the document", () => {
+  render(
+    <NavbarClient
+      navLinks={[
+        { label: "About", items: [{ label: "Story", href: "/story" }] },
+      ]}
+    />,
+  );
+
+  const bar = within(
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  );
+
+  const about = bar.getByText("About");
+  fireEvent.click(about);
+  const story = bar.getByRole("link", { name: "Story" });
+  story.focus();
+  expect(document.activeElement).toBe(story);
+  story.blur();
+  expect(document.activeElement).toBe(document.body);
+  expect(about.closest("details")?.open).toBe(true);
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+
+  expect(about.closest("details")?.open).toBe(false);
+  expect(document.activeElement).toBe(about);
+});
+
+test.each(["next group", "input", "Escape outside"])(
+  "closing a menu group preserves focus on the new target for %s",
+  (action) => {
+    render(
+      <>
+        <NavbarClient
+          navLinks={[
+            { label: "About", items: [{ label: "Story", href: "/story" }] },
+            { label: "More", items: [{ label: "News", href: "/news" }] },
+          ]}
+        />
+        <input aria-label="Search" />
+      </>,
+    );
+
+    const bar = within(
+      screen.getByRole("navigation", { name: "Main navigation" }),
+    );
+
+    const about = bar.getByText("About");
+
+    const target =
+      action === "next group"
+        ? bar.getByText("More")
+        : screen.getByRole("textbox");
+
+    fireEvent.click(about);
+    expect(about.closest("details")?.open).toBe(true);
+    target.focus();
+    expect(document.activeElement).toBe(target);
+
+    if (action === "Escape outside") {
+      fireEvent.keyDown(target, { key: "Escape" });
+    } else {
+      fireEvent.click(target);
+    }
+
+    expect(about.closest("details")?.open).toBe(false);
+    expect(document.activeElement).toBe(target);
+  },
+);
+
+test("the footer names the organization before the menu and giving columns", () => {
+  render(
+    <Footer
+      brand={<FooterBrand name="City Mission" />}
+      menu={
+        <SiteFooterMenuSlot
+          initialMenu={[
+            { label: "Work", items: [{ label: "Letters", href: "/letters" }] },
+          ]}
+        />
+      }
+      giving={
+        <FooterLinkSection
+          title="Giving"
+          links={[{ label: "Portal", href: "/portal" }]}
+        />
+      }
+    />,
+  );
+
+  const footer = screen.getByRole("contentinfo");
+  const name = within(footer).getByText("City Mission");
+  const columns = within(footer).getAllByRole("heading", { level: 2 });
+  expect(columns.map((heading) => heading.textContent)).toEqual([
+    "Work",
+    "Giving",
+  ]);
+
+  for (const heading of columns) {
+    expect(name.compareDocumentPosition(heading)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  }
+});
+
+test("footer columns stand in the saved order, and links next to each other share one", () => {
+  render(
+    <SiteFooterMenuSlot
+      initialMenu={[
+        { label: "Contact", href: "/contact" },
+        {
+          label: "Work",
+          items: [
+            { label: "Letters", href: "/letters" },
+            { label: "Team", href: "/team" },
+          ],
+        },
+        { label: "Privacy", href: "/privacy" },
+        { label: "Terms", href: "/terms" },
+      ]}
+    />,
+  );
+
+  const footer = screen.getByRole("navigation", { name: "Footer navigation" });
+
+  const columns = [...footer.children].map((column) => ({
+    heading: column.querySelector("h2")?.textContent,
+    links: [...column.querySelectorAll("a")].map((link) => link.textContent),
+  }));
+
+  expect(columns).toEqual([
+    { heading: undefined, links: ["Contact"] },
+    { heading: "Work", links: ["Letters", "Team"] },
+    { heading: undefined, links: ["Privacy", "Terms"] },
+  ]);
+});
+
+test("main and footer lists use a disclosure and a heading for the same one-link group", async () => {
+  navigation.pathname = "/letters";
+
+  const group = {
+    label: "Work",
+    items: [{ label: "Letters", href: "/letters" }],
+  };
+
+  render(
+    <>
+      <SiteNavbar
+        site={{
+          name: "Mission",
+          menu: [group, { label: "Give", href: "/give", prominent: true }],
+        }}
+      />
+      <SiteFooterMenuSlot
+        initialMenu={[
+          group,
+          {
+            label: "Partner",
+            href: "https://example.com",
+            opensInNewTab: true,
+          },
+        ]}
+      />
+    </>,
+  );
+  const bar = screen.getByRole("navigation", { name: "Main navigation" });
+  const footer = screen.getByRole("navigation", { name: "Footer navigation" });
+  expect(within(footer).getByRole("heading", { name: "Work" })).not.toBeNull();
+  expect(
+    within(footer)
+      .getByRole("link", { name: /opens in a new tab/ })
+      .getAttribute("rel"),
+  ).toBe("noopener noreferrer");
+  expect(
+    within(footer)
+      .getByRole("link", { name: "Letters" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+  expect(within(bar).getByText("Give").closest("li")).not.toBeNull();
+  const summary = within(bar).getByText("Work");
+  const details = summary.closest("details");
+  expect(details?.getAttribute("name")).toBe("main-navigation");
+  expect(summary.classList.contains("underline")).toBe(true);
+  expect(summary.getAttribute("aria-current")).toBe("true");
+  fireEvent.click(summary);
+  const link = within(bar).getByRole("link", { name: "Letters" });
+  expect(link.closest("ul")?.closest("li")).not.toBeNull();
+  expect(link.getAttribute("aria-current")).toBe("page");
+  fireEvent.keyDown(link, { key: "Escape" });
+  expect(details?.open).toBe(false);
+  expect(document.activeElement).toBe(summary);
+  fireEvent.click(summary);
+  fireEvent.click(document.body);
+  expect(details?.open).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("heading", { name: "Work" })).not.toBeNull();
+  expect(within(dialog).getByRole("link", { name: "Letters" })).not.toBeNull();
+});
+
+test("six menu links are in the first response even before the drawer opens", () => {
+  const links = Array.from({ length: 6 }, (_, i) => ({
+    label: `Link ${i}`,
+    href: `/link-${i}`,
+  }));
+
+  expect(renderToString(<NavbarClient navLinks={links} />)).toContain(
+    'href="/link-5"',
+  );
 });

@@ -527,9 +527,10 @@ export async function runBaselineProof() {
     alt: "Qualification image",
   });
 
-  const blocksPage = await actor.actorCreate(await reqFor(editorA), {
+  const blocksPage = await service.serviceCreate(payload, {
     collection: "pages",
     data: {
+      tenant: tenantA,
       site: siteA.id,
       title: "Blocks",
       slug: "blocks",

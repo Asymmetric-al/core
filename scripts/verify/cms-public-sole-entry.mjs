@@ -396,7 +396,7 @@ const PUBLIC_EDGES = new Map([
       callers: {
         [page]: ["isPublicReleaseAdmissionOn"],
         [chrome]: ["isPublicReleaseAdmissionOn", "verifySiteChromeProof"],
-        [links]: ["isPublicReleaseAdmissionOn"],
+        [links]: ["isPublicReleaseAdmissionOn", "withinPublicReadDeadline"],
         [guest]: ["withinPublicReadDeadline"],
         "packages/api/src/donate/guest/giving-accepted.ts": [
           "withinPublicReadDeadline",

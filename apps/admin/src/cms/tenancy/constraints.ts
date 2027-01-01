@@ -98,6 +98,12 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
   },
   {
     table: "navigation",
+    name: "navigation_site_required_check",
+    kind: "check",
+    definition: "CHECK ((site_id IS NOT NULL))",
+  },
+  {
+    table: "navigation",
     name: "navigation_tenant_check",
     kind: "check",
     definition: tenantCheck("tenant"),
