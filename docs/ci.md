@@ -264,6 +264,32 @@ The local preflight has two profiles in one script
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                           |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                         |
 
+### Review the installed SQL after a migration replay
+
+A later migration can replace part of a function defined in an earlier one.
+To see the result, point `DATABASE_URL` at an empty local database prepared
+as for the migration job. Give each successful replay its own new directory
+outside the checkout. Its parent must already exist.
+
+```sh
+MIGRATION_ROUTINE_REPORT_DIR="$HOME/core-routines-before" node scripts/verify/supabase-migrations.mjs --hosted-defaults
+```
+
+Repeat on the candidate revision with another empty local database, the same
+PostgreSQL version and options, and `$HOME/core-routines-after`. Compare the
+two directories with `git diff --no-index -- "$HOME/core-routines-before" "$HOME/core-routines-after"`.
+An exit code of 1 means the files differ. Review changes in the definitions,
+owners and grants. Each filename includes a digest of the schema-qualified
+name and argument types, so overloads stay separate even when the database
+assigns different object IDs. The report covers functions and procedures in
+the schemas used by the release fingerprint and excludes extension members.
+It reads the catalog after the replay checks and before the demo seed and
+Payload migrations. Discard a report if the verifier exits unsuccessfully.
+
+Keep the files private. They contain the installed SQL for review only.
+Make changes through migrations. The report neither replaces the release
+fingerprint nor establishes which versions are in use on a hosted project.
+
 ### Measure the verification workflow
 
 Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a current checkout with Git and an authenticated GitHub CLI. It reads first-attempt PR gate results, opening-to-merge time, job start delays, completed browser rounds and catch-up merges. `--runs` sizes the job sample. Supply `--evidence-dir PATH` to also count builder handoffs in `handoffs/*.md` and recorded push waits in `tmp/push-logs/`, `tmp/pr*/` or `logs/`. Missing observations are reported separately. Git catch-up replays use temporary objects; only counts are printed.
