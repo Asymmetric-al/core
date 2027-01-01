@@ -1,20 +1,25 @@
 ## AL-2671 missionary named givers
 
-| Function                                                              | Security | EXECUTE grantees (exact)                |
-| --------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `private.worker_named_givers(uuid, uuid, uuid[])`                     | DEFINER  | `tenant_guard`, `postgres` (owner)      |
-| `private.worker_seen_donors(uuid, uuid, uuid[])`                      | DEFINER  | `tenant_guard`, `postgres` (owner)      |
-| `private.worker_monthly_support_lines(uuid, uuid)`                    | INVOKER  | `postgres` (owner)                      |
-| `public.missionary_supporters(integer, integer)`                      | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.missionary_supporter_names(uuid[])`                           | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.missionary_supporter_recent_gifts()`                          | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.missionary_supporter_gifts(uuid)`                             | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.missionary_supporter_summary(timestamp with time zone, date)` | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.missionary_supporter_monthly(uuid[])`                         | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.missionary_supporter_requests()`                              | DEFINER  | `postgres` (owner), `authenticated`     |
-| `tenant_guard.missionary_supporter_recurring(uuid, uuid[], integer)`  | DEFINER  | `authenticated`, `tenant_guard` (owner) |
-| `public.missionary_supporter_recurring(uuid, uuid[], integer)`        | INVOKER  | `authenticated`, `postgres` (owner)     |
-| `public.signed_in_giver_starts_unnamed(uuid, uuid, uuid)`             | INVOKER  | `postgres` (owner), `service_role`      |
+| Function                                                                                                    | Security | EXECUTE grantees (exact)                |
+| ----------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.worker_named_givers(uuid, uuid, uuid[])`                                                           | DEFINER  | `tenant_guard`, `postgres` (owner)      |
+| `private.worker_seen_donors(uuid, uuid, uuid[])`                                                            | DEFINER  | `tenant_guard`, `postgres` (owner)      |
+| `private.worker_monthly_support_lines(uuid, uuid)`                                                          | INVOKER  | `postgres` (owner)                      |
+| `public.missionary_supporters(integer, integer)`                                                            | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_names(uuid[])`                                                                 | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_recent_gifts()`                                                                | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_gifts(uuid)`                                                                   | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_summary(timestamp with time zone, date)`                                       | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_monthly(uuid[])`                                                               | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_supporter_requests()`                                                                    | DEFINER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.missionary_supporter_recurring(uuid, uuid[], integer)`                                        | DEFINER  | `authenticated`, `tenant_guard` (owner) |
+| `public.missionary_supporter_recurring(uuid, uuid[], integer)`                                              | INVOKER  | `authenticated`, `postgres` (owner)     |
+| `public.signed_in_giver_starts_unnamed(uuid, uuid, uuid)`                                                   | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.missionary_monthly_support(uuid[])`                                                                 | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_own_tasks()`                                                                             | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_removed_update_readers(uuid[])`                                                          | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_task_page(text, timestamptz, timestamptz, text, text, text, uuid, text, jsonb, integer)` | DEFINER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_partner_update_access(uuid, uuid, boolean)`                                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
 Migration `20270357366694_al2671_missionary_named_givers.sql` adds the first twelve, each with `SET search_path = ''` and revoked by name before any grant. The public readers resolve the caller through `private.require_caller_missionary_worker()`, and the recurring reader through `tenant_guard.begin_human_command`, so the organization and the worker never come from an argument. The seven public definers are on `AUTHENTICATED_DEFINERS`.
 

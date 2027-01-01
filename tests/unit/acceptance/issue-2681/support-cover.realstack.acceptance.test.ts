@@ -29,10 +29,17 @@ const FORWARD = "supabase/migrations/20270357366795_al1668_support_cover.sql";
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366795_al1668_support_cover.sql";
 
+const REFUSES_FIRST =
+  "supabase/migrations/20270357366811_al1668_cover_refuses_first.sql";
+
+const UNDO_REFUSES_FIRST =
+  "supabase/migrations/rollback_20270357366811_al1668_cover_refuses_first.sql";
+
 const LATER_MIGRATIONS = [
   "supabase/migrations/20270357366796_al1835_recorded_requests.sql",
   "supabase/migrations/20270357366797_al1835_validate_request_checks.sql",
   "supabase/migrations/20270357366798_al1668_unassigned_conversations.sql",
+  REFUSES_FIRST,
   "supabase/migrations/20270357366828_al1806_support_address_setup.sql",
   "supabase/migrations/20270357366829_al1806_support_address_registration.sql",
   "supabase/migrations/20270357366830_al1806_support_address_custody.sql",
@@ -824,6 +831,89 @@ describe.skipIf(!ADMIN_URL)(
           code: "P0002",
         });
         await expect(assignees(id)).resolves.toStrictEqual([]);
+      });
+    });
+
+    describe("an organization that was not entered", () => {
+      const JOINS = ["hashjoin", "mergejoin", "nestloop"];
+
+      const answers = async (tenant: string | null) => {
+        const codes: string[] = [];
+
+        for (const join of [null, ...JOINS]) {
+          for (const other of JOINS) {
+            await db.query(
+              `SET LOCAL enable_${other} = ${join === null || join === other ? "on" : "off"}`,
+            );
+          }
+
+          await db.query("SAVEPOINT asked");
+
+          try {
+            await db.query("SELECT private.support_cover($1, false)", [tenant]);
+            codes.push("answered");
+          } catch (error) {
+            codes.push(error instanceof Error ? error.message : "unknown");
+          }
+
+          await db.query("ROLLBACK TO asked");
+        }
+
+        return codes;
+      };
+
+      it.each([
+        ["no organization", null],
+        ["another organization", randomUUID()],
+      ])("is refused under every plan: %s", async (_name, tenant) => {
+        await db.query("BEGIN");
+
+        try {
+          await db.query(
+            "SELECT pg_catalog.set_config('app.current_tenant_id', $1, true)",
+            [desk.tenant],
+          );
+          await expect(answers(tenant)).resolves.toStrictEqual(
+            [null, ...JOINS].map(() => "tenant_guard: tenant mismatch"),
+          );
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+
+      it("is the only thing the repair changes: down gives the first text back, once, and up again the same function", async () => {
+        const cover = async () =>
+          await rowsOf(
+            `SELECT pg_catalog.pg_get_functiondef(p.oid) AS text, p.proowner::regrole::text AS owner, p.proacl::text AS rights
+               FROM pg_catalog.pg_proc AS p
+              WHERE p.pronamespace = 'private'::regnamespace AND p.proname = 'support_cover'`,
+          );
+
+        const repaired = await cover();
+        expect(repaired).toHaveLength(1);
+        await db.query("BEGIN");
+
+        try {
+          await db.query(migrationBody(UNDO_REFUSES_FIRST));
+          const first = await cover();
+          expect(first).toMatchObject([
+            { owner: repaired[0]?.owner, rights: repaired[0]?.rights },
+          ]);
+          expect(migrationBody(FORWARD)).toContain(
+            /AS \$function\$([\s\S]*)\$function\$/u.exec(
+              readText(first[0]?.text),
+            )?.[1],
+          );
+          await db.query("SAVEPOINT undone");
+          await expect(
+            db.query(migrationBody(UNDO_REFUSES_FIRST)),
+          ).rejects.toMatchObject({ code: "55000" });
+          await db.query("ROLLBACK TO undone");
+          await db.query(migrationBody(REFUSES_FIRST));
+          await expect(cover()).resolves.toStrictEqual(repaired);
+        } finally {
+          await db.query("ROLLBACK");
+        }
       });
     });
 
