@@ -734,13 +734,32 @@ test("a field error in a kept creation replaces the refusal before it", async ()
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+const newerVersion = () =>
+  Response.json({ errors: [{ message: "Reload it." }] }, { status: 409 });
+
+test("a refused correction of a new menu counts as answered once it meets a newer version", async () => {
+  openDocument(<NewMenu />);
+  await refuseUnconfirmedMenu();
+  keepFormOpen();
+  underlyingFetch.mockResolvedValueOnce(confirmed());
+  await answerNext(changedWebsite(), () => submitMenu("Changed"));
+  closeDialog();
+  expect(screen.getByRole("status")).toBeTruthy();
+
+  await answerNext(newerVersion(), () => submitMenu("Changed"));
+  expect(screen.queryByRole("status")).toBeNull();
+
+  const corrections = underlyingFetch.mock.calls.slice(-2);
+
+  for (const [input, init] of corrections) {
+    const { method, url } = new Request(input, init);
+    expect(method).toBe("PATCH");
+    expect(new URL(url).pathname).toBe(`/web-studio/api/navigation/${ID}`);
+  }
+});
+
 test.each([
-  [
-    "somebody else’s newer change",
-    async () =>
-      Response.json({ errors: [{ message: "Reload it." }] }, { status: 409 }),
-    0,
-  ],
+  ["somebody else’s newer change", async () => newerVersion(), 0],
   [
     "no answer",
     async () => {
