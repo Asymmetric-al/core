@@ -30,6 +30,9 @@ const TRANSACTIONAL_FILES = [
   "20270357366856_al1141_people_receipts_in_the_command_log.sql",
   "20270357366857_al1195_expense_card_findings.sql",
   "20270357366858_al1806_mail_ends.sql",
+  "20270357366916_al1148_support_cycle_close.sql",
+  "20270357366917_al1144_gifts_at_the_start.sql",
+  "20270357366919_al1150_field_account_integrity.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =
@@ -52,3 +55,17 @@ export const undoing = (files: readonly string[]) =>
 
 export const newestFirst = (...lists: readonly (readonly string[])[]) =>
   [...new Set(lists.flat())].toSorted().toReversed();
+
+const VALIDATED_BY: ReadonlyMap<string, string> = new Map([
+  [
+    "20270357366917_al1144_gifts_at_the_start.sql",
+    "20270357366918_al1144_validate_gift_work_reason.sql",
+  ],
+]);
+
+export const redoing = (files: readonly string[]) =>
+  files.flatMap((name) => {
+    const validation = VALIDATED_BY.get(name);
+
+    return validation ? [name, validation] : [name];
+  });

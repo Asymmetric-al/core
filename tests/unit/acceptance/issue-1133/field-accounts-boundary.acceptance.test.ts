@@ -63,6 +63,9 @@ const SOURCES_MIGRATION =
 const EXPENSES_MIGRATION =
   "supabase/migrations/20270357366768_al1184_expense_program.sql";
 
+const CLOSE_MIGRATION =
+  "supabase/migrations/20270357366916_al1148_support_cycle_close.sql";
+
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 const sourcesOf = (folder: string) =>
@@ -360,6 +363,121 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     );
   });
 
+  it("names the database functions of AL-1149 in their own part of the service alone", () => {
+    const cycles = `${API}/cycles`;
+    const pages = "apps/admin/app/api/admin/field-accounts/cycles";
+
+    expect(
+      filesNaming(
+        "read_field_account_(cycles|close)|close_field_account_cycle|choose_field_account_cadence",
+      ),
+    ).toStrictEqual([
+      `${cycles}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(cycles).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual([
+      "read_field_account_cycles",
+      "read_field_account_close",
+      "close_field_account_cycle",
+      "choose_field_account_cadence",
+    ]);
+    expect(sourcesOf(cycles).match(/\.rpc\(/gu)).toHaveLength(4);
+    expect(sourcesOf(cycles)).not.toContain(".from(");
+
+    for (const [route, words] of [
+      ["route.ts", 'export { GET } from "@asym/api/field-accounts/cycles";'],
+      [
+        "statements/route.ts",
+        'export { GET } from "@asym/api/field-accounts/cycles/statements";',
+      ],
+      [
+        "close/route.ts",
+        'export { POST } from "@asym/api/field-accounts/cycles/close";',
+      ],
+      [
+        "cadence/route.ts",
+        'export { POST } from "@asym/api/field-accounts/cycles/cadence";',
+      ],
+    ] as const) {
+      expect(read(`${pages}/${route}`).trim()).toBe(words);
+    }
+  });
+
+  it("closes a support cycle by adding its own records and the audit alone, with no change to a gift, a balance or the books and no call to a provider", () => {
+    const migration = read(CLOSE_MIGRATION).replaceAll(/^\s*--.*$/gmu, "");
+
+    expect(
+      new Set(
+        [
+          ...migration.matchAll(
+            /\b(INSERT INTO|UPDATE|DELETE FROM|MERGE INTO)\s+((?:public|private|authz|platform)\.[a-z_]+)/gu,
+          ),
+        ].map(([, change, table]) => `${change} ${table}`),
+      ),
+    ).toStrictEqual(
+      new Set([
+        "INSERT INTO private.field_account_ingestion",
+        "INSERT INTO private.field_account_cadences",
+        "INSERT INTO private.field_account_closes",
+        "INSERT INTO private.field_account_close_lines",
+        "INSERT INTO private.field_account_close_items",
+        "INSERT INTO private.field_account_assessment_determinations",
+        "INSERT INTO public.audit_logs",
+      ]),
+    );
+    expect(migration).not.toMatch(
+      /process_field_account_gift|private\.(?:accounting|native|bank)_|quickbooks|xero|net\.http|inngest|resend/iu,
+    );
+    expect(sourcesOf(`${API}/cycles`)).not.toMatch(
+      /stripe|quickbooks|xero|fetch\(|inngest|resend/iu,
+    );
+  });
+
+  it("names the database functions of AL-1150 in their own part of the service alone, those of staff apart from those of the job", () => {
+    const checks = `${API}/checks`;
+    const pages = "apps/admin/app/api/admin/field-accounts/checks";
+
+    expect(filesNaming("(read|repair)_field_account_integrity")).toStrictEqual([
+      `${checks}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      filesNaming(
+        "due_field_account_integrity|[^_]check_field_account_integrity",
+      ),
+    ).toStrictEqual([
+      `${checks}/worker.ts`,
+      `${API}/gift-recovery.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(checks).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual([
+      "read_field_account_integrity",
+      "repair_field_account_integrity_case",
+    ]);
+    expect(sourcesOf(checks).match(/\.rpc\(/gu)).toHaveLength(2);
+    expect(sourcesOf(checks)).not.toMatch(
+      /\.from\(|stripe|quickbooks|xero|fetch\(|inngest|resend/iu,
+    );
+
+    for (const [route, words] of [
+      ["route.ts", 'export { GET } from "@asym/api/field-accounts/checks";'],
+      [
+        "repair/route.ts",
+        'export { POST } from "@asym/api/field-accounts/checks/repair";',
+      ],
+    ] as const) {
+      expect(read(`${pages}/${route}`).trim()).toBe(words);
+    }
+  });
+
   it("sets up expenses without a gift, a Field Account, an accounting record or a support assignment's lock", () => {
     const migration = read(EXPENSES_MIGRATION);
 
@@ -611,6 +729,17 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
         "@asym/api/field-accounts/reimbursements/answer",
         "@asym/api/money",
       ]),
+    );
+    expect(
+      new Set(sourcesOf(`${PAGE}/cycles`).match(/@asym\/api\/[a-z/-]+/gu)),
+    ).toStrictEqual(
+      new Set(["@asym/api/field-accounts/cycles/answer", "@asym/api/money"]),
+    );
+  });
+
+  it("never says on the account checks page that money can be spent, was paid out or is reconciled, and promises no time", () => {
+    expect(sourcesOf(`${PAGE}/checks`)).not.toMatch(
+      /\bavailable\b|withdraw|\bpayable\b|\bpaid\b|\bposted\b|reconciled|\bcomplete\b|\bwithin (?:an?|\d+)\b|\bhours?\b|\bminutes\b/iu,
     );
   });
 

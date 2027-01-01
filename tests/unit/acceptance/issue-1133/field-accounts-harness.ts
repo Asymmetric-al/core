@@ -291,6 +291,65 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_field_account_cycles: {
+    sql: `SELECT public.read_field_account_cycles(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_before => $4) AS r`,
+    names: ["p_tenant_id", "p_legal_entity_id", "p_currency", "p_before"],
+  },
+  read_field_account_close: {
+    sql: `SELECT public.read_field_account_close(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_number => $4,
+            p_after => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_currency",
+      "p_number",
+      "p_after",
+    ],
+  },
+  close_field_account_cycle: {
+    sql: `SELECT public.close_field_account_cycle(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_number => $4,
+            p_reviewed_sha256 => $5, p_command_id => $6, p_correlation_id => $7) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_currency",
+      "p_number",
+      "p_reviewed_sha256",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  choose_field_account_cadence: {
+    sql: `SELECT public.choose_field_account_cadence(
+            p_tenant_id => $1, p_cadence => $2, p_expected_version => $3,
+            p_command_id => $4, p_correlation_id => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_cadence",
+      "p_expected_version",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  read_field_account_integrity: {
+    sql: "SELECT public.read_field_account_integrity(p_tenant_id => $1, p_list => $2, p_before => $3) AS r",
+    names: ["p_tenant_id", "p_list", "p_before"],
+  },
+  repair_field_account_integrity_case: {
+    sql: `SELECT public.repair_field_account_integrity_case(
+            p_tenant_id => $1, p_case_id => $2, p_expected_version => $3,
+            p_command_id => $4, p_correlation_id => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_case_id",
+      "p_expected_version",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
 } as const;
 
 const fieldAccountCall = z.enum([
@@ -320,6 +379,12 @@ const fieldAccountCall = z.enum([
   "prepare_reimbursement_package",
   "release_reimbursement_package",
   "record_reimbursement_payment",
+  "read_field_account_cycles",
+  "read_field_account_close",
+  "close_field_account_cycle",
+  "choose_field_account_cadence",
+  "read_field_account_integrity",
+  "repair_field_account_integrity_case",
 ]);
 
 export async function callFieldAccounts(

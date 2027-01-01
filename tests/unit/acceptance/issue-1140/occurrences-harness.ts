@@ -18,6 +18,9 @@ export const OCCURRENCES_MIGRATION =
 
 export const LIVE_BALANCE_MIGRATION = "20270357366785_al1144_live_balance.sql";
 
+export const GIFTS_AT_THE_START_MIGRATION =
+  "20270357366917_al1144_gifts_at_the_start.sql";
+
 export const OCCURRENCES = "private.field_account_occurrences";
 
 export const ENTRIES = "private.field_account_entries";

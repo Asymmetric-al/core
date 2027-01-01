@@ -19,6 +19,12 @@ const UPDATES = "supabase/migrations/20270357366791_al1139_support_updates.sql";
 const LATE_REFUND =
   "supabase/migrations/20270357366807_al3702_late_refund_excess.sql";
 
+const CLOSE =
+  "supabase/migrations/20270357366916_al1148_support_cycle_close.sql";
+
+const START =
+  "supabase/migrations/20270357366917_al1144_gifts_at_the_start.sql";
+
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";
 
@@ -54,43 +60,116 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
     "field_accounts_started_at",
     "field_account_(occurrences|entries|coverage|assessment_policies)",
   ])(
-    "keeps %s private to occurrence, settlement, the scoped publication reader, the check for a waiting notice and the dates of a late refund",
+    "keeps %s private to occurrence, settlement, publication, notices, the close and gifts at the start",
     (pattern) => {
       expect(filesNaming(pattern, "supabase")).toStrictEqual([
         MIGRATION,
         SETTLEMENT,
-        ...(pattern.startsWith("append_") ? [] : [PUBLICATION, UPDATES]),
-        ...(pattern.startsWith("field_account_") ? [LATE_REFUND] : []),
+        ...(pattern.startsWith("append_")
+          ? []
+          : [
+              PUBLICATION,
+              UPDATES,
+              ...(pattern.startsWith("field_account_") ? [LATE_REFUND] : []),
+              CLOSE,
+              START,
+              "supabase/migrations/20270357366919_al1150_field_account_integrity.sql",
+            ]),
         ROLLBACK,
         ...(pattern.startsWith("field_account_")
           ? [
               "supabase/migrations/rollback_20270357366785_al1144_live_balance.sql",
               "supabase/migrations/rollback_20270357366807_al3702_late_refund_excess.sql",
+              "supabase/migrations/rollback_20270357366916_al1148_support_cycle_close.sql",
             ]
           : []),
+        ...(pattern.startsWith("append_")
+          ? []
+          : [
+              "supabase/migrations/rollback_20270357366917_al1144_gifts_at_the_start.sql",
+            ]),
       ]);
       expect(filesNaming(pattern, "apps", "packages")).toStrictEqual([]);
     },
   );
 
-  it("publishes without creating an entry or changing the start boundary", () => {
+  it.each([PUBLICATION, START])(
+    "creates no entry and changes no start boundary in %s",
+    (file) => {
+      expect(readFileSync(path.resolve(ROOT, file), "utf-8")).not.toMatch(
+        /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
+      );
+    },
+  );
+
+  it("asks for the live balance once when it publishes", () => {
     const sql = readFileSync(path.resolve(ROOT, PUBLICATION), "utf-8");
+    expect(sql.match(/private\.field_account_live_balance\(/gu)).toHaveLength(
+      1,
+    );
+  });
+
+  it("closes a cycle in its own tables: no occurrence, gift or start is written, and accounting is not asked", () => {
+    const sql = readFileSync(path.resolve(ROOT, CLOSE), "utf-8").replaceAll(
+      /^\s*--.*$/gmu,
+      "",
+    );
+
+    expect(
+      new Set(
+        [
+          ...sql.matchAll(
+            /(?:INSERT INTO|UPDATE(?= [a-z])|DELETE FROM) ([a-z_.]+)/gu,
+          ),
+        ].map(([, table]) => table),
+      ),
+    ).toStrictEqual(
+      new Set([
+        "private.field_account_ingestion",
+        "private.field_account_close_items",
+        "private.field_account_close_lines",
+        "private.field_account_assessment_determinations",
+        "private.field_account_closes",
+        "private.field_account_cadences",
+        "public.audit_logs",
+      ]),
+    );
     expect(sql).not.toMatch(
-      /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
+      /private\.(?:accounting_|native_)|append_field_account_occurrence|process_field_account_gift|FUNCTION private\.field_accounts_started_at|workflow_dispatch|pg_net|net\.http/iu,
     );
     expect(sql.match(/private\.field_account_live_balance\(/gu)).toHaveLength(
       1,
     );
   });
 
-  it("checks a waiting notice without creating an entry or changing the start boundary", () => {
-    expect(readFileSync(path.resolve(ROOT, UPDATES), "utf-8")).not.toMatch(
-      /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
-    );
+  it("starts no cycle: an entity without a verified opening has no answer to go on from", () => {
+    const sql = readFileSync(path.resolve(ROOT, CLOSE), "utf-8");
+
+    for (const [name, nothing] of [
+      [
+        "field_account_opening",
+        "SELECT NULL::TEXT, NULL::DATE, NULL::BIGINT, NULL::UUID, NULL::TEXT WHERE FALSE;",
+      ],
+      [
+        "field_account_opening_positions",
+        "SELECT NULL::UUID, NULL::BIGINT WHERE FALSE;",
+      ],
+    ] as const) {
+      const start = sql.indexOf(`CREATE FUNCTION private.${name}(`);
+      expect(sql.slice(start, sql.indexOf("\n$$;", start))).toContain(
+        `AS $$\n  ${nothing}`,
+      );
+    }
   });
 
   it("reads the dates of a late refund without creating an entry or changing the start boundary", () => {
     expect(readFileSync(path.resolve(ROOT, LATE_REFUND), "utf-8")).not.toMatch(
+      /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
+    );
+  });
+
+  it("checks a waiting notice without creating an entry or changing the start boundary", () => {
+    expect(readFileSync(path.resolve(ROOT, UPDATES), "utf-8")).not.toMatch(
       /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_(?:occurrences|entries|coverage)|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
     );
   });
