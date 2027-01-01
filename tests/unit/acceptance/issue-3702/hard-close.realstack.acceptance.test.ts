@@ -300,6 +300,21 @@ describe.skipIf(!ADMIN_URL)("AL-3702: a month closes for good", () => {
       });
 
       for (const extra of [
+        {
+          p_attestation: {
+            confirmed: CONFIRMED,
+            cards: [],
+            cards_text: "I checked different accounts.",
+          },
+        },
+        { p_attestation: { confirmed: [], cards: [], cards_text: NO_CARDS } },
+        {
+          p_attestation: {
+            confirmed: CONFIRMED.slice(1),
+            cards: [],
+            cards_text: NO_CARDS,
+          },
+        },
         { p_reason: "Something else." },
         { p_period_start: SECOND },
         { p_view_sha256: "1".repeat(64) },

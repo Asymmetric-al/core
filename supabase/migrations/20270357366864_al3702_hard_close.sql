@@ -325,7 +325,7 @@ BEGIN
           WHERE g.gift_date < o.opening_date AND g.created_at < o.decided_at)
        AND NOT g.recorded_outside_asym
        AND (b.livemode IS NOT FALSE
-            OR (private.accounting_environment() IN ('disposable', 'shared')) IS TRUE)
+            OR (SELECT private.accounting_environment() IN ('disposable', 'shared')) IS TRUE)
        AND NOT EXISTS (
          SELECT 1 FROM private.accounting_posting_intents AS i
           WHERE i.tenant_id = g.tenant_id
@@ -478,100 +478,107 @@ BEGIN
      AND p.legal_entity_id = p_legal_entity_id
      AND p.preparation = p_native_preparation;
 
-  SELECT CASE WHEN c.found = 0 THEN 'clear' ELSE 'open' END, c.found, NULL::BIGINT,
-         CASE WHEN c.found = 0 THEN '[]'::JSONB ELSE COALESCE((
-           SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-                    'kind', 'gift_change', 'id', w.id, 'date', w.gift_date, 'what', w.what)
-                    ORDER BY w.gift_date, w.id)
-             FROM (
-               SELECT DISTINCT ON (g.gift_date, g.id) g.id, g.gift_date, h.what
-                 FROM (
-                   SELECT l.posted_gift_id AS id, 'refund' AS what
-                     FROM public.posted_gift_entries AS l
-                    WHERE l.tenant_id = p_tenant_id
-                      AND l.legal_entity_id = p_legal_entity_id
-                      AND l.entry_kind IN ('refund_reversal', 'refund_reinstatement')
-                      AND NOT EXISTS (
-                        SELECT 1 FROM private.accounting_posting_intents AS b
-                         WHERE b.tenant_id = l.tenant_id
-                           AND b.posted_gift_id = l.posted_gift_id
-                           AND b.source_fact_id = private.accounting_refund_fact_id(
-                             l.posted_gift_id, l.source_key, l.entry_kind))
-                      AND NOT (l.created_at < v_approved
-                               AND (private.gift_change_happened_at(l) AT TIME ZONE v_zone)::DATE < v_opening)
-                    GROUP BY l.posted_gift_id
-                   HAVING pg_catalog.sum(l.amount_delta_cents) <> 0
-                    UNION ALL
-                   SELECT s.posted_gift_id, 'dispute'
-                     FROM private.accounting_dispute_steps_not_booked(
-                            p_tenant_id, p_legal_entity_id, p_native_preparation) AS s
-                    UNION ALL
-                   -- A loss that has no kept step. The list can't show it, but it lowered its gift.
-                   SELECT l.posted_gift_id, 'dispute'
-                     FROM public.posted_gift_entries AS l
-                     JOIN public.posted_gifts AS g
-                       ON g.tenant_id = l.tenant_id AND g.id = l.posted_gift_id
-                    WHERE l.tenant_id = p_tenant_id
-                      AND l.legal_entity_id = p_legal_entity_id
-                      AND l.entry_kind IN ('dispute_reversal', 'dispute_reinstatement')
-                      AND NOT EXISTS (
-                        SELECT 1
-                          FROM public.gift_disputes AS d
-                          JOIN private.gift_dispute_steps AS s
-                            ON s.tenant_id = d.tenant_id AND s.gift_dispute_id = d.id AND s.kind = 'lost'
-                         WHERE d.tenant_id = l.tenant_id
-                           AND d.donation_id = g.donation_id
-                           AND d.dispute_id = pg_catalog.split_part(l.source_key, '/', 1))
-                      AND NOT (l.created_at < v_approved
-                               AND (private.gift_change_happened_at(l) AT TIME ZONE v_zone)::DATE < v_opening)
-                    GROUP BY l.posted_gift_id
-                   HAVING pg_catalog.sum(l.amount_delta_cents) <> 0
-                    UNION ALL
-                   SELECT l.posted_gift_id,
-                          CASE WHEN pg_catalog.bool_or(l.entry_kind IN ('void', 'write_off'))
-                                 THEN 'void'
-                               ELSE 'correction' END
-                     FROM public.posted_gift_entries AS l
-                    WHERE l.tenant_id = p_tenant_id
-                      AND l.legal_entity_id = p_legal_entity_id
-                    GROUP BY l.posted_gift_id
-                   HAVING pg_catalog.bool_or(l.entry_kind IN ('void', 'write_off', 'correction_delta'))
-                    UNION ALL
-                   SELECT s.posted_gift_id, 'correction'
-                     FROM public.posted_gift_successors AS s
-                    WHERE s.tenant_id = p_tenant_id AND s.action <> 'anonymity_correction'
-                    UNION ALL
-                   SELECT f.posted_gift_id, 'correction'
-                     FROM public.contribution_dating_facts AS f
-                    WHERE f.tenant_id = p_tenant_id AND f.revision > 1
-                 ) AS h
-                 JOIN public.posted_gifts AS g
-                   ON g.tenant_id = p_tenant_id AND g.id = h.id
-                 LEFT JOIN public.payment_account_bindings AS b
-                   ON b.tenant_id = g.tenant_id AND b.id = g.payment_account_binding_id
-                WHERE g.legal_entity_id = p_legal_entity_id
-                  AND NOT g.recorded_outside_asym
-                  AND (b.livemode IS NOT FALSE
-                       OR (private.accounting_environment() IN ('disposable', 'shared')) IS TRUE)
-                  AND ((h.what IN ('refund', 'dispute') AND g.gift_date < v_opening) OR EXISTS (
-                    SELECT 1
-                      FROM private.accounting_posting_intents AS i
-                      JOIN private.accounting_entries AS e
-                        ON e.tenant_id = i.tenant_id AND e.posting_intent_id = i.id
-                     WHERE i.tenant_id = p_tenant_id
-                       AND i.posted_gift_id = g.id
-                       AND i.source_event = 'gift_posted'
-                       AND e.legal_entity_id = p_legal_entity_id
-                       AND e.native_preparation = p_native_preparation
-                       AND e.entry_date < (p_month + INTERVAL '1 month')::DATE))
-                GROUP BY g.id, g.gift_date, h.what
-                ORDER BY g.gift_date, g.id, h.what
-                LIMIT 20
-             ) AS w), '[]'::JSONB) END
+  -- Count and name the same gifts. A return next month cannot cancel this month's
+  -- refund here. A missing provider date still needs attention.
+  WITH changed AS (
+    SELECT DISTINCT ON (g.gift_date, g.id) g.id, g.gift_date, h.what
+      FROM (
+        SELECT l.posted_gift_id AS id, 'refund' AS what
+          FROM public.posted_gift_entries AS l
+         WHERE l.tenant_id = p_tenant_id
+           AND l.legal_entity_id = p_legal_entity_id
+           AND l.entry_kind IN ('refund_reversal', 'refund_reinstatement')
+           AND NOT EXISTS (
+             SELECT 1 FROM private.accounting_posting_intents AS b
+              WHERE b.tenant_id = l.tenant_id
+                AND b.posted_gift_id = l.posted_gift_id
+                AND b.source_fact_id = private.accounting_refund_fact_id(
+                  l.posted_gift_id, l.source_key, l.entry_kind))
+           AND ((private.gift_change_happened_at(l) AT TIME ZONE v_zone)::DATE
+              >= (p_month + INTERVAL '1 month')::DATE) IS NOT TRUE
+           AND NOT (l.created_at < v_approved
+                    AND (private.gift_change_happened_at(l) AT TIME ZONE v_zone)::DATE < v_opening)
+         GROUP BY l.posted_gift_id
+        HAVING pg_catalog.sum(l.amount_delta_cents) <> 0
+         UNION ALL
+        SELECT s.posted_gift_id, 'dispute'
+          FROM private.accounting_dispute_steps_not_booked(
+                 p_tenant_id, p_legal_entity_id, p_native_preparation) AS s
+        WHERE s.happened_on < (p_month + INTERVAL '1 month')::DATE
+         UNION ALL
+        -- A loss that has no kept step. The list can't show it, but it lowered its gift.
+        SELECT l.posted_gift_id, 'dispute'
+          FROM public.posted_gift_entries AS l
+          JOIN public.posted_gifts AS g
+            ON g.tenant_id = l.tenant_id AND g.id = l.posted_gift_id
+         WHERE l.tenant_id = p_tenant_id
+           AND l.legal_entity_id = p_legal_entity_id
+           AND l.entry_kind IN ('dispute_reversal', 'dispute_reinstatement')
+           AND NOT EXISTS (
+             SELECT 1
+               FROM public.gift_disputes AS d
+               JOIN private.gift_dispute_steps AS s
+                 ON s.tenant_id = d.tenant_id AND s.gift_dispute_id = d.id AND s.kind = 'lost'
+              WHERE d.tenant_id = l.tenant_id
+                AND d.donation_id = g.donation_id
+                AND d.dispute_id = pg_catalog.split_part(l.source_key, '/', 1))
+           AND ((private.gift_change_happened_at(l) AT TIME ZONE v_zone)::DATE
+              >= (p_month + INTERVAL '1 month')::DATE) IS NOT TRUE
+           AND NOT (l.created_at < v_approved
+                    AND (private.gift_change_happened_at(l) AT TIME ZONE v_zone)::DATE < v_opening)
+         GROUP BY l.posted_gift_id
+        HAVING pg_catalog.sum(l.amount_delta_cents) <> 0
+         UNION ALL
+        SELECT l.posted_gift_id,
+               CASE WHEN pg_catalog.bool_or(l.entry_kind IN ('void', 'write_off'))
+                      THEN 'void'
+                    ELSE 'correction' END
+          FROM public.posted_gift_entries AS l
+         WHERE l.tenant_id = p_tenant_id
+           AND l.legal_entity_id = p_legal_entity_id
+         GROUP BY l.posted_gift_id
+        HAVING pg_catalog.bool_or(l.entry_kind IN ('void', 'write_off', 'correction_delta'))
+         UNION ALL
+        SELECT s.posted_gift_id, 'correction'
+          FROM public.posted_gift_successors AS s
+         WHERE s.tenant_id = p_tenant_id AND s.action <> 'anonymity_correction'
+         UNION ALL
+        SELECT f.posted_gift_id, 'correction'
+          FROM public.contribution_dating_facts AS f
+         WHERE f.tenant_id = p_tenant_id AND f.revision > 1
+      ) AS h
+      JOIN public.posted_gifts AS g
+        ON g.tenant_id = p_tenant_id AND g.id = h.id
+      LEFT JOIN public.payment_account_bindings AS b
+        ON b.tenant_id = g.tenant_id AND b.id = g.payment_account_binding_id
+     WHERE g.legal_entity_id = p_legal_entity_id
+       AND NOT g.recorded_outside_asym
+       AND (b.livemode IS NOT FALSE
+            OR (SELECT private.accounting_environment() IN ('disposable', 'shared')) IS TRUE)
+       AND ((h.what IN ('refund', 'dispute') AND g.gift_date < v_opening) OR EXISTS (
+         SELECT 1
+           FROM private.accounting_posting_intents AS i
+           JOIN private.accounting_entries AS e
+             ON e.tenant_id = i.tenant_id AND e.posting_intent_id = i.id
+          WHERE i.tenant_id = p_tenant_id
+            AND i.posted_gift_id = g.id
+            AND i.source_event = 'gift_posted'
+            AND e.legal_entity_id = p_legal_entity_id
+            AND e.native_preparation = p_native_preparation
+            AND e.entry_date < (p_month + INTERVAL '1 month')::DATE))
+     GROUP BY g.id, g.gift_date, h.what
+     ORDER BY g.gift_date, g.id, h.what
+  ), numbered AS (
+    SELECT c.*, pg_catalog.row_number() OVER (ORDER BY c.gift_date, c.id) AS place
+      FROM changed AS c
+  )
+  SELECT CASE WHEN pg_catalog.count(*) = 0 THEN 'clear' ELSE 'open' END,
+         pg_catalog.count(*), NULL::BIGINT,
+         COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+           'kind', 'gift_change', 'id', w.id, 'date', w.gift_date, 'what', w.what)
+           ORDER BY w.place) FILTER (WHERE w.place <= 20), '[]'::JSONB)
     INTO state, v_count, amount, items
-    FROM private.accounting_posted_gifts_changed(
-      p_tenant_id, p_legal_entity_id, p_native_preparation,
-      (p_month + INTERVAL '1 month')::DATE) AS c(found);
+    FROM numbered AS w;
 END;
 $$;
 
@@ -580,7 +587,7 @@ REVOKE ALL ON FUNCTION private.close_gift_changes(UUID, UUID, BIGINT, DATE)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.close_gift_changes(UUID, UUID, BIGINT, DATE) TO tenant_guard;
 COMMENT ON FUNCTION private.close_gift_changes(UUID, UUID, BIGINT, DATE) IS
-  'The gifts of the books whose refund, dispute, correction or void the books do not hold. private.accounting_posted_gifts_changed counts them, so what a later change books leaves the count there; the list names at most 20 (AL-3702).';
+  'The gifts of the books whose refund, dispute, correction or void the books do not hold. Each month counts only changes through its last day and names at most 20 gifts (AL-3702).';
 
 CREATE FUNCTION private.close_provider_messages(
   p_tenant_id UUID,
@@ -698,7 +705,7 @@ BEGIN
         ON g.tenant_id = d.tenant_id AND g.donation_id = d.donation_id
      WHERE g.recorded_outside_asym IS NOT TRUE
        AND (d.livemode
-            OR (private.accounting_environment() IN ('disposable', 'shared')) IS TRUE)
+            OR (SELECT private.accounting_environment() IN ('disposable', 'shared')) IS TRUE)
   )
   SELECT CASE WHEN pg_catalog.count(*) = 0 THEN 'clear' ELSE 'open' END,
          pg_catalog.count(*), pg_catalog.sum(c.cents)::BIGINT,
@@ -2188,6 +2195,10 @@ BEGIN
              AND r.native_preparation = v_change.native_preparation
              AND r.sequence = v_change.sequence
              AND r.content::JSONB #> '{cards,accounts}' = pg_catalog.to_jsonb(v_cards)
+             AND r.content::JSONB #>> '{cards,text}' = p_attestation ->> 'cards_text'
+             AND p_attestation -> 'confirmed' @> '"cards"'
+             AND p_attestation -> 'confirmed' @> pg_catalog.jsonb_path_query_array(
+               r.content::JSONB, '$.statements[*].code')
              AND r.content::JSONB ->> 'view_sha256' = p_view_sha256)) IS NOT TRUE THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'semantic_conflict');
     END IF;

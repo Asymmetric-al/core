@@ -4,6 +4,7 @@ import { EXCEPTION_NEEDS_AUTHORITY } from "@asym/api/admin/accounting/close-answ
 import type { BankEvidence } from "@asym/api/admin/accounting/reconciliation-answer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
 import { WaitsForCheck } from "../book-check";
@@ -156,13 +157,16 @@ function Accepting({
 
 export function AcceptEvidence({
   reconciliationId,
+  children,
 }: {
   reconciliationId: string;
+  children: (answer: BankEvidence | undefined) => ReactNode;
 }) {
   const { data, isError, refetch } = useEvidence(reconciliationId);
 
   return (
     <>
+      {children(data)}
       {isError ? (
         <ReadingFailed
           title="Whether this can be accepted couldn’t load"
@@ -170,7 +174,11 @@ export function AcceptEvidence({
           onRetry={() => runDetached(refetch())}
         />
       ) : null}
-      {data && data.closedMonth !== null ? (
+      {!isError &&
+      data &&
+      data.closedMonth !== null &&
+      data.found > 0 &&
+      data.found === data.items.length ? (
         <Accepting shown={data} closedMonth={data.closedMonth} />
       ) : null}
     </>

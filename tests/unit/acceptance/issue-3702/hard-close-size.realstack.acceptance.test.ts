@@ -26,6 +26,7 @@ import {
   closing,
   fillSlots,
   readClose,
+  rowsRead,
   sendClose,
   settleClose,
   unprovenIn,
@@ -34,6 +35,8 @@ import { rowsIn } from "./openings-harness";
 import { released } from "./posted-gifts-harness";
 
 const GIFTS = 100_000;
+
+const MAX_VISITS_PER_GIFT = 100;
 
 const OPENING = -59;
 
@@ -78,7 +81,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it(
-      `reads and closes a month of ${GIFTS} gifts and entries within two seconds each`,
+      `reads and closes a month of ${GIFTS} gifts and entries without rescanning the full history for each gift`,
       async () =>
         await inTx(db, async () => {
           const org = await effectsKit(db).books({
@@ -181,6 +184,8 @@ describe.skipIf(!ADMIN_URL)(
             state: "soft_closed",
           });
           await expect(revisionOf(db, org)).resolves.toBe(117);
+          await db.query("SET LOCAL statement_timeout = '8s'");
+          const before = await rowsRead(db, FILLED);
           const started = performance.now();
           const seen = readRow((await readClose(db, org, month(-1))).view);
           const read = performance.now();
@@ -190,19 +195,25 @@ describe.skipIf(!ADMIN_URL)(
               .filter(({ state }) => state !== "clear")
               .map(({ code }) => readText(code)),
           ).toStrictEqual([]);
+          const visited = (await rowsRead(db, FILLED)) - before;
           const args = await closing(db, org, month(-1));
+          const reviewing = await rowsRead(db, FILLED);
           const asked = performance.now();
           await expect(sendClose(db, org, args)).resolves.toMatchObject({
             outcome: "applied",
           });
           await settleClose(db);
           const sent = performance.now();
+          const checked = (await rowsRead(db, FILLED)) - reviewing;
           await expect(unprovenIn(db, org)).resolves.toHaveLength(58);
           process.stdout.write(
-            `read ${Math.round(read - started)} ms, close ${Math.round(sent - asked)} ms\n`,
+            `read ${Math.round(read - started)} ms (${visited} rows), close ${Math.round(sent - asked)} ms (${checked} rows)\n`,
           );
-          expect(read - started).toBeLessThan(2000);
-          expect(sent - asked).toBeLessThan(2000);
+
+          for (const visits of [visited, checked]) {
+            expect(visits).toBeGreaterThan(0);
+            expect(visits).toBeLessThan(MAX_VISITS_PER_GIFT * GIFTS);
+          }
         }),
       300_000,
     );

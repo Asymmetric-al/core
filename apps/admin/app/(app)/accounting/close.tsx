@@ -24,6 +24,7 @@ import {
   itemWords,
   onlyBanksLeft,
   openBanks,
+  placeFor,
   pointsLeft,
   stillOpen,
   yearEndWords,
@@ -56,8 +57,8 @@ const mayAcceptNow = (close: AccountingClose) =>
   canBeAccepted(close) &&
   onlyBanksLeft(close);
 
-function PlaceLink({ code }: { code: CloseCode }) {
-  const { place } = CLOSE_WORDS[code];
+function PlaceLink({ finding }: { finding: CloseFinding }) {
+  const place = placeFor(finding);
 
   if (place?.section) {
     return <FieldLink id={SECTIONS[place.section]} message={place.label} />;
@@ -190,7 +191,7 @@ function Findings({ close }: { close: AccountingClose }) {
                 <Items finding={finding} />
               )}
               <p>
-                <PlaceLink code={finding.code} />
+                <PlaceLink finding={finding} />
               </p>
             </li>
           ))}

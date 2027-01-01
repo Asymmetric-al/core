@@ -140,10 +140,24 @@ describe("AL-3702: bank evidence that changed after a month closed for good", ()
   it("keeps the reason when the evidence changed again, and sends the new change", async () => {
     const view = await written();
     answers.write = refused("stale", EVIDENCE_CHANGED_AGAIN);
-    answers.evidence = evidence({ changesSha256: "d".repeat(64), found: 2 });
+    answers.evidence = evidence({
+      changesSha256: "d".repeat(64),
+      found: 2,
+      items: [
+        ...EVIDENCE.items,
+        {
+          observationId: "second",
+          change: "added",
+          date: "2026-02-07",
+          amountCents: 7123,
+          description: "Replacement",
+        },
+      ],
+    });
     click(view, ACCEPT);
     await view.findByText(EVIDENCE_CHANGED_AGAIN);
     expect(view.getByLabelText(WHY)).toHaveProperty("value", REASON);
+    expect(view.getByText(/Replacement/u).textContent).toContain("$71.23");
     answers.write = saved;
     click(view, ACCEPT);
     await waitFor(() => {

@@ -1,10 +1,9 @@
 -- AL-3702 for books in Asym (native fund accounting, task 3.4): bank accounts in the close of a
 -- month, exceptions that a person accepts, and the end of a year.
 --
--- 1. private.close_bank_accounts(...) now answers. It asks for every account with the role bank
---    that has a line up to the end of the month or belongs to a bank account, and each must be
---    reconciled through the last day (private.account_reconciled_through_month). Reconciliations
---    follow each other without a gap from the opening, so that also proves every month before.
+-- 1. A bank account must be reconciled through month end. A retired account without a link
+--    stops counting when its balance is zero. The review covers the rows of every changed
+--    reconciliation the close can accept, including rows removed since the statement.
 -- 2. An accepted exception belongs to one account in one month and is part of the close: a
 --    person with accounting.manage_setup and accounting.confirm_policy gives a reason for each
 --    account that isn't reconciled, or whose bank evidence changed. The record of the close
@@ -17,15 +16,10 @@
 --    larger of its differences, added up over the statements and accounts, must not be above the
 --    amount. Unmatched rows count without signs so that two equal and opposite rows never
 --    hide a difference. What is unknown never fits. The record names the version of the policy.
--- 4. Bank evidence that changes after the close. The statement can't be reopened while its month
---    is closed, and every later one waited for it. Now there are two ways: reopen the month and
---    put the statement right, or accept the change with a reason
---    (tenant_guard.accept_bank_evidence_change). private.bank_evidence_exceptions keeps exactly
---    which bank rows were gone or new, so a change that comes later isn't accepted. While every
---    change of a statement is accepted, the later ones no longer wait for it
---    (private.changed_bank_reconciliations). The statement itself stays shown as changed, its
---    own month asks again when it closes again, and so does the last month of that fiscal year.
---    An exception for changed evidence in the close itself is kept there too, with its reason.
+-- 4. After a close, reopen the month to correct the statement or accept its changed rows
+--    with a reason. private.bank_evidence_exceptions keeps the rows that were gone or new.
+--    Later reconciliations can then finish. The statement still shows the change. Its own
+--    month asks again at the next close, and so does the last month of that fiscal year.
 -- 5. A year needs no act and no closing entry: it is closed when its twelve months are.
 --
 -- Not here: card accounts and their statements (group 11). A person attests to card debt.
@@ -142,8 +136,7 @@ AS $$
        AND r.bank_account_id = p_bank_account_id
        AND r.state = 'finished'
      ORDER BY r.id, x.sequence DESC
-  ),
-  change AS MATERIALIZED (
+  ), change AS MATERIALIZED (
     SELECT c.reconciliation_id, c.observation_id, c.change
       FROM private.bank_evidence_changes(p_tenant_id, p_bank_account_id) AS c
      WHERE EXISTS (SELECT 1 FROM accepted)
@@ -207,7 +200,7 @@ RETURNS TABLE (
   reconciled_through DATE,
   reconciliation_id UUID,
   difference BIGINT,
-  may_accept BOOLEAN
+  may_accept BOOLEAN, changes_sha256 TEXT
 )
 LANGUAGE sql
 STABLE
@@ -224,9 +217,10 @@ AS $$
      WHERE p.tenant_id = p_tenant_id
        AND p.legal_entity_id = p_legal_entity_id
        AND p.preparation = p_native_preparation
-  ),
-  account AS MATERIALIZED (
-    SELECT a.account_id, a.number, k.bank_account_id, s.status
+  ), account AS MATERIALIZED (
+    SELECT a.account_id, a.number, k.bank_account_id,
+           CASE WHEN k.bank_account_id IS NULL AND a.retired_at IS NOT NULL
+                THEN 'account_retired' ELSE s.status END AS status
       FROM private.accounting_accounts AS a
      CROSS JOIN LATERAL (
        SELECT private.bank_account_of_ledger(p_tenant_id, a.account_id) AS bank_account_id
@@ -244,9 +238,10 @@ AS $$
              ON e.tenant_id = l.tenant_id AND e.id = l.entry_id
           WHERE l.tenant_id = p_tenant_id
             AND l.account_id = a.account_id
-            AND e.entry_date < (p_month + INTERVAL '1 month')::DATE))
-  ),
-  covering AS MATERIALIZED (
+            AND e.entry_date < (p_month + INTERVAL '1 month')::DATE
+         HAVING pg_catalog.count(*) > 0 AND (a.retired_at IS NULL
+           OR pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) <> 0)))
+  ), covering AS MATERIALIZED (
     SELECT a.account_id, pg_catalog.min(r.number) AS number
       FROM account AS a
       JOIN private.bank_reconciliations AS r
@@ -255,8 +250,7 @@ AS $$
        AND r.state <> 'dropped'
       JOIN book AS b ON r.end_date >= b.ends
      GROUP BY a.account_id
-  ),
-  statement AS MATERIALIZED (
+  ), statement AS MATERIALIZED (
     SELECT a.account_id, r.id, r.number, r.end_date,
            r.state = 'working' OR (
              COALESCE(c.evidence_changed, FALSE)
@@ -282,9 +276,8 @@ AS $$
          CROSS JOIN LATERAL private.bank_evidence_accepted(
            p_tenant_id, n.bank_account_id) AS d
       ) AS x ON x.reconciliation_id = r.id
-  ),
-  stand AS MATERIALIZED (
-    SELECT a.account_id, a.number, v.number AS covers, o.number AS opens, o.id AS first_id,
+  ), stand AS MATERIALIZED (
+    SELECT a.account_id, a.number, a.bank_account_id, v.number AS covers, o.number AS opens, o.id AS first_id,
            CASE WHEN a.status = 'reconciled' AND o.number <= v.number
              THEN 'evidence_changed' ELSE a.status END AS status
       FROM account AS a
@@ -296,9 +289,16 @@ AS $$
          ORDER BY s.number
          LIMIT 1
       ) AS o ON TRUE
-  ),
-  known AS MATERIALIZED (
+  ), known AS MATERIALIZED (
     SELECT n.account_id, n.number, n.status,
+           (SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+                     pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.reconciliation_id,
+                       c.observation_id, c.change) ORDER BY s.number, c.observation_id)::TEXT,
+                     'UTF8')), 'hex')
+              FROM private.bank_evidence_changes(p_tenant_id, n.bank_account_id) AS c
+              JOIN statement AS s ON s.id = c.reconciliation_id
+             WHERE s.account_id = n.account_id AND (n.covers IS NULL OR s.number <= n.covers)
+           ) AS changes_sha256,
            (SELECT pg_catalog.max(s.end_date) FROM statement AS s
              WHERE s.account_id = n.account_id AND (n.opens IS NULL OR s.number < n.opens)
            ) AS reconciled_through,
@@ -322,7 +322,7 @@ AS $$
            AND (NOT b.closes_year OR COALESCE((
              SELECT pg_catalog.bool_and(o.difference IS NOT NULL)
                     AND pg_catalog.sum(o.difference) <= e.amount
-               FROM known AS o), FALSE))
+               FROM known AS o), FALSE)), k.changes_sha256
     FROM known AS k
    CROSS JOIN book AS b
    CROSS JOIN private.close_year_end_exception(p_tenant_id, p_legal_entity_id) AS e;
@@ -401,8 +401,7 @@ AS $$
        AND named.id = p_reconciliation_id
        AND s.starts_on <= p_until
        AND c.changes <> '[]'::JSONB
-  ),
-  added AS (
+  ), added AS (
     INSERT INTO private.bank_evidence_exceptions (
       tenant_id, reconciliation_id, sequence, revision, changes, reason, accepted_at,
       accepted_by, accepted_by_assignment_id, command_id
@@ -415,8 +414,7 @@ AS $$
            p_ctx.assignment_id, p_command_id
       FROM changed AS c
     RETURNING reconciliation_id, sequence, revision, changes
-  ),
-  told AS (
+  ), told AS (
     INSERT INTO public.audit_logs (
       tenant_id, user_id, action, resource_type, resource_id, details
     )
@@ -460,9 +458,9 @@ BEGIN
        $old$         pg_catalog.count(DISTINCT b.group_id) FILTER (WHERE NOT b.counts) AS broken
 $old$,
        $new$         pg_catalog.count(DISTINCT b.group_id) FILTER (WHERE NOT b.counts) AS broken,
-         -- Without signs, so that two lines nobody matched never even each other out.
+         -- Count new unmatched rows and withdrawn matches, each without its sign.
          COALESCE(pg_catalog.sum(pg_catalog.abs(b.amount))
-           FILTER (WHERE b.counts AND b.group_id IS NULL), 0)::BIGINT AS unmatched
+           FILTER (WHERE b.counts = (b.group_id IS NULL)), 0)::BIGINT AS unmatched
 $new$),
       ('private.bank_reconciliation_figures(uuid,uuid)',
        $old$    'matches_broken', v_bank.broken,
@@ -514,7 +512,7 @@ $old$,
                  'account_id', b.account_id, 'status', b.status,
                  'reconciled_through', b.reconciled_through,
                  'reconciliation_id', b.reconciliation_id, 'difference', b.difference,
-                 'may_accept', b.may_accept)
+                 'changes_sha256', b.changes_sha256, 'may_accept', b.may_accept)
                ORDER BY b.number COLLATE "C", b.account_id), '[]'::JSONB)
         FROM private.close_bank_account_states(
           p_tenant_id, p_legal_entity_id, p_native_preparation, p_month) AS b),
@@ -758,9 +756,9 @@ BEGIN
       SELECT COALESCE(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
                  'observation_id', o.observation_id, 'change', o.change,
-                 'date', o.bank_date, 'amount', o.amount) ORDER BY o.place), '[]'::JSONB)
+                 'date', o.bank_date, 'amount', o.amount, 'description', o.description) ORDER BY o.place), '[]'::JSONB)
         FROM (
-          SELECT n.observation_id, n.bank_date, k.item ->> 'change' AS change,
+          SELECT n.observation_id, n.bank_date, n.description, k.item ->> 'change' AS change,
                  CASE n.direction WHEN 'money_in' THEN n.amount_minor ELSE -n.amount_minor END
                    AS amount,
                  pg_catalog.row_number() OVER (
@@ -769,8 +767,7 @@ BEGIN
             JOIN private.bank_evidence_observations AS n
               ON n.tenant_id = v_ctx.tenant_id
              AND n.observation_id = (k.item ->> 'observation_id')::UUID
-        ) AS o
-       WHERE o.place <= 20),
+        ) AS o),
     'exceptions', (
       SELECT COALESCE(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(

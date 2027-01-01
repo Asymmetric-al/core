@@ -369,6 +369,7 @@ export const bankEvidenceSchema = z.object({
   mayAccept: z.boolean(),
   isAccepted: z.boolean(),
   changesSha256: z.string(),
+  items: reconciliationSchema.shape.evidenceChanges,
   found: count,
   exceptions: z.array(
     z.object({

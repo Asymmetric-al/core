@@ -351,6 +351,7 @@ describe.skipIf(!ADMIN_URL)(
           mayAccept: true,
           isAccepted: false,
           found: 2,
+          items: [{ change: "added" }, { change: "added" }],
           exceptions: [],
         });
 

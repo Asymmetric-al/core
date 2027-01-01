@@ -517,6 +517,7 @@ export const bankEvidenceRow = z
     may_accept: z.boolean(),
     is_accepted: z.boolean(),
     changes_sha256: z.string(),
+    items: z.array(evidenceChangeRow),
     found: z.number(),
     exceptions: z.array(
       z
@@ -547,6 +548,7 @@ export const bankEvidenceRow = z
     mayAccept: row.may_accept,
     isAccepted: row.is_accepted,
     changesSha256: row.changes_sha256,
+    items: row.items,
     found: row.found,
     exceptions: row.exceptions,
   }))

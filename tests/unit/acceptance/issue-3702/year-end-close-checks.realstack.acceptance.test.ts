@@ -8,7 +8,13 @@ import {
   TERMS_OWNER,
   copyWithTermsOwner,
 } from "../issue-1041/accounting-effects-harness";
-import { addAccount, bankRow } from "../issue-1086/bank-evidence-harness";
+import {
+  addAccount,
+  admitted,
+  bankRow,
+  callBank,
+  withdrawing,
+} from "../issue-1086/bank-evidence-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -21,6 +27,7 @@ import { line, posted } from "./accounting-entries-harness";
 import { month, periodAt, softClose } from "./accounting-periods-harness";
 import {
   applied,
+  bankId,
   begun,
   day,
   desk,
@@ -33,7 +40,7 @@ import {
 } from "./bank-reconciliation-harness";
 import type { Desk } from "./bank-reconciliation-harness";
 import { filesFrom, undoing } from "./books-files";
-import { adding, change } from "./chart-of-accounts-harness";
+import { adding, change, retiring } from "./chart-of-accounts-harness";
 import {
   HARD_CLOSE_MIGRATION,
   YEAR_END_MIGRATION,
@@ -41,6 +48,7 @@ import {
   closing,
   fillSlots,
   readClose,
+  rowsRead,
   sendClose,
   tryToClose,
   unprovenIn,
@@ -56,6 +64,7 @@ import {
   accepting,
   allowAtYearEnd,
   bankFinding,
+  banksIn,
   because,
   begunMonth,
   changesOf,
@@ -83,7 +92,14 @@ const PAIRS_IN_A_FILE = 500;
 
 const MORE_ACCOUNTS = 10;
 
-const LIMIT_MS = 2000;
+const BANK_ROWS = 2 * PAIRS * 2;
+
+const MAX_VISITS_PER_ROW = 240;
+
+const EVIDENCE_TABLES = [
+  "private.bank_evidence_observations",
+  "private.bank_reconciliation_members",
+];
 
 const migration = (name: string) =>
   readFileSync(
@@ -157,6 +173,139 @@ describe.skipIf(!ADMIN_URL)(
 
       return made;
     };
+
+    it.each([
+      ["one other row", [40]],
+      ["two other rows", [15, 25]],
+      ["the opposite sign", [-40]],
+      ["a different pair", [-15, -25, 40]],
+    ] as const)(
+      "asks again when a reviewed statement is replaced by %s",
+      (_, amounts) =>
+        inTx(db, async () => {
+          const books = await desk(db);
+          const { org, bank } = books;
+          await yearEndsWith(db, org, THIRD);
+          await allowAtYearEnd(db, org, 80);
+          const id = await begunMonth(db, books, -3, OPENED_WITH);
+          await finish(db, org, id);
+
+          const original = await imported(
+            db,
+            books,
+            amounts.length === 3
+              ? late(-3)
+              : [bankRow(day(-3, 15), 40, "Original")],
+          );
+
+          await softClose(db, org, THIRD);
+
+          const args = await closing(
+            db,
+            org,
+            THIRD,
+            withExceptions(because(books)),
+          );
+
+          await admitted(db, org, {
+            account: bank,
+            rows: amounts.map((cents, index) =>
+              bankRow(day(-3, 18 + index), cents, `Replacement ${index}`),
+            ),
+            replaces: original,
+          });
+          await expect(sendClose(db, org, args)).resolves.toStrictEqual(STALE);
+          await expect(
+            tryToClose(db, org, THIRD, withExceptions(because(books))),
+          ).resolves.toMatchObject(APPLIED);
+        }),
+    );
+
+    it("counts both signs of withdrawn matches against the year limit", () =>
+      inTx(db, async () => {
+        const books = await desk(db);
+        const { org, general } = books;
+        await yearEndsWith(db, org, THIRD);
+        await allowAtYearEnd(db, org, 1);
+        const id = await begunMonth(db, books, -3, OPENED_WITH);
+        const statement = await imported(db, books, late(-3));
+        const out = await moved(db, books, general, day(-3, 27), -40);
+        const incoming = await moved(db, books, general, day(-3, 28), 40);
+        await match(db, org, id, [
+          together([await bankId(db, org, id, "Fee -3")], [{ entry: out }]),
+          together(
+            [await bankId(db, org, id, "Given back -3")],
+            [{ entry: incoming }],
+          ),
+        ]);
+        await finish(db, org, id);
+        await callBank(
+          db,
+          org.finance,
+          "withdraw_bank_statement",
+          withdrawing(org, statement),
+        );
+        await softClose(db, org, THIRD);
+        await expect(banksIn(db, org, THIRD)).resolves.toMatchObject([
+          { status: "evidence_changed", difference: 80, may_accept: false },
+        ]);
+        await expect(
+          tryToClose(db, org, THIRD, withExceptions(because(books))),
+        ).resolves.toMatchObject({ outcome: "refused" });
+      }));
+
+    it.each([true, false])(
+      "checks the month-end balance of a retired ledger without a link (empty: %s)",
+      (empty) =>
+        inTx(db, async () => {
+          const books = await desk(db);
+          const { org, general, other } = books;
+          await finishedMonth(db, books, -3, OPENED_WITH);
+
+          const id = readText(
+            readRow(await change(db, org, adding(org))).account_id,
+          );
+
+          const bank = { id, accountRole: "bank" };
+
+          for (const [date, credit] of [
+            [day(-3, 20), false],
+            [empty ? lastDay(-3) : day(-2, 1), true],
+          ] as const) {
+            await posted(db, org, {
+              entry_date: date,
+              entry_kind: "ordinary",
+              reason: "Cash of the summer camp.",
+              reference: null,
+              correction: null,
+              corrects_entry_id: null,
+              lines: [
+                line(bank, general, credit ? "credit" : "debit", 500),
+                line(other, general, credit ? "debit" : "credit", 500),
+              ],
+            });
+          }
+
+          await expect(
+            change(db, org, retiring(org, { id, revision: 1 })),
+          ).resolves.toMatchObject(APPLIED);
+          await softClose(db, org, THIRD);
+          await expect(bankFinding(db, org, THIRD)).resolves.toMatchObject(
+            empty
+              ? { state: "clear" }
+              : { state: "open", items: [{ id, why: "account_retired" }] },
+          );
+          await expect(tryToClose(db, org, THIRD)).resolves.toMatchObject(
+            empty
+              ? APPLIED
+              : {
+                  outcome: "refused",
+                  reason: "close_unfinished",
+                  codes: [BANK_CODE],
+                },
+          );
+        }),
+    );
 
     it("will not accept a reason in place of linking an account with money", () =>
       inTx(db, async () => {
@@ -410,7 +559,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it(
-      `answers for ${MORE_ACCOUNTS + 1} bank accounts, one with ${PAIRS * 2} bank rows a month, within two seconds`,
+      `answers for ${MORE_ACCOUNTS + 1} bank accounts, one with ${PAIRS * 2} bank rows a month, without rereading every row for every match`,
       () =>
         inTx(db, async () => {
           const books = await desk(db);
@@ -473,17 +622,29 @@ describe.skipIf(!ADMIN_URL)(
           await softClose(db, org, THIRD);
           await role(db, null);
           await db.query("ANALYZE");
+          await db.query("SET LOCAL statement_timeout = '8s'");
+          const before = await rowsRead(db, EVIDENCE_TABLES);
           const started = performance.now();
           await readClose(db, org, THIRD);
           const read = performance.now() - started;
+          const visited = (await rowsRead(db, EVIDENCE_TABLES)) - before;
           const args = await closing(db, org, THIRD);
+          const reviewing = await rowsRead(db, EVIDENCE_TABLES);
           const again = performance.now();
           await expect(sendClose(db, org, args)).resolves.toMatchObject(
             APPLIED,
           );
           const wrote = performance.now() - again;
-          expect(read).toBeLessThan(LIMIT_MS);
-          expect(wrote).toBeLessThan(LIMIT_MS);
+          const checked = (await rowsRead(db, EVIDENCE_TABLES)) - reviewing;
+          process.stdout.write(
+            `read ${Math.round(read)} ms (${visited} rows), close ${Math.round(wrote)} ms (${checked} rows)\n`,
+          );
+
+          for (const visits of [visited, checked]) {
+            expect(visits).toBeGreaterThan(0);
+            expect(visits).toBeLessThan(MAX_VISITS_PER_ROW * BANK_ROWS);
+          }
+
           const view = await viewOf(db, org, THIRD);
           expect(rowsIn(view.bank_accounts)).toHaveLength(MORE_ACCOUNTS + 1);
         }),

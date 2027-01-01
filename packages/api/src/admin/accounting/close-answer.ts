@@ -78,6 +78,7 @@ export const BANK_STATUSES = [
   "reconciled",
   "not_reconciled",
   "account_not_linked",
+  "account_retired",
   "evidence_changed",
 ] as const;
 

@@ -323,8 +323,9 @@ const banks = (
       ...clear(code),
       state: "open",
       found: bankAccounts.length,
-      items: bankAccounts.map(({ accountId }) => ({
+      items: bankAccounts.map(({ accountId, status }) => ({
         ...item,
+        why: status,
         kind: "account",
         id: accountId,
         date: null,
@@ -589,6 +590,39 @@ describe("AL-3702: closing a month for good", () => {
       expect(todo.textContent).not.toContain("more");
     },
   );
+
+  it.each(["correction", "void"])(
+    "explains a %s without sending Finance to Refunds",
+    async (what) => {
+      answers.close = closeOf({
+        findings: findings({
+          ...gifts,
+          code: "gift_changes",
+          found: 1,
+          amountCents: null,
+          items: [{ ...item, kind: "gift_change", what }],
+        }),
+      });
+      const view = await open();
+      const todo = await view.findByRole("list", { name: "Still to do" });
+      expect(todo.textContent).toContain("Asym can’t record corrections yet");
+      expect(
+        within(todo).queryByRole("link", { name: "Go to Refunds" }),
+      ).toBeNull();
+    },
+  );
+
+  it("does not ask to link a retired bank account", async () => {
+    answers.close = closeOf(
+      banks([{ ...pettyCash, mayAccept: false, status: "account_retired" }]),
+    );
+    const view = await open();
+    const todo = await view.findByRole("list", { name: "Still to do" });
+    expect(todo.textContent).toContain("retired");
+    expect(todo.textContent).not.toContain("Link this account");
+    expect(todo.textContent).not.toContain("Go to Reconciliation");
+    expect(todo.textContent).toContain("Go to Entries");
+  });
 
   it("says why a dispute keeps the month open, and leads to it", async () => {
     const dispute = { ...item, kind: "dispute", state: null };

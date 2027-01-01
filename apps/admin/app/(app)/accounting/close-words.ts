@@ -53,6 +53,9 @@ const PERIOD_WORDS = new Map([
   ],
 ]);
 
+const isCorrection = ({ what }: CloseItem) =>
+  what === "void" || what === "correction";
+
 export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
   period: {
     open: (_, [first]) =>
@@ -81,8 +84,8 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
     place: { label: "Go to Releases", section: "releases" },
   },
   gift_changes: {
-    open: (found) =>
-      `${giftsInWords(found)} changed later, and these books don’t show it yet.`,
+    open: (found, items) =>
+      `${giftsInWords(found)} changed later, and these books don’t show it yet.${items.some(isCorrection) ? " Asym can’t record corrections yet." : ""}`,
     waits: "Refunds and other changes to gifts",
     done: "Every refund and other change to a gift is in these books.",
     place: { label: "Go to Refunds", section: "refunds" },
@@ -191,6 +194,25 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
     place: ENTRIES,
   },
 };
+
+export function placeFor({ code, items }: CloseFinding) {
+  if (
+    code === "gift_changes" &&
+    !items.some(({ what }) => what === "refund" || what === "dispute")
+  ) {
+    return null;
+  }
+
+  if (
+    isAboutBanks(code) &&
+    items.length > 0 &&
+    items.every(({ why }) => why === "account_retired")
+  ) {
+    return ENTRIES;
+  }
+
+  return CLOSE_WORDS[code].place;
+}
 
 const WAITS_FOR = new Map([
   ["earlier_expense", "Decide the rule for earlier expenses first."],
@@ -308,6 +330,10 @@ export function bankWords(
   { status, reconciledThrough, differenceCents }: CloseBankAccount,
   { dayName }: Names,
 ) {
+  if (status === "account_retired") {
+    return "This retired account still has a balance at month end. Check its entries to see when the balance reached zero.";
+  }
+
   if (status === "account_not_linked") {
     return "Link this account under “Bank reconciliation” and reconcile it before closing the month.";
   }
@@ -334,7 +360,7 @@ export function bankWords(
 }
 
 const isNotLinked = ({ status }: CloseBankAccount) =>
-  status === "account_not_linked";
+  status === "account_not_linked" || status === "account_retired";
 
 function reconcileFirst(banks: readonly CloseBankAccount[]) {
   if (banks.some(isNotLinked)) {

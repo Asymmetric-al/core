@@ -97,6 +97,19 @@ export async function callClose(
 
 type Place = Pick<Org, "tenant" | "entity" | "finance">;
 
+export async function rowsRead(db: Client, tables: string[]) {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    `SELECT COALESCE(sum(seq_tup_read + idx_tup_fetch), 0)::bigint AS visited
+       FROM pg_stat_xact_user_tables
+      WHERE relid = ANY($1::regclass[])`,
+    [tables],
+  );
+
+  return Number(readRow(rows[0]).visited);
+}
+
 export async function readClose(
   db: Client,
   org: Place,

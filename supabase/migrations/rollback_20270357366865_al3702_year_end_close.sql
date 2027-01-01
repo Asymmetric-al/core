@@ -181,7 +181,7 @@ $new$),
                  'account_id', b.account_id, 'status', b.status,
                  'reconciled_through', b.reconciled_through,
                  'reconciliation_id', b.reconciliation_id, 'difference', b.difference,
-                 'may_accept', b.may_accept)
+                 'changes_sha256', b.changes_sha256, 'may_accept', b.may_accept)
                ORDER BY b.number COLLATE "C", b.account_id), '[]'::JSONB)
         FROM private.close_bank_account_states(
           p_tenant_id, p_legal_entity_id, p_native_preparation, p_month) AS b),
@@ -212,9 +212,9 @@ $old$,
 $new$),
       ('private.bank_reconciliation_figures(uuid,uuid)',
        $old$         pg_catalog.count(DISTINCT b.group_id) FILTER (WHERE NOT b.counts) AS broken,
-         -- Without signs, so that two lines nobody matched never even each other out.
+         -- Count new unmatched rows and withdrawn matches, each without its sign.
          COALESCE(pg_catalog.sum(pg_catalog.abs(b.amount))
-           FILTER (WHERE b.counts AND b.group_id IS NULL), 0)::BIGINT AS unmatched
+           FILTER (WHERE b.counts = (b.group_id IS NULL)), 0)::BIGINT AS unmatched
 $old$,
        $new$         pg_catalog.count(DISTINCT b.group_id) FILTER (WHERE NOT b.counts) AS broken
 $new$),

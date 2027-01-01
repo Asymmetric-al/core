@@ -286,6 +286,15 @@ export const EVIDENCE: BankEvidence = {
   mayAccept: false,
   isAccepted: false,
   changesSha256: "c".repeat(64),
+  items: [
+    {
+      observationId: DEPOSIT,
+      change: "gone",
+      date: "2026-02-05",
+      amountCents: 35_050,
+      description: "Deposit",
+    },
+  ],
   found: 1,
   exceptions: [],
 };
