@@ -550,6 +550,31 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(
         interrupted.filter((row) => row.version_title.startsWith("Save ")),
       ).toHaveLength(125);
+      const savedIds = interrupted.map((row) => row.id);
+
+      await save("Working again", true);
+      expect((await versions()).map((row) => row.id)).toEqual(
+        expect.arrayContaining(savedIds),
+      );
+
+      const hideRelease = `hide_release_${randomUUID().replaceAll("-", "")}`;
+
+      await s.admin.query(
+        `create policy ${hideRelease} on public.site_releases as restrictive for select
+         to authenticated using (doc_id <> '${pageId}'::uuid)`,
+      );
+
+      try {
+        await save("Save 126");
+        expect((await versions()).map((row) => row.id)).toEqual(
+          expect.arrayContaining(savedIds),
+        );
+      } finally {
+        await s.admin.query(
+          `drop policy ${hideRelease} on public.site_releases`,
+        );
+      }
+
       const hold = `cms.history_hold_${randomUUID().replaceAll("-", "")}`;
 
       await s.admin.query(
@@ -562,9 +587,9 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           [pageId],
         );
 
-        await save("Save 126");
+        await save("Save 127");
         const blocked = await versions();
-        expect(blocked[0]?.version_title).toBe("Save 126");
+        expect(blocked[0]?.version_title).toBe("Save 127");
         expect(blocked.some((row) => row.version_title === "Save 1")).toBe(
           true,
         );
@@ -581,8 +606,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         after.some((row) => row.version_title === "Before the handover"),
       ).toBe(true);
       expect(after.some((row) => row.id === versionId)).toBe(true);
-      expect(after.some((row) => row.version_title === "Save 26")).toBe(false);
-      expect(after.some((row) => row.version_title === "Save 27")).toBe(true);
+      expect(after.some((row) => row.version_title === "Save 27")).toBe(false);
+      expect(after.some((row) => row.version_title === "Save 28")).toBe(true);
 
       const history = await s.restAs(
         publisherA,
