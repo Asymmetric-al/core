@@ -24,6 +24,7 @@ import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { addressSetups, loadAddressSetup } from "./support-address-harness";
 import type { AddressSetupService } from "./support-address-harness";
 import { addressMail } from "./support-address-mail-harness";
+import type { Arrival } from "./support-address-mail-harness";
 import { addressOwners } from "./support-address-owners";
 import type { AddressOwners } from "./support-address-owners";
 import { supportDesks } from "./support-desk-harness";
@@ -674,6 +675,31 @@ describe.skipIf(!ADMIN_URL)(
           await expect(route(first)).resolves.toMatchObject({
             status: "routed",
           });
+          await expect(route(next)).resolves.toMatchObject({
+            status: "routed",
+          });
+          await expect(inboxOf(next)).resolves.toMatchObject([
+            { inbox: desk.inbox, linked: true },
+          ]);
+        },
+      );
+
+      it.each<[Arrival["files"], Arrival["files"]]>([
+        [1, 1],
+        [1, 2],
+        [0, 1],
+        [1, 0],
+        [0, "not listed"],
+        ["not listed", 0],
+      ])(
+        "never takes mail with files for a copy, because the files can differ: %s, then %s",
+        async (earlier, later) => {
+          const at = addressOf(desk.inbox);
+          const messageId = `<${randomUUID()}@scanner.example>`;
+          const first = await arrives({ at, messageId, files: earlier });
+          const next = await arrives({ at, messageId, files: later });
+          await route(first);
+
           await expect(route(next)).resolves.toMatchObject({
             status: "routed",
           });

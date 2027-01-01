@@ -279,14 +279,16 @@ AS $$
         JOIN public.email_inbound_messages AS i ON i.tenant_id = p_mail.tenant_id AND i.id = s.inbound_email_id
        WHERE c.inbox_id = p_inbox_id
          AND (i.from_email, i.subject, i.parsed_text, i.parsed_html)
-             IS NOT DISTINCT FROM (p_mail.from_email, p_mail.subject, p_mail.parsed_text, p_mail.parsed_html))
+             IS NOT DISTINCT FROM (p_mail.from_email, p_mail.subject, p_mail.parsed_text, p_mail.parsed_html)
+         AND i.attachment_retrieval_status = 'none' AND i.attachments_retrieved_at IS NOT NULL)
+      AND p_mail.attachment_retrieval_status = 'none' AND p_mail.attachments_retrieved_at IS NOT NULL
       AND pg_catalog.regexp_replace(
             pg_catalog.concat(p_mail.parsed_text, p_mail.parsed_html), '<[^>]*>|&nbsp;|\u00a0', '', 'g') ~ '[^[:space:]]'
     THEN 'copy'
   END;
 $$;
 COMMENT ON FUNCTION private.support_mail_repeats(public.email_inbound_messages, text) IS
-  'AL-1806: own_mail for our own reply that came back, copy for a message this inbox already has word for word, or NULL. A different message that uses the same Message-ID is not a repeat. Neither is mail without words: its files can differ, and nothing here knows them.';
+  'AL-1806: own_mail for our own reply that came back, copy for a message this inbox already has word for word, or NULL. A different message that uses the same Message-ID is not a repeat. Neither is mail without words, mail with files or mail whose files are not known: the files can differ, and nothing here compares them.';
 REVOKE ALL ON FUNCTION private.support_mail_repeats(public.email_inbound_messages, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.support_mail_repeats(public.email_inbound_messages, text) TO tenant_guard;

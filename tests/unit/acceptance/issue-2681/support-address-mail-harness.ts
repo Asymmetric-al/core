@@ -24,6 +24,7 @@ export type Arrival = {
   replyTo?: string[] | null;
   received?: Date;
   receiptKnown?: boolean;
+  files?: number | "not listed";
 };
 
 type Place = { owners: AddressOwners; tenant: string; domain: string };
@@ -50,6 +51,7 @@ export function addressMail(db: Client, place: () => Place) {
     replyTo = null,
     received = new Date(),
     receiptKnown = true,
+    files = 0,
   }: Arrival = {}) {
     const { owners, tenant } = place();
     const id = randomUUID();
@@ -57,9 +59,12 @@ export function addressMail(db: Client, place: () => Place) {
       `INSERT INTO public.email_inbound_messages
          (id, tenant_id, resend_email_id, from_email, subject, to_recipients, cc_recipients, parsed_text,
           parsed_html, message_id_header, in_reply_to_header, reply_to_addresses, received_at,
-          references_headers, body_retrieval_status, payload)
+          references_headers, body_retrieval_status, payload, attachment_count,
+          attachment_retrieval_status, attachments_retrieved_at, attachment_retrieval_attempts)
        VALUES ($1::uuid, $2, $1::uuid::text, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'available',
-               jsonb_build_object('subject', $4::text))`,
+               jsonb_build_object('subject', $4::text), COALESCE($14::integer, 0),
+               CASE WHEN $14 IS NULL THEN 'failed' WHEN $14 = 0 THEN 'none' ELSE 'available' END,
+               CASE WHEN $14 IS NOT NULL THEN now() END, 1)`,
       [
         id,
         tenant,
@@ -74,6 +79,7 @@ export function addressMail(db: Client, place: () => Place) {
         replyTo,
         received,
         references,
+        files === "not listed" ? null : files,
       ],
     );
 
