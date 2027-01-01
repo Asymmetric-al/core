@@ -316,6 +316,17 @@ const PSQL_NAMERS = {
       "Imports the shared local database address check for the rollback rehearsal.",
     lines: ['import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";'],
   },
+  "scripts/release/shared-development.mjs": {
+    reason:
+      "Uses the shared release runner and client version check for the separately gated development database.",
+    lines: [
+      'import { queryJson, runPsql } from "./lib/postgres.mjs";',
+      "requirePsql = requirePsqlForHostedRelease,",
+      "requirePsql();",
+      "requirePsqlForHostedRelease,",
+      "run = runPsql,",
+    ],
+  },
   "scripts/verify/field-policy-census.mjs": {
     reason: "runs its catalog query through runPsqlQuery, handing on PSQL_BIN",
     lines: [
