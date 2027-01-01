@@ -45,8 +45,8 @@ wants user data deleted within 30 days, except what law requires to be kept. So 
 both providers:
 
 - **Order.** Core stops at once, revokes the access, and then deletes the key. If the
-  provider cannot be reached, the sealed key stays only for the revocation, with a
-  fixed limit inside the 30 days.
+  provider cannot be reached, the sealed key stays only for the revocation, for 7
+  days at most.
 - **What goes within 30 days.** Names, lists and texts that came from the provider:
   company details, lists of accounts, classes and tracking, and texts read back.
 - **What stays.** The company's ID or its fingerprint, so that a reconnect can prove

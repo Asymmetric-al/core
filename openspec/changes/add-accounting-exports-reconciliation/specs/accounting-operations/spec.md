@@ -793,24 +793,24 @@ After a lost answer, Core MUST look for the entry before it sends anything again
 
 ### Requirement: QuickBooks Online Gets The Same Key After A Lost Answer
 
-Intuit does not say how long QuickBooks Online remembers a `requestid`. For a short set time after the first attempt, Core MUST repeat the same request with the same `requestid` when the lookup does not show the entry. After that time it MUST first look twice, with a pause between, and only then repeat the request with the same `requestid`.
+Intuit does not say how long QuickBooks Online remembers a `requestid`. For 10 minutes after the first attempt, Core MUST repeat the same request with the same `requestid` when the lookup does not show the entry. After that time it MUST first look twice, at least one minute apart, and only then repeat the request with the same `requestid`.
 
 #### Scenario: QuickBooks Online shows the entry late
 
-- GIVEN the set time has not passed, and the lookup does not show the entry
-  although QuickBooks Online has it
+- GIVEN the first attempt was 4 minutes ago, and the lookup does not show the
+  entry although QuickBooks Online has it
 - WHEN Core sends the same request with the same `requestid`
 - THEN QuickBooks Online returns the first answer and holds one entry
 
 #### Scenario: A worker resumes days later
 
-- GIVEN the set time has passed
+- GIVEN the first attempt was three days ago
 - WHEN the first of two lookups does not show the entry and the second does
 - THEN Core sends nothing and takes the entry if day, lines and amounts agree
 
 ### Requirement: Xero Gets The Old Key For Five Minutes Only
 
-Xero keeps an `Idempotency-Key` for 6 minutes. Core MUST repeat a request with the old key only up to 5 minutes after the first call. Later it MUST wait until the first attempt can no longer be running and look twice, with a pause between. Only then MAY it use a new key.
+Xero keeps an `Idempotency-Key` for 6 minutes. Core MUST repeat a request with the old key only up to 5 minutes after the first call. Later it MUST wait until the first attempt can no longer be running and look twice, at least one minute apart. Only then MAY it use a new key.
 
 #### Scenario: A lost answer is 3 minutes old
 
@@ -874,8 +874,8 @@ After a disconnect Core MUST revoke the access first and then delete the key. Wi
 - GIVEN staff disconnect, and the provider does not answer the revocation
 - WHEN Core tries again later
 - THEN the sealed key serves only the revocation and nothing else
-- AND the key is deleted after the revocation, or at a fixed limit inside the 30
-  days
+- AND the key is deleted after the revocation, or 7 days after the disconnect at
+  the latest
 
 #### Scenario: Thirty days have passed
 
