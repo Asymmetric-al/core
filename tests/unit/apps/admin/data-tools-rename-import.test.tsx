@@ -8,7 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { Activity } from "react";
+import { Activity, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -16,7 +16,10 @@ import { ImportPage } from "../../../../apps/admin/features/data-tools/import-pa
 import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
-import { PAGE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  COLUMN_WORDS,
+  PAGE_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -550,6 +553,32 @@ describe("#2566 the name of an import that can't be read any more", () => {
     await pass();
     expect(title().textContent).toBe(THEIR_NAME);
   });
+
+  it("is never the name of another import, not even for a moment", async () => {
+    const titles: (string | null | undefined)[] = [];
+
+    function Seen({ importId }: { importId: string }) {
+      useLayoutEffect(() => {
+        titles.push(document.querySelector("h2")?.textContent);
+      }, [importId]);
+
+      return null;
+    }
+
+    const both = (importId: string, name: string) => (
+      <>
+        {page(false, name, importId)}
+        <Seen importId={importId} />
+      </>
+    );
+
+    getQueryClient().clear();
+    const { rerender } = render(both(ID, OLD_NAME));
+    await pass();
+    rerender(both(OTHER_ID, OTHER_NAME));
+
+    expect(titles).toEqual([OLD_NAME, OTHER_NAME]);
+  });
 });
 
 describe("#2580 the name form when the import can't be read again", () => {
@@ -646,6 +675,47 @@ describe("#2580 the name form when the import can't be read again", () => {
     await readAgain();
     expect(alerts()).toContain(PAGE_WORDS.showsLatest);
   });
+
+  it.each(["during", "after"] as const)(
+    "goes on with the same change when no answer came and a newer name is read %s its tries",
+    async (when) => {
+      await open();
+      await press(button(RENAME));
+      server.on("POST name", () => {
+        server.on("GET", busy);
+
+        return refuse("changed_elsewhere");
+      });
+      await save(NEW_NAME);
+      await pass(8000);
+      server.on("POST name", busy);
+      await press(button("Save name"));
+
+      const reads = async () => {
+        server.shows(named(THEIR_NAME, 1));
+        await readAgain();
+      };
+
+      const tries = async () => {
+        await pass(8000);
+      };
+
+      const [first, second] =
+        when === "during" ? [reads, tries] : [tries, reads];
+
+      await first();
+      await second();
+      expect(title().textContent).toBe(THEIR_NAME);
+      expect(alerts().trim()).toBe(PAGE_WORDS.notKnown);
+      await press(button("Save name"));
+
+      const [refused, ...again] = sentNames();
+      expect(again).toHaveLength(5);
+      expect(new Set(again.map((sent) => JSON.stringify(sent))).size).toBe(1);
+      expect(again[0]).toMatchObject({ expectedVersion: 0, name: NEW_NAME });
+      expect(again[0]?.operationId).not.toBe(refused?.operationId);
+    },
+  );
 
   it("doesn't save over a later name than the one that was read after the refusal", async () => {
     await open();
@@ -819,7 +889,7 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
       expect(sentNames().at(-1)).toMatchObject({ expectedVersion: 1 });
     });
 
-    it.each(["access_refused", "sign_in_needed", "import_not_found"] as const)(
+    it.each(["access_refused", "import_not_found"] as const)(
       "keeps nothing of it after %s",
       async (code) => {
         await leaves(() => refuse(code));
@@ -828,26 +898,46 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
         expect(document.documentElement.outerHTML).not.toContain(NEW_NAME);
       },
     );
+
+    it("keeps what was typed, and says why it isn't saved, after the person was signed out", async () => {
+      await leaves(() => refuse("sign_in_needed"));
+
+      expect(field().value).toBe(NEW_NAME);
+      expect(alerts()).toEqual([SIGNED_OUT_BEFORE]);
+      await savesNow(0);
+    });
   });
 
-  it.each(["access_refused", "sign_in_needed", "import_not_found"] as const)(
+  const SIGNED_OUT_BEFORE = COLUMN_WORDS.signedOutBefore;
+
+  const closesBefore = async (code: OutcomeCode) => {
+    const reply = Promise.withResolvers<Response>();
+    server.on("POST name", async () => await reply.promise);
+    await open();
+    await press(button(RENAME));
+    await save(NEW_NAME);
+    cleanup();
+    reply.resolve(refuse(code));
+    await pass();
+    render(page(false, OLD_NAME));
+    await pass();
+    expect(title().textContent).toBe(OLD_NAME);
+  };
+
+  it.each(["access_refused", "import_not_found"] as const)(
     "isn't told on a page opened again after %s",
     async (code) => {
-      const reply = Promise.withResolvers<Response>();
-      server.on("POST name", async () => await reply.promise);
-      await open();
-      await press(button(RENAME));
-      await save(NEW_NAME);
-      cleanup();
-      reply.resolve(refuse(code));
-      await pass();
-      render(page(false, OLD_NAME));
-      await pass();
+      await closesBefore(code);
 
-      expect(title().textContent).toBe(OLD_NAME);
       expect(notice()).toBeNull();
     },
   );
+
+  it("is told on a page opened again after the person was signed out", async () => {
+    await closesBefore("sign_in_needed");
+
+    expect(notice()).not.toBeNull();
+  });
 
   it("says that the page shows the latest name only once it could be read", async () => {
     await open();
@@ -920,6 +1010,57 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
         expect(notice()).toBeNull();
       },
     );
+
+    it.each(["request_refused", "sign_in_needed"] as const)(
+      "is told on a page opened again when it was closed before the same person signed in after %s",
+      async (code) => {
+        const finish = await savesLater("sign_in_needed");
+        await finish(refuse(code));
+        cleanup();
+        server.shows(named(OLD_NAME, 0));
+        render(page(false, OLD_NAME));
+        await pass(1000);
+
+        expect(notice()).not.toBeNull();
+      },
+    );
+
+    it.each([
+      ["request_refused", OUTCOMES.request_refused.reason],
+      ["sign_in_needed", COLUMN_WORDS.signedOutBefore],
+    ] as const)(
+      "is told in its form, and not again on a page opened later, when the same person signs in there after %s",
+      async (code, reason) => {
+        const finish = await savesLater("sign_in_needed");
+        await finish(refuse(code));
+        await mayReadAgain();
+        expect(field().value).toBe(NEW_NAME);
+        expect(alerts()).toHaveLength(1);
+        expect(form().getByRole("alert").textContent).toContain(reason);
+        cleanup();
+        render(page(false, OLD_NAME));
+        await pass(1000);
+
+        expect(title().textContent).toBe(OLD_NAME);
+        expect(notice()).toBeNull();
+      },
+    );
+
+    it("is told on a page opened again when it stood in its form before the person was signed out", async () => {
+      server.on("POST name", () => refuse("request_refused"));
+      await open();
+      await press(button(RENAME));
+      await save(NEW_NAME);
+      expect(alerts()).toHaveLength(1);
+      server.on("GET", () => refuse("sign_in_needed"));
+      await readAgain();
+      cleanup();
+      server.shows(named(OLD_NAME, 0));
+      render(page(false, OLD_NAME));
+      await pass(1000);
+
+      expect(notice()).not.toBeNull();
+    });
 
     it("isn't announced on an import that can't be found any more", async () => {
       const finish = await savesLater("import_not_found");

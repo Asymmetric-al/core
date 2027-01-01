@@ -45,11 +45,9 @@ export function correctableColumns({
 export function useCorrectionDraft({
   importId,
   view,
-  clear,
 }: {
   importId: string;
   view: ImportAnswer | undefined;
-  clear: boolean;
 }) {
   const [draft, setDraft] = useState<Draft>();
   const [gone, setGone] = useState(0);
@@ -96,15 +94,13 @@ export function useCorrectionDraft({
     mappingVersion === draft.mappingVersion &&
     visible(draft.column);
 
-  if (draft && clear) {
-    setDraft(undefined);
-  } else if (draft && view !== undefined && !fits && !isChanging) {
+  if (draft && view !== undefined && !fits && !isChanging) {
     setDraft(undefined);
     setGone(gone + 1);
   }
 
   return {
-    draft: fits && !clear ? draft : undefined,
+    draft: fits ? draft : undefined,
     onTry: () => {
       isTrying.current = true;
     },

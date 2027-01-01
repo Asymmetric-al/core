@@ -5,6 +5,7 @@ import {
   tidyName,
 } from "@asym/api/admin/imports-migration/import-name";
 import {
+  COLUMN_WORDS,
   NAME_WORDS,
   PAGE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
@@ -25,8 +26,8 @@ import { importKey, isOutOfDate, renameImport } from "./import-api";
 import { nextTurn } from "./import-turns";
 import type { ImportRead } from "./import-turns";
 import { mayShow } from "./own-changes";
-import { latestShown, Problem, SubmitButton } from "./parts";
-import { isWithdrawn } from "./polling";
+import { latestShown, Notice, Problem, SubmitButton } from "./parts";
+import { isSignedOut, isWithdrawn } from "./polling";
 import { changeProblem, Content, useImportChange } from "./use-import-change";
 
 const problemOf = (name: string): string | undefined => {
@@ -194,13 +195,7 @@ export function ImportName({
     onOutOfDate: async (error) => {
       const from = nextTurn();
       await readAgain();
-      const latest = client.getQueryData<ImportRead>(queryKey);
-
-      const isOver =
-        latest !== undefined && latest.turn >= from
-          ? !latest.view.rename
-          : isWithdrawn(error);
-
+      const isOver = isWithdrawn(error) && !isSignedOut(error);
       const knownFrom = isOutOfDate(error) ? from : undefined;
 
       setDraft((written) =>
@@ -209,17 +204,20 @@ export function ImportName({
     },
   });
 
-  const problem =
-    view === undefined ? null : (
-      <Problem
-        error={change.error}
-        otherwise={changeProblem(change.error)}
-        nextStep={latestShown(
-          change.error,
-          !isBehind && draft?.version === version,
-        )}
-      />
-    );
+  const refusal = isSignedOut(change.error) ? (
+    <Notice title={COLUMN_WORDS.signedOutBefore} nextStep={undefined} />
+  ) : (
+    <Problem
+      error={change.error}
+      otherwise={changeProblem(change.error)}
+      nextStep={latestShown(
+        change.error,
+        !isBehind && draft?.version === version,
+      )}
+    />
+  );
+
+  const problem = view === undefined ? null : refusal;
 
   return (
     <div
@@ -267,6 +265,7 @@ export function ImportName({
             setDraft({ ...draft, text });
           }}
           onSave={(given) => {
+            setDraft({ ...draft, knownFrom: undefined });
             change.mutate({
               same: `name/${draft.version}`,
               content: new Content(given),

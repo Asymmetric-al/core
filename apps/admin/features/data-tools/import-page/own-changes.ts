@@ -76,6 +76,9 @@ export const keepAccess = (
 export const mayShow = (client: QueryClient, importId: string): boolean =>
   known(client, importId).access === "open";
 
+export const isAway = (client: QueryClient, importId: string): boolean =>
+  known(client, importId).access === "signed_out";
+
 const keepLost = (
   client: QueryClient,
   importId: string,
@@ -88,21 +91,41 @@ const keepLost = (
   }
 };
 
-const takeBack = (
+const areOpen = (
   client: QueryClient,
   importId: string,
   ids: readonly string[],
 ): boolean => {
   const { lost } = known(client, importId);
-  const isOpen = ids.every((id) => lost.some((each) => each.id === id));
+
+  return ids.every((id) => lost.some((each) => each.id === id));
+};
+
+const takeBack = (
+  client: QueryClient,
+  importId: string,
+  ids: readonly string[],
+): boolean => {
+  const isOpen = areOpen(client, importId, ids);
 
   if (isOpen) {
     keep(client, importId, {
-      lost: lost.filter(({ id }) => !ids.includes(id)),
+      lost: known(client, importId).lost.filter(({ id }) => !ids.includes(id)),
     });
   }
 
   return isOpen;
+};
+
+export const tellAbove = (
+  client: QueryClient,
+  importId: string,
+  isConfirm = false,
+): string => {
+  const id = crypto.randomUUID();
+  keepLost(client, importId, { id, isConfirm });
+
+  return id;
 };
 
 export const forgetLost = (client: QueryClient, importId: string) => {
@@ -112,39 +135,36 @@ export const forgetLost = (client: QueryClient, importId: string) => {
 interface Place {
   readonly isThere?: boolean;
   readonly comesBack?: boolean;
-  readonly outlastsSession?: boolean;
   readonly hasUnsaved?: () => boolean;
+  readonly isConfirm?: () => boolean;
   readonly letGo: () => void;
 }
 
 export function useLostChanges(
   importId: string | undefined,
-  {
-    isThere = true,
-    comesBack = true,
-    outlastsSession = false,
-    hasUnsaved,
-    letGo,
-  }: Place,
+  { isThere = true, comesBack = true, hasUnsaved, isConfirm, letGo }: Place,
 ) {
   const client = useQueryClient();
   const isLeft = useRef(false);
   const own = useRef<readonly string[]>([]);
 
-  const isShown = () => importId === undefined || mayShow(client, importId);
-
-  const lose = (isConfirm = false) => {
-    if (importId === undefined || !(isLeft.current || isShown())) {
+  const lose = (isOfConfirm = false) => {
+    if (importId === undefined) {
       return;
     }
 
-    const id = crypto.randomUUID();
-    keepLost(client, importId, { id, isConfirm });
+    const id = tellAbove(client, importId, isOfConfirm);
 
     if (isLeft.current) {
       own.current = [...own.current, id];
     }
   };
+
+  const mayComeBack = useCallback(
+    (): boolean =>
+      importId === undefined || areOpen(client, importId, own.current),
+    [client, importId],
+  );
 
   const settle = useCallback((): boolean => {
     const ids = own.current;
@@ -158,8 +178,15 @@ export function useLostChanges(
   }, [client, comesBack, importId]);
 
   const comeBack = (): boolean => {
-    if (!isThere || !isLeft.current) {
+    if (!isLeft.current) {
       return true;
+    }
+
+    if (!isThere) {
+      own.current = [];
+      letGo();
+
+      return false;
     }
 
     isLeft.current = false;
@@ -178,9 +205,7 @@ export function useLostChanges(
     isLeft.current = true;
 
     if (hasUnsaved?.() === true) {
-      if (outlastsSession || isShown()) {
-        lose();
-      }
+      lose(isConfirm?.());
 
       if (!comesBack) {
         letGo();
@@ -189,7 +214,9 @@ export function useLostChanges(
   });
 
   useLayoutEffect(() => {
-    onBack();
+    if (isThere) {
+      onBack();
+    }
 
     return () => {
       if (isThere) {
@@ -198,7 +225,7 @@ export function useLostChanges(
     };
   }, [isThere]);
 
-  return { isLeft, lose, settle, comeBack };
+  return { isLeft, lose, settle, mayComeBack, comeBack };
 }
 
 const changesOf = (importId: string) => ({
@@ -228,9 +255,12 @@ export function useOwnChanges({
     gcTime: Number.POSITIVE_INFINITY,
   });
 
+  const lost = data.lost.filter(({ isConfirm }) => !(isConfirm && confirmed));
+
   return {
     isChanging,
     savedIn: data.savedIn,
-    isLost: data.lost.some(({ isConfirm }) => !(isConfirm && confirmed)),
+    isLost: lost.length > 0,
+    isOnlyConfirm: lost.every(({ isConfirm }) => isConfirm),
   };
 }

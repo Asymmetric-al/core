@@ -116,6 +116,10 @@ export function useOwnPicks(
     setPicks(earlier);
   }
 
+  if (view?.prepared === null && picks.length > 0) {
+    setPicks(NONE);
+  }
+
   const revision = view?.revision ?? 0;
   const mapping = view?.prepared?.mapping ?? undefined;
   const sent = running?.pick;

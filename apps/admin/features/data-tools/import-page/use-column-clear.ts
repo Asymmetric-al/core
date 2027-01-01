@@ -76,6 +76,7 @@ export function useColumnClears({
   const { data: unsaved = NONE } = useQuery<readonly UnsavedClear[]>({
     queryKey,
     queryFn: skipToken,
+    gcTime: Number.POSITIVE_INFINITY,
   });
 
   const columns = view.hidden ? null : view.columnModes;

@@ -7,8 +7,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 
 import { changedAt, importScope, isOutOfDate, refusalOf } from "./import-api";
-import { keepSavedIn, useLostChanges } from "./own-changes";
-import { isWithdrawn } from "./polling";
+import { isAway, keepSavedIn, useLostChanges } from "./own-changes";
+import { isSignedOut, isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -104,6 +104,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   comesBack = false,
   movesUp = false,
   hasUnsaved,
+  isAnswered,
   isShown,
   isPartly,
   onLetGo,
@@ -120,6 +121,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   comesBack?: boolean;
   movesUp?: boolean;
   hasUnsaved?: () => boolean;
+  isAnswered?: () => boolean;
   isShown?: () => boolean;
   isPartly?: (saved: Answer) => boolean;
   onLetGo?: () => void;
@@ -128,16 +130,25 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
 
   const known = useRef<Sent<Answer>>(null);
   const isOnItsWay = useRef(false);
-  const isUnanswered = useRef(false);
+  const unanswered = useRef<ImportChange<Answer>>(null);
 
   const letGo = () => {
-    isUnanswered.current = false;
+    unanswered.current = null;
     onLetGo?.();
   };
 
+  const movesUpNow = () =>
+    movesUp || (importId !== undefined && isAway(client, importId));
+
   const { isLeft, lose } = useLostChanges(importId, {
     comesBack,
-    hasUnsaved: () => isUnanswered.current || hasUnsaved?.() === true,
+    hasUnsaved: () =>
+      (unanswered.current !== null &&
+        movesUpNow() &&
+        isAnswered?.() !== true) ||
+      hasUnsaved?.() === true,
+    isConfirm: () =>
+      unanswered.current !== null && isConfirm(unanswered.current),
     letGo: () => {
       letGo();
 
@@ -203,7 +214,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
     onMutate: () => {
       isOnItsWay.current = true;
-      isUnanswered.current = false;
+      unanswered.current = null;
     },
     onError: async (error, asked) => {
       const isKept =
@@ -211,19 +222,16 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
 
       await answerTo(error, asked);
 
-      if (isKept) {
+      if (isKept || (endsAccess(error, asked) && !isSignedOut(error))) {
         return;
       }
 
-      if (!isLeft.current) {
-        isUnanswered.current = movesUp;
-        asked.onUnsaved?.(error);
-
-        return;
-      }
-
-      if (!endsAccess(error, asked)) {
+      if (isLeft.current) {
         lose(isConfirm(asked));
+      } else if (asked.onUnsaved) {
+        asked.onUnsaved(error);
+      } else {
+        unanswered.current = asked;
       }
     },
     onSuccess: async (saved, asked) => {
@@ -250,7 +258,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   const { reset: clear } = change;
 
   const reset = useCallback(() => {
-    isUnanswered.current = false;
+    unanswered.current = null;
     clear();
   }, [clear]);
 

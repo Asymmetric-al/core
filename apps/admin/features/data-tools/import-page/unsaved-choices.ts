@@ -106,6 +106,7 @@ export function unsavedChoices(
         false,
       ),
       isApart: row?.apart !== undefined,
+      closeApart: row?.apart && row.closeApart,
       hasWork: row?.unsaved !== undefined || row?.apart !== undefined,
     },
     columns: {
@@ -116,6 +117,7 @@ export function unsavedChoices(
         needsTick,
       ),
       isApart: apart !== undefined,
+      closeApart: apart && kept.closeApart,
       hasWork:
         columns?.waiting !== undefined ||
         apart !== undefined ||
@@ -147,7 +149,7 @@ export function useEarlierChoices(importId: string) {
   const person = useFixedDocumentScope();
   const [waiting, setWaiting] = useState<Waiting>();
   const earlier = waiting?.earlier;
-  const asks = earlier !== undefined && earlier.finished.length > 0;
+  const asks = earlier?.isUnsaved === true;
 
   if (
     waiting !== undefined &&

@@ -62,6 +62,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const CONFIRM = "Add 1 person";
 const LEAVE_OUT = "Leave out row 4";
+const STOP = "Stop after this batch";
 const COMPANY = "Company Use as Employer";
 const FIXING = "?group=needs_fixing";
 const DECIDING = "?group=needs_decision";
@@ -2696,6 +2697,75 @@ describe("#2567 a correction that lost to a colleague's", () => {
     expect(notice()).toBeNull();
   });
 
+  const endsSession = async (refused: "GET" | "GET rows" = "GET") => {
+    server.on(refused, () => refuse("sign_in_needed"));
+    await readAgain();
+    await pass(2000);
+    expect(isKept()).toBe(false);
+    expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
+  };
+
+  const signsInAgain = async (revision: number) => {
+    server.shows(corrected(revision));
+    showsSurname("Reyes");
+    await press(button(PAGE_WORDS.tryAgain));
+    await pass(1000);
+    expect(screen.queryByRole("button", { name: CONFIRM })).not.toBeNull();
+    expect(isKept()).toBe(false);
+  };
+
+  it.each(["GET", "GET rows"] as const)(
+    "is told above once the same person is signed in again after a %s",
+    async (refused) => {
+      const { lose } = await corrects();
+      await lose();
+      expect(isKept()).toBe(true);
+      await endsSession(refused);
+      await signsInAgain(9);
+
+      expect(alerts()).toEqual([notice()]);
+      expect(reasonAtConfirm()).toContain(PAGE_WORDS.maybeLost);
+    },
+  );
+
+  it.each([
+    ["before", "changed_elsewhere"],
+    ["before", "sign_in_needed"],
+    ["after", "changed_elsewhere"],
+    ["after", "sign_in_needed"],
+  ] as const)(
+    "is told above when its next try ends %s the same person is signed in again, with %s",
+    async (when, code) => {
+      const { finish } = await triesAgain(() => refuse(code));
+      await endsSession();
+
+      const signsIn = async () => {
+        await signsInAgain(9);
+      };
+
+      const [first, second] =
+        when === "before" ? [finish, signsIn] : [signsIn, finish];
+
+      await first();
+      expect(notice()).toBeNull();
+      await second();
+      await pass(1000);
+
+      expect(alerts()).toEqual([notice()]);
+      expect(reasonAtConfirm()).toContain(PAGE_WORDS.maybeLost);
+    },
+  );
+
+  it("isn't told when its next try got through while the person was signed out", async () => {
+    const { finish } = await triesAgain(() => fixed(9));
+    await endsSession();
+    await finish();
+    await signsInAgain(9);
+
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
+  });
+
   it.each([
     ["gets no answer", "temporarily_unavailable"],
     ["is refused for another reason", "not_switched_on"],
@@ -2985,20 +3055,28 @@ describe("#2567 a correction that lost to a colleague's", () => {
     });
   });
 
-  it.each(["access_refused", "sign_in_needed"] as const)(
-    "is told to nobody when the next try is refused with %s, and the import can still be read",
-    async (code) => {
-      const { lose } = await corrects();
-      await lose();
-      server.on("POST edits", () => refuse(code));
-      await press(button(CORRECTION_WORDS.saveYours));
-      await pass(2000);
+  const isRefusedAgain = async (code: "access_refused" | "sign_in_needed") => {
+    const { lose } = await corrects();
+    await lose();
+    server.on("POST edits", () => refuse(code));
+    await press(button(CORRECTION_WORDS.saveYours));
+    await pass(2000);
+    expect(isKept()).toBe(false);
+  };
 
-      expect(isKept()).toBe(false);
-      expect(notice()).toBeNull();
-      expect(waitsWithConfirm()).toBe(false);
-    },
-  );
+  it("is told to nobody when the next try is refused with access_refused, and the import can still be read", async () => {
+    await isRefusedAgain("access_refused");
+
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
+  });
+
+  it("is told above when the next try says that the person is signed out, and the import can still be read", async () => {
+    await isRefusedAgain("sign_in_needed");
+
+    expect(alerts()).toEqual([notice()]);
+    expect(waitsWithConfirm()).toBe(true);
+  });
 
   it("is told to nobody who may not see the rows any more", async () => {
     const { lose } = await corrects();
@@ -3038,36 +3116,139 @@ describe("#2561 a message that stands among its rows when access ends", () => {
 
   const ROWS = pageOf([waitingRow(3)]);
 
-  it.each(
-    Object.entries(standing).flatMap(([what, stand]) =>
-      (["GET", "GET rows"] as const).flatMap((refused) =>
-        (["access_refused", "sign_in_needed"] as const).map((code) => ({
-          what,
-          stand,
-          refused,
-          code,
-        })),
-      ),
-    ),
-  )(
-    "is told to nobody after $what and a $refused with $code",
-    async ({ stand, refused, code }) => {
-      await stand();
-      await pass(2000);
-      expect(alerts()).toHaveLength(1);
-      expect(notice()).toBeNull();
-      server.on(refused, () => refuse(code));
-      await readAgain();
-      await pass(2000);
-      server.shows(viewAt(9));
-      server.on("GET rows", () => answer(ROWS));
-      await press(button(PAGE_WORDS.tryAgain));
-      await pass(1000);
+  const endings = Object.entries(standing).flatMap(([what, stand]) =>
+    (["GET", "GET rows"] as const).map((refused) => ({
+      what,
+      stand,
+      refused,
+    })),
+  );
+
+  const endsAccess = async (
+    stand: () => Promise<void>,
+    refused: "GET" | "GET rows",
+    code: "access_refused" | "sign_in_needed",
+  ) => {
+    await stand();
+    await pass(2000);
+    expect(alerts()).toHaveLength(1);
+    expect(notice()).toBeNull();
+    server.on(refused, () => refuse(code));
+    await readAgain();
+    await pass(2000);
+    server.shows(viewAt(9));
+    server.on("GET rows", () => answer(ROWS));
+    await press(button(PAGE_WORDS.tryAgain));
+    await pass(1000);
+  };
+
+  it.each(endings)(
+    "is told to nobody after $what and a $refused with access_refused",
+    async ({ stand, refused }) => {
+      await endsAccess(stand, refused, "access_refused");
 
       expect(waitsWithConfirm()).toBe(false);
       expect(alerts()).toEqual([]);
     },
   );
+
+  it.each(endings)(
+    "is told above after $what, once the same person is signed in again after a $refused",
+    async ({ stand, refused }) => {
+      await endsAccess(stand, refused, "sign_in_needed");
+
+      expect(waitsWithConfirm()).toBe(true);
+      expect(alerts()).toEqual([notice()]);
+    },
+  );
+
+  const signsInAgain = async (after: ImportAnswer) => {
+    server.on("GET", () => refuse("sign_in_needed"));
+    await readAgain();
+    await pass(1000);
+    expect(document.body.textContent).toContain(OUTCOMES.sign_in_needed.reason);
+    server.shows(after);
+    await press(button(PAGE_WORDS.tryAgain));
+    await pass(1000);
+  };
+
+  const importing = (revision: number) => ({
+    ...started(revision),
+    end: { wish: "stop" as const, label: STOP, note: "Saved rows stay." },
+  });
+
+  const asksForTheStep = {
+    "a refused Confirm": async () => {
+      server.on("POST confirm", () => refuse("request_refused"));
+      await openReview(server);
+      await confirm();
+
+      return viewAt(9);
+    },
+    "a Confirm without an answer": async () => {
+      server.on("POST confirm", () => refuse("temporarily_unavailable"));
+      await openReview(server);
+      await confirm();
+      await pass(8000);
+
+      return viewAt(9);
+    },
+    "a refused Stop": async () => {
+      server.on("POST end", () => refuse("request_refused"));
+      server.shows(importing(8));
+      await openReview(server);
+      await press(button(STOP));
+
+      return importing(9);
+    },
+  };
+
+  it.each(Object.entries(asksForTheStep))(
+    "is told above after %s, once the same person is signed in again",
+    async (_what, asks) => {
+      const after = await asks();
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+      await signsInAgain(after);
+
+      expect(alerts()).toEqual([notice()]);
+    },
+  );
+
+  it("is told no more after a Confirm that got through before the same person signed in again", async () => {
+    await asksForTheStep["a Confirm without an answer"]();
+    await signsInAgain(started(9));
+
+    expect(alerts()).toEqual([]);
+  });
+
+  it("is told no more after the page moved on from it before the session ended", async () => {
+    await asksForTheStep["a refused Confirm"]();
+    server.shows(
+      viewAt(9, { status: { code: "checking_file", label: "Checking file" } }),
+    );
+    await readAgain();
+    expect(alerts()).toEqual([]);
+    await signsInAgain(viewAt(10));
+
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
+  });
+
+  it("stays at its column after a Clear that wasn't saved, also when the person is away for long", async () => {
+    server.on("POST clear", () => refuse("request_refused"));
+    await openReview(server);
+    await clear();
+    server.on("GET", () => refuse("sign_in_needed"));
+    await readAgain();
+    await pass(3_600_000);
+    server.shows(viewAt(9));
+    await press(button(PAGE_WORDS.tryAgain));
+    await pass(1000);
+
+    expect(modes().textContent).toContain(CLEAR_NOTES.notSaved);
+    expect(notice()).toBeNull();
+  });
 
   it("is told about a change that fails while the import can't be read again", async () => {
     const finish = answersLater(
@@ -3113,51 +3294,119 @@ describe("#2561 a message that stands among its rows when access ends", () => {
     },
   );
 
-  describe.each(["is still open", "was closed"] as const)(
-    "after the person was signed out and the page %s",
-    (what) => {
-      it.each<[string, string, string, () => Promise<void>]>([
-        [
-          "a decision",
-          "POST decisions",
-          DECIDING,
-          async () => {
-            await press(choiceIn(3, CHOICES.leave_out.label));
-          },
-        ],
-        ["a corrected row", "POST edits", FIXING, leaveRowOut],
-        ["a Clear", "POST clear", "", clear],
-        ["Confirm", "POST confirm", "", confirm],
-      ])(
-        "is told about %s that failed before the same person came back",
-        async (_what, address, search, change) => {
-          const finish = answersLater(address, () =>
-            refuse("changed_elsewhere"),
-          );
+  const CHANGES: readonly [string, string, string, () => Promise<void>][] = [
+    [
+      "a decision",
+      "POST decisions",
+      DECIDING,
+      async () => {
+        await press(choiceIn(3, CHOICES.leave_out.label));
+      },
+    ],
+    ["a corrected row", "POST edits", FIXING, leaveRowOut],
+    ["a Clear", "POST clear", "", clear],
+    ["Confirm", "POST confirm", "", confirm],
+  ];
 
-          await openReview(server, search);
-          await change();
-          server.on("GET", () => refuse("sign_in_needed"));
-          await readAgain();
-          await finish();
-          expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
+  const signsInOn = {
+    "is still open": async () => {
+      await press(button(PAGE_WORDS.tryAgain));
+    },
+    "was hidden": async (page: Page, search: string) => {
+      await page.turn("hidden");
+      await mountReview(server, search);
+    },
+    "was closed": async (_page: Page, search: string) => {
+      cleanup();
+      await mountReview(server, search);
+    },
+  };
+
+  const returns = Object.entries(signsInOn).flatMap(([what, signsIn]) =>
+    (["changed_elsewhere", "sign_in_needed"] as const).flatMap((code) =>
+      (["before", "after"] as const).map((when) => ({
+        what,
+        signsIn,
+        code,
+        when,
+      })),
+    ),
+  );
+
+  describe.each(returns)(
+    "when the page $what and $code comes $when the same person signed in again",
+    ({ signsIn, code, when }) => {
+      it.each(CHANGES)("is told above about %s", async (...given) => {
+        const [, address, search, change] = given;
+        const finish = answersLater(address, () => refuse(code));
+        const page = await openReview(server, search);
+        await change();
+        server.on("GET", () => refuse("sign_in_needed"));
+        await readAgain();
+        expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
+
+        const comesBack = async () => {
           server.shows(viewAt(10));
-
-          if (what === "was closed") {
-            cleanup();
-            await mountReview(server, search);
-          } else {
-            await press(button(PAGE_WORDS.tryAgain));
-          }
-
+          await signsIn(page, search);
           await pass(1000);
+          expect(
+            screen.queryByRole("button", { name: CONFIRM }),
+          ).not.toBeNull();
+        };
 
-          expect(alerts()).toEqual([notice()]);
-          expect(waitsWithConfirm()).toBe(true);
-        },
-      );
+        const [first, second] =
+          when === "before" ? [finish, comesBack] : [comesBack, finish];
+
+        await first();
+        expect(notice()).toBeNull();
+        await second();
+        await pass(1000);
+
+        expect(alerts()).toEqual([notice()]);
+        expect(waitsWithConfirm()).toBe(true);
+      });
     },
   );
+
+  it.each(CHANGES.filter(([what]) => what !== "a Clear"))(
+    "is told above about %s that is the first to say that the person is signed out",
+    async (_what, address, search, change) => {
+      server.on(address, () => {
+        server.on("GET", () => refuse("sign_in_needed"));
+
+        return refuse("sign_in_needed");
+      });
+      await openReview(server, search);
+      await change();
+      await pass(1000);
+      expect(document.body.textContent).toContain(
+        OUTCOMES.sign_in_needed.reason,
+      );
+      server.shows(viewAt(10));
+      await press(button(PAGE_WORDS.tryAgain));
+      await pass(1000);
+
+      expect(alerts()).toEqual([notice()]);
+      expect(waitsWithConfirm()).toBe(true);
+    },
+  );
+
+  it("stays at its column after a Clear that is the first to say that the person is signed out", async () => {
+    server.on("POST clear", () => {
+      server.on("GET", () => refuse("sign_in_needed"));
+
+      return refuse("sign_in_needed");
+    });
+    await openReview(server);
+    await clear();
+    await pass(1000);
+    server.shows(viewAt(10));
+    await press(button(PAGE_WORDS.tryAgain));
+    await pass(1000);
+
+    expect(modes().textContent).toContain(CLEAR_NOTES.notSaved);
+    expect(notice()).toBeNull();
+  });
 
   it("is told nothing about a choice that fails while the import is refused", async () => {
     const finish = answersLater("POST mode", () => refuse("changed_elsewhere"));
@@ -3244,20 +3493,188 @@ describe("#2566 a column left alone on Review when the session ends", () => {
     expect(waitsWithConfirm()).toBe(true);
   });
 
-  it("is said to fit no longer when its page could only follow the import for a while", async () => {
+  const LIMITED = {
+    follow: { followOnly: true, prepared: null },
+    start: { prepared: null },
+  };
+
+  const mayOnly = async (
+    what: keyof typeof LIMITED,
+    revision: number,
+    again: () => Promise<void> = readAgain,
+  ) => {
+    server.shows(viewAt(revision, LIMITED[what]));
+    await again();
+    expect(document.body.textContent?.includes(PAGE_WORDS.followOnly)).toBe(
+      what === "follow",
+    );
+  };
+
+  const signsIn = async () => {
+    await press(button(PAGE_WORDS.tryAgain));
+  };
+
+  const expectNoneLeft = async () => {
+    expect(isIgnored()).toBe(false);
+    expect(waitsWithConfirm()).toBe(true);
+    await press(button(PAGE_WORDS.goOn));
+    await pass(5000);
+    expect(isIgnored()).toBe(false);
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
+    expect(server.askedFor("POST mode")).toHaveLength(1);
+  };
+
+  describe.each(["follow", "start"] as const)(
+    "when the person could only %s the import for a while",
+    (what) => {
+      it("is told above once they may prepare it again, and isn't sent by itself", async () => {
+        server.on("POST mode", () => refuse("changed_elsewhere"));
+        await openReview(server);
+        await ignore();
+        expect(alerts()).toHaveLength(1);
+        expect(notice()).toBeNull();
+        await mayOnly(what, 9);
+        server.shows(viewAt(10));
+        await readAgain();
+
+        expect(alerts()).toEqual([notice()]);
+        await expectNoneLeft();
+      });
+
+      it("is told above when its save failed meanwhile", async () => {
+        const finish = answersLater("POST mode", () =>
+          refuse("changed_elsewhere"),
+        );
+
+        await openReview(server);
+        await ignore();
+        await mayOnly(what, 9);
+        await finish();
+        server.shows(viewAt(10));
+        await readAgain();
+
+        expect(alerts()).toEqual([notice()]);
+        await expectNoneLeft();
+      });
+
+      it("is told above when nobody can say whether its save got through, and they may prepare it again at once", async () => {
+        const finish = answersLater("POST mode", () => {
+          server.shows(viewAt(10));
+
+          return answer(saved(10));
+        });
+
+        await openReview(server);
+        await ignore();
+        await mayOnly(what, 9);
+        await finish();
+
+        expect(alerts()).toEqual([notice()]);
+        await expectNoneLeft();
+      });
+
+      it("says nothing when its save got through meanwhile", async () => {
+        const finish = answersLater("POST mode", () => {
+          server.shows(
+            viewAt(8, {
+              columnModes: COLUMNS.map((each) => ({
+                ...each,
+                mode: "ignore" as const,
+              })),
+            }),
+          );
+
+          return answer(saved(8));
+        });
+
+        await openReview(server);
+        await ignore();
+        await mayOnly(what, 7);
+        await finish();
+        await readAgain();
+        await pass(5000);
+
+        expect(isIgnored()).toBe(true);
+        expect(alerts()).toEqual([]);
+        expect(waitsWithConfirm()).toBe(false);
+        expect(server.askedFor("POST mode")).toHaveLength(1);
+      });
+
+      it.each(["before", "after"] as const)(
+        "is told above when its save failed %s they signed in again",
+        async (when) => {
+          const { finish } = await ignoresAsTheSessionEnds();
+
+          const comesBack = async () => {
+            await mayOnly(what, 9, signsIn);
+          };
+
+          const [first, second] =
+            when === "before" ? [finish, comesBack] : [comesBack, finish];
+
+          await first();
+          await second();
+          server.shows(viewAt(10));
+          await readAgain();
+
+          expect(alerts()).toEqual([notice()]);
+          await expectNoneLeft();
+        },
+      );
+
+      it("is gone once the person went on with what is saved on another page", async () => {
+        const { page: first, finish } = await ignoresAsTheSessionEnds();
+        await finish();
+        await first.turn("hidden");
+        server.shows(viewAt(9));
+        const second = await mountReview(server);
+        await press(button(PAGE_WORDS.goOn));
+        server.shows(viewAt(9, LIMITED[what]));
+        await goBack(second, first);
+        await pass(1000);
+        server.shows(viewAt(10));
+        await readAgain();
+        await pass(5000);
+
+        expect(isIgnored()).toBe(false);
+        expect(alerts()).toEqual([]);
+        expect(waitsWithConfirm()).toBe(false);
+        expect(server.askedFor("POST mode")).toHaveLength(1);
+      });
+    },
+  );
+
+  it("is told above to a person who may only start the import now, and holds Confirm", async () => {
     server.on("POST mode", () => refuse("changed_elsewhere"));
     await openReview(server);
     await ignore();
-    expect(alerts()).toHaveLength(1);
-    server.shows(viewAt(9, { followOnly: true, prepared: null }));
-    await readAgain();
-    expect(document.body.textContent).toContain(PAGE_WORDS.followOnly);
-    server.shows(viewAt(10));
-    await readAgain();
+    await mayOnly("start", 9);
 
-    expect(isIgnored()).toBe(false);
     expect(alerts().map(({ textContent }) => textContent)).toEqual([
-      `${COLUMN_WORDS.noLongerFits}${PAGE_WORDS.showsLatest}`,
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.askPreparer}${PAGE_WORDS.goOn}`,
+    ]);
+    expect(waitsWithConfirm()).toBe(true);
+
+    await press(button(PAGE_WORDS.goOn));
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
+  });
+
+  it("asks a person who may only start the import to look again after a lost Confirm", async () => {
+    const finish = answersLater("POST confirm", () =>
+      refuse("request_refused"),
+    );
+
+    server.shows(viewAt(9, LIMITED.start));
+    await openReview(server);
+    await confirm();
+    cleanup();
+    await mountReview(server);
+    await finish();
+
+    expect(alerts().map(({ textContent }) => textContent)).toEqual([
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.lookAgain}${PAGE_WORDS.goOn}`,
     ]);
   });
 
@@ -3373,17 +3790,17 @@ describe("#2575 a colleague who starts the import", () => {
     };
 
     it.each(Object.entries(waiting))(
-      "says that the one %s may not be saved",
+      "doesn't send the one %s any more, and says that it may not be saved",
       async (_what, again) => {
         const finish = await chooses(again, () => answer(saved(8)));
         server.shows(started(9));
         await readAgain();
-        expect(alerts()).toEqual([]);
-        server.on("POST mode", () => refuse("changed_elsewhere"));
+        expect(alerts()).toEqual([notice()]);
         await finish();
         await pass(6000);
 
         expect(alerts()).toEqual([notice()]);
+        expect(server.askedFor("POST mode")).toHaveLength(1);
       },
     );
 

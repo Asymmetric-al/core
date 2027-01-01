@@ -697,6 +697,7 @@ function OpenImport({
   const change = useImportChange<StepAnswer>({
     importId: view.id,
     onRowAccess,
+    isAnswered: (): boolean => change.error !== null && shownError === null,
     isPartly: startedCheck,
     onRunRefused: () => revalidate("confirm"),
     onSaved: async (answer, { same }) => {
@@ -1227,6 +1228,12 @@ function OpenImport({
 
   const showsResults = shown === "results" && plan !== null;
 
+  const isForPreparer = view.prepared === null && !ownChanges.isOnlyConfirm;
+
+  const beforeStart = isForPreparer
+    ? PAGE_WORDS.askPreparer
+    : PAGE_WORDS.lookAgain;
+
   const isTooLate =
     isUnknownOutcome(currentError) &&
     lastAsked?.startsWith("run/cancel/") === true &&
@@ -1293,9 +1300,7 @@ function OpenImport({
         {isToldAbove ? (
           <Notice
             title={PAGE_WORDS.maybeLost}
-            nextStep={
-              view.confirmed ? PAGE_WORDS.afterStart : PAGE_WORDS.lookAgain
-            }
+            nextStep={view.confirmed ? PAGE_WORDS.afterStart : beforeStart}
           >
             <Button
               type="button"
@@ -1650,7 +1655,8 @@ function CurrentImport({
 
   const saves = useChoiceSaves({
     importId,
-    isOpen: found.data?.view.confirmed === false && !found.data.view.followOnly,
+    isOpen:
+      found.data?.view.confirmed === false && found.data.view.prepared !== null,
     earlier,
     refresh: async () => {
       await found.refetch();
@@ -1658,9 +1664,9 @@ function CurrentImport({
     onRowAccess: onAccess,
   });
 
-  const kept = useKeptStep(found.data?.view, earlier?.draft, saves.running);
-  const picks = useOwnPicks(found.data?.view, earlier?.picks, saves.running);
-  const { end, onRowAccess } = saves;
+  const { back, end, onRowAccess, running } = saves;
+  const kept = useKeptStep(found.data?.view, back?.draft, running);
+  const picks = useOwnPicks(found.data?.view, back?.picks, running);
   const refused = isWithdrawn(found.error);
   const isUsed = kept !== null || (refused && !isSignedOut(found.error));
 
@@ -1677,7 +1683,6 @@ function CurrentImport({
   const correction = useCorrectionDraft({
     importId,
     view: found.data?.view,
-    clear: refused,
   });
 
   useSayPhase(shown);
@@ -1802,7 +1807,7 @@ function CurrentImport({
         picks={picks}
         saves={saves}
         isLost={isLost}
-        bringsBack={earlier !== undefined}
+        bringsBack={back !== undefined}
         heading={heading}
         isRefreshed={found.error === null}
         counted={turn >= needed}

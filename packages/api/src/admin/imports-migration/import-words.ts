@@ -1173,6 +1173,8 @@ export const PAGE_WORDS = {
   saved: "Your change is saved. This page will show what comes next.",
   maybeLost: "A change you made may not be saved.",
   lookAgain: "Look at this import, and make the change again if it's missing.",
+  askPreparer:
+    "You can't prepare this import any more. If your change is missing, ask a person who prepares imports to make it.",
   afterStart:
     "This import has started. If your change is missing, make it on this page or on the saved record.",
   goOn: "Go on with what is saved",

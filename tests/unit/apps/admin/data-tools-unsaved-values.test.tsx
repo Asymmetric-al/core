@@ -26,7 +26,10 @@ import type {
   ImportColumnAnswer,
   ValuesAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
-import { ARRIVED_BEFORE_CANCEL } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  ARRIVED_BEFORE_CANCEL,
+  PAGE_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
 import {
@@ -2049,7 +2052,9 @@ describe("#2565 a column that this person may not see any more", () => {
     await match("MTH", "Monthly");
 
     expect(heading()).toBe(REVIEW);
-    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(alertText().trim()).toBe(
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.askPreparer}${PAGE_WORDS.goOn}`,
+    );
     expect(document.body.textContent).not.toContain("MTH");
     expect(asksToStay()).toBe(false);
   });

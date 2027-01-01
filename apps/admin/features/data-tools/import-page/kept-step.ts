@@ -1116,6 +1116,15 @@ export function useKeptStep(
     return null;
   }
 
+  if (
+    view.prepared === null &&
+    [ownRow, earlierRow, draft].some(([own]) => own !== undefined)
+  ) {
+    ownRow[1](undefined);
+    earlierRow[1](undefined);
+    draft[1](undefined);
+  }
+
   const place = placeOf(view, at, row?.isHeld === true);
 
   const isPaused =
