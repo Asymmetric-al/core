@@ -2159,6 +2159,7 @@ for (const width of [1280, 320]) {
     await expect(
       page.getByText(
         "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+        { exact: true },
       ),
     ).toBeVisible();
     await expect(heading(page, "Review and import")).toBeFocused();
