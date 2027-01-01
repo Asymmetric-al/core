@@ -1384,7 +1384,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         expect
           .soft((await details.boundingBox())?.height)
           .toBeGreaterThanOrEqual(44);
-        const currentSlug = page.getByText(`/${slug}`, { exact: true });
+
+        const currentSlug = page
+          .getByText(`/${slug}`, { exact: true })
+          .filter({ visible: true });
+
         await expect(currentSlug).toBeVisible();
         expect
           .soft(
