@@ -78,6 +78,7 @@ export async function publicationAddresses(input: {
     : [];
 
   const paths = new Map<string, string>();
+  const ownLinks: string[] = [];
 
   const linkedHosts = await readLinkedSiteHosts(
     session,
@@ -89,12 +90,28 @@ export async function publicationAddresses(input: {
   for (const href of addresses) {
     const path = readLinkedPageAddress(href, linkedHosts.siteHosts);
 
-    if (path && !livePaths.has(path)) {
+    if (path && path === current) {
+      ownLinks.push(href);
+    } else if (path && !livePaths.has(path)) {
       paths.set(href, path);
     }
   }
 
   const links = new Map<string, string>();
+
+  const lead = (href: string, destination: string | undefined) => {
+    const trimmed = href.trim();
+
+    const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
+      trimmed,
+    );
+
+    if (destination && parts) {
+      const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
+      links.set(href, replaced);
+      links.set(trimmed, replaced);
+    }
+  };
 
   if (paths.size > 0 || (parentId && !parentPath && current)) {
     const lookup = await readSitePageLinks(session.client, {
@@ -116,18 +133,7 @@ export async function publicationAddresses(input: {
     }
 
     for (const [href, path] of paths) {
-      const destination = lookup.links[path];
-      const trimmed = href.trim();
-
-      const parts = /^(https?:\/\/[^/?#]+)?\/(?!\/)[^?#]*([?#].*)?$/i.exec(
-        trimmed,
-      );
-
-      if (destination && parts) {
-        const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
-        links.set(href, replaced);
-        links.set(trimmed, replaced);
-      }
+      lead(href, lookup.links[path]);
     }
   }
 
@@ -149,6 +155,12 @@ export async function publicationAddresses(input: {
   }
 
   const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
+
+  if (current !== "/" && path !== current) {
+    for (const href of ownLinks) {
+      lead(href, path);
+    }
+  }
 
   return {
     linkedHosts,

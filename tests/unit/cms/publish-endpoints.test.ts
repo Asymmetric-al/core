@@ -2755,13 +2755,22 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
   });
 
-  it("lists the address this page leaves behind when its own address changes", async () => {
-    mocks.livePages.mockReturnValue([{ doc_id: PAGE_DOC, path: "/old" }]);
+  it.each([
+    { leaves: "/old", missing: [] },
+    { leaves: "/", missing: ["/"] },
+  ])(
+    "AL-1356: a page whose own address changes takes its links to $leaves along, except links to Home",
+    async ({ leaves, missing }) => {
+      mocks.livePages.mockReturnValue([{ doc_id: PAGE_DOC, path: leaves }]);
 
-    await expect(
-      heads({ version: draft([button("/old")], "new") }),
-    ).resolves.toMatchObject({ missingPagePaths: ["/old"] });
-  });
+      await expect(
+        heads({ version: draft([button(`${leaves}?day=one#map`)], "new") }),
+      ).resolves.toMatchObject({
+        plannedPath: "/new",
+        missingPagePaths: missing,
+      });
+    },
+  );
 
   it.each([
     [

@@ -24,12 +24,14 @@ import {
 import type { CmsStack } from "../issue-2679/cms-harness";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
+import { claimSql } from "../issue-2676/site-fixture";
 import {
   readColumn,
   readOptionalColumn,
   readRequiredRow,
   readRow,
   readRowId,
+  readRows,
   readText,
 } from "../../../fixtures/pg-results";
 
@@ -80,7 +82,33 @@ vi.mock("@supabase/ssr", () => ({
 
       return {
         ...client,
+        auth: {
+          ...client.auth,
+          getUser: async () => ({ data: { user: null } }),
+        },
         rpc: (name: string, params?: unknown) => {
+          if (name === "admit_public_request_v2") {
+            return {
+              setHeader: (key: string, value: string) => ({
+                abortSignal: async () => {
+                  const { data, error } = await rpc(name, params, {
+                    [key.toLowerCase()]: value,
+                  });
+
+                  return {
+                    error,
+                    data: Array.isArray(data)
+                      ? readRows(data).map((row) => ({
+                          ...row,
+                          generation: Number(row.generation),
+                        }))
+                      : null,
+                  };
+                },
+              }),
+            };
+          }
+
           if (name === "web_studio_release_standing") {
             return {
               setHeader: (key: string, value: string) =>
@@ -853,6 +881,131 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       await expect(renamed.json()).resolves.toMatchObject({
         error: "Publish “North” first.",
       });
+    });
+
+    it("AL-1356: a page that moves together with its menu takes the links to its own address along, and links to Home stay", async () => {
+      const siteId = randomUUID();
+      const host = `${siteId}.example.org`;
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Moving Site', false, 'active')",
+        [siteId, A],
+      );
+      await s.admin.query(claimSql({ host, tenant: A, site: siteId }));
+      await s.site(A, siteId);
+
+      const publish = async (
+        page: { id: string },
+        choice: JsonBodyObject = {},
+      ) => {
+        const { rows } = await s.admin.query<{ id: string; saved: Date }>(
+          "select id, version_updated_at as saved from cms._pages_v where parent_id = $1 and latest",
+          [page.id],
+        );
+
+        const { id, saved } = readRequiredRow(rows[0]);
+
+        const response = await callPublish({
+          siteId,
+          page: {
+            docId: page.id,
+            versionId: id,
+            versionUpdatedAt: saved.toISOString(),
+          },
+          reach: "listed",
+          ...choice,
+        });
+
+        expect(response.status).toBe(200);
+
+        return readRow(await response.json());
+      };
+
+      const publishPage = async (title: string, data: JsonBodyObject = {}) => {
+        const page = await s.page(A, siteId, {
+          title,
+          slug: title.toLowerCase(),
+          ...data,
+        });
+
+        const receipt = await publish(page);
+
+        return { id: page.id, releaseId: readText(receipt.pageReleaseId) };
+      };
+
+      await publishPage("Home");
+      const camp = await publishPage("Camp");
+      const team = await publishPage("Team", { parentPage: camp.id });
+
+      const menu = await s.navigation(A, siteId, [
+        { label: "Home", href: `https://${host}/` },
+        { label: "Camp", href: `https://${host}/camp?from=menu#dates` },
+        { label: "Team", href: `https://${host}/camp/team` },
+      ]);
+
+      await s.service.serviceUpdate(s.payload, {
+        collection: "pages",
+        draft: true,
+        id: camp.id,
+        data: {
+          slug: "summer",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Map",
+              buttonLabel: "Open",
+              buttonHref: "/camp#map",
+            },
+          ],
+        },
+      });
+
+      const { webStudioPageBranchEndpoint } =
+        await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+      const review = await webStudioPageBranchEndpoint.handler(
+        await publishRequest(
+          new Request(
+            `https://admin.example.org/web-studio/api/web-studio/page-branch?siteId=${siteId}&docId=${camp.id}`,
+            { headers: { cookie: "sb-test-user=pub-a" } },
+          ),
+        ),
+      );
+
+      const moved = await publish(camp, {
+        requestKey: randomUUID(),
+        expected: { pageReleaseId: camp.releaseId, navigationReleaseId: null },
+        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+        branchDigest: readText(readColumn(await review.json(), "digest")),
+      });
+
+      const stored = await s.admin.query(
+        `select page.body#>>'{blocks,0,buttonHref}' as button,
+                (select jsonb_agg(jsonb_build_array(link->>'href', link->>'pageId') order by place)
+                   from jsonb_array_elements(menu.body->'items') with ordinality as items(link, place)) as links,
+                (select jsonb_agg(link->>'href' order by place)
+                   from public.read_public_site($3) as site
+                  cross join lateral jsonb_array_elements(site.navigation->'items') with ordinality as items(link, place)) as shown
+           from public.site_releases as page, public.site_releases as menu
+          where page.id = $1 and menu.id = $2`,
+        [moved.pageReleaseId, moved.navigationReleaseId, host],
+      );
+
+      expect(stored.rows).toEqual([
+        {
+          button: "/summer#map",
+          links: [
+            [`https://${host}/`, null],
+            [`https://${host}/summer?from=menu#dates`, camp.id],
+            [`https://${host}/camp/team`, team.id],
+          ],
+          shown: [
+            `https://${host}/`,
+            `https://${host}/summer?from=menu#dates`,
+            `https://${host}/summer/team`,
+          ],
+        },
+      ]);
     });
 
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
