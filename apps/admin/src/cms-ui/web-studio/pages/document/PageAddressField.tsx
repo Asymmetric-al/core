@@ -286,27 +286,9 @@ export function PageAddressField({
     supportsParent && (Boolean(parentPage) || pickerOpened) ? siteId : null,
   );
 
-  const parentDoc = useMemo(() => {
-    if (!parentPage) {
-      return null;
-    }
-
-    const target = parentPage.toLowerCase();
-
-    return (
-      sitePages.data?.find((page) => page.id.toLowerCase() === target) ?? null
-    );
-  }, [parentPage, sitePages.data]);
-
-  const parentPublicationRows = useMemo(
-    () =>
-      supportsParent && parentPage
-        ? [{ id: parentPage, updatedAt: parentDoc?.updatedAt ?? null }]
-        : [],
-    [parentDoc?.updatedAt, parentPage, supportsParent],
+  const parentPublication = usePagePublication(
+    supportsParent && parentPage ? [{ id: parentPage, updatedAt: null }] : [],
   );
-
-  const parentPublication = usePagePublication(parentPublicationRows);
 
   const parentLivePath =
     parentPage && parentPublication.status === "ready"
