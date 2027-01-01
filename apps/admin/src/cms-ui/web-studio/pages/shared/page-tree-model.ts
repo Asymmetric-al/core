@@ -1,4 +1,9 @@
 import {
+  hasReservedPagePrefix,
+  isReservedPublicPageSlug,
+} from "@asym/lib/cms/public-page";
+
+import {
   buildPageAddressMap,
   isValidPublicPageAddress,
   pageAddressFromParts,
@@ -189,8 +194,14 @@ function ineligibilityReason({
     return "This page doesn’t have a valid address yet.";
   }
 
-  if (!isValidPublicPageAddress(`${address}/a`)) {
+  const below = `${address.slice(1)}/a`;
+
+  if (isReservedPublicPageSlug(below) || hasReservedPagePrefix(below)) {
     return "Pages can’t be placed below this reserved address.";
+  }
+
+  if (!isValidPublicPageAddress(address)) {
+    return "This page doesn’t have a valid address yet.";
   }
 
   const depth = depthOfAddress(address);

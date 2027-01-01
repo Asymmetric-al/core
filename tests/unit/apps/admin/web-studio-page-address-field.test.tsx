@@ -221,10 +221,36 @@ describe("evaluateParentChoices", () => {
       "n-7",
       "n-8",
     ]);
-    expect(result.ineligible.map((item) => item.id)).toEqual(["n-9", "n-10"]);
-    expect(result.ineligible.at(0)?.reason).toBe(
-      "This would go deeper than 10 levels.",
+    expect(result.ineligible.map(({ id, reason }) => ({ id, reason }))).toEqual(
+      [
+        { id: "n-9", reason: "This would go deeper than 10 levels." },
+        { id: "n-10", reason: "This would go deeper than 10 levels." },
+      ],
     );
+
+    const reserved = evaluateParentChoices({
+      pages: chain.map((page) =>
+        page.id === "n-1" ? { ...page, slug: "give" } : page,
+      ),
+      search: "Level 10",
+    });
+
+    expect(reserved.ineligible.map((item) => item.reason)).toEqual([
+      "Pages can’t be placed below this reserved address.",
+    ]);
+  });
+
+  it("calls an address that no page can have invalid instead of reserved", () => {
+    const { ineligible } = evaluateParentChoices({
+      pages: SAMPLE_PAGES.map((page) =>
+        page.id === "p-who" ? { ...page, slug: "Who we are" } : page,
+      ),
+      search: "Who",
+    });
+
+    expect(ineligible).toMatchObject([
+      { id: "p-who", reason: "This page doesn’t have a valid address yet." },
+    ]);
   });
 
   it("excludes reserved parent prefixes like /give and /missionaries and parents over 200 characters", () => {
@@ -266,6 +292,14 @@ describe("evaluateParentChoices", () => {
         updatedAt: "2026-12-01T00:00:00.000Z",
       },
       {
+        id: "p-longest",
+        title: "Longest",
+        slug: "d".repeat(48),
+        family: "standard",
+        parentPage: "p-long-2",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
         id: "p-subject",
         title: "Subject",
         slug: longSlugC,
@@ -294,6 +328,10 @@ describe("evaluateParentChoices", () => {
         }),
         expect.objectContaining({
           id: "p-long-2",
+          reason: "This would make the web address longer than 200 characters.",
+        }),
+        expect.objectContaining({
+          id: "p-longest",
           reason: "This would make the web address longer than 200 characters.",
         }),
       ]),
