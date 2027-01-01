@@ -949,7 +949,28 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       ).toHaveAttribute("aria-expanded", "false");
       await expect(main.getByRole("link", { name: childTitle })).toHaveCount(0);
 
-      await page.keyboard.press("Enter");
+      const search = main.getByRole("searchbox", {
+        name: "Search page structure",
+      });
+
+      await search.fill(grandchildTitle);
+      await expect(
+        main.getByText("1 page found", { exact: true }),
+      ).toBeVisible();
+      await expect(main.getByRole("link", { name: parentTitle })).toBeVisible();
+      await expect(main.getByRole("link", { name: childTitle })).toBeVisible();
+      await expect(
+        main.getByRole("link", { name: grandchildTitle }),
+      ).toBeVisible();
+      await expect(destinationActions).toHaveCount(0);
+      await search.fill(`/${renamedParentSlug}/team`);
+      await expect(main.getByRole("link", { name: childTitle })).toBeVisible();
+      await main.getByRole("button", { name: "Clear search" }).press("Enter");
+      await expect(search).toBeFocused();
+      await expect(main.getByRole("link", { name: childTitle })).toHaveCount(0);
+      await main
+        .getByRole("button", { name: `Expand pages below ${parentTitle}` })
+        .press("Enter");
       await expect(
         main.getByRole("button", {
           name: `Collapse pages below ${parentTitle}`,

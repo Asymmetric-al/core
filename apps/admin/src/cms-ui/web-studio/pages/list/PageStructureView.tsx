@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -11,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
+import { Input } from "@asym/ui/components/shadcn/input";
 import { Item } from "@asym/ui/components/shadcn/item";
 import {
   Select,
@@ -47,7 +49,11 @@ import {
 } from "../../collections/shared/list-workspace/page-publication";
 import { Link } from "../../routing";
 import { useStudioSites } from "../../sites/studio-sites";
-import { buildPageTree, swapSiblingOrder } from "../shared/page-tree-model";
+import {
+  buildPageTree,
+  searchPageTree,
+  swapSiblingOrder,
+} from "../shared/page-tree-model";
 import { useSitePageOrders, useSitePages } from "../shared/use-site-pages";
 import { MovePageDialog } from "./MovePageDialog";
 
@@ -67,7 +73,7 @@ function defaultLinkRenderer({ href, children, ...props }: StructureLinkProps) {
   );
 }
 
-const LEVEL_PAGE_SIZE = 100;
+const LEVEL_PAGE_SIZE = budgetLimit("studio.listRows");
 const EMPTY_PAGES: readonly SitePageSummary[] = [];
 const EMPTY_POSITIONS: ReadonlyMap<string, number> = new Map();
 
@@ -182,6 +188,7 @@ function levelNavLabel(direction: "Previous" | "Next", count: number): string {
 }
 
 type StructureLevelProps = {
+  levels?: ReadonlyMap<string | null, readonly PageTreeNode[]>;
   nodes: readonly PageTreeNode[];
   parentId: string | null;
   parentTitle?: string | null;
@@ -207,6 +214,7 @@ type StructureLevelProps = {
 };
 
 function StructureLevel({
+  levels,
   nodes,
   parentId,
   parentTitle = null,
@@ -230,7 +238,8 @@ function StructureLevel({
   const start = safePage * LEVEL_PAGE_SIZE;
   const end = Math.min(nodes.length, start + LEVEL_PAGE_SIZE);
   const slice = nodes.slice(start, end);
-  const siblingIds = nodes.map((node) => node.id);
+  const siblings = levels?.get(parentId) ?? nodes;
+  const siblingIds = siblings.map((node) => node.id);
 
   const prevCount = Math.min(LEVEL_PAGE_SIZE, start);
   const nextCount = Math.min(LEVEL_PAGE_SIZE, nodes.length - end);
@@ -238,13 +247,12 @@ function StructureLevel({
   return (
     <div className={cn(depth > 0 && "mt-1 border-l pl-3 sm:pl-5")}>
       <ul id={listId} className="m-0 flex list-none flex-col gap-1 p-0">
-        {slice.map((node, localIndex) => {
-          const globalIndex = start + localIndex;
+        {slice.map((node) => {
           const hasChildren = node.children.length > 0;
           const isExpanded = hasChildren && expanded.has(node.id);
           const childrenListId = `page-tree-children-${node.id}`;
-          const isFirst = globalIndex === 0;
-          const isLast = globalIndex === nodes.length - 1;
+          const isFirst = node.id === siblingIds.at(0);
+          const isLast = node.id === siblingIds.at(-1);
           const movable = canMoveNode(node);
 
           return (
@@ -469,6 +477,7 @@ function StructureLevel({
               </Item>
               {hasChildren && isExpanded ? (
                 <StructureLevel
+                  levels={levels}
                   nodes={node.children}
                   parentId={node.id}
                   parentTitle={node.title}
@@ -592,16 +601,52 @@ export function PageStructureList({
     Map<string, number>
   >(() => new Map());
 
-  const levelPages = levelPagesOverride ?? internalLevelPages;
+  const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const announce = useStatusAnnouncer();
+  const result = useMemo(() => searchPageTree(roots, query), [roots, query]);
+  const [searchPages, setSearchPages] = useState(new Map<string, number>());
+
+  const [searchExpanded, setSearchExpanded] = useState<Set<string> | null>(
+    null,
+  );
+
+  const levelPages = result
+    ? searchPages
+    : (levelPagesOverride ?? internalLevelPages);
+
+  const nodes = result?.nodes ?? roots;
+  const count = result?.count ?? 0;
+
+  const summary =
+    count === 0
+      ? "No pages found"
+      : `${count} ${count === 1 ? "page" : "pages"} found`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    announce(result ? summary : "", controller.signal);
+
+    return () => controller.abort();
+  }, [announce, result, summary]);
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    setSearchExpanded(null);
+    setSearchPages(new Map());
+  }
 
   const expanded = useMemo(
-    () => expandedOverride ?? internalExpanded ?? defaultExpandedIds(roots),
-    [expandedOverride, internalExpanded, roots],
+    () =>
+      result
+        ? (searchExpanded ?? result.expanded)
+        : (expandedOverride ?? internalExpanded ?? defaultExpandedIds(roots)),
+    [expandedOverride, internalExpanded, roots, result, searchExpanded],
   );
 
   const visible = useMemo(
-    () => collectVisiblePages(roots, expanded, levelPages, "__root__"),
-    [expanded, levelPages, roots],
+    () => collectVisiblePages(nodes, expanded, levelPages, "__root__"),
+    [expanded, levelPages, nodes],
   );
 
   useEffect(() => {
@@ -617,7 +662,9 @@ export function PageStructureList({
       next.add(pageId);
     }
 
-    if (onExpandedChange) {
+    if (result) {
+      setSearchExpanded(next);
+    } else if (onExpandedChange) {
       onExpandedChange(next);
     } else {
       setInternalExpanded(next);
@@ -625,6 +672,12 @@ export function PageStructureList({
   }
 
   function changeLevelPage(parentKey: string, nextPage: number) {
+    if (result) {
+      setSearchPages((current) => new Map(current).set(parentKey, nextPage));
+
+      return;
+    }
+
     if (onChangeLevelPage) {
       onChangeLevelPage(parentKey, nextPage);
 
@@ -644,20 +697,50 @@ export function PageStructureList({
   }
 
   return (
-    <StructureLevel
-      nodes={roots}
-      parentId={null}
-      depth={0}
-      expanded={expanded}
-      levelPages={levelPages}
-      reordering={reordering}
-      onToggleExpand={toggleExpand}
-      onChangeLevelPage={changeLevelPage}
-      onMovePage={onMovePage}
-      onReorder={onReorder}
-      registerActionTrigger={registerActionTrigger}
-      renderLink={renderLink}
-    />
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          ref={searchInput}
+          type="search"
+          aria-label="Search page structure"
+          className="max-w-sm"
+          placeholder="Search by title or web address"
+          value={query}
+          onChange={(event) => changeQuery(event.target.value)}
+        />
+        {query ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              changeQuery("");
+              searchInput.current?.focus();
+            }}
+          >
+            Clear search
+          </Button>
+        ) : null}
+        {result ? (
+          <span className="text-sm text-muted-foreground">{summary}</span>
+        ) : null}
+      </div>
+      <StructureLevel
+        levels={result?.levels}
+        nodes={nodes}
+        parentId={null}
+        depth={0}
+        expanded={expanded}
+        levelPages={levelPages}
+        reordering={reordering}
+        onToggleExpand={toggleExpand}
+        onChangeLevelPage={changeLevelPage}
+        onMovePage={onMovePage}
+        onReorder={onReorder}
+        registerActionTrigger={registerActionTrigger}
+        renderLink={renderLink}
+      />
+    </>
   );
 }
 
@@ -1135,6 +1218,7 @@ export function PageStructureWorkspace() {
       ) : null}
       <PagePublicationContext value={publication}>
         <PageStructureList
+          key={activeSiteId}
           pages={sitePages.data ?? EMPTY_PAGES}
           positions={siteOrders.data ?? EMPTY_POSITIONS}
           reordering={reordering || !orderReady}

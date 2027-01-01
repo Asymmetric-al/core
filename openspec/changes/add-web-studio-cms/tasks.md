@@ -70,7 +70,9 @@ generation compiler and head in 2.5 and 2.6 are the later target.
 
 - [ ] 3.1 Add Page Placement Revision parent, normalized segment and sibling
       order; deterministic paths and breadcrumbs; cycle, depth, reserved-claim,
-      uniqueness, normalization and same-scope invariants.
+      uniqueness, normalization and same-scope invariants. - The English Structure view searches draft titles and derived addresses
+      across all levels. It counts matching pages, shows their ancestors and
+      restores the previous expansion and pagination when cleared.
 - [ ] 3.2 Add small and high-fan-out move/rename impact preparation, searchable
       resumable descendant review, atomic branch activation, and 2,000-
       descendant qualification without request-time descendant writes.

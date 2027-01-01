@@ -1184,6 +1184,53 @@ describe("PageStructureWorkspace", () => {
 });
 
 describe("PageStructureList", () => {
+  it("finds titles and full addresses under collapsed ancestors, counts only hits and restores the tree", () => {
+    const people = ["North", "South"].map((title) => ({
+      ...TEAM_PAGE,
+      id: title,
+      title: `${title} office`,
+      slug: title.toLowerCase(),
+      parentPage: TEAM_PAGE.id,
+    }));
+
+    render(
+      <PageStructureList
+        pages={[...PAGES, ...people]}
+        positions={new Map()}
+        onMovePage={vi.fn<() => void>()}
+        onReorder={vi.fn<() => void>()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Collapse pages below About" }),
+    );
+
+    const search = screen.getByRole("searchbox", {
+      name: "Search page structure",
+    });
+
+    fireEvent.change(search, { target: { value: " OFFICE " } });
+    expect(screen.getByText("2 pages found")).toBeTruthy();
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(
+      ["About", "Team", "North office", "South office"],
+    );
+    fireEvent.change(search, { target: { value: "/ABOUT/team/south" } });
+    expect(screen.getByText("1 page found")).toBeTruthy();
+    expect(screen.queryByText("North office")).toBeNull();
+    expect(screen.getByText("South office")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "nowhere" } });
+    expect(screen.getByText("No pages found")).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(document.activeElement).toBe(search);
+    expect(screen.queryByText("Team")).toBeNull();
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Expand pages below About" }),
+    ).toBeTruthy();
+  });
+
   it("renders a nested list with expand/collapse buttons, addresses, and row actions", async () => {
     const onMovePage = vi.fn<() => void>();
     const onReorder = vi.fn<() => void>();
@@ -1276,6 +1323,16 @@ describe("PageStructureList", () => {
     expect(screen.queryByText("Page 001")).toBeNull();
     expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
     expect(reportedVisible).toBe(1);
+
+    const search = screen.getByRole("searchbox", {
+      name: "Search page structure",
+    });
+
+    fireEvent.change(search, { target: { value: "Page 001" } });
+    expect(screen.getByText("Page 001")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "" } });
+    expect(screen.getByText("Page 101")).toBeTruthy();
+    expect(screen.queryByText("Page 001")).toBeNull();
 
     view.rerender(
       <PageStructureList

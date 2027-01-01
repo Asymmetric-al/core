@@ -613,6 +613,46 @@ export function buildPageTree(
   return buildLevel(null, 0);
 }
 
+export function searchPageTree(roots: readonly PageTreeNode[], query: string) {
+  const needle = query.trim().toLowerCase();
+
+  if (!needle) {
+    return null;
+  }
+
+  const expanded = new Set<string>();
+  const levels = new Map<string | null, readonly PageTreeNode[]>();
+  let count = 0;
+
+  function filterLevel(nodes: readonly PageTreeNode[], parent: string | null) {
+    const result: PageTreeNode[] = [];
+    levels.set(parent, nodes);
+
+    for (const node of nodes) {
+      const children = filterLevel(node.children, node.id);
+      const matched = matchesQuery(node, node.address, needle);
+
+      if (matched) {
+        count += 1;
+      }
+
+      if (children.length > 0) {
+        expanded.add(node.id);
+      }
+
+      if (matched || children.length > 0) {
+        result.push({ ...node, children });
+      }
+    }
+
+    return result;
+  }
+
+  const nodes = filterLevel(roots, null);
+
+  return { nodes, expanded, levels, count };
+}
+
 export function swapSiblingOrder(
   siblingIds: readonly string[],
   pageId: string,
