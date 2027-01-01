@@ -15,7 +15,7 @@ import {
   readPgFailure,
   waitsOn,
 } from "./harness";
-import { expenseClaims, migrationBody } from "../issue-2674/harness";
+import { afterDonorMoves, migrationBody } from "../issue-2674/harness";
 import {
   GUARD_TEST_REVOKES,
   asCaller,
@@ -1875,7 +1875,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(replaced.map((row) => row.definition)).not.toContain(null);
           expect(added.map((row) => row.definition)).not.toContain(null);
 
-          await db.query(expenseClaims.back);
+          await db.query(afterDonorMoves.back);
           await db.query(migrationBody(LOGINS_VALID_ROLLBACK));
           await db.query(migrationBody(LOGINS_ROLLBACK));
           await db.query(migrationBody(JOINERS_ROLLBACK));

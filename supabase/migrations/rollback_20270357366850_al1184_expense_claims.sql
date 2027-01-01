@@ -61,10 +61,14 @@ $patch$;
 
 DO $patch$
 DECLARE
-  v_old CONSTANT TEXT := $old$              CROSS JOIN LATERAL pg_catalog.unnest(private.person_logins(m.user_id)) AS login(user_id)
-               JOIN public.account_links AS reviewer
+  v_old CONSTANT TEXT := $old$               JOIN public.account_links AS reviewer
                  ON reviewer.tenant_id = m.tenant_id
-                AND reviewer.user_id = login.user_id
+                AND reviewer.user_id = ANY (ARRAY(
+                  SELECT pg_catalog.unnest(private.person_logins(own.user_id))
+                    FROM authz.memberships AS own
+                   WHERE own.tenant_id = p_tenant_id
+                     AND own.id = p_assignment_id
+                ))
 $old$;
   v_new CONSTANT TEXT := $new$               JOIN public.account_links AS reviewer
                  ON reviewer.tenant_id = m.tenant_id
@@ -98,6 +102,37 @@ DROP FUNCTION tenant_guard.read_own_expenses(UUID, UUID, BOOLEAN);
 RESET ROLE;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DO $patch$
+DECLARE
+  v_old CONSTANT TEXT := $old$            FROM pg_catalog.unnest(private.person_logins(m.user_id)) AS login(user_id)
+            JOIN public.account_links AS al
+              ON al.tenant_id = m.tenant_id
+             AND al.user_id = login.user_id
+            JOIN public.parties AS record
+              ON record.tenant_id = al.tenant_id
+             AND record.id = al.party_id
+$old$;
+  v_new CONSTANT TEXT := $new$            FROM public.account_links AS al
+            JOIN public.parties AS record
+              ON record.tenant_id = al.tenant_id
+             AND record.id = al.party_id
+           WHERE al.tenant_id = m.tenant_id
+             AND al.user_id = ANY (private.person_logins(m.user_id))
+$new$;
+  v_definition TEXT;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef('tenant_guard.read_expense_program(uuid,uuid)'::REGPROCEDURE);
+
+  IF pg_catalog.length(v_definition)
+       - pg_catalog.length(pg_catalog.replace(v_definition, v_old, ''))
+     <> pg_catalog.length(v_old) THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.read_expense_program(uuid,uuid)';
+  END IF;
+
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END;
+$patch$;
 
 DO $patch$
 DECLARE

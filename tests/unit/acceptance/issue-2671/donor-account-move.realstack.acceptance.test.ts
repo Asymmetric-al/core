@@ -10,7 +10,7 @@ import {
   named,
   setupOf,
 } from "../issue-1184/expense-program-harness";
-import { asRole, expenseClaims } from "../issue-2674/harness";
+import { asRole, afterDonorMoves } from "../issue-2674/harness";
 import {
   sweepIds,
   sweepFixtureSql,
@@ -2134,7 +2134,7 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
       const up = "20270357366801_al2671_donor_account_move";
       const validate = "20270357366802_al2671_validate_donor_moves";
 
-      await db.query(expenseClaims.back);
+      await db.query(afterDonorMoves.back);
 
       for (const round of [1, 2]) {
         await db.query("SAVEPOINT cycle");

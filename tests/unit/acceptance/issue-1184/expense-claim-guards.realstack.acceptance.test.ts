@@ -36,10 +36,11 @@ import {
   catalogOf,
   withTwoSessions,
 } from "../issue-1133/support-assignment-harness";
-import { donorMoves, expenseClaims } from "../issue-2674/harness";
+import { donorMoves } from "../issue-2674/harness";
 import { caller as signedUp } from "../issue-2681/eve-human-commands-harness";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
+import { ADDRESS_SETUP_NEWEST_FIRST } from "../issue-2681/support-address-migrations";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -50,7 +51,7 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { filesFrom } from "../issue-1133/field-files";
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import {
   CLAIM_TABLES,
   claimOrg,
@@ -59,6 +60,7 @@ import {
   committed,
   committedClaims,
   expense,
+  linkDonorLogin,
   ownExpense,
   putAway,
   saveArguments,
@@ -67,6 +69,7 @@ import {
   write,
   written,
 } from "./expense-claim-harness";
+import { setupOf } from "./expense-program-harness";
 
 const NOT_FOUND = { outcome: "not_permitted_or_not_found" };
 
@@ -87,6 +90,10 @@ const insideOneTransaction = (file: string) =>
   )
     .replace(/^BEGIN;$/mu, "")
     .replace(/^COMMIT;$/mu, "");
+
+const undoClaims = undoing(filesFrom(MIGRATION))
+  .map(insideOneTransaction)
+  .join("\n");
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -801,16 +808,68 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("keeps the donor moves, whose logins expenses ask for, until the expense claims are undone", async () => {
+    it("keeps the donor moves until both expense claims and Support addresses release the login lookup", async () => {
       await inTx(db, async () => {
+        const hint: unknown = expect.stringMatching(
+          /every later migration.*newest first.*20270357366857.*20270357366831.*20270357366802/u,
+        );
+
         await db.query("SAVEPOINT early");
         await expect(db.query(donorMoves.back)).rejects.toMatchObject({
           code: "55000",
           message: "later_expense_migrations_applied",
+          hint,
         });
         await db.query("ROLLBACK TO SAVEPOINT early");
-        await db.query(expenseClaims.back);
+        await db.query(undoClaims);
+        await db.query("SAVEPOINT mail");
+        await expect(db.query(donorMoves.back)).rejects.toMatchObject({
+          code: "55000",
+          message: "later_support_address_migrations_applied",
+          hint,
+        });
+        await db.query("ROLLBACK TO SAVEPOINT mail");
+
+        for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+          await db.query(insideOneTransaction(`rollback_${file}`));
+        }
+
         await expect(db.query(donorMoves.back)).resolves.toBeDefined();
+      });
+    });
+
+    it("keeps the same reviewer choices and conflicts across the claims migration, including a separate donor login", async () => {
+      await inTx(db, async () => {
+        const org = await claimOrg(db);
+        await linkDonorLogin(
+          db,
+          org.tenant,
+          org.reviewer.user,
+          org.claimant.party,
+        );
+        await db.query(
+          "UPDATE public.parties SET security_level = 'restricted', public_alias = 'Worker 7' WHERE id = $1",
+          [org.claimant.party],
+        );
+        const { reviewers } = await setupOf(db, org.finance);
+        expect(reviewers).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              reviewerId: org.reviewer.assignment,
+              name: "Worker 7",
+              problem: "reviewer_could_claim",
+            }),
+            expect.objectContaining({
+              reviewerId: org.finance.assignment,
+              problem: null,
+            }),
+          ]),
+        );
+        await role(db, null);
+        await db.query(undoClaims);
+        await expect(setupOf(db, org.finance)).resolves.toMatchObject({
+          reviewers,
+        });
       });
     });
 

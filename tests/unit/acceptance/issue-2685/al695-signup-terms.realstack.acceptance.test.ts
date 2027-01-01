@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { filesFrom } from "../issue-1133/field-files";
+import { DONOR_MOVE_DEPENDENTS } from "../issue-1133/field-files";
 import { readRow, readRowId } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -32,7 +32,7 @@ const LATER_MIGRATIONS = [
   "20270357366800_al2671_donor_login_release.sql",
   "20270357366801_al2671_donor_account_move.sql",
   "20270357366802_al2671_validate_donor_moves.sql",
-  ...filesFrom("20270357366850_al1184_expense_claims.sql"),
+  ...DONOR_MOVE_DEPENDENTS,
 ];
 
 const DAY = 86_400;

@@ -15,7 +15,7 @@ import {
   who,
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
-import { filesFrom, undoing } from "../issue-1133/field-files";
+import { DONOR_MOVE_DEPENDENTS, undoing } from "../issue-1133/field-files";
 import { migrationBody } from "../issue-2674/harness";
 import { claimSql } from "../issue-2676/site-fixture";
 import { checkSql } from "../issue-2678/harness";
@@ -40,7 +40,7 @@ const ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
 const LATER_ROLLBACKS = [
-  ...undoing(filesFrom("20270357366850_al1184_expense_claims.sql")).map(
+  ...undoing(DONOR_MOVE_DEPENDENTS).map(
     (name) => `supabase/migrations/${name}`,
   ),
   ...[

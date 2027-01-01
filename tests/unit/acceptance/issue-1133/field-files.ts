@@ -36,6 +36,11 @@ export type FieldFile = (typeof FILES)[number];
 export const filesFrom = (first: FieldFile): readonly string[] =>
   FILES.slice(FILES.indexOf(first));
 
+export const DONOR_MOVE_DEPENDENTS = [
+  ...FILES.filter((file) => file.includes("_al1806_support_address_")),
+  ...filesFrom("20270357366850_al1184_expense_claims.sql"),
+];
+
 export const undoing = (files: readonly string[]) =>
   files.toReversed().map((name) => `rollback_${name}`);
 

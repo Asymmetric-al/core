@@ -16,6 +16,9 @@
 | `private.expense_claim_end(uuid, uuid)`                                                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.expense_decision(uuid, uuid, bigint)`                                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.check_expense_claim_items()`                                                                            | INVOKER  | `postgres` (owner)                      |
+| `private.expense_reviewer_problem(uuid, uuid, uuid)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.read_expense_program(uuid, uuid)`                                                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.save_expense_program(uuid, uuid, bigint, text, date, uuid, text, text, uuid, uuid)`                | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `authz.assignment_capabilities(uuid)`                                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
 Migration `20270357366850_al1184_expense_claims.sql` adds four guarded commands for a missionary's own expenses and one read for finance staff, with their `public` wrappers. The first four need `expenses.submit_own`, the last needs `expenses.review`. All lock the tenant and the caller's membership and recheck the right first.
@@ -30,6 +33,6 @@ Saving appends a version; nothing is ever changed or removed, and triggers that 
 
 No request role reads or writes the five tables, the service role included. The migration also replaces `authz.assignment_capabilities(uuid)` by its own text plus one line, `expenses.submit_own` in `missionary_support`; it stops if that text is not as expected, and its marks, owner and grants are unchanged. Nothing here approves an expense, records a debt or moves money; `al-1192-expense-decisions.md` adds the decision and replaces the bodies of `private.expense_claim_end` and `private.expense_decision`.
 
-The migration changes two functions of the Expense Program by their own text. `private.expense_reviewer_problem(uuid, uuid, uuid)` asks for a reviewer's logins once and not once for each linked person, because the staff list calls it for every row. `tenant_guard.save_expense_program` locks the caller's and the reviewer's membership together, in the same order as sending. Their owners and grants are unchanged, and the rollback gives back the earlier text.
+The migration updates three Expense Program functions. `private.expense_reviewer_problem` looks up the reviewer's logins once per check, regardless of how many missionaries participate. `tenant_guard.read_expense_program` looks them up once per staff name. `tenant_guard.save_expense_program` locks the caller's and the reviewer's membership together, in the same order as sending. The owners and grants stay the same. The rollback restores the earlier definitions.
 
-Undo `20270357366857` down to `20270357366850`, newest first, before the rollback of the donor moves, `20270357366801`: that one drops `private.person_logins`, which the staff commands for expenses ask, and refuses while `private.expense_claims` exists.
+Undo every later migration, newest first, before rolling back donor moves (`20270357366801`). That rollback drops `private.person_logins` and refuses while expense claims or Support address setup still need it.

@@ -4,10 +4,18 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 DO $order$
+DECLARE
+  v_hint CONSTANT TEXT := 'Undo every later migration first, newest first (20270357366857 through 20270357366850, '
+    '20270357366844 through 20270357366840, 20270357366831 through 20270357366820, '
+    '20270357366811 through 20270357366802). Expenses and Support mail need private.person_logins.';
 BEGIN
   IF pg_catalog.to_regclass('private.expense_claims') IS NOT NULL THEN
     RAISE EXCEPTION 'later_expense_migrations_applied'
-      USING ERRCODE = '55000', HINT = 'Undo 20270357366857 down to 20270357366850 first: they ask private.person_logins, which this file drops.';
+      USING ERRCODE = '55000', HINT = v_hint;
+  END IF;
+  IF pg_catalog.to_regprocedure('private.support_address_signs_in(uuid,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'later_support_address_migrations_applied'
+      USING ERRCODE = '55000', HINT = v_hint;
   END IF;
 END
 $order$;

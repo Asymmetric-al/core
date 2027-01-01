@@ -747,6 +747,19 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("AL-1185: refuses to reinstall the correction readers over the card limits", async () => {
+      await inTx(db, async () => {
+        const hint: unknown = expect.stringContaining("20270357366857");
+        await expect(
+          db.query(insideOneTransaction(CORRECTIONS)),
+        ).rejects.toMatchObject({
+          code: "55000",
+          message: "later_expense_migrations_applied",
+          hint,
+        });
+      });
+    });
+
     it("AL-1185: filters hidden submissions before legacy pagination through rollback and replay", async () => {
       await inTx(db, async () => {
         const org = await claimAcrossAssignments();

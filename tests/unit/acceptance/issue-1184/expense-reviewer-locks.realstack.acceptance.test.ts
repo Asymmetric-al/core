@@ -10,6 +10,7 @@ import {
   handedOver,
   packages,
   paying,
+  prepared,
   recorded,
   reimbursements,
 } from "../issue-1212/claim-payment-harness";
@@ -42,6 +43,7 @@ import {
   reviewerFor,
   save,
   saveArguments,
+  setupOf,
   storedVersions,
   turningOn,
 } from "./expense-program-harness";
@@ -279,7 +281,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("looks up as many logins with 200 more people in the organization, in each list finance and reviewers read", async () => {
+    it("bounds login lookups per page as linked people and missionaries join, before and after ANALYZE", async () => {
       await inTx(db, async () => {
         const org = await claimOrg(db);
 
@@ -289,7 +291,10 @@ describe.skipIf(!ADMIN_URL)(
           await recorded(db, org.finance, paying(org, { [amountId]: 13_742 }));
         }
 
-        for (let sent = 3; sent < 51; sent += 1) {
+        const ready = await approvedExpense(db, org);
+        const packageId = await prepared(db, org, [ready.amountId]);
+
+        for (let sent = 4; sent < 51; sent += 1) {
           const claimId = await written(db, org.claimant, expense(org));
           await send(db, org.claimant, claimId, 1);
         }
@@ -309,24 +314,48 @@ describe.skipIf(!ADMIN_URL)(
           return readInteger(readRow(rows[0]).calls);
         };
 
-        const lookups = async () => {
-          const found: Record<string, number> = {};
-
-          for (const [list, read] of Object.entries({
-            sent: () => sentExpenses(db, org.reviewer),
-            paid: () => reimbursements(db, org.finance, "recorded"),
-            packages: () => packages(db, org.finance),
-          })) {
+        const checkLookups = async (stage: string, cursor?: string) => {
+          const measure = async <T>(
+            list: string,
+            limit: number,
+            read: () => Promise<T>,
+          ) => {
             const before = await calls();
-            await read();
-            found[list] = (await calls()) - before;
-          }
+            const page = await read();
+            const count = (await calls()) - before;
+            expect.soft(count, `${stage}, ${list}`).toBeLessThanOrEqual(limit);
+            expect(count, list).toBeGreaterThan(
+              list === "sent" && !cursor ? 50 : 0,
+            );
 
-          return found;
+            return page;
+          };
+
+          const sent = await measure("sent", cursor ? 16 : 170, () =>
+            sentExpenses(db, org.reviewer, cursor),
+          );
+
+          expect(sent.expenses).toHaveLength(cursor ? 1 : 50);
+          await measure("setup", 16, () => setupOf(db, org.finance));
+          await measure("paid", 16, () =>
+            reimbursements(db, org.finance, "recorded"),
+          );
+          await measure("packages", 16, () => packages(db, org.finance));
+
+          const page = await measure("ready", 16, () =>
+            reimbursements(db, org.finance, "ready"),
+          );
+
+          expect(page.amounts).toMatchObject([
+            { amountId: ready.amountId, packages: [{ packageId }] },
+          ]);
+
+          return sent;
         };
 
-        const few = await lookups();
-        expect(few.sent).toBeGreaterThan(50);
+        const first = await checkLookups("small organization");
+        const cursor = first.expenses.at(-1)?.submissionId;
+        expect.assert(cursor);
 
         const { rows: people } = await db.query<{
           login: string;
@@ -348,8 +377,23 @@ describe.skipIf(!ADMIN_URL)(
           await linkLogin(db, org.tenant, login, party);
         }
 
+        for (let worker = 0; worker < 45; worker += 1) {
+          await claimantFor(db, org);
+        }
+
+        await role(db, null);
+        await db.query("SAVEPOINT scans");
+        await db.query(
+          "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off; DISCARD PLANS",
+        );
+        await checkLookups("sequential scans before ANALYZE", cursor);
+        await db.query(
+          "ANALYZE public.account_links, private.field_support_participants",
+        );
+        await checkLookups("sequential scans after ANALYZE", cursor);
+        await db.query("ROLLBACK TO SAVEPOINT scans");
         await db.query("ANALYZE public.account_links");
-        await expect(lookups()).resolves.toEqual(few);
+        await checkLookups("only links analyzed");
       });
     });
   },

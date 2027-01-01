@@ -34,10 +34,10 @@
 --    line: missionaries hold expenses.submit_own, as
 --    packages/auth/capabilities/bundles.ts reads.
 --
--- 6. private.expense_reviewer_problem asks for a reviewer's logins once, not
---    once for each linked person: the staff list asks it for every row.
+-- 6. private.expense_reviewer_problem looks up logins once per reviewer check.
+--    tenant_guard.read_expense_program also looks them up once per name.
 --    tenant_guard.save_expense_program locks the caller's and the reviewer's
---    membership together, in ID order. Both by one change of their own text.
+--    membership together, in ID order. Each change uses the function's own text.
 --
 -- Locks, in this order: the tenant, the memberships of the caller and, for
 -- sending, of the reviewer, together in ID order as tenant_guard.revoke_membership
@@ -477,10 +477,14 @@ DECLARE
                  ON reviewer.tenant_id = m.tenant_id
                 AND reviewer.user_id = ANY (private.person_logins(m.user_id))
 $old$;
-  v_new CONSTANT TEXT := $new$              CROSS JOIN LATERAL pg_catalog.unnest(private.person_logins(m.user_id)) AS login(user_id)
-               JOIN public.account_links AS reviewer
+  v_new CONSTANT TEXT := $new$               JOIN public.account_links AS reviewer
                  ON reviewer.tenant_id = m.tenant_id
-                AND reviewer.user_id = login.user_id
+                AND reviewer.user_id = ANY (ARRAY(
+                  SELECT pg_catalog.unnest(private.person_logins(own.user_id))
+                    FROM authz.memberships AS own
+                   WHERE own.tenant_id = p_tenant_id
+                     AND own.id = p_assignment_id
+                ))
 $new$;
   v_definition TEXT;
 BEGIN
@@ -498,6 +502,37 @@ $patch$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DO $patch$
+DECLARE
+  v_old CONSTANT TEXT := $old$            FROM public.account_links AS al
+            JOIN public.parties AS record
+              ON record.tenant_id = al.tenant_id
+             AND record.id = al.party_id
+           WHERE al.tenant_id = m.tenant_id
+             AND al.user_id = ANY (private.person_logins(m.user_id))
+$old$;
+  v_new CONSTANT TEXT := $new$            FROM pg_catalog.unnest(private.person_logins(m.user_id)) AS login(user_id)
+            JOIN public.account_links AS al
+              ON al.tenant_id = m.tenant_id
+             AND al.user_id = login.user_id
+            JOIN public.parties AS record
+              ON record.tenant_id = al.tenant_id
+             AND record.id = al.party_id
+$new$;
+  v_definition TEXT;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef('tenant_guard.read_expense_program(uuid,uuid)'::REGPROCEDURE);
+
+  IF pg_catalog.length(v_definition)
+       - pg_catalog.length(pg_catalog.replace(v_definition, v_old, ''))
+     <> pg_catalog.length(v_old) THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.read_expense_program(uuid,uuid)';
+  END IF;
+
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END;
+$patch$;
 
 DO $patch$
 DECLARE

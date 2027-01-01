@@ -10,7 +10,8 @@
 -- Replace the two readers from 20270357366850_al1184_expense_claims.sql.
 -- Owners, grants, the public wrappers and the decision lookup stay in place.
 --
--- Recovery. A second run replaces both readers with the same definitions.
+-- Recovery. A second run installs the same readers until 20270357366857
+-- adds card limits. After that this file refuses to replace either reader.
 -- This read-only check returns true once the transaction has committed.
 -- Check begins
 -- SELECT pg_catalog.count(*) = 2
@@ -26,6 +27,15 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $order$
+BEGIN
+  IF pg_catalog.to_regclass('private.expense_card_findings') IS NOT NULL THEN
+    RAISE EXCEPTION 'later_expense_migrations_applied'
+      USING ERRCODE = '55000', HINT = 'Undo 20270357366857 before replacing the expense readers.';
+  END IF;
+END;
+$order$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
