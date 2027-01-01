@@ -148,6 +148,11 @@ export const PAYOUT_WAITS: Record<
       "It holds money from before your books opened, and your opening balances hold less than that",
     who: "Asym never fills in a difference. Contact support.",
   },
+  payout_arrival_unclear: {
+    title:
+      "Asym can’t tell whether this payout reached your bank before your books opened",
+    who: "Check the deposit date on your bank statement against your opening balances. Contact support to reconcile the payout.",
+  },
   payout_crosses_the_opening: {
     title:
       "It had arrived at your bank before your books opened, and came back after that",

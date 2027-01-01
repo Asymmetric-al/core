@@ -336,6 +336,23 @@ describe("AL-3702: the review of the payouts", () => {
     expect(withAList).not.toContain("held");
   });
 
+  it("asks for the bank statement when an arrival could be on either side of the opening", async () => {
+    answers.review = reviewed({
+      ...NOTHING_IN,
+      payouts: [
+        waiting(1, "payout_arrival_unclear", { event: "payout_arrived" }),
+      ],
+    });
+    const [uncertain] = wordsOf(await show(), "Payouts that wait");
+
+    expect(uncertain).toContain(
+      "Asym can’t tell whether this payout reached your bank before your books opened",
+    );
+    expect(uncertain).toContain(
+      "Check the deposit date on your bank statement against your opening balances.",
+    );
+  });
+
   it("says what a payout that names no gifts waits for", async () => {
     answers.review = reviewed({
       ...NOTHING_IN,
