@@ -674,8 +674,8 @@ describe("Web Studio publish recovery", () => {
     );
   };
 
-  const start = async (scope = "first") => {
-    const view = render(editor(scope));
+  const start = async (scope = "first", current: string | null = null) => {
+    const view = render(editor(scope, current));
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     const button = await screen.findByRole("button", { name: "Publish now" });
     vi.useFakeTimers();
@@ -1593,6 +1593,148 @@ describe("Web Studio publish recovery", () => {
     return screen.getByRole("button", { name: "Withdraw now" });
   };
 
+  const toolbar = {
+    publish:
+      "We couldn't confirm this publication. Check again in a moment. The request can take up to five minutes.",
+    withdraw:
+      "We couldn't confirm this withdrawal. Check again in a moment. The request can take up to five minutes.",
+  };
+
+  async function cancelUnanswered(button: HTMLElement) {
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await tick(500);
+    fetchMock.mockReset();
+  }
+
+  const questionKey = () => JSON.stringify(window.sessionStorage);
+
+  async function urgentWithdrawal() {
+    const { button } = await start("first", ASSET_ID);
+    await cancelUnanswered(button);
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    const previous = questionKey();
+    expect(window.sessionStorage).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(500);
+    const dialog = within(screen.getByRole("dialog"));
+    const reason = dialog.getByLabelText("Reason");
+    expect(reason.hasAttribute("disabled")).toBe(false);
+    expect(z.instanceof(HTMLTextAreaElement).parse(reason).value).toBe("");
+    expect(dialog.queryByText(/couldn't confirm/i)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.change(reason, { target: { value: "Urgent change" } });
+    const withdraw = dialog.getByRole("button", { name: "Withdraw now" });
+
+    return { previous, withdraw };
+  }
+
+  it("clears the publication question after an urgent withdrawal succeeds", async () => {
+    const { withdraw } = await urgentWithdrawal();
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        status: "withdrawn",
+        withdrawnReleaseId: ASSET_ID,
+      }),
+    );
+
+    fireEvent.click(withdraw);
+    await tick(500);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/web-studio/api/web-studio/withdraw",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      expectedReleaseId: ASSET_ID,
+      reason: "Urgent change",
+    });
+
+    expect(window.sessionStorage).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  it.each([0, 300_000])(
+    "restores only an unexpired earlier question when an urgent withdrawal is refused after %i ms",
+    async (delay) => {
+      const { previous, withdraw } = await urgentWithdrawal();
+      await tick(delay);
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ code: "live_release_changed" }, { status: 409 }),
+      );
+      fireEvent.click(withdraw);
+      await tick(500);
+      expect(screen.getByText(/The published version changed/)).toBeTruthy();
+      expect(questionKey()).toBe(delay ? "{}" : previous);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await tick(500);
+      const action = delay ? "Publish" : "Check again";
+      expect(screen.getByRole("button", { name: action })).toBeTruthy();
+      expect(screen.queryAllByText(toolbar.publish)).toHaveLength(
+        delay ? 0 : 1,
+      );
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("keeps only the urgent withdrawal when its answer is lost too", async () => {
+    const { withdraw, previous } = await urgentWithdrawal();
+    await cancelUnanswered(withdraw);
+    expect(questionKey()).not.toBe(previous);
+    expect(questionKey()).toContain(ASSET_ID);
+    expect(questionKey()).not.toContain("Urgent change");
+    expect(screen.getByText(toolbar.withdraw)).toBeTruthy();
+    expect(screen.queryByText(toolbar.publish)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(500);
+    expect(
+      z.instanceof(HTMLTextAreaElement).parse(screen.getByLabelText("Reason"))
+        .value,
+    ).toBe("");
+    expect(screen.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
+  });
+
+  it("keeps focus as the live version changes beside Check again", async () => {
+    const { button, rerender } = await start();
+    await cancelUnanswered(button);
+    const check = screen.getByRole("button", { name: "Check again" });
+    expect(document.activeElement).toBe(check);
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    rerender(editor("first", ASSET_ID));
+    await tick(1);
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+    expect(document.activeElement).toBe(check);
+    expect(screen.getByText(toolbar.publish)).toBeTruthy();
+    rerender(editor());
+    await tick(1);
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expect(document.activeElement).toBe(check);
+  });
+
+  it("allows an urgent withdrawal while the receipt check after reload is slow", async () => {
+    const { button, unmount } = await start("first", ASSET_ID);
+    await cancelUnanswered(button);
+    unmount();
+    fetchMock.mockImplementationOnce(delayed(5000, Response.json(published)));
+    render(editor("first", ASSET_ID));
+    await tick(1);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(5500);
+    expect(screen.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await tick(500);
+    expect(screen.getByText(toolbar.publish)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(1);
+  });
+
   it.each([undefined, NAV_ID])(
     "keeps a missing withdrawal open for five minutes, including after a move to %s",
     async (movedToReleaseId) => {
@@ -1610,7 +1752,7 @@ describe("Web Studio publish recovery", () => {
         );
 
       const check = () =>
-        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        fireEvent.click(screen.getByRole("button", { name: "Check again" }));
 
       check();
       await tick(1);
@@ -1651,7 +1793,7 @@ describe("Web Studio publish recovery", () => {
         : published;
 
       fetchMock.mockImplementationOnce(delayed(1000, Response.json(answer)));
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await tick(1);
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
         "/web-studio/api/web-studio/publish-result",
@@ -1668,7 +1810,7 @@ describe("Web Studio publish recovery", () => {
 
       expect(screen.getByText(notice)).toBeTruthy();
       await tick(3000);
-      expect(spoken).toEqual([noAnswer[action], noAnswer[action], notice]);
+      expect(spoken).toEqual([noAnswer[action], toolbar[action], notice]);
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(window.sessionStorage).toHaveLength(0);
     },
@@ -1761,7 +1903,7 @@ describe("Web Studio publish recovery", () => {
     "keeps the question open on a %i lookup",
     async (status) => {
       await checkFromReload(status);
-      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
       expect(window.sessionStorage).toHaveLength(1);
       expect(onAccessDenied).not.toHaveBeenCalled();
     },
@@ -1983,7 +2125,7 @@ describe("Web Studio publish recovery", () => {
       expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
       fetchMock.mockClear();
       answers.publish = () => Response.json(published);
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await tick(1000);
       await tick(1000);
       expect(screen.getByText("Published", { selector: "span" })).toBeTruthy();
@@ -1998,7 +2140,7 @@ describe("Web Studio publish recovery", () => {
       await publishOnce();
       answers.publish = () => refused(401);
       await tick(800);
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await tick(1000);
       await tick(1000);
       expect(spoken).toEqual([withDismiss(unchecked), withDismiss(unchecked)]);
@@ -2008,7 +2150,7 @@ describe("Web Studio publish recovery", () => {
     it.each([
       {
         status: 401,
-        name: "Try again",
+        name: "Check again",
         change: "the next check gets no answer",
       },
       { status: 403, name: "Publish", change: "the right to publish is back" },

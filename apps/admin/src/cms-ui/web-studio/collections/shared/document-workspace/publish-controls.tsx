@@ -79,6 +79,7 @@ import {
   rememberQuestion,
   recoverQuestion,
   readMenuRelease,
+  withinConfirmationWindow,
 } from "./release-confirmation";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
 import type {
@@ -408,6 +409,8 @@ function ScopedPublishControls({
 
   const [blocked, setBlocked] = useState(false);
   const attempt = useRef<Confirmation | null>(null);
+  const priorQuestion = useRef<Question | null>(null);
+  const receiptRead = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const lifetime = useRef<AbortController | null>(null);
   const menuRead = useRef<AbortController | null>(null);
@@ -451,6 +454,14 @@ function ScopedPublishControls({
     setAnswerLost(result.kind === "unknown");
     submitting.current = false;
 
+    if (
+      result.kind !== "refused" ||
+      !priorQuestion.current ||
+      !withinConfirmationWindow(priorQuestion.current)
+    ) {
+      priorQuestion.current = null;
+    }
+
     if (result.kind === "unknown") {
       setUncertain(saved);
 
@@ -460,7 +471,7 @@ function ScopedPublishControls({
     const isStillOpen = result.kind === "unchecked" && result.keepQuestion;
 
     if (!isStillOpen) {
-      rememberQuestion(scope, null);
+      rememberQuestion(scope, priorQuestion.current);
     }
 
     setUncertain(isStillOpen ? saved : null);
@@ -523,13 +534,17 @@ function ScopedPublishControls({
     }
   };
 
-  const readBack = async (saved: Question, signal: AbortSignal) => {
+  const readBack = async (saved: Question, lifetimeSignal: AbortSignal) => {
+    const controller = new AbortController();
+    receiptRead.current = controller;
+    const signal = AbortSignal.any([lifetimeSignal, controller.signal]);
     submitting.current = true;
     setBusy(true);
     setUncertain(saved);
     const outcome = await checkConfirmation(target, saved, signal);
 
     if (!signal.aborted) {
+      receiptRead.current = null;
       finish(outcome, saved, true);
     }
   };
@@ -1174,9 +1189,17 @@ function ScopedPublishControls({
     });
   };
 
-  const unknownMessage = uncertain?.withdrawal
+  const checkOnly = !publishOpen && !withdrawOpen ? uncertain : null;
+
+  let unknownMessage = uncertain?.withdrawal
     ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
     : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.";
+
+  if (checkOnly) {
+    unknownMessage = checkOnly.withdrawal
+      ? "We couldn't confirm this withdrawal. Check again in a moment. The request can take up to five minutes."
+      : "We couldn't confirm this publication. Check again in a moment. The request can take up to five minutes.";
+  }
 
   const progressNotice = progress ? (
     <span className="text-sm text-muted-foreground">{progress}</span>
@@ -1189,27 +1212,32 @@ function ScopedPublishControls({
       </Alert>
     ) : null;
 
-  if (uncertain && !publishOpen && !withdrawOpen) {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        {retryNotice}
-        <Button
-          ref={focusRetry}
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            const signal = lifetime.current?.signal;
+  const toggleWithdrawal = (next: boolean) => {
+    if (busy && !checkOnly) {
+      return;
+    }
 
-            if (signal && !submitting.current) {
-              runDetached(readBack(uncertain, signal));
-            }
-          }}
-        >
-          {busy ? "Checking…" : "Try again"}
-        </Button>
-      </div>
-    );
-  }
+    if (next) {
+      receiptRead.current?.abort();
+      receiptRead.current = null;
+      submitting.current = false;
+      setBusy(false);
+      priorQuestion.current = checkOnly;
+      setUncertain(null);
+      resetWithdraw();
+      setBlocked(false);
+      setNotice("");
+    } else if (priorQuestion.current) {
+      setUncertain(priorQuestion.current);
+      setAnswerLost(true);
+      priorQuestion.current = null;
+    }
+
+    attempt.current = null;
+    setCheckedRelease(undefined);
+    setConfirmedReleaseId(next ? liveReleaseId : null);
+    setWithdrawOpen(next);
+  };
 
   let publishLabel = "Publish now";
 
@@ -1246,14 +1274,34 @@ function ScopedPublishControls({
           setPublishOpen(next);
         }}
       >
-        <DialogTrigger
-          render={
-            <Button size="sm" disabled={busy || (isLive && !liveReleaseId)}>
-              <Globe aria-hidden="true" />
-              Publish
+        {checkOnly ? (
+          <>
+            {retryNotice}
+            <Button
+              ref={focusRetry}
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                const signal = lifetime.current?.signal;
+
+                if (signal && !submitting.current) {
+                  runDetached(readBack(checkOnly, signal));
+                }
+              }}
+            >
+              {busy ? "Checking…" : "Check again"}
             </Button>
-          }
-        />
+          </>
+        ) : (
+          <DialogTrigger
+            render={
+              <Button size="sm" disabled={busy || (isLive && !liveReleaseId)}>
+                <Globe aria-hidden="true" />
+                Publish
+              </Button>
+            }
+          />
+        )}
         <DialogContent
           scrollable
           finalFocus={() => {
@@ -1568,7 +1616,7 @@ function ScopedPublishControls({
               copies already kept by browsers and search engines. Check these
               yourself.
             </p>
-            {retryNotice}
+            {publishOpen ? retryNotice : null}
             {visibleError ? (
               <Alert
                 variant="destructive"
@@ -1610,28 +1658,10 @@ function ScopedPublishControls({
       </Dialog>
 
       {(isLive && headAvailable) || withdrawOpen ? (
-        <Dialog
-          open={withdrawOpen}
-          onOpenChange={(next) => {
-            if (busy) {
-              return;
-            }
-
-            if (next) {
-              resetWithdraw();
-              setBlocked(false);
-              setNotice("");
-            }
-
-            attempt.current = null;
-            setCheckedRelease(undefined);
-            setConfirmedReleaseId(next ? liveReleaseId : null);
-            setWithdrawOpen(next);
-          }}
-        >
+        <Dialog open={withdrawOpen} onOpenChange={toggleWithdrawal}>
           <DialogTrigger
             render={
-              <Button variant="outline" size="sm" disabled={busy}>
+              <Button variant="outline" size="sm" disabled={busy && !checkOnly}>
                 <Undo2 aria-hidden="true" />
                 Withdraw
               </Button>
@@ -1720,7 +1750,7 @@ function ScopedPublishControls({
                   </AlertDescription>
                 </Alert>
               ) : null}
-              {retryNotice}
+              {withdrawOpen ? retryNotice : null}
               {withdrawError ? (
                 <Alert variant="destructive">
                   <AlertTitle>Withdrawal could not finish</AlertTitle>
