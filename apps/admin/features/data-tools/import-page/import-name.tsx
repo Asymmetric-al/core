@@ -1,6 +1,5 @@
 "use client";
 
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   isTooLong,
   tidyName,
@@ -23,7 +22,8 @@ import type { ReactNode, RefObject } from "react";
 
 import { RenamedBy } from "../components/renamed-by";
 import { importKey, isOutOfDate, renameImport } from "./import-api";
-import type { readInTurn } from "./import-turns";
+import { nextTurn } from "./import-turns";
+import type { ImportRead } from "./import-turns";
 import { mayShow } from "./own-changes";
 import { latestShown, Problem, SubmitButton } from "./parts";
 import { isWithdrawn } from "./polling";
@@ -40,7 +40,7 @@ const problemOf = (name: string): string | undefined => {
 interface Draft {
   readonly text: string;
   readonly version: number;
-  readonly isBehind?: boolean;
+  readonly knownFrom?: number;
 }
 
 function NameForm({
@@ -132,12 +132,12 @@ export function ImportName({
   importId,
   hidden,
   name,
-  view,
+  read,
 }: {
   importId: string;
   hidden: boolean;
   name: string | null;
-  view: ImportAnswer | undefined;
+  read: ImportRead | undefined;
 }) {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
@@ -147,13 +147,17 @@ export function ImportName({
   const isOpening = useRef(false);
   const hasFocus = useRef(false);
   const [draft, setDraft] = useState<Draft>();
+  const view = read?.view;
   const version = view?.rename?.version;
   const isOpen = version !== undefined && draft !== undefined;
   const closed = version === undefined ? "title" : "button";
   const focusOn = isOpen ? "form" : closed;
   const shownName = hidden ? null : (view?.name ?? name);
 
-  if (isOpen && draft.isBehind === true && draft.version !== version) {
+  const isBehind =
+    draft?.knownFrom !== undefined && (read?.turn ?? 0) < draft.knownFrom;
+
+  if (isOpen && draft.knownFrom !== undefined && !isBehind) {
     setDraft({ text: draft.text, version });
   }
 
@@ -169,26 +173,17 @@ export function ImportName({
     }
   }, [focusOn]);
 
-  const readLatest = async () => {
-    const queryKey = importKey(importId, hidden);
+  const queryKey = importKey(importId, hidden);
 
-    const stateNow = () =>
-      client.getQueryState<Awaited<ReturnType<typeof readInTurn>>>(queryKey);
-
-    const before = stateNow()?.dataUpdateCount;
+  const readAgain = async () => {
     await client.invalidateQueries({ queryKey, exact: true });
-    const state = stateNow();
-
-    return state?.error === null && state.dataUpdateCount !== before
-      ? state.data?.view
-      : undefined;
   };
 
   const change = useImportChange({
     importId,
     comesBack: true,
     onSaved: async () => {
-      await readLatest();
+      await readAgain();
       setDraft(undefined);
 
       if (mayShow(client, importId)) {
@@ -197,19 +192,19 @@ export function ImportName({
       }
     },
     onOutOfDate: async (error) => {
-      const latest = await readLatest();
-      const isOver = latest === undefined ? isWithdrawn(error) : !latest.rename;
-      const isLate = latest === undefined && isOutOfDate(error);
-      const shownNow = isLate ? version : undefined;
+      const from = nextTurn();
+      await readAgain();
+      const latest = client.getQueryData<ImportRead>(queryKey);
+
+      const isOver =
+        latest !== undefined && latest.turn >= from
+          ? !latest.view.rename
+          : isWithdrawn(error);
+
+      const knownFrom = isOutOfDate(error) ? from : undefined;
 
       setDraft((written) =>
-        written === undefined || isOver
-          ? undefined
-          : {
-              text: written.text,
-              version: latest?.rename?.version ?? shownNow ?? written.version,
-              isBehind: isLate,
-            },
+        written === undefined || isOver ? undefined : { ...written, knownFrom },
       );
     },
   });
@@ -221,7 +216,7 @@ export function ImportName({
         otherwise={changeProblem(change.error)}
         nextStep={latestShown(
           change.error,
-          draft?.isBehind !== true && draft?.version === version,
+          !isBehind && draft?.version === version,
         )}
       />
     );

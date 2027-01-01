@@ -306,7 +306,7 @@ export function GroupRows({
 
   const openReasons = hasReasons
     ? offered.map(({ code }) => code).join(",")
-    : undefined;
+    : (reason ?? undefined);
 
   useLayoutEffect(
     () => show({ group, reasons: openReasons, rows: inSight }),

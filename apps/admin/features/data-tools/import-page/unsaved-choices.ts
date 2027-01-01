@@ -167,6 +167,10 @@ export function useEarlierChoices(importId: string) {
       } else if (left !== undefined) {
         const signedIn = getDocumentScope();
 
+        if (signedIn === null) {
+          left.onTaken();
+        }
+
         setWaiting({
           importId,
           person: signedIn,

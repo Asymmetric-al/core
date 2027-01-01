@@ -28,6 +28,7 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { changedBy, TOO_LATE } from "./draft-saves-fixture";
+import { openUploadScope } from "./file-fixture";
 import {
   answer,
   button,
@@ -1455,6 +1456,20 @@ describe("#2561 a decision whose row is out of sight", () => {
 
       expect(button("Leave out: 3 rows")).toBeDefined();
       expect(alerts()).toEqual([notice()]);
+    });
+
+    it("moves above when the person looks at another reason while the reasons can't be read", async () => {
+      await isRefused();
+      server.on("GET rows", ({ query }) =>
+        query.reason === undefined
+          ? refuse("temporarily_unavailable")
+          : answer(pageOf([], { reasons: [] })),
+      );
+      await showReason(REASON_WORDS.shared_mailbox.happened);
+      await pass(30_000);
+
+      expect(notice()).not.toBeNull();
+      expect(waitsWithConfirm()).toBe(true);
     });
 
     it.each([
@@ -3025,20 +3040,23 @@ describe("#2561 a message that stands among its rows when access ends", () => {
 
   it.each(
     Object.entries(standing).flatMap(([what, stand]) =>
-      (["GET", "GET rows"] as const).map((refused) => ({
-        what,
-        stand,
-        refused,
-      })),
+      (["GET", "GET rows"] as const).flatMap((refused) =>
+        (["access_refused", "sign_in_needed"] as const).map((code) => ({
+          what,
+          stand,
+          refused,
+          code,
+        })),
+      ),
     ),
   )(
-    "is told to nobody after $what and a refused $refused",
-    async ({ stand, refused }) => {
+    "is told to nobody after $what and a $refused with $code",
+    async ({ stand, refused, code }) => {
       await stand();
       await pass(2000);
       expect(alerts()).toHaveLength(1);
       expect(notice()).toBeNull();
-      server.on(refused, () => refuse("access_refused"));
+      server.on(refused, () => refuse(code));
       await readAgain();
       await pass(2000);
       server.shows(viewAt(9));
@@ -3095,6 +3113,52 @@ describe("#2561 a message that stands among its rows when access ends", () => {
     },
   );
 
+  describe.each(["is still open", "was closed"] as const)(
+    "after the person was signed out and the page %s",
+    (what) => {
+      it.each<[string, string, string, () => Promise<void>]>([
+        [
+          "a decision",
+          "POST decisions",
+          DECIDING,
+          async () => {
+            await press(choiceIn(3, CHOICES.leave_out.label));
+          },
+        ],
+        ["a corrected row", "POST edits", FIXING, leaveRowOut],
+        ["a Clear", "POST clear", "", clear],
+        ["Confirm", "POST confirm", "", confirm],
+      ])(
+        "is told about %s that failed before the same person came back",
+        async (_what, address, search, change) => {
+          const finish = answersLater(address, () =>
+            refuse("changed_elsewhere"),
+          );
+
+          await openReview(server, search);
+          await change();
+          server.on("GET", () => refuse("sign_in_needed"));
+          await readAgain();
+          await finish();
+          expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
+          server.shows(viewAt(10));
+
+          if (what === "was closed") {
+            cleanup();
+            await mountReview(server, search);
+          } else {
+            await press(button(PAGE_WORDS.tryAgain));
+          }
+
+          await pass(1000);
+
+          expect(alerts()).toEqual([notice()]);
+          expect(waitsWithConfirm()).toBe(true);
+        },
+      );
+    },
+  );
+
   it("is told nothing about a choice that fails while the import is refused", async () => {
     const finish = answersLater("POST mode", () => refuse("changed_elsewhere"));
     await openReview(server);
@@ -3109,6 +3173,130 @@ describe("#2561 a message that stands among its rows when access ends", () => {
     expect(alerts()).toEqual([]);
     expect(waitsWithConfirm()).toBe(false);
   });
+});
+
+describe("#2566 a column left alone on Review when the session ends", () => {
+  beforeEach(async () => {
+    await openUploadScope();
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, "", "/");
+  });
+
+  const ignoresAsTheSessionEnds = async () => {
+    const finish = answersLater("POST mode", () => refuse("changed_elsewhere"));
+    const page = await openReview(server);
+    await ignore();
+    server.on("GET", () => refuse("sign_in_needed"));
+    await readAgain();
+    expect(document.body.textContent).toContain(OUTCOMES.sign_in_needed.reason);
+
+    return { page, finish };
+  };
+
+  const follows = async () => {
+    server.shows(viewAt(9, { followOnly: true, prepared: null }));
+    await press(button(PAGE_WORDS.tryAgain));
+    expect(document.body.textContent).toContain(PAGE_WORDS.followOnly);
+  };
+
+  it.each<[string, (finish: () => Promise<void>) => Promise<void>]>([
+    [
+      "was closed before the save failed",
+      async (finish) => {
+        cleanup();
+        await finish();
+      },
+    ],
+    [
+      "was closed after the save failed",
+      async (finish) => {
+        await finish();
+        cleanup();
+      },
+    ],
+    [
+      "could only follow the import before the save failed",
+      async (finish) => {
+        await follows();
+        await finish();
+        cleanup();
+      },
+    ],
+    [
+      "could only follow the import after the save failed",
+      async (finish) => {
+        await finish();
+        await follows();
+        cleanup();
+      },
+    ],
+  ])("is told about once its page %s", async (_what, ends) => {
+    const { finish } = await ignoresAsTheSessionEnds();
+    await ends(finish);
+    server.shows(viewAt(9));
+    await mountReview(server);
+
+    expect(isIgnored()).toBe(false);
+    expect(alerts()).toEqual([notice()]);
+    expect(waitsWithConfirm()).toBe(true);
+  });
+
+  it("is said to fit no longer when its page could only follow the import for a while", async () => {
+    server.on("POST mode", () => refuse("changed_elsewhere"));
+    await openReview(server);
+    await ignore();
+    expect(alerts()).toHaveLength(1);
+    server.shows(viewAt(9, { followOnly: true, prepared: null }));
+    await readAgain();
+    expect(document.body.textContent).toContain(PAGE_WORDS.followOnly);
+    server.shows(viewAt(10));
+    await readAgain();
+
+    expect(isIgnored()).toBe(false);
+    expect(alerts().map(({ textContent }) => textContent)).toEqual([
+      `${COLUMN_WORDS.noLongerFits}${PAGE_WORDS.showsLatest}`,
+    ]);
+  });
+
+  it.each(WAYS_BACK)(
+    "comes back with its page %s, and is told only there",
+    async (how) => {
+      const { page: first, finish } = await ignoresAsTheSessionEnds();
+      await first.turn("hidden");
+      server.shows(viewAt(9));
+      const second = await mountReview(server);
+      await finish();
+      expect(alerts()).toEqual([notice()]);
+      await goBack(second, first, how);
+      await pass(1000);
+
+      expect(isIgnored()).toBe(true);
+      expect(notice()).toBeNull();
+      expect(alerts()).toHaveLength(1);
+      expect(waitsWithConfirm()).toBe(true);
+    },
+  );
+
+  it.each(WAYS_BACK)(
+    "doesn't come back %s once the person went on with what is saved",
+    async (how) => {
+      const { page: first, finish } = await ignoresAsTheSessionEnds();
+      await first.turn("hidden");
+      server.shows(viewAt(9));
+      const second = await mountReview(server);
+      await finish();
+      await press(button(PAGE_WORDS.goOn));
+      await goBack(second, first, how);
+      await pass(1000);
+
+      expect(isIgnored()).toBe(false);
+      expect(alerts()).toEqual([]);
+      expect(waitsWithConfirm()).toBe(false);
+    },
+  );
 });
 
 describe("#2575 a colleague who starts the import", () => {

@@ -79,6 +79,7 @@ import {
 import { ApartFileChoice } from "./header-row";
 import { ImportHistory } from "./import-history";
 import { nextTurn, readInTurn } from "./import-turns";
+import type { ImportRead } from "./import-turns";
 import {
   canMatchValues,
   checkOf,
@@ -591,7 +592,7 @@ const isStillOffered = (
     : asked === "run" && wish !== "resume" && view.end !== null;
 };
 
-const messageAt = ({ view, turn }: Awaited<ReturnType<typeof readInTurn>>) => ({
+const messageAt = ({ view, turn }: ImportRead) => ({
   turn,
   status: view.status.code,
   wish: view.end?.wish,
@@ -612,6 +613,7 @@ function OpenImport({
   picks,
   saves,
   isLost,
+  bringsBack,
   heading,
   isRefreshed,
   correction,
@@ -632,6 +634,7 @@ function OpenImport({
   picks: OwnPicks;
   saves: ChoiceSaves;
   isLost: boolean;
+  bringsBack: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
   isRefreshed: boolean;
   correction: CorrectionDraft;
@@ -719,6 +722,7 @@ function OpenImport({
 
   const client = useQueryClient();
   const ownChanges = useOwnChanges(view);
+  const isToldAbove = ownChanges.isLost && !bringsBack;
 
   const address = useReviewAddress();
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
@@ -1104,7 +1108,7 @@ function OpenImport({
   const unsavedOnReview =
     isSaving || isWaiting ? COLUMN_WORDS.saving : waitsToShow;
 
-  const waitsForPerson = ownChanges.isLost ? PAGE_WORDS.maybeLost : undefined;
+  const waitsForPerson = isToldAbove ? PAGE_WORDS.maybeLost : undefined;
 
   const heldOnReview =
     unsavedOnReview ??
@@ -1286,7 +1290,7 @@ function OpenImport({
         {shownNews.map(({ happened, nextStep }) => (
           <Notice key={happened} title={happened} nextStep={nextStep} />
         ))}
-        {ownChanges.isLost ? (
+        {isToldAbove ? (
           <Notice
             title={PAGE_WORDS.maybeLost}
             nextStep={
@@ -1530,7 +1534,7 @@ interface ImportProps {
   importId: string;
   hidden: boolean;
   streamed?: ReactNode;
-  onShown?: (view: ImportAnswer | undefined) => void;
+  onShown?: (read: ImportRead | undefined) => void;
 }
 
 function clearImport(
@@ -1566,12 +1570,12 @@ async function readWithAccess(
 ) {
   try {
     const read = await readInTurn(importId, signal);
-    keepAccess(client, importId, true);
+    keepAccess(client, importId, null);
 
     return read;
   } catch (error) {
     if (error instanceof Error && isWithdrawn(error)) {
-      keepAccess(client, importId, false);
+      keepAccess(client, importId, error);
     }
 
     throw error;
@@ -1646,7 +1650,7 @@ function CurrentImport({
 
   const saves = useChoiceSaves({
     importId,
-    isOpen: found.data?.view.confirmed === false,
+    isOpen: found.data?.view.confirmed === false && !found.data.view.followOnly,
     earlier,
     refresh: async () => {
       await found.refetch();
@@ -1666,7 +1670,8 @@ function CurrentImport({
     }
   }, [isUsed, onEarlierUsed]);
 
-  const shown = refused ? undefined : found.data?.view;
+  const read = refused ? undefined : found.data;
+  const shown = read?.view;
   const withdrawn = refused && found.data !== undefined;
 
   const correction = useCorrectionDraft({
@@ -1705,8 +1710,8 @@ function CurrentImport({
   }, [found.error, onRowAccess, withdrawn]);
 
   useEffect(() => {
-    onShown?.(shown);
-  }, [onShown, shown]);
+    onShown?.(read);
+  }, [onShown, read]);
 
   if (found.isPending) {
     return (
@@ -1736,9 +1741,7 @@ function CurrentImport({
   };
 
   const readKept = () =>
-    client.getQueryState<Awaited<ReturnType<typeof readInTurn>>>(
-      importKey(importId, hidden),
-    );
+    client.getQueryState<ImportRead>(importKey(importId, hidden));
 
   return (
     <div className="flex flex-col gap-6">
@@ -1799,6 +1802,7 @@ function CurrentImport({
         picks={picks}
         saves={saves}
         isLost={isLost}
+        bringsBack={earlier !== undefined}
         heading={heading}
         isRefreshed={found.error === null}
         counted={turn >= needed}

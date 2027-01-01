@@ -614,8 +614,64 @@ describe("#2580 the name form when the import can't be read again", () => {
 
     await press(button("Save name"));
     expect(sentNames().map(({ expectedVersion }) => expectedVersion)).toEqual([
-      0, 1,
+      0, 0,
     ]);
+  });
+
+  it("doesn't call a name the latest that was asked for before the change was refused", async () => {
+    await open();
+    const reply = Promise.withResolvers<Response>();
+    server.on("POST name", async () => await reply.promise);
+    await press(button(RENAME));
+    await save(NEW_NAME);
+    server.on("GET", () => refuse("sign_in_needed"));
+    await readAgain();
+    expect(noForm()).toBeNull();
+    const reading = Promise.withResolvers<null>();
+    server.on("GET", async () => {
+      await reading.promise;
+
+      return answer(named(OLD_NAME, 0));
+    });
+    await press(button(PAGE_WORDS.tryAgain));
+    reply.resolve(refuse("changed_elsewhere"));
+    await pass();
+    reading.resolve(null);
+    await pass(1000);
+    expect(title().textContent).toBe(OLD_NAME);
+    expect(alerts()).toContain(OUTCOMES.changed_elsewhere.reason);
+    expect(alerts()).not.toContain(PAGE_WORDS.showsLatest);
+
+    server.shows(named(THEIR_NAME, 1));
+    await readAgain();
+    expect(alerts()).toContain(PAGE_WORDS.showsLatest);
+  });
+
+  it("doesn't save over a later name than the one that was read after the refusal", async () => {
+    await open();
+    await press(button(RENAME));
+    await write(NEW_NAME);
+    server.shows(named(THEIR_NAME, 1));
+    await readAgain();
+    server.on("POST name", () => {
+      server.on("GET", busy);
+
+      return refuse("changed_elsewhere");
+    });
+    await press(button("Save name"));
+    await pass(8000);
+    expect(alerts()).not.toContain(PAGE_WORDS.showsLatest);
+
+    server.shows(named(THEIR_NAME, 1));
+    await readAgain();
+    expect(alerts()).toContain(PAGE_WORDS.showsLatest);
+
+    server.shows(named(OTHER_NAME, 2));
+    await readAgain();
+    expect(title().textContent).toBe(OTHER_NAME);
+    expect(alerts()).not.toContain(PAGE_WORDS.showsLatest);
+    await press(button("Save name"));
+    expect(sentNames().at(-1)).toMatchObject({ expectedVersion: 1 });
   });
 });
 
@@ -911,6 +967,38 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
       await pass();
     };
   };
+
+  it("is the same change when nobody knows whether it is saved, whatever another page shows by then", async () => {
+    server.on("POST name", () => refuse("temporarily_unavailable"));
+    getQueryClient().clear();
+    const first = render(shown("visible"));
+    await pass();
+    await press(button(RENAME));
+    await save(NEW_NAME);
+    first.rerender(shown("hidden"));
+    const second = render(shown("visible"));
+    server.shows(named(THEIR_NAME, 2));
+    await readAgain();
+    await pass(8000);
+    expect(title().textContent).toBe(THEIR_NAME);
+    expect(notice()).not.toBeNull();
+    const before = sentNames().length;
+    second.rerender(shown("hidden"));
+    first.rerender(shown("visible"));
+    await pass();
+    expect(field().value).toBe(NEW_NAME);
+    await press(button("Save name"));
+
+    expect(sentNames().length).toBeGreaterThan(before);
+    expect(
+      new Set(
+        sentNames().map(({ operationId, expectedVersion }) =>
+          JSON.stringify([operationId, expectedVersion]),
+        ),
+      ).size,
+    ).toBe(1);
+    expect(sentNames().at(-1)).toMatchObject({ expectedVersion: 0 });
+  });
 
   it("is told in its own form when the page comes back, and only there", async () => {
     const comesBack = await losesName();

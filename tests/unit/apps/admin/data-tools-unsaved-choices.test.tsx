@@ -1812,7 +1812,6 @@ describe("#2566 a session that ends while a person chooses", () => {
     expect(isChosen("Mail", "Use as Email")).toBe(false);
     expect(isChosen("Orders", "Leave out")).toBe(false);
     expect(document.body.textContent).not.toContain(REASON);
-    expect(alertText()).toBe("");
   };
 
   it("says once that the last choice may be lost when we can't tell who comes back", async () => {
@@ -1896,6 +1895,31 @@ describe("#2566 a session that ends while a person chooses", () => {
     expect(alertText()).not.toContain("A change you made may not be saved.");
   });
 
+  it.each(["changed_elsewhere", "sign_in_needed"] as const)(
+    "never shows it above for a moment while it brings it back, after %s",
+    async (code) => {
+      const { finish } = await savesAcrossTheSession(code);
+      await finish();
+      const shown: string[] = [];
+
+      const observer = new MutationObserver((records) => {
+        for (const { addedNodes, removedNodes } of records) {
+          for (const node of [...addedNodes, ...removedNodes]) {
+            shown.push(node.textContent ?? "");
+          }
+        }
+      });
+
+      observer.observe(document.body, { childList: true, subtree: true });
+      await comeBack();
+      await pass(1000);
+      observer.disconnect();
+
+      expect(shown.join(" ")).toContain(BEFORE_SAVED);
+      expect(shown.join(" ")).not.toContain(MAY_BE_LOST);
+    },
+  );
+
   it("tells of it once when its answer comes after the same person signed in again", async () => {
     await openSignedIn();
     const { promise, resolve } = Promise.withResolvers<undefined>();
@@ -1927,7 +1951,7 @@ describe("#2566 a session that ends while a person chooses", () => {
   ) => {
     const client = new QueryClient();
     await openUploadScope();
-    await open(view, client);
+    const first = await open(view, client);
     const { promise, resolve } = Promise.withResolvers<undefined>();
     answerNext("PATCH columns", async () => {
       await promise;
@@ -1941,6 +1965,7 @@ describe("#2566 a session that ends while a person chooses", () => {
 
     return {
       client,
+      first,
       finish: async () => {
         resolve(undefined);
         await pass(1000);
@@ -1948,7 +1973,7 @@ describe("#2566 a session that ends while a person chooses", () => {
     };
   };
 
-  it.each<[string, (client: QueryClient) => Promise<void>]>([
+  const RETURNS: readonly [string, (client: QueryClient) => Promise<void>][] = [
     [
       "its page was closed",
       async (client) => {
@@ -1972,7 +1997,9 @@ describe("#2566 a session that ends while a person chooses", () => {
         await comeBack();
       },
     ],
-  ])(
+  ];
+
+  it.each(RETURNS)(
     "tells of it above when its answer comes after %s",
     async (_what, returns) => {
       const { client, finish } =
@@ -1985,6 +2012,129 @@ describe("#2566 a session that ends while a person chooses", () => {
       expect(alertText()).toContain(MAY_BE_LOST);
     },
   );
+
+  it.each(RETURNS)(
+    "tells of it above when its answer came before %s",
+    async (_what, returns) => {
+      const { client, finish } =
+        await savesAcrossTheSession("changed_elsewhere");
+
+      await finish();
+      await returns(client);
+
+      expect(alertText()).toContain(MAY_BE_LOST);
+    },
+  );
+
+  const opensAgain = async (client: QueryClient) => {
+    always.clear();
+    await open(view, client);
+  };
+
+  it.each(["before", "after"] as const)(
+    "tells of it above when its page was closed %s its own save was refused with the session",
+    async (when) => {
+      const { client, finish } = await savesAcrossTheSession("sign_in_needed");
+
+      const closes = async () => {
+        cleanup();
+        await pass();
+      };
+
+      const [first, second] =
+        when === "before" ? [closes, finish] : [finish, closes];
+
+      await first();
+      await second();
+      await opensAgain(client);
+
+      expect(isChosen("Mail", "Use as Email")).toBe(false);
+      expect(alertText()).toContain(MAY_BE_LOST);
+    },
+  );
+
+  it("tells of a choice above that wasn't saved before the session ended, when its page was closed", async () => {
+    const { client } = await openSignedIn();
+    answerNext("PATCH columns", () => refuse("changed_elsewhere"));
+    await choose("Mail", "Use as Email");
+    expect(alertText()).toContain(NOT_SAVED);
+    always.set("GET", () => refuse("sign_in_needed"));
+    await pass(5000);
+    expect(hasCards()).toBe(false);
+    cleanup();
+    await opensAgain(client);
+
+    expect(isChosen("Mail", "Use as Email")).toBe(false);
+    expect(alertText()).toContain(MAY_BE_LOST);
+  });
+
+  it.each(["before", "after"] as const)(
+    "tells of it above when its answer came %s a page that could only follow the import",
+    async (when) => {
+      const { client, finish } =
+        await savesAcrossTheSession("changed_elsewhere");
+
+      const mayPrepare = view;
+
+      const follows = async () => {
+        view = { ...mayPrepare, followOnly: true, prepared: null };
+        await comeBack();
+        expect(hasCards()).toBe(false);
+        expect(document.body.textContent).toContain(PAGE_WORDS.followOnly);
+      };
+
+      const [first, second] =
+        when === "before" ? [finish, follows] : [follows, finish];
+
+      await first();
+      await second();
+      cleanup();
+      view = mayPrepare;
+      await opensAgain(client);
+
+      expect(alertText()).toContain(MAY_BE_LOST);
+    },
+  );
+
+  describe("while another page of the import is open", () => {
+    const failsBeside = async () => {
+      const { client, first, finish } =
+        await savesAcrossTheSession("changed_elsewhere");
+
+      await first.turn("hidden");
+      always.clear();
+      const second = await open(view, client);
+      expect(hasCards()).toBe(true);
+      await finish();
+      expect(alertText()).toContain(MAY_BE_LOST);
+
+      return async () => {
+        await second.turn("hidden");
+        await first.turn("visible");
+        await pass(1000);
+        expect(hasCards()).toBe(true);
+      };
+    };
+
+    it("tells of it at its column only, once its own page is back", async () => {
+      const goBack = await failsBeside();
+      await goBack();
+
+      expect(isChosen("Mail", "Use as Email")).toBe(true);
+      expect(alertText()).toContain(BEFORE_SAVED);
+      expect(alertText()).not.toContain(MAY_BE_LOST);
+    });
+
+    it("doesn't bring it back once the person went on with what is saved", async () => {
+      const goBack = await failsBeside();
+      await press(PAGE_WORDS.goOn);
+      await goBack();
+
+      expect(isChosen("Mail", "Use as Email")).toBe(false);
+      expect(alertText()).toBe("");
+      expect(asksToStay()).toBe(false);
+    });
+  });
 
   it("doesn't bring back a choice that was given up when the answer from before comes", async () => {
     const { finish } = await savesAcrossTheSession("sign_in_needed");
@@ -2171,11 +2321,12 @@ describe("#2566 a session that ends while a person chooses", () => {
 
       await comeBack();
       isGone();
+      expect(alertText()).toBe("");
     },
   );
 
   it.each(["access_refused", "import_not_found"] as const)(
-    "drops the draft when the person who comes back gets %s",
+    "drops the draft when the person who comes back gets %s, and says so once the import can be read",
     async (code) => {
       await openSignedIn();
       await write(REASON);
@@ -2184,13 +2335,15 @@ describe("#2566 a session that ends while a person chooses", () => {
       always.set("GET", () => refuse(code));
       await press("Try again");
       expect(hasUnsavedWork()).toBe(false);
+      expect(alertText()).not.toContain(MAY_BE_LOST);
 
       await comeBack();
       isGone();
+      expect(alertText()).toContain(MAY_BE_LOST);
     },
   );
 
-  it("does not carry the draft over to another import", async () => {
+  it("does not carry the draft over to another import, and says so back at the first", async () => {
     const { switchTo } = await openSignedIn();
     await write(REASON);
     signOut();
@@ -2200,9 +2353,11 @@ describe("#2566 a session that ends while a person chooses", () => {
     const first = view;
     await switchTo({ ...DRAFT, id: OTHER_ID });
     isGone();
+    expect(alertText()).toBe("");
 
     await switchTo(first);
     isGone();
+    expect(alertText()).toContain(MAY_BE_LOST);
     expect(sentIn()).toEqual([[3, [2]]]);
   });
 

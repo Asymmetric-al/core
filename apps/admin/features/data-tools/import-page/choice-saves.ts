@@ -302,7 +302,7 @@ interface OpenChoices extends OwnChoices {
 }
 
 export interface LeftChoices extends OpenChoices {
-  readonly onTaken: () => void;
+  readonly onTaken: () => boolean;
 }
 
 export interface EarlierChoices extends LeftChoices {
@@ -430,17 +430,20 @@ export function useChoiceSaves({
         );
   };
 
-  const { isLeft, lose, comeBack } = useLostChanges(importId, {
-    isThere: isOpen,
-    hasUnsaved: () => unsent().length > 0,
-    letGo: () => {
-      const dropped = unsent();
-      offered.current = null;
+  const dropUnsent = () => {
+    const dropped = unsent();
+    offered.current = null;
 
-      for (const each of dropped) {
-        each.drop();
-      }
-    },
+    for (const each of dropped) {
+      each.drop();
+    }
+  };
+
+  const { isLeft, lose, settle, comeBack } = useLostChanges(importId, {
+    isThere: isOpen,
+    outlastsSession: true,
+    hasUnsaved: () => !isTaken.current && unsent().length > 0,
+    letGo: dropUnsent,
   });
 
   const endWithAccess = useCallback(
@@ -451,9 +454,9 @@ export function useChoiceSaves({
 
       isReplaced.current = !current;
 
-      if (!current && isWithdrawn(error ?? null)) {
+      if (!current && error && isWithdrawn(error)) {
         access.abort();
-        keepAccess(client, importId, false);
+        keepAccess(client, importId, error);
       }
 
       const left = leftOf(offered.current);
@@ -465,11 +468,13 @@ export function useChoiceSaves({
           ...left,
           onTaken: () => {
             isTaken.current = true;
+
+            return settle();
           },
         },
       );
     },
-    [access, client, importId, onRowAccess],
+    [access, client, importId, onRowAccess, settle],
   );
 
   const { isPending, mutateAsync } = useImportChange({
@@ -638,8 +643,10 @@ export function useChoiceSaves({
 
       offered.current = { ...left, choices };
 
-      if (isOpen) {
-        earlier?.onTaken();
+      if (isOpen && earlier?.onTaken() === false) {
+        dropUnsent();
+
+        return;
       }
 
       if (!isLeft.current) {

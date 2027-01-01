@@ -6,22 +6,25 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { importScope } from "./import-api";
+import { isSignedOut } from "./polling";
 
 interface LostChange {
   readonly id: string;
   readonly isConfirm: boolean;
 }
 
+type Access = "open" | "refused" | "signed_out";
+
 interface OwnChanges {
   readonly savedIn: number;
   readonly lost: readonly LostChange[];
-  readonly hasAccess: boolean;
+  readonly access: Access;
 }
 
-const NONE: OwnChanges = { savedIn: 0, lost: [], hasAccess: true };
+const NONE: OwnChanges = { savedIn: 0, lost: [], access: "open" };
 
 const keyOf = (importId: string) =>
   ["data-tools", "own-changes", importId] as const;
@@ -50,27 +53,37 @@ export const keepSavedIn = (
   keep(client, importId, { savedIn: Math.max(savedIn, revision) });
 };
 
+const accessAfter = (ended: Error | null): Access => {
+  if (ended === null) {
+    return "open";
+  }
+
+  return isSignedOut(ended) ? "signed_out" : "refused";
+};
+
 export const keepAccess = (
   client: QueryClient,
   importId: string,
-  hasAccess: boolean,
+  ended: Error | null,
 ) => {
-  if (known(client, importId).hasAccess !== hasAccess) {
-    keep(client, importId, { hasAccess });
+  const access = accessAfter(ended);
+
+  if (known(client, importId).access !== access) {
+    keep(client, importId, { access });
   }
 };
 
 export const mayShow = (client: QueryClient, importId: string): boolean =>
-  known(client, importId).hasAccess;
+  known(client, importId).access === "open";
 
 const keepLost = (
   client: QueryClient,
   importId: string,
   change: LostChange,
 ) => {
-  const { lost, hasAccess } = known(client, importId);
+  const { lost, access } = known(client, importId);
 
-  if (hasAccess) {
+  if (access !== "refused") {
     keep(client, importId, { lost: [...lost, change] });
   }
 };
@@ -99,20 +112,29 @@ export const forgetLost = (client: QueryClient, importId: string) => {
 interface Place {
   readonly isThere?: boolean;
   readonly comesBack?: boolean;
+  readonly outlastsSession?: boolean;
   readonly hasUnsaved?: () => boolean;
   readonly letGo: () => void;
 }
 
 export function useLostChanges(
   importId: string | undefined,
-  { isThere = true, comesBack = true, hasUnsaved, letGo }: Place,
+  {
+    isThere = true,
+    comesBack = true,
+    outlastsSession = false,
+    hasUnsaved,
+    letGo,
+  }: Place,
 ) {
   const client = useQueryClient();
   const isLeft = useRef(false);
   const own = useRef<readonly string[]>([]);
 
+  const isShown = () => importId === undefined || mayShow(client, importId);
+
   const lose = (isConfirm = false) => {
-    if (importId === undefined) {
+    if (importId === undefined || !(isLeft.current || isShown())) {
       return;
     }
 
@@ -124,7 +146,7 @@ export function useLostChanges(
     }
   };
 
-  const settle = (): boolean => {
+  const settle = useCallback((): boolean => {
     const ids = own.current;
     own.current = [];
 
@@ -133,7 +155,7 @@ export function useLostChanges(
       ids.length === 0 ||
       (comesBack && takeBack(client, importId, ids))
     );
-  };
+  }, [client, comesBack, importId]);
 
   const comeBack = (): boolean => {
     if (!isThere || !isLeft.current) {
@@ -156,7 +178,9 @@ export function useLostChanges(
     isLeft.current = true;
 
     if (hasUnsaved?.() === true) {
-      lose();
+      if (outlastsSession || isShown()) {
+        lose();
+      }
 
       if (!comesBack) {
         letGo();

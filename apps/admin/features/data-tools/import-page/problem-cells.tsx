@@ -141,10 +141,7 @@ export function useRowEdits({
     }
 
     setPreview(undefined);
-
-    if (request.action === "fix") {
-      onTry();
-    }
+    onTry();
 
     const expectedRevision = view.revision;
     change.mutate({
