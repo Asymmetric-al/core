@@ -605,7 +605,7 @@ describe("useTasks while the session is still being read", () => {
         ? tasks.promise.then(
             () => answerTaskRead(path, "GET", []) ?? Response.error(),
           )
-        : Response.json({ donors: [], hasMore: false });
+        : Response.json({ donors: [], hasMore: false, nextOffset: null });
     await settle(inWorkspace("/tasks", <TasksPage />));
     const add = screen.getByRole("button", { name: "Add task" });
     const refresh = screen.getByRole("button", { name: "Refresh tasks" });

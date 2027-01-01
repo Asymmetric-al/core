@@ -79,9 +79,13 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  IF EXISTS (SELECT 1 FROM private.login_locks AS l WHERE l.user_id = v_actor)
-     OR NOT private.login_session_is_live(v_actor, private.staff_request_session_id()) THEN
+  IF EXISTS (SELECT 1 FROM private.login_locks AS l WHERE l.user_id = v_actor) THEN
     RAISE EXCEPTION 'platform: a live operator session is required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT private.login_session_is_live(v_actor, private.staff_request_session_id()) THEN
+    RAISE EXCEPTION 'platform: a live operator session is required'
+      USING ERRCODE = '42501', HINT = 'SESSION_EXPIRED';
   END IF;
 
   RETURN v_actor;

@@ -105,7 +105,7 @@ export function getActivityUnavailableReason(
     return "Activity can’t be logged for anonymous partners";
   }
 
-  if (donor.can_edit !== false) {
+  if (donor.can_edit) {
     return null;
   }
 
@@ -119,7 +119,7 @@ export function getEditUnavailableReason(donor: PartnerAccess): string | null {
     return "Anonymous partners’ details can’t be edited";
   }
 
-  if (donor.can_edit !== false) {
+  if (donor.can_edit) {
     return null;
   }
 

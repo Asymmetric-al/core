@@ -7,6 +7,7 @@ import {
 } from "@asym/api/admin/contribution-operations/types";
 import type {
   ContributionSourceSurface,
+  PostedChange,
   PostedChangeAction,
   PostedChangesView,
   PostedChangeView,
@@ -49,7 +50,6 @@ import {
   PostedChangeEffectNotice,
   usePostedChangeEffect,
 } from "./posted-change-effect";
-import type { PostedChangeProposal } from "./posted-change-effect";
 import { PostedGiftChangeHistory } from "./posted-gift-change-history";
 import { runDetached } from "../_lib/route-guards";
 
@@ -92,25 +92,25 @@ function isPostedChangeError(
   return cause instanceof PostedChangeRequestError && cause.kind === kind;
 }
 
-interface PostedDecisionRequestBody {
+type PostedDecision =
+  | { decision: "approve"; reviewedVersion: string }
+  | { decision: "reject" };
+
+type PostedDecisionRequestBody = PostedDecision & {
   requestId: string;
-  decision: "approve" | "reject";
   reason: string;
   confirmed: boolean;
-  reviewedVersion?: string;
-}
+};
 
-interface PostedChangeCreateBody {
+type PostedChangeCreateBody = PostedChange & {
   giftId: string;
-  action: PostedChangeAction;
-  proposal: PostedChangeProposal;
   key: string;
   reason: string;
   confirmed: boolean;
-  revision?: number;
-  reviewedVersion?: string;
+  revision: number;
+  reviewedVersion: string;
   execute?: true;
-}
+};
 
 type PostedChangeRequestBody =
   | PostedDecisionRequestBody
@@ -161,29 +161,44 @@ function amountInputProblem(
   return `Enter an amount above zero in ${code}, like ${example}.`;
 }
 
-function buildPostedChangeProposal(
+function buildPostedChange(
   action: PostedChangeAction,
   value: string,
   allocation: string | undefined,
   amountCents: number | null,
-): PostedChangeProposal {
-  if (action === "refund" || action === "amount_correction") {
-    return { amountCents: amountCents ?? 0 };
+): PostedChange | null {
+  if (action === "imported_void") {
+    return { action, proposal: {} };
   }
 
-  if (action === "fund_correction") {
-    return { fundId: value, lineId: allocation };
+  if (!value.trim()) {
+    return null;
   }
 
-  if (action === "designation_correction") {
-    return { designation: value, lineId: allocation };
-  }
+  switch (action) {
+    case "refund":
+    case "amount_correction": {
+      return amountCents === null
+        ? null
+        : { action, proposal: { amountCents } };
+    }
 
-  if (action === "anonymity_correction") {
-    return { anonymous: value === "anonymous" };
-  }
+    case "fund_correction": {
+      return { action, proposal: { fundId: value, lineId: allocation } };
+    }
 
-  return {};
+    case "designation_correction": {
+      return { action, proposal: { designation: value, lineId: allocation } };
+    }
+
+    case "anonymity_correction": {
+      return { action, proposal: { anonymous: value === "anonymous" } };
+    }
+
+    default: {
+      return action satisfies never;
+    }
+  }
 }
 
 interface PostedChangeActionLabels {
@@ -506,20 +521,32 @@ function ChangeRow({
     setConfirmedBasis(null);
   }
 
-  const submitDecision = (decision: "approve" | "reject") => {
-    if (sending.current) {
+  const reviewedDecision = (
+    decision: PostedDecision["decision"],
+  ): PostedDecision | null => {
+    if (decision === "reject") {
+      return { decision };
+    }
+
+    return shownEffect === null
+      ? null
+      : { decision, reviewedVersion: shownEffect };
+  };
+
+  const submitDecision = (choice: PostedDecision["decision"]) => {
+    const decision = reviewedDecision(choice);
+
+    if (sending.current || !decision) {
       return;
     }
 
     sending.current = true;
     decide.mutate(
       {
+        ...decision,
         requestId: request.id,
-        decision,
         reason,
         confirmed: true,
-        ...(decision === "approve" &&
-          shownEffect !== null && { reviewedVersion: shownEffect }),
       },
       {
         onError: (error) => {
@@ -700,19 +727,14 @@ function RequestForm({
     }
   }
 
-  const proposal = buildPostedChangeProposal(
-    action,
-    value,
-    allocation,
-    amountCents,
-  );
-
-  const valid =
+  const allowed =
     (direct || gift.canRequest) &&
     (!lineAction || Boolean(allocation) || gift.lines.length === 0) &&
-    (numeric
-      ? amountCents !== null && amountProblem === null
-      : action === "imported_void" || Boolean(value.trim()));
+    amountProblem === null;
+
+  const change = allowed
+    ? buildPostedChange(action, value, allocation, amountCents)
+    : null;
 
   const make = useMutation({
     mutationFn: (body: PostedChangeCreateBody) => send(body, "POST"),
@@ -729,8 +751,8 @@ function RequestForm({
     : null;
 
   const effect = usePostedChangeEffect(
-    valid && !retryBody
-      ? { giftId: gift.giftId, revision: gift.revision, action, proposal }
+    change && !retryBody
+      ? { giftId: gift.giftId, revision: gift.revision, ...change }
       : null,
   );
 
@@ -756,7 +778,15 @@ function RequestForm({
     if (retryBody) {
       body = retryBody;
     } else {
-      if (!valid || !confirmed || !validReason(reason)) {
+      const { revision, effect: reviewedVersion } = confirmation;
+
+      if (
+        !change ||
+        !confirmed ||
+        revision === undefined ||
+        reviewedVersion === undefined ||
+        !validReason(reason)
+      ) {
         return;
       }
 
@@ -764,28 +794,16 @@ function RequestForm({
         key.current = { action, value: crypto.randomUUID() };
       }
 
-      const nextBody: PostedChangeCreateBody = {
+      body = {
+        ...change,
         giftId: gift.giftId,
-        action,
-        proposal,
         key: key.current.value,
         reason,
         confirmed,
+        revision,
+        reviewedVersion,
+        ...(direct && { execute: true }),
       };
-
-      if (confirmation.revision !== undefined) {
-        nextBody.revision = confirmation.revision;
-      }
-
-      if (confirmation.effect !== undefined) {
-        nextBody.reviewedVersion = confirmation.effect;
-      }
-
-      if (direct) {
-        nextBody.execute = true;
-      }
-
-      body = nextBody;
     }
 
     sending.current = true;
@@ -1051,7 +1069,7 @@ function RequestForm({
           size="multiline"
           disabled={
             make.isPending ||
-            (!retryBody && (!valid || !confirmed || !validReason(reason)))
+            (!retryBody && (!change || !confirmed || !validReason(reason)))
           }
         >
           {make.isPending ? pendingLabel : idleLabel}

@@ -438,6 +438,8 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
         Response.json({
           ...loaded(),
           donors: [{ ...partner, name: "Updated partner" }],
+          hasMore: false,
+          nextOffset: null,
         }),
       );
       await refresh;

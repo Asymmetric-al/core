@@ -1106,6 +1106,22 @@ describe("ContributionOperationShell", () => {
     },
   );
 
+  it("labels the reference by the kind the server names", async () => {
+    const view = await submitCrmOperation(
+      "approve_staged_gift",
+      crmGift("needs_review"),
+      crmGift("posted"),
+      {
+        reference: { kind: "posted_gift", id: "posted-7" },
+        auditEventId: "legacy-7",
+        taskIds: [],
+      },
+    );
+
+    expect(view.getByText("Posted gift ID: posted-7")).toBeTruthy();
+    expect(view.queryByText(/legacy-7/)).toBeNull();
+  });
+
   it("keeps the posted gift and the CRM refresh warning together", async () => {
     vi.spyOn(console, "error").mockReturnValue(undefined);
 
@@ -1428,7 +1444,7 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(sendReceipt);
 
     await view.findByTestId("operation-result-panel");
-    expect(view.getByText(/audit event: audit-2/i)).toBeTruthy();
+    expect(view.getByText(/receipt request ID: audit-2/i)).toBeTruthy();
     // A "not required" outcome is noise, so the panel suppresses the line.
     expect(view.queryByText(/receipt:/i)).toBeNull();
   });

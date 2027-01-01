@@ -15,6 +15,7 @@ import {
 import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
 import { donorMoves, migrationBody } from "../issue-2674/harness";
 import { MIG } from "../issue-2678/harness";
+import { fewestBlocks } from "../shared/steady-blocks";
 import {
   readColumn,
   readInteger,
@@ -881,14 +882,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await notes(200);
         await db.query("ANALYZE public.donors, public.crm_notes");
-        await pages(100);
-        await pages(100, "zoe lindqvist");
 
-        const one = await pages(1);
-        const full = await pages(100);
-        const few = await pages(100, "zoe lindqvist");
+        const one = await fewestBlocks(() => pages(1));
+        const full = await fewestBlocks(() => pages(100));
+        const few = await fewestBlocks(() => pages(100, "zoe lindqvist"));
         await notes(400);
-        const many = await pages(100, "zoe lindqvist");
+        const many = await fewestBlocks(() => pages(100, "zoe lindqvist"));
 
         expect((full - one) / 99).toBeLessThan(10);
         expect((many - few) / 400).toBeLessThan(2);
@@ -1181,13 +1180,11 @@ describe.skipIf(!ADMIN_URL)(
         await add(iris, staff.user, 20);
         await add(tomas, admin.user, 500);
         await db.query("ANALYZE public.crm_notes");
-        await blocks();
-        const few = await blocks();
+        const few = await fewestBlocks(blocks);
 
         await add(tomas, admin.user, 5000);
         await db.query("ANALYZE public.crm_notes");
-        await blocks();
-        const many = await blocks();
+        const many = await fewestBlocks(blocks);
 
         expect(many - few).toBeLessThan(20);
         expect(

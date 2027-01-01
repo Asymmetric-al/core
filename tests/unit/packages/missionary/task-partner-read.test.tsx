@@ -43,6 +43,7 @@ const partnersPage = () =>
       },
     ],
     hasMore: false,
+    nextOffset: null,
   });
 
 const boundary = vi.hoisted(() => ({
@@ -255,7 +256,7 @@ test("UI-110: leaving the optional partner empty saves the task with no partner"
 test("UI-110: an empty loaded partners list says No partners found and not a load failure", async () => {
   boundary.session.mockImplementation(async () => signedIn());
   boundary.partners.mockImplementation(async () =>
-    Response.json({ donors: [], hasMore: false }),
+    Response.json({ donors: [], hasMore: false, nextOffset: null }),
   );
   renderDialog();
   fireEvent.click(picker());
@@ -289,3 +290,43 @@ test("UI-110: reopening the dialog clears stale partners when the next read fail
   expect(popup().getByText(/Couldn’t load your partners/)).toBeTruthy();
   expect(popup().queryByRole("option", { name: /Jordan Lee/ })).toBeNull();
 });
+
+test.each([
+  ["is an empty object", {}],
+  ["leaves out the next offset", { donors: [], hasMore: false }],
+  [
+    "promises more with no next offset",
+    { donors: [], hasMore: true, nextOffset: null },
+  ],
+  [
+    "has a next offset in text",
+    { donors: [], hasMore: true, nextOffset: "100" },
+  ],
+  [
+    "would read the same page again",
+    { donors: [], hasMore: true, nextOffset: 0 },
+  ],
+])(
+  "a partners reply that %s is a load failure with a retry, not an empty list",
+  async (_name, body) => {
+    const logged = expectPartnerFailureLogged();
+    boundary.session.mockImplementation(async () => signedIn());
+    boundary.partners
+      .mockResolvedValueOnce(Response.json(body))
+      .mockImplementation(async () => partnersPage());
+    renderDialog();
+    fireEvent.click(picker());
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(logged).toHaveBeenCalledOnce();
+    expect(popup().getByText(/Couldn’t load your partners/)).toBeTruthy();
+    expect(popup().queryByText(/No partners found/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+
+    await expect(
+      popup().findByRole("option", { name: /Jordan Lee/ }),
+    ).resolves.toBeTruthy();
+  },
+);
