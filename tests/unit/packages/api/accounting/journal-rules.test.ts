@@ -9,20 +9,22 @@ import { compileQuickBooksJournals } from "../../../../../packages/api/src/admin
 import { compileXeroJournals } from "../../../../../packages/api/src/admin/accounting/xero-journal";
 
 import {
-  CHECKING,
   ENTITY,
   GENERAL,
   WATER,
+  classOf,
   compiled,
   credit,
   debit,
   fees,
+  gift,
   gifts,
   instantPayout,
   monthOfReleases,
   refunds,
   effect,
   only,
+  optionOf,
   payout,
   quickBooks,
   reasons,
@@ -35,12 +37,6 @@ import type {
   JournalRole,
   ProviderAccount,
 } from "../../../../../packages/api/src/admin/accounting/journal-input";
-
-const gift = (factId: string, date: string, fundId = WATER, amount = 1050) =>
-  effect("gift_posted", factId, date, [
-    debit("processor_clearing", fundId, amount),
-    credit("contribution_income", fundId, amount, "with_donor_restrictions"),
-  ]);
 
 const dayIn = (timeZone: string, instant: string) =>
   new Intl.DateTimeFormat("en-CA", {
@@ -63,9 +59,7 @@ const manyFunds = (count: number) => {
     funds: ids.map((id) => ({
       fundId: id,
       label: id,
-      dimensions: [
-        { categoryId: "category", id: `option-${id}`, active: true },
-      ],
+      dimensions: [{ ...optionOf("000", id), id: `option-${id}` }],
     })),
   };
 };
@@ -223,9 +217,9 @@ describe("two tracking categories", () => {
                 fundId: WATER,
                 label: "Clean Water",
                 dimensions: categories.map((categoryId) => ({
+                  ...optionOf("000", `option of ${categoryId}`),
                   categoryId,
-                  id: `option-of-${categoryId}`,
-                  active: true,
+                  categoryName: categoryId,
                 })),
               },
             ],
@@ -455,104 +449,6 @@ describe("disputes", () => {
   });
 });
 
-describe("payouts", () => {
-  it("nets the Funds of one payout to the amount at the bank", () => {
-    const journal = only(
-      compileQuickBooksJournals(
-        release([
-          payout("payout_arrived", "po-1", "2027-12-05", 9000, [
-            debit("bank", WATER, 9525),
-            credit("bank", GENERAL, 525),
-            credit("payout_in_transit", WATER, 9525),
-            debit("payout_in_transit", GENERAL, 525),
-          ]),
-        ]),
-        quickBooks(),
-      ),
-    );
-
-    expect(
-      journal.lines.map(({ side, accountId, cents }) => [
-        side,
-        accountId,
-        cents,
-      ]),
-    ).toEqual([
-      ["debit", "10", 9000],
-      ["credit", "90", 9000],
-    ]);
-  });
-
-  it("turns around when Stripe took money from the bank", () => {
-    const taken = release([
-      payout("payout_arrived", "po-1", "2027-12-05", -525, [
-        credit("bank", GENERAL, 525),
-        debit("payout_in_transit", GENERAL, 525),
-      ]),
-    ]);
-
-    expect(
-      only(compileQuickBooksJournals(taken, quickBooks())).lines.map(
-        ({ side, accountId, cents }) => [side, accountId, cents],
-      ),
-    ).toEqual([
-      ["debit", "90", 525],
-      ["credit", "10", 525],
-    ]);
-    expect(
-      compiled(compileXeroJournals(taken, xero())).bankLines.map(
-        ({ cents }) => cents,
-      ),
-    ).toEqual([-525]);
-  });
-
-  it("writes nothing for a payout that came back before it reached the bank", () => {
-    const outcome = compiled(
-      compileQuickBooksJournals(
-        release([
-          payout("payout_left", "po-1", "2027-12-05", 1050, [
-            debit("payout_in_transit", GENERAL, 1050),
-            credit("processor_clearing", GENERAL, 1050),
-          ]),
-          payout("payout_returned", "po-1", "2027-12-08", 1050, [
-            debit("processor_clearing", GENERAL, 1050),
-            credit("payout_in_transit", GENERAL, 1050),
-          ]),
-        ]),
-        quickBooks(),
-      ),
-    );
-
-    expect(outcome.journals).toEqual([]);
-    expect(outcome.withoutJournal).toHaveLength(2);
-  });
-
-  it("writes nothing when the payout came back before its entry was sent", () => {
-    const both = release([
-      payout("payout_arrived", "po-1", "2027-12-31", 1050, [
-        debit("bank", GENERAL, 1050),
-        credit("payout_in_transit", GENERAL, 1050),
-      ]),
-      payout("payout_returned", "po-1", "2028-01-04", 1050, [
-        debit("processor_clearing", GENERAL, 1050),
-        credit("bank", GENERAL, 1050),
-      ]),
-    ]);
-
-    for (const outcome of [
-      compiled(compileQuickBooksJournals(both, quickBooks())),
-      compiled(compileXeroJournals(both, xero())),
-    ]) {
-      expect(outcome.journals).toEqual([]);
-      expect(outcome.bankLines).toEqual([]);
-      expect(outcome.withoutJournal).toEqual([
-        { factId: "po-1:payout_arrived", because: "payout_came_back" },
-        { factId: "po-1:payout_returned", because: "payout_came_back" },
-      ]);
-    }
-  });
-});
-
 describe("what waits, and what to repair", () => {
   const waits = (
     effects: JournalEffect[],
@@ -704,9 +600,8 @@ describe("what waits, and what to repair", () => {
           fundId: WATER,
           label: "Clean Water",
           dimensions: Array.from({ length: count }, (_, index) => ({
+            ...optionOf("000", `option ${index}`),
             categoryId: `category-${index}`,
-            id: `option-${index}`,
-            active: true,
           })),
         },
       ],
@@ -745,7 +640,7 @@ describe("what waits, and what to repair", () => {
           currency: "CAD",
         }),
       }).map(({ reason, subject }) => [reason, subject.accountId]),
-    ).toEqual([["foreign_currency", "40"]]);
+    ).toEqual([["account_in_other_currency", "40"]]);
   });
 
   it("refuses a record that does not balance by a cent", () => {
@@ -794,39 +689,6 @@ describe("what waits, and what to repair", () => {
     expect(waits([...one, ...one]).map(({ reason }) => reason)).toEqual([
       "effect_repeated",
     ]);
-  });
-
-  it("refuses a payout without its bank account, or of another amount", () => {
-    const arrived = payout("payout_arrived", "po-1", "2027-12-05", 1050, [
-      debit("bank", GENERAL, 1050),
-      credit("payout_in_transit", GENERAL, 1050),
-    ]);
-
-    expect(waits([arrived], { banks: [] })).toMatchObject([
-      {
-        reason: "bank_account_missing",
-        subject: { destinationId: CHECKING },
-      },
-    ]);
-    expect(
-      waits([arrived], {
-        banks: quickBooks().banks.map((bank) => ({
-          ...bank,
-          account: { ...bank.account, type: "Other Current Asset" },
-        })),
-      }).map(({ reason }) => reason),
-    ).toEqual(["bank_account_expected"]);
-    expect(
-      waits([{ ...arrived, payoutAmount: 1051 }]).map(({ reason }) => reason),
-    ).toEqual(["payout_amount_differs"]);
-    expect(
-      reasons(
-        compileXeroJournals(
-          release([{ ...arrived, payoutAmount: 1051 }]),
-          xero(),
-        ),
-      ),
-    ).toEqual(["payout_amount_differs"]);
   });
 
   it("refuses a QuickBooks company outside the United States", () => {
@@ -880,7 +742,7 @@ describe("companies without classes", () => {
             {
               fundId: WATER,
               label: `${"x".repeat(992)}\u{1F30D} and more`,
-              dimensions: [{ categoryId: null, id: "501", active: true }],
+              dimensions: [classOf("501")],
             },
           ],
         }),

@@ -70,8 +70,7 @@ const xeroLines = (body: string): WrittenLine[] => {
       entry,
       date,
       account: /"AccountCode":"(?<code>\d+)"/u.exec(text)?.groups?.code ?? "",
-      fund:
-        /"TrackingOptionID":"[^"]*(?<id>\d{3})"/u.exec(text)?.groups?.id ?? "",
+      fund: /"Option":"(?<name>[^"]+)"/u.exec(text)?.groups?.name ?? "",
       cents: exact(/^(?<amount>[-\d.]+)/u.exec(text)?.groups?.amount ?? ""),
     }));
 };
@@ -99,9 +98,9 @@ const ACCOUNTS = new Map<string, readonly [string, string]>([
   ["dispute", ["42", "420"]],
 ]);
 
-const CLASSES = new Map([
-  [WATER, "501"],
-  [GENERAL, "502"],
+const CLASSES = new Map<string, readonly [string, string]>([
+  [WATER, ["501", "Clean Water"]],
+  [GENERAL, ["502", "General"]],
 ]);
 
 const INSIDE = new Set([
@@ -123,9 +122,10 @@ const held = (effects: readonly JournalEffect[]) =>
 const byKind = (effects: readonly JournalEffect[]) =>
   [
     effects.filter(({ event }) => event === "gift_posted"),
-    effects.filter(({ event }) => event === "processor_cost"),
+    effects.filter(({ event }) => event.startsWith("processor_cost")),
     effects.filter(
-      ({ event }) => event !== "gift_posted" && event !== "processor_cost",
+      ({ event }) =>
+        event !== "gift_posted" && !event.startsWith("processor_cost"),
     ),
   ].map((some, index) => release(some, index + 1));
 
@@ -138,7 +138,7 @@ const given = (effects: readonly JournalEffect[], provider: 0 | 1) => {
         const key = [
           accountingDate.slice(0, 7),
           ACCOUNTS.get(accountRole)?.[provider],
-          CLASSES.get(fundId ?? ""),
+          CLASSES.get(fundId ?? "")?.[provider],
         ].join("|");
 
         all.set(
@@ -185,6 +185,16 @@ const drawnFacts = fc.array(
       amount,
     }),
     fc.record({ kind: fc.constant("lost" as const), date: day, fund, amount }),
+    fc.record({
+      kind: fc.constantFrom(
+        "refund_returned" as const,
+        "processor_cost_returned" as const,
+        "dispute_won_after_loss" as const,
+      ),
+      date: day,
+      fund,
+      amount,
+    }),
   ),
   { minLength: 1, maxLength: 25 },
 );
@@ -239,6 +249,21 @@ const effectOf = (fact: Fact, index: number): JournalEffect => {
       return effect("dispute_lost", id, fact.date, [
         debit("dispute", fact.fund, fact.amount),
         credit("processor_dispute_receivable", fact.fund, fact.amount),
+      ]);
+    }
+
+    case "refund_returned":
+    case "processor_cost_returned":
+    case "dispute_won_after_loss": {
+      const role = {
+        refund_returned: "refund" as const,
+        processor_cost_returned: "processor_fee" as const,
+        dispute_won_after_loss: "dispute" as const,
+      }[fact.kind];
+
+      return effect(fact.kind, id, fact.date, [
+        debit("processor_clearing", fact.fund, fact.amount),
+        credit(role, fact.fund, fact.amount),
       ]);
     }
 

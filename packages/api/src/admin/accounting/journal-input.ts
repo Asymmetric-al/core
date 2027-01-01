@@ -54,6 +54,7 @@ export type JournalSourceLine = z.infer<typeof lineSchema>;
 const effectFacts = {
   factId: id,
   accountingDate: z.iso.date(),
+  happenedOn: z.iso.date().optional(),
   currency: z.string().regex(/^[A-Za-z]{3}$/u),
   amountScale: z.number().int().nonnegative(),
   lines: z.array(lineSchema).min(2),
@@ -80,8 +81,16 @@ export const journalReleaseSchema = z.object({
   legalEntityId: id,
   sequence: z.number().int().positive(),
   link: z.url({ protocol: /^https$/u }).max(2000),
+  reachedBank: z.enum(["no", "yes"]).optional(),
   effects: z.array(z.union([activityEffectSchema, payoutEffectSchema])),
 });
+
+export const releasedEffectsSchema = journalReleaseSchema.pick({
+  effects: true,
+  reachedBank: true,
+});
+
+export type ReleasedEffects = z.infer<typeof releasedEffectsSchema>;
 
 export type JournalRelease = z.infer<typeof journalReleaseSchema>;
 
@@ -100,11 +109,14 @@ export type ProviderAccount = z.infer<typeof accountSchema>;
 
 const dimensionSchema = z.object({
   categoryId: id.nullable(),
+  categoryName: z.string().nullable(),
   id,
+  name: z.string().nullable(),
   active: z.boolean(),
 });
 
 const mappingFacts = {
+  country: z.string(),
   currency: z.string().regex(/^[A-Za-z]{3}$/u),
   fundsAre: z.enum(["dimensions", "descriptions"]),
   accounts: z.array(
@@ -125,7 +137,6 @@ const mappingFacts = {
 
 export const quickBooksMappingSchema = z.object({
   ...mappingFacts,
-  country: z.string(),
   multicurrency: z.boolean(),
   banks: z.array(z.object({ destinationId: id, account: accountSchema })),
 });

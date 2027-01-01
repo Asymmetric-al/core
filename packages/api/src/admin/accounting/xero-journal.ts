@@ -5,15 +5,13 @@ import { compileJournals } from "./journal-compiler";
 import { journalReleaseSchema, xeroMappingSchema } from "./journal-input";
 import { XERO_LIMITS } from "./journal-limits";
 import { centsSchema, readingOf } from "./journal-reading";
+import { STRIPE_BALANCE } from "./journal-shares";
+import { happenedWords } from "./journal-words";
 
 import type { Json } from "@asym/database/types";
 import type { DraftJournal, DraftLine, ProviderRules } from "./journal-draft";
 import type { JournalOutcome, JournalReading } from "./journal-entry";
-import type {
-  JournalRelease,
-  ProviderAccount,
-  XeroMapping,
-} from "./journal-input";
+import type { JournalRelease, XeroMapping } from "./journal-input";
 
 const NOT_IN_JOURNALS: ReadonlySet<string> = new Set([
   "DEBTORS",
@@ -22,13 +20,35 @@ const NOT_IN_JOURNALS: ReadonlySet<string> = new Set([
   "TRACKINGTRANSFERS",
 ]);
 
-const isAllowed = ({ systemAccount, type }: ProviderAccount) =>
-  type !== "BANK" && !NOT_IN_JOURNALS.has(systemAccount ?? "");
+const AUSTRALIA: ReadonlySet<string> = new Set(["AU", "AUS"]);
 
-const trackingBody = ({ categoryId, id }: DraftLine["dimensions"][number]) =>
+const accountProblems: ProviderRules["accountProblems"] = (
+  { code, systemAccount, type },
+  role,
+) => {
+  if (type === "BANK" || NOT_IN_JOURNALS.has(systemAccount ?? "")) {
+    return ["account_not_allowed"];
+  }
+
+  return [
+    ...(role === STRIPE_BALANCE && type !== "CURRENT"
+      ? ["stripe_balance_not_current_asset" as const]
+      : []),
+    ...(code === null || code.trim() === ""
+      ? ["account_code_missing" as const]
+      : []),
+  ];
+};
+
+const isGiven = (text: string | null) => text !== null && text.trim() !== "";
+
+const trackingBody = ({
+  categoryName,
+  name,
+}: DraftLine["dimensions"][number]) =>
   jsonRecord({
-    TrackingCategoryID: categoryId === null ? null : jsonText(categoryId),
-    TrackingOptionID: jsonText(id),
+    Name: jsonText(categoryName ?? ""),
+    Option: jsonText(name ?? ""),
   });
 
 const lineBody = ({
@@ -56,8 +76,16 @@ const write = ({
   reference,
   sequence,
   title,
+  trueDays,
 }: DraftJournal) => {
-  const narration = `${reference} ${title}. Asym release ${sequence}`;
+  const text = `${reference} ${title}. Asym release ${sequence}`;
+
+  const happened = happenedWords(
+    trueDays,
+    XERO_LIMITS.narration.max - text.length - 2,
+  );
+
+  const narration = happened === null ? text : `${text}. ${happened}`;
 
   return {
     lookup: narration,
@@ -89,12 +117,13 @@ const rulesFor = (mapping: XeroMapping): ProviderRules => ({
   currencyStated: true,
   linesAddedByProvider:
     mapping.trackingTransfersAccountId?.toLowerCase() ?? null,
-  isAllowed,
+  accountProblems,
+  isNamed: ({ categoryId, categoryName, name }) =>
+    [categoryId, categoryName, name].every((text) => isGiven(text)),
+  bankAccounts: [],
   checkSetup: (report) => {
-    for (const { account, role } of mapping.accounts) {
-      if (account.code === null || account.code.trim() === "") {
-        report("account_code_missing", { role, accountId: account.id });
-      }
+    if (AUSTRALIA.has(mapping.country.trim().toUpperCase())) {
+      report("country_not_tried");
     }
   },
   bankFor: null,
@@ -153,14 +182,34 @@ const lineRow = z
     },
   }));
 
-const journalRow = z.object({
-  ManualJournalID: z.string(),
-  UpdatedDateUTC: z.string().nullish(),
-  Narration: z.string().nullish(),
-  Date: daySchema,
-  Status: z.string(),
-  JournalLines: z.array(lineRow),
-});
+const NO_JOURNAL = /^[0-]*$/u;
+
+const WITHOUT_LINES: ReadonlySet<string> = new Set(["VOIDED", "DELETED"]);
+
+const LEAST_LINES = 2;
+
+const journalRow = z
+  .object({
+    ManualJournalID: z.string().refine((given) => !NO_JOURNAL.test(given)),
+    StatusAttributeString: z
+      .string()
+      .nullish()
+      .refine((given) => given?.toUpperCase() !== "ERROR"),
+    ValidationErrors: z.array(z.json()).max(0).nullish(),
+    ShowOnCashBasisReports: z.boolean().nullish(),
+    LineAmountTypes: z.string().nullish(),
+    UpdatedDateUTC: z.string().nullish(),
+    Narration: z.string().nullish(),
+    Date: daySchema,
+    Status: z.string(),
+    JournalLines: z.array(lineRow),
+  })
+  .refine(
+    ({ JournalLines, Status }) =>
+      JournalLines.length >= LEAST_LINES ||
+      WITHOUT_LINES.has(Status.toUpperCase()),
+    { path: ["JournalLines"] },
+  );
 
 export const readXeroJournal = (
   answer: Json,
@@ -179,6 +228,11 @@ export const readXeroJournal = (
           (sum, { taxCents }) => sum + taxCents,
           0,
         ),
+        cashBasis:
+          row.ShowOnCashBasisReports === false
+            ? ("hidden" as const)
+            : ("shown" as const),
+        lineAmounts: row.LineAmountTypes?.toLowerCase() ?? "",
         lines: row.JournalLines.map(({ line }) => line),
       }))
       .safeParse(answer),

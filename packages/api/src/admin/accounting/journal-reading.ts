@@ -4,6 +4,8 @@ import { centsOf } from "./journal-amounts";
 
 import type { JournalReading, ObservedJournal } from "./journal-entry";
 
+export const NO_TAX = "notax";
+
 export const centsSchema = z
   .union([z.number(), z.string()])
   .transform((amount, context) => {

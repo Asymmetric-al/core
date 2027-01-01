@@ -72,9 +72,12 @@ export interface ObservedJournal {
   readonly currency: string | null;
   readonly status: string;
   readonly taxCents: number;
+  readonly cashBasis: "shown" | "hidden";
+  readonly lineAmounts: string;
   readonly lines: readonly ObservedLine[];
 }
 
 export type JournalReading =
   | { readonly state: "read"; readonly journal: ObservedJournal }
+  | { readonly state: "deleted"; readonly id: string }
   | { readonly state: "unreadable"; readonly at: readonly string[] };

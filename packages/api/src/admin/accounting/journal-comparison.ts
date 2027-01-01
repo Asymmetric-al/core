@@ -1,4 +1,5 @@
 import { decimalText } from "./journal-amounts";
+import { NO_TAX } from "./journal-reading";
 
 import type {
   CompiledJournal,
@@ -7,7 +8,18 @@ import type {
   ObservedLine,
 } from "./journal-entry";
 
-export type JournalFact = "date" | "currency" | "status" | "reference" | "tax";
+export type JournalFact =
+  | "date"
+  | "currency"
+  | "status"
+  | "reference"
+  | "tax"
+  | "cash_basis"
+  | "line_amounts";
+
+const BOOKED: ReadonlySet<string> = new Set(["posted", "archived"]);
+
+export const isBooked = ({ status }: ObservedJournal) => BOOKED.has(status);
 
 export type LinePart = "side" | "account" | "dimensions" | "amount";
 
@@ -107,9 +119,11 @@ const comparedFacts = (
   const facts: [JournalFact, string, string][] = [
     ["date", expected.date, found.date],
     ["currency", expected.currency, found.currency?.toUpperCase() ?? unstated],
-    ["status", "posted", found.status],
+    ["status", "posted", isBooked(found) ? "posted" : found.status],
     ["reference", expected.lookup, found.reference ?? ""],
     ["tax", decimalText(0), decimalText(found.taxCents)],
+    ["cash_basis", "shown", found.cashBasis],
+    ["line_amounts", NO_TAX, found.lineAmounts],
   ];
 
   return facts.flatMap(([fact, before, now]): JournalDifference[] =>
@@ -119,12 +133,44 @@ const comparedFacts = (
   );
 };
 
+const addedBy =
+  ({ linesAddedByProvider }: CompiledJournal) =>
+  ({ accountId }: ObservedLine) =>
+    accountId !== null && accountId === linesAddedByProvider;
+
+const hasLines = (
+  lines: readonly JournalLine[],
+  found: readonly ObservedLine[],
+) => {
+  const { added, changed, missing } = pairLines(lines, found);
+
+  return added.length + changed.length + missing.length === 0;
+};
+
+export const isMirrorOf = (
+  expected: CompiledJournal,
+  found: ObservedJournal,
+): boolean => {
+  const isFromProvider = addedBy(expected);
+  const lines = found.lines.filter((line) => !isFromProvider(line));
+
+  return (
+    !hasLines(expected.lines, lines) &&
+    hasLines(
+      expected.lines.map((line) => ({
+        ...line,
+        side: line.side === "debit" ? "credit" : "debit",
+      })),
+      lines,
+    )
+  );
+};
+
 export const compareJournal = (
   expected: CompiledJournal,
   found: ObservedJournal,
 ): JournalDifference[] => {
-  const isFromProvider = ({ accountId }: ObservedLine) =>
-    accountId !== null && accountId === expected.linesAddedByProvider;
+  const isFromProvider = addedBy(expected);
 
   const { added, changed, missing } = pairLines(
     expected.lines,

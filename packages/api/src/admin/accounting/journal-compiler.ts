@@ -1,11 +1,10 @@
-import { activityJournals, activityKindOf } from "./journal-activity";
+import { activityJournals } from "./journal-activity";
 import { openBooks } from "./journal-books";
-import { monthOf } from "./journal-draft";
+import { checkMoney, checkRelease, neverReachedBank } from "./journal-checks";
 import { isPayout } from "./journal-input";
-import { LARGEST_TOTAL } from "./journal-limits";
 import { compareText, compareTexts } from "./journal-order";
 import { bankMovement, payoutJournal } from "./journal-payouts";
-import { referenceFits, referenceOf } from "./journal-reference";
+import { referenceOf } from "./journal-reference";
 import { linesByFund } from "./journal-shares";
 import { collectWaits } from "./journal-waits";
 
@@ -14,75 +13,14 @@ import type { ProviderRules, WrittenJournal } from "./journal-draft";
 import type {
   CompiledJournal,
   ExpectedBankLine,
-  JournalKind,
   JournalLine,
   JournalOutcome,
   SourceWithoutJournal,
 } from "./journal-entry";
-import type {
-  JournalEffect,
-  JournalMapping,
-  JournalRelease,
-} from "./journal-input";
+import type { JournalMapping, JournalRelease } from "./journal-input";
 import type { BankMove } from "./journal-payouts";
-import type { ReportWait } from "./journal-waits";
 
 const HALF_A_CHARACTER = /[\uD800-\uDBFF]$/u;
-
-const kindOf = (effect: JournalEffect): JournalKind =>
-  isPayout(effect) ? "payouts" : activityKindOf(effect);
-
-const checkEffects = (
-  { effects, legalEntityId, sequence }: JournalRelease,
-  currency: string,
-  report: ReportWait,
-) => {
-  const seen = new Set<string>();
-  let total = 0n;
-
-  for (const effect of effects) {
-    const { factId } = effect;
-
-    if (seen.has(factId)) {
-      report("effect_repeated", { factId });
-    }
-
-    seen.add(factId);
-
-    if (effect.currency.toUpperCase() !== currency.toUpperCase()) {
-      report("foreign_currency", { factId });
-    }
-
-    if (effect.amountScale !== 2) {
-      report("amount_scale_not_supported", { factId });
-    }
-
-    for (const { side, amount } of effect.lines) {
-      total += side === "debit" ? BigInt(amount) : 0n;
-    }
-  }
-
-  const payouts = effects.filter((one) => isPayout(one));
-
-  if (new Set(effects.map((one) => kindOf(one))).size > 1) {
-    report("several_kinds");
-  } else if (new Set(payouts.map(({ payoutId }) => payoutId)).size > 1) {
-    report("several_payouts");
-  } else if (
-    payouts.length === 0 &&
-    new Set(effects.map((one) => monthOf(one.accountingDate))).size > 1
-  ) {
-    report("several_months");
-  }
-
-  if (total > BigInt(LARGEST_TOTAL)) {
-    report("amount_too_large");
-  }
-
-  if (!referenceFits(legalEntityId, sequence)) {
-    report("release_number_too_long");
-  }
-};
 
 const finished = (
   written: WrittenJournal,
@@ -90,7 +28,8 @@ const finished = (
   currency: string,
   rules: ProviderRules,
 ): CompiledJournal => {
-  const { date, kind, month, number, part, parts, sources, title } = written;
+  const { date, kind, month, number, part, parts, sources, title, trueDays } =
+    written;
 
   const reference = referenceOf({
     legalEntityId,
@@ -113,6 +52,7 @@ const finished = (
     date,
     sequence,
     link,
+    trueDays,
     lines,
   });
 
@@ -162,7 +102,8 @@ export const compileJournals = (
   const { list, report } = collectWaits();
 
   rules.checkSetup(report);
-  checkEffects(release, mapping.currency, report);
+  checkMoney(release.effects, mapping.currency, report);
+  checkRelease(release, report);
 
   const books = openBooks(mapping, rules, report);
 
@@ -176,26 +117,24 @@ export const compileJournals = (
     )
     .sort((left, right) =>
       compareTexts(
-        [left.effect.accountingDate, left.effect.factId],
-        [right.effect.accountingDate, right.effect.factId],
+        [left.effect.accountingDate, left.effect.event],
+        [right.effect.accountingDate, right.effect.event],
       ),
     );
 
   const { bankFor } = rules;
   const moved = moves.filter(({ cents }) => cents !== 0);
-  const cameBack = moved.reduce((sum, { cents }) => sum + cents, 0) === 0;
+  const cameBack = neverReachedBank(release, report);
   const atBank = cameBack ? [] : moved;
 
   const written = [
     ...activityJournals(shared, books, rules),
     ...(bankFor === null
       ? []
-      : atBank.flatMap((move) => payoutJournal(move, books, bankFor, report))),
+      : atBank.flatMap((move, index) =>
+          payoutJournal(move, index + 1, books, bankFor, report),
+        )),
   ];
-
-  if (atBank.length > 1) {
-    report("several_payouts");
-  }
 
   const waits = list();
 

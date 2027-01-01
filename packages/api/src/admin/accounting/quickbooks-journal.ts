@@ -5,16 +5,14 @@ import { checkAccount } from "./journal-books";
 import { compileJournals } from "./journal-compiler";
 import { journalReleaseSchema, quickBooksMappingSchema } from "./journal-input";
 import { QUICKBOOKS_LIMITS } from "./journal-limits";
-import { centsSchema, readingOf } from "./journal-reading";
+import { NO_TAX, centsSchema, readingOf } from "./journal-reading";
+import { STRIPE_BALANCE } from "./journal-shares";
+import { happenedWords } from "./journal-words";
 
 import type { Json } from "@asym/database/types";
 import type { DraftJournal, DraftLine, ProviderRules } from "./journal-draft";
 import type { JournalOutcome, JournalReading } from "./journal-entry";
-import type {
-  JournalRelease,
-  ProviderAccount,
-  QuickBooksMapping,
-} from "./journal-input";
+import type { JournalRelease, QuickBooksMapping } from "./journal-input";
 
 const BANK = "Bank";
 
@@ -26,7 +24,15 @@ const NOT_IN_JOURNALS: ReadonlySet<string> = new Set([
 
 const UNITED_STATES: ReadonlySet<string> = new Set(["US", "USA"]);
 
-const isAllowed = ({ type }: ProviderAccount) => !NOT_IN_JOURNALS.has(type);
+const accountProblems: ProviderRules["accountProblems"] = ({ type }, role) => {
+  if (NOT_IN_JOURNALS.has(type)) {
+    return ["account_not_allowed"];
+  }
+
+  return role === STRIPE_BALANCE && type !== "Other Current Asset"
+    ? ["stripe_balance_not_current_asset"]
+    : [];
+};
 
 const jsonReference = (value: string) => jsonRecord({ value: jsonText(value) });
 
@@ -53,16 +59,37 @@ const lineBody = ({
 
 const writerFor =
   ({ currency, multicurrency }: QuickBooksMapping) =>
-  ({ date, lines, link, reference, sequence, title }: DraftJournal) => ({
-    lookup: reference,
-    body: jsonRecord({
-      TxnDate: jsonText(date),
-      DocNumber: jsonText(reference),
-      PrivateNote: jsonText(`${title}. Asym release ${sequence}. ${link}`),
-      CurrencyRef: multicurrency ? jsonReference(currency.toUpperCase()) : null,
-      Line: jsonList(lines.map((line) => lineBody(line))),
-    }),
-  });
+  ({
+    date,
+    lines,
+    link,
+    reference,
+    sequence,
+    title,
+    trueDays,
+  }: DraftJournal) => {
+    const note = `${title}. Asym release ${sequence}. `;
+
+    const happened = happenedWords(
+      trueDays,
+      QUICKBOOKS_LIMITS.note.max - note.length - link.length - 2,
+    );
+
+    return {
+      lookup: reference,
+      body: jsonRecord({
+        TxnDate: jsonText(date),
+        DocNumber: jsonText(reference),
+        PrivateNote: jsonText(
+          `${note}${happened === null ? "" : `${happened}. `}${link}`,
+        ),
+        CurrencyRef: multicurrency
+          ? jsonReference(currency.toUpperCase())
+          : null,
+        Line: jsonList(lines.map((line) => lineBody(line))),
+      }),
+    };
+  };
 
 const rulesFor = (mapping: QuickBooksMapping): ProviderRules => ({
   provider: "quickbooks",
@@ -72,14 +99,22 @@ const rulesFor = (mapping: QuickBooksMapping): ProviderRules => ({
   stripeBalanceByFund: false,
   currencyStated: mapping.multicurrency,
   linesAddedByProvider: null,
-  isAllowed,
+  accountProblems,
+  isNamed: () => true,
+  bankAccounts: mapping.banks.map(({ account }) => account),
   checkSetup: (report) => {
     if (!UNITED_STATES.has(mapping.country.toUpperCase())) {
       report("country_not_supported");
     }
   },
-  bankFor: (destinationId, report) => {
-    const subject = destinationId === null ? {} : { destinationId };
+  bankFor: ({ destinationId, factId }, report) => {
+    if (destinationId === null) {
+      report("payout_without_destination", { factId });
+
+      return null;
+    }
+
+    const subject = { destinationId };
 
     const banks = mapping.banks.filter(
       (bank) => bank.destinationId === destinationId,
@@ -88,7 +123,10 @@ const rulesFor = (mapping: QuickBooksMapping): ProviderRules => ({
     const [bank] = banks;
 
     if (bank === undefined || banks.length > 1) {
-      report("bank_account_missing", subject);
+      report(
+        bank === undefined ? "bank_account_missing" : "bank_account_ambiguous",
+        subject,
+      );
 
       return null;
     }
@@ -123,8 +161,9 @@ export const compileQuickBooksJournals = (
 
 const reference = z.object({ value: z.string() });
 
-const lineRow = z
+const moneyRow = z
   .object({
+    DetailType: z.literal("JournalEntryLineDetail"),
     Amount: centsSchema,
     JournalEntryLineDetail: z.object({
       PostingType: z.enum(["Debit", "Credit"]),
@@ -146,6 +185,14 @@ const lineRow = z
     cents,
   }));
 
+const textRow = z
+  .object({ DetailType: z.literal("DescriptionOnly") })
+  .transform(() => null);
+
+const lineRow = z.discriminatedUnion("DetailType", [moneyRow, textRow]);
+
+const deletedRow = z.object({ Id: z.string(), status: z.literal("Deleted") });
+
 const journalRow = z
   .object({
     Id: z.string(),
@@ -154,7 +201,6 @@ const journalRow = z
     DocNumber: z.string().nullish(),
     CurrencyRef: reference.nullish(),
     TxnTaxDetail: z.object({ TotalTax: centsSchema.nullish() }).nullish(),
-    status: z.string().nullish(),
     Line: z.array(lineRow),
   })
   .transform((row) => ({
@@ -163,10 +209,17 @@ const journalRow = z
     reference: row.DocNumber ?? null,
     date: row.TxnDate,
     currency: row.CurrencyRef?.value ?? null,
-    status: row.status?.toLowerCase() === "deleted" ? "deleted" : "posted",
+    status: "posted",
     taxCents: Math.abs(row.TxnTaxDetail?.TotalTax ?? 0),
-    lines: row.Line,
+    cashBasis: "shown" as const,
+    lineAmounts: NO_TAX,
+    lines: row.Line.filter((line) => line !== null),
   }));
 
-export const readQuickBooksJournal = (answer: Json): JournalReading =>
-  readingOf(journalRow.safeParse(answer));
+export const readQuickBooksJournal = (answer: Json): JournalReading => {
+  const deleted = deletedRow.safeParse(answer);
+
+  return deleted.success
+    ? { state: "deleted", id: deleted.data.Id }
+    : readingOf(journalRow.safeParse(answer));
+};

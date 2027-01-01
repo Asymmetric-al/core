@@ -6,7 +6,6 @@ import { compileXeroJournals } from "../../../../../packages/api/src/admin/accou
 
 import {
   CHECKING,
-  TRACKED,
   compiled,
   monthOfReleases,
   quickBooks,
@@ -56,7 +55,7 @@ const xeroLine = (
   description: string,
   option: string,
 ) =>
-  `{"LineAmount":${amount},"AccountCode":"${code}","Description":"${description}","TaxType":"NONE","Tracking":[{"TrackingCategoryID":"${TRACKED}","TrackingOptionID":"eeeeeeee-0000-4000-8000-000000000${option}"}]}`;
+  `{"LineAmount":${amount},"AccountCode":"${code}","Description":"${description}","TaxType":"NONE","Tracking":[{"Name":"Fund","Option":"${option === "501" ? "Clean Water" : "General"}"}]}`;
 
 const xeroEntry = (date: string, narration: string, lines: string[]) =>
   `{"ManualJournals":[{"Narration":"${narration}","Date":"${date}","Status":"POSTED","LineAmountTypes":"NoTax","ShowOnCashBasisReports":true,"Url":"${LINK}","JournalLines":[${lines.join(",")}]}]}`;
@@ -143,14 +142,18 @@ describe("one month in QuickBooks", () => {
         ],
       ),
       quickBooksEntry("2028-01-03", "QNV6-17-2801P1", "Payout, January 2028", [
-        quickBooksLine("Debit", "177.89", "10", "Payout to the bank"),
-        quickBooksLine("Credit", "177.89", "90", "Stripe balance"),
+        quickBooksLine("Debit", "107.89", "10", "Payout to the bank"),
+        quickBooksLine("Credit", "107.89", "90", "Stripe balance"),
       ]),
     ]);
   });
 
   it("leaves in Stripe balance what Core's three accounts hold", () => {
-    const all = monthOfReleases.flatMap(({ effects }) => effects);
+    const figureOn = (lastDay: string) =>
+      stripeBalanceOn(
+        monthOfReleases.map(({ effects }) => ({ effects })),
+        { currency: "USD", lastDay },
+      );
 
     const inBooksOn = (day: string) =>
       inQuickBooks()
@@ -163,26 +166,29 @@ describe("one month in QuickBooks", () => {
           0,
         );
 
-    expect(stripeBalanceOn(all, "2027-12-31")).toEqual({
-      atStripe: 2135,
-      onItsWay: 17_789,
+    expect(figureOn("2027-12-31")).toEqual({
+      outcome: "counted",
+      atStripe: 9135,
+      onItsWay: 10_789,
       inDisputes: 0,
       total: 19_924,
     });
-    expect(stripeBalanceOn(all, "2028-01-31")).toEqual({
-      atStripe: 2135,
+    expect(figureOn("2028-01-31")).toEqual({
+      outcome: "counted",
+      atStripe: 9135,
       onItsWay: 0,
       inDisputes: 0,
-      total: 2135,
+      total: 9135,
     });
-    expect(stripeBalanceOn(all, "2027-12-15")).toEqual({
+    expect(figureOn("2027-12-15")).toEqual({
+      outcome: "counted",
       atStripe: 23_204,
       onItsWay: 0,
       inDisputes: 10_050,
       total: 33_254,
     });
     expect(inBooksOn("2027-12-31")).toBe(19_924);
-    expect(inBooksOn("2028-01-31")).toBe(2135);
+    expect(inBooksOn("2028-01-31")).toBe(9135);
   });
 
   it("says what only moved inside Stripe balance", () => {
@@ -282,7 +288,7 @@ describe("one month in Xero", () => {
         payoutId: "po-month-end",
         destinationId: CHECKING,
         date: "2028-01-03",
-        cents: 17_789,
+        cents: 10_789,
       },
     ]);
   });

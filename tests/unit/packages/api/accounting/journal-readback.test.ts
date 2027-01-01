@@ -1,133 +1,35 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import {
-  describeJournalChange,
-  findSentJournal,
-} from "../../../../../packages/api/src/admin/accounting/journal-changes";
 import { compareJournal } from "../../../../../packages/api/src/admin/accounting/journal-comparison";
 import {
   compileQuickBooksJournals,
   readQuickBooksJournal,
 } from "../../../../../packages/api/src/admin/accounting/quickbooks-journal";
-import {
-  compileXeroJournals,
-  readXeroJournal,
-} from "../../../../../packages/api/src/admin/accounting/xero-journal";
+import { readXeroJournal } from "../../../../../packages/api/src/admin/accounting/xero-journal";
 
 import {
-  TRACKED,
+  changedLine,
+  fromQuickBooks,
+  fromXero,
+  giftsOnly,
+  inQuickBooks,
+  inXero,
+  qboLine,
+  read,
+  sentToQuickBooks,
+  sentToXero,
+  xeroLine,
+} from "./journal-answers";
+import {
   compiled,
-  gifts,
   monthOfReleases,
   only,
   quickBooks,
   release,
-  xero,
 } from "./journal-fixture";
 
 import type { JsonObject } from "@asym/database/types";
-import type {
-  CompiledJournal,
-  JournalReading,
-  ObservedJournal,
-} from "../../../../../packages/api/src/admin/accounting/journal-entry";
-
-const giftsOnly = release(gifts);
-
-const sentToQuickBooks = only(
-  compileQuickBooksJournals(giftsOnly, quickBooks()),
-);
-
-const sentToXero = only(compileXeroJournals(giftsOnly, xero()));
-
-const qboLine = (
-  id: string,
-  type: string,
-  amount: number,
-  account: string,
-  fundClass?: string,
-) => ({
-  Id: id,
-  Description: "a text that somebody changed",
-  Amount: amount,
-  DetailType: "JournalEntryLineDetail",
-  JournalEntryLineDetail: {
-    PostingType: type,
-    AccountRef: { value: account, name: "A renamed account" },
-    ...(fundClass !== undefined && {
-      ClassRef: { value: fundClass, name: "A renamed class" },
-    }),
-  },
-});
-
-const inQuickBooks = {
-  Id: "145",
-  SyncToken: "0",
-  TxnDate: "2027-12-31",
-  DocNumber: "QNV6-12-2712G1",
-  CurrencyRef: { value: "USD", name: "United States Dollar" },
-  Adjustment: false,
-  TxnTaxDetail: {},
-  Line: [
-    qboLine("2", "Credit", 177.5, "40", "502"),
-    qboLine("0", "Debit", 428.2, "90"),
-    qboLine("1", "Credit", 250.7, "40", "501"),
-  ],
-};
-
-const xeroLine = (amount: number, code: string, option: string | null) => ({
-  LineAmount: amount,
-  AccountCode: code,
-  AccountID: `CCCCCCCC-0000-4000-8000-000000000${code}`,
-  Description: "a text that somebody changed",
-  TaxType: "NONE",
-  TaxAmount: 0,
-  Tracking:
-    option === null
-      ? []
-      : [
-          {
-            TrackingCategoryID: TRACKED,
-            TrackingOptionID: `eeeeeeee-0000-4000-8000-000000000${option}`,
-            Name: "Fund",
-            Option: "Renamed",
-          },
-        ],
-});
-
-const inXero = {
-  ManualJournalID: "ffffffff-0000-4000-8000-000000000001",
-  Narration: "QNV6-12-2712G1 Gifts, December 2027. Asym release 12",
-  Date: "/Date(1830211200000+0000)/",
-  Status: "POSTED",
-  LineAmountTypes: "NoTax",
-  UpdatedDateUTC: "/Date(1830297600000+0000)/",
-  JournalLines: [
-    xeroLine(-177.5, "400", "502"),
-    xeroLine(-250.7, "400", "501"),
-    xeroLine(177.5, "900", "502"),
-    xeroLine(250.7, "900", "501"),
-  ],
-};
-
-const read = (reading: JournalReading): ObservedJournal => {
-  if (reading.state !== "read") {
-    throw new Error(`unreadable at ${reading.at.join(", ")}`);
-  }
-
-  return reading.journal;
-};
-
-const fromQuickBooks = (changes: JsonObject = {}) =>
-  read(readQuickBooksJournal({ ...inQuickBooks, ...changes }));
-
-const fromXero = (changes: JsonObject = {}) =>
-  read(readXeroJournal({ ...inXero, ...changes }, { currency: "USD" }));
-
-const changedLine = (index: number, line: JsonObject) => ({
-  Line: inQuickBooks.Line.map((kept, place) => (place === index ? line : kept)),
-});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -382,147 +284,194 @@ describe("an entry read back", () => {
   });
 });
 
-describe("a search after an answer that never came", () => {
-  const OTHER = "ffffffff-0000-4000-8000-000000000002";
+describe("an answer that is not a booked entry", () => {
+  const inXeroWith = (changes: JsonObject) =>
+    readXeroJournal({ ...inXero, ...changes }, { currency: "USD" });
 
-  it("counts an entry only when day, lines and amounts agree", () => {
-    expect(findSentJournal(sentToXero, [fromXero()])).toMatchObject({
-      state: "found",
-      id: inXero.ManualJournalID,
+  it("is never read as one when Xero says ERROR", () => {
+    expect(inXeroWith({ StatusAttributeString: "ERROR" })).toEqual({
+      state: "unreadable",
+      at: ["StatusAttributeString"],
     });
     expect(
-      findSentJournal(sentToXero, [fromXero({ Date: "2027-12-30" })]),
-    ).toMatchObject({
-      state: "differs",
-      found: [{ differences: [{ fact: "date", found: "2027-12-30" }] }],
-    });
+      inXeroWith({ ValidationErrors: [{ Message: "the period is locked" }] }),
+    ).toEqual({ state: "unreadable", at: ["ValidationErrors"] });
     expect(
-      findSentJournal(sentToQuickBooks, [
-        fromQuickBooks(
-          changedLine(0, qboLine("2", "Credit", 177.49, "40", "502")),
-        ),
-      ]),
-    ).toMatchObject({
-      state: "differs",
-      found: [{ differences: [{ changed: ["amount"] }] }],
-    });
+      inXeroWith({ ManualJournalID: "00000000-0000-0000-0000-000000000000" }),
+    ).toEqual({ state: "unreadable", at: ["ManualJournalID"] });
+    expect(
+      inXeroWith({ StatusAttributeString: "OK", ValidationErrors: [] }).state,
+    ).toBe("read");
   });
 
-  it("does not count a draft, and never picks one of two", () => {
-    expect(
-      findSentJournal(sentToXero, [fromXero({ Status: "DRAFT" })]).state,
-    ).toBe("differs");
-    expect(
-      findSentJournal(sentToXero, [
-        fromXero(),
-        fromXero({ ManualJournalID: OTHER }),
-      ]).state,
-    ).toBe("there_twice");
-  });
+  it("is unreadable when Xero left out the lines of a live journal", () => {
+    for (const JournalLines of [[], inXero.JournalLines.slice(0, 1)]) {
+      expect(inXeroWith({ JournalLines })).toEqual({
+        state: "unreadable",
+        at: ["JournalLines"],
+      });
+    }
 
-  it("finds nothing in voided entries or under another reference", () => {
-    expect(
-      findSentJournal(sentToXero, [
-        fromXero({ Status: "VOIDED" }),
-        fromXero({ Narration: "QNV6-12-2712G10 Gifts" }),
-      ]).state,
-    ).toBe("not_found");
-  });
-});
-
-describe("a change after posting", () => {
-  const ID = "ffffffff-0000-4000-8000-000000000001";
-  const OTHER = "ffffffff-0000-4000-8000-000000000002";
-
-  const change = (
-    expected: CompiledJournal,
-    current: ObservedJournal | null,
-    others: ObservedJournal[] = [],
-  ) => describeJournalChange(expected, { id: ID, current, others });
-
-  const edited = {
-    ManualJournalID: OTHER,
-    JournalLines: [
-      xeroLine(-187.5, "400", "502"),
-      xeroLine(-250.7, "400", "501"),
-      xeroLine(187.5, "900", "502"),
-      xeroLine(250.7, "900", "501"),
-    ],
-  };
-
-  it("finds none", () => {
-    expect(change(sentToXero, fromXero(), [fromXero()])).toEqual({
-      state: "unchanged",
-      differences: [],
-      beside: [],
-    });
-  });
-
-  it("shows an edit with the old and the new value of each line", () => {
-    expect(
-      change(sentToXero, fromXero({ ...edited, ManualJournalID: ID })),
-    ).toMatchObject({
-      state: "edited",
-      differences: [
-        { expected: { cents: 17_750 }, found: { cents: 18_750 } },
-        { expected: { cents: 17_750 }, found: { cents: 18_750 } },
-      ],
-    });
-  });
-
-  it("knows deleted and voided", () => {
-    expect(change(sentToQuickBooks, null).state).toBe("deleted");
-    expect(
-      change(sentToQuickBooks, fromQuickBooks({ status: "Deleted" })).state,
-    ).toBe("deleted");
-    expect(change(sentToXero, fromXero({ Status: "VOIDED" })).state).toBe(
+    expect(fromXero({ JournalLines: [], Status: "VOIDED" }).status).toBe(
       "voided",
     );
   });
 
-  it("finds the new journal beside a voided one", () => {
-    expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [fromXero(edited)]),
-    ).toMatchObject({
-      state: "replaced",
-      beside: [
-        {
-          id: OTHER,
-          differences: [
-            { expected: { cents: 17_750 }, found: { cents: 18_750 } },
-            { expected: { cents: 17_750 }, found: { cents: 18_750 } },
-          ],
-        },
-      ],
+  it.each([
+    {
+      domain: "QBO",
+      status: "Deleted",
+      Id: "145",
+      MetaData: { LastUpdatedTime: "2028-01-05T12:55:50-08:00" },
+    },
+    { status: "Deleted", domain: "QBO", Id: "145" },
+  ])("is deleted in the short form that Intuit shows (%#)", (answer) => {
+    expect(readQuickBooksJournal(answer)).toEqual({
+      state: "deleted",
+      id: "145",
     });
   });
+});
 
-  it("finds the new journal when somebody added words to its text", () => {
+describe("what else an entry read back can hold", () => {
+  const note = {
+    Id: "3",
+    LineNum: 4,
+    Description: "note from the accountant",
+    DetailType: "DescriptionOnly",
+    DescriptionLineDetail: {},
+  };
+
+  it("skips a line of text in QuickBooks and still sees the money", () => {
     expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [
-        fromXero({
-          ...edited,
-          Narration: `Corrected: ${inXero.Narration}`,
+      compareJournal(
+        sentToQuickBooks,
+        fromQuickBooks({ Line: [note, ...inQuickBooks.Line] }),
+      ),
+    ).toEqual([]);
+    expect(
+      compareJournal(
+        sentToQuickBooks,
+        fromQuickBooks({
+          Line: [
+            note,
+            qboLine("2", "Credit", 177.49, "40", "502"),
+            ...inQuickBooks.Line.slice(1),
+          ],
         }),
-      ]).state,
-    ).toBe("replaced");
+      ),
+    ).toMatchObject([{ what: "line_changed", changed: ["amount"] }]);
+    expect(
+      readQuickBooksJournal({
+        ...inQuickBooks,
+        Line: [{ ...note, DetailType: "Other" }, ...inQuickBooks.Line],
+      }).state,
+    ).toBe("unreadable");
   });
 
-  it("does not take another part, or a voided copy, for the new journal", () => {
+  it("names a journal that left the cash reports or takes tax", () => {
     expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [
-        fromXero({
-          ...edited,
-          Narration: "QNV6-12-2712G10 Gifts, December 2027. Asym release 12",
-        }),
-        fromXero({ ...edited, Status: "VOIDED" }),
-      ]),
-    ).toMatchObject({ state: "voided", beside: [] });
+      compareJournal(sentToXero, fromXero({ ShowOnCashBasisReports: false })),
+    ).toEqual([
+      {
+        what: "fact",
+        fact: "cash_basis",
+        expected: "shown",
+        found: "hidden",
+      },
+    ]);
+    expect(
+      compareJournal(
+        sentToXero,
+        fromXero({ ShowOnCashBasisReports: undefined }),
+      ),
+    ).toEqual([]);
+    expect(
+      compareJournal(sentToXero, fromXero({ LineAmountTypes: "Exclusive" })),
+    ).toEqual([
+      {
+        what: "fact",
+        fact: "line_amounts",
+        expected: "notax",
+        found: "exclusive",
+      },
+    ]);
   });
 
-  it("warns when the same entry stands there twice", () => {
+  it("names every line when all sides are swapped", () => {
+    const swapped = fromQuickBooks({
+      Line: [
+        qboLine("2", "Debit", 177.5, "40", "502"),
+        qboLine("0", "Credit", 428.2, "90"),
+        qboLine("1", "Debit", 250.7, "40", "501"),
+      ],
+    });
+
+    expect(compareJournal(sentToQuickBooks, swapped)).toMatchObject([
+      { changed: ["side"] },
+      { changed: ["side"] },
+      { changed: ["side"] },
+    ]);
+  });
+
+  it("does not take the same option of another category for ours", () => {
+    const [first, ...others] = inXero.JournalLines;
+
     expect(
-      change(sentToXero, fromXero(), [fromXero({ ManualJournalID: OTHER })]),
-    ).toMatchObject({ state: "there_twice", beside: [{ id: OTHER }] });
+      compareJournal(
+        sentToXero,
+        fromXero({
+          JournalLines: [
+            {
+              ...first,
+              Tracking: [
+                {
+                  TrackingCategoryID: "dddddddd-0000-4000-8000-000000000002",
+                  TrackingOptionID: "eeeeeeee-0000-4000-8000-000000000502",
+                },
+              ],
+            },
+            ...others,
+          ],
+        }),
+      ),
+    ).toMatchObject([{ changed: ["dimensions"] }]);
+  });
+
+  it("knows its own tracking in capitals", () => {
+    expect(
+      compareJournal(
+        sentToXero,
+        fromXero({
+          JournalLines: inXero.JournalLines.map((line) => ({
+            ...line,
+            Tracking: line.Tracking.map((one) => ({
+              TrackingCategoryID: one.TrackingCategoryID.toUpperCase(),
+              TrackingOptionID: one.TrackingOptionID.toUpperCase(),
+            })),
+          })),
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("names negative tax, and reads four decimals", () => {
+    expect(
+      compareJournal(
+        sentToQuickBooks,
+        fromQuickBooks({ TxnTaxDetail: { TotalTax: -1.05 } }),
+      ),
+    ).toEqual([{ what: "fact", fact: "tax", expected: "0.00", found: "1.05" }]);
+
+    const [first, ...others] = inXero.JournalLines;
+
+    expect(
+      compareJournal(
+        sentToXero,
+        fromXero({
+          JournalLines: [{ ...first, LineAmount: "-177.5000" }, ...others],
+        }),
+      ),
+    ).toEqual([]);
   });
 });

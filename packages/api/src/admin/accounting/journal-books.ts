@@ -1,5 +1,7 @@
 import { compareTexts } from "./journal-order";
+import { STRIPE_BALANCE } from "./journal-shares";
 
+import type { ProviderRules } from "./journal-draft";
 import type {
   ProviderAccount,
   JournalMapping,
@@ -15,10 +17,10 @@ export interface FundPresentation {
   readonly dimensions: readonly FundDimension[];
 }
 
-interface BookRules {
-  readonly dimensionsPerLine: number;
-  readonly isAllowed: (account: ProviderAccount) => boolean;
-}
+type BookRules = Pick<
+  ProviderRules,
+  "accountProblems" | "bankAccounts" | "dimensionsPerLine" | "isNamed"
+>;
 
 const isSameCurrency = (left: string, right: string) =>
   left.toUpperCase() === right.toUpperCase();
@@ -36,15 +38,25 @@ export const checkAccount = (
     account.currency !== null &&
     !isSameCurrency(account.currency, currency)
   ) {
-    report("foreign_currency", { accountId: account.id });
+    report("account_in_other_currency", { accountId: account.id });
   }
 };
+
+const isSameAccount = (left: ProviderAccount, right: ProviderAccount) =>
+  left.id.toLowerCase() === right.id.toLowerCase();
 
 export const openBooks = (
   mapping: JournalMapping,
   rules: BookRules,
   report: ReportWait,
 ) => {
+  const isUsedElsewhere = (balance: ProviderAccount) =>
+    rules.bankAccounts.some((account) => isSameAccount(account, balance)) ||
+    mapping.accounts.some(
+      ({ account, role }) =>
+        role !== STRIPE_BALANCE && isSameAccount(account, balance),
+    );
+
   const accountOf = (
     role: BoundRole,
     fundId: string | null,
@@ -60,20 +72,33 @@ export const openBooks = (
     const [chosen] = bound;
     const subject = { role, ...(fundId !== null && { fundId }) };
 
+    if (
+      role === STRIPE_BALANCE &&
+      (bound.length > 1 || bound.some((binding) => binding.fundId !== null))
+    ) {
+      report("stripe_balance_by_fund", { role });
+
+      return null;
+    }
+
     if (bound.length > 1) {
       report("account_ambiguous", subject);
 
       return null;
     }
 
-    if (chosen === undefined || (fundId === null && chosen.fundId !== null)) {
+    if (chosen === undefined) {
       report("account_missing", subject);
 
       return null;
     }
 
-    if (!rules.isAllowed(chosen.account)) {
-      report("account_not_allowed", { role, accountId: chosen.account.id });
+    for (const reason of rules.accountProblems(chosen.account, role)) {
+      report(reason, { role, accountId: chosen.account.id });
+    }
+
+    if (role === STRIPE_BALANCE && isUsedElsewhere(chosen.account)) {
+      report("stripe_balance_shared", { role, accountId: chosen.account.id });
     }
 
     checkAccount(chosen.account, mapping.currency, report);
@@ -92,19 +117,27 @@ export const openBooks = (
       return null;
     }
 
-    if (mapping.fundsAre === "descriptions" && repeated.length === 0) {
+    if (repeated.length > 0) {
+      report("fund_repeated", { fundId });
+
+      return null;
+    }
+
+    if (mapping.fundsAre === "descriptions") {
       return { label: fund.label, dimensions: [] };
     }
 
     const { dimensions, label } = fund;
     const categories = new Set(dimensions.map(({ categoryId }) => categoryId));
 
-    if (dimensions.length === 0) {
+    if (
+      dimensions.length === 0 ||
+      dimensions.some((dimension) => !rules.isNamed(dimension))
+    ) {
       report("dimension_missing", { fundId });
     }
 
     if (
-      repeated.length > 0 ||
       dimensions.length > rules.dimensionsPerLine ||
       categories.size < dimensions.length
     ) {
@@ -126,7 +159,28 @@ export const openBooks = (
     };
   };
 
-  return { accountOf, fundOf };
+  const checkNames = (
+    funds: readonly { readonly fundId: string; readonly label: string }[],
+  ) => {
+    if (mapping.fundsAre === "dimensions") {
+      return;
+    }
+
+    const seen = new Map<string, string>();
+
+    for (const { fundId, label } of funds) {
+      const other = seen.get(label);
+
+      if (other !== undefined) {
+        report("fund_names_equal", { fundId: other });
+        report("fund_names_equal", { fundId });
+      }
+
+      seen.set(label, fundId);
+    }
+  };
+
+  return { accountOf, checkNames, fundOf };
 };
 
 export type OpenBooks = ReturnType<typeof openBooks>;

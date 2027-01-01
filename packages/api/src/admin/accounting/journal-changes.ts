@@ -1,13 +1,9 @@
-import { compareJournal } from "./journal-comparison";
-import { compareText } from "./journal-order";
+import { isArchived, isGone, journalsBeside } from "./journal-beside";
+import { compareJournal, isBooked } from "./journal-comparison";
 
+import type { JournalBeside } from "./journal-beside";
 import type { JournalDifference } from "./journal-comparison";
 import type { CompiledJournal, ObservedJournal } from "./journal-entry";
-
-export interface JournalBeside {
-  readonly id: string;
-  readonly differences: readonly JournalDifference[];
-}
 
 export interface JournalChange {
   readonly state:
@@ -16,7 +12,9 @@ export interface JournalChange {
     | "deleted"
     | "voided"
     | "replaced"
+    | "reversed"
     | "there_twice";
+  readonly archived: boolean;
   readonly differences: readonly JournalDifference[];
   readonly beside: readonly JournalBeside[];
 }
@@ -27,81 +25,53 @@ interface JournalNow {
   readonly others: readonly ObservedJournal[];
 }
 
-const GONE: ReadonlySet<string> = new Set(["voided", "deleted"]);
+const stateOf = (
+  current: ObservedJournal | null,
+  differences: readonly JournalDifference[],
+  beside: readonly JournalBeside[],
+): JournalChange["state"] => {
+  const isCopied = beside.some(({ standing }) => standing === "same");
 
-const namesReference = (text: string | null, reference: string) =>
-  text?.split(/\s+/u).includes(reference) ?? false;
+  if (current === null || !isBooked(current)) {
+    if (isCopied) {
+      return "replaced";
+    }
 
-const besides = (
-  expected: CompiledJournal,
-  candidates: readonly ObservedJournal[],
-): JournalBeside[] =>
-  candidates
-    .flatMap((candidate) =>
-      !GONE.has(candidate.status) &&
-      namesReference(candidate.reference, expected.reference)
-        ? [
-            {
-              id: candidate.id,
-              differences: compareJournal(expected, candidate),
-            },
-          ]
-        : [],
-    )
-    .sort((left, right) => compareText(left.id, right.id));
+    if (current !== null && !isGone(current)) {
+      return "edited";
+    }
 
-export type JournalSearch =
-  | { readonly state: "not_found" }
-  | { readonly state: "found"; readonly id: string }
-  | {
-      readonly state: "differs" | "there_twice";
-      readonly found: readonly JournalBeside[];
-    };
-
-export const findSentJournal = (
-  expected: CompiledJournal,
-  candidates: readonly ObservedJournal[],
-): JournalSearch => {
-  const found = besides(expected, candidates);
-  const [first, ...more] = found;
-
-  if (first === undefined) {
-    return { state: "not_found" };
+    return current?.status === "voided" ? "voided" : "deleted";
   }
 
-  if (more.length > 0) {
-    return { state: "there_twice", found };
+  if (isCopied) {
+    return "there_twice";
   }
 
-  return first.differences.length === 0
-    ? { state: "found", id: first.id }
-    : { state: "differs", found };
+  if (beside.some(({ standing }) => standing === "reversal")) {
+    return "reversed";
+  }
+
+  return differences.length > 0 ? "edited" : "unchanged";
 };
 
 export const describeJournalChange = (
   expected: CompiledJournal,
   { current, id, others }: JournalNow,
 ): JournalChange => {
-  const beside = besides(
+  const beside = journalsBeside(
     expected,
     others.filter((other) => other.id.toLowerCase() !== id.toLowerCase()),
-  );
+  ).filter(({ standing }) => standing !== "gone");
 
-  if (current === null || GONE.has(current.status)) {
-    const gone = current?.status === "voided" ? "voided" : "deleted";
-
-    return {
-      state: beside.length > 0 ? "replaced" : gone,
-      differences: [],
-      beside,
-    };
-  }
-
-  const differences = compareJournal(expected, current);
-  const kept = differences.length > 0 ? "edited" : "unchanged";
+  const differences =
+    current === null || isGone(current)
+      ? []
+      : compareJournal(expected, current);
 
   return {
-    state: beside.length > 0 ? "there_twice" : kept,
+    state: stateOf(current, differences, beside),
+    archived: current !== null && isArchived(current),
     differences,
     beside,
   };

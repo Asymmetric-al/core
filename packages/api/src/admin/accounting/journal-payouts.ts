@@ -1,4 +1,10 @@
-import { KIND_WORDS, inOrder, monthOf, wordsOf } from "./journal-draft";
+import {
+  KIND_WORDS,
+  inOrder,
+  monthOf,
+  trueDaysOf,
+  wordsOf,
+} from "./journal-draft";
 import { monthWords } from "./journal-reference";
 import { STRIPE_BALANCE, isInsideStripeBalance, netOf } from "./journal-shares";
 
@@ -25,7 +31,13 @@ export const bankMovement = (
     payout_returned: [0, -payoutAmount],
   }[event];
 
-  if (netOf(lines) !== 0) {
+  if (
+    lines.some(
+      (line) => line.accountRole !== "bank" && !isInsideStripeBalance(line),
+    )
+  ) {
+    report("payout_other_lines", { factId });
+  } else if (netOf(lines) !== 0) {
     report("effect_unbalanced", { factId });
   } else if (atBank + atStripe !== 0 || !expected.includes(atBank)) {
     report("payout_amount_differs", { factId });
@@ -41,11 +53,12 @@ export interface BankMove {
 
 export const payoutJournal = (
   { effect, cents }: BankMove,
+  number: number,
   { accountOf }: OpenBooks,
   bankFor: NonNullable<ProviderRules["bankFor"]>,
   report: ReportWait,
 ): WrittenJournal[] => {
-  const bank = bankFor(effect.destinationId, report);
+  const bank = bankFor(effect, report);
   const balance = accountOf(STRIPE_BALANCE, null);
   const month = monthOf(effect.accountingDate);
   const cameBack = effect.event === "payout_returned";
@@ -60,11 +73,12 @@ export const payoutJournal = (
     {
       kind: "payouts",
       month,
-      number: 1,
+      number,
       part: 1,
       parts: 1,
       title: `${cameBack ? CAME_BACK : KIND_WORDS.payouts}, ${monthWords(month)}`,
       date: effect.accountingDate,
+      trueDays: trueDaysOf([effect]),
       lines: inOrder([
         {
           ...common,

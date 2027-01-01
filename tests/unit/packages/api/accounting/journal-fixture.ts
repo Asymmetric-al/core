@@ -82,11 +82,13 @@ export const payout = (
 export const release = (
   effects: JournalEffect[],
   sequence = 12,
+  reachedBank?: JournalRelease["reachedBank"],
 ): JournalRelease => ({
   legalEntityId: ENTITY,
   sequence,
   link: "https://admin.example.test/accounting/releases/12",
   effects,
+  ...(reachedBank !== undefined && { reachedBank }),
 });
 
 const account = (
@@ -107,6 +109,24 @@ const forAll = (role: JournalRole, chosen: ProviderAccount) => ({
   role,
   fundId: null,
   account: chosen,
+});
+
+export const classOf = (id: string) => ({
+  categoryId: null,
+  categoryName: null,
+  id,
+  name: null,
+  active: true,
+});
+
+export const TRACKED = "dddddddd-0000-4000-8000-000000000001";
+
+export const optionOf = (number: string, name: string) => ({
+  categoryId: TRACKED,
+  categoryName: "Fund",
+  id: `eeeeeeee-0000-4000-8000-000000000${number}`,
+  name,
+  active: true,
 });
 
 export const quickBooks = (
@@ -130,12 +150,12 @@ export const quickBooks = (
       {
         fundId: WATER,
         label: "Clean Water",
-        dimensions: [{ categoryId: null, id: "501", active: true }],
+        dimensions: [classOf("501")],
       },
       {
         fundId: GENERAL,
         label: "General",
-        dimensions: [{ categoryId: null, id: "502", active: true }],
+        dimensions: [classOf("502")],
       },
     ],
     ...changes,
@@ -147,11 +167,10 @@ const xeroAccount = (code: string, type: string) =>
     currency: null,
   });
 
-export const TRACKED = "dddddddd-0000-4000-8000-000000000001";
-
 export const xero = (changes: Partial<XeroMapping> = {}): XeroMapping =>
   xeroMappingSchema.parse({
     currency: "USD",
+    country: "US",
     fundsAre: "dimensions",
     accounts: [
       forAll("processor_clearing", xeroAccount("900", "CURRENT")),
@@ -165,24 +184,12 @@ export const xero = (changes: Partial<XeroMapping> = {}): XeroMapping =>
       {
         fundId: WATER,
         label: "Clean Water",
-        dimensions: [
-          {
-            categoryId: TRACKED,
-            id: "eeeeeeee-0000-4000-8000-000000000501",
-            active: true,
-          },
-        ],
+        dimensions: [optionOf("501", "Clean Water")],
       },
       {
         fundId: GENERAL,
         label: "General",
-        dimensions: [
-          {
-            categoryId: TRACKED,
-            id: "eeeeeeee-0000-4000-8000-000000000502",
-            active: true,
-          },
-        ],
+        dimensions: [optionOf("502", "General")],
       },
     ],
     trackingTransfersAccountId: "cccccccc-0000-4000-8000-000000000999",
@@ -262,16 +269,16 @@ export const failedPayoutBack: JournalEffect[] = [
 ];
 
 export const payoutOverMonthEnd: JournalEffect[] = [
-  payout("payout_left", "po-month-end", "2027-12-30", 17_789, [
-    debit("payout_in_transit", WATER, 16_000),
+  payout("payout_left", "po-month-end", "2027-12-30", 10_789, [
+    debit("payout_in_transit", WATER, 9000),
     debit("payout_in_transit", GENERAL, 1789),
-    credit("processor_clearing", WATER, 16_000),
+    credit("processor_clearing", WATER, 9000),
     credit("processor_clearing", GENERAL, 1789),
   ]),
-  payout("payout_arrived", "po-month-end", "2028-01-03", 17_789, [
-    debit("bank", WATER, 16_000),
+  payout("payout_arrived", "po-month-end", "2028-01-03", 10_789, [
+    debit("bank", WATER, 9000),
     debit("bank", GENERAL, 1789),
-    credit("payout_in_transit", WATER, 16_000),
+    credit("payout_in_transit", WATER, 9000),
     credit("payout_in_transit", GENERAL, 1789),
   ]),
 ];
@@ -285,6 +292,29 @@ export const monthOfReleases = [
   { sequence: 16, effects: failedPayoutBack },
   { sequence: 17, effects: payoutOverMonthEnd },
 ];
+
+export const arrived = (amount = 1050, date = "2027-12-31", id = "po-1") =>
+  payout("payout_arrived", id, date, amount, [
+    debit("bank", GENERAL, amount),
+    credit("payout_in_transit", GENERAL, amount),
+  ]);
+
+export const cameBack = (amount = 1050, date = "2028-01-04", id = "po-1") =>
+  payout("payout_returned", id, date, amount, [
+    debit("processor_clearing", GENERAL, amount),
+    credit("bank", GENERAL, amount),
+  ]);
+
+export const gift = (
+  factId: string,
+  date: string,
+  fundId = WATER,
+  amount = 1050,
+) =>
+  effect("gift_posted", factId, date, [
+    debit("processor_clearing", fundId, amount),
+    credit("contribution_income", fundId, amount, WITH),
+  ]);
 
 export const compiled = (outcome: JournalOutcome) => {
   if (outcome.outcome !== "compiled") {

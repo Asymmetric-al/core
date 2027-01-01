@@ -3,6 +3,7 @@ import {
   inOrder,
   monthOf,
   placeOf,
+  trueDaysOf,
   wordsOf,
 } from "./journal-draft";
 import { compareText, compareTexts } from "./journal-order";
@@ -215,6 +216,8 @@ export const activityJournals = (
       compareTexts([left.label, left.fundId], [right.label, right.fundId]),
     );
 
+  books.checkNames(funds);
+
   const parts = partsOf(funds, rules);
 
   const date = shared
@@ -252,6 +255,7 @@ export const activityJournals = (
         parts: parts.length,
         title: `${KIND_WORDS[kind]}, ${monthWords(month)}${place}`,
         date,
+        trueDays: trueDaysOf(facts),
         lines: linesOfPart(part, rules.stripeBalanceByFund),
         sources: facts.map(({ factId }) => factId).sort(compareText),
       },

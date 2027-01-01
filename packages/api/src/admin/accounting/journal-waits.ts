@@ -5,6 +5,25 @@ export const JOURNAL_WAITS = {
     repair: "mapping",
     words: "Choose the account for this.",
   },
+  stripe_balance_by_fund: {
+    repair: "mapping",
+    words:
+      "Stripe balance takes one account for all Funds. Choose one, and don’t tie it to a Fund.",
+  },
+  stripe_balance_not_current_asset: {
+    repair: "mapping",
+    words: "Stripe balance needs a current asset account. Choose one.",
+  },
+  stripe_balance_shared: {
+    repair: "mapping",
+    words:
+      "Stripe balance needs an account of its own. This one is also chosen for something else.",
+  },
+  account_in_other_currency: {
+    repair: "mapping",
+    words:
+      "This account is in another currency. Choose one in the currency of the company’s books.",
+  },
   account_ambiguous: {
     repair: "mapping",
     words:
@@ -18,7 +37,7 @@ export const JOURNAL_WAITS = {
   account_not_allowed: {
     repair: "mapping",
     words:
-      "Journals can’t use this account. Choose one that isn’t a bank, receivable, payable or retained earnings account.",
+      "Journals can’t use this account. Choose one that isn’t a bank, receivable, payable, retained earnings or tracking transfers account.",
   },
   account_code_missing: {
     repair: "provider",
@@ -28,6 +47,10 @@ export const JOURNAL_WAITS = {
     repair: "mapping",
     words: "Choose the bank account that these payouts go to.",
   },
+  bank_account_ambiguous: {
+    repair: "mapping",
+    words: "Two bank accounts are chosen for these payouts. Choose one.",
+  },
   bank_account_expected: {
     repair: "mapping",
     words: "Payouts go to a bank account. Choose one of that type.",
@@ -35,6 +58,15 @@ export const JOURNAL_WAITS = {
   fund_missing: {
     repair: "mapping",
     words: "Say how this Fund appears in the accounting system.",
+  },
+  fund_repeated: {
+    repair: "mapping",
+    words: "This Fund is in the mapping twice. Keep one.",
+  },
+  fund_names_equal: {
+    repair: "mapping",
+    words:
+      "Another Fund has the same name here, and the name is all that shows the Fund. Give one of them another name.",
   },
   dimension_missing: {
     repair: "mapping",
@@ -71,6 +103,11 @@ export const JOURNAL_WAITS = {
     repair: "source",
     words: "One release goes into one month.",
   },
+  country_not_tried: {
+    repair: "setup",
+    words:
+      "Asym can’t send journals to a Xero organization in Australia yet. Its tax settings must be tried first.",
+  },
   several_kinds: {
     repair: "source",
     words:
@@ -96,6 +133,25 @@ export const JOURNAL_WAITS = {
     repair: "source",
     words:
       "The debits and credits of this Fund aren’t the same, so its class or tracking would be on one side only.",
+  },
+  payout_answer_missing: {
+    repair: "source",
+    words:
+      "This payout came back. Say whether its money was ever in the bank account.",
+  },
+  payout_return_missing: {
+    repair: "source",
+    words:
+      "This payout never reached the bank, but the record of its return is missing.",
+  },
+  payout_without_destination: {
+    repair: "source",
+    words: "Stripe doesn’t name a bank account for this payout.",
+  },
+  payout_other_lines: {
+    repair: "source",
+    words:
+      "This payout has lines that are neither the bank nor the Stripe balance.",
   },
   payout_amount_differs: {
     repair: "source",

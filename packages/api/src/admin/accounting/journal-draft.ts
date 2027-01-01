@@ -1,10 +1,16 @@
-import { compareTexts } from "./journal-order";
+import { compareText, compareTexts } from "./journal-order";
 
 import type { JsonText } from "./journal-amounts";
 import type { FundDimension } from "./journal-books";
 import type { JournalKind, JournalProvider } from "./journal-entry";
-import type { OutsideRole, ProviderAccount } from "./journal-input";
-import type { ReportWait } from "./journal-waits";
+import type {
+  BoundRole,
+  JournalEffect,
+  OutsideRole,
+  PayoutEffect,
+  ProviderAccount,
+} from "./journal-input";
+import type { JournalWaitReason, ReportWait } from "./journal-waits";
 
 export interface DraftLine {
   readonly side: "debit" | "credit";
@@ -22,6 +28,7 @@ export interface DraftJournal {
   readonly date: string;
   readonly sequence: number;
   readonly link: string;
+  readonly trueDays: readonly string[];
   readonly lines: readonly DraftLine[];
 }
 
@@ -33,12 +40,14 @@ export interface ProviderRules {
   readonly stripeBalanceByFund: boolean;
   readonly currencyStated: boolean;
   readonly linesAddedByProvider: string | null;
-  readonly isAllowed: (account: ProviderAccount) => boolean;
+  readonly accountProblems: (
+    account: ProviderAccount,
+    role: BoundRole,
+  ) => readonly JournalWaitReason[];
+  readonly isNamed: (dimension: FundDimension) => boolean;
+  readonly bankAccounts: readonly ProviderAccount[];
   readonly bankFor:
-    | ((
-        destinationId: string | null,
-        report: ReportWait,
-      ) => ProviderAccount | null)
+    | ((payout: PayoutEffect, report: ReportWait) => ProviderAccount | null)
     | null;
   readonly checkSetup: (report: ReportWait) => void;
   readonly dimensionKey: (dimension: FundDimension) => string;
@@ -56,6 +65,7 @@ export interface WrittenJournal {
   readonly parts: number;
   readonly title: string;
   readonly date: string;
+  readonly trueDays: readonly string[];
   readonly lines: readonly DraftLine[];
   readonly sources: readonly string[];
 }
@@ -87,6 +97,17 @@ export const KIND_WORDS: Record<JournalKind, string> = {
 };
 
 export const monthOf = (date: string) => date.slice(0, 7);
+
+export const trueDaysOf = (effects: readonly JournalEffect[]): string[] =>
+  [
+    ...new Set(
+      effects.flatMap(({ accountingDate, happenedOn }) =>
+        happenedOn === undefined || happenedOn === accountingDate
+          ? []
+          : [happenedOn],
+      ),
+    ),
+  ].sort(compareText);
 
 export const inOrder = (lines: readonly DraftLine[]): DraftLine[] =>
   lines
