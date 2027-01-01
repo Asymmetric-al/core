@@ -9,7 +9,7 @@
 -- SELECT pg_catalog.to_regprocedure('public.web_studio_active_sites(uuid)') IS NOT NULL AS committed;
 -- Check ends
 --
--- Down after reverting the Web Studio consumer, rollback_20270357480540_al1410_studio_websites.sql.
+-- Down after reverting the Web Studio consumer, rollback_20270357366818_al1410_studio_websites.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
