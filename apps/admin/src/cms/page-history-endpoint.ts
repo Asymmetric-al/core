@@ -44,7 +44,11 @@ function reason(
 const query = z.object({
   page: z.guid(),
   version: z.guid().optional(),
-  before: z.guid().optional(),
+  before: z
+    .string()
+    .transform((cursor) => cursor.split(","))
+    .pipe(z.tuple([z.iso.datetime({ precision: 3 }), z.guid()]))
+    .optional(),
   currentOnly: z.literal("true").optional(),
 });
 
@@ -146,7 +150,11 @@ export const pageHistoryEndpoint: Endpoint = {
     }
 
     const last = rows.at(-1);
-    const before = !version && last?.previous ? last.id : null;
+
+    const before =
+      !version && last?.previous
+        ? `${last.updated_at.toISOString()},${last.id}`
+        : null;
 
     return Response.json(
       {

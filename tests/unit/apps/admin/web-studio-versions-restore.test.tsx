@@ -1668,10 +1668,11 @@ test("shows older versions on demand without losing the first batch", async () =
       return null;
     }
 
-    const next = network.historyRequests.at(-1)?.get("before") === VERSION;
+    const cursor = `${OLDER},${VERSION}`;
+    const next = network.historyRequests.at(-1)?.get("before") === cursor;
 
     return Response.json({
-      before: next ? null : VERSION,
+      before: next ? null : cursor,
       entries: [
         {
           id: next ? PERSON : VERSION,

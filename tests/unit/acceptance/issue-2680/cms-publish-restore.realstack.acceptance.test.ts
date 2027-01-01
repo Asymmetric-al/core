@@ -649,8 +649,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
             break;
           }
 
-          expect(cursor).toBe(readRowId(batch.at(-1)));
-          cursorQuery = `&before=${readText(cursor)}`;
+          expect(readText(cursor).split(",")[1]).toBe(readRowId(batch.at(-1)));
+          cursorQuery = `&before=${encodeURIComponent(readText(cursor))}`;
         } while (entries.length <= after.length);
 
         expect(entries.length).toBeGreaterThan(100);

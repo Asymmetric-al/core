@@ -66,7 +66,7 @@ const entry = z.object({
 
 const historyAnswer = z.object({
   entries: z.array(entry),
-  before: z.guid().nullish(),
+  before: z.string().min(1).nullish(),
   current: z.looseObject({ updatedAt: z.iso.datetime() }),
   selected: z.record(z.string(), z.unknown()).nullable(),
   publicationKnown: z.boolean(),

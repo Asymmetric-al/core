@@ -1057,12 +1057,14 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     const first = await s.restAs(ana, "GET", url);
     expect(readColumn(first.json, "entries")).toHaveLength(20);
     const before = readText(readColumn(first.json, "before"));
-    expect(readHistoryEntries(first.json)[19]).toMatchObject({
-      id: before,
+    const last = readHistoryEntries(first.json)[19];
+    expect(last).toMatchObject({
       title: "Save 19",
       summary: "Changed title",
     });
-    const older = await s.restAs(ana, "GET", `${url}&before=${before}`);
+    expect(before.split(",")[1]).toBe(readRowId(last));
+    const next = `${url}&before=${encodeURIComponent(before)}`;
+    const older = await s.restAs(ana, "GET", next);
     expect(older.json).toMatchObject({
       before: null,
       entries: [
@@ -1070,6 +1072,19 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         { title: "Save 21", summary: "Earliest saved version" },
       ],
     });
+
+    const removed = await s.admin.query(
+      "delete from cms._pages_v where id = $1 and parent_id = $2",
+      [readText(readColumn(last, "id")), id],
+    );
+
+    expect(removed.rowCount).toBe(1);
+    const afterTrim = await s.restAs(ana, "GET", next);
+    expect(afterTrim.status).toBe(200);
+    expect(readColumn(afterTrim.json, "entries")).toEqual(
+      readHistoryEntries(older.json),
+    );
+    expect(readColumn(afterTrim.json, "before")).toBeNull();
   });
 
   it("loads only the current draft for conflicts on the selected site", async () => {

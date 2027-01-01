@@ -164,11 +164,12 @@ export async function prunePageHistory(
 
 export type HistorySelection = {
   version?: string | undefined;
-  before?: string | undefined;
+  before?: [string, string] | undefined;
 };
 
 const historyRows = z.array(
   z.object({
+    updated_at: z.date(),
     previous: z.guid().nullable(),
     id: z.guid(),
     title: z.string().nullable(),
@@ -208,8 +209,8 @@ export async function pageHistoryRows(
     ), shown as (
       select * from revisions
       where ($5::uuid is null or id=$5)
-        and ($6::uuid is null or (updated_at,id)<(select updated_at,id from revisions where id=$6))
-      order by updated_at desc,id desc limit $7
+        and ($6::timestamptz is null or (updated_at,id)<($6,$7::uuid))
+      order by updated_at desc,id desc limit $8
     )
     select r.*,v.version_title as title,coalesce(v.version_updated_at,v.updated_at) as saved,v.latest,v.autosave,
       coalesce(nullif(concat_ws(' · ',
@@ -236,7 +237,8 @@ export async function pageHistoryRows(
       ...scopeArgs(scope),
       JSON.stringify(Object.fromEntries(publishedThrough)),
       selection?.version ?? null,
-      selection?.before ?? null,
+      selection?.before?.[0] ?? null,
+      selection?.before?.[1] ?? null,
       selection ? SERVICE_LIMITS.historyPageSize : null,
     ],
   );
