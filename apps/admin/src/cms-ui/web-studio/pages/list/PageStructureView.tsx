@@ -52,13 +52,18 @@ import { useStudioSites } from "../../sites/studio-sites";
 import {
   buildPageTree,
   searchPageTree,
-  swapSiblingOrder,
+  moveSibling,
 } from "../shared/page-tree-model";
 import { useSitePageOrders, useSitePages } from "../shared/use-site-pages";
 import { MovePageDialog } from "./MovePageDialog";
+import { PagePositionDialog } from "./PagePositionDialog";
 
 import type { MovePageResult } from "./MovePageDialog";
-import type { PageTreeNode, SitePageSummary } from "../shared/page-tree-model";
+import type {
+  PageTreeNode,
+  SiblingMove,
+  SitePageSummary,
+} from "../shared/page-tree-model";
 import type { ComponentProps, ReactElement } from "react";
 
 type StructureLinkProps = Omit<ComponentProps<"a">, "href"> & { href: string };
@@ -204,7 +209,7 @@ type StructureLevelProps = {
     parentId: string | null,
     siblingIds: readonly string[],
     page: PageTreeNode,
-    direction: "up" | "down",
+    direction: SiblingMove,
   ) => void;
   registerActionTrigger?: (
     pageId: string,
@@ -230,6 +235,11 @@ function StructureLevel({
   registerActionTrigger,
   renderLink,
 }: StructureLevelProps) {
+  const [position, setPosition] = useState<{
+    page: PageTreeNode;
+    placement: "before" | "after";
+  } | null>(null);
+
   const publication = useContext(PagePublicationContext);
   const parentKey = parentId ?? "__root__";
   const currentPage = levelPages.get(parentKey) ?? 0;
@@ -411,6 +421,7 @@ function StructureLevel({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          id={`page-actions-${node.id}`}
                           aria-label={`Actions for ${node.title}`}
                         >
                           <MoreHorizontal
@@ -459,6 +470,22 @@ function StructureLevel({
                           Move down
                         </DropdownMenuItem>
                         <DropdownMenuItem
+                          disabled={siblings.length < 2 || reordering}
+                          onClick={() =>
+                            setPosition({ page: node, placement: "before" })
+                          }
+                        >
+                          Move before…
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={siblings.length < 2 || reordering}
+                          onClick={() =>
+                            setPosition({ page: node, placement: "after" })
+                          }
+                        >
+                          Move after…
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
                           render={({ children, ...itemProps }) =>
                             renderLink({
                               ...itemProps,
@@ -498,6 +525,21 @@ function StructureLevel({
           );
         })}
       </ul>
+      {position ? (
+        <PagePositionDialog
+          {...position}
+          siblings={siblings}
+          disabled={reordering}
+          onClose={() => setPosition(null)}
+          onChoose={(sibling) => {
+            setPosition(null);
+            onReorder(parentId, siblingIds, position.page, {
+              placement: position.placement,
+              sibling,
+            });
+          }}
+        />
+      ) : null}
       {nodes.length > LEVEL_PAGE_SIZE ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
           <span>
@@ -554,6 +596,7 @@ function StructureNotice({
 export type PageStructureListProps = {
   pages: readonly SitePageSummary[];
   positions: ReadonlyMap<string, number>;
+  revealPageId?: string;
   reordering?: boolean;
   expandedOverride?: ReadonlySet<string>;
   onExpandedChange?: (next: Set<string>) => void;
@@ -564,7 +607,7 @@ export type PageStructureListProps = {
     parentId: string | null,
     siblingIds: readonly string[],
     page: PageTreeNode,
-    direction: "up" | "down",
+    direction: SiblingMove,
   ) => void;
   registerActionTrigger?: (
     pageId: string,
@@ -577,6 +620,7 @@ export type PageStructureListProps = {
 export function PageStructureList({
   pages,
   positions,
+  revealPageId,
   reordering = false,
   expandedOverride,
   onExpandedChange,
@@ -623,12 +667,14 @@ export function PageStructureList({
       ? "No pages found"
       : `${count} ${count === 1 ? "page" : "pages"} found`;
 
+  const searchStatus = result ? summary : "";
+
   useEffect(() => {
     const controller = new AbortController();
-    announce(result ? summary : "", controller.signal);
+    announce(searchStatus, controller.signal);
 
     return () => controller.abort();
-  }, [announce, result, summary]);
+  }, [announce, searchStatus]);
 
   function changeQuery(value: string) {
     setQuery(value);
@@ -648,6 +694,21 @@ export function PageStructureList({
     () => collectVisiblePages(nodes, expanded, levelPages, "__root__"),
     [expanded, levelPages, nodes],
   );
+
+  if (
+    result &&
+    revealPageId &&
+    !visible.some((page) => page.id === revealPageId)
+  ) {
+    const location = locateNodeInTree(nodes, revealPageId);
+
+    if (location) {
+      setSearchPages(new Map([...searchPages, ...location.levelPageEntries]));
+      setSearchExpanded(new Set([...expanded, ...location.ancestorIds]));
+    } else {
+      changeQuery("");
+    }
+  }
 
   useEffect(() => {
     onVisibleChange?.(visible);
@@ -930,13 +991,13 @@ export function PageStructureWorkspace() {
     parentId: string | null,
     siblingIds: readonly string[],
     page: PageTreeNode,
-    direction: "up" | "down",
+    direction: SiblingMove,
   ) {
     if (!activeSiteId || reordering || !orderReady) {
       return;
     }
 
-    const nextOrder = swapSiblingOrder(siblingIds, page.id, direction);
+    const nextOrder = moveSibling(siblingIds, page.id, direction);
 
     if (!nextOrder) {
       return;
@@ -1004,9 +1065,9 @@ export function PageStructureWorkspace() {
         ),
       );
       announceAction(
-        direction === "up"
-          ? `“${page.title}” moved up.`
-          : `“${page.title}” moved down.`,
+        direction === "up" || direction === "down"
+          ? `“${page.title}” moved ${direction}.`
+          : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`,
       );
       setPendingFocus({
         pageId: page.id,
@@ -1221,6 +1282,11 @@ export function PageStructureWorkspace() {
           key={activeSiteId}
           pages={sitePages.data ?? EMPTY_PAGES}
           positions={siteOrders.data ?? EMPTY_POSITIONS}
+          revealPageId={
+            pendingFocus && "expectedParent" in pendingFocus
+              ? pendingFocus.pageId
+              : undefined
+          }
           reordering={reordering || !orderReady}
           expandedOverride={expanded ?? undefined}
           onExpandedChange={setExpanded}

@@ -1,0 +1,114 @@
+"use client";
+
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { Button } from "@asym/ui/components/shadcn/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@asym/ui/components/shadcn/dialog";
+import { Input } from "@asym/ui/components/shadcn/input";
+import { useState } from "react";
+
+import { matchesQuery } from "../shared/page-tree-model";
+import type { PageTreeNode } from "../shared/page-tree-model";
+
+const PAGE_SIZE = budgetLimit("studio.listRows");
+
+export function PagePositionDialog({
+  page,
+  placement,
+  siblings,
+  disabled,
+  onChoose,
+  onClose,
+}: {
+  page: PageTreeNode;
+  placement: "before" | "after";
+  siblings: readonly PageTreeNode[];
+  disabled: boolean;
+  onChoose: (sibling: PageTreeNode) => void;
+  onClose: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const needle = search.trim().toLowerCase();
+  const index = siblings.findIndex((sibling) => sibling.id === page.id);
+  const unchanged = siblings[placement === "before" ? index + 1 : index - 1];
+
+  const choices = siblings.filter(
+    (sibling) =>
+      sibling.id !== page.id && matchesQuery(sibling, sibling.address, needle),
+  );
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        scrollable
+        finalFocus={() =>
+          document.querySelector<HTMLButtonElement>(`#page-actions-${page.id}`)
+        }
+      >
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere">
+            Move “{page.title}” {placement}…
+          </DialogTitle>
+          <DialogDescription>
+            Choose a page at the same level. Web addresses and menus stay the
+            same.
+          </DialogDescription>
+        </DialogHeader>
+        <Input
+          type="search"
+          aria-label="Search pages at this level"
+          placeholder="Search by title or web address"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setLimit(PAGE_SIZE);
+          }}
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          {choices.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No pages found</p>
+          ) : null}
+          {choices.slice(0, limit).map((sibling) => (
+            <Button
+              type="button"
+              key={sibling.id}
+              variant="outline"
+              className="h-auto justify-start whitespace-normal text-left"
+              disabled={
+                disabled || index === -1 || sibling.id === unchanged?.id
+              }
+              onClick={() => onChoose(sibling)}
+            >
+              <span className="min-w-0 wrap-anywhere">
+                {sibling.title}{" "}
+                <span className="text-muted-foreground">{sibling.address}</span>
+              </span>
+            </Button>
+          ))}
+          {choices.length > limit ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setLimit(limit + PAGE_SIZE)}
+            >
+              Show more pages
+            </Button>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

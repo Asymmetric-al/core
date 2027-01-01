@@ -1018,6 +1018,23 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       await expect(destinationRow).toContainText("Public");
       await expect(destinationRow).not.toContainText("Changed");
 
+      await expect(destinationActions).toBeFocused();
+      await destinationActions.press("Enter");
+      await page.getByRole("menuitem", { name: "Move after…" }).press("Enter");
+
+      const position = page.getByRole("dialog", {
+        name: `Move “${destinationTitle}” after…`,
+      });
+
+      await position.getByRole("searchbox").fill(parentTitle);
+      await position
+        .getByRole("button", { name: new RegExp(parentTitle) })
+        .press("Enter");
+      await expect(position).toBeHidden();
+      await expect.poll(() => orderEndpointCalls).toBe(2);
+      await expect(destinationActions).toBeFocused();
+      await expect(destinationRow).toContainText(`/${destinationSlug}`);
+
       const childActions = page.getByRole("button", {
         name: `Actions for ${childTitle}`,
       });

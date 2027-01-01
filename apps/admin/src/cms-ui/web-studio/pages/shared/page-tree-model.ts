@@ -134,7 +134,7 @@ function depthOfAddress(address: string | null): number {
   return address.split("/").filter(Boolean).length;
 }
 
-function matchesQuery(
+export function matchesQuery(
   page: SitePageSummary,
   address: string | null,
   needle: string,
@@ -653,37 +653,46 @@ export function searchPageTree(roots: readonly PageTreeNode[], query: string) {
   return { nodes, expanded, levels, count };
 }
 
-export function swapSiblingOrder(
+export type SiblingMove =
+  | "up"
+  | "down"
+  | {
+      placement: "before" | "after";
+      sibling: PageTreeNode;
+    };
+
+export function moveSibling(
   siblingIds: readonly string[],
   pageId: string,
-  direction: "up" | "down",
+  move: SiblingMove,
 ): string[] | null {
-  const target = pageId.trim().toLowerCase();
-
-  const index = siblingIds.findIndex(
-    (id) => id.trim().toLowerCase() === target,
-  );
+  const index = siblingIds.indexOf(pageId);
 
   if (index === -1) {
     return null;
   }
 
-  const nextIndex = direction === "up" ? index - 1 : index + 1;
+  const order = [...siblingIds];
+  order.splice(index, 1);
+  let destination: number;
 
-  if (nextIndex < 0 || nextIndex >= siblingIds.length) {
+  if (move === "up" || move === "down") {
+    destination = move === "up" ? index - 1 : index + 1;
+  } else {
+    const anchor = order.indexOf(move.sibling.id);
+
+    if (anchor === -1) {
+      return null;
+    }
+
+    destination = move.placement === "before" ? anchor : anchor + 1;
+  }
+
+  if (destination < 0 || destination > order.length || destination === index) {
     return null;
   }
 
-  const copy = [...siblingIds];
-  const current = copy.at(index);
-  const neighbor = copy.at(nextIndex);
+  order.splice(destination, 0, pageId);
 
-  if (!current || !neighbor) {
-    return null;
-  }
-
-  copy[index] = neighbor;
-  copy[nextIndex] = current;
-
-  return copy;
+  return order;
 }

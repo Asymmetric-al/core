@@ -412,9 +412,14 @@ describe("PageStructureWorkspace", () => {
     ).resolves.toBeTruthy();
   });
 
-  it.each([true, false])(
-    "reloads a conflicting order and restores focus when the row remains: %s",
-    async (remains) => {
+  it.each([
+    { remains: true, named: false },
+    { remains: false, named: false },
+    { remains: true, named: true },
+    { remains: false, named: true },
+  ])(
+    "reloads a conflicting order and restores focus (row remains $remains, named position $named)",
+    async ({ remains, named }) => {
       const siteId = "11111111-1111-4111-8111-111111111111";
       const refreshDeferred = Promise.withResolvers<Response>();
       let orderFetches = 0;
@@ -543,9 +548,20 @@ describe("PageStructureWorkspace", () => {
 
       const pagesBeforeMismatch = pageFetches;
 
-      fireEvent.click(
-        within(secondMenu).getByRole("menuitem", { name: "Move up" }),
-      );
+      if (named) {
+        fireEvent.click(
+          within(secondMenu).getByRole("menuitem", { name: "Move before…" }),
+        );
+        fireEvent.click(
+          within(await screen.findByRole("dialog")).getByRole("button", {
+            name: /Home/,
+          }),
+        );
+      } else {
+        fireEvent.click(
+          within(secondMenu).getByRole("menuitem", { name: "Move up" }),
+        );
+      }
 
       await expect(
         screen.findByText(
@@ -1101,86 +1117,123 @@ describe("PageStructureWorkspace", () => {
     await waitFor(() => expect(document.activeElement).toBe(zetaTrigger));
   });
 
-  it("follows a page that its new order puts on the next hundred", async () => {
-    const siblings: SitePageSummary[] = Array.from(
-      { length: 101 },
-      (_, index) => ({
-        id: `p-${index + 1}`,
-        title: `Alpha ${String(index + 1).padStart(3, "0")}`,
-        slug: `alpha-${index + 1}`,
-        family: "standard",
-        parentPage: null,
-        updatedAt: "2026-12-01T00:00:00.000Z",
-      }),
-    );
+  it.each([
+    { title: "Alpha 100", action: "Move down" },
+    { title: "Alpha 001", action: "Move after…" },
+  ])(
+    "follows a page that its new order puts on the next hundred via $action",
+    async ({ title, action }) => {
+      const siblings: SitePageSummary[] = Array.from(
+        { length: 101 },
+        (_, index) => ({
+          id: `p-${index + 1}`,
+          title: `Alpha ${String(index + 1).padStart(3, "0")}`,
+          slug: `alpha-${index + 1}`,
+          family: "standard",
+          parentPage: null,
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        }),
+      );
 
-    let order = siblings.map((page) => page.id);
+      let order = siblings.map((page) => page.id);
+      const writes: string[] = [];
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = input instanceof Request ? input.url : String(input);
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
 
-      if (url.includes("/web-studio/sites")) {
-        return Response.json({
-          sites: [
-            { id: "11111111-1111-4111-8111-111111111111", label: "Main" },
-          ],
+        if (init?.method === "POST" || init?.method === "PATCH") {
+          writes.push(url);
+        }
+
+        if (url.includes("/web-studio/sites")) {
+          return Response.json({
+            sites: [
+              { id: "11111111-1111-4111-8111-111111111111", label: "Main" },
+            ],
+          });
+        }
+
+        if (url.includes("/pages?")) {
+          return Response.json({
+            docs: siblings,
+            hasNextPage: false,
+            nextPage: null,
+          });
+        }
+
+        if (url.includes("/page-orders?")) {
+          return Response.json({
+            docs: order.map((page, position) => ({
+              id: `o-${page}`,
+              page,
+              position,
+            })),
+            hasNextPage: false,
+            nextPage: null,
+          });
+        }
+
+        if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+          order = z
+            .object({
+              pages: z.array(
+                z.object({ id: z.string(), position: z.number() }),
+              ),
+            })
+            .parse(JSON.parse(z.string().parse(init.body)))
+            .pages.map(({ id }) => id);
+
+          return Response.json({ positions: {} });
+        }
+
+        return Response.json({ states: {}, visibility: {}, paths: {} });
+      });
+
+      await renderWorkspace(
+        new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+      );
+
+      if (action === "Move after…") {
+        fireEvent.change(await screen.findByRole("searchbox"), {
+          target: { value: "Alpha" },
         });
       }
 
-      if (url.includes("/pages?")) {
-        return Response.json({
-          docs: siblings,
-          hasNextPage: false,
-          nextPage: null,
+      fireEvent.click(
+        await screen.findByRole("button", { name: `Actions for ${title}` }),
+      );
+      fireEvent.click(
+        within(await screen.findByRole("menu")).getByRole("menuitem", {
+          name: action,
+        }),
+      );
+
+      if (action === "Move after…") {
+        const dialog = within(await screen.findByRole("dialog"));
+        fireEvent.change(dialog.getByRole("searchbox"), {
+          target: { value: "/alpha-101" },
         });
+        fireEvent.click(dialog.getByRole("button", { name: /Alpha 101/ }));
       }
 
-      if (url.includes("/page-orders?")) {
-        return Response.json({
-          docs: order.map((page, position) => ({
-            id: `o-${page}`,
-            page,
-            position,
-          })),
-          hasNextPage: false,
-          nextPage: null,
-        });
-      }
+      await screen.findByText("Showing 101–101 of 101 pages");
+      await waitFor(() =>
+        expect(document.activeElement?.getAttribute("aria-label")).toBe(
+          `Actions for ${title}`,
+        ),
+      );
 
-      if (url.includes("/web-studio/page-order") && init?.method === "POST") {
-        order = z
-          .object({
-            pages: z.array(z.object({ id: z.string(), position: z.number() })),
-          })
-          .parse(JSON.parse(z.string().parse(init.body)))
-          .pages.map(({ id }) => id);
+      const moved = action === "Move after…" ? 1 : 100;
 
-        return Response.json({ positions: {} });
-      }
+      const others = siblings.flatMap(({ id }) =>
+        id === `p-${moved}` ? [] : [id],
+      );
 
-      return Response.json({ states: {}, visibility: {}, paths: {} });
-    });
-
-    await renderWorkspace(
-      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Actions for Alpha 100" }),
-    );
-    fireEvent.click(
-      within(await screen.findByRole("menu")).getByRole("menuitem", {
-        name: "Move down",
-      }),
-    );
-
-    await screen.findByText("Showing 101–101 of 101 pages");
-    await waitFor(() =>
-      expect(document.activeElement?.getAttribute("aria-label")).toBe(
-        "Actions for Alpha 100",
-      ),
-    );
-  });
+      expect(order).toEqual([...others, `p-${moved}`]);
+      expect(screen.getByText(`/alpha-${moved}`)).toBeTruthy();
+      expect(writes).toEqual(["/api/web-studio/page-order"]);
+    },
+  );
 });
 
 describe("PageStructureList", () => {
