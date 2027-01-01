@@ -940,7 +940,16 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       );
 
       await moveUpItem.click();
-      expect((await orderSaved).status()).toBe(200);
+      const savedOrder = await orderSaved;
+      expect(savedOrder.status()).toBe(200);
+      expect(savedOrder.request().postDataJSON()).toMatchObject({
+        siteId,
+        parentPage: null,
+        pages: expect.arrayContaining([
+          { id: destinationId, position: null },
+          { id: parentId, position: null },
+        ]),
+      });
       await expect(moveUpItem).toBeHidden();
       await expect(
         page.getByRole("menuitem", { name: "Move page…" }),

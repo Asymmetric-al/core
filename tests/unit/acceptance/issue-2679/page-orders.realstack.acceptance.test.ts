@@ -6,6 +6,12 @@ import { z } from "zod";
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack, Person } from "./cms-harness";
 
+function pageOrder(wanted: string[], seen: string[] = []) {
+  const positions = new Map(seen.map((id, index) => [id, index]));
+
+  return wanted.map((id) => ({ id, position: positions.get(id) ?? null }));
+}
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -40,6 +46,73 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     }));
   }
 
+  it("rejects stale levels and positions, skips unchanged rows and accepts a retry", async () => {
+    const { id: siteId } = await s.site(tenant);
+    const a = await s.page(tenant, siteId);
+    const b = await s.page(tenant, siteId);
+    const c = await s.page(tenant, siteId);
+    const ids = [a.id, b.id, c.id];
+
+    const order = (wanted: string[], seen: string[] = []) =>
+      s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
+        siteId,
+        pages: pageOrder(wanted, seen),
+      });
+
+    const conflict = {
+      status: 409,
+      json: {
+        error:
+          "Somebody else changed these pages. Check the order, then move the page again.",
+      },
+    };
+
+    await expect(order([b.id, a.id])).resolves.toMatchObject(conflict);
+    await expect(readOrders(siteId, ids)).resolves.toEqual([]);
+    await expect(order(ids)).resolves.toMatchObject({ status: 200 });
+
+    const versions = async () =>
+      (
+        await s.owner.query<{ version: string }>(
+          "select xmin::text as version from cms.page_orders where site_id=$1 order by position",
+          [siteId],
+        )
+      ).rows;
+
+    const before = await versions();
+    const wanted = [b.id, a.id, c.id];
+    await expect(order(wanted, ids)).resolves.toMatchObject({ status: 200 });
+    const after = await versions();
+    expect(after[2]).toEqual(before[2]);
+    await expect(order(wanted, ids)).resolves.toMatchObject({ status: 200 });
+    await expect(order([a.id, c.id, b.id], ids)).resolves.toMatchObject(
+      conflict,
+    );
+    await expect(versions()).resolves.toEqual(after);
+    const child = await s.page(tenant, siteId);
+    await expect(order(wanted, wanted)).resolves.toMatchObject(conflict);
+
+    const move = await s.restAs(
+      user,
+      "PATCH",
+      `/web-studio/api/pages/${child.id}?draft=true&depth=0`,
+      { parentPage: a.id },
+      {
+        headers: {
+          "x-asym-web-studio-loaded-at": z.string().parse(child.updatedAt),
+        },
+      },
+    );
+
+    expect(move.status).toBe(200);
+    await expect(order(ids, wanted)).resolves.toMatchObject({ status: 200 });
+    await s.service.serviceDelete(s.payload, {
+      collection: "pages",
+      id: child.id,
+    });
+    await expect(order(wanted, ids)).resolves.toMatchObject({ status: 200 });
+  });
+
   it("refuses an article as the destination of a move or reorder and keeps the existing order", async () => {
     const { id: siteId } = await s.site(tenant);
     const editor = { ...user, selectedWebsite: siteId };
@@ -55,7 +128,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       s.restAs(editor, "POST", "/web-studio/api/web-studio/page-order", {
         siteId,
         parentPage,
-        orderedPageIds,
+        pages: pageOrder(orderedPageIds),
       });
 
     const ids = [page.id, peer.id, article.id];
@@ -92,8 +165,11 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     );
     await expect(snapshot()).resolves.toEqual(before);
     await expect(order(article.id, [peer.id, page.id])).resolves.toMatchObject({
-      status: 400,
-      json: { error: "Choose pages at the same level on this website." },
+      status: 409,
+      json: {
+        error:
+          "Somebody else changed these pages. Check the order, then move the page again.",
+      },
     });
     await expect(snapshot()).resolves.toEqual(before);
   });
@@ -133,11 +209,17 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       {
         siteId: siteA.id,
         parentPage: null,
-        orderedPageIds: [p1.id, otherSitePage.id],
+        pages: pageOrder([p1.id, otherSitePage.id]),
       },
     );
 
-    expect(crossSite.status).toBe(400);
+    expect(crossSite).toMatchObject({
+      status: 409,
+      json: {
+        error:
+          "Somebody else changed these pages. Check the order, then move the page again.",
+      },
+    });
 
     const crossTenant = await s.restAs(
       otherUser,
@@ -146,11 +228,17 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       {
         siteId: siteA.id,
         parentPage: null,
-        orderedPageIds: [p1.id, p2.id],
+        pages: pageOrder([p1.id, p2.id]),
       },
     );
 
-    expect(crossTenant.status).toBe(400);
+    expect(crossTenant).toMatchObject({
+      status: 409,
+      json: {
+        error:
+          "Somebody else changed these pages. Check the order, then move the page again.",
+      },
+    });
 
     const mixedTenant = await s.restAs(
       user,
@@ -159,11 +247,17 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       {
         siteId: siteA.id,
         parentPage: null,
-        orderedPageIds: [p1.id, foreignPage.id],
+        pages: pageOrder([p1.id, foreignPage.id]),
       },
     );
 
-    expect(mixedTenant.status).toBe(400);
+    expect(mixedTenant).toMatchObject({
+      status: 409,
+      json: {
+        error:
+          "Somebody else changed these pages. Check the order, then move the page again.",
+      },
+    });
 
     const beforeUpdatedAt = p1.updatedAt;
 
@@ -174,7 +268,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       {
         siteId: siteA.id,
         parentPage: null,
-        orderedPageIds: [p2.id, p1.id],
+        pages: pageOrder([p2.id, p1.id]),
       },
     );
 
@@ -243,17 +337,18 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
         siteId: site.id,
         parentPage: null,
-        orderedPageIds: forward,
+        pages: pageOrder(forward),
       }),
       s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
         siteId: site.id,
         parentPage: null,
-        orderedPageIds: reversed,
+        pages: pageOrder(reversed),
       }),
     ]);
 
-    expect(first.status).toBe(200);
-    expect(second.status).toBe(200);
+    expect(
+      [first.status, second.status].sort((left, right) => left - right),
+    ).toEqual([200, 409]);
 
     const afterConcurrent = await readOrders(site.id, forward);
     const storedIds = afterConcurrent.map((row) => row.pageId);
@@ -270,7 +365,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       {
         siteId: site.id,
         parentPage: null,
-        orderedPageIds: forward,
+        pages: pageOrder(forward, storedIds),
       },
     );
 
@@ -301,7 +396,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
         {
           siteId: site.id,
           parentPage: null,
-          orderedPageIds: reversed,
+          pages: pageOrder(reversed, forward),
         },
       );
 

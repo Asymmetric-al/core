@@ -691,6 +691,7 @@ export function PageStructureWorkspace() {
   } | null>(null);
 
   const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
+  const reorderErrorRef = useRef<HTMLDivElement>(null);
   const structureRef = useRef<HTMLDivElement>(null);
   const moveNoticeRef = useRef<HTMLDivElement>(null);
   const returnFocusPageId = useRef<string | null>(null);
@@ -748,13 +749,13 @@ export function PageStructureWorkspace() {
 
   const publication = usePagePublication(publicationRows);
 
-  function restoreTriggerFocus(pageId: string | null) {
+  function restoreTriggerFocus(pageId: string | null, fallback = structureRef) {
     if (!pageId) {
       return;
     }
 
     requestAnimationFrame(() => {
-      (actionTriggers.current.get(pageId) ?? structureRef.current)?.focus();
+      (actionTriggers.current.get(pageId) ?? fallback.current)?.focus();
     });
   }
 
@@ -823,7 +824,10 @@ export function PageStructureWorkspace() {
           body: JSON.stringify({
             siteId: activeSiteId,
             parentPage: parentId,
-            orderedPageIds: nextOrder,
+            pages: nextOrder.map((id) => ({
+              id,
+              position: siteOrders.data?.get(id.toLowerCase()) ?? null,
+            })),
           }),
         },
       ).catch(() => null);
@@ -845,8 +849,9 @@ export function PageStructureWorkspace() {
           parsed?.error ?? "Couldn’t save the new order. Try again.",
         );
 
-        if (response.status === 400) {
+        if (response.status === 409) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
+          restoreTriggerFocus(page.id, reorderErrorRef);
         }
 
         return;
@@ -1067,7 +1072,7 @@ export function PageStructureWorkspace() {
         </Alert>
       ) : null}
       {reorderError ? (
-        <Alert variant="destructive">
+        <Alert ref={reorderErrorRef} tabIndex={-1} variant="destructive">
           <AlertDescription>{reorderError}</AlertDescription>
         </Alert>
       ) : null}

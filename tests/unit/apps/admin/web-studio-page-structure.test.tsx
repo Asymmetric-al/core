@@ -381,128 +381,160 @@ describe("PageStructureWorkspace", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("blocks a second reorder until the order refresh finishes and refreshes pages on a 400 mismatch", async () => {
-    const siteId = "11111111-1111-4111-8111-111111111111";
-    const refreshDeferred = Promise.withResolvers<Response>();
-    let orderFetches = 0;
-    let pageFetches = 0;
-    let postCount = 0;
+  it.each([true, false])(
+    "reloads a conflicting order and restores focus when the row remains: %s",
+    async (remains) => {
+      const siteId = "11111111-1111-4111-8111-111111111111";
+      const refreshDeferred = Promise.withResolvers<Response>();
+      let orderFetches = 0;
+      let pageFetches = 0;
+      let postCount = 0;
+      let requestBody: unknown;
 
-    const flatPages = PAGES.filter((page) => !page.parentPage);
+      const flatPages = PAGES.filter((page) => !page.parentPage);
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = input instanceof Request ? input.url : String(input);
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
 
-      if (url.includes("/web-studio/sites")) {
-        return Response.json({ sites: [{ id: siteId, label: "Main" }] });
-      }
-
-      if (url.includes("/pages?")) {
-        pageFetches += 1;
-
-        return Response.json({
-          docs: flatPages,
-          hasNextPage: false,
-          nextPage: null,
-        });
-      }
-
-      if (url.includes("/page-orders?")) {
-        orderFetches += 1;
-
-        if (orderFetches === 2) {
-          return await refreshDeferred.promise;
+        if (url.includes("/web-studio/sites")) {
+          return Response.json({ sites: [{ id: siteId, label: "Main" }] });
         }
 
-        return Response.json({
-          docs: [
-            { id: "o-home", page: "p-home", position: 0 },
-            { id: "o-about", page: "p-about", position: 1 },
-            { id: "o-who", page: "p-who", position: 2 },
-          ],
-          hasNextPage: false,
-          nextPage: null,
-        });
-      }
+        if (url.includes("/pages?")) {
+          pageFetches += 1;
 
-      if (url.includes("/web-studio/page-order") && init?.method === "POST") {
-        postCount += 1;
-
-        if (postCount === 1) {
-          return Response.json({ positions: { "p-who": 1, "p-about": 2 } });
+          return Response.json({
+            docs:
+              remains || pageFetches === 1
+                ? flatPages
+                : flatPages.filter((page) => page.id !== "p-who"),
+            hasNextPage: false,
+            nextPage: null,
+          });
         }
 
-        return Response.json(
-          { error: "Choose pages at the same level on this website." },
-          { status: 400 },
-        );
-      }
+        if (url.includes("/page-orders?")) {
+          orderFetches += 1;
 
-      return Response.json({ states: {}, visibility: {}, paths: {} });
-    });
+          if (orderFetches === 2) {
+            return await refreshDeferred.promise;
+          }
 
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+          return Response.json({
+            docs: [
+              { id: "o-home", page: "p-home", position: 0 },
+              { id: "o-about", page: "p-about", position: 1 },
+              { id: "o-who", page: "p-who", position: 2 },
+            ],
+            hasNextPage: false,
+            nextPage: null,
+          });
+        }
 
-    await renderWorkspace(client);
+        if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+          postCount += 1;
+          requestBody = JSON.parse(z.string().parse(init.body));
 
-    const whoTrigger = await screen.findByRole("button", {
-      name: "Actions for Who we are",
-    });
+          if (postCount === 1) {
+            return Response.json({ positions: { "p-who": 1, "p-about": 2 } });
+          }
 
-    fireEvent.click(whoTrigger);
-    fireEvent.click(
-      within(await screen.findByRole("menu")).getByRole("menuitem", {
-        name: "Move up",
-      }),
-    );
+          return Response.json(
+            {
+              error:
+                "Somebody else changed these pages. Check the order, then move the page again.",
+            },
+            { status: 409 },
+          );
+        }
 
-    await waitFor(() => expect(orderFetches).toBe(2));
+        return Response.json({ states: {}, visibility: {}, paths: {} });
+      });
 
-    fireEvent.click(whoTrigger);
-    const secondMenu = await screen.findByRole("menu");
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
 
-    expect(
-      within(secondMenu)
-        .getByRole("menuitem", { name: "Move up" })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
-    expect(postCount).toBe(1);
+      await renderWorkspace(client);
 
-    refreshDeferred.resolve(
-      Response.json({
-        docs: [
-          { id: "o-home", page: "p-home", position: 0 },
-          { id: "o-who", page: "p-who", position: 1 },
-          { id: "o-about", page: "p-about", position: 2 },
-        ],
-        hasNextPage: false,
-        nextPage: null,
-      }),
-    );
+      const whoTrigger = await screen.findByRole("button", {
+        name: "Actions for Who we are",
+      });
 
-    await waitFor(() =>
+      fireEvent.click(whoTrigger);
+      fireEvent.click(
+        within(await screen.findByRole("menu")).getByRole("menuitem", {
+          name: "Move up",
+        }),
+      );
+
+      await waitFor(() => expect(orderFetches).toBe(2));
+
+      fireEvent.click(whoTrigger);
+      const secondMenu = await screen.findByRole("menu");
+
       expect(
         within(secondMenu)
           .getByRole("menuitem", { name: "Move up" })
           .getAttribute("aria-disabled"),
-      ).not.toBe("true"),
-    );
+      ).toBe("true");
+      expect(postCount).toBe(1);
+      expect(requestBody).toEqual({
+        siteId,
+        parentPage: null,
+        pages: [
+          { id: "p-home", position: 0 },
+          { id: "p-who", position: 2 },
+          { id: "p-about", position: 1 },
+        ],
+      });
 
-    const pagesBeforeMismatch = pageFetches;
+      refreshDeferred.resolve(
+        Response.json({
+          docs: [
+            { id: "o-home", page: "p-home", position: 0 },
+            { id: "o-who", page: "p-who", position: 1 },
+            { id: "o-about", page: "p-about", position: 2 },
+          ],
+          hasNextPage: false,
+          nextPage: null,
+        }),
+      );
 
-    fireEvent.click(
-      within(secondMenu).getByRole("menuitem", { name: "Move up" }),
-    );
+      await waitFor(() =>
+        expect(
+          within(secondMenu)
+            .getByRole("menuitem", { name: "Move up" })
+            .getAttribute("aria-disabled"),
+        ).not.toBe("true"),
+      );
 
-    await expect(
-      screen.findByText("Choose pages at the same level on this website."),
-    ).resolves.toBeTruthy();
-    await waitFor(() =>
-      expect(pageFetches).toBeGreaterThan(pagesBeforeMismatch),
-    );
-  });
+      const pagesBeforeMismatch = pageFetches;
+
+      fireEvent.click(
+        within(secondMenu).getByRole("menuitem", { name: "Move up" }),
+      );
+
+      await expect(
+        screen.findByText(
+          "Somebody else changed these pages. Check the order, then move the page again.",
+        ),
+      ).resolves.toBeTruthy();
+      await waitFor(() =>
+        expect(pageFetches).toBeGreaterThan(pagesBeforeMismatch),
+      );
+      await waitFor(() => expect(orderFetches).toBe(3));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          remains
+            ? whoTrigger
+            : within(
+                screen.getByRole("group", { name: "Page structure" }),
+              ).getByRole("alert"),
+        ),
+      );
+    },
+  );
 
   it("expands all ancestors to a closed third-level destination, announces once, and restores focus to the moved row", async () => {
     const siteId = "11111111-1111-4111-8111-111111111111";
@@ -894,8 +926,11 @@ describe("PageStructureWorkspace", () => {
 
       if (url.includes("/web-studio/page-order") && init?.method === "POST") {
         order = z
-          .object({ orderedPageIds: z.array(z.string()) })
-          .parse(JSON.parse(z.string().parse(init.body))).orderedPageIds;
+          .object({
+            pages: z.array(z.object({ id: z.string(), position: z.number() })),
+          })
+          .parse(JSON.parse(z.string().parse(init.body)))
+          .pages.map(({ id }) => id);
 
         return Response.json({ positions: {} });
       }

@@ -27,12 +27,30 @@ const pageOrderBodySchema = z
   .strictObject({
     siteId: uuid,
     parentPage: uuid.nullable().optional().default(null),
-    orderedPageIds: z.array(uuid).min(1).max(MAX_SITE_PAGES),
+    pages: z
+      .array(
+        z.strictObject({
+          id: uuid,
+          position: z.number().nonnegative().nullable(),
+        }),
+      )
+      .min(1)
+      .max(MAX_SITE_PAGES),
   })
   .refine(
     (input) =>
-      new Set(input.orderedPageIds).size === input.orderedPageIds.length,
+      new Set(input.pages.map((page) => page.id)).size === input.pages.length,
   );
+
+function orderConflict() {
+  return json(
+    {
+      error:
+        "Somebody else changed these pages. Check the order, then move the page again.",
+    },
+    409,
+  );
+}
 
 const pageOrderPorts = {
   find: actorFind,
@@ -55,11 +73,13 @@ export function createPageOrderEndpoint({
         return parsed.response;
       }
 
-      const { siteId, parentPage, orderedPageIds } = parsed.value;
+      const { siteId, parentPage, pages: wanted } = parsed.value;
+      const orderedPageIds = wanted.map((page) => page.id);
 
       const pages = await find(req, {
         collection: "pages",
         draft: true,
+        select: { site: true, parentPage: true },
         limit: 0,
         where: {
           and: [{ site: { equals: siteId } }, { id: { in: orderedPageIds } }],
@@ -82,17 +102,14 @@ export function createPageOrderEndpoint({
       });
 
       if (!allMatch) {
-        return Response.json(
-          { error: "Choose pages at the same level on this website." },
-          { status: 400, headers: NO_STORE },
-        );
+        return orderConflict();
       }
 
       const outcome = await writeOrders(req, {
         tenantId: actor.tenantId,
         siteId,
         parentPage,
-        orderedPageIds,
+        pages: wanted,
         locale: "en",
       });
 
@@ -106,10 +123,7 @@ export function createPageOrderEndpoint({
           );
         }
 
-        return Response.json(
-          { error: "Choose pages at the same level on this website." },
-          { status: 400, headers: NO_STORE },
-        );
+        return orderConflict();
       }
 
       return Response.json(

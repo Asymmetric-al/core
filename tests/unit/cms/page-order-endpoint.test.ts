@@ -47,7 +47,11 @@ function makeUser(staffRole: string | null = "development") {
 }
 
 async function makeReq(
-  body: Record<string, string | string[] | null>,
+  body: {
+    siteId: string;
+    parentPage?: string | null;
+    pages: { id: string; position: number | null }[];
+  },
   user: ReturnType<typeof makeUser> | null = makeUser(),
 ) {
   const payload = new BasePayload();
@@ -80,7 +84,11 @@ describe("createPageOrderEndpoint", () => {
     });
 
     const { req } = await makeReq(
-      { siteId: SITE_ID, parentPage: null, orderedPageIds: [CHILD_A] },
+      {
+        siteId: SITE_ID,
+        parentPage: null,
+        pages: [{ id: CHILD_A, position: null }],
+      },
       null,
     );
 
@@ -102,14 +110,15 @@ describe("createPageOrderEndpoint", () => {
     }));
 
     const endpoint = createPageOrderEndpoint({ find, writeOrders });
-    const full = await makeReq({ siteId: SITE_ID, orderedPageIds });
+    const pages = orderedPageIds.map((id) => ({ id, position: null }));
+    const full = await makeReq({ siteId: SITE_ID, pages });
     await expect(endpoint.handler(full.req)).resolves.toMatchObject({
       status: 200,
     });
 
     const over = await makeReq({
       siteId: SITE_ID,
-      orderedPageIds: [...orderedPageIds, randomUUID()],
+      pages: [...pages, { id: randomUUID(), position: null }],
     });
 
     await expect(endpoint.handler(over.req)).resolves.toMatchObject({
@@ -134,11 +143,14 @@ describe("createPageOrderEndpoint", () => {
     const { req } = await makeReq({
       siteId: SITE_ID,
       parentPage: PARENT_ID,
-      orderedPageIds: [CHILD_A, CHILD_B],
+      pages: [
+        { id: CHILD_A, position: null },
+        { id: CHILD_B, position: 0 },
+      ],
     });
 
     const response = await endpoint.handler(req);
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(409);
     expect(writeOrders).not.toHaveBeenCalled();
   });
 
@@ -158,15 +170,19 @@ describe("createPageOrderEndpoint", () => {
     const { req } = await makeReq({
       siteId: SITE_ID,
       parentPage: PARENT_ID,
-      orderedPageIds: [CHILD_A, CHILD_B],
+      pages: [
+        { id: CHILD_A, position: null },
+        { id: CHILD_B, position: 0 },
+      ],
     });
 
     const response = await endpoint.handler(req);
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(409);
     expect(find).toHaveBeenCalledWith(
       req,
       expect.objectContaining({
         collection: "pages",
+        select: { site: true, parentPage: true },
         where: {
           and: [
             { site: { equals: SITE_ID } },
@@ -198,7 +214,10 @@ describe("createPageOrderEndpoint", () => {
     const first = await makeReq({
       siteId: SITE_ID,
       parentPage: PARENT_ID,
-      orderedPageIds: [CHILD_B, CHILD_A],
+      pages: [
+        { id: CHILD_B, position: 1 },
+        { id: CHILD_A, position: null },
+      ],
     });
 
     const okResponse = await endpoint.handler(first.req);
@@ -210,23 +229,32 @@ describe("createPageOrderEndpoint", () => {
       tenantId: TENANT_ID,
       siteId: SITE_ID,
       parentPage: PARENT_ID,
-      orderedPageIds: [CHILD_B, CHILD_A],
+      pages: [
+        { id: CHILD_B, position: 1 },
+        { id: CHILD_A, position: null },
+      ],
       locale: "en",
     });
 
     const second = await makeReq({
       siteId: SITE_ID,
       parentPage: PARENT_ID,
-      orderedPageIds: [CHILD_B, CHILD_A],
+      pages: [
+        { id: CHILD_B, position: 1 },
+        { id: CHILD_A, position: null },
+      ],
     });
 
     const mismatchResponse = await endpoint.handler(second.req);
-    expect(mismatchResponse.status).toBe(400);
+    expect(mismatchResponse.status).toBe(409);
 
     const third = await makeReq({
       siteId: SITE_ID,
       parentPage: PARENT_ID,
-      orderedPageIds: [CHILD_B, CHILD_A],
+      pages: [
+        { id: CHILD_B, position: 1 },
+        { id: CHILD_A, position: null },
+      ],
     });
 
     const busyResponse = await endpoint.handler(third.req);

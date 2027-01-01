@@ -150,7 +150,7 @@ export async function writeSitePageOrders(
     tenantId: string;
     siteId: string;
     parentPage: string | null;
-    orderedPageIds: readonly string[];
+    pages: readonly { id: string; position: number | null }[];
     locale?: string;
   },
 ): Promise<
@@ -161,8 +161,8 @@ export async function writeSitePageOrders(
   const siteId = input.siteId.toLowerCase();
   const parentPage = input.parentPage ? input.parentPage.toLowerCase() : null;
   const locale = input.locale ?? "en";
-  const orderedIds = input.orderedPageIds.map((id) => id.toLowerCase());
-  const lockKey = `page_orders:${tenantId}:${siteId}:${parentPage ?? "__root__"}`;
+  const orderedIds = input.pages.map(({ id }) => id.toLowerCase());
+  const lockKey = `page_tree:${siteId}`;
 
   const client = await req.payload.db.pool.connect();
 
@@ -174,44 +174,52 @@ export async function writeSitePageOrders(
       [lockKey],
     );
 
-    const matched = await client.query<{ id: string }>(
-      `SELECT p.id
+    const level = await client.query<{ id: string; position: number | null }>(
+      `SELECT p.id, o.position::float8 AS position
          FROM cms.pages p
-         LEFT JOIN LATERAL (
-           SELECT id, version_parent_page_id
-             FROM cms._pages_v
-            WHERE parent_id = p.id
-              AND latest
-              AND version_tenant = p.tenant
-              AND version_site_id = p.site_id
-            ORDER BY updated_at DESC, id DESC
-            LIMIT 1
-         ) v ON true
-        WHERE p.tenant = $1
-          AND p.site_id = $2::uuid
-          AND p.id = ANY($3::uuid[])
-          AND (
-            ($4::uuid IS NULL AND CASE WHEN v.id IS NULL THEN p.parent_page_id ELSE v.version_parent_page_id END IS NULL)
-            OR
-            ($4::uuid IS NOT NULL AND CASE WHEN v.id IS NULL THEN p.parent_page_id ELSE v.version_parent_page_id END = $4::uuid)
-          )`,
-      [tenantId, siteId, orderedIds, parentPage],
+         JOIN cms._pages_v v ON v.parent_id=p.id AND v.latest
+           AND v.version_tenant=p.tenant AND v.version_site_id=p.site_id
+         LEFT JOIN cms.page_orders o ON o.page_id=p.id AND o.tenant=p.tenant
+           AND o.site_id=p.site_id AND o.locale=$3
+        WHERE p.tenant=$1 AND p.site_id=$2::uuid
+          AND v.version_parent_page_id IS NOT DISTINCT FROM $4::uuid`,
+      [tenantId, siteId, locale, parentPage],
     );
 
-    if (matched.rows.length !== orderedIds.length) {
+    const stored = new Map(level.rows.map((row) => [row.id, row.position]));
+
+    const changes = orderedIds.flatMap((id, position) =>
+      stored.get(id) === position ? [] : [{ id, position }],
+    );
+
+    if (
+      stored.size !== orderedIds.length ||
+      (changes.length > 0 &&
+        orderedIds.some(
+          (id, index) => stored.get(id) !== input.pages[index]?.position,
+        ))
+    ) {
       await client.query("ROLLBACK");
 
       return { ok: false, reason: "level_mismatch" };
     }
 
-    await client.query(
-      `INSERT INTO cms.page_orders (tenant, site_id, locale, page_id, position, updated_at, created_at)
-       SELECT $1, $2::uuid, $3, t.page_id, (t.ord - 1)::numeric, now(), now()
-         FROM unnest($4::uuid[]) WITH ORDINALITY AS t(page_id, ord)
-       ON CONFLICT (tenant, site_id, locale, page_id)
-       DO UPDATE SET position = EXCLUDED.position, updated_at = now()`,
-      [tenantId, siteId, locale, orderedIds],
-    );
+    if (changes.length > 0) {
+      await client.query(
+        `INSERT INTO cms.page_orders (tenant, site_id, locale, page_id, position, updated_at, created_at)
+         SELECT $1, $2::uuid, $3, t.page_id, t.position, now(), now()
+           FROM unnest($4::uuid[], $5::numeric[]) AS t(page_id, position)
+         ON CONFLICT (tenant, site_id, locale, page_id)
+         DO UPDATE SET position = EXCLUDED.position, updated_at = now()`,
+        [
+          tenantId,
+          siteId,
+          locale,
+          changes.map((row) => row.id),
+          changes.map((row) => row.position),
+        ],
+      );
+    }
 
     await client.query("COMMIT");
 
