@@ -454,9 +454,12 @@ for (const width of [390, 820, 1440]) {
         row(page, title).getByText(/This page isn’t live/),
       ).toBeVisible();
       await expect(button(page, "Save")).toBeEnabled();
-      await expect(
-        page.getByRole("combobox", { name: /^(Website|Menu)$/ }),
-      ).toHaveCount(0);
+
+      const websiteOrMenu = page.getByRole("combobox", {
+        name: /^(Website|Menu)$/,
+      });
+
+      await expect(websiteOrMenu).toHaveCount(0);
 
       const draft = () => storedMenuItems(footer);
 
@@ -510,6 +513,7 @@ for (const width of [390, 820, 1440]) {
       await expect
         .poll(draft)
         .toEqual([saved[0], { ...saved[1], label: nextTitle }]);
+      await expect(websiteOrMenu).toHaveCount(0);
     } finally {
       await db.query(
         "delete from cms.save_receipts where tenant=$2 and (document_id=any($1::uuid[]) or document_id in (select id from cms.navigation where label=any($3::text[]) and tenant=$2))",
