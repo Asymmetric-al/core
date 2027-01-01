@@ -689,7 +689,7 @@ function publishHandler({
       return json(
         {
           error:
-            "Couldn't read whether this is live on the website. Try again.",
+            "Couldn't check the website's addresses and live pages. Try again.",
         },
         503,
       );
@@ -878,7 +878,7 @@ function publishHandler({
       return json(
         {
           error:
-            "Couldn't read whether this is live on the website. Try again.",
+            "Couldn't check the website's addresses and live pages. Try again.",
         },
         503,
       );

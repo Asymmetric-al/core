@@ -444,14 +444,20 @@ for (const width of [390, 820, 1440]) {
         "positions",
         '[aria-label="Where visitors find this page"]',
       );
+
+      const websites = page.waitForResponse((response) =>
+        response.url().endsWith("/web-studio/sites"),
+      );
+
       await card
         .getByRole("link", { name: "Add to a menu — Footer menu" })
         .press("Enter");
       await expect(page).toHaveURL(`${menus}/${footer}`);
+      await expect(label(row(page, title))).toBeFocused();
+      expect((await websites).ok()).toBe(true);
       await expect(
         page.getByRole("combobox", { name: /^(Website|Menu)$/ }),
       ).toHaveCount(0);
-      await expect(label(row(page, title))).toBeFocused();
       await expect(
         row(page, title).getByText(/This page isn’t live/),
       ).toBeVisible();
