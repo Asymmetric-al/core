@@ -168,7 +168,7 @@ export function buildCrmGiftHistoryRow(
       ? (stagedGift?.twenty_record_id ?? null)
       : null,
     inlineActions,
-    isAnonymous: input.askedForAnonymity === true,
+    isAnonymous: input.askedForAnonymity,
     receiptLabel: receipt.label,
     receiptDisplayStatus: receipt.status,
   };
@@ -263,7 +263,7 @@ export function buildCrmPostedGiftHistoryRow(
     twentyRecordId: null,
     inlineActions: { nextBestActionType: null, entries: [] },
     postedOnly: true,
-    isAnonymous: gift.is_anonymous === true,
+    isAnonymous: gift.is_anonymous,
   };
 
   if (gift.recorded_outside_asym) {
