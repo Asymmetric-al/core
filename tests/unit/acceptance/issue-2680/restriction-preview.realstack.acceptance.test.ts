@@ -38,16 +38,11 @@ const FORWARD =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
-const MENU_RESTRICTION = migration("_al1357_menu_restriction");
-
-const undoing = (file: string) => file.replace(/([^/]+)$/, "rollback_$1");
-
 const LATER_ROLLBACKS = [
-  MENU_RESTRICTION,
-  migration("_al2671_validate_donor_moves"),
-  migration("_al2671_donor_account_move"),
-  migration("_al2671_link_standing"),
-].map(undoing);
+  "_al2671_validate_donor_moves",
+  "_al2671_donor_account_move",
+  "_al2671_link_standing",
+].map((name) => migration(name).replace(/(\d+_\w+\.sql)$/, "rollback_$1"));
 
 const NAMES = "private.withheld_folded_names_for_parties(uuid,uuid[])";
 
@@ -76,6 +71,9 @@ const RECORD = "private.site_release_withdrawals";
 
 const LEGAL = "Ines Maria Duarte Santos";
 const LEGAL_WORDS = /maria|santos/i;
+
+const MENU_RESTRICTION = migration("_al1357_menu_restriction");
+const MENU_ROLLBACK = MENU_RESTRICTION.replace(/([^/]+)$/, "rollback_$1");
 
 type Level = "standard" | "sensitive" | "restricted" | "high_risk";
 
@@ -1873,7 +1871,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("down removes what it added and restores each replaced function byte for byte, up again gives the same functions, and the recovery check is true only while it is in force", async () => {
         await aside(async () => {
-          for (const rollback of LATER_ROLLBACKS) {
+          for (const rollback of [MENU_ROLLBACK, ...LATER_ROLLBACKS]) {
             await db.query(migrationBody(rollback));
           }
 
@@ -1932,7 +1930,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await catalog(judge);
           await expect(inForce()).resolves.toBe(true);
 
-          await db.query(migrationBody(undoing(MENU_RESTRICTION)));
+          await db.query(migrationBody(MENU_ROLLBACK));
           await expect(inForce()).resolves.toBe(false);
 
           await db.query(migrationBody(MENU_RESTRICTION));
