@@ -393,6 +393,7 @@ describe("AL-1041: the Accounting page", () => {
                 contentSha256: "a".repeat(64),
               },
               versions: [],
+              costFunds: [],
             },
           }),
         ),

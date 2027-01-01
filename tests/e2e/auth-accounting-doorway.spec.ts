@@ -2135,7 +2135,7 @@ test.describe("AL-1080: payouts in Mission Control", () => {
     await followPayoutLink(page, "Payouts");
 
     const list = page.getByRole("list", { name: "Your payouts" });
-    await expect(list.getByRole("listitem")).toHaveCount(3);
+    await expect(list.getByRole("listitem")).toHaveCount(4);
     await expect(list.getByRole("listitem").nth(0)).toContainText(
       "Doesn’t match",
     );
@@ -2152,6 +2152,9 @@ test.describe("AL-1080: payouts in Mission Control", () => {
     await expect(
       page.getByRole("heading", { name: "Payout of $167.02" }),
     ).toBeFocused();
+    await expect(
+      page.getByText(/\$7\.98 in net fees and taxes/u),
+    ).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`payout=${PAYOUTS.first.id}`, "u"));
     expect(await payoutRows(page)).toEqual([
       ["Fund", "Total", "Gifts", "Refunds", "Disputes"],
@@ -2179,6 +2182,9 @@ test.describe("AL-1080: payouts in Mission Control", () => {
     await expect(
       page.getByRole("heading", { name: "Payout of $65.92" }),
     ).toBeFocused();
+    await expect(
+      page.getByText(/\$19\.08 in net fees and taxes/u),
+    ).toBeVisible();
     expect(await payoutRows(page)).toEqual([
       ["Fund", "Total", "Gifts", "Refunds", "Disputes"],
       ["Clean water", "minus $6.01", "$24.99", "minus $6.00", "minus $25.00"],
@@ -2235,6 +2241,40 @@ test.describe("AL-1080: payouts in Mission Control", () => {
     await capturePayout(page, "does-not-match");
   });
 
+  test("finance can check a manual transfer without attributing the balance to funds", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+
+    await signInForPayouts(page, payoutFinance);
+    await page.goto(PAGE);
+    await followPayoutLink(page, /^\$38\.00/u);
+    await expect(
+      page.getByRole("heading", { name: "Payout of $38.00" }),
+    ).toBeFocused();
+    const activity = page.getByRole("region", { name: "Balance activity" });
+
+    await expect(activity).toBeVisible();
+    await expect(activity).toContainText(
+      "doesn’t identify which transactions funded this payout",
+    );
+    await expect(page.getByRole("heading", { name: "By fund" })).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "The balance alone can’t show which fees belong to this payout.",
+      ),
+    ).toBeVisible();
+    expect(await payoutRows(page, "Activity in the processor balance")).toEqual(
+      [
+        ["Kind", "Count", "Amount", "Fees", "Net"],
+        ["Payment", "1", "$50.00", "$1.75", "$48.25"],
+        ["Payout transfer", "1", "minus $38.00", "$0.00", "minus $38.00"],
+        ["Change in balance", "2", "$12.00", "$1.75", "$10.25"],
+      ],
+    );
+    await expectPayoutUsable(page);
+  });
+
   test("someone without the Accounting right sees no payout", async ({
     page,
   }) => {
@@ -2250,5 +2290,12 @@ test.describe("AL-1080: payouts in Mission Control", () => {
     );
 
     expect(answer.status()).toBe(403);
+
+    const manual = await page.request.get(
+      `/api/admin/accounting/payouts/${PAYOUTS.manual.id}`,
+    );
+
+    expect(manual.status()).toBe(403);
+    expect(await manual.text()).not.toContain("balanceWindow");
   });
 });

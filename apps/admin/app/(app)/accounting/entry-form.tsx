@@ -1,10 +1,8 @@
 "use client";
 
 import {
-  ACTIVITY_REGIONS,
   ENTRY_LINE_LIMIT,
   ENTRY_REFUSED,
-  EXPENSE_FUNCTIONS,
 } from "@asym/api/admin/accounting/entries-answer";
 import type {
   AccountingEntries,
@@ -13,6 +11,10 @@ import type {
   EntryDetail,
   EntryKind,
 } from "@asym/api/admin/accounting/entries-answer";
+import {
+  ACTIVITY_REGIONS,
+  EXPENSE_FUNCTIONS,
+} from "@asym/api/admin/accounting/expense-answers";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";

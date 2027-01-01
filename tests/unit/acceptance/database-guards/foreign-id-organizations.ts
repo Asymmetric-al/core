@@ -747,12 +747,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         content_sha256: createHash("sha256").update(content).digest("hex"),
       };
     },
-    "private.accounting_posting_intents": ({ marker, cents }) => {
+    "private.accounting_posting_intents": ({ rows, marker, cents }) => {
       const content = JSON.stringify({ lines: [`${marker} effect line`] });
       const digest = createHash("sha256").update(content).digest("hex");
 
       return {
         amount: cents,
+        posted_gift_id: rows.get("public.posted_gifts")?.id,
         intent_content: content,
         intent_sha256: digest,
         effect_content: content,
@@ -2934,6 +2935,14 @@ async function seedOrganization(
   );
 
   organization.rows.set("recorded refund", readRow(refunds[0]));
+
+  const { rows: costs } = await db.query(
+    `SELECT private.accounting_cost_fact_id(settlement_account_id, component_id, revision) AS id
+       FROM private.settlement_components WHERE tenant_id = $1`,
+    [side.tenant],
+  );
+
+  organization.rows.set("cost of the processor", readRow(costs[0]));
   await db.query(
     "DELETE FROM private.crm_donor_giving_pending WHERE tenant_id = $1",
     [side.tenant],

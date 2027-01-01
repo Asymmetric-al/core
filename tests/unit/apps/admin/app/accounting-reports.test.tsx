@@ -68,6 +68,8 @@ const ENTRY_DETAIL: EntryDetail = {
     event: "gift_posted",
     giftEntryId: null,
     returnsEntryId: null,
+    dispute: null,
+    cost: null,
     dates: null,
     contributionId: CONTRIBUTION,
     releaseId: "77777777-7777-4777-8777-777777777777",
@@ -686,6 +688,25 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     expect(view.getByText(/isn’t an issued statement/u)).toBeTruthy();
   });
 
+  it("distinguishes an earlier report without a fee count from a report with no fees waiting", async () => {
+    const { feesNotReleased: _fees, ...earlier } = GAPS;
+    answers.gaps = json({ gaps: earlier });
+    const view = show();
+    await view.findByText(
+      "This report doesn’t say how many processing fees are waiting.",
+    );
+    expect(view.queryByText(/^0 processing fees/u)).toBeNull();
+
+    cleanup();
+    client.clear();
+    answers.gaps = json({ gaps: { ...GAPS, feesNotReleased: 0 } });
+    const current = show();
+    await current.findByText(/^3 gifts aren’t released/u);
+    expect(
+      current.queryByText(/how many processing fees are waiting/u),
+    ).toBeNull();
+  });
+
   it("lists what Asym knows to be missing, and never claims to be complete", async () => {
     const view = show();
 
@@ -695,10 +716,11 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
 
     for (const words of [
       /^3 gifts aren’t released to these books yet/u,
-      /^For 1 posted gift, money went back, or it was voided or corrected\. These books don’t show that yet\. Release a refund under “Refunds”\. Asym can’t record disputes and corrections yet\./u,
+      /^1 posted gift was refunded, disputed, voided or corrected, and these books don’t show all of that yet\. Release refunds and disputes under “Refunds and disputes”\. Asym can’t record corrections yet, or a dispute that isn’t listed there\./u,
       /^2 sets of donor terms aren’t decided yet/u,
       /^1 gift can’t be decided under “Donor terms”\. Your staff changed how it is split, or Asym can’t tell which terms it was given under/u,
       /^Shared costs of 1 month aren’t divided yet/u,
+      /^2 processing fees aren’t released to these books yet/u,
       /which place counts for activity abroad/u,
       /can’t know about anything nobody recorded/u,
     ]) {

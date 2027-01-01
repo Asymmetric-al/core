@@ -191,6 +191,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/releases/refunds/review`                | Node.js (no `runtime` segment export) | Caller-session read of the refunds to release (`withOperation`)             |
 | admin      | `/api/admin/accounting/releases/release`                       | Node.js (no `runtime` segment export) | Caller-session read of one release (`withOperation`)                        |
 | admin      | `/api/admin/accounting/releases/review`                        | Node.js (no `runtime` segment export) | Caller-session review of the gifts to release (`withOperation`)             |
+| admin      | `/api/admin/accounting/releases/costs`                         | Node.js (no `runtime` segment export) | Caller-session release of processing fees (`withOperation`)                 |
+| admin      | `/api/admin/accounting/releases/costs/review`                  | Node.js (no `runtime` segment export) | Caller-session read of processing fees to release (`withOperation`)         |
 | admin      | `/api/admin/accounting/restrictions`                           | Node.js (no `runtime` segment export) | Caller-session donor restrictions, read (`withOperation`)                   |
 | admin      | `/api/admin/accounting/restrictions/evidence`                  | Node.js (no `runtime` segment export) | Caller-session evidence for a release, read (`withOperation`)               |
 | admin      | `/api/admin/accounting/restrictions/releases`                  | Node.js (no `runtime` segment export) | Caller-session release from restriction, posted (`withOperation`)           |

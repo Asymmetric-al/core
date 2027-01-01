@@ -108,7 +108,7 @@ export const policyChoicesSchema = z.strictObject({
 
 export type PolicyChoices = z.infer<typeof policyChoicesSchema>;
 
-export const POLICY_RULES_VERSIONS = [1, 2, 3, 4] as const;
+export const POLICY_RULES_VERSIONS = [1, 2, 3, 4, 5, 6] as const;
 
 export const POLICY_EVENTS = [
   "gift_posted",
@@ -116,8 +116,13 @@ export const POLICY_EVENTS = [
   "gift_held_as_agent",
   "refund",
   "refund_returned",
+  "dispute_opened",
+  "dispute_won",
+  "dispute_called_off",
   "dispute_lost",
   "dispute_won_after_loss",
+  "processor_cost",
+  "processor_cost_returned",
 ] as const;
 
 export const POLICY_ACCOUNT_ROLES = [
@@ -126,7 +131,10 @@ export const POLICY_ACCOUNT_ROLES = [
   "conditional_gift_liability",
   "agent_gift_liability",
   "refund",
+  "processor_dispute_receivable",
   "dispute",
+  "processor_fee",
+  "dispute_fee",
 ] as const;
 
 export const POLICY_NOT_COVERED = [
@@ -153,7 +161,14 @@ export const policyEntrySchema = z.union([
     debit: z.enum(POLICY_ACCOUNT_ROLES),
     credit: z.enum([...POLICY_ACCOUNT_ROLES, "not_covered_yet"]),
   }),
-  z.object({ undoes: z.enum(["refund", "dispute_lost"]) }),
+  z.object({
+    undoes: z.enum([
+      "refund",
+      "dispute_opened",
+      "dispute_lost",
+      "processor_cost",
+    ]),
+  }),
 ]);
 
 const policyRulesSchema = z.object({
@@ -178,11 +193,21 @@ const policyVersionSchema = policyRulesSchema.extend({
 
 export type PolicyVersion = z.infer<typeof policyVersionSchema>;
 
+const costFundSchema = z.object({
+  fundId: z.string(),
+  name: z.string(),
+  usable: z.boolean(),
+  holdsAddedFees: z.boolean(),
+});
+
+export type CostFund = z.infer<typeof costFundSchema>;
+
 export const postingSetupSchema = z.object({
   legalEntityId: z.string(),
   version: z.number().int().nonnegative(),
   proposed: policyRulesSchema,
   versions: z.array(policyVersionSchema),
+  costFunds: z.array(costFundSchema).default([]),
 });
 
 export type PostingSetup = z.infer<typeof postingSetupSchema>;
@@ -226,6 +251,8 @@ export const policyRefusalSchema = z.enum([
   "choice_answer_unknown",
   "native_choices_not_asked",
   "books_not_covered",
+  "cost_fund_missing",
+  "cost_fund_not_usable",
   "acceptance_missing",
   "reason_missing",
   "reason_not_expected",
@@ -320,6 +347,8 @@ export const booksRefusalSchema = z.enum([
   "opening_second_person_needed",
   "policy_not_confirmed",
   "policy_usd_not_confirmed",
+  "cost_fund_missing",
+  "cost_fund_not_usable",
   "books_not_usable_yet",
   "acceptance_missing",
   "reason_missing",
@@ -389,6 +418,10 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
     "Confirm the rules for your books first, under “How your books record gifts”.",
   policy_usd_not_confirmed:
     "First confirm in the rules that every operation works in U.S. dollars only.",
+  cost_fund_missing:
+    "Say first which fund pays what your payment processor charges, under “How your books record gifts”.",
+  cost_fund_not_usable:
+    "The fund that pays what your payment processor charges can’t do that any more: it’s closed, it has a donor purpose, or it’s for a missionary, a project or a campaign. Choose another one under “How your books record gifts”.",
   books_not_usable_yet:
     "Asym can prepare these books now, but it can’t start them yet. It still has to be able to record entries, close periods and give you reports.",
   acceptance_missing: "Tick the box to approve the opening.",

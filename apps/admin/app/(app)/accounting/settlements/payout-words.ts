@@ -233,6 +233,50 @@ export function bankLabel(payout: Payout) {
     : `Closest bank row is ${amountInWords(Math.abs(difference), currency)} off`;
 }
 
+export function feeCheckInWords({
+  balanceWindow,
+  costEvidence,
+  payout,
+}: PayoutDetail) {
+  if (balanceWindow) {
+    return "The balance alone can’t show which fees belong to this payout.";
+  }
+
+  if (!costEvidence) {
+    return "Not checked against the processor’s balance yet.";
+  }
+
+  const { totalMinor, costCount, missing, differs, unclassified } =
+    costEvidence;
+
+  if (totalMinor === null) {
+    const reasons = [
+      missing ? `${missing} missing` : null,
+      differs ? `${differs} ${differs === 1 ? "differs" : "differ"}` : null,
+      unclassified ? `${unclassified} unclassified` : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    return `Compare the listed transactions and the transfer with the processor’s balance (${reasons}).`;
+  }
+
+  const checked = "Checked against the processor’s balance.";
+
+  if (costCount === 0) {
+    return `No fees or taxes. ${checked}`;
+  }
+
+  if (totalMinor === 0) {
+    return `Fees and credits cancel out. ${checked}`;
+  }
+
+  const amount = amountInWords(Math.abs(totalMinor), payout.currency);
+  const kind = totalMinor < 0 ? "net credit" : "in net fees and taxes";
+
+  return `${amount} ${kind}, already included in the payout. ${checked}`;
+}
+
 export function bankInWords({
   payout,
   bankLines,

@@ -370,6 +370,7 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_book_checks:content_sha256",
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
+    "read_accounting_cost_review.after_cost_id": "cost of the processor",
     "read_accounting_refund_review.after_refund_id": "recorded refund",
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
@@ -865,6 +866,7 @@ const VALUES = new Map<string, Json>(
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
     "read_accounting_entries.origin": null,
+    "read_accounting_cost_review.treatment": null,
     "read_accounting_refund_review.period_start": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,

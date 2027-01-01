@@ -473,7 +473,7 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await choose(view, "Month", "All months");
     await choose(view, "Fund", "All funds");
     await choose(view, "Account", "All accounts");
-    await choose(view, "Where from", "From gifts and refunds");
+    await choose(view, "Where from", "From gifts, refunds, disputes and fees");
     await waitFor(() => {
       expect(read).toHaveBeenLastCalledWith(`${LIST}&origin=source_fact`);
     });
@@ -1187,6 +1187,8 @@ describe("AL-3702: one entry and its correction", () => {
       event: "gift_posted" as const,
       giftEntryId: null,
       returnsEntryId: null,
+      dispute: null,
+      cost: null,
       dates: null,
       contributionId: "gift-one",
       releaseId: "release-one",
@@ -1313,6 +1315,91 @@ describe("AL-3702: one entry and its correction", () => {
     expect(
       view.queryByRole("button", { name: "Open the entry of the gift" }),
     ).toBeNull();
+  });
+
+  it("shows the end of a dispute, leads to the step before it, and says what is above the gift", async () => {
+    const source = {
+      ...FROM_REFUND.source,
+      event: "dispute_won" as const,
+      dispute: { disputed: 10_000, ofTheGift: 6000, aboveTheGift: 4000 },
+    };
+
+    answers.entry = entry({ ...FROM_REFUND, source });
+    const view = await opening();
+    await view.findByRole("link", {
+      name: "A won dispute of a gift in Contributions",
+    });
+    expect(view.getByText("Date in the dispute")).toBeTruthy();
+    expect(
+      view.getByText(
+        "$100.00 was disputed. $40.00 of it was above what was left of this gift, and Asym hasn’t recorded that part in your books yet.",
+      ),
+    ).toBeTruthy();
+    click(view, "Open the entry before this one in the dispute");
+    await waitFor(() =>
+      expect(read).toHaveBeenLastCalledWith(
+        `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+      ),
+    );
+    cleanup();
+    client.clear();
+    answers.entry = entry({
+      ...FROM_REFUND,
+      source: {
+        ...source,
+        dispute: { disputed: 6000, ofTheGift: 6000, aboveTheGift: 0 },
+      },
+    });
+    const whole = await opening();
+    await whole.findByText("Date in the dispute");
+    expect(whole.queryByText(/was disputed/u)).toBeNull();
+  });
+
+  const fromCost = (cost: { bookedBefore: number; whole: number }) => ({
+    ...FROM_GIFT,
+    source: {
+      ...FROM_REFUND.source,
+      event: "processor_cost" as const,
+      giftEntryId: null,
+      returnsEntryId: null,
+      contributionId: null,
+      cost: { componentId: "txn_one", class: "charge" as const, ...cost },
+    },
+  });
+
+  it("shows the entry of a fee with its date and its release, and speaks of no gift", async () => {
+    const posted = fromCost({ bookedBefore: 0, whole: 320 });
+    answers.list = found({
+      entries: [{ ...listed, ...posted, entryId: SECOND }],
+    });
+    answers.entry = entry(posted);
+    const view = mount();
+    await view.findByText(/From a fee of the payment processor in release 3/u);
+    fireEvent.click(view.getByRole("button", { name: /^Open the entry of/u }));
+    await view.findByText("Fee for a payment, posted by release 3");
+    expect(
+      view.getByText("Date of the fee").nextElementSibling?.textContent,
+    ).toBe("January 20, 2026");
+
+    for (const other of [
+      "Money moved",
+      "What changed",
+      "Its gift is from before your books opened, so it has no entry here.",
+    ]) {
+      expect(view.queryByText(other)).toBeNull();
+    }
+
+    expect(view.queryByRole("link")).toBeNull();
+    expect(view.getByText(ENTRY_REFUSED.entry_from_source)).toBeTruthy();
+  });
+
+  it("says from what to what the payment processor changed a fee", async () => {
+    answers.entry = entry(fromCost({ bookedBefore: 320, whole: 350 }));
+    const view = await opening();
+    const changed = await view.findByText("What changed");
+    expect(changed.nextElementSibling?.textContent).toBe(
+      "The payment processor changed this fee: from $3.20, already in your books, to $3.50.",
+    );
   });
 
   it("says that the entry could not load, and loads it again on request", async () => {

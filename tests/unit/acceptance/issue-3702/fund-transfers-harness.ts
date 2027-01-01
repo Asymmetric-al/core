@@ -89,7 +89,7 @@ async function callTransfers(
   const { data, error } = await askTransfers(db, who, call, args);
 
   if (error) {
-    throw new Error(`${error.code} ${error.message}`);
+    throw new Error(`Accounting request failed (${error.code})`);
   }
 
   return readRow(data);
@@ -168,7 +168,7 @@ export async function moved(db: Client, org: Org, transfer: Json) {
   );
 
   if (answer.outcome !== "applied") {
-    throw new Error(`Expected the transfer to post: ${JSON.stringify(answer)}`);
+    throw new Error("Expected the transfer to post");
   }
 
   await settleAll(db);

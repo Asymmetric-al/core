@@ -21904,6 +21904,7 @@ export type Database = {
         Args: {
           p_command_id: string | null;
           p_correlation_id: string | null;
+          p_costs?: Json | null;
           p_legal_entity_id: string | null;
           p_posted_gift_ids: string[] | null;
           p_reason: string | null;
@@ -26014,6 +26015,16 @@ export type Database = {
       };
       read_accounting_connection: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_cost_review: {
+        Args: {
+          p_after_cost_id: string | null;
+          p_legal_entity_id: string | null;
+          p_month_start: string | null;
+          p_tenant_id: string;
+          p_treatment: string | null;
+        };
         Returns: Json;
       };
       read_accounting_donor_terms: {

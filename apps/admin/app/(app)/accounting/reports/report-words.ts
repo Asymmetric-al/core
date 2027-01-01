@@ -1,4 +1,4 @@
-import type { ExpenseFunction } from "@asym/api/admin/accounting/entries-answer";
+import type { ExpenseFunction } from "@asym/api/admin/accounting/expense-answers";
 import type {
   AccountingReport,
   ReportAccount,
@@ -108,6 +108,18 @@ export function workingReasons(
   );
 }
 
+function waitingCount(
+  count: number | undefined,
+  unavailable: string,
+  describe: (count: number) => string,
+) {
+  if (count === undefined) {
+    return unavailable;
+  }
+
+  return count > 0 ? describe(count) : null;
+}
+
 export function gapsInWords(gaps: ReportGaps) {
   const {
     giftsNotReleased,
@@ -115,6 +127,7 @@ export function gapsInWords(gaps: ReportGaps) {
     termsNotDecided,
     giftsWithoutTerms,
     sharedCostMonths,
+    feesNotReleased,
   } = gaps;
 
   return [
@@ -122,7 +135,7 @@ export function gapsInWords(gaps: ReportGaps) {
       ? `${counted(giftsNotReleased, "gift isn’t", "gifts aren’t")} released to these books yet.`
       : null,
     giftsChanged > 0
-      ? `For ${counted(giftsChanged, "posted gift", "posted gifts")}, money went back, or ${giftsChanged === 1 ? "it was" : "they were"} voided or corrected. These books don’t show that yet. Release a refund under “Refunds”. Asym can’t record disputes and corrections yet.`
+      ? `${counted(giftsChanged, "posted gift was", "posted gifts were")} refunded, disputed, voided or corrected, and these books don’t show all of that yet. Release refunds and disputes under “Refunds and disputes”. Asym can’t record corrections yet, or a dispute that isn’t listed there.`
       : null,
     termsNotDecided > 0
       ? `${counted(termsNotDecided, "set of donor terms isn’t", "sets of donor terms aren’t")} decided yet, so gifts under them wait.`
@@ -133,6 +146,12 @@ export function gapsInWords(gaps: ReportGaps) {
     sharedCostMonths > 0
       ? `Shared costs of ${counted(sharedCostMonths, "month", "months")} aren’t divided yet.`
       : null,
+    waitingCount(
+      feesNotReleased,
+      "This report doesn’t say how many processing fees are waiting.",
+      (count) =>
+        `${counted(count, "processing fee isn’t", "processing fees aren’t")} released to these books yet.`,
+    ),
     gaps.activityLocation === "not_decided"
       ? "Your organization hasn’t decided which place counts for activity abroad, so those costs wait."
       : null,

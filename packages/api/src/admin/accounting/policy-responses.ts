@@ -22,6 +22,10 @@ const REFUSED: Record<PolicyRefusal, string> = {
   native_choices_not_asked: OTHER_QUESTIONS,
   books_not_covered:
     "These rules are for books kept in Asym, and yours aren’t. Reload the page.",
+  cost_fund_missing:
+    "Choose which fund pays the payment processor’s fees. While Asym keeps your books, one always does.",
+  cost_fund_not_usable:
+    "The fund you chose for the payment processor’s fees can’t take them: it’s closed, it has a donor purpose, or it’s for a missionary, a project or a campaign. Choose another one.",
   acceptance_missing: "Tick the box to confirm the rules.",
   reason_missing: "Say why the rules are changing.",
   reason_not_expected: RELOAD,
