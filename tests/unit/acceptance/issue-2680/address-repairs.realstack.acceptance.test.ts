@@ -280,6 +280,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     site,
     scope,
     run,
+    actor,
     publish,
     command,
     success,
@@ -710,7 +711,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
       items: [{ label: "Dates", href: href.replace(path, current) }],
     });
 
-    const release = await insertRelease(db, id, {
+    await insertRelease(db, id, {
       tenant: id.TA,
       site,
       path: null,
@@ -724,13 +725,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
       },
     });
 
-    const { rows } = await db.query(
-      "select doc_id from public.site_releases where id=$1",
-      [release],
-    );
-
     return {
-      doc: readText(readColumn(rows[0], "doc_id")),
       group,
       unknown,
       items: () =>
@@ -743,7 +738,12 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
         ),
       placements: (page: Published) =>
         success(
-          command(`web_studio_menu_placements(${scope},${lit(page.pageId)})`),
+          run(
+            "authenticated",
+            actor,
+            `select jsonb_path_query_array(public.web_studio_menu_placements_v2(${scope},${lit(page.pageId)}),
+              'strict $[*].body.items.** ? (@.placement == true).label') as result`,
+          ),
         ),
     };
   }
@@ -770,7 +770,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
       },
       menu.unknown,
     ]);
-    await expect(menu.placements(source)).resolves.toEqual([menu.doc]);
+    await expect(menu.placements(source)).resolves.toEqual(["Dates", "Pinned"]);
   });
 
   it("hides a removed repair and its empty footer group but keeps explicit pages and unknown links", async () => {
@@ -790,12 +790,12 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
       pinned,
       menu.unknown,
     ]);
-    await expect(menu.placements(camp)).resolves.toEqual([menu.doc]);
+    await expect(menu.placements(camp)).resolves.toEqual(["Dates"]);
 
     await success(repair("/former", null, key));
     await expect(menu.items()).resolves.toEqual([pinned, menu.unknown]);
     await expect(menu.placements(camp)).resolves.toEqual([]);
-    await expect(menu.placements(guide)).resolves.toEqual([menu.doc]);
+    await expect(menu.placements(guide)).resolves.toEqual(["Pinned"]);
   });
 
   async function records(pageId: string) {
@@ -1265,7 +1265,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     });
   });
 
-  it("answers no repaired or withdrawn address after a safety withdrawal, on another website or without the publishing right", async () => {
+  it("answers no repaired or withdrawn address after a safety withdrawal, on another website or without the right to edit or publish", async () => {
     const source = await publish("/source");
     const target = await publish("/target");
     await success(repair("/fixed", target.release));
@@ -1285,13 +1285,18 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
 
     await expect(links(batch(500))).resolves.toEqual(found);
     await expect(links(batch(501))).resolves.toBeNull();
-    await db.query("savepoint publishing_right");
+    await db.query("savepoint rights");
     await db.query(
       "update authz.memberships set staff_role='finance' where id=$1",
       [id.assignment],
     );
+    await expect(links(asked)).resolves.toEqual(found);
+    await db.query(
+      "update authz.memberships set role='donor',staff_role=null where id=$1",
+      [id.assignment],
+    );
     await expect(links(asked)).resolves.toBeNull();
-    await db.query("rollback to publishing_right");
+    await db.query("rollback to rights");
 
     for (const cause of ["manual", "worker_restriction"]) {
       await db.query("savepoint cleared");

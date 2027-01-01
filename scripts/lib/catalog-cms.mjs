@@ -21,7 +21,7 @@ export const CMS_CATALOG_SQL = `with recursive
     where n.nspname = 'cms' and c.relkind in ('r','p','f','v','m','S')
   ),
   -- AL-1347 needs FOR UPDATE SKIP LOCKED without granting UPDATE to cms_runtime.
-  -- Pin the trigger from 20261228_151623_save_receipts, including its only use.
+  -- Pin the trigger from 20261231_100000_save_receipts_limit, including its only use.
   receipt_pruner as (
     select p.oid
     from pg_proc p
@@ -34,7 +34,7 @@ export const CMS_CATALOG_SQL = `with recursive
       and p.prosecdef and p.proowner = c.relowner and pg_get_userbyid(p.proowner) = 'cms_owner'
       and l.lanname = 'plpgsql' and p.proconfig = array['search_path=""']
       and encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') =
-          '03d9a6995686a0a6c7c4eac80c36e6c7ec1d25a2f3187c340471121439849c9e'
+          '641d323f79fc76c98bf16e238d6048958a74245e3fba15085e01b37b25f753ea'
       and not exists (
         select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
         where a.grantee <> p.proowner

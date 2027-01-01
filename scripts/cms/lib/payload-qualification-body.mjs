@@ -172,7 +172,7 @@ export async function runStartupProof() {
   const startupStatements = [...statements];
 
   const identity = await payload.db.pool.query(
-    "SELECT current_user, session_user, to_regclass('cms.save_receipts') IS NOT NULL AS receipts /* qualification sentinel */",
+    "SELECT current_user, session_user, to_regclass('cms.save_receipts') IS NOT NULL AS receipts, to_regclass('cms.page_checkpoints') IS NOT NULL AS checkpoints /* qualification sentinel */",
   );
 
   const tenantA = randomUUID();

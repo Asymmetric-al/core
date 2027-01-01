@@ -39,6 +39,7 @@ import {
   WEB_STUDIO_COLLECTIONS,
   WEB_STUDIO_GROUPED_COLLECTIONS,
 } from "../collections/config";
+import { DASHBOARD_DOCUMENTS_PAGE_SIZE } from "../dashboard/dashboard-documents";
 import { WEB_STUDIO_PREF_KEYS } from "../preferences/keys";
 import { Link, usePathname } from "../routing";
 import { MissionControlLink } from "./mission-control-link";
@@ -181,7 +182,7 @@ function useStudioNavRailState() {
           name: "get-activity-widget-docs",
           args: {
             type: "recents",
-            limit: 5,
+            limit: DASHBOARD_DOCUMENTS_PAGE_SIZE,
             page: 1,
             excludedCollections: excludedCollectionsKey
               ? excludedCollectionsKey.split("\0")

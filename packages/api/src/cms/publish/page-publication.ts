@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 
 import { readAllPages } from "../../shared/read-all-pages";
@@ -60,8 +61,6 @@ export function pagePublicationState(
   return "editors_only";
 }
 
-const RELEASES_PER_READ = 100;
-
 const standingAnswer = z.object({
   data: z.array(
     z.object({
@@ -107,17 +106,23 @@ export async function readReleaseStandings(
     ids.map((id) => [id, UNCHECKED]),
   );
 
+  const batchSize = budgetLimit("publish.standingRows");
+
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
+    return standings;
+  }
+
   await Promise.all(
     Array.from(
-      { length: Math.ceil(ids.length / RELEASES_PER_READ) },
+      { length: Math.ceil(ids.length / batchSize) },
       async (_, index) => {
         const answer = standingAnswer.safeParse(
           await client
             .rpc("web_studio_release_standing", {
               p_tenant_id: input.tenantId,
               p_release_ids: ids.slice(
-                index * RELEASES_PER_READ,
-                (index + 1) * RELEASES_PER_READ,
+                index * batchSize,
+                (index + 1) * batchSize,
               ),
             })
             .setHeader("x-asym-live-fund-links", "1"),

@@ -625,6 +625,19 @@ const jsonArguments = {
     namesNoRow: "Two lists of workflow names, and other keys are refused",
     value: {},
   },
+  "web_studio_menu_preview.body": {
+    names: (organization) => ({
+      items: [
+        {
+          label: "Page",
+          href: "/",
+          pageId: String(
+            seededRow(organization, "public.site_releases").doc_id,
+          ),
+        },
+      ],
+    }),
+  },
   "write_missionary_task.patch": {
     names: (organization) => ({
       title: "Sweep task",

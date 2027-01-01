@@ -348,6 +348,7 @@
     "./identity/dedupe/route": "./src/identity/dedupe/route.ts",
     "./identity/staff-refusal": "./src/identity/staff-refusal.ts",
     "./cms/publish/fulfil": "./src/cms/publish/fulfil.ts",
+    "./cms/publish/page-history": "./src/cms/publish/page-history.ts",
     "./cms/publish/page-publication": "./src/cms/publish/page-publication.ts",
     "./cms/publish/reads": "./src/cms/publish/reads.ts",
     "./media/route": "./src/media/route.ts",

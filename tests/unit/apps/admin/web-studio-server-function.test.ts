@@ -331,6 +331,7 @@ describe("the server functions Web Studio uses", () => {
     [{ name: "schedule-publish", args: {} }],
     [{ name: "get-upcoming-scheduled-publish", args: {} }],
     [{ name: "copy-data-from-locale", args: {} }],
+    [{ name: "table-state", args: {} }],
     [{ name: "another-name", args: {} }],
     [{ name: ["form-state"], args: {} }],
     [{ args: {} }],
