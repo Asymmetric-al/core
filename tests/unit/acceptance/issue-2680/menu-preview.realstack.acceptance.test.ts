@@ -18,7 +18,10 @@ import {
   BasePayload,
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
-import { readSavedMenu } from "../../../../apps/admin/src/cms/preview/saved-menu";
+import {
+  readLinksToPage,
+  readSavedMenu,
+} from "../../../../apps/admin/src/cms/preview/saved-menu";
 import { serializeNavigationForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import { isString } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
@@ -552,21 +555,24 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
     },
   );
 
-  async function readAs(person: Who, items: JsonBodyObject[]) {
+  async function openAs(person: Who, items: JsonBodyObject[]) {
     const payload = new BasePayload();
     payload.config = await (
       await import("../../../../apps/admin/payload.config")
     ).default;
 
-    return await readSavedMenu(
+    return [
       await createPayloadRequest({ payload }),
       {
         client: createFakeSupabaseClient(overPostgres("authenticated", person)),
         tenantId: id.TA,
       },
       { tenant: id.TA, site, label: "Saved menu", purpose: "primary", items },
-    );
+    ] as const;
   }
+
+  const readAs = async (person: Who, items: JsonBodyObject[]) =>
+    await readSavedMenu(...(await openAs(person, items)));
 
   const typed = [{ label: "Our people", href: `https://${host}/about/team` }];
 
@@ -604,6 +610,84 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
       },
     });
     await expect(readAs(editor, typed)).resolves.toEqual(saved);
+  });
+
+  it("finds the page behind each typed address of a draft by the same rule as the public menu", async () => {
+    await moveTeam();
+
+    const camp = await showPage("/camp");
+
+    const { rows } = await db.query(
+      `select path, doc_id as page, release_id as release
+         from public.site_release_heads where site_id = $1 and doc_kind = 'page'`,
+      [site],
+    );
+
+    const live = new Map(
+      rows.map((row) => [
+        readText(readColumn(row, "path")),
+        {
+          page: readText(readColumn(row, "page")),
+          release: lit(readText(readColumn(row, "release"))),
+        },
+      ]),
+    );
+
+    const destination = live.get("/who-we-are/team")?.release;
+    const scope = `${lit(id.TA)},${lit(site)}`;
+
+    for (const command of [
+      `repair_site_address(${scope},'/our-people',${destination},null,${lit(randomUUID())})`,
+      `withdraw_site_page_to(${scope},${lit(camp)},'Camp ended',${live.get("/camp")?.release},${destination})`,
+    ]) {
+      const answer = await run(
+        "authenticated",
+        editor,
+        `select public.${command}`,
+      );
+
+      expect(answer.code, answer.message).toBeNull();
+    }
+
+    const own = (path: string) => `https://${host}${path}`;
+
+    const links = [
+      own("/who-we-are/team?from=menu#dates"),
+      own("/about/team"),
+      own("/our-people"),
+      own("/camp"),
+      own("/about/story"),
+      own("/nowhere"),
+      own("/"),
+      "https://partner.example/about/team",
+    ].map((href) => ({ label: "Open", href }));
+
+    for (const [page, found] of [
+      [team, links.slice(0, 3)],
+      [camp, links.slice(3, 4)],
+      [story, links.slice(4, 5)],
+      [about, []],
+      [live.get("/")?.page ?? "", []],
+    ] as const) {
+      const visited = await db.query(
+        `select link->>'href' as href
+           from jsonb_array_elements($1::jsonb) as link
+          cross join lateral private.menu_link_page(
+            (select r from public.site_releases as r where r.site_id = $2 limit 1), link
+          ) as target
+          where target.page_id = $3`,
+        [JSON.stringify(links), site, page],
+      );
+
+      const expected = new Set(found.map(({ href }) => href));
+
+      expect(
+        new Set(visited.rows.map((row) => readText(readColumn(row, "href")))),
+      ).toEqual(expected);
+      await expect(
+        readLinksToPage(...(await openAs(colleague, links)), page),
+      ).resolves.toEqual(expected);
+    }
   });
 
   it.each([

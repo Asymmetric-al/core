@@ -23,15 +23,16 @@ type SavedMenu =
     }
   | { status: "invalid" | "unavailable" };
 
-export async function readSavedMenu(
+async function readMenuAddresses(
   req: PayloadRequest,
   session: CoreSession,
   doc: JsonBodyObject,
-): Promise<SavedMenu> {
+  pageId?: string,
+) {
   const siteId = idOf(doc.site);
 
   if (!siteId || idOf(doc.tenant) !== session.tenantId) {
-    return { status: "unavailable" };
+    return null;
   }
 
   const [livePages, ownHosts] = await Promise.all([
@@ -39,19 +40,45 @@ export async function readSavedMenu(
     readPublishHosts(session),
   ]);
 
-  const { oldMenuLinks, linkedHosts } = await publicationAddresses({
+  const addresses = await publicationAddresses({
     req,
     find: actorFind,
     session,
     siteId,
     livePages,
+    pageId,
     navigation: doc,
     ownHosts,
   });
 
-  if (linkedHosts.uncheckedHosts.size > 0) {
+  return addresses.linkedHosts.uncheckedHosts.size > 0
+    ? null
+    : { ...addresses, siteId, livePages, ownHosts };
+}
+
+export async function readLinksToPage(
+  req: PayloadRequest,
+  session: CoreSession,
+  doc: JsonBodyObject,
+  pageId: string,
+): Promise<ReadonlySet<string> | null> {
+  const addresses = await readMenuAddresses(req, session, doc, pageId);
+
+  return addresses?.pageLinks ?? null;
+}
+
+export async function readSavedMenu(
+  req: PayloadRequest,
+  session: CoreSession,
+  doc: JsonBodyObject,
+): Promise<SavedMenu> {
+  const addresses = await readMenuAddresses(req, session, doc);
+
+  if (!addresses) {
     return { status: "unavailable" };
   }
+
+  const { siteId, livePages, ownHosts, linkedHosts, oldMenuLinks } = addresses;
 
   try {
     const { body } = serializeNavigationForPublish(

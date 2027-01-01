@@ -1,12 +1,11 @@
 import type { JsonBodyObject } from "../../lib/value-guards";
 import { readLiveMenuPlacements } from "@asym/api/cms/publish/reads";
-import type { MenuPlace } from "@asym/api/cms/publish/reads";
 import { z } from "zod";
 
 import { outsideWebsite } from "./access/tenant-context";
 import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
-import { readSavedMenu } from "./preview/saved-menu";
+import { readLinksToPage } from "./preview/saved-menu";
 import { openCoreSession } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
@@ -23,42 +22,17 @@ const label = z
 const link = z.object({
   label,
   page: z.guid().nullish(),
-  href: z.string().nullish(),
+  href: z.string().trim().nullish(),
 });
 
-const items = z.array(link.extend({ links: z.array(link).nullish() }));
-
-function chosenPages(rows: z.output<typeof items>) {
-  return rows.map((row) => ({
-    label: row.label,
-    pageId: row.page,
-    items: (row.links ?? []).map((child) => ({
-      label: child.label,
-      pageId: child.page,
-    })),
-  }));
-}
-
-const publishedLink = z.object({
-  label: z.string(),
-  pageId: z.string().nullish(),
-});
-
-const publishedItems = z.array(
-  publishedLink.extend({ items: z.array(publishedLink).default([]) }),
-);
-
-function placesOf(
-  rows: z.output<typeof publishedItems>,
-  pageId: string,
-): MenuPlace[] {
-  return rows.flatMap((row) => [
-    ...(row.pageId === pageId ? [{ group: null, label: row.label }] : []),
-    ...row.items
-      .filter((child) => child.pageId === pageId)
-      .map((child) => ({ group: row.label, label: child.label })),
-  ]);
-}
+const items = z
+  .array(link.extend({ links: z.array(link).nullish() }))
+  .transform((rows) =>
+    rows.flatMap((row) => [
+      { ...row, group: null },
+      ...(row.links ?? []).map((child) => ({ ...child, group: row.label })),
+    ]),
+  );
 
 const menu = z.object({
   id: z.guid(),
@@ -80,16 +54,13 @@ async function live(req: PayloadRequest, siteId: string, pageId: string) {
     : null;
 }
 
-async function saved(req: PayloadRequest, doc: JsonBodyObject) {
+async function typed(req: PayloadRequest, doc: JsonBodyObject, pageId: string) {
   const session = await openCoreSession(req);
-  const read = session && (await readSavedMenu(req, session, doc));
 
-  return read?.status === "ready"
-    ? publishedItems.parse(read.body.items)
-    : null;
+  return session && (await readLinksToPage(req, session, doc, pageId));
 }
 
-const ports = { live, saved, find: actorFind };
+const ports = { live, typed, find: actorFind };
 
 function answer(body: JsonBodyObject, status = 200) {
   return Response.json(body, {
@@ -101,7 +72,7 @@ function answer(body: JsonBodyObject, status = 200) {
 export function createMenuPlacementsEndpoint({
   find,
   live: readLive,
-  saved: readSaved,
+  typed: readTyped,
 }: typeof ports): Endpoint {
   return {
     method: "get",
@@ -168,15 +139,19 @@ export function createMenuPlacementsEndpoint({
 
       const menus = await Promise.all(
         readable.map(async (doc) => {
-          const { items: rows, ...summary } = menu.parse(doc);
+          const { items: links, ...summary } = menu.parse(doc);
 
-          const published = rows.some((row) =>
-            [row, ...(row.links ?? [])].some(({ href }) => href),
-          )
-            ? await readSaved(req, doc).catch(() => null)
-            : null;
+          const addresses = links.some(({ href }) => href)
+            ? await readTyped(req, doc, pageId).catch(() => null)
+            : new Set<string>();
 
-          const draftPlaces = placesOf(published ?? chosenPages(rows), pageId);
+          const draftPlaces = links
+            .filter(({ page: chosen, href }) =>
+              chosen
+                ? chosen === pageId
+                : Boolean(href && addresses?.has(href)),
+            )
+            .map((item) => ({ group: item.group, label: item.label }));
 
           const livePlaces = liveMenus
             ? (liveMenus.find((item) => item.menuId === doc.id)?.places ?? [])
@@ -184,7 +159,7 @@ export function createMenuPlacementsEndpoint({
 
           return {
             ...summary,
-            draft: draftPlaces.length > 0,
+            draft: addresses && draftPlaces.length > 0,
             live: livePlaces && livePlaces.length > 0,
             draftPlaces,
             livePlaces,

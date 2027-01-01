@@ -197,6 +197,7 @@ export async function publicationAddresses(
   const menuLinks = new Map<string, string>();
   const redirects = new Set<string>();
   const replacedMenuPaths = new Set<string>();
+  const pageLinks = new Set(current === "/" ? [] : ownLinks);
 
   const lead = (href: string, destination: string | undefined) => {
     const trimmed = href.trim();
@@ -228,6 +229,13 @@ export async function publicationAddresses(
 
     const destination = isThisPage ? (path ?? found) : found;
 
+    if (
+      lookup?.returning.has(spelling) ||
+      (isThisPage && kind !== "replacement")
+    ) {
+      pageLinks.add(href);
+    }
+
     if (kind !== "repair" && kind !== "replacement") {
       lead(href, destination);
       continue;
@@ -255,5 +263,6 @@ export async function publicationAddresses(
     oldMenuLinks: menuLinks,
     redirects,
     replacedMenuPaths,
+    pageLinks,
   };
 }

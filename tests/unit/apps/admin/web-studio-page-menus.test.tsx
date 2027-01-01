@@ -38,13 +38,14 @@ const menu = (
   id: string,
   livePlaces: Place[] | null,
   draftPlaces: Place[] = [],
+  draft: boolean | null = draftPlaces.length > 0,
 ) => ({
   id,
   label: id === MAIN ? "Header" : "Below",
   purpose: id === MAIN ? "primary" : "footer",
   updatedAt: "2026-12-29T10:00:00.000Z",
   live: livePlaces && livePlaces.length > 0,
-  draft: draftPlaces.length > 0,
+  draft,
   livePlaces,
   draftPlaces,
 });
@@ -263,6 +264,55 @@ describe("where visitors find a page", () => {
     expect(screen.queryByText("Not in a menu")).toBeNull();
   });
 
+  it.each<[string, Place[] | null, Place[], string, string]>([
+    [
+      "is live",
+      [team],
+      [],
+      "Live. We couldn’t check every link in the draft.",
+      "Add to a menu",
+    ],
+    [
+      "is live and stands elsewhere in the draft too",
+      [team],
+      [{ group: null, label: "Meet us" }],
+      "Live. We couldn’t check every link in the draft.",
+      "Show in the menu",
+    ],
+    [
+      "isn’t live",
+      [],
+      [],
+      "Outside the live menu. We couldn’t check every link in the draft.",
+      "Add to a menu",
+    ],
+    [
+      "may be live",
+      null,
+      [],
+      "We couldn’t check the live menu or every link in the draft.",
+      "Add to a menu",
+    ],
+  ])(
+    "never says that a link is missing from a draft that couldn’t be checked when it %s",
+    async (_case, live, draft, text, action) => {
+      server.menus = [menu(MAIN, live, draft, null)];
+      openPage();
+
+      await screen.findByText(text);
+      expect(trails("Main menu, live")).toHaveLength(live?.length ?? 0);
+      expect(trails("Main menu, draft")).toHaveLength(draft.length);
+      expect(
+        screen.getByRole("link", { name: `${action} — Main menu` }),
+      ).toBeTruthy();
+      expect(
+        within(card()).queryByText(
+          /Not in a menu|Not included|removed|changed|Outside the draft/,
+        ),
+      ).toBeNull();
+    },
+  );
+
   it.each([
     ["withdrawn", "shown", /taken offline/],
     ["withdrawn_automatically", "shown", /may no longer be published/],
@@ -403,6 +453,21 @@ describe("keyboard focus between the page and its menus", () => {
     expect(screen.getByText(/In the draft. We couldn’t check/)).toBeTruthy();
     server.menus = [menu(MAIN, [team], [team]), menu(FOOTER, [])];
     gate.resolve(null);
+    await screen.findByText("Live");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers another try while a draft couldn’t be checked", async () => {
+    server.menus = [menu(MAIN, [team], [], null), menu(FOOTER, [])];
+    openPage();
+
+    const again = await screen.findByRole("button", { name: "Check again" });
+    expect(within(card()).getByRole("alert").textContent).toBe(
+      "We couldn’t check every draft.",
+    );
+
+    server.menus = [menu(MAIN, [team], [team]), menu(FOOTER, [])];
+    fireEvent.click(again);
     await screen.findByText("Live");
     expect(screen.queryByRole("alert")).toBeNull();
   });

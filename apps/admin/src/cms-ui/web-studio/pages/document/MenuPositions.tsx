@@ -61,6 +61,16 @@ function readPosition(position: MenuPosition, hidden: boolean) {
     { name: "Draft", places: draftPlaces },
   ];
 
+  if (draft === null) {
+    return {
+      text:
+        live === null
+          ? "We couldn’t check the live menu or every link in the draft."
+          : `${live ? "Live." : "Outside the live menu."} We couldn’t check every link in the draft.`,
+      trails,
+    };
+  }
+
   if (live === null) {
     return {
       text: draft
@@ -138,7 +148,7 @@ export function MenuPositions({
   publication: PagePublication;
 }) {
   const absent = menus.every(
-    (position) => position.live === false && !position.draft,
+    (position) => position.live === false && position.draft === false,
   );
 
   const missing = PURPOSES.find((purpose) =>
@@ -149,7 +159,7 @@ export function MenuPositions({
 
   const warning =
     publication.status !== "loading" &&
-    menus.some((position) => position.draft && !position.live)
+    menus.some((position) => position.draftPlaces.length > 0 && !position.live)
       ? pageWarning(publication, pageId)
       : null;
 
@@ -157,9 +167,10 @@ export function MenuPositions({
     <div className="grid gap-4 text-sm">
       {absent && <p>Not in a menu</p>}
       {menus.map((position) => {
-        const { id, purpose, draft, label } = position;
+        const { id, purpose, draftPlaces, label } = position;
         const name = MENU_NAMES[purpose];
-        const action = draft ? "Show in the menu" : "Add to a menu";
+        const isInDraft = draftPlaces.length > 0;
+        const action = isInDraft ? "Show in the menu" : "Add to a menu";
 
         const duplicate = menus.some(
           (other) => other.id !== id && other.purpose === purpose,
@@ -183,7 +194,7 @@ export function MenuPositions({
               <Link
                 id={actionId(id)}
                 className={buttonVariants({ size: "sm", variant: "outline" })}
-                href={`/web-studio/collections/navigation/${id}?${draft ? "showPage" : "addPage"}=${pageId}`}
+                href={`/web-studio/collections/navigation/${id}?${isInDraft ? "showPage" : "addPage"}=${pageId}`}
                 aria-label={`${action} — ${title}`}
                 onClick={() => rememberMenu(id)}
               >
@@ -272,12 +283,14 @@ export function PageMenus({
 
   useReturnFocus(card, !isChecking);
 
-  const isPartlyUnchecked =
-    query.data?.menus.some(({ live }) => live === null) ?? false;
+  const partlyUnchecked = query.data?.menus.some(({ live }) => live === null)
+    ? "We couldn’t check every live menu."
+    : query.data?.menus.some(({ draft }) => draft === null) &&
+      "We couldn’t check every draft.";
 
   const { failureView, ...readAgain } = useLoadRetry({
     retryRef: retryButton,
-    error: query.error ?? isPartlyUnchecked,
+    error: query.error ?? partlyUnchecked,
     loading: query.isFetching,
     onRetry: query.refetch,
     landing: () => card.current,
@@ -315,9 +328,9 @@ export function PageMenus({
             className="grid justify-items-start gap-2 text-sm"
           >
             <p key={readAgain.failedRetries} role="alert">
-              {readAgain.error === true
-                ? "We couldn’t check every live menu."
-                : "We couldn’t check the menus."}
+              {readAgain.error instanceof Error
+                ? "We couldn’t check the menus."
+                : readAgain.error}
             </p>
             <Button
               ref={retryButton}
