@@ -39,7 +39,7 @@ export async function readSavedMenu(
     readPublishHosts(session),
   ]);
 
-  const { navigation, linkedHosts } = await publicationAddresses({
+  const { oldMenuLinks, linkedHosts } = await publicationAddresses({
     req,
     find: actorFind,
     session,
@@ -49,17 +49,18 @@ export async function readSavedMenu(
     ownHosts,
   });
 
-  if (!navigation || linkedHosts.uncheckedHosts.size > 0) {
+  if (linkedHosts.uncheckedHosts.size > 0) {
     return { status: "unavailable" };
   }
 
   try {
     const { body } = serializeNavigationForPublish(
-      navigation,
+      doc,
       livePages,
       undefined,
       ownHosts,
       linkedHosts.siteHosts,
+      oldMenuLinks,
     );
 
     return { status: "ready", siteId, body };

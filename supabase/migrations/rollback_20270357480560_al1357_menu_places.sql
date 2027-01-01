@@ -33,8 +33,7 @@ AS $placements$
            UNION ALL
            SELECT pg_catalog.jsonb_path_query(nav.body, '$.items[*].items[*]')
          ) AS links
-          WHERE (link ? 'pageId' OR page.path <> '/')
-            AND (SELECT leads_to.page_id FROM private.menu_link_page(nav, link) AS leads_to) = p_page_doc_id
+          WHERE (SELECT leads_to.page_id FROM private.menu_link_page(nav, link) AS leads_to) = p_page_doc_id
             AND private.public_menu_link(nav, link) IS NOT NULL
             AND NOT EXISTS (
               SELECT FROM private.extract_core_links_from_body(
