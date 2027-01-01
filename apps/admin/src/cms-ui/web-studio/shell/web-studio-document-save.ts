@@ -482,7 +482,7 @@ export function sendDocumentSave(
               replayedRestore && savedAt
                 ? { ...STALE_SAVE, acknowledged: true }
                 : result,
-            savedAt: replayedRestore ? null : savedAt,
+            savedAt: command.menuRestore ? null : savedAt,
             sentText: command.sentText,
             stale,
           };
@@ -500,7 +500,7 @@ export function sendDocumentSave(
         return skippedSave();
       }
 
-      if (savedAt) {
+      if (savedAt && !command.menuRestore) {
         advanceLoadedSave(key, loaded, savedAt);
         keepSavedForm(key, savedAt, command.sentForm);
       }

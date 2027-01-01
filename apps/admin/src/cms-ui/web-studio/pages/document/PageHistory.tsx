@@ -226,6 +226,11 @@ function focusReload(button: HTMLButtonElement | null) {
   button?.focus();
 }
 
+type MenuActions = {
+  select: (id?: string) => void;
+  restored: () => void;
+};
+
 function RestoreDraft({
   selected,
   id,
@@ -234,7 +239,7 @@ function RestoreDraft({
   menu,
   disabled,
 }: {
-  menu: boolean;
+  menu?: MenuActions;
   selected: Selection;
   disabled: boolean;
   id: string;
@@ -290,7 +295,7 @@ function RestoreDraft({
             !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave))
         ) {
           setError(
-            await restoreProblem(response, menu, selected, {
+            await restoreProblem(response, Boolean(menu), selected, {
               busy: result?.outcome.kind === "retrying",
               unconfirmed: Boolean(result?.hasUnconfirmedSave),
             }),
@@ -301,7 +306,7 @@ function RestoreDraft({
       }
 
       if (menu) {
-        reloadWebStudioDocument();
+        menu.restored();
       } else {
         loadDocument(documentUrl(id), { replace: true });
       }
@@ -459,15 +464,16 @@ function HistoryList({
 function History({
   id,
   version,
-  select,
+  actions,
   disabled = false,
 }: {
   id: string;
   version: string | undefined;
-  select?: (id?: string) => void;
+  actions?: MenuActions;
   disabled?: boolean;
 }) {
-  const menu = Boolean(select);
+  const select = actions?.select;
+  const menu = Boolean(actions);
   const endpoint = menu ? "menu-history" : "page-history";
 
   const query = useInfiniteQuery({
@@ -575,7 +581,7 @@ function History({
         {chosen.current ? null : (
           <RestoreDraft
             selected={selected}
-            menu={menu}
+            menu={actions}
             disabled={disabled}
             key={version}
             id={id}
@@ -700,8 +706,15 @@ export function MenuHistory(status: MenuStatus) {
   const { id } = status;
   const advice = menuAdvice(status);
   const [version, setVersion] = useState<string>();
+  const [restored, setRestored] = useState(false);
   const [openedWithConflict, setOpenedWithConflict] = useState(false);
   const moved = !openedWithConflict && status.conflict === "editing_moved";
+
+  useEffect(() => {
+    if (restored && !status.modified) {
+      reloadWebStudioDocument();
+    }
+  }, [restored, status.modified]);
 
   return (
     <Dialog
@@ -720,6 +733,22 @@ export function MenuHistory(status: MenuStatus) {
           </Button>
         }
       />
+      {restored && status.modified && !status.conflict ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2">
+          <p>
+            The menu was restored as a draft. Your unsaved changes are still
+            here. Compare or copy them before you reload.
+          </p>
+          <PageConflict collection="navigation" id={id} />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => reloadWebStudioDocument()}
+          >
+            Reload
+          </Button>
+        </div>
+      ) : null}
       <DialogContent scrollable className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>
@@ -749,7 +778,7 @@ export function MenuHistory(status: MenuStatus) {
         <History
           id={id}
           version={version}
-          select={setVersion}
+          actions={{ select: setVersion, restored: () => setRestored(true) }}
           disabled={Boolean(advice)}
         />
       </DialogContent>

@@ -20,6 +20,7 @@ import {
   field,
   formStateServer,
   router,
+  saved,
   state,
   type,
   DOC,
@@ -1588,6 +1589,52 @@ async function closeMenuHistory() {
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await pass(150);
 }
+
+test.each([true, false])(
+  "keeps words typed during a held restore with a queued save %s",
+  async (queue) => {
+    await openMenuVersion();
+    const gate = held();
+    network.answers.push(
+      gate.answer,
+      failed(409, {
+        errors: [
+          { message: "Changed", data: { ...stale, collection: "navigation" } },
+        ],
+      }),
+    );
+    await restoreMenu();
+    await closeMenuHistory();
+    type("label", "Still typing here");
+    await pass(100);
+
+    if (queue) {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await pass(150);
+    }
+
+    gate.release(saved);
+    await pass(400);
+
+    expect(sent("loaded-at")).toEqual(queue ? [OPENED, OPENED] : [OPENED]);
+    expect(
+      screen
+        .getAllByRole("alert")
+        .map((alert) => alert.textContent)
+        .join(" "),
+    ).toMatch(
+      queue
+        ? /saved somewhere else/i
+        : /restored as a draft.*unsaved changes are still here/i,
+    );
+    expect(field("label").value).toBe("Still typing here");
+    expect(asksBeforeUnload()).toBe(true);
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+    await pass(150);
+    expect(columnText("Your unsaved work")).toContain("Still typing here");
+  },
+);
 
 test("returns to the original saved status when the server refuses both restores", async () => {
   await openMenuVersion();
