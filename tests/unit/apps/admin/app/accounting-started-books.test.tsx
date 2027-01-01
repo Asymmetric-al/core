@@ -31,6 +31,7 @@ import type {
   AccountingChart,
   Designation,
 } from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import { CHECKED_BOOKS } from "./accounting-book-check-fixture";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 
 const URL = "/api/admin/accounting/chart";
@@ -166,6 +167,8 @@ const noEntries = json({
   },
 });
 
+const checked = json({ state: "found", check: CHECKED_BOOKS });
+
 const noRestrictions = json({
   state: "found",
   restrictions: {
@@ -217,6 +220,10 @@ const besideTheChart = (url: string) => {
 
   if (url.includes("/releases/review")) {
     return nothingPosted;
+  }
+
+  if (url.endsWith("/book-check")) {
+    return checked;
   }
 
   return url.includes("/releases") ? noReleases : null;
@@ -300,6 +307,12 @@ const changing = async () => {
 };
 
 describe("AL-3702: the accounts of books kept in Asym", () => {
+  it("keeps the earlier checks readable at the end of the books", async () => {
+    const view = await show();
+    await view.findByText("Earlier checks of these books");
+    expect(view.container.textContent).toContain("Why: All agrees.");
+  });
+
   it("lists every account under its class, by number, name and use", async () => {
     const view = await show();
     const assets = within(view.getByRole("list", { name: "Assets" }));

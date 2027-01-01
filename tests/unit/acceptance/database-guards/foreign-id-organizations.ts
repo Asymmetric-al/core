@@ -586,7 +586,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       label: "Main checking",
       last4: "4417",
     }),
-    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+    "private.accounting_entries": ({
+      side,
+      marker,
+      cents,
+      year,
+      staff: actor,
+    }) => {
       const seal = randomUUID();
 
       const content = JSON.stringify({
@@ -598,6 +604,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       const digest = createHash("sha256").update(content).digest("hex");
 
       return {
+        legal_entity_id: side.entity,
         origin: "by_hand",
         entry_kind: "ordinary",
         entry_date: `${year}-02-01`,
@@ -635,6 +642,17 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       to_state: "soft_closed",
       reason: `${marker} checked the month`,
     }),
+    "private.accounting_book_check_parts": () => {
+      const entry = randomUUID();
+
+      return {
+        check_sequence: 1,
+        first_entry_id: entry,
+        last_entry_id: entry,
+        entry_count: 1,
+        findings: "[]",
+      };
+    },
     "private.accounting_connection_attempts": () => ({
       provider: "quickbooks_online",
       environment: "production",
@@ -2403,6 +2421,43 @@ async function insertFundMapping(db: pg.Client, organization: Organization) {
   rows.set("private.accounting_mapping_assignments", readRow(assigned));
 }
 
+async function insertPassedBookCheck(
+  db: pg.Client,
+  organization: Organization,
+) {
+  const { side, rows, marker, staff: actor } = organization;
+
+  const content = JSON.stringify({
+    note: `${marker} check`,
+    findings: [],
+    settled_before: [],
+  });
+
+  const inserted = await db.query(
+    `INSERT INTO private.accounting_book_checks AS kept
+       (tenant_id, legal_entity_id, native_preparation, sequence, kind, database_identity,
+        reason, content, content_sha256, recorded_at, recorded_by, recorded_by_assignment_id,
+        command_id)
+     VALUES ($1, $2, 1, 1, 'passed', private.database_identity(), $3, $4, $5, now(), $6, $7, $8)
+     RETURNING to_jsonb(kept) AS row`,
+    [
+      side.tenant,
+      side.entity,
+      `${marker} looked at these months`,
+      content,
+      createHash("sha256").update(content).digest("hex"),
+      actor.user,
+      actor.assignment,
+      randomUUID(),
+    ],
+  );
+
+  rows.set(
+    "private.accounting_book_checks",
+    readRow(readRow(inserted.rows[0]).row),
+  );
+}
+
 async function postGift(
   db: pg.Client,
   { side, operator }: Organization,
@@ -2787,6 +2842,7 @@ async function seedOrganization(
 
   await insertNamed(NAMED_ROWS);
   await insertFundMapping(db, organization);
+  await insertPassedBookCheck(db, organization);
 
   let refusals = new Map<string, string>();
   let waiting = [...tables.keys()].filter((t) => !organization.rows.has(t));

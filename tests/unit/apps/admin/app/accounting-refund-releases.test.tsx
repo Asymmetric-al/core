@@ -216,6 +216,26 @@ describe("AL-1091: the review of refunds", () => {
     expect(view.queryByRole("button", { name: NEXT })).toBeNull();
   });
 
+  it.each(["restore_check_due", "restore_check_failed"] as const)(
+    "says once that the books wait for their check, and points each refund there (%s)",
+    async (reason) => {
+      answers.review = reviewed({
+        ...NOTHING_LEFT,
+        refunds: [waiting(1, reason), waiting(2, reason)],
+        blocks: [{ cause: "period", reason, accountRole: null }],
+      });
+      const view = await show();
+      expect(view.getAllByText(REFUND_RELEASE_BLOCKED[reason])).toHaveLength(1);
+      expect(REFUND_RELEASE_BLOCKED[reason]).toContain("“Check these books”");
+
+      for (const { textContent } of itemsOf(view)) {
+        expect(textContent).toContain("Wait for the points above.");
+      }
+
+      expect(view.queryByRole("button", { name: NEXT })).toBeNull();
+    },
+  );
+
   it("lets a person choose where a refund goes, asks the server again and keeps the focus", async () => {
     answers.review = reviewed(CHOOSING);
     const view = await show();

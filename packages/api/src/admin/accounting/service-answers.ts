@@ -112,6 +112,37 @@ export const readFailureOf = (error: {
     ? NOT_FOUND
     : { outcome: "unavailable", cause: error };
 
+export type FoundResult<Found> =
+  | { readonly outcome: "found"; readonly found: Found }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export function readOf<Found>(
+  { data, error }: { data: Json; error: { code: string; hint: string } | null },
+  foundRow: z.ZodType<Found>,
+): FoundResult<Found> {
+  if (error) {
+    return readFailureOf(error);
+  }
+
+  const refusal = refusalOf(data);
+
+  if (refusal) {
+    return refusal;
+  }
+
+  if (setupNotStartedRow.safeParse(data).success) {
+    return SETUP_NOT_STARTED;
+  }
+
+  const row = foundRow.safeParse(data);
+
+  return row.success
+    ? { outcome: "found", found: row.data }
+    : { outcome: "unavailable", cause: row.error };
+}
+
 export function changeOf<Changed, Refusal extends string>(
   data: Json,
   refusedRow: z.ZodType<{ reason: Refusal; line?: number | undefined }>,

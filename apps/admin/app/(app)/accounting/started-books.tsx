@@ -8,6 +8,7 @@ import {
 import { Hourglass } from "lucide-react";
 
 import { Accounts } from "./accounts";
+import { EarlierBookChecks } from "./book-check";
 import { BooksFunds } from "./books-funds";
 import { Designations } from "./designations";
 import { Entries } from "./entries";
@@ -59,6 +60,7 @@ export function StartedBooks({ canManage }: { canManage: boolean }) {
           <Accounts chart={chart} canManage={canManage} />
           <BooksFunds funds={chart.funds} />
           <Designations chart={chart} canManage={canManage} />
+          <EarlierBookChecks />
         </>
       ) : null}
     </>

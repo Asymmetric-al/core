@@ -249,6 +249,20 @@ export const BOOKS_STATES = ["not_managed", "external", "native"] as const;
 
 export const BOOKS_REASON_LIMIT = 500;
 
+export const bookHoldSchema = z.enum([
+  "restore_check_due",
+  "restore_check_failed",
+]);
+
+export type BookHold = z.infer<typeof bookHoldSchema>;
+
+export const BOOKS_HELD: Record<BookHold, string> = {
+  restore_check_due:
+    "The database of these books was restored or moved. Nothing can be posted, closed or reopened until somebody has checked them. Go to “Check these books” at the top of the Accounting page.",
+  restore_check_failed:
+    "The check of these books after a restore or a move found something wrong. Nothing can be posted, closed or reopened until that is put right. Go to “Check these books” at the top of the Accounting page.",
+};
+
 export const BOOKS_YES_NO = ["none", "exist"] as const;
 
 export const BOOKS_FIELD_OFFICES = [
@@ -294,6 +308,8 @@ export const booksRefusalSchema = z.enum([
   "preparation_open",
   "native_books_started",
   "external_books_current",
+  "books_change_scheduled",
+  "opening_before_current_books",
   "earlier_activity",
   "preparation_out_of_date",
   "opening_date_not_reached",
@@ -349,7 +365,11 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
     "These books are already being prepared. Finish or abandon that first.",
   native_books_started: "Asym already keeps these books.",
   external_books_current:
-    "This legal entity’s books are kept in other accounting software. Asym can’t move them yet.",
+    "This legal entity’s books are kept in other accounting software, so its books in Asym must open with the closing balances of those books. Prepare opening balances instead.",
+  books_change_scheduled:
+    "Another change of these books is already planned. Books in Asym can be prepared once its first day has come.",
+  opening_before_current_books:
+    "These books must open after the first day of the books they follow. Choose a later opening date.",
   earlier_activity:
     "Asym already holds gifts or earlier books for this legal entity, so its books can’t open at zero. They need opening balances, worked out from your records.",
   preparation_out_of_date:

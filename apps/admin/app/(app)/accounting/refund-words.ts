@@ -68,6 +68,8 @@ const REFUND_LEFT_OUT: Record<
   Exclude<RefundReason, keyof typeof LEFT_OUT>,
   LeftOutWords
 > = {
+  restore_check_due: HELD,
+  restore_check_failed: HELD,
   gift_not_released: {
     title: "Its gift isn’t released yet",
     who: "Release the gift first, under “Releases”. Then its refund comes in here.",

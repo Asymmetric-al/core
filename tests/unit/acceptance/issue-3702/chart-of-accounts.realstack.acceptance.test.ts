@@ -267,6 +267,12 @@ describe.skipIf(!ADMIN_URL)(
               donor_restrictions: ["without_donor_restrictions"],
               roles: ["expense", "processor_fee", "dispute_fee"],
             },
+            {
+              account_class: "transfer",
+              normal_side: "credit",
+              donor_restrictions: either,
+              roles: ["fund_transfer"],
+            },
           ]);
         });
       });

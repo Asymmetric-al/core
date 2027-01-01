@@ -11,9 +11,11 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { inDollars } from "./amounts";
+import { WaitsForCheck } from "./book-check";
 import { CORRECTION_WORDS, KIND_WORDS, SOURCE_WORDS } from "./entries-words";
 import { EntryLines } from "./entry-lines";
 import { Day, Moment } from "./moment";
+import { useBookHold } from "./use-book-check";
 import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { Writing } from "./entry-form";
@@ -137,6 +139,22 @@ function FromSource({
   );
 }
 
+const ONLY_REVERSED: Partial<
+  Record<EntryDetail["origin"], { before: string; once: string; after: string }>
+> = {
+  restriction_release: {
+    before: "A release can’t be changed.",
+    once: "Then the restriction holds the money again.",
+    after:
+      "This took a release back, so the restriction holds the money again.",
+  },
+  fund_transfer: {
+    before: "A move between funds can’t be changed.",
+    once: "Then the first fund has the money again.",
+    after: "This took a move back, so the first fund has the money again.",
+  },
+};
+
 function Corrections({
   entry,
   canManage,
@@ -148,7 +166,17 @@ function Corrections({
   onOpen: (entryId: string) => void;
   onCorrect?: (writing: Writing) => void;
 }) {
+  const waitsId = useId();
+  const held = useBookHold() !== null;
   const { correctsEntryId, correctedBy } = entry;
+  const undone = ONLY_REVERSED[entry.origin];
+  const correctable = canManage && onCorrect && !correctedBy;
+
+  const waiting = {
+    disabled: held,
+    focusableWhenDisabled: true,
+    "aria-describedby": held ? waitsId : undefined,
+  };
 
   if (entry.origin === "source_fact") {
     return <FromSource source={entry.source} onOpen={onOpen} />;
@@ -164,11 +192,11 @@ function Corrections({
 
   return (
     <div className="flex flex-col gap-3 text-sm">
-      {entry.origin === "restriction_release" && !correctedBy ? (
+      {undone && !correctedBy ? (
         <p className="text-muted-foreground">
           {correctsEntryId
-            ? "This took a release back, so the restriction holds the money again."
-            : `A release can’t be changed. To undo it, reverse it${onCorrect ? "" : " under Entries"}. Then the restriction holds the money again.`}
+            ? undone.after
+            : `${undone.before} To undo it, reverse it${onCorrect ? "" : " under Entries"}. ${undone.once}`}
         </p>
       ) : null}
       {correctedBy ? (
@@ -199,21 +227,23 @@ function Corrections({
               : "Open the correction"}
           </Button>
         ) : null}
-        {canManage && onCorrect && !correctedBy ? (
+        {correctable ? (
           <>
             <Button
               variant="outline"
               size="sm"
+              {...waiting}
               onClick={() =>
                 onCorrect({ correction: "reversal", original: entry })
               }
             >
               Reverse entry
             </Button>
-            {entry.origin === "restriction_release" ? null : (
+            {undone ? null : (
               <Button
                 variant="outline"
                 size="sm"
+                {...waiting}
                 onClick={() =>
                   onCorrect({ correction: "adjustment", original: entry })
                 }
@@ -224,6 +254,7 @@ function Corrections({
           </>
         ) : null}
       </div>
+      {correctable ? <WaitsForCheck id={waitsId} /> : null}
     </div>
   );
 }
@@ -231,8 +262,7 @@ function Corrections({
 export function EntryPage({
   legalEntityId,
   entryId,
-  justPosted,
-  postedTitle = "The entry was posted",
+  posted = null,
   canManage,
   onOpen,
   onCorrect,
@@ -241,8 +271,7 @@ export function EntryPage({
 }: {
   legalEntityId: string;
   entryId: string;
-  justPosted: boolean;
-  postedTitle?: string;
+  posted?: string | null;
   canManage: boolean;
   onOpen: (entryId: string) => void;
   onCorrect?: (writing: Writing) => void;
@@ -262,10 +291,10 @@ export function EntryPage({
       >
         {backLabel}
       </Button>
-      {justPosted ? (
+      {posted ? (
         <Alert role="status">
           <CircleCheck aria-hidden="true" />
-          <AlertTitle>{postedTitle}</AlertTitle>
+          <AlertTitle>{posted}</AlertTitle>
         </Alert>
       ) : null}
       <ReadingStatus

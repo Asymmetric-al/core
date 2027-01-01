@@ -11,6 +11,7 @@ import {
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
+import { settle } from "../issue-1041/accounting-release-harness";
 import {
   rowCounts,
   seedTodaysRecords,
@@ -46,6 +47,7 @@ import {
   received,
 } from "../issue-1140/occurrences-harness";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
+import { filesFrom, undoing } from "./books-files";
 import {
   AFTER_NEXT_OPENING,
   ANSWERS,
@@ -92,6 +94,7 @@ import {
   withTwoBookSessions,
 } from "./native-books-harness";
 import type { BooksCall } from "./native-books-harness";
+import { sqlOf } from "./posted-gifts-harness";
 import {
   comparisonCase,
   eventCase,
@@ -1153,6 +1156,47 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("requires a new preparation when the chart predates transfers between Funds", async () => {
+      await inTx(db, async () => {
+        const upgrade = filesFrom("20270357366841_al3702_fund_transfers.sql");
+
+        const migrate = async (steps: readonly string[]) => {
+          await settle(db);
+
+          for (const file of steps) {
+            await db.query(sqlOf(file));
+            await db.query("RESET search_path");
+          }
+        };
+
+        await migrate(undoing(upgrade));
+        const org = await startedOrg(db);
+
+        const chart = ANSWERS.chart.filter(
+          (account) => account.account_role !== "fund_transfer",
+        );
+
+        expect((await prepare(db, org, { chart })).data).toMatchObject({
+          outcome: "applied",
+        });
+        await confirmNativePolicy(db, org);
+        await migrate(upgrade);
+
+        expect((await start(db, org)).data).toEqual(
+          refused("preparation_out_of_date"),
+        );
+        expect((await abandon(db, org)).data).toMatchObject({
+          outcome: "applied",
+        });
+        expect((await prepare(db, org)).data).toMatchObject({
+          outcome: "applied",
+        });
+        expect((await start(db, org)).data).toMatchObject({
+          outcome: "applied",
+        });
+      });
+    });
+
     it("keeps an abandoned preparation as it was and lets another follow", async () => {
       await inTx(db, async () => {
         const org = await preparedOrg(db);
@@ -1518,6 +1562,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             ...TABLES,
             "private.accounting_accounts",
+            "private.accounting_book_checks",
             "private.accounting_policy_versions",
             "public.audit_logs",
           ].toSorted(),
@@ -1666,8 +1711,12 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await attempt(
             db,
             `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from,
-               replaces_sequence, replaces_effective_from, native_preparation, native_outcome)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+               replaces_sequence, replaces_effective_from, native_preparation, native_outcome,
+               first_day, time_zone, change_reason)
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, b.first_day, b.time_zone, b.reason
+               FROM (SELECT 1) AS one
+               LEFT JOIN (VALUES (DATE '2026-02-01', 'UTC', 'Fixture'))
+                 AS b (first_day, time_zone, reason) ON $3::bigint > 1`,
             [
               row.tenant,
               org.entity,
@@ -1737,8 +1786,10 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
         await db.query(
-          `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from, replaces_sequence, replaces_effective_from)
-           SELECT tenant_id, legal_entity_id, 3, 'xero', clock_timestamp() + interval '1 day', sequence, effective_from
+          `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from,
+             replaces_sequence, replaces_effective_from, first_day, time_zone, change_reason)
+           SELECT tenant_id, legal_entity_id, 3, 'xero', clock_timestamp() + interval '1 day', sequence,
+                  effective_from, CURRENT_DATE + 1, 'UTC', 'Fixture'
              FROM ${DESTINATIONS} WHERE tenant_id = $1 AND sequence = 2`,
           [org.tenant],
         );
@@ -1798,6 +1849,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows.map(({ name }) => name)).toEqual([
           "private.account_reconciled_through_month",
+          "private.accounting_books_line",
           "private.accounting_books_position",
           "private.accounting_books_state",
           "private.accounting_earlier_activity",
@@ -1819,21 +1871,29 @@ describe.skipIf(!ADMIN_URL)(
           "private.bank_reconciliation_proposals",
           "private.bank_reconciliation_scope",
           "private.bank_reconciliation_start",
+          "private.books_change_earliest_day",
           "private.correction_answer",
           "private.correction_policy_evaluation",
           "private.correction_preview",
           "private.guard_accounting_period_change",
+          "private.hold_native_books",
           "private.keep_reconciled_balance",
+          "private.native_book_faults",
+          "private.native_book_guards",
+          "private.native_books_change_refusal",
           "private.native_books_path_refusal",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
           "private.native_entry_check",
+          "private.native_entry_faults",
           "private.native_line_restrictions",
+          "private.native_opening_entry_holds",
           "private.native_period_admission",
           "private.native_periods",
           "private.native_policy_asked",
           "private.native_posting_admission",
           "private.native_restriction_ends",
+          "private.outside_books_current",
           "private.outside_books_refusal",
           "private.post_native_entry",
           "tenant_guard.abandon_native_books",
@@ -1843,6 +1903,8 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.change_accounting_account",
           "tenant_guard.change_accounting_period",
           "tenant_guard.change_bank_matches",
+          "tenant_guard.check_accounting_books",
+          "tenant_guard.confirm_accounting_book_check",
           "tenant_guard.confirm_accounting_connection",
           "tenant_guard.consume_accounting_connection",
           "tenant_guard.create_accounting_release",
@@ -1850,8 +1912,11 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.link_bank_ledger",
           "tenant_guard.place_accounting_login",
           "tenant_guard.post_accounting_entry",
+          "tenant_guard.post_fund_transfer",
           "tenant_guard.post_restriction_release",
           "tenant_guard.prepare_native_books",
+          "tenant_guard.read_accounting_book_changes",
+          "tenant_guard.read_accounting_book_check",
           "tenant_guard.read_accounting_books",
           "tenant_guard.read_accounting_chart",
           "tenant_guard.read_accounting_entries",

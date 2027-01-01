@@ -1025,8 +1025,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
       sqlOf(`rollback_${name}`),
     );
 
-    it("goes back and forward while the books hold no line", async () => {
-      await inBooks(async () => {
+    it("goes back and forward before any books have started", async () => {
+      await inTx(db, async () => {
         const now = await definitions();
         await db.query(laterUndone.join("\n"));
         await db.query(down);
@@ -1070,9 +1070,11 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
           code: "23514",
         });
       });
-      await inBooks(async (books) => {
+      await inTx(db, async () => {
         await db.query(laterUndone.join("\n"));
         await db.query(down);
+        const books = await entryBooks(db);
+
         await posted(db, books.org, asBefore(books));
         await expect(attempt(db, up)).resolves.toMatchObject({
           ok: false,

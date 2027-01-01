@@ -32,6 +32,7 @@ export const DESTINATIONS = "private.accounting_destinations";
 export const KEYS = { current: "k".repeat(40) };
 
 const ARGUMENTS = {
+  read_accounting_book_changes: ["p_tenant_id", "p_legal_entity_id"],
   read_accounting_connection: ["p_tenant_id", "p_legal_entity_id"],
   begin_accounting_connection: [
     "p_tenant_id",
@@ -41,6 +42,7 @@ const ARGUMENTS = {
     "p_scopes",
     "p_state_sha256",
     "p_correlation_id",
+    "p_replaces_sequence",
   ],
   consume_accounting_connection: [
     "p_tenant_id",
@@ -83,8 +85,12 @@ const ARGUMENTS = {
     "p_environment",
     "p_command_id",
     "p_correlation_id",
+    "p_first_day",
+    "p_reason",
   ],
 } as const;
+
+const ADDED = new Set(["p_replaces_sequence", "p_first_day", "p_reason"]);
 
 export type ConnectionCall = keyof typeof ARGUMENTS;
 
@@ -115,10 +121,11 @@ export async function callConnection(
     throw new Error(`Unexpected call ${name}`);
   }
 
-  if (
-    Object.keys(args).toSorted().join(",") !==
-    [...ARGUMENTS[name]].toSorted().join(",")
-  ) {
+  const named = ARGUMENTS[name].filter(
+    (argument) => argument in args || !ADDED.has(argument),
+  );
+
+  if (Object.keys(args).toSorted().join(",") !== named.toSorted().join(",")) {
     throw new Error(`Unexpected arguments for ${name}`);
   }
 
@@ -144,10 +151,10 @@ export async function callConnection(
 
   const answer = await attempt(
     db,
-    `SELECT public.${name}(${ARGUMENTS[name]
+    `SELECT public.${name}(${named
       .map((argument, index) => `${argument} => $${index + 1}`)
       .join(", ")}) AS r`,
-    ARGUMENTS[name].map((argument) =>
+    named.map((argument) =>
       argument === "p_companies"
         ? JSON.stringify(args[argument])
         : (args[argument] ?? null),
@@ -172,6 +179,21 @@ export async function callConnection(
       };
 }
 
+export const connectionClientFor = (db: Client, signedIn: SignedIn) =>
+  createClient<Database>("http://database.test", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      headers: {
+        "x-asym-tenant": signedIn.who.tenant,
+        "x-asym-assignment": signedIn.who.assignment,
+      },
+      fetch: rpcFetch(
+        callerOf(signedIn.who, "finance"),
+        async (name, args) => await callConnection(db, signedIn, name, args),
+      ),
+    },
+  });
+
 export function connectionServiceFor(
   db: Client,
   signedIn: SignedIn,
@@ -182,19 +204,7 @@ export function connectionServiceFor(
 
   return createAccountingOperationsService(
     { tenantId: who.tenant, correlationId: randomUUID() },
-    createClient<Database>("http://database.test", "fixture", {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: {
-        headers: {
-          "x-asym-tenant": who.tenant,
-          "x-asym-assignment": who.assignment,
-        },
-        fetch: rpcFetch(
-          callerOf(who, "finance"),
-          async (name, args) => await callConnection(db, signedIn, name, args),
-        ),
-      },
-    }),
+    connectionClientFor(db, signedIn),
     providers.length > 0 ? { providers, keys: KEYS } : null,
   );
 }

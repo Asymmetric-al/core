@@ -44,6 +44,7 @@ export const ORIGIN_OPTIONS: readonly { value: EntryOrigin; label: string }[] =
     { value: "source_fact", label: "From gifts and refunds" },
     { value: "opening", label: "Opening balances" },
     { value: "restriction_release", label: "Releases from restriction" },
+    { value: "fund_transfer", label: "Moves between funds" },
   ];
 
 export const SOURCE_WORDS: Record<

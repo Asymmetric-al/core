@@ -1,0 +1,15 @@
+{
+  "reasons": [
+    "AL-1051: a change of the books of a Legal Entity asks through postgres-owned private functions which books are current, why the books can't move to a company or into Asym on a day, and which days can be chosen. All of them but one run as their caller, write nothing and answer with a fixed word or a day. private.accounting_books_occurrences(uuid,uuid) is a definer, because the day of a refund or a dispute comes from private.gift_change_days, on which the guard has no right. It refuses any organization but the one entered, writes nothing, and says of each gift, change of a gift, processing fee and payout of the Legal Entity its day, its amount and which set of books it belongs to. Only read_accounting_book_changes asks it, and passes on counts and sums."
+  ],
+  "entries": [
+    "private.accounting_books_line(uuid,uuid) EXECUTE",
+    "private.accounting_books_occurrences(uuid,uuid) EXECUTE",
+    "private.accounting_opening_zone(uuid,uuid,date) EXECUTE",
+    "private.books_change_days_ahead() EXECUTE",
+    "private.books_change_earliest_day(uuid,uuid,bigint,date) EXECUTE",
+    "private.native_books_change_refusal(uuid,uuid,text,date) EXECUTE",
+    "private.outside_books_company_refusal(uuid,uuid,text,text,text[]) EXECUTE",
+    "private.outside_books_current(uuid,uuid) EXECUTE"
+  ]
+}

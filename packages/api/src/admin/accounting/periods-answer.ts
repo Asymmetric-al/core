@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { BOOKS_REASON_LIMIT, BOOKS_STATES, policyBlockSchema } from "./answer";
+import {
+  BOOKS_HELD,
+  BOOKS_REASON_LIMIT,
+  BOOKS_STATES,
+  bookHoldSchema,
+  policyBlockSchema,
+} from "./answer";
 import { activityRegionSchema } from "./entries-answer";
 
 export const PERIOD_STATES = ["open", "soft_closed", "hard_closed"] as const;
@@ -86,6 +92,7 @@ export type AccountingPeriodsAnswer = z.infer<
 
 export const periodRefusalSchema = z.enum([
   "books_not_started",
+  ...bookHoldSchema.options,
   "reason_missing",
   "reason_too_long",
   "period_unknown",
@@ -97,6 +104,7 @@ export const periodRefusalSchema = z.enum([
 export type PeriodRefusal = z.infer<typeof periodRefusalSchema>;
 
 export const PERIOD_REFUSED: Record<PeriodRefusal, string> = {
+  ...BOOKS_HELD,
   books_not_started: "Asym doesn’t keep the books of this legal entity.",
   reason_missing: "Give a reason.",
   reason_too_long: `Keep the reason to ${BOOKS_REASON_LIMIT} characters or fewer.`,

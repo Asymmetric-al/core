@@ -3,7 +3,7 @@ import {
   CONNECT_RESULT_PARAM,
 } from "@asym/api/admin/accounting/connection-answer";
 import { loadDocument } from "@asym/database/document-reload";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -11,8 +11,10 @@ import { runDetached } from "../_lib/route-guards";
 import { ACCOUNTING_QUERY_KEY } from "./accounting-api";
 import { focusSoon } from "./books-form";
 import {
+  BOOK_CHANGES_QUERY_KEY,
   beginConnection,
   confirmConnection,
+  loadBookChanges,
   readConnectReturn,
 } from "./connection-api";
 import type { ConfirmConnection, ConnectReturn } from "./connection-api";
@@ -35,6 +37,14 @@ export function useConnectResult(): [ConnectReturn | null, () => void] {
 
   return [result, () => setResult(null)];
 }
+
+export const useBookChanges = (booksExist: boolean) =>
+  useQuery({
+    queryKey: BOOK_CHANGES_QUERY_KEY,
+    queryFn: ({ signal }) => loadBookChanges(signal),
+    enabled: booksExist,
+    retry: false,
+  });
 
 export function useBeginConnection(
   heading: RefObject<HTMLHeadingElement | null>,
@@ -73,13 +83,21 @@ export function useBeginConnection(
 
 export function useConfirmConnection(
   heading: RefObject<HTMLHeadingElement | null>,
+  moveHeading: RefObject<HTMLHeadingElement | null>,
 ) {
   const queryClient = useQueryClient();
   const attempt = useRef({ id: "", asked: "" });
 
+  const focusResult = ({ move }: ConfirmConnection) =>
+    ((move ? moveHeading.current : null) ?? heading.current)?.focus();
+
   return useMutation({
     mutationFn: (command: ConfirmConnection) => {
-      const asked = `${command.attemptId} ${command.company.candidateId ?? ""}`;
+      const asked = JSON.stringify([
+        command.attemptId,
+        command.company.candidateId,
+        command.move,
+      ]);
 
       if (attempt.current.asked !== asked) {
         attempt.current = { id: crypto.randomUUID(), asked };
@@ -87,17 +105,17 @@ export function useConfirmConnection(
 
       return confirmConnection(command, attempt.current.id);
     },
-    onSuccess: async () => {
+    onSuccess: async (_confirmed, command) => {
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
-      heading.current?.focus();
+      focusResult(command);
     },
-    onError: async (error) => {
+    onError: async (error, command) => {
       if (!isUnknownOutcome(error)) {
         attempt.current = { id: "", asked: "" };
       }
 
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
-      heading.current?.focus();
+      focusResult(command);
     },
   });
 }
