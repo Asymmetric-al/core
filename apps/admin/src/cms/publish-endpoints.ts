@@ -5,6 +5,7 @@ import { pictureRefusal } from "@asym/api/cms/media/picture-use";
 import {
   fulfilSitePublish,
   PictureRefusalError,
+  publicationBusyStatus,
   PUBLISH_ACCESS_CHANGED,
   PUBLISH_CODES,
   PUBLISH_REVOKED,
@@ -351,12 +352,13 @@ function publishConflict(
   return json({ code, error: messages[code] }, 409);
 }
 
-function publishWaitExpired() {
+function publishWaitExpired(withdrawal: boolean) {
   return json(
     {
       code: PUBLISH_CODES.busy,
-      error:
-        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
+      error: withdrawal
+        ? "Somebody else is publishing on this website or changing a worker's record. Nothing was withdrawn. Try again."
+        : "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
     },
     503,
   );
@@ -370,10 +372,14 @@ function mapRpcError(
     details?: string;
     detail?: string;
   },
-  sources?: ReferenceSourceMap,
+  command?:
+    | { kind: "publish"; sources: ReferenceSourceMap }
+    | { kind: "withdraw" },
 ): Response {
+  const sources = command?.kind === "publish" ? command.sources : undefined;
+
   if (error.code === "55P03") {
-    return publishWaitExpired();
+    return publishWaitExpired(command?.kind === "withdraw");
   }
 
   const staffRefusal = databaseStaffRefusal(error);
@@ -451,21 +457,37 @@ function mapRpcError(
     );
   }
 
-  if (sources && (error.code === "40001" || error.code === "55006")) {
-    return json({ code: PUBLISH_CODES.busy, error: message }, 409);
+  if (
+    error.code === "23505" ||
+    (error.code === "40001" && error.hint === "release_changed")
+  ) {
+    return json({ error: message }, 409);
   }
 
-  if (
-    error.code === "40001" ||
-    error.code === "23505" ||
-    error.code === "55006"
-  ) {
+  const busy = command && publicationBusyStatus(error.code);
+
+  if (command && busy) {
+    const retryMessage =
+      command.kind === "withdraw"
+        ? "Nothing was withdrawn. Try again."
+        : "Nothing was published. Try again.";
+
+    return json(
+      {
+        code: PUBLISH_CODES.busy,
+        error: busy === 409 ? message : retryMessage,
+      },
+      busy,
+    );
+  }
+
+  if (error.code === "40001" || error.code === "55006") {
     return json({ error: message }, 409);
   }
 
   return json(
     {
-      code: sources ? PUBLISH_CODES.unknown : undefined,
+      code: command ? PUBLISH_CODES.unknown : undefined,
       error: "Could not complete request; retry safely.",
     },
     503,
@@ -746,6 +768,8 @@ function publishHandler({
       draftRefusal(
         json(
           {
+            code:
+              error === picturesUnavailable ? PUBLISH_CODES.busy : undefined,
             error: error?.message ?? "Document is not publishable.",
           },
           error === picturesUnavailable ? 503 : 400,
@@ -763,6 +787,7 @@ function publishHandler({
     } catch {
       return json(
         {
+          code: PUBLISH_CODES.busy,
           error:
             "Couldn't check the website's addresses and live pages. Try again.",
         },
@@ -930,7 +955,10 @@ function publishHandler({
     );
 
     if (intentError) {
-      return mapRpcError(intentError, initialSources);
+      return mapRpcError(intentError, {
+        kind: "publish",
+        sources: initialSources,
+      });
     }
 
     const parsedIntent = parseSitePublishIntentResponse(intentData);
@@ -968,6 +996,7 @@ function publishHandler({
     } catch {
       return json(
         {
+          code: PUBLISH_CODES.busy,
           error:
             "Couldn't check the website's addresses and live pages. Try again.",
         },
@@ -1160,7 +1189,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
     }
 
     if (error) {
-      return mapRpcError(error);
+      return mapRpcError(error, { kind: "withdraw" });
     }
 
     const parsedWithdraw = parseWithdrawSiteReleaseResponse(data);

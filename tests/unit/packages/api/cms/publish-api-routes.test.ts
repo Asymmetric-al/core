@@ -275,6 +275,15 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   });
 
   it.each([
+    ...["40P01", "57014", "P0001"].map((code) => ({
+      code,
+      hint: null,
+      expected: {
+        status: 503,
+        code: "busy",
+        message: "Nothing was published. Try again.",
+      },
+    })),
     {
       code: "55P03",
       hint: null,

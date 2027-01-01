@@ -8,6 +8,14 @@ import { z } from "zod";
 import { provesRollback } from "../../shared/command-outcome";
 import { ApiHttpError, logApiError } from "../../shared/http-errors";
 
+export function publicationBusyStatus(code: string | undefined) {
+  if (code === "40001" || code === "55006") {
+    return 409;
+  }
+
+  return provesRollback(code) ? 503 : null;
+}
+
 export type PublishBodyValue =
   | boolean
   | number
@@ -329,14 +337,11 @@ export async function fulfilSitePublish(
       throw new ApiHttpError(409, "Publish conflict");
     }
 
-    if (
-      rpcError.code === "40001" ||
-      rpcError.code === "55006" ||
-      rpcError.code === "40P01" ||
-      rpcError.code === "57014"
-    ) {
+    const busy = publicationBusyStatus(rpcError.code);
+
+    if (busy) {
       throw new ApiHttpError(
-        rpcError.code === "40001" || rpcError.code === "55006" ? 409 : 500,
+        busy,
         "Nothing was published. Try again.",
         undefined,
         PUBLISH_CODES.busy,
@@ -345,16 +350,12 @@ export async function fulfilSitePublish(
 
     logApiError("cms.publish.fulfil", rpcError);
 
-    if (!provesRollback(rpcError.code)) {
-      throw new ApiHttpError(
-        503,
-        PUBLISH_UNKNOWN,
-        undefined,
-        PUBLISH_CODES.unknown,
-      );
-    }
-
-    throw new ApiHttpError(500, "Failed to fulfil site publish");
+    throw new ApiHttpError(
+      503,
+      PUBLISH_UNKNOWN,
+      undefined,
+      PUBLISH_CODES.unknown,
+    );
   }
 
   return parseFulfilPayload(data, input);

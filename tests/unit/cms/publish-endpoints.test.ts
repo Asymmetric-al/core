@@ -1005,65 +1005,141 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     },
   );
 
+  function readyPage() {
+    const page = { docId: PAGE_DOC, versionId: PAGE_VER };
+    mocks.readPublishDocuments.mockResolvedValueOnce({
+      ok: true,
+      pageVersion: {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          layout: [],
+        },
+      },
+      navigationDoc: null,
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+      readMediaAlt: async () => new Map<string, string>(),
+    });
+
+    return page;
+  }
+
+  async function publishReadyPage(page: ReturnType<typeof readyPage>) {
+    return await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        { siteId: SITE, page, reach: "listed" },
+      ),
+    );
+  }
+
+  async function refusedCommands(error: {
+    code: string;
+    message: string;
+    hint?: string;
+  }) {
+    const page = readyPage();
+    const refusal = { data: null, error };
+    mocks.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+
+    const publish = await publishReadyPage(page);
+
+    const withdraw = await webStudioWithdrawEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/withdraw",
+        "POST",
+        {
+          siteId: SITE,
+          docKind: "page",
+          docId: PAGE_DOC,
+          reason: "Event ended",
+          expectedReleaseId: PAGE_REL,
+        },
+      ),
+    );
+
+    expect(mocks.rpc.mock.calls.map(([command]) => command)).toEqual([
+      "request_site_publish",
+      "withdraw_site_release",
+    ]);
+
+    return [publish, withdraw] as const;
+  }
+
+  it.each(["55P03", "40P01", "57014", "P0001", "08006"])(
+    "replies to both commands with a definite result only when %s proves rollback",
+    async (code) => {
+      const [publish, withdraw] = await refusedCommands({
+        code,
+        message: "private database detail",
+      });
+
+      const rolledBack = code !== "08006";
+
+      for (const [response, action] of [
+        [publish, "published"],
+        [withdraw, "withdrawn"],
+      ] as const) {
+        expect(response.status).toBe(503);
+        await expect(response.json()).resolves.toMatchObject({
+          code: rolledBack ? "busy" : "outcome_unknown",
+          error: expect.stringMatching(
+            rolledBack
+              ? `Nothing was ${action}\\.`
+              : /^Could not complete request/,
+          ),
+        });
+      }
+
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["initial", "verified"])(
+    "answers busy when the %s address read fails",
+    async (stage) => {
+      const page = readyPage();
+
+      if (stage === "verified") {
+        readyPage();
+        mocks.livePages.mockReturnValueOnce([]);
+        mocks.rpc.mockResolvedValueOnce({
+          data: { intent_id: INTENT, resolved_reach: "listed" },
+          error: null,
+        });
+      }
+
+      mocks.livePages.mockReturnValueOnce(null);
+
+      const response = await publishReadyPage(page);
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toEqual({
+        code: "busy",
+        error:
+          "Couldn't check the website's addresses and live pages. Try again.",
+      });
+      expect(mocks.rpc).toHaveBeenCalledTimes(stage === "initial" ? 0 : 1);
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["SESSION_EXPIRED", "FRESH_PROOF_REQUIRED"] as const)(
     "preserves %s from an admitted publish or withdrawal",
     async (hint) => {
-      const page = { docId: PAGE_DOC, versionId: PAGE_VER };
-      mocks.readPublishDocuments.mockResolvedValueOnce({
-        ok: true,
-        pageVersion: {
-          id: PAGE_VER,
-          updatedAt: PAGE_SAVED_AT,
-          parent: PAGE_DOC,
-          version: {
-            id: PAGE_DOC,
-            tenant: TENANT,
-            site: SITE,
-            family: "standard",
-            title: "About",
-            slug: "about",
-            layout: [],
-          },
-        },
-        navigationDoc: null,
-        sitePageSubjects: new Map(),
-        sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-        readMediaAlt: async () => new Map<string, string>(),
+      const [publish, withdraw] = await refusedCommands({
+        code: "42501",
+        message: "Staff verification required.",
+        hint,
       });
-
-      const refusal = {
-        data: null,
-        error: { code: "42501", message: "Staff verification required.", hint },
-      };
-
-      mocks.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
-
-      const publish = await webStudioPublishEndpoint.handler(
-        await makeReq(
-          "https://admin.test/web-studio/api/web-studio/publish",
-          "POST",
-          { siteId: SITE, page, reach: "listed" },
-        ),
-      );
-
-      const withdraw = await webStudioWithdrawEndpoint.handler(
-        await makeReq(
-          "https://admin.test/web-studio/api/web-studio/withdraw",
-          "POST",
-          {
-            siteId: SITE,
-            docKind: "page",
-            docId: PAGE_DOC,
-            reason: "Event ended",
-            expectedReleaseId: PAGE_REL,
-          },
-        ),
-      );
-
-      expect(mocks.rpc.mock.calls.map(([command]) => command)).toEqual([
-        "request_site_publish",
-        "withdraw_site_release",
-      ]);
 
       for (const response of [publish, withdraw]) {
         expect(response.status).toBe(hint === "SESSION_EXPIRED" ? 401 : 403);
@@ -1930,6 +2006,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toEqual({
+        code: "busy",
         error: "We couldn’t check the pictures. Try publishing again.",
       });
       expect(mocks.rpc).toHaveBeenCalledTimes(stage === "initial" ? 0 : 1);
