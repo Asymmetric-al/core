@@ -1150,7 +1150,7 @@ export const CAPACITY_PROFILE = {
 export function budgetLimit(name: BudgetName): number {
   const { limit } = budgets[name];
 
-  return Number.isFinite(limit) && limit > 0 ? limit : 0;
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
 }
 
 export function withinBudget(
@@ -1163,7 +1163,7 @@ export function withinBudget(
 
   return value !== null &&
     value !== undefined &&
-    Number.isFinite(limit) &&
+    budgetLimit(name) > 0 &&
     value >= 0 &&
     value <= limit
     ? { ok: true }

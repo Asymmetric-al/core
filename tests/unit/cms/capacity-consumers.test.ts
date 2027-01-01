@@ -1,4 +1,8 @@
-import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
+import {
+  CAPACITY_PROFILE,
+  budgetLimit,
+  withinBudget,
+} from "@asym/lib/cms/capacity-profile";
 import type { BudgetName } from "@asym/lib/cms/capacity-profile";
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
@@ -27,6 +31,20 @@ async function withLimit(
     Object.assign(budget, { limit: original });
   }
 }
+
+test.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN, Infinity])(
+  "a broken limit of %s admits no work, even at zero",
+  async (limit) => {
+    await withLimit("folder.moveItems", limit, async () => {
+      expect(budgetLimit("folder.moveItems")).toBe(0);
+      expect(withinBudget("folder.moveItems", 0)).toEqual({
+        ok: false,
+        limit,
+        value: 0,
+      });
+    });
+  },
+);
 
 test("the saved form title follows the profile even when its limit differs from the question label", async () => {
   const { formPreview, newPublicForm } = await loadWithLimits(

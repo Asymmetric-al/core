@@ -28,7 +28,7 @@ A website or an organization cannot change a limit. The list names no hosting pr
 
 The place named as owner refuses the work and says what to do. One request is shortened instead: a read of documents by ID that asks for too many rows gets as many as one list may show, because Payload’s own lists ask that way for names. The list supplies the number only. For content limits, saving still works: a person can save a page that is too long, and publishing it is refused with the section to change. The live page and its menu stay as they were.
 
-`withinBudget` treats a missing, negative or endless value as over the limit. A limit that is itself broken admits nothing.
+`withinBudget` treats a missing, negative or endless value as over the limit. A limit must be a positive safe integer. A broken limit admits nothing, even a request for zero.
 
 A few numbers live in two places, because a database function cannot read the list and `packages/auth` and `packages/database` cannot import it. A test compares each pair, so a change to one without the other fails.
 
