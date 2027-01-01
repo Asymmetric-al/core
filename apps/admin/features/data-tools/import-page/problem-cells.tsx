@@ -129,6 +129,7 @@ export function useRowEdits({
     const expectedRevision = view.revision;
     change.mutate({
       same: JSON.stringify([expectedRevision, planRevision, request]),
+      losesNothing: request.action === "replace" && request.preview,
       carryOut: async (operationId) => {
         const id = operationId(0);
 

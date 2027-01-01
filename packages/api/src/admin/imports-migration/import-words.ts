@@ -1165,6 +1165,9 @@ export const PAGE_WORDS = {
   showsLatest:
     "This page now shows the latest version. Look at it before you go on.",
   saved: "Your change is saved. This page will show what comes next.",
+  maybeLost: "A change you made may not be saved.",
+  lookAgain: "Look at this import, and make the change again if it's missing.",
+  goOn: "Go on with what is saved",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 

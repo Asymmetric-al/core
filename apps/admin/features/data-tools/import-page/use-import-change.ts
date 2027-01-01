@@ -3,10 +3,11 @@ import type {
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { changedAt, importScope, isOutOfDate, refusalOf } from "./import-api";
+import { keepSavedIn, useLostChanges } from "./own-changes";
 import { isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -41,7 +42,12 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly refreshOnRefusal?: boolean;
   readonly isForColumn?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
+  readonly onUnsaved?: (error: Error) => void;
+  readonly losesNothing?: boolean;
 }
+
+export const isConfirm = ({ same }: Pick<ImportChange, "same">): boolean =>
+  same.startsWith("confirm/");
 
 export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
@@ -64,10 +70,54 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onRowAccess?: (current: boolean, error?: Error | null) => void;
   onRunRefused?: () => void;
 }) {
+  const client = useQueryClient();
+
   const known = useRef<{
     readonly request: ImportChange<Answer>;
     readonly ids: string[];
   }>(null);
+
+  const { isLeft, lose } = useLostChanges(importId);
+
+  const answerTo = async (
+    error: Error,
+    { isForColumn, requiresRun, refreshOnRefusal }: ImportChange<Answer>,
+  ) => {
+    const partlySaved = (known.current?.ids.length ?? 0) > 1;
+
+    if (!isUnknownOutcome(error)) {
+      known.current = null;
+    }
+
+    const isDenied = refusalOf(error)?.code === "access_refused";
+
+    if (requiresRun && isDenied && onRunRefused) {
+      onRunRefused();
+
+      return;
+    }
+
+    if (isWithdrawn(error) && onRowAccess && !(isForColumn && isDenied)) {
+      onRowAccess(false, error);
+
+      return;
+    }
+
+    if (
+      isLeft.current ||
+      (refreshOnRefusal && refusalOf(error) !== undefined) ||
+      changedAt(error) !== undefined ||
+      partlySaved ||
+      known.current?.request.resume ||
+      isWithdrawn(error) ||
+      isOutOfDate(error) ||
+      CHANGES_THE_PAGE.has(refusalOf(error)?.code)
+    ) {
+      await onOutOfDate?.();
+    } else {
+      onFailed?.();
+    }
+  };
 
   return useMutation({
     ...(importId && { mutationKey: importScope(importId) }),
@@ -84,44 +134,25 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
-    onError: async (error, { isForColumn, requiresRun, refreshOnRefusal }) => {
-      const partlySaved = (known.current?.ids.length ?? 0) > 1;
+    onError: async (error, asked) => {
+      const { onUnsaved } = asked;
+      const say = () => onUnsaved?.(error);
+      await answerTo(error, asked);
 
-      if (!isUnknownOutcome(error)) {
-        known.current = null;
-      }
-
-      const isDenied = refusalOf(error)?.code === "access_refused";
-
-      if (requiresRun && isDenied && onRunRefused) {
-        onRunRefused();
-
-        return;
-      }
-
-      if (isWithdrawn(error) && onRowAccess && !(isForColumn && isDenied)) {
-        onRowAccess(false, error);
-
-        return;
-      }
-
-      if (
-        (refreshOnRefusal && refusalOf(error) !== undefined) ||
-        changedAt(error) !== undefined ||
-        partlySaved ||
-        known.current?.request.resume ||
-        isWithdrawn(error) ||
-        isOutOfDate(error) ||
-        CHANGES_THE_PAGE.has(refusalOf(error)?.code)
-      ) {
-        await onOutOfDate?.();
-      } else {
-        onFailed?.();
+      if (!isLeft.current) {
+        say();
+      } else if (asked.losesNothing !== true) {
+        lose(isConfirm(asked), say);
       }
     },
     onSuccess: async (saved, asked) => {
       known.current = null;
       await onSaved?.(saved, asked);
+    },
+    onSettled: (saved) => {
+      if (importId !== undefined && saved !== undefined) {
+        keepSavedIn(client, importId, saved.revision);
+      }
     },
   });
 }

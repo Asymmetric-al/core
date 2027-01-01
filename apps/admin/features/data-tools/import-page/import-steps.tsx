@@ -23,12 +23,7 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import {
-  useIsFetching,
-  useIsMutating,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -91,6 +86,7 @@ import {
   optionColumns,
 } from "./kept-step";
 import type { KeptColumns, KeptStep, OwnPick, Place } from "./kept-step";
+import { forgetLost, showsOwnChanges, useOwnChanges } from "./own-changes";
 import { useOwnPicks } from "./own-picks";
 import type { OwnPicks } from "./own-picks";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
@@ -124,7 +120,7 @@ import {
   UnsavedNotice,
 } from "./unsaved-notice";
 import { useColumnClears } from "./use-column-clear";
-import { changeProblem, useImportChange } from "./use-import-change";
+import { changeProblem, isConfirm, useImportChange } from "./use-import-change";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
@@ -703,7 +699,8 @@ function OpenImport({
     },
   });
 
-  const isChanging = useIsMutating({ mutationKey: importScope(view.id) }) > 0;
+  const client = useQueryClient();
+  const ownChanges = useOwnChanges(view);
 
   const address = useReviewAddress();
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
@@ -1080,20 +1077,19 @@ function OpenImport({
     (step) => choices[step].finished.length > 0,
   );
 
-  const isUnseen = saves.savedIn > view.revision;
+  const isUnseen = ownChanges.savedIn > view.revision;
   const waitsToShow = isUnseen ? PAGE_WORDS.saved : undefined;
 
   const unsavedOnReview =
     isSaving || isWaiting ? COLUMN_WORDS.saving : waitsToShow;
 
+  const heldOnReview =
+    unsavedOnReview ?? (ownChanges.isLost ? PAGE_WORDS.maybeLost : undefined);
+
   const newestSaved = Math.max(view.revision, saves.savedIn);
 
   const isStale =
-    (behind || isUnseen) &&
-    isRefreshed &&
-    !reading &&
-    !change.isPending &&
-    !isSaving;
+    isUnseen && isRefreshed && !reading && !change.isPending && !isSaving;
 
   useEffect(() => {
     const again = isStale
@@ -1120,7 +1116,8 @@ function OpenImport({
 
   const confirmedSince =
     view.confirmed &&
-    change.variables?.same.startsWith("confirm/") === true &&
+    change.variables !== undefined &&
+    isConfirm(change.variables) &&
     isUnknownOutcome(change.error);
 
   const step: StepProps = {
@@ -1159,9 +1156,6 @@ function OpenImport({
   const shown = isUnread ? undefined : place;
   const beingPrepared = prepared === null && plan === null;
 
-  const waitsOnReview =
-    isSaving || isUnseen || choices.review.finished.length > 0;
-
   const isSaidAbove =
     shown === "review" &&
     view.cannotConfirm !== null &&
@@ -1179,10 +1173,9 @@ function OpenImport({
 
   const clears = useColumnClears({
     view,
-    waits: waits || waitsOnReview || isChanging,
-    saving: change.isPending ? lastAsked : undefined,
+    waits: waits || ownChanges.isChanging || unsavedOnReview !== undefined,
     told: shownError === null ? undefined : lastAsked,
-    send: async (asked, onSuccess) => {
+    save: async (asked, onSuccess) => {
       forgetNews();
       setMessage(messageAt({ view, turn }));
 
@@ -1257,6 +1250,22 @@ function OpenImport({
         {shownNews.map(({ happened, nextStep }) => (
           <Notice key={happened} title={happened} nextStep={nextStep} />
         ))}
+        {ownChanges.isLost ? (
+          <Notice title={PAGE_WORDS.maybeLost} nextStep={PAGE_WORDS.lookAgain}>
+            <Button
+              type="button"
+              variant="outline"
+              size="multiline"
+              className="mt-2"
+              onClick={() => {
+                forgetLost(client, view.id);
+                goToHeading();
+              }}
+            >
+              {PAGE_WORDS.goOn}
+            </Button>
+          </Notice>
+        ) : null}
         {shown === undefined || view.confirmed ? null : unsavedNotice}
         {readingChanged && (shown === "review" || shown === "columns") ? (
           <ReadingChanged
@@ -1384,19 +1393,26 @@ function OpenImport({
           <ReviewStep
             key={plan.revision}
             {...step}
-            busy={isChanging}
+            busy={ownChanges.isChanging}
+            change={(asked) => {
+              if (showsOwnChanges(client, view)) {
+                step.change(asked);
+              }
+            }}
             plan={plan}
             current={current}
             address={address}
             replaced={replaced}
             checkedAgain={checkedAgain}
             counted={counted}
-            unsaved={stuck.length > 0 ? unsavedOn(stuck) : unsavedOnReview}
+            unsaved={stuck.length > 0 ? unsavedOn(stuck) : heldOnReview}
             modes={picks.modes.shown}
             onMode={(column, mode) => {
               onPicked("review", picks.modes.pick(column, mode));
             }}
-            checkWaits={waitsOnReview}
+            checkWaits={
+              isSaving || isUnseen || choices.review.finished.length > 0
+            }
             clears={clears}
             decisions={decisions}
             correction={correction}
@@ -1488,13 +1504,12 @@ function clearImport(
     runDetached(client.resetQueries({ queryKey: scope }));
   }
 
-  const ended = mutations.findAll({
-    mutationKey: scope,
-    predicate: ({ state }) => state.status !== "pending",
-  });
-
-  for (const mutation of ended) {
-    mutations.remove(mutation);
+  for (const mutation of mutations.findAll({ mutationKey: scope })) {
+    if (mutation.state.status !== "pending") {
+      mutations.remove(mutation);
+    } else if (action === "withdraw") {
+      mutation.state = { ...mutation.state, variables: { same: "" } };
+    }
   }
 }
 

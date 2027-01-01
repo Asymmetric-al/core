@@ -978,6 +978,49 @@ describe("#2566 Review while a finished choice is not saved", () => {
     },
   );
 
+  it("waits with a Clear until the choice is saved or given up", async () => {
+    const clears = () =>
+      screen.getByRole("button", { name: "Clear Orders Use as Notes" });
+
+    await open({
+      ...CHECKED,
+      columnModes: [
+        {
+          column: 3,
+          header: "Orders",
+          label: "Notes",
+          mode: "fill_empty",
+          modes: ["fill_empty", "ignore"],
+          mayChoose: true,
+          note: null,
+          changes: null,
+          clear: {
+            isOn: false,
+            isConfirmed: false,
+            values: null,
+            since: null,
+            words: null,
+            note: null,
+            may: ["add"],
+          },
+        },
+      ],
+    });
+    await goTo("Columns");
+    await noAnswer();
+    await goTo("Review and import");
+    expect(clears().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(clears());
+    await pass();
+    expect(askedFor("POST clear")).toEqual([]);
+
+    await press(SHOW_SAVED);
+    expect(clears().hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(clears());
+    await pass();
+    expect(askedFor("POST clear")).toHaveLength(1);
+  });
+
   it("holds Confirm for a picked row, and leads to it", async () => {
     await open(CHECKED);
     await goTo("File");
@@ -1582,6 +1625,27 @@ describe("#2566 a session that ends while a person chooses", () => {
     await reopen();
     expect(isChosen("Mail", "Use as Email")).toBe(true);
     expect(reasonField().value).toBe(REASON);
+  });
+
+  it("doesn't also report a choice as lost that it brings back", async () => {
+    await openSignedIn();
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    answerNext("PATCH columns", async () => {
+      await promise;
+
+      return refuse("sign_in_needed");
+    });
+    await choose("Mail", "Use as Email");
+    always.set("GET", () => refuse("sign_in_needed"));
+    await pass(5000);
+    expect(hasCards()).toBe(false);
+    resolve(undefined);
+    await pass();
+
+    await comeBack();
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    expect(alertText()).toContain(BEFORE_SAVED);
+    expect(alertText()).not.toContain("A change you made may not be saved.");
   });
 
   it("brings a picked row back to the File step", async () => {

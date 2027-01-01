@@ -28,6 +28,7 @@ import type {
   OwnPick,
   SentChoices,
 } from "./kept-step";
+import { useLostChanges } from "./own-changes";
 import type { OwnPicks } from "./own-picks";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
@@ -385,7 +386,7 @@ export function useChoiceSaves({
   const links = useRef(new Map<number, number>());
   const sending = useRef<Promise<void>>(null);
   const rest = useRef<readonly ChoiceSave[]>([]);
-  const isLeft = useRef(false);
+  const { isLeft, lose } = useLostChanges(importId);
   const offered = useRef<Offered>(null);
   const [access] = useState(() => new AbortController());
   const [running, setRunning] = useState<SentChoices>();
@@ -429,17 +430,22 @@ export function useChoiceSaves({
     [],
   );
 
-  useLayoutEffect(() => {
-    isLeft.current = false;
+  const loseChoice = useCallback(() => {
+    if (!access.signal.aborted) {
+      lose(false);
+    }
+  }, [access, lose]);
 
-    return () => {
-      isLeft.current = true;
-
+  useLayoutEffect(
+    () => () => {
       if (sending.current !== null) {
         runDetached(sending.current.finally(askBeforeUnload()));
+      } else if (rest.current.length > 0) {
+        loseChoice();
       }
-    };
-  }, []);
+    },
+    [loseChoice],
+  );
 
   const end = useCallback(() => {
     offered.current = null;
@@ -468,6 +474,7 @@ export function useChoiceSaves({
       const answer = await mutateAsync({
         same: `${expectedRevision}/${save.same}`,
         isForColumn: save.sent.pick !== undefined,
+        losesNothing: true,
         carryOut: async (operationId) => {
           access.signal.throwIfAborted();
 
@@ -530,6 +537,10 @@ export function useChoiceSaves({
       }
 
       setHasSaved(false);
+
+      if (isLeft.current) {
+        loseChoice();
+      }
 
       if (isUnknownOutcome(error)) {
         save.lost?.(expectedRevision);

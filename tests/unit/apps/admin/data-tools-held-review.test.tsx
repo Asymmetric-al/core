@@ -404,7 +404,7 @@ describe("#2579 the held rows a person can review", () => {
         return answer(listOf([{ ...held(5), open: "own", choices: [] }]));
       });
 
-      return answer({ ...saved(), refused: [] });
+      return answer({ ...saved(7), refused: [] });
     });
     await openReview(server);
     await pass(2000);

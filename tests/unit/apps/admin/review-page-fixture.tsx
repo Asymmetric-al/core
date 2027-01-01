@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { Activity } from "react";
 import { vi } from "vitest";
 import { z } from "zod";
 
@@ -319,18 +320,20 @@ export const mountReview = async (
 ) => {
   const client = getQueryClient();
 
-  const page = (isHidden: boolean) => (
-    <NuqsTestingAdapter
-      searchParams={search}
-      hasMemory
-      onUrlUpdate={({ queryString }) => {
-        server.addresses.push(queryString);
-      }}
-    >
-      <QueryClientProvider client={client}>
-        <ImportSteps importId={ID} hidden={isHidden} />
-      </QueryClientProvider>
-    </NuqsTestingAdapter>
+  const page = (isHidden: boolean, mode: "hidden" | "visible" = "visible") => (
+    <Activity mode={mode}>
+      <NuqsTestingAdapter
+        searchParams={search}
+        hasMemory
+        onUrlUpdate={({ queryString }) => {
+          server.addresses.push(queryString);
+        }}
+      >
+        <QueryClientProvider client={client}>
+          <ImportSteps importId={ID} hidden={isHidden} />
+        </QueryClientProvider>
+      </NuqsTestingAdapter>
+    </Activity>
   );
 
   const { rerender } = render(page(hidden));
@@ -339,6 +342,10 @@ export const mountReview = async (
   return {
     hide: async (isHidden: boolean) => {
       rerender(page(isHidden));
+      await pass();
+    },
+    turn: async (mode: "hidden" | "visible") => {
+      rerender(page(hidden, mode));
       await pass();
     },
   };

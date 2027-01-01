@@ -1330,6 +1330,29 @@ describe("#2567 correction recovery", () => {
     ).not.toMatch(details);
   };
 
+  it.each(["access_refused", "sign_in_needed"] as const)(
+    "keeps no value of a fix that is still on its way after %s",
+    async (code) => {
+      const reply = Promise.withResolvers<Response>();
+      server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+      server.on("POST edits", async () => await reply.promise);
+      await openReview(server, "?group=needs_fixing");
+      enter();
+      await pass();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+
+      server.on("GET", () => refuse(code));
+      await readAgain();
+      expectCleared();
+
+      reply.resolve(refuse(code));
+      await pass();
+      expectCleared();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
   it("offers a retry only if the refresh after a saved fix returns stale rows", async () => {
     const view = importWith({ needs_fixing: 1 }, { prepared });
     const reload = Promise.withResolvers<Response>();
