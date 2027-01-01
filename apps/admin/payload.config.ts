@@ -9,11 +9,13 @@ import { webStudioRefusalAfterError } from "./src/cms/auth/web-studio-refusal";
 import { Forms } from "./src/cms/collections/forms";
 import { Media } from "./src/cms/collections/media";
 import { Navigation } from "./src/cms/collections/navigation";
+import { PageOrders } from "./src/cms/collections/page-orders";
 import { Pages } from "./src/cms/collections/pages";
 import { PrincipalLinks } from "./src/cms/collections/principal-links";
 import { SitePresentations } from "./src/cms/collections/site-presentations";
 import { webStudioCreateFromTemplateEndpoint } from "./src/cms/create-from-template-endpoint";
 import { keepDocumentLocksInOrganization } from "./src/cms/document-locks";
+import { keepActivityOnWebsite } from "./src/cms/website-preferences";
 import {
   webStudioMediaRegisterEndpoint,
   webStudioMediaRemoveEndpoint,
@@ -26,7 +28,11 @@ import { resolvePayloadEmailAdapter } from "./src/cms/payload-runtime-integratio
 import { keepOneConnectionForReads } from "./src/cms/payload-save-queue";
 import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
+import { webStudioPageOrderEndpoint } from "./src/cms/page-order-endpoint";
 import {
+  webStudioAddressesEndpoint,
+  webStudioAddressTargetsEndpoint,
+  webStudioRepairEndpoint,
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
   webStudioPagePublicationEndpoint,
@@ -39,7 +45,7 @@ import { webStudioMenuPlacementsEndpoint } from "./src/cms/menu-placements-endpo
 import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
 import { saveReceiptLoggingLevels } from "./src/cms/tenancy/save-receipt";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
-import { matchEveryFilterGroup } from "./src/cms/tenancy/filter-groups";
+import { matchEveryFilterGroup } from "./src/cms/web-studio-list-query";
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
@@ -140,8 +146,12 @@ export default buildConfig({
     webStudioPublishEndpoint,
     webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
+    webStudioAddressesEndpoint,
+    webStudioAddressTargetsEndpoint,
+    webStudioRepairEndpoint,
     webStudioHeadsEndpoint,
     webStudioPageBranchEndpoint,
+    webStudioPageOrderEndpoint,
     webStudioPagePublicationEndpoint,
     webStudioSitesEndpoint,
     webStudioMenuPlacementsEndpoint,
@@ -171,6 +181,7 @@ export default buildConfig({
     PrincipalLinks,
     SitePresentations,
     Pages,
+    PageOrders,
     Navigation,
     Forms,
     Media,
@@ -200,4 +211,5 @@ export default buildConfig({
 
     return keepDocumentLocksInOrganization(config);
   })
+  .then(keepActivityOnWebsite)
   .then(matchEveryFilterGroup);

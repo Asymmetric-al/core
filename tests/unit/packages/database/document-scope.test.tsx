@@ -97,6 +97,7 @@ describe("DocumentScopeProvider", () => {
 
   it.each([
     ["another tenant", B],
+    ["another website", { ...A, webStudioSiteId: "website-a" }],
     ["another assignment", { ...A, assignmentId: B.assignmentId }],
     [
       "another person",

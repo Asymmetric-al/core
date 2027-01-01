@@ -115,6 +115,8 @@ const AL_1390_TABLES = new Set([
   "private.cms_media_site_uses",
 ]);
 
+const AL_1355_REPAIR_TABLES = new Set(["private.site_address_receipts"]);
+
 const AL_1140_TABLES = new Set([
   "private.field_account_coverage",
   "private.field_account_entries",
@@ -160,6 +162,10 @@ function reviewer(table: string) {
 
   if (AL_2683_IDENTITY_TABLES.has(table)) {
     return /^AL-2683 identity lifecycle, 2027-01-01$/;
+  }
+
+  if (AL_1355_REPAIR_TABLES.has(table)) {
+    return /^AL-1355 address repair review, 2026-12-30$/;
   }
 
   if (AL_2266_TABLES.has(table)) {

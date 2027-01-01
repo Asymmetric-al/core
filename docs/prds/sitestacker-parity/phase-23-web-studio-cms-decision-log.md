@@ -663,6 +663,22 @@ enforcement, and feed the same Asym-owned compiler and validator.
   internal links, sitemaps, search indexes, Google, Bing, bookmarks, or
   previously cached permanent responses have converged.
 
+### 2026-12-29 implementation note on repair authorization
+
+The per-page release model has one publishing right, `web_studio.publish`.
+The separate **Fix an old web address** command checks that right in the
+current organization and website for every confirmation and retry. Editing a
+draft alone grants no authority to repair an address. Each confirmed repair,
+change or removal has its own audit entry. Automatic history stays read-only,
+and removal keeps the address reserved.
+
+A publisher can also select a listed page when taking another page offline.
+That choice belongs to the confirmed withdrawal and ends when the source is
+published again. It never applies to a safety removal. Both commands check
+the reviewed English release and follow the destination page by identity
+within the same website. Neither command adds a permission or changes the
+rights registry.
+
 ### Adversarial hardening
 
 - Structural scoped uniqueness and composite references prevent canonical

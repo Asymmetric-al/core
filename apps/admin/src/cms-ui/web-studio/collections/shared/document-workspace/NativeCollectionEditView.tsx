@@ -61,6 +61,7 @@ import {
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
 import { DocumentOpenOnce } from "./document-open-once";
+import { OldAddresses } from "./old-addresses";
 import {
   DocumentPageData,
   DocumentTextRecord,
@@ -147,6 +148,7 @@ export type NativeCollectionEditViewProps = DocumentViewClientProps & {
   documentActions?: ReactNode;
   documentSummary?: ReactNode;
   hideMediaPreview?: boolean;
+  inspectorPanel?: ReactNode;
   studioCollection: WebStudioCollectionSlug;
 };
 
@@ -224,7 +226,6 @@ function resolveNativeCollectionEditModel({
   data,
   documentId,
   hasSavePermission,
-  isLivePreviewEnabled,
   previewSupported,
   publicPreviewURL,
   studioCollection,
@@ -236,7 +237,6 @@ function resolveNativeCollectionEditModel({
   data: JsonBodyObject | null | undefined;
   documentId: string | null;
   hasSavePermission: boolean | undefined;
-  isLivePreviewEnabled: boolean | undefined;
   previewSupported: boolean;
   publicPreviewURL: string | null;
   studioCollection: WebStudioCollectionSlug;
@@ -273,15 +273,10 @@ function resolveNativeCollectionEditModel({
       ? `${studioConfig.listPath}/${encodeURIComponent(documentId)}`
       : null;
 
-  const apiHref = documentPath ? `${documentPath}/api` : null;
-
   const versionsHref =
     studioConfig.hasVersions && documentPath
       ? `${documentPath}/versions`
       : null;
-
-  const livePreviewHref =
-    isLivePreviewEnabled && documentPath ? `${documentPath}/preview` : null;
 
   const inspectorItems = buildNativeInspectorItems({
     data,
@@ -296,12 +291,10 @@ function resolveNativeCollectionEditModel({
       : null;
 
   return {
-    apiHref,
     authenticatedPreviewURL,
     documentPath,
     heading,
     inspectorItems,
-    livePreviewHref,
     mediaPreviewUrl,
     publicPreviewURL,
     readOnly,
@@ -426,6 +419,7 @@ const STATE_LABELS = {
 function NativeCollectionEditHeader({
   actions,
   heading,
+  pageLocale,
   readOnly,
   reference,
   setStatusTarget,
@@ -435,6 +429,7 @@ function NativeCollectionEditHeader({
 }: {
   actions: ReactNode;
   heading: string;
+  pageLocale: string | null;
   readOnly: boolean;
   /** The record the document is for ("for Grace Okafor"), if any. */
   reference: ReactNode;
@@ -454,6 +449,7 @@ function NativeCollectionEditHeader({
           {readOnly ? <Badge variant="outline">View only</Badge> : null}
         </div>
         <NativeDocumentSubtitle
+          pageLocale={pageLocale}
           readOnly={readOnly}
           reference={reference}
           slug={showSlugChip ? slugOrIdentifier : null}
@@ -466,9 +462,7 @@ function NativeCollectionEditHeader({
 }
 
 function NativeCollectionEditActions({
-  apiHref,
   documentPath,
-  livePreviewHref,
   onOpenSettings,
   pinToggle,
   previewLinks,
@@ -476,9 +470,7 @@ function NativeCollectionEditActions({
   versionCount,
   versionsHref,
 }: {
-  apiHref: string | null;
   documentPath: string | null;
-  livePreviewHref: string | null;
   onOpenSettings: () => void;
   pinToggle?: ReactNode;
   previewLinks?: ReactNode;
@@ -496,10 +488,6 @@ function NativeCollectionEditActions({
           count: versionCount,
           current: false,
         }
-      : null,
-    apiHref ? { href: apiHref, label: "API", current: false } : null,
-    livePreviewHref
-      ? { href: livePreviewHref, label: "Live preview", current: false }
       : null,
   ].filter((view) => view !== null);
 
@@ -671,6 +659,7 @@ function NativeCollectionInspector({
   docPermissions,
   heading,
   inspectorItems,
+  inspectorPanel,
   mediaPreviewUrl,
   previewSupported,
   previewURL,
@@ -682,6 +671,7 @@ function NativeCollectionInspector({
   docPermissions: { read?: boolean; update?: boolean } | null | undefined;
   heading: string;
   inspectorItems: InspectorItem[];
+  inspectorPanel?: ReactNode;
   mediaPreviewUrl: string | null;
   previewSupported: boolean;
   previewURL: string | undefined;
@@ -714,6 +704,7 @@ function NativeCollectionInspector({
           <div ref={setStateTarget} />
         </CardContent>
       </Card>
+      {inspectorPanel}
       <section aria-labelledby={detailsHeadingId}>
         <Card>
           <CardHeader>
@@ -923,6 +914,7 @@ function NativeDocumentFormBridge({
   previewSupported,
   publishTarget,
   releaseHead,
+  inspectorOpen,
   stateTarget,
   statusTarget,
   stripCompactTarget,
@@ -934,6 +926,7 @@ function NativeDocumentFormBridge({
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
   releaseHead: ReturnType<typeof useDocumentReleaseHead>;
+  inspectorOpen: boolean;
   stateTarget: HTMLDivElement | null;
   statusTarget: HTMLSpanElement | null;
   stripCompactTarget: HTMLDivElement | null;
@@ -1062,10 +1055,41 @@ function NativeDocumentFormBridge({
   const publishSiteId = releaseHead.siteId;
   const publishHeadData = releaseHead.data;
 
+  const addresses =
+    inspectorOpen &&
+    publishDocKind === "page" &&
+    publishDocId &&
+    publishSiteId &&
+    publishHeadData?.canPublish &&
+    releaseHead.locale === "en" ? (
+      <OldAddresses
+        key={`${publishHeadData.confirmationScope}-${publishSiteId}-${publishDocId}`}
+        apiRoute={releaseHead.apiRoute}
+        docId={publishDocId}
+        siteId={publishSiteId}
+        automatic={
+          !isString(documentData?.family) ||
+          documentData.family === "standard" ||
+          documentData.family === "article"
+        }
+      />
+    ) : null;
+
   const onRetrySave =
     studioConfig.hasDrafts && saveKey && saveStatus?.outcome.kind !== "paused"
       ? () => askForRetry(saveKey)
       : undefined;
+
+  const summary = (
+    <div className="flex flex-col gap-3">
+      <NativeDocumentStateSummary
+        items={stateItems}
+        onRetryPublicationState={onRetryPublicationState}
+        onRetrySave={onRetrySave}
+      />
+      {addresses}
+    </div>
+  );
 
   return (
     <>
@@ -1111,6 +1135,7 @@ function NativeDocumentFormBridge({
               docId={publishDocId}
               siteId={publishSiteId}
               locale={releaseHead.locale}
+              onCheckAddress={releaseHead.refetch}
               onAccessDenied={releaseHead.forgetConfirmed}
               publishNotice={releaseHead.publishNotice}
               latestVersionId={publishHeadData.latestVersionId}
@@ -1147,32 +1172,14 @@ function NativeDocumentFormBridge({
             statusTarget,
           )
         : null}
-      {stateTarget
-        ? createPortal(
-            <NativeDocumentStateSummary
-              items={stateItems}
-              onRetryPublicationState={onRetryPublicationState}
-              onRetrySave={onRetrySave}
-            />,
-            stateTarget,
-          )
-        : null}
+      {stateTarget ? createPortal(summary, stateTarget) : null}
       {stripCompactTarget
         ? createPortal(
             <NativeDocumentStateCompact items={stateItems} />,
             stripCompactTarget,
           )
         : null}
-      {stripStateTarget
-        ? createPortal(
-            <NativeDocumentStateSummary
-              items={stateItems}
-              onRetryPublicationState={onRetryPublicationState}
-              onRetrySave={onRetrySave}
-            />,
-            stripStateTarget,
-          )
-        : null}
+      {stripStateTarget ? createPortal(summary, stripStateTarget) : null}
     </>
   );
 }
@@ -1182,6 +1189,7 @@ function NativeCollectionEditor({
   documentActions,
   documentSummary,
   hideMediaPreview,
+  inspectorPanel,
   studioCollection,
   ...props
 }: NativeCollectionEditViewProps) {
@@ -1200,8 +1208,7 @@ function NativeCollectionEditor({
 
   const documentData = isJsonBodyRecord(data) ? data : null;
 
-  const { isLivePreviewEnabled, previewURL, setPreviewURL } =
-    useLivePreviewContext();
+  const { previewURL, setPreviewURL } = useLivePreviewContext();
 
   const { getPreference } = usePreferences();
 
@@ -1275,7 +1282,6 @@ function NativeCollectionEditor({
     data: documentData,
     documentId,
     hasSavePermission,
-    isLivePreviewEnabled,
     previewSupported,
     publicPreviewURL,
     studioCollection,
@@ -1328,9 +1334,7 @@ function NativeCollectionEditor({
                 <span ref={setPublishTarget} className="contents" />
                 {documentActions}
                 <NativeCollectionEditActions
-                  apiHref={model.apiHref}
                   documentPath={model.documentPath}
-                  livePreviewHref={model.livePreviewHref}
                   onOpenSettings={() => setSettingsOpen(true)}
                   pinToggle={
                     collectionSlug && pinDocumentId !== null ? (
@@ -1361,6 +1365,9 @@ function NativeCollectionEditor({
               </>
             }
             heading={model.heading}
+            pageLocale={
+              studioCollection === "pages" ? releaseHead.locale : null
+            }
             readOnly={model.readOnly}
             reference={<DocumentReference data={documentData} />}
             setStatusTarget={setStatusTarget}
@@ -1442,6 +1449,7 @@ function NativeCollectionEditor({
                     previewSupported={previewSupported}
                     publishTarget={publishTarget}
                     releaseHead={releaseHead}
+                    inspectorOpen={workspace.inspectorOpen}
                     stateTarget={stateTarget}
                     statusTarget={statusTarget}
                     stripCompactTarget={stripCompactTarget}
@@ -1468,6 +1476,7 @@ function NativeCollectionEditor({
                 docPermissions={docPermissions}
                 heading={model.heading}
                 inspectorItems={model.inspectorItems}
+                inspectorPanel={inspectorPanel}
                 mediaPreviewUrl={
                   hideMediaPreview ? null : model.mediaPreviewUrl
                 }

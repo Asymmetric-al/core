@@ -173,6 +173,7 @@ function headsResponse(): Response {
     latestVersionId: heads.latestVersionId ?? VERSION,
     latestVersionUpdatedAt: heads.latestVersionUpdatedAt ?? null,
     siteHost: "site-a.example.org",
+    plannedPath: "/about",
     head: source
       ? {
           id: HEAD,

@@ -117,7 +117,7 @@ async function readSelection() {
   const { readWebStudioSelection } =
     await import("../../../../apps/admin/src/cms/web-studio-access");
 
-  return await readWebStudioSelection();
+  return await readWebStudioSelection(async () => []);
 }
 
 beforeEach(installSession);

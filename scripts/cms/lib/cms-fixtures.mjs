@@ -1,8 +1,8 @@
 import {
-  registerMediaRecord,
   serviceCreate,
   serviceFind,
-} from "../../../apps/admin/src/cms/ports/service-port.ts";
+} from "../../../apps/admin/src/cms/ports/fixture-port.ts";
+import { registerMediaRecord } from "../../../apps/admin/src/cms/ports/service-port.ts";
 import {
   ensureSitePresentation,
   uuidKey,

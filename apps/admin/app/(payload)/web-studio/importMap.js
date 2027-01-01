@@ -1,4 +1,5 @@
 import { StudioSiteField as StudioSiteField_fc0cef2e73235c61b958264ed486fc00 } from "../../../src/cms-ui/web-studio/sites/StudioSiteField.tsx";
+import { PageAddressField as PageAddressField_372769a29a60fd7556dd558aaac50319 } from "../../../src/cms-ui/web-studio/pages/document/PageAddressField.tsx";
 import { ArticleDateField as ArticleDateField_edb81181ea07eee219b49352a8529d4c } from "../../../src/cms-ui/web-studio/pages/document/ArticleDateField.tsx";
 import { PicturePicker as PicturePicker_93889f8613e5e530dfdbe686f7d8c716 } from "../../../src/cms-ui/web-studio/media/PicturePicker.tsx";
 import { RscEntryLexicalCell as RscEntryLexicalCell_44fe37237e0ebf4470c9990d8cb7b07e } from "@payloadcms/richtext-lexical/rsc";
@@ -60,6 +61,8 @@ import { CollectionFilter as CollectionFilter_3817bf644402e67bfe6577f60ef982de }
 export const importMap = {
   "/src/cms-ui/web-studio/sites/StudioSiteField.tsx#StudioSiteField":
     StudioSiteField_fc0cef2e73235c61b958264ed486fc00,
+  "/src/cms-ui/web-studio/pages/document/PageAddressField.tsx#PageAddressField":
+    PageAddressField_372769a29a60fd7556dd558aaac50319,
   "/src/cms-ui/web-studio/pages/document/ArticleDateField.tsx#ArticleDateField":
     ArticleDateField_edb81181ea07eee219b49352a8529d4c,
   "/src/cms-ui/web-studio/media/PicturePicker.tsx#PicturePicker":

@@ -34,8 +34,8 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
 
       beforeAll(async () => {
         s = await bootCmsStack();
-        ana = await s.person(A);
-        ben = await s.person(A);
+        ana = { ...(await s.person(A)), selectedWebsite: SITE };
+        ben = { ...(await s.person(A)), selectedWebsite: SITE };
         await s.site(A, SITE);
       }, 120_000);
 
