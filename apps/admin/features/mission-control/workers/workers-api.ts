@@ -274,7 +274,7 @@ export type WorkerCommand =
     }
   | {
       kind: "lift";
-      body: { level?: SecurityLevel; clearDoNotPublish?: true; reason: string };
+      body: { clearDoNotPublish: true; reason: string };
     }
   | { kind: "confirm"; body: { level: SecurityLevel; reason: string } };
 

@@ -6,6 +6,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { lowerProtectionSql } from "../shared/lower-protection";
 import { BLANK_ALIASES, REAL_ALIAS, codePoints } from "./blank-aliases";
 import {
   ADMIN_URL,
@@ -687,7 +688,15 @@ describe.skipIf(!ADMIN_URL)(
       keep(
         "authenticated",
         admin,
-        `select tenant_guard.lift_worker_restriction('${id.TA}', '${party}', ${sqlText(level)}, ${String(clear)}, 'reset') as r`,
+        level === null
+          ? `select tenant_guard.lift_worker_restriction('${id.TA}', '${party}', null, ${String(clear)}, 'reset') as r`
+          : lowerProtectionSql(party, level, clear, "reset"),
+      );
+
+    const makeWorker = (party: string) =>
+      db.query(
+        "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
+        [id.TA, party],
       );
 
     const partyRow = async (party: string) =>
@@ -730,6 +739,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("A1 (a) called directly, with a level and an alias the database reduces to nothing, restrict raises the level and keeps the stored alias", () =>
       inSavepoint(async () => {
+        await makeWorker(id.pS);
+
         for (const alias of BLANK_ALIASES) {
           const label = codePoints(alias);
           const raised = await restrictDirect(id.pS, "sensitive", alias, null);
@@ -790,6 +801,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("A1 (e) the audit row of each case (a) records no alias change", () =>
       inSavepoint(async () => {
+        await makeWorker(id.pS);
+
         for (const alias of BLANK_ALIASES) {
           const raised = await restrictDirect(
             id.pS,

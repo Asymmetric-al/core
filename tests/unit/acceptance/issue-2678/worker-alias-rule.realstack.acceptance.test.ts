@@ -1,3 +1,4 @@
+import { lowerProtectionSql } from "../shared/lower-protection";
 import type { Caller } from "./harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
@@ -347,11 +348,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const lift = (party: string, level: Level) =>
-      act(
-        admin,
-        "select public.lift_worker_restriction($1, $2, $3, true, 'Returned home') as r",
-        [id.TA, party, level],
-      );
+      act(admin, lowerProtectionSql(party, level, true));
 
     async function partyRow(party: string) {
       return readRow(

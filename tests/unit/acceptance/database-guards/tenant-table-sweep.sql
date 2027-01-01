@@ -157,6 +157,7 @@ BEGIN
     WHEN 'authz.identity_access_grants.reviewed_by' THEN
       $set$grant_type = 'break_glass', state = 'granted', requested_days = NULL, decided_at = now(), decided_by = user_id,
         granted_at = now(), expires_at = now() + interval '24 hours', reviewed_at = now(), review_note = 'reviewed'$set$
+    WHEN 'private.country_risk_reviews.closed_by' THEN 'closed_at = now(), closure = ''superseded'''
     WHEN 'private.accounting_effect_lines.missionary_id' THEN
       $set$account_role = 'contribution_income', credit_amount = 1, debit_amount = NULL,
         activity = 'contribution', purpose = 'gift', fund_id = gen_random_uuid(),

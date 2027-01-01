@@ -44,6 +44,8 @@ import {
   WHOLE,
 } from "../use-reread-after-unknown";
 import type { AccountsFor, ReadSource } from "../use-reread-after-unknown";
+import { CountryField } from "./country-field";
+import { useCreateWorkerInCountry } from "./country-risk-api";
 import { RestrictionPreview } from "./restriction-pages";
 import {
   PseudonymConfirmation,
@@ -91,7 +93,6 @@ const ALIAS_MISSING = "A restricted or high-risk worker needs a public alias.";
 const ALIAS_CHOICE_MISSING =
   "Choose whether to keep this public alias or use a different one.";
 
-const NOTHING_CHOSEN = "Choose what to change.";
 const DISPLAY_NAME_MISSING = "Give a display name.";
 const LEGAL_NAME_MISSING = "Give the worker's legal name.";
 const NAME_MAX = 200;
@@ -121,6 +122,9 @@ const ENTITY_GONE =
   "The legal entity you chose is no longer listed. Choose one again.";
 
 type FieldName =
+  | "consentedOn"
+  | "consentEvidence"
+  | "country"
   | "reason"
   | "alias"
   | "level"
@@ -130,13 +134,11 @@ type FieldName =
   | "legalEntityList"
   | "legalEntity";
 
-type Problem = { field: FieldName; message: string; focus: string };
+export type Problem = { field: FieldName; message: string; focus: string };
 
 type RestrictBody = Extract<WorkerCommand, { kind: "restrict" }>["body"];
 
-type LiftBody = Extract<WorkerCommand, { kind: "lift" }>["body"];
-
-function useFieldErrors() {
+export function useFieldErrors() {
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
 
   const check = (problems: Problem[]) => {
@@ -182,7 +184,7 @@ function useFocusAfterPending(pending: boolean) {
   return target;
 }
 
-const reasonProblem = (reason: string, id: string): Problem[] =>
+export const reasonProblem = (reason: string, id: string): Problem[] =>
   normalizesToNothing(reason)
     ? [{ field: "reason", message: REASON_MISSING, focus: id }]
     : [];
@@ -215,7 +217,7 @@ function latchedWrite(reread: Reread | undefined, target: LatchTarget) {
   return reread?.held(target.thing) ? reread.holds[target.thing] : undefined;
 }
 
-function useLatchedSubmit(
+export function useLatchedSubmit(
   reread?: Reread,
   target: LatchTarget = WHOLE_TARGET,
   shownBy?: (thing: string) => AccountsFor,
@@ -268,7 +270,7 @@ function useLatchedSubmit(
 
 type Latch = ReturnType<typeof useLatchedSubmit>;
 
-function ReasonField({
+export function ReasonField({
   id,
   value,
   onChange,
@@ -305,7 +307,7 @@ function ReasonField({
   );
 }
 
-function TextField({
+export function TextField({
   id,
   label,
   value,
@@ -358,7 +360,7 @@ function TextField({
   );
 }
 
-function ActionDialog({
+export function ActionDialog({
   trigger,
   triggerLabel,
   triggerVariant = "outline",
@@ -465,9 +467,9 @@ function ActionDialog({
   );
 }
 
-const CHANGE_UNKNOWN_TITLE = "Change may have been saved";
+export const CHANGE_UNKNOWN_TITLE = "Change may have been saved";
 
-function useCommandDialog(worker: Worker, read: ReadSource) {
+export function useCommandDialog(worker: Worker, read: ReadSource) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
 
@@ -480,13 +482,13 @@ function useCommandDialog(worker: Worker, read: ReadSource) {
   const fields = useFieldErrors();
   const command = useWorkerCommand(worker.assignmentId);
 
-  const send = (
-    next: WorkerCommand,
+  const run = (
+    change: () => Promise<void>,
     showsRefusal?: (error: WorkerRequestError) => boolean,
   ) =>
     latch.run(async () => {
       try {
-        await command.mutateAsync(next);
+        await change();
       } catch (error) {
         if (error instanceof WorkerRequestError && showsRefusal?.(error)) {
           return;
@@ -498,6 +500,14 @@ function useCommandDialog(worker: Worker, read: ReadSource) {
       setOpen(false);
       setReason("");
     });
+
+  const send = (
+    next: WorkerCommand,
+    showsRefusal?: (error: WorkerRequestError) => boolean,
+  ) =>
+    run(async () => {
+      await command.mutateAsync(next);
+    }, showsRefusal);
 
   const openChange = (next: boolean) => {
     setOpen(next);
@@ -521,12 +531,13 @@ function useCommandDialog(worker: Worker, read: ReadSource) {
     reason,
     setReason: changeReason,
     latch,
+    run,
     send,
     fields,
   };
 }
 
-function LevelChoice({
+export function LevelChoice({
   id,
   levels,
   value,
@@ -940,152 +951,6 @@ export function RestrictDialog({
   );
 }
 
-export function LiftDialog({
-  worker,
-  read,
-}: {
-  worker: Worker;
-  read: ReadSource;
-}) {
-  const id = useId();
-  const dialog = useCommandDialog(worker, read);
-
-  const levels = SECURITY_LEVELS.slice(
-    0,
-    SECURITY_LEVELS.indexOf(worker.securityLevel),
-  );
-
-  const [choice, setChoice] = useState<{
-    level: SecurityLevel | null;
-    basis: SecurityLevel;
-  }>({ level: null, basis: worker.securityLevel });
-
-  const level =
-    choice.basis === worker.securityLevel &&
-    choice.level !== null &&
-    levels.includes(choice.level)
-      ? choice.level
-      : null;
-
-  const [clear, setClear] = useState(false);
-
-  const openChange = (next: boolean) => {
-    if (next) {
-      setChoice({ level: null, basis: worker.securityLevel });
-      setClear(false);
-    }
-
-    dialog.openChange(next);
-  };
-
-  return (
-    <ActionDialog
-      trigger="Lift restriction"
-      triggerLabel={`Lift restriction for ${worker.displayName}`}
-      title={`Lift ${worker.displayName}'s restriction`}
-      description="Once a missionary is confirmed as Standard and not marked do not publish, their updates can publish without review if their publication policy allows it."
-      submitLabel={dialog.latch.pending ? "Saving…" : "Lift restriction"}
-      latch={dialog.latch}
-      heldTitle={CHANGE_UNKNOWN_TITLE}
-      open={dialog.open}
-      onOpenChange={openChange}
-      onSubmit={() => {
-        const firstLevel = levels[0];
-
-        const problems: Problem[] = [
-          ...(level === null && !clear
-            ? [
-                {
-                  field: "level" as const,
-                  message: NOTHING_CHOSEN,
-                  focus: firstLevel
-                    ? `${id}-level-${firstLevel}`
-                    : `${id}-clear`,
-                },
-              ]
-            : []),
-          ...reasonProblem(dialog.reason, `${id}-reason`),
-        ];
-
-        if (!dialog.fields.check(problems)) {
-          return;
-        }
-
-        const body: LiftBody = { reason: dialog.reason };
-
-        if (level) {
-          body.level = level;
-        }
-
-        if (clear) {
-          body.clearDoNotPublish = true;
-        }
-
-        dialog.send({ kind: "lift", body }).catch(globalThis.reportError);
-      }}
-    >
-      {levels.length > 0 ? (
-        <LevelChoice
-          id={`${id}-level`}
-          legend="Lower the level to"
-          levels={levels}
-          value={level}
-          onChange={(next) => {
-            setChoice({ level: next, basis: worker.securityLevel });
-            dialog.fields.clear("level");
-          }}
-          disabled={dialog.latch.pending}
-          error={dialog.fields.errors.level}
-        />
-      ) : null}
-      {worker.doNotPublish ? (
-        <Field orientation="horizontal">
-          <Checkbox
-            id={`${id}-clear`}
-            checked={clear}
-            disabled={dialog.latch.pending}
-            aria-invalid={
-              levels.length === 0 && dialog.fields.errors.level
-                ? true
-                : undefined
-            }
-            aria-describedby={
-              levels.length === 0 && dialog.fields.errors.level
-                ? `${id}-clear-error`
-                : undefined
-            }
-            onCheckedChange={(checked) => {
-              setClear(checked);
-              dialog.fields.clear("level");
-            }}
-          />
-          <FieldContent>
-            <FieldLabel htmlFor={`${id}-clear`}>
-              Clear do not publish
-            </FieldLabel>
-            {levels.length === 0 && dialog.fields.errors.level ? (
-              <FieldError id={`${id}-clear-error`}>
-                {dialog.fields.errors.level}
-              </FieldError>
-            ) : null}
-          </FieldContent>
-        </Field>
-      ) : null}
-      <p className="text-sm">
-        Pages this restriction took down stay down. Publish each one again in
-        Web Studio.
-      </p>
-      <ReasonField
-        id={`${id}-reason`}
-        value={dialog.reason}
-        onChange={dialog.setReason}
-        disabled={dialog.latch.pending}
-        error={dialog.fields.errors.reason}
-      />
-    </ActionDialog>
-  );
-}
-
 export function RevealDialog({ worker }: { worker: Worker }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -1240,6 +1105,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(NEW_WORKER);
+  const [country, setCountry] = useState<string | null>(null);
   const [level, setLevel] = useState<SecurityLevel | null>(null);
   const [chosenEntity, setChosenEntity] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -1250,6 +1116,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
 
   const fields = useFieldErrors();
   const create = useCreateWorker();
+  const createInCountry = useCreateWorkerInCountry();
   const { tenant } = useMC();
   const entitiesQuery = useWorkerLegalEntities(open, tenant?.id ?? null);
   const listFailed = entitiesQuery.isError;
@@ -1298,6 +1165,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
   const reset = () => {
     confirmation.clear();
     setForm(NEW_WORKER);
+    setCountry(null);
     setLevel(null);
     setChosenEntity(null);
     setReason("");
@@ -1498,11 +1366,25 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
         latch
           .run(async () => {
             try {
-              await create.mutateAsync(body);
+              await (country === null
+                ? create.mutateAsync(body)
+                : createInCountry.mutateAsync({
+                    displayName: form.displayName,
+                    legalName: form.legalName,
+                    countryCode: country,
+                    realCountry: body.realCountry ?? null,
+                    preciseLocation: body.preciseLocation ?? null,
+                    level,
+                    alias: nextAlias ?? null,
+                    aliasIsPseudonym: confirmation.confirmed,
+                    legalEntityId: entity,
+                    reason,
+                  }));
             } catch (error) {
               if (
                 error instanceof WorkerRequestError &&
-                confirmation.refused(error)
+                (confirmation.refused(error) ||
+                  (country !== null && error.code === "ALIAS_REQUIRED"))
               ) {
                 focusAfterPending.current = `${id}-alias`;
                 fields.check([
@@ -1591,6 +1473,17 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
             onChange={edit("preciseLocation")}
             disabled={latch.pending}
             maxLength={REASON_MAX}
+          />
+          <CountryField
+            id={`${id}-risk-country`}
+            label="Country for the risk policy (optional)"
+            value={country}
+            onChange={(next) => {
+              setCountry(next);
+              clearAliasRefusal();
+            }}
+            disabled={latch.pending}
+            description="If your country-risk policy asks for a higher level than you choose below, the higher level applies from the start."
           />
         </div>
         <LevelChoice

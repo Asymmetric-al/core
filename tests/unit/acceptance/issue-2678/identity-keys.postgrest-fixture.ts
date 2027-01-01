@@ -424,6 +424,8 @@ export function identityKeysFixture() {
               "delete from public.account_claim_requests where tenant_id = any($1::uuid[])",
               "delete from public.account_links where tenant_id = any($1::uuid[])",
               "delete from private.party_restricted where tenant_id = any($1::uuid[])",
+              "delete from private.worker_lowering_consents where tenant_id = any($1::uuid[])",
+              "delete from private.staff_session_proofs where tenant_id = any($1::uuid[])",
               "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
               "delete from public.missionary_tasks where tenant_id = any($1::uuid[])",
               "delete from public.follower_requests where tenant_id = any($1::uuid[])",
