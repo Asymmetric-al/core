@@ -10,7 +10,7 @@ import {
   named,
   setupOf,
 } from "../issue-1184/expense-program-harness";
-import { asRole } from "../issue-2674/harness";
+import { asRole, expenseClaims } from "../issue-2674/harness";
 import {
   sweepIds,
   sweepFixtureSql,
@@ -1451,9 +1451,15 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
         "private.withdraw_site_releases_on_account_link()",
         "private.withdraw_site_releases_on_profile_name()",
         "private.worker_known_names(uuid,uuid[])",
+        "tenant_guard.decide_expense_claim(uuid,uuid,text,text,uuid,uuid)",
         "tenant_guard.import_person_name(uuid,uuid)",
         "tenant_guard.read_data_imports(uuid,boolean,text,text,uuid,date,date,integer,integer)",
         "tenant_guard.read_expense_program(uuid,uuid)",
+        "tenant_guard.read_reimbursement_packages(uuid,uuid,uuid)",
+        "tenant_guard.read_reimbursements(uuid,text,uuid,uuid)",
+        "tenant_guard.read_submitted_expenses(uuid,uuid)",
+        "tenant_guard.record_reimbursement_payment(uuid,text,uuid,jsonb,bigint,date,text,uuid,uuid)",
+        "tenant_guard.release_reimbursement_package(uuid,uuid,text,text,date,text,uuid,uuid)",
         "tenant_guard.save_field_support_person(uuid,jsonb,uuid,uuid)",
       ].map((name) => ({ name })),
     );
@@ -2127,6 +2133,8 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
 
       const up = "20270357366801_al2671_donor_account_move";
       const validate = "20270357366802_al2671_validate_donor_moves";
+
+      await db.query(expenseClaims.back);
 
       for (const round of [1, 2]) {
         await db.query("SAVEPOINT cycle");

@@ -15,6 +15,7 @@ import {
   who,
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import { migrationBody } from "../issue-2674/harness";
 import { claimSql } from "../issue-2676/site-fixture";
 import { checkSql } from "../issue-2678/harness";
@@ -39,10 +40,15 @@ const ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
 const LATER_ROLLBACKS = [
-  "_al2671_validate_donor_moves",
-  "_al2671_donor_account_move",
-  "_al2671_link_standing",
-].map((name) => migration(name).replace(/(\d+_\w+\.sql)$/, "rollback_$1"));
+  ...undoing(filesFrom("20270357366850_al1184_expense_claims.sql")).map(
+    (name) => `supabase/migrations/${name}`,
+  ),
+  ...[
+    "_al2671_validate_donor_moves",
+    "_al2671_donor_account_move",
+    "_al2671_link_standing",
+  ].map((name) => migration(name).replace(/(\d+_\w+\.sql)$/, "rollback_$1")),
+];
 
 const NAMES = "private.withheld_folded_names_for_parties(uuid,uuid[])";
 

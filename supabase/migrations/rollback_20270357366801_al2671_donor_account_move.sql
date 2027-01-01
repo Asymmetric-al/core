@@ -2,6 +2,16 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+DO $order$
+BEGIN
+  IF pg_catalog.to_regclass('private.expense_claims') IS NOT NULL THEN
+    RAISE EXCEPTION 'later_expense_migrations_applied'
+      USING ERRCODE = '55000', HINT = 'Undo 20270357366857 down to 20270357366850 first: they ask private.person_logins, which this file drops.';
+  END IF;
+END
+$order$;
+
 LOCK TABLE private.donor_logins IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
