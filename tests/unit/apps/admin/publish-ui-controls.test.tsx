@@ -967,36 +967,56 @@ describe("Web Studio publish recovery", () => {
     expect(window.sessionStorage).toHaveLength(0);
   });
 
-  it.each(["pending", "unreachable"])(
-    "shows the publishing wait and reuses the confirmation while the result is %s",
-    async (state) => {
-      const { button } = await start();
-      fetchMock.mockImplementation(async (url) => {
-        if (z.string().parse(url).endsWith("/publish-result")) {
-          if (state === "unreachable") {
-            throw new TypeError("offline");
-          }
+  it.each([
+    ["Publish", 409],
+    ["Publish", 503],
+    ["Withdraw", 409],
+    ["Withdraw", 503],
+  ] as const)(
+    "offers a new %s after all four attempts returned busy %i, including after reload",
+    async (action, status) => {
+      const { unmount } = render(editor("first", ASSET_ID));
+      fireEvent.click(screen.getByRole("button", { name: action }));
+      const name = `${action} now`;
+      const submit = await screen.findByRole("button", { name });
 
-          return Response.json({ status: "pending" });
-        }
+      if (action === "Withdraw") {
+        fireEvent.change(screen.getByLabelText("Reason"), {
+          target: { value: "Family request" },
+        });
+      }
 
-        return busyReply(503);
-      });
+      vi.useFakeTimers();
+      const message = `Another change is in progress. Try ${action} again.`;
 
-      fireEvent.click(button);
-      await tick(5500);
-      expect(screen.getByText(busyMessage)).toBeTruthy();
-      expect(screen.queryByText(/check your connection/i)).toBeNull();
-      const first = fetchMock.mock.calls[0]?.[1]?.body;
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      await tick(5500);
-
-      const posts = fetchMock.mock.calls.filter(([url]) =>
-        z.string().parse(url).endsWith("/publish"),
+      fetchMock.mockImplementation(async () =>
+        Response.json({ code: "busy", error: message }, { status }),
       );
 
-      expect(posts).toHaveLength(8);
-      expect(posts.every(([, init]) => init?.body === first)).toBe(true);
+      fireEvent.click(submit);
+      await tick(5500);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(
+        new Set(fetchMock.mock.calls.map(([, init]) => init?.body)).size,
+      ).toBe(1);
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(screen.getByText(message)).toBeTruthy();
+      const again = screen.getByRole("button", { name });
+      expect(again.hasAttribute("disabled")).toBe(false);
+      fireEvent.click(again);
+      await tick(5500);
+      expect(fetchMock).toHaveBeenCalledTimes(8);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await tick(500);
+      expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+      unmount();
+      fetchMock.mockClear();
+      render(editor("first", ASSET_ID));
+      await tick(500);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
     },
   );
 

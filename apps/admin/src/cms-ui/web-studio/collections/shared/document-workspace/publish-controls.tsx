@@ -400,7 +400,6 @@ function ScopedPublishControls({
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState<Question | null>(null);
   const [isAnswerLost, setAnswerLost] = useState(false);
-  const [waitMessage, setWaitMessage] = useState<string>();
 
   const [checkedRelease, setCheckedRelease] = useState<{
     id: string;
@@ -453,7 +452,6 @@ function ScopedPublishControls({
     submitting.current = false;
 
     if (result.kind === "unknown") {
-      setWaitMessage(result.message);
       setUncertain(saved);
 
       return;
@@ -465,7 +463,6 @@ function ScopedPublishControls({
       rememberQuestion(scope, null);
     }
 
-    setWaitMessage(undefined);
     setUncertain(isStillOpen ? saved : null);
     attempt.current = null;
 
@@ -510,7 +507,11 @@ function ScopedPublishControls({
       result.code === "destination_changed"
     ) {
       setReplacement(undefined);
-    } else if (denied || result.status === 404 || result.status === 409) {
+    } else if (
+      denied ||
+      result.status === 404 ||
+      (result.status === 409 && result.code !== "busy")
+    ) {
       onChanged();
       setBlocked(true);
     }
@@ -1173,11 +1174,9 @@ function ScopedPublishControls({
     });
   };
 
-  const unknownMessage =
-    waitMessage ??
-    (uncertain?.withdrawal
-      ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
-      : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.");
+  const unknownMessage = uncertain?.withdrawal
+    ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
+    : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.";
 
   const progressNotice = progress ? (
     <span className="text-sm text-muted-foreground">{progress}</span>

@@ -83,7 +83,7 @@ export type ConfirmationOutcome =
       status: number;
       keepQuestion: boolean;
     }
-  | { kind: "unknown"; message?: string };
+  | { kind: "unknown" };
 
 const unknownOutcome: ConfirmationOutcome = { kind: "unknown" };
 
@@ -342,7 +342,7 @@ export async function submitConfirmation(
   const deadline =
     performance.now() + budgetLimit("publish.confirmationRetryTime");
 
-  let waitMessage: string | undefined;
+  let busy: ConfirmationOutcome | undefined;
   let unanswered = options.retry ?? false;
 
   for (const delay of [0, 500, 1500, 3000]) {
@@ -385,21 +385,21 @@ export async function submitConfirmation(
       response.status === 503 ||
       (response.status === 409 && detail?.code === "busy")
     ) {
-      unanswered ||= detail?.code !== "busy";
-      waitMessage =
-        detail?.error?.trim() ||
-        detail?.errors?.[0]?.message?.trim() ||
-        undefined;
+      if (detail?.code === "busy") {
+        busy = explainRefusal(saved.withdrawal, response);
+      } else {
+        unanswered = true;
+      }
+
       continue;
     }
 
-    waitMessage = undefined;
+    busy = undefined;
 
     if (!response.ok) {
-      const gate =
-        delay || options.retry
-          ? accessRefusal(saved.withdrawal, response)
-          : null;
+      const gate = unanswered
+        ? accessRefusal(saved.withdrawal, response)
+        : null;
 
       return gate ?? explainRefusal(saved.withdrawal, response);
     }
@@ -432,11 +432,11 @@ export async function submitConfirmation(
     break;
   }
 
-  const result = await checkConfirmation(target, saved, signal);
+  if (busy && !unanswered) {
+    return busy;
+  }
 
-  return result.kind === "unknown" && !unanswered && waitMessage
-    ? { ...result, message: waitMessage }
-    : result;
+  return await checkConfirmation(target, saved, signal);
 }
 
 export async function checkMovedRelease(
