@@ -117,6 +117,7 @@ vi.mock(
     },
     useConfig: () => ({ config: { routes: { api: "/web-studio/api" } } }),
     useLocale: () => ({ code: "en" }),
+    useModal: () => ({ modalState: {} }),
     useTranslation: () => ({ t: (key: string) => key }),
   }),
 );

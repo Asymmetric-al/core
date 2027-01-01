@@ -195,7 +195,7 @@ const PageFormData = window.FormData;
 
 const BrowserFormData = new Proxy(browserForm.constructor, {
   construct(create, [form]: [HTMLFormElement?]) {
-    const data: FormData = Reflect.construct(create, []);
+    const data = z.custom<FormData>().parse(Reflect.construct(create, []));
 
     for (const [name, value] of form ? new PageFormData(form) : []) {
       data.append(name, value);

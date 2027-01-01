@@ -271,7 +271,9 @@ describe("Restore from the page comparison", () => {
     for (const count of [1, 2]) {
       await confirmRestore(trigger);
       expect(pageAlerts()).toEqual([
-        expect.stringContaining("Save and close it there, then try again."),
+        expect.stringContaining(
+          "Save and close it there, or open the page and take over editing.",
+        ),
       ]);
       expect(
         screen.queryByText(
@@ -1286,7 +1288,7 @@ describe("menu history while somebody else edits the menu", () => {
     editing.store("navigation", DOC, { label: "The label" }, OPENED);
     formStateServer.editing = editing;
     network.otherwise = async (request) =>
-      (await editing.answer(request)) ?? saved(request);
+      (await editing.answer(request)) ?? (await saved(request));
     menuAnswers();
   });
 

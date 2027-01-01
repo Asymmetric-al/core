@@ -46,6 +46,7 @@ const fixture = vi.hoisted(() => ({
   form: {
     formRef: { current: null },
     getData: () => ({}),
+    isValid: true,
     setModified: () => undefined,
   },
   formFields: [{}, () => undefined],

@@ -201,22 +201,6 @@ function namedDocument(where: Where | undefined): EditedDocument | null {
     : null;
 }
 
-export const hideFromOpeningEditor: CollectionBeforeOperationHook = ({
-  args,
-  operation,
-  req,
-}) => {
-  if (
-    operation === "read" &&
-    "where" in args &&
-    req.payloadAPI === "local" &&
-    req.headers.has("cookie") &&
-    namedDocument(args.where)
-  ) {
-    args.where = { id: { exists: false } };
-  }
-};
-
 type LockDelete = Extract<
   Parameters<CollectionBeforeOperationHook>[0],
   { operation: "delete" }
@@ -225,6 +209,20 @@ type LockDelete = Extract<
 function isLockDelete(hook: { operation: string }): hook is LockDelete {
   return hook.operation === "delete";
 }
+
+export const hideFromOpeningEditor: CollectionBeforeOperationHook = (hook) => {
+  const { args, req } = hook;
+
+  if (
+    !isLockDelete(hook) &&
+    "where" in args &&
+    req.payloadAPI === "local" &&
+    req.headers.has("cookie") &&
+    namedDocument(args.where)
+  ) {
+    args.where = { id: { exists: false } };
+  }
+};
 
 export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
   if (!isLockDelete(hook)) {

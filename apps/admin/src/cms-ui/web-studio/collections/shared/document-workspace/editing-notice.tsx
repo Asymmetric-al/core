@@ -255,7 +255,7 @@ export function EditingNotice({
         mine = await takeOverEditing(edited, now, signal);
       }
 
-      if (mine && mine !== "changed") {
+      if (mine !== null && mine !== "changed") {
         if (mine !== now) {
           setMostRecentVersionIsAutosaved(false);
         }

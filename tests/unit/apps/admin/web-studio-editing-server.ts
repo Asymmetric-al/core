@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   EDITING_PATH,
   editingAnswer,
@@ -64,11 +66,9 @@ export const LOCKS_PATH = "/payload-locked-documents";
 const LOCK_MS = 300_000;
 const THIS_TAB = "this-tab";
 
-const shownBefore = editingAnswer.pick({
-  generation: true,
-  holder: true,
-  savedAt: true,
-});
+const takeoverRequest = editingAnswer
+  .pick({ generation: true, holder: true, savedAt: true })
+  .extend({ collection: z.string(), id: z.string() });
 
 const keyOf = (collection: string, id: string) => `${collection}/${id}`;
 
@@ -374,21 +374,18 @@ export function startEditingServer(me: Person) {
     method,
     url,
   }: EditorRequest): Response {
-    const asked = new URL(url, "http://localhost").searchParams;
     const by = calledFrom(headers);
 
-    return method === "POST"
-      ? takeOver(
-          keyOf(String(body.collection), String(body.id)),
-          by,
-          shownBefore.parse(body),
-        )
-      : Response.json(
-          editingNow(
-            keyOf(asked.get("collection") ?? "", asked.get("id") ?? ""),
-            by,
-          ),
-        );
+    if (method === "POST") {
+      const shown = takeoverRequest.parse(body);
+
+      return takeOver(keyOf(shown.collection, shown.id), by, shown);
+    }
+
+    const asked = new URL(url, "http://localhost").searchParams;
+    const key = keyOf(asked.get("collection") ?? "", asked.get("id") ?? "");
+
+    return Response.json(editingNow(key, by));
   }
 
   function serveDocument(request: EditorRequest): Response | null {

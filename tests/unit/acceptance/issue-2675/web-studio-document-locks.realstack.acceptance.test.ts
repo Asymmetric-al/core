@@ -377,7 +377,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const held = await locksOn(documentOfA);
       const { id } = documentOfA;
-      const { config: collectionConfig } = payload.collections.navigation;
+      const collectionConfig = payload.collections.navigation?.config;
 
       const browser = async (payloadAPI: "local" | "REST" = "local") =>
         await createPayloadRequest({

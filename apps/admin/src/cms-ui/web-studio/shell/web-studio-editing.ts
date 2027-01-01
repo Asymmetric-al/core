@@ -49,15 +49,18 @@ export function lookAtEditing(
   const { collection, id } = edited;
   const asked = readLoadedSave(loadedSaveKey(collection, id));
 
-  return runWithin(signal, EDITING_TIME_LIMIT_MS, async (limit) =>
-    readEditing(
-      edited,
-      await fetch(`${ADDRESS}?${new URLSearchParams({ collection, id })}`, {
-        cache: "no-store",
-        signal: limit,
-      }),
-      asked,
-    ),
+  return runWithin(
+    signal,
+    EDITING_TIME_LIMIT_MS,
+    async (limit) =>
+      await readEditing(
+        edited,
+        await fetch(`${ADDRESS}?${new URLSearchParams({ collection, id })}`, {
+          cache: "no-store",
+          signal: limit,
+        }),
+        asked,
+      ),
   );
 }
 
@@ -79,6 +82,6 @@ export function takeOverEditing(
     return response.status === 409 &&
       !response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
       ? "changed"
-      : readEditing(edited, response, asked);
+      : await readEditing(edited, response, asked);
   });
 }

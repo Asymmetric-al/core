@@ -123,7 +123,7 @@ type RichTextProps = ComponentProps<typeof RscEntryLexicalField>;
 
 async function shownField(field: ReactNode): Promise<ReactNode> {
   if (!isValidElement<{ children?: ReactNode }>(field)) {
-    return field;
+    return await field;
   }
 
   const inner = field.props.children;
@@ -171,7 +171,7 @@ export async function answerFormState(
   });
 
   for (const { customComponents } of Object.values(state)) {
-    if (customComponents?.Field) {
+    if (customComponents?.Field !== undefined) {
       customComponents.Field = await shownField(customComponents.Field);
     }
   }

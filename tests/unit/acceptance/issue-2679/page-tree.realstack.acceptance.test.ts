@@ -343,18 +343,16 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
       await s.admin.query("select pg_advisory_unlock(hashtext($1))", [id]);
       const [deleted] = await deleting;
       assert(deleted.status === "rejected", "The deletion went through");
-      const { config } = s.payload.collections.pages;
+      const error = z.instanceof(Error).parse(deleted.reason);
+      const config = s.payload.collections.pages?.config;
+      assert(config);
       const req = await createPayloadRequest({ payload: s.payload });
 
       await expect(
         Promise.all(
-          config.hooks.afterError.map((answer) =>
-            answer({
-              collection: config,
-              context: {},
-              error: deleted.reason,
-              req,
-            }),
+          config.hooks.afterError.map(
+            async (answer) =>
+              await answer({ collection: config, context: {}, error, req }),
           ),
         ),
       ).resolves.toContainEqual({

@@ -355,8 +355,7 @@ export const keepPageChildren: CollectionBeforeDeleteHook = async ({
 
 const deadlock = z.object({ cause: z.object({ code: z.literal("40P01") }) });
 
-export const answerPagesBusy: CollectionAfterErrorHook = ({ error }) => {
-  if (deadlock.safeParse(error).success) {
-    return { status: 503, response: { errors: [{ message: PAGES_BUSY }] } };
-  }
-};
+export const answerPagesBusy: CollectionAfterErrorHook = ({ error }) =>
+  deadlock.safeParse(error).success
+    ? { status: 503, response: { errors: [{ message: PAGES_BUSY }] } }
+    : undefined;
