@@ -163,7 +163,16 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
 const KEPT_BY_PAYLOAD =
   /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
 
-const ANSWERS_ANYBODY = /\/(?:access|payload-preferences|users)(?:\/|$)/;
+const ANSWERS_ANYBODY =
+  /\/(?:access|payload-preferences|principal-links)(?:\/|$)/;
+
+function isCreateAnswer({ ok, status, headers }: Response): boolean {
+  return (
+    ok ||
+    ((status === 400 || status === 409) &&
+      !headers.has(WEB_STUDIO_REFUSAL_HEADER))
+  );
+}
 
 function leavesWithThePage(
   method: string,
@@ -301,6 +310,7 @@ export function installWebStudioDocumentFetch(
       fetch: original,
       provesChoice: !ANSWERS_ANYBODY.test(pathname),
       savedKey: save?.key ?? (isCreate ? endpoint(url) : undefined),
+      isSaveAnswer: isCreate ? isCreateAnswer : undefined,
     });
 
     const send = (outgoing: RequestInfo | URL, options?: RequestInit) =>
@@ -390,10 +400,6 @@ export function installWebStudioDocumentFetch(
     return settled.then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = call.refused(refusal);
-
-      if (isCreate && (response.ok || response.status === 400)) {
-        call.accepted();
-      }
 
       // Payload toasts a refused autosave on every pause; the document's
       // notice already says nothing is saved, so later ones reach Payload

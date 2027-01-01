@@ -108,6 +108,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   Reflect.deleteProperty(window, Symbol.for("asym.webStudio.documentFetch"));
   window.fetch = originalFetch;
@@ -200,11 +201,11 @@ function changedWebsite() {
   );
 }
 
-function submitMenu() {
+function submitMenu(label = "Main") {
   return window.fetch("/web-studio/api/navigation", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ label: "Main" }),
+    body: JSON.stringify({ label }),
   });
 }
 
@@ -346,12 +347,11 @@ test("a second refusal updates the closed notice with the current reason", async
   );
 });
 
+const ID = "77777777-7777-4777-8777-777777777777";
+
 function confirmed() {
   return Response.json({
-    doc: {
-      id: "77777777-7777-4777-8777-777777777777",
-      updatedAt: "2026-12-01T08:01:00.000Z",
-    },
+    doc: { id: ID, updatedAt: "2026-12-01T08:01:00.000Z" },
   });
 }
 
@@ -368,6 +368,9 @@ function closeDialog() {
 }
 
 const listPages = () => window.fetch("/web-studio/api/pages?limit=10");
+
+const checkAccount = () =>
+  window.fetch("/web-studio/api/principal-links/me?depth=0");
 
 const deletePages = () =>
   window.fetch("/web-studio/api/pages?where[id][in][0]=7", {
@@ -439,11 +442,7 @@ test.each([
     "check of permissions",
     () => window.fetch("/web-studio/api/pages/access/7", { method: "POST" }),
   ],
-  [
-    "longer session",
-    () =>
-      window.fetch("/web-studio/api/users/refresh-token", { method: "POST" }),
-  ],
+  ["check of the account", () => checkAccount()],
   [
     "stored choice",
     () => window.fetch("/web-studio/api/payload-preferences/pages-list"),
@@ -454,7 +453,7 @@ test.each([
     openDocument();
     await answerNext(changedWebsite(), listPages);
     closeDialog();
-    await answerNext(Response.json({}), read);
+    await answerNext(Response.json({ user: null }), read);
     expect(screen.getByRole("status")).toBeTruthy();
   },
 );
@@ -530,14 +529,14 @@ const readPicture = () =>
   window.fetch("/web-studio/api/web-studio/media/answers", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "read" }),
+    body: JSON.stringify({ siteId: ID, assetIds: [ID] }),
   });
 
 const askWhetherPublished = () =>
   window.fetch("/web-studio/api/web-studio/publish-result", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify({ siteId: ID, requestKey: ID }),
   });
 
 test.each([
@@ -620,6 +619,16 @@ test.each([
     await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
   },
 );
+
+test("a check of the account that finds nobody silences no earlier refusal", async () => {
+  openDocument();
+  const answerMenus = await holdNext(listPages);
+  const answerRelease = await holdNext(listPages);
+  await answerNext(Response.json({ user: null }), checkAccount);
+  await answerMenus(changedWebsite());
+  await answerRelease(changedWebsite());
+  expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+});
 
 const hiddenOrShown = (shown: boolean, key: string, editor: ReactNode) => (
   <Activity key={key} mode={shown ? "visible" : "hidden"}>
@@ -724,6 +733,49 @@ test("a field error in a kept creation replaces the refusal before it", async ()
   );
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+test.each([
+  [
+    "somebody else’s newer change",
+    async () =>
+      Response.json({ errors: [{ message: "Reload it." }] }, { status: 409 }),
+    0,
+  ],
+  [
+    "no answer",
+    async () => {
+      throw new Error("Lost reply");
+    },
+    0,
+  ],
+  ["another website", async () => changedWebsite(), 1],
+])(
+  "a creation that was found again no longer counts as refused when its changes meet %s",
+  async (_end, answerChange, dialogs) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openDocument(<NewMenu />);
+    await refuseUnconfirmedMenu();
+    keepFormOpen();
+
+    const methods: string[] = [];
+    underlyingFetch.mockImplementation(async (input, init) => {
+      const { method } = new Request(input, init);
+      methods.push(method);
+
+      return method === "POST" ? confirmed() : await answerChange();
+    });
+
+    await act(async () => {
+      const answered = submitMenu("Changed");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await answered;
+    });
+
+    expect(new Set(methods)).toEqual(new Set(["POST", "PATCH"]));
+    expect(screen.queryAllByRole("alertdialog")).toHaveLength(dialogs);
+    expect(screen.queryByRole("status")).toBeNull();
+  },
+);
 
 test("a closed notice offers no reload while a creation is unanswered", async () => {
   openDocument(

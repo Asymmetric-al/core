@@ -49,9 +49,22 @@ function closedRefusal(): WebStudioRefusal | null {
     : null;
 }
 
-function recordAccepted(order: number) {
+function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
+  let changes = order > newestAccepted;
   newestAccepted = Math.max(newestAccepted, order);
-  publish();
+
+  for (const editor of savedBy) {
+    const refused = refusedSaves.get(editor);
+
+    if (refused && refused.order < order) {
+      refusedSaves.delete(editor);
+      changes = true;
+    }
+  }
+
+  if (changes) {
+    publish();
+  }
 }
 
 function recordRefused(
@@ -89,10 +102,12 @@ export function followCall({
   fetch,
   provesChoice,
   savedKey,
+  isSaveAnswer,
 }: {
   fetch: Fetch;
   provesChoice: boolean;
   savedKey?: string;
+  isSaveAnswer?: (response: Response) => boolean;
 }) {
   const savedBy = savedKey === undefined ? [] : openEditors(savedKey);
   let order = 0;
@@ -104,19 +119,15 @@ export function followCall({
       order = sent;
       const response = await fetch(input, init);
 
-      if (response.ok && provesChoice) {
+      if (isSaveAnswer?.(response)) {
+        recordAccepted(sent, savedBy);
+      } else if (response.ok && provesChoice) {
         recordAccepted(sent);
       }
 
       return response;
     },
-    accepted: () => {
-      for (const editor of savedBy) {
-        refusedSaves.delete(editor);
-      }
-
-      recordAccepted(order);
-    },
+    accepted: () => recordAccepted(order, savedBy),
     refused: (refusal: string | null): boolean =>
       order > 0 &&
       isWebStudioRefusal(refusal) &&
