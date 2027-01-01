@@ -64,6 +64,7 @@ test("skips the trail read for top-level pages and reflects ancestor renames and
 
   const nestedHtml = await renderTrail("/who-we-are/ministry/team", "Team");
   expect(trailRequests).toEqual(["/who-we-are/ministry/team"]);
+  expect(nestedHtml).toContain('id="release-trail"');
   expect(nestedHtml).toContain('aria-label="Breadcrumb"');
   expect(nestedHtml).toContain('href="/who-we-are"');
   expect(nestedHtml).toContain("Who we are");

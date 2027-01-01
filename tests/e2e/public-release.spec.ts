@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import nodePath from "node:path";
 import { pageVideo, prose } from "../fixtures/existing-page-text";
+import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
@@ -2627,6 +2628,52 @@ test.describe("without scripts", () => {
       });
     });
   }
+
+  test("the line of links stands above the page it leads to", async ({
+    page,
+  }, info) => {
+    const rootPath = `/plain-trail-${randomUUID().slice(0, 8)}`;
+    const leafPath = `${rootPath}/team`;
+
+    for (const [path, title] of [
+      [rootPath, "About us"],
+      [leafPath, "Our team"],
+    ] as const) {
+      await insertRelease(db, world, {
+        tenant: world.tenant,
+        site: world.site,
+        kind: "page",
+        path,
+        reach: "listed",
+        body: pageBody({ title, path, blocks: [] }),
+      });
+    }
+
+    await page.goto(at(leafPath));
+    const trail = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(trail.getByText("Our team")).toBeVisible();
+    await expect(page.getByRole("main")).toMatchAriaSnapshot(`
+      - navigation "Breadcrumb"
+      - article:
+        - heading "Our team" [level=1]
+    `);
+    const above = await trail.boundingBox();
+
+    const title = await page
+      .getByRole("heading", { level: 1, name: "Our team" })
+      .boundingBox();
+
+    assert.ok(above && title);
+    expect(above.y + above.height).toBeLessThanOrEqual(title.y);
+    await page.screenshot({
+      path: info.outputPath("trail-without-scripts.png"),
+      fullPage: true,
+    });
+    await trail.getByRole("link", { name: "About us" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "About us" }),
+    ).toBeVisible();
+  });
 });
 
 test("nested public pages render a live breadcrumb trail, reflect renames and withdrawals, and avoid layout shift", async ({
