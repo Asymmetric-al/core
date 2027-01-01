@@ -45,8 +45,8 @@ export function withRole(url: string, role: string) {
 
 export type CmsStack = Awaited<ReturnType<typeof bootCmsStack>>;
 
-export async function bootCmsStack() {
-  vi.stubEnv("PAYLOAD_DATABASE_URI", withRole(ADMIN_URL, "cms_runtime"));
+export async function bootCmsStack(databaseUrl = ADMIN_URL, key = "default") {
+  vi.stubEnv("PAYLOAD_DATABASE_URI", withRole(databaseUrl, "cms_runtime"));
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
   vi.stubEnv("RESEND_API_KEY", undefined);
   vi.stubEnv("E2E_AUTH_BYPASS", "true");
@@ -63,7 +63,11 @@ export async function bootCmsStack() {
   const { default: config } =
     await import("../../../../apps/admin/payload.config");
 
-  const payload = await payloadModule.getPayload({ config, importMap: {} });
+  const payload = await payloadModule.getPayload({
+    config,
+    key,
+    importMap: {},
+  });
 
   const service = {
     ...(await import("../../../../apps/admin/src/cms/ports/service-port")),
@@ -87,11 +91,11 @@ export async function bootCmsStack() {
     await import("../../../../apps/admin/src/cms/web-studio-tenant-cookie");
 
   const owner = new Client({
-    connectionString: withRole(ADMIN_URL, "cms_owner"),
+    connectionString: withRole(databaseUrl, "cms_owner"),
   });
 
   await owner.connect();
-  const admin = new Client({ connectionString: ADMIN_URL });
+  const admin = new Client({ connectionString: databaseUrl });
   await admin.connect();
 
   const created: [string, string][] = [];

@@ -200,7 +200,10 @@ generation compiler and head in 2.5 and 2.6 are the later target.
         `tests/unit/acceptance/issue-2679`) verify byte-for-byte invariance across `cms.pages`, `cms._pages_v`,
         `cms.navigation`, `public.publish_intents`, `public.site_releases`,
         `public.site_release_heads`, public serializers and `read_public_release`
-        outputs, plus tenant/site isolation, raw API refusal, five-level depth
+        outputs. The clean baseline suite upgrades existing and CSV-imported
+        Pages and Articles with no placements. All four appear under Unfiled
+        with identical anonymous reader output. The folder suites also cover
+        tenant/site isolation, raw API refusal, five-level depth
         and cycle enforcement, removal failpoint atomicity, 2,000-page /
         300-folder indexed queries, and browser accessibility/mobile proofs
         (`cms-library-folders.spec.ts`). Topics, public search projections and
