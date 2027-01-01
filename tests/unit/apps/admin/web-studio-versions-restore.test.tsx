@@ -18,6 +18,7 @@ import {
   failed,
   held,
   OPENED,
+  SITE,
   openStudioEditor,
   pass,
 } from "./web-studio-payload-editor";
@@ -306,6 +307,62 @@ function columnText(name: string) {
 }
 
 describe("The changes a restore would make", () => {
+  it("looks up the parent titles when only the address part stays the same", async () => {
+    const north = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const south = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+    window.fetch = async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : input,
+        window.location.href,
+      );
+
+      if (
+        url.pathname.endsWith("/pages") &&
+        url.searchParams.get("where[site][equals]") === SITE
+      ) {
+        return Response.json({
+          docs: [
+            { id: north, title: "North" },
+            { id: south, title: "South" },
+          ],
+          hasNextPage: false,
+        });
+      }
+
+      return await network.fetch(input, init);
+    };
+
+    const page = { title: "Camp", slug: "camp", site: SITE };
+
+    await compare(
+      OPENED,
+      { ...page, parentPage: north },
+      { ...page, parentPage: south },
+    );
+    await pass(100);
+    const earlier = columnText("Selected version");
+    const current = columnText("Current draft");
+
+    expect(earlier).toContain("Below North");
+    expect(current).toContain("Below South");
+    expect(earlier).toContain("Address part: camp");
+    expect(current).not.toContain("/camp");
+    expect(document.body.textContent).not.toContain(north);
+    expect(document.body.textContent).not.toContain(south);
+  });
+
+  it("names the parent supplied with an unsaved change", () => {
+    const text = comparePages(
+      { parentPage: { id: DOC, title: "North" } },
+      undefined,
+      { parentPage: { id: VERSION, title: "South" } },
+    );
+
+    expect(text.original).toBe("Below North");
+    expect(text.local).toBe("Below South");
+  });
+
   it("distinguishes different forms and pictures with identical text, without revealing their IDs", async () => {
     const version = (id: string) => ({
       title: "Same",

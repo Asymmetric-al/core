@@ -34,7 +34,11 @@ import {
   loadedSaveKey,
   readLoadedSave,
 } from "../../shell/web-studio-loaded-save";
-import { comparePages, PageColumn, ReferenceGuide } from "./page-comparison";
+import {
+  usePageComparison,
+  PageColumn,
+  ReferenceGuide,
+} from "./page-comparison";
 
 const entry = z.object({
   id: z.guid(),
@@ -262,6 +266,11 @@ function History({ id, version }: { id: string; version: string | undefined }) {
     },
   });
 
+  const text = usePageComparison(
+    query.data?.selected,
+    version ? query.data?.current : null,
+  );
+
   if (query.isPending) {
     return <p role="status">Loading page history…</p>;
   }
@@ -282,8 +291,6 @@ function History({ id, version }: { id: string; version: string | undefined }) {
   const url = `${documentUrl(id)}/versions`;
 
   if (version && selected && chosen) {
-    const text = comparePages(selected, current);
-
     return (
       <>
         <Link className="w-fit text-sm underline underline-offset-4" href={url}>

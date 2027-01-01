@@ -20,10 +20,19 @@ import type {
 } from "../../../../../lib/value-guards";
 import { idOf } from "../../../../cms/tenancy/reference-id";
 import { runDetached } from "../../../../../lib/detached";
+import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
+import type { SitePageSummary } from "../shared/page-tree-model";
+import { useSitePages } from "../shared/use-site-pages";
 
 const pageValue = z.custom<JsonBodyObject>(isJsonBodyRecord);
 
+const parentPage = z.union([
+  z.object({ title: z.string().trim().min(1) }),
+  documentReferenceId,
+]);
+
 const pageText = z.object({
+  parentPage,
   title: z.string().nullish().catch(null),
   slug: z.string().nullish().catch(null),
   articleDate: z.string().nullish().catch(null),
@@ -190,7 +199,11 @@ function words(value: JsonBodyValue, identify: Identify): string {
 
 type PageInput = Data | null | undefined;
 
-function comparisonText(input: PageInput, identify: Identify) {
+function comparisonText(
+  input: PageInput,
+  identify: Identify,
+  pages: readonly SitePageSummary[],
+) {
   const parsed = pageText.safeParse(input);
 
   if (!parsed.success) {
@@ -198,6 +211,21 @@ function comparisonText(input: PageInput, identify: Identify) {
   }
 
   const page = parsed.data;
+  const parent = page.parentPage;
+  let parentTitle = null;
+
+  if (isString(parent)) {
+    const match = pages.find(
+      ({ id }) => id.toLowerCase() === parent.toLowerCase(),
+    );
+
+    parentTitle =
+      match && match.title !== match.id
+        ? match.title
+        : identify("Page", parent);
+  } else {
+    parentTitle = parent?.title;
+  }
 
   const layout = (page.layout ?? []).map((section, index) => {
     const type = isString(section.blockType)
@@ -211,7 +239,8 @@ function comparisonText(input: PageInput, identify: Identify) {
 
   return [
     page.title,
-    page.slug && `/${page.slug}`,
+    parentTitle && `Below ${parentTitle}`,
+    page.slug && `Address part: ${page.slug}`,
     page.articleDate,
     page.summary,
     page.seoDescription && `Search description\n${page.seoDescription}`,
@@ -233,13 +262,14 @@ export function comparePages(
   base: PageInput,
   current: PageInput,
   unsaved?: PageInput,
+  pages: readonly SitePageSummary[] = [],
 ) {
   const references = new Map<string, Map<string, number>>();
   const identify = identifyReferences(references);
-  const original = comparisonText(base, identify);
-  const local = comparisonText(unsaved, identify);
+  const original = comparisonText(base, identify, pages);
+  const local = comparisonText(unsaved, identify, pages);
 
-  const remote = comparisonText(current, identify);
+  const remote = comparisonText(current, identify, pages);
 
   return {
     original,
@@ -247,6 +277,21 @@ export function comparePages(
     local,
     hasReferences: references.size > 0,
   };
+}
+
+export function usePageComparison(
+  base: PageInput,
+  current: PageInput,
+  unsaved?: PageInput,
+) {
+  const needsTitle = [base, current, unsaved].some((page) =>
+    isString(parentPage.parse(page?.parentPage)),
+  );
+
+  const site = documentReferenceId.parse(current?.site ?? base?.site);
+  const pages = useSitePages(needsTitle ? site : null);
+
+  return comparePages(base, current, unsaved, pages.data);
 }
 
 export function ReferenceGuide() {

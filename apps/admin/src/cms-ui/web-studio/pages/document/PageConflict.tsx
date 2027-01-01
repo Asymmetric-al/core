@@ -21,7 +21,11 @@ import {
   readLoadedSave,
 } from "../../shell/web-studio-loaded-save";
 import { readForm, readSavedForm } from "../../shell/web-studio-sent-form";
-import { PageColumn, comparePages, ReferenceGuide } from "./page-comparison";
+import {
+  PageColumn,
+  usePageComparison,
+  ReferenceGuide,
+} from "./page-comparison";
 
 function ConflictColumns({ id }: { id: string }) {
   const [local] = useState(() => {
@@ -63,7 +67,7 @@ function ConflictColumns({ id }: { id: string }) {
     },
   });
 
-  const text = comparePages(local.original, current.data, local.unsaved);
+  const text = usePageComparison(local.original, current.data, local.unsaved);
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-3">
