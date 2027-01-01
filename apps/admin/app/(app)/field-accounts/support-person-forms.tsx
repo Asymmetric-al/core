@@ -1,5 +1,6 @@
 "use client";
 
+import { isIdentityProtected } from "@asym/api/admin/workers/envelopes";
 import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -93,15 +94,10 @@ interface FormProps {
 const REASONS = supportAssociationEndReasonSchema.options;
 const MAY_BE_SAVED = "It may have been saved";
 
-const NAMED_LEVELS = new Set<Worker["securityLevel"]>([
-  "standard",
-  "sensitive",
-]);
-
 function listedName({ displayName, publicAlias, securityLevel }: Worker) {
-  return NAMED_LEVELS.has(securityLevel)
-    ? displayName
-    : publicAlias?.trim() || "Name withheld";
+  return isIdentityProtected(securityLevel)
+    ? publicAlias?.trim() || "Name withheld"
+    : displayName;
 }
 
 type Attempt = { content: string; commandId: string; sentAt: number };

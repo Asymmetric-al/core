@@ -84,7 +84,7 @@ export function isSoleEntryAllowlisted(relativePath) {
   return SOLE_ENTRY_ALLOWLIST.includes(normalizeRepoPath(relativePath));
 }
 
-function propertyNameText(name) {
+export function propertyNameText(name) {
   if (ts.isComputedPropertyName(name)) {
     return ts.isStringLiteralLike(name.expression)
       ? name.expression.text
@@ -98,7 +98,7 @@ function propertyNameText(name) {
     : null;
 }
 
-function accessedProperty(expression) {
+export function accessedProperty(expression) {
   if (ts.isPropertyAccessExpression(expression)) {
     return { receiver: expression.expression, name: expression.name.text };
   }
@@ -907,7 +907,7 @@ function resolveWorkspaceImport(specifier, availableFiles) {
   }
 }
 
-function resolveReachableImport(importer, specifier, availableFiles) {
+export function resolveReachableImport(importer, specifier, availableFiles) {
   if (specifier.startsWith("@asym/")) {
     const [, workspace, ...rest] = specifier.split("/");
     const root = `packages/${workspace}`;
@@ -1137,7 +1137,7 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
   ];
 }
 
-function listReachableSourceFiles() {
+export function listReachableSourceFiles() {
   const result = spawnSync(
     "git",
     ["ls-files", "--", "apps/admin", "apps/donor", "packages"],

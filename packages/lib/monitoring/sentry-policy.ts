@@ -5,6 +5,8 @@ import {
 import { appPathname, withAppBasePath } from "@asym/database/app-base-path";
 import { withStaticSpan } from "@sentry/nextjs";
 
+import { isLockedRoomKey } from "../locked-room";
+
 import type { init, replayIntegration } from "@sentry/nextjs";
 
 type SentryOptions = Parameters<typeof init>[0];
@@ -255,6 +257,84 @@ function scrubQueryFields({
   }
 }
 
+function filterLockedRoomKey({
+  node,
+  key,
+  descriptor: { configurable, enumerable },
+}: {
+  node: object;
+  key: string;
+  descriptor: PropertyDescriptor;
+}): void {
+  Reflect.defineProperty(
+    node,
+    key,
+    configurable
+      ? { value: "[Filtered]", enumerable, configurable, writable: true }
+      : { value: "[Filtered]" },
+  );
+}
+
+export function redactLockedRoomTelemetry<T>(value: T): T {
+  const safe = { value };
+  const copies = new Map<object, object>();
+
+  const pending: { source: object; copy: object }[] = [
+    { source: { value }, copy: safe },
+  ];
+
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const { source, copy } = next;
+
+    for (const key of Object.getOwnPropertyNames(source)) {
+      const descriptor = Object.getOwnPropertyDescriptor(source, key);
+
+      if (!descriptor) {
+        continue;
+      }
+
+      if (isLockedRoomKey(key)) {
+        filterLockedRoomKey({
+          node: copy,
+          key,
+          descriptor: { ...descriptor, configurable: true },
+        });
+        continue;
+      }
+
+      const item: unknown = descriptor.value;
+
+      if (
+        isNonNullObject(item) &&
+        Object.getOwnPropertyNames(item).length > 0
+      ) {
+        let itemCopy = copies.get(item);
+
+        if (!itemCopy) {
+          const proto: unknown = Object.getPrototypeOf(item);
+          itemCopy = Array.isArray(item) ? [] : {};
+
+          if (!Array.isArray(item)) {
+            Object.setPrototypeOf(
+              itemCopy,
+              isNonNullObject(proto) ? proto : null,
+            );
+          }
+
+          copies.set(item, itemCopy);
+          pending.push({ source: item, copy: itemCopy });
+        }
+
+        descriptor.value = itemCopy;
+      }
+
+      Reflect.defineProperty(copy, key, descriptor);
+    }
+  }
+
+  return safe.value;
+}
+
 export function scrubInviteFragmentsDeep<T extends object>(
   value: T,
   depth = 0,
@@ -299,6 +379,11 @@ export function scrubInviteFragmentsDeep<T extends object>(
 
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
+
+        if (descriptor && isLockedRoomKey(key)) {
+          filterLockedRoomKey({ node: current.node, key, descriptor });
+          continue;
+        }
 
         if (!descriptor || !("value" in descriptor)) {
           continue;

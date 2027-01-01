@@ -1,3 +1,4 @@
+import { parseSecurityScope, securityRestriction } from "./security-scope";
 import {
   dataObject,
   fieldKey,
@@ -95,6 +96,16 @@ export function subtract(
     !["open", "settled", "locked"].includes(scope.state.value)
   ) {
     return false;
+  }
+
+  const security = securityRestriction(scope.security, auth.binding);
+
+  if (security.refuse) {
+    return false;
+  }
+
+  for (const key of security.removeFields) {
+    removed.add(key);
   }
 
   const facts = Object.freeze({ row, binding: auth.binding });
@@ -341,6 +352,10 @@ export function scopeSnapshot(
 
   const state = parseStateScope(snapshotValue(ownScopeField(scope, "state")));
 
+  const security = Object.hasOwn(scope, "security")
+    ? parseSecurityScope(snapshotValue(ownScopeField(scope, "security")))
+    : undefined;
+
   const rawPredicates = ownScopeField(scope, "predicates");
 
   if (
@@ -351,12 +366,13 @@ export function scopeSnapshot(
     !anonymity ||
     !flags ||
     !state ||
+    security === null ||
     !isValidPredicateList(rawPredicates)
   ) {
     return undefined;
   }
 
-  return Object.freeze({
+  const snapshot = {
     binding,
     legalEntity,
     ownership,
@@ -365,5 +381,7 @@ export function scopeSnapshot(
     flags,
     state,
     predicates: Object.freeze([...rawPredicates]),
-  });
+  };
+
+  return Object.freeze(security ? { ...snapshot, security } : snapshot);
 }
