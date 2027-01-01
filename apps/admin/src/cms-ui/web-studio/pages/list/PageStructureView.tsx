@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
+import { focusIsLost, useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { useConfig } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -675,7 +676,12 @@ export function PageStructureWorkspace() {
   const [movingPage, setMovingPage] = useState<SitePageSummary | null>(null);
   const [moveChosenParent, setMoveChosenParent] = useState<string | null>(null);
   const [moveNotice, setMoveNotice] = useState<MovePageResult | null>(null);
-  const [reorderError, setReorderError] = useState<string | null>(null);
+
+  const [reorderError, setReorderError] = useState<{
+    siteId: string;
+    message: string;
+  } | null>(null);
+
   const [reordering, setReordering] = useState(false);
   const [expanded, setExpanded] = useState<Set<string> | null>(null);
 
@@ -685,12 +691,14 @@ export function PageStructureWorkspace() {
 
   const [visibleNodes, setVisibleNodes] = useState<readonly PageTreeNode[]>([]);
 
-  const [pendingFocus, setPendingFocus] = useState<{
-    pageId: string;
-    expectedParent: string | null;
-  } | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<
+    | { pageId: string; expectedParent: string | null }
+    | { pageId: string; siteId: string; refusedFrom: HTMLButtonElement | null }
+    | null
+  >(null);
 
   const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
+  const loadErrorRef = useRef<HTMLDivElement>(null);
   const reorderErrorRef = useRef<HTMLDivElement>(null);
   const structureRef = useRef<HTMLDivElement>(null);
   const moveNoticeRef = useRef<HTMLDivElement>(null);
@@ -706,7 +714,21 @@ export function PageStructureWorkspace() {
   const sitePages = useSitePages(activeSiteId);
   const siteOrders = useSitePageOrders(activeSiteId);
 
+  if (reorderError && reorderError.siteId !== activeSiteId) {
+    setReorderError(null);
+  }
+
+  const { failureView, ...reload } = useLoadRetry({
+    error: sitePages.error ?? siteOrders.error,
+    loading: sites.isFetching || sitePages.isFetching || siteOrders.isFetching,
+    onRetry: () =>
+      Promise.all([sites.refetch(), sitePages.refetch(), siteOrders.refetch()]),
+    landing: () => structureRef.current,
+    resetKey: activeSiteId,
+  });
+
   const orderReady =
+    !sitePages.isFetching &&
     !siteOrders.isPending &&
     !siteOrders.isError &&
     !siteOrders.isFetching &&
@@ -749,39 +771,60 @@ export function PageStructureWorkspace() {
 
   const publication = usePagePublication(publicationRows);
 
-  function restoreTriggerFocus(pageId: string | null, fallback = structureRef) {
+  function restoreTriggerFocus(pageId: string | null) {
     if (!pageId) {
       return;
     }
 
     requestAnimationFrame(() => {
-      (actionTriggers.current.get(pageId) ?? fallback.current)?.focus();
+      (actionTriggers.current.get(pageId) ?? structureRef.current)?.focus();
     });
   }
 
-  const isPendingRowAtDestination =
+  const focusTargetReady =
     pendingFocus !== null &&
-    visibleNodes.some(
-      (node) =>
-        node.id === pendingFocus.pageId &&
-        (node.parentPage?.trim().toLowerCase() ?? null) ===
-          pendingFocus.expectedParent,
-    );
+    ("refusedFrom" in pendingFocus ||
+      visibleNodes.some(
+        (node) =>
+          node.id === pendingFocus.pageId &&
+          (node.parentPage?.trim().toLowerCase() ?? null) ===
+            pendingFocus.expectedParent,
+      ));
 
   useEffect(() => {
     if (
-      movingPage !== null ||
       !pendingFocus ||
       sitePages.isFetching ||
-      !isPendingRowAtDestination
+      siteOrders.isFetching ||
+      !focusTargetReady
     ) {
       return () => undefined;
     }
 
     const frame = requestAnimationFrame(() => {
+      if (
+        movingPage !== null ||
+        document.querySelector(
+          '[data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])',
+        )
+      ) {
+        setPendingFocus(null);
+
+        return;
+      }
+
       const target = actionTriggers.current.get(pendingFocus.pageId);
 
-      if (target) {
+      if ("refusedFrom" in pendingFocus) {
+        if (
+          pendingFocus.siteId === activeSiteId &&
+          (focusIsLost() || document.activeElement === pendingFocus.refusedFrom)
+        ) {
+          (loadErrorRef.current ?? target ?? reorderErrorRef.current)?.focus();
+        }
+
+        setPendingFocus(null);
+      } else if (target) {
         target.focus();
         setPendingFocus(null);
       }
@@ -789,9 +832,11 @@ export function PageStructureWorkspace() {
 
     return () => cancelAnimationFrame(frame);
   }, [
-    isPendingRowAtDestination,
+    activeSiteId,
+    focusTargetReady,
     movingPage,
     pendingFocus,
+    siteOrders.isFetching,
     sitePages.isFetching,
   ]);
 
@@ -811,6 +856,7 @@ export function PageStructureWorkspace() {
       return;
     }
 
+    const refusedFrom = actionTriggers.current.get(page.id) ?? null;
     setReordering(true);
     setReorderError(null);
 
@@ -833,9 +879,11 @@ export function PageStructureWorkspace() {
       ).catch(() => null);
 
       if (!response) {
-        setReorderError(
-          "Couldn’t save the new order. Check your connection and try again.",
-        );
+        setReorderError({
+          siteId: activeSiteId,
+          message:
+            "Couldn’t save the new order. Check your connection and try again.",
+        });
 
         return;
       }
@@ -845,13 +893,18 @@ export function PageStructureWorkspace() {
       ).data;
 
       if (!response.ok) {
-        setReorderError(
-          parsed?.error ?? "Couldn’t save the new order. Try again.",
-        );
+        setReorderError({
+          siteId: activeSiteId,
+          message: parsed?.error ?? "Couldn’t save the new order. Try again.",
+        });
 
         if (response.status === 409) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
-          restoreTriggerFocus(page.id, reorderErrorRef);
+          setPendingFocus({
+            pageId: page.id,
+            siteId: activeSiteId,
+            refusedFrom,
+          });
         }
 
         return;
@@ -880,6 +933,7 @@ export function PageStructureWorkspace() {
 
   async function handleMoved(result: MovePageResult) {
     setMovingPage(null);
+    setReorderError(null);
     setMoveNotice(result);
     announceAction(result.message);
 
@@ -968,27 +1022,25 @@ export function PageStructureWorkspace() {
     );
   }
 
-  if (sitePages.isPending || siteOrders.isPending) {
+  if (!reload.error && (sitePages.isPending || siteOrders.isPending)) {
     return <StructureNotice loading>Loading page structure…</StructureNotice>;
   }
 
-  if (sitePages.isError || siteOrders.isError) {
+  if (reload.error) {
     return (
-      <Alert variant="destructive">
-        <AlertDescription>
+      <Alert variant="destructive" ref={loadErrorRef} tabIndex={-1}>
+        <AlertDescription ref={failureView}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>Couldn’t load the page structure.</span>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => {
-                runDetached(sites.refetch());
-                runDetached(sitePages.refetch());
-                runDetached(siteOrders.refetch());
-              }}
+              onClick={reload.retry}
+              disabled={reload.retrying}
+              focusableWhenDisabled
             >
-              Try again
+              {reload.retrying ? "Loading…" : "Try again"}
             </Button>
           </div>
         </AlertDescription>
@@ -1073,7 +1125,7 @@ export function PageStructureWorkspace() {
       ) : null}
       {reorderError ? (
         <Alert ref={reorderErrorRef} tabIndex={-1} variant="destructive">
-          <AlertDescription>{reorderError}</AlertDescription>
+          <AlertDescription>{reorderError.message}</AlertDescription>
         </Alert>
       ) : null}
       <PagePublicationContext value={publication}>

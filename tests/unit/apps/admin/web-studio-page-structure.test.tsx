@@ -561,6 +561,194 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
+  const conflict = "Somebody else changed these pages.";
+
+  async function openActions(title: string) {
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Actions for ${title}` }),
+    );
+
+    return within(await screen.findByRole("menu"));
+  }
+
+  async function renderWithPageReload() {
+    const reload = Promise.withResolvers<Response>();
+    let reads = 0;
+    let pages = PAGES;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({
+          sites: [
+            { id: "main", label: "Main" },
+            { id: "other", label: "Other" },
+          ],
+        });
+      }
+
+      if (url.includes("/pages?")) {
+        reads += 1;
+
+        if (reads === 2) {
+          return await reload.promise;
+        }
+
+        return Response.json({
+          docs: url.includes("=other")
+            ? [{ id: "new", title: "Another page" }]
+            : pages,
+          hasNextPage: false,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        return Response.json({
+          docs: pages.map(({ id }, position) => ({ id, page: id, position })),
+          hasNextPage: false,
+        });
+      }
+
+      if (url.includes("/web-studio/page-order")) {
+        return Response.json({ error: conflict }, { status: 409 });
+      }
+
+      if (init?.method === "PATCH") {
+        const moved = { ...TEAM_PAGE, parentPage: "p-who" };
+        pages = pages.map((page) => (page.id === moved.id ? moved : page));
+
+        return Response.json({ doc: moved });
+      }
+
+      return Response.json({ states: {}, visibility: {}, paths: {} });
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const { container } = await renderWorkspace(client);
+
+    return {
+      container,
+      reload,
+      async finish() {
+        reload.resolve(Response.json({ docs: pages, hasNextPage: false }));
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        });
+      },
+    };
+  }
+
+  async function refuseReorder() {
+    const pending = await renderWithPageReload();
+    const actions = await openActions("Who we are");
+    fireEvent.click(actions.getByRole("menuitem", { name: "Move up" }));
+    await screen.findByText(conflict);
+
+    return pending;
+  }
+
+  async function moveTeam() {
+    const menu = await openActions("Team");
+    fireEvent.click(menu.getByRole("menuitem", { name: "Move page…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: /New parent page/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Who we are/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
+    await screen.findByRole("region", { name: "Move result" });
+  }
+
+  it.each(["dialog", "menu", "another row"])(
+    "preserves focus during a refused order reload in %s",
+    async (place) => {
+      const pending = await refuseReorder();
+      let target = screen.getByRole("button", { name: "Actions for About" });
+
+      if (place !== "another row") {
+        const menu = await openActions("About");
+        target = menu.getByRole("menuitem", { name: "Move page…" });
+
+        if (place === "dialog") {
+          fireEvent.click(target);
+          target = within(await screen.findByRole("dialog")).getByRole(
+            "button",
+            { name: "Cancel" },
+          );
+        }
+      }
+
+      target.focus();
+      expect(document.activeElement).toBe(target);
+      await pending.finish();
+      expect(document.activeElement).toBe(target);
+    },
+  );
+
+  it("focuses the load error after a refused order and the structure on recovery", async () => {
+    const { reload, container } = await refuseReorder();
+    reload.resolve(Response.json({}, { status: 500 }));
+    await screen.findByText("Couldn’t load the page structure.");
+    const error = within(container).getByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(error));
+
+    const retry = within(error).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+
+    const structure = await screen.findByRole("group", {
+      name: "Page structure",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(structure));
+  });
+
+  it("waits for the page list after moving a page before allowing another reorder", async () => {
+    const pending = await renderWithPageReload();
+    await moveTeam();
+    const menu = await openActions("About");
+
+    for (const name of ["Move up", "Move down"]) {
+      expect(
+        menu.getByRole("menuitem", { name }).getAttribute("aria-disabled"),
+      ).toBe("true");
+    }
+
+    await pending.finish();
+
+    for (const name of ["Move up", "Move down"]) {
+      expect(
+        menu.getByRole("menuitem", { name }).getAttribute("aria-disabled"),
+      ).not.toBe("true");
+    }
+  });
+
+  it("clears a refused order when changing websites", async () => {
+    const pending = await refuseReorder();
+    await pending.finish();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Site/ }), {
+      key: "ArrowDown",
+      keyCode: 40,
+    });
+    const option = await screen.findByRole("option", { name: "Other" });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    await screen.findByText("Another page");
+    expect(screen.queryByText(conflict)).toBeNull();
+  });
+
+  it("clears a refused order after a successful move to another parent", async () => {
+    const pending = await refuseReorder();
+    await pending.finish();
+    await moveTeam();
+    expect(screen.queryByText(conflict)).toBeNull();
+  });
+
   it("expands all ancestors to a closed third-level destination, announces once, and restores focus to the moved row", async () => {
     const siteId = "11111111-1111-4111-8111-111111111111";
     const l1Id = "22222222-2222-4222-8222-222222222221";
