@@ -241,6 +241,24 @@ export function selectAssignment(
   return { ok: true, assignment: sole, selection: "sole" };
 }
 
+export type DonorAssignmentsResult =
+  | { readonly ok: true; readonly assignments: readonly ActiveAssignment[] }
+  | { readonly ok: false; readonly reason: "no_assignment" | "ambiguous" };
+
+export function donorAssignmentPerOrganization(
+  assignments: readonly ActiveAssignment[],
+): DonorAssignmentsResult {
+  const donors = assignments.filter((a) => a.membershipRole === "donor");
+
+  if (donors.length === 0) {
+    return { ok: false, reason: "no_assignment" };
+  }
+
+  return new Set(donors.map((a) => a.tenantId)).size === donors.length
+    ? { ok: true, assignments: donors }
+    : { ok: false, reason: "ambiguous" };
+}
+
 export async function resolveActiveAssignment(
   input: ResolveAssignmentInput,
   reader: AssignmentReader,
