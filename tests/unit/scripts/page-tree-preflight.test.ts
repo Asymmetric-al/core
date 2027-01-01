@@ -547,3 +547,30 @@ test("a withdrawn page may keep its last address but cannot return to one it lef
   expect(inspect("/welcome").exitCode).toBe(0);
   expect(inspect("/new").exitCode).toBe(0);
 });
+
+test("lists past releases in other languages only for known websites and stops for live ones", () => {
+  const release = {
+    ...draft,
+    kind: "release",
+    locale: "de",
+    source: "translation",
+  };
+
+  const inspect = (known: boolean, live: boolean) =>
+    reconcilePageTree({
+      ...inventory,
+      claims: [draft, { ...release, known, live }],
+      total: 2,
+    });
+
+  const past = inspect(true, false);
+  expect(past.exitCode).toBe(0);
+  expect(past.unassigned).toEqual([
+    expect.objectContaining({
+      source: "translation",
+      reason: "past release in another language",
+    }),
+  ]);
+  expect(inspect(true, true).exitCode).toBe(1);
+  expect(inspect(false, false).exitCode).toBe(1);
+});

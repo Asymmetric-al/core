@@ -197,6 +197,12 @@ function classifyRoute(row, route) {
 }
 
 function routeDisposition(row, routes, existingPages) {
+  const past = row.kind === "release" && !row.live;
+
+  if (past && row.known && row.locale !== "en") {
+    return unassigned("past release in another language");
+  }
+
   if (!row.known || row.locale !== "en" || row.issue) {
     return quarantine(row.issue ?? "unknown site or locale");
   }
@@ -211,7 +217,6 @@ function routeDisposition(row, routes, existingPages) {
     return retired("superseded stored spelling");
   }
 
-  const past = row.kind === "release" && !row.live;
   const invalid = past ? unassigned : quarantine;
 
   if (!validPath(row.path, row.kind === "draft")) {
