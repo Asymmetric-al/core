@@ -53,6 +53,12 @@ const NUMBERS_IN_SQL: [BudgetName, string, RegExp, number?][] = [
     /octet_length\(p_slug\) > (\d+)/,
   ],
   [
+    "menu.olderPrimaryItems",
+    "public.web_studio_menu_preview",
+    /\{items,(\d+)\}/,
+  ],
+  ["menu.groupLinks", "public.web_studio_menu_preview", /\.items\[(\d+)\]/],
+  [
     "picture.uploadBytes",
     "tenant_guard.start_media_upload",
     /p_byte_size > (\d+)/,

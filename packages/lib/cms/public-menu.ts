@@ -196,7 +196,7 @@ export function checkMenu(
       path: "items",
       message:
         limit === MAX_MENU_ITEMS
-          ? "A menu shows at most 12 links. Remove some."
+          ? `A menu shows at most ${MAX_MENU_ITEMS} links. Remove some.`
           : `Keep up to ${limit} items at the top of this menu.`,
     });
   }
