@@ -761,6 +761,8 @@ const runtimeEnv: { reason: string; names: string[] }[] = [
       "PAYOUTS_*",
       "PDF_STUDIO_*",
       "RECEIPT_FILE_RENDERING_ENABLED",
+      "REPLY_CHECK_SENDING_ENABLED",
+      "RESEND_RECEIVING_ENABLED",
       "SETTLEMENT_EVIDENCE_ENABLED",
       "CRM_DUPLICATE_SCAN_ENABLED",
       "STRIPE_*",

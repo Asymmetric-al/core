@@ -85,6 +85,7 @@ export function dispatchTransport(
                 "record_workflow_dispatch_outcome",
                 "mail_inbound_store",
                 "mail_delivery_apply_event",
+                "mail_receiving_read_key",
                 "mark_tenant_email_settings_inbound_proven",
                 "inbound_email_dispatch_state",
                 "inbound_email_record_dispatch_body",

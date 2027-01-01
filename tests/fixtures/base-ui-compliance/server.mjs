@@ -367,6 +367,10 @@ await build({
         repositoryRoot,
         "apps/donor/lib/donor-display.ts",
       ),
+      "@/lib/value-guards": path.resolve(
+        repositoryRoot,
+        "apps/admin/lib/value-guards",
+      ),
       "@": path.resolve(repositoryRoot, "packages/ui"),
     },
     dedupe: ["react", "react-dom"],
@@ -400,6 +404,7 @@ await build({
         ),
         adminShell: path.resolve(fixtureDirectory, "admin-shell.html"),
         reports: path.resolve(fixtureDirectory, "reports.html"),
+        receivingMail: path.resolve(fixtureDirectory, "receiving-mail.html"),
       },
       onwarn(warning, warn) {
         // Every imported component runs in this client-only fixture. The bundler can

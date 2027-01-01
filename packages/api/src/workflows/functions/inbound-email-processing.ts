@@ -19,10 +19,13 @@ import {
   routeReadyInboundEmail,
 } from "../adapters/inbound-email";
 import type { InboundProviderClient } from "../adapters/inbound-email";
+import { receivedFiles, retrieveReceivedMail } from "../adapters/received-mail";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { parseWorkflowEnvelopeOrThrow } from "../envelope-guard";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
 import { inngest } from "../inngest/client";
+
+const RETRIES = 4;
 
 const NON_RETRIABLE_LOAD_ERRORS = new Set([
   "inbound_email_not_found",
@@ -100,7 +103,7 @@ export function createInboundEmailProcessing(deps?: {
     {
       id: "inbound-email-processing",
       triggers: [{ event: EMAIL_INBOUND_PROCESS_EVENT }],
-      retries: 4,
+      retries: RETRIES,
       concurrency: [{ key: "event.data.tenantId", limit: 3 }],
       throttle: { limit: 8, period: "1s" },
       onFailure: async ({ event, error }) => {
@@ -128,7 +131,7 @@ export function createInboundEmailProcessing(deps?: {
         );
       },
     },
-    async ({ event, step }) => {
+    async ({ event, step, attempt }) => {
       const envelope = parseWorkflowEnvelopeOrThrow(event.data);
 
       const target = {
@@ -138,12 +141,16 @@ export function createInboundEmailProcessing(deps?: {
         attachmentRetry: envelope.context?.retryKind === "attachments",
       };
 
-      const endHeldRun = async () => {
+      const endAttachmentRetry = async () => {
         if (target.attachmentRetry) {
           await step.run("end-held-attachment-retry", () =>
             endUnfinishedAttachmentRetry(getWorkflowAdminClient(), target),
           );
         }
+      };
+
+      const endHeldRun = async () => {
+        await endAttachmentRetry();
 
         return { held: true as const };
       };
@@ -193,17 +200,17 @@ export function createInboundEmailProcessing(deps?: {
           return { held: true as const };
         }
 
-        const result = await retrieveInboundBody(
-          client,
-          providerFor("body"),
-          target,
-        );
+        const result =
+          (await retrieveReceivedMail(client, target, attempt >= RETRIES)) ??
+          (await retrieveInboundBody(client, providerFor("body"), target));
 
-        if (result.status === "superseded") {
+        if ("status" in result && result.status === "superseded") {
           return { superseded: true as const };
         }
 
-        return result.status === "held" ? { held: true as const } : result;
+        return "status" in result && result.status === "held"
+          ? { held: true as const }
+          : result;
       });
 
       if ("superseded" in body && !target.attachmentRetry) {
@@ -212,6 +219,12 @@ export function createInboundEmailProcessing(deps?: {
 
       if ("held" in body) {
         return await endHeldRun();
+      }
+
+      if ("ended" in body) {
+        await endAttachmentRetry();
+
+        return body;
       }
 
       const attachments = await step.run(
@@ -229,11 +242,11 @@ export function createInboundEmailProcessing(deps?: {
 
           const result = await listInboundAttachments(
             client,
-            providerFor("attachments"),
+            receivedFiles(client, target, providerFor("attachments")),
             target,
           );
 
-          if (result.status === "superseded") {
+          if ("status" in result && result.status === "superseded") {
             return { superseded: true as const };
           }
 
@@ -269,7 +282,7 @@ export function createInboundEmailProcessing(deps?: {
             getWorkflowAdminClient,
           );
 
-          if (result.status === "superseded") {
+          if ("status" in result && result.status === "superseded") {
             return { superseded: true as const };
           }
 

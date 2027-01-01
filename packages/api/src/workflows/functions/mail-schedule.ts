@@ -48,7 +48,7 @@ export async function runMailParts<Receipts extends object, Replies>(parts: {
 async function runWithAdminClient() {
   const client = mailScheduleClient();
 
-  return await runMailParts({
+  const mail = await runMailParts({
     receipts: () =>
       runMailPart({
         supabaseAdmin: client,
@@ -56,6 +56,12 @@ async function runWithAdminClient() {
       }),
     supportReplies: () => retryFrozenMail(client, "support_reply"),
   });
+
+  return {
+    ...mail,
+    replyMailboxChecks: await retryFrozenMail(client, "reply_mailbox_check"),
+    replyRouteChecks: await retryFrozenMail(client, "reply_route_check"),
+  };
 }
 
 type MailScheduleResult =

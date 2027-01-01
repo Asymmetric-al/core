@@ -20159,6 +20159,15 @@ export type Database = {
         Args: { p_selector: string | null; p_verifier: string | null };
         Returns: Json;
       };
+      accept_reply_route_check: {
+        Args: {
+          p_check_id: string | null;
+          p_monitored_by: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       account_claim_status: {
         Args: { p_tenant_id: string };
         Returns: {
@@ -21720,6 +21729,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_reply_mailbox_check: {
+        Args: { p_check_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       confirm_worker_security_level: {
         Args: {
           p_expected_level: string | null;
@@ -22831,6 +22844,10 @@ export type Database = {
         Args: { p_file_id: string | null; p_reason: string | null };
         Returns: Json;
       };
+      disconnect_tenant_email_after_review: {
+        Args: { p_impact: Json | null; p_tenant_id: string };
+        Returns: Json;
+      };
       disconnect_tenant_email_settings: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -23919,6 +23936,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      issue_reply_mailbox_check: {
+        Args: {
+          p_check_id: string | null;
+          p_code_digest: string | null;
+          p_expected_tenant_id: string;
+          p_frozen: Json | null;
+          p_key_id: string | null;
+        };
+        Returns: Json;
+      };
+      issue_reply_route_check: {
+        Args: {
+          p_check_id: string | null;
+          p_expected_tenant_id: string;
+          p_frozen: Json | null;
+        };
+        Returns: Json;
+      };
       issue_sign_in: {
         Args: {
           p_code_digest: string | null;
@@ -24250,6 +24285,161 @@ export type Database = {
       mail_receipt_donation_refunded: {
         Args: { p_record_id: string | null };
         Returns: boolean;
+      };
+      mail_receiving_apply_event: {
+        Args: {
+          p_environment: string | null;
+          p_event: Json | null;
+          p_expected_tenant_id: string;
+          p_secret_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_change: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_change: string | null;
+          p_domain?: string | null;
+          p_environment: string | null;
+          p_impact?: Json | null;
+          p_membership_id: string | null;
+          p_revision: number | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_check_context: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_environment: string | null;
+          p_membership_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_domain_context: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_environment: string | null;
+          p_membership_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_door: {
+        Args: { p_environment: string | null; p_route_id: string | null };
+        Returns: Json;
+      };
+      mail_receiving_due: {
+        Args: { p_environment: string | null; p_limit: number | null };
+        Returns: Json;
+      };
+      mail_receiving_key_known: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_environment: string | null;
+          p_fingerprint: string | null;
+          p_membership_id: string | null;
+        };
+        Returns: string;
+      };
+      mail_receiving_key_refused: {
+        Args: {
+          p_asked_at: string | null;
+          p_environment: string | null;
+          p_expected_tenant_id: string;
+          p_key_id: string | null;
+          p_outcome: string | null;
+        };
+        Returns: boolean;
+      };
+      mail_receiving_note_lookup: {
+        Args: {
+          p_changed_at: string | null;
+          p_expected_tenant_id: string;
+          p_finished: boolean | null;
+          p_generation: number | null;
+          p_next_message: string | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_read_key: {
+        Args: {
+          p_environment: string | null;
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_record_check: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_check: Json | null;
+          p_environment: string | null;
+          p_membership_id: string | null;
+          p_revision: number | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_record_domain: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_check: Json | null;
+          p_environment: string | null;
+          p_membership_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_record_origin: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+          p_key_id: string | null;
+          p_origin: Json | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_refused: {
+        Args: { p_environment: string | null; p_route_id: string | null };
+        Returns: undefined;
+      };
+      mail_receiving_reseal: {
+        Args: {
+          p_expected: string | null;
+          p_id: string | null;
+          p_key_id: string | null;
+          p_sealed: string | null;
+          p_tenant_id: string;
+        };
+        Returns: boolean;
+      };
+      mail_receiving_save_key: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_environment: string | null;
+          p_key: Json | null;
+          p_membership_id: string | null;
+          p_revision: number | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_sealed: {
+        Args: { p_after: string | null; p_limit: number | null };
+        Returns: Json;
+      };
+      mail_receiving_status: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_environment: string | null;
+          p_membership_id: string | null;
+        };
+        Returns: Json;
+      };
+      mail_receiving_store: {
+        Args: {
+          p_environment: string | null;
+          p_expected_tenant_id: string;
+          p_message: Json | null;
+          p_secret_id: string | null;
+        };
+        Returns: Json;
       };
       mail_suppression_key: { Args: { raw: string | null }; Returns: string };
       make_agent: {
@@ -26593,6 +26783,11 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_reply_mailboxes: { Args: { p_tenant_id: string }; Returns: Json };
+      read_reply_route_check: {
+        Args: { p_setup_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_restriction_evidence: {
         Args: {
           p_after_entry_id: string | null;
@@ -27433,6 +27628,25 @@ export type Database = {
       };
       request_recurring_proof: {
         Args: { p_group: string | null; p_tenant: string };
+        Returns: Json;
+      };
+      request_reply_mailbox_check: {
+        Args: {
+          p_address: string | null;
+          p_label: string | null;
+          p_request_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      request_reply_route_check: {
+        Args: {
+          p_generation: number | null;
+          p_request_id: string | null;
+          p_setup_id: string | null;
+          p_tenant_id: string;
+          p_test_mailbox_id: string | null;
+        };
         Returns: Json;
       };
       request_reviewed_gift_change: {
@@ -29628,6 +29842,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      support_resume_route_reviews: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_limit: number | null;
+        };
+        Returns: Json;
+      };
       support_retry_bulk_move: {
         Args: {
           p_batch_operation_id: string | null;
@@ -29849,6 +30072,15 @@ export type Database = {
       trim_sign_in_windows: {
         Args: Record<PropertyKey, never>;
         Returns: number;
+      };
+      try_reply_mailbox_code: {
+        Args: {
+          p_check_id: string | null;
+          p_digests: Json | null;
+          p_expected_tenant_id: string;
+          p_user_id: string | null;
+        };
+        Returns: Json;
       };
       unassigned_support_conversations: {
         Args: {

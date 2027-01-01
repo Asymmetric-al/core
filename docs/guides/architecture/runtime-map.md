@@ -456,6 +456,16 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/email/connect`                                           | Node.js (no `runtime` segment export) | Resend admin integration                                                    |
 | admin      | `/api/email/assets/upload`                                     | Node.js (no `runtime` segment export) | Email Studio asset upload                                                   |
 | admin      | `/api/email/test-send`                                         | Node.js (no `runtime` segment export) | Resend admin integration                                                    |
+| admin      | `/api/email/receiving`                                         | Node.js (no `runtime` segment export) | How an organization's own receiving stands (tenant administrator)           |
+| admin      | `/api/email/receiving/change`                                  | Node.js (no `runtime` segment export) | Pauses, resumes, moves or ends receiving (tenant administrator)             |
+| admin      | `/api/email/receiving/check`                                   | Node.js (no `runtime` segment export) | Asks Resend about the whole receiving connection (administrator)            |
+| admin      | `/api/email/receiving/domains/check`                           | Node.js (no `runtime` segment export) | Asks Resend again about one receiving domain (tenant administrator)         |
+| admin      | `/api/email/receiving/key`                                     | Node.js (no `runtime` segment export) | Stores a receiving key for the next check (tenant administrator)            |
+| admin      | `/api/email/reply-destinations`                                | Node.js (no `runtime` segment export) | Proved mailboxes and the tests of a reply address (`withOperation`)         |
+| admin      | `/api/email/reply-destinations/mailbox-checks`                 | Node.js (no `runtime` segment export) | Mails a code to a mailbox outside Asym, fresh password                      |
+| admin      | `/api/email/reply-destinations/mailbox-checks/[id]/confirm`    | Node.js (no `runtime` segment export) | Takes the code that was mailed, fresh password                              |
+| admin      | `/api/email/reply-destinations/route-checks`                   | Node.js (no `runtime` segment export) | Mails the test message for a public address, fresh password                 |
+| admin      | `/api/email/reply-destinations/route-checks/[id]/accept`       | Node.js (no `runtime` segment export) | Accepts a tested public address, fresh password                             |
 | admin      | `/api/email/templates`                                         | Node.js (no `runtime` segment export) | Email Studio template store                                                 |
 | admin      | `/api/email/templates/[templateId]`                            | Node.js (no `runtime` segment export) | Email Studio template store                                                 |
 | admin      | `/api/email/templates/[templateId]/duplicate`                  | Node.js (no `runtime` segment export) | Email Studio template store                                                 |
@@ -465,6 +475,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/email/templates/[templateId]/versions/[version]/restore` | Node.js (no `runtime` segment export) | Email Studio version restore                                                |
 | admin      | `/api/email/templates/test-send`                               | Node.js (no `runtime` segment export) | Email Studio draft test-send                                                |
 | admin      | `/api/email/webhooks/resend`                                   | Node.js (no `runtime` segment export) | Resend webhook handling                                                     |
+| admin      | `/api/email/webhooks/resend/connection`                        | Node.js (no `runtime` segment export) | Signed calls from an organization's own Resend account                      |
 | admin      | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                                 |
 | admin      | `/api/health/db`                                               | Node.js (no `runtime` segment export) | Database health probe                                                       |
 | admin      | `/api/health/migrations`                                       | Node.js (no `runtime` segment export) | Migration-head check for the release job                                    |

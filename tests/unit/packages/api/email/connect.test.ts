@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import {
@@ -32,6 +33,7 @@ import { callerHeaders } from "../admin/organization-funds-fixture";
 import { mailCaller, mailRequests, sessionRequests } from "./mail-requests";
 import { decryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
 import { z } from "zod";
+import { serverEnv } from "@asym/env";
 import type { validateResendApiKey } from "@asym/email";
 import type { JsonObject } from "@asym/database/types";
 
@@ -60,6 +62,10 @@ const recordVerifiedProviderFactsMock = vi.fn<
 >(async () => {
   throw new Error("Unexpected provider facts");
 });
+
+const KNOWN_KEY_ID = "7d0b4a52-3f0e-4c1c-9d58-0f7a6a3f9c21";
+
+const receivingCommand = vi.fn<(name: string, args: JsonObject) => Response>();
 
 const disconnectTenantEmailSettingsMock = vi.fn<
   (args: JsonObject) => Promise<JsonObject>
@@ -130,10 +136,14 @@ const session = sessionRequests(async (url, request) => {
         return Response.json(settings(saved));
       }
 
-      if (url.pathname === "/rest/v1/rpc/disconnect_tenant_email_settings") {
+      if (
+        url.pathname === "/rest/v1/rpc/disconnect_tenant_email_after_review"
+      ) {
         const saved = await disconnectTenantEmailSettingsMock(args);
 
-        return Response.json(settings({ ...saved, is_connected: false }));
+        return Object.hasOwn(saved, "code")
+          ? Response.json(saved, { status: saved.code === "40001" ? 409 : 404 })
+          : Response.json(settings({ ...saved, is_connected: false }));
       }
     }
 
@@ -149,6 +159,45 @@ const session = sessionRequests(async (url, request) => {
     );
   }
 });
+
+const onlyOtherKeys = (name: string) => {
+  if (name !== "mail_receiving_key_known") {
+    throw new Error(`Unexpected command ${name}`);
+  }
+
+  return Response.json(null);
+};
+
+const callerOrHub: typeof fetch = async (input, init) => {
+  const request = new Request(input, init);
+
+  if (request.headers.get("authorization") === "Bearer fixture") {
+    return await session(request);
+  }
+
+  const [, command] =
+    /^http:\/\/127\.0\.0\.1:54321\/rest\/v1\/rpc\/(\w+)$/u.exec(request.url) ??
+    [];
+
+  if (
+    !command ||
+    request.method !== "POST" ||
+    request.headers.get("authorization") !== "Bearer connection-fixture" ||
+    request.headers.get("apikey") !== "connection-fixture"
+  ) {
+    throw new Error("Unexpected mail hub request");
+  }
+
+  const args = rpcBody.parse(await request.json());
+
+  if (command !== "record_tenant_email_provider_facts") {
+    return receivingCommand(command, args);
+  }
+
+  const row = await recordVerifiedProviderFactsMock(args);
+
+  return Response.json(row ? settings(row) : null);
+};
 
 function settingsRequests() {
   return transport.mock.calls.map(
@@ -196,29 +245,8 @@ describe("api/email/connect", () => {
     vi.useRealTimers();
     vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "connection-fixture");
-    transport.mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-
-      if (request.headers.get("authorization") === "Bearer fixture") {
-        return await session(request);
-      }
-
-      if (
-        request.url !==
-          "http://127.0.0.1:54321/rest/v1/rpc/record_tenant_email_provider_facts" ||
-        request.method !== "POST" ||
-        request.headers.get("authorization") !== "Bearer connection-fixture" ||
-        request.headers.get("apikey") !== "connection-fixture"
-      ) {
-        throw new Error("Unexpected mail hub request");
-      }
-
-      const row = await recordVerifiedProviderFactsMock(
-        rpcBody.parse(await request.json()),
-      );
-
-      return Response.json(row ? settings(row) : null);
-    });
+    transport.mockImplementation(callerOrHub);
+    receivingCommand.mockReset().mockImplementation(onlyOtherKeys);
   });
 
   afterEach(() => {
@@ -377,6 +405,140 @@ describe("api/email/connect", () => {
     },
   );
 
+  describe("beside the receiving connection", () => {
+    const SENDER = {
+      apiKey: "re_live_1234",
+      defaultFromEmail: "from@example.com",
+      defaultFromName: "From Team",
+    };
+
+    const caller = {
+      p_membership_id: mailCaller.assignmentId,
+      p_actor_user_id: mailCaller.userId,
+      p_environment: "local",
+    };
+
+    const commands = () => receivingCommand.mock.calls.map(([name]) => name);
+
+    const receivingSays = (context: () => Response) => {
+      vi.spyOn(serverEnv, "RESEND_RECEIVING_ENABLED", "get").mockReturnValue(
+        true,
+      );
+      receivingCommand.mockImplementation((name) =>
+        name === "mail_receiving_key_known" ? Response.json(null) : context(),
+      );
+    };
+
+    const saves = () => {
+      validateResendApiKeyMock.mockResolvedValueOnce(
+        verifiedResendValidationResult(),
+      );
+      upsertTenantEmailSettingsMock.mockResolvedValueOnce({});
+      recordVerifiedProviderFactsMock.mockResolvedValueOnce({});
+    };
+
+    it.each([SENDER.apiKey, `  ${SENDER.apiKey}\n`])(
+      "refuses the key %j when it reads arriving mail, before Resend is asked",
+      async (apiKey) => {
+        receivingCommand.mockReturnValue(Response.json(KNOWN_KEY_ID));
+
+        const response = await POST(createPostRequest({ ...SENDER, apiKey }));
+
+        const { error } = resendConnectRefusalSchema.parse(
+          await response.json(),
+        );
+
+        expect(response.status).toBe(422);
+        expect(error).toBe(
+          "This key reads arriving mail. Create another key in Resend for sending.",
+        );
+        expect(receivingCommand.mock.calls).toEqual([
+          [
+            "mail_receiving_key_known",
+            {
+              ...caller,
+              p_fingerprint: createHash("sha256")
+                .update(SENDER.apiKey)
+                .digest("hex"),
+            },
+          ],
+        ]);
+        expect(validateResendApiKeyMock).not.toHaveBeenCalled();
+        expect(upsertTenantEmailSettingsMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("saves nothing when nobody can tell which key it is", async () => {
+      receivingCommand.mockReturnValue(
+        Response.json({ code: "XX000", message: "No." }, { status: 500 }),
+      );
+      vi.spyOn(console, "error").mockReturnValue();
+
+      const response = await POST(createPostRequest(SENDER));
+
+      expect(response.status).toBe(500);
+      expect(validateResendApiKeyMock).not.toHaveBeenCalled();
+      expect(upsertTenantEmailSettingsMock).not.toHaveBeenCalled();
+    });
+
+    it("checks receiving again once the sender is saved", async () => {
+      saves();
+      receivingSays(() => {
+        expect(recordVerifiedProviderFactsMock).toHaveBeenCalledOnce();
+
+        return Response.json({ outcome: "no_key" });
+      });
+
+      const response = await POST(createPostRequest(SENDER));
+
+      expect(response.status).toBe(200);
+      expect(receivingCommand.mock.calls.at(-1)).toEqual([
+        "mail_receiving_check_context",
+        caller,
+      ]);
+    });
+
+    it("keeps the saved sender when receiving cannot be checked", async () => {
+      const log = vi.spyOn(console, "error").mockReturnValue();
+      saves();
+      receivingSays(() =>
+        Response.json(
+          { code: "XX000", message: `Not for ${SENDER.apiKey}` },
+          { status: 500 },
+        ),
+      );
+
+      const response = await POST(createPostRequest(SENDER));
+
+      expect(response.status).toBe(200);
+      expect(
+        resendConnectAnswerSchema.parse(await response.json()),
+      ).toMatchObject({ success: true, persisted: true });
+      expect(JSON.stringify(log.mock.calls)).toContain("XX000");
+      expect(JSON.stringify(log.mock.calls)).not.toContain(SENDER.apiKey);
+    });
+
+    it("checks nothing while receiving is switched off", async () => {
+      saves();
+
+      expect((await POST(createPostRequest(SENDER))).status).toBe(200);
+      expect(commands()).toEqual(["mail_receiving_key_known"]);
+    });
+
+    it("checks nothing when the sender could not be saved", async () => {
+      validateResendApiKeyMock.mockResolvedValueOnce(
+        verifiedResendValidationResult(),
+      );
+      upsertTenantEmailSettingsMock.mockRejectedValueOnce(
+        tenantEmailSettingsStorageUnavailableError,
+      );
+      receivingSays(() => Response.json({ outcome: "no_key" }));
+
+      expect((await POST(createPostRequest(SENDER))).status).toBe(200);
+      expect(commands()).toEqual(["mail_receiving_key_known"]);
+    });
+  });
+
   it("hydrates disconnected state when settings do not exist", async () => {
     readTenantEmailSettingsMock.mockResolvedValueOnce(null);
 
@@ -529,10 +691,70 @@ describe("api/email/connect", () => {
     expect(settingsRequests()).toEqual(readOnlySettingsRequests);
   });
 
+  const reviewed = {
+    revision: 6,
+    movedDomains: ["help.example.org"],
+    waitingMessages: 1000,
+    lookupSince: null,
+  };
+
+  const disconnect = (body: JsonObject) =>
+    DELETE(
+      new NextRequest("https://example.com/api/email/connect", {
+        method: "DELETE",
+        headers: {
+          ...callerHeaders(mailCaller),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  it("reports a stale review from the disconnect transaction without a privileged read", async () => {
+    disconnectTenantEmailSettingsMock.mockResolvedValueOnce({
+      code: "40001",
+      message: "receiving_impact_changed",
+    });
+
+    const response = await disconnect(reviewed);
+
+    expect(response.status).toBe(409);
+    await expect(response.text()).resolves.toContain("Review the new details");
+    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith({
+      p_tenant_id: mailCaller.tenantId,
+      p_impact: reviewed,
+    });
+    expect(receivingCommand).not.toHaveBeenCalled();
+  });
+
+  it("does not report a disconnect or retry without a review when the new command is unavailable", async () => {
+    disconnectTenantEmailSettingsMock.mockResolvedValueOnce({
+      code: "PGRST202",
+      message:
+        "Could not find the function public.disconnect_tenant_email_after_review(p_impact, p_tenant_id) in the schema cache",
+    });
+
+    const response = await disconnect(reviewed);
+
+    expect(response.status).toBe(503);
+    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith({
+      p_tenant_id: mailCaller.tenantId,
+      p_impact: reviewed,
+    });
+    expect(receivingCommand).not.toHaveBeenCalled();
+  });
+
+  it("does not disconnect without a receiving review", async () => {
+    const response = await DELETE(sessionRequest("DELETE"));
+
+    expect(response.status).toBe(400);
+    expect(disconnectTenantEmailSettingsMock).not.toHaveBeenCalled();
+  });
+
   it("disconnects tenant integration and clears persisted key (D-18: AL-2677 WP4b Wave 3: the caller's session client disconnects)", async () => {
     disconnectTenantEmailSettingsMock.mockResolvedValueOnce({});
 
-    const response = await DELETE(sessionRequest("DELETE"));
+    const response = await disconnect(reviewed);
     const body = resendDisconnectAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
@@ -540,6 +762,7 @@ describe("api/email/connect", () => {
     expect(body.sendReady).toBe(false);
     expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith({
       p_tenant_id: mailCaller.tenantId,
+      p_impact: reviewed,
     });
   });
 
@@ -641,8 +864,10 @@ describe("api/email/connect", () => {
   });
 });
 
-test("rejects an invalid provider key on the default route without saving anything", async () => {
-  transport.mockImplementation(session);
+test("rejects an invalid provider key on the default route without saving anything (D-18: AL-1806: the mail hub first tells whether the key reads arriving mail)", async () => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "connection-fixture");
+  transport.mockImplementation(callerOrHub);
+  receivingCommand.mockReset().mockImplementation(onlyOtherKeys);
 
   const response = await defaultPost(
     createPostRequest({
@@ -657,7 +882,7 @@ test("rejects an invalid provider key on the default route without saving anythi
   expect(recordVerifiedProviderFactsMock).not.toHaveBeenCalled();
 });
 
-test("validates the default connection with the real Resend client before the caller saves the key", async () => {
+test("validates the default connection with the real Resend client before the caller saves the key (D-18: AL-1806: the mail hub first tells whether the key reads arriving mail)", async () => {
   const requests: string[] = [];
   const providerFacts = vi.fn<(input: unknown) => void>();
 
@@ -682,6 +907,10 @@ test("validates the default connection with the real Resend client before the ca
     }
 
     requests.push(url.pathname + url.search);
+
+    if (url.pathname === "/rest/v1/rpc/mail_receiving_key_known") {
+      return onlyOtherKeys("mail_receiving_key_known");
+    }
 
     if (
       request.url ===
@@ -738,6 +967,7 @@ test("validates the default connection with the real Resend client before the ca
     },
   });
   expect(requests).toEqual([
+    "/rest/v1/rpc/mail_receiving_key_known",
     "/domains?limit=100",
     "/domains/example",
     "/api-keys?limit=1",

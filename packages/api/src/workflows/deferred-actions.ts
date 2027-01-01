@@ -93,6 +93,12 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
       "The hold or its release is recorded when the person asks. The job only tells storage which files a hold covers now.",
   },
   {
+    name: "workflows/chunk.requested/support_route_resume",
+    class: "decided_when_asked",
+    reason:
+      "The person saves the route for its address, and the save asks for the job. The job only lets mail go that this route settles at that moment. A route that was moved, turned off or deleted decides, not the job.",
+  },
+  {
     name: "mail-schedule",
     class: "decided_when_asked",
     reason:

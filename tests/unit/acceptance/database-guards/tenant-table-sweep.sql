@@ -139,6 +139,12 @@ BEGIN
   IF target = 'private.file_holds' AND field LIKE 'released_by%' THEN
     RETURN 'released_at = now(), release_reason = ''released'', released_by = $3, released_by_assignment_id = $4';
   END IF;
+  IF target = 'private.reply_route_checks' AND field IN ('accepted_by','accept_assignment_id','monitored_by') THEN
+    RETURN $set$ended_at = now(), ended_reason = 'accepted', accept_request_id = gen_random_uuid(),
+      new_message_id = gen_random_uuid(), new_message_at = now(), new_message_problem = NULL,
+      reply_id = gen_random_uuid(), reply_at = now(), reply_problem = NULL,
+      accepted_by = $3, monitored_by = $3, accept_assignment_id = $4$set$;
+  END IF;
   IF target = 'public.contribution_dating_facts' AND field LIKE 'corrected_by%' THEN
     RETURN 'revision = 2, supersedes_dating_fact_id = gen_random_uuid(), correction_reason = ''corrected'',
             corrected_by_user_id = $3, corrected_by_assignment_id = $4';

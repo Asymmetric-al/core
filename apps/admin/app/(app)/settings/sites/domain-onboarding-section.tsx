@@ -27,7 +27,8 @@ import { useId, useState } from "react";
 import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
-import { hasClipboardWriteText, runDetached } from "../../_lib/route-guards";
+import { runDetached } from "../../_lib/route-guards";
+import { CopyableCode } from "../copyable-code";
 
 import {
   DOMAIN_ONBOARDING_QUERY_KEY,
@@ -80,47 +81,6 @@ function isAttemptExpired(attempt: AttemptView): boolean {
   const expiresMs = Date.parse(attempt.expires_at);
 
   return !Number.isNaN(expiresMs) && expiresMs <= Date.now();
-}
-
-function CopyableCode({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function handleCopy() {
-    const clipboard = globalThis.navigator?.clipboard;
-
-    if (!hasClipboardWriteText(clipboard)) {
-      return;
-    }
-
-    try {
-      await clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error(`Could not copy ${label.toLowerCase()}.`);
-    }
-  }
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-xs font-medium text-muted-foreground">
-          {label}
-        </span>
-        <code dir="ltr" className="break-all font-mono text-xs text-foreground">
-          {value}
-        </code>
-      </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => runDetached(handleCopy())}
-      >
-        {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
-      </Button>
-    </div>
-  );
 }
 
 type ProofItem =

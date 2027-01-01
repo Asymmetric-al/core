@@ -51,10 +51,20 @@ The admin integration UI now uses:
 - `POST /api/email/templates/test-send`
 - `POST /api/email/templates/[templateId]/test-send`
 - `POST /api/email/assets/upload`
+- `GET /api/email/receiving`
+- `POST /api/email/receiving/key`
+- `POST /api/email/receiving/check`
+- `POST /api/email/receiving/change`
+- `POST /api/email/receiving/domains/check`
 - `POST /api/email/webhooks/resend`
+- `POST /api/email/webhooks/resend/connection?id=<id>` (called by an
+  organization's own Resend account)
 
 `POST /api/email/connect` validates the API key with Resend and persists tenant
-settings in `tenant_email_settings`. API keys are stored encrypted.
+settings in `tenant_email_settings`. API keys are stored encrypted. A key that
+was ever saved for receiving is refused with `422` before Resend is asked, there
+and in the test sends: it may only read mail
+([setting up a receiving connection](#setting-up-a-receiving-connection)).
 
 The connect flow now fails fast when `defaultFromEmail` does not use one of the
 account's exact verified Resend domains or subdomains. This prevents a
@@ -189,6 +199,10 @@ under its verified `svix-id`, then sends every outbound event to
 organization that proved its recipient domain
 ([Webhook Organization Resolution](#webhook-organization-resolution)).
 
+`POST /api/email/webhooks/resend/connection?id=<id>` takes the calls of an
+organization's own Resend account
+([The signed address of a receiving connection](#the-signed-address-of-a-receiving-connection)).
+
 ## Email Studio Template Sends
 
 Email Studio stores templates in Asym tables and sends exported HTML/text through
@@ -235,6 +249,17 @@ Use this map when extending behavior:
   - `packages/api/src/email/assets.ts`
 - Webhook ingestion and tenant resolution:
   - `packages/api/src/email/webhooks/resend.ts`
+  - `packages/api/src/email/webhooks/mail-event.ts` — what an event says about
+    sent mail, for both addresses
+- The signed address of a receiving connection:
+  - `packages/api/src/email/webhooks/resend-connection.ts` — the HTTP side
+  - `packages/api/src/email/receiving/ingress.ts` — the signature and what
+    happens to the event
+  - `packages/email/resend/received.ts` — reading received mail
+  - `packages/email/mail-origin.ts` — what a tested mail server wrote into the
+    original
+  - `packages/api/src/workflows/adapters/received-mail.ts` — reading one message
+    with the receiving key
 - Inbound retrieval and attachment handling:
   - `packages/api/src/email/webhooks/resend.ts`
   - `packages/email/resend.ts` (deep module: `packages/email/resend/inbound.ts`)
@@ -244,7 +269,10 @@ Use this map when extending behavior:
   - `apps/admin/app/api/email/templates/**/route.ts`
   - `apps/admin/app/api/email/assets/upload/route.ts`
   - `apps/admin/app/api/email/webhooks/resend/route.ts`
+  - `apps/admin/app/api/email/webhooks/resend/connection/route.ts`
   - `apps/admin/app/(app)/settings/integrations/resend/page.tsx`
+  - `apps/admin/app/(app)/settings/integrations/resend/receiving/` — the card
+    **Receiving mail**; `receiving-words.ts` decides what it says in which state
 - Persistence/schema/types:
   - `supabase/migrations/20260402090000_resend_email_foundation_backfill.sql`
   - `supabase/migrations/20260402100000_resend_validation_snapshot.sql`
@@ -259,6 +287,9 @@ Use this map when extending behavior:
   - `tests/unit/packages/api/email/templates.test.ts`
   - `tests/unit/packages/api/email/template-test-send.test.ts`
   - `tests/unit/packages/api/email/assets.test.ts`
+  - `tests/unit/apps/admin/app/settings/integrations/resend/receiving-mail.test.tsx`
+  - `tests/fixtures/base-ui-compliance/specs/receiving-mail.spec.ts` — the same
+    page in a browser
 
 ## Environment Variables
 
@@ -266,7 +297,8 @@ Use these variables when wiring server-side defaults/webhooks:
 
 - `RESEND_API_KEY` (required for webhook signature verification and retrieval of mail first stored by the webhook)
 - `RESEND_WEBHOOK_SECRET` (required for webhook signature verification)
-- `RESEND_ENCRYPTION_KEY` (required to encrypt/decrypt tenant API keys at rest)
+- `RESEND_ENCRYPTION_KEY` (required to encrypt/decrypt tenant API keys and
+  receiving secrets at rest)
 - `RESEND_ENCRYPTION_KEY_PREVIOUS` (optional; set only during a rotation: read,
   never written)
 
@@ -439,6 +471,155 @@ resolved one again, once. A complaint does not, because the message arrived.
 Turn the switch on only when the release before this one is no longer one to go
 back to. That release cannot read the states `delayed`, `not_sent`, `unknown` and
 `suppressed`: one such reply hides its whole conversation there.
+
+### Proving a mailbox outside Asym
+
+An organization needs a mailbox that it reads outside Asym to test an address
+whose mail comes to Asym. While `REPLY_CHECK_SENDING_ENABLED` is not `true`, no
+such mailbox can be mailed. With it on, a check goes like this (`20270357366825`,
+[`reply-mailbox.ts`](../../../packages/api/src/email/reply-mailbox.ts)):
+
+1. A staff administrator who holds `system_messages.reply.manage` and proved the
+   password again types the mailbox and a name for it. An address whose mail
+   arrives in Asym is refused, because a code sent there proves nothing.
+2. Core mails one code from the organization's default sender. The code is in the
+   text of the mail only, never in its subject, its sender or a link. Core keeps a
+   keyed digest that is bound to the organization, the check and the person, and
+   never the code.
+3. The same person types the code within 15 minutes, with the password proof still
+   fresh, and has five tries. Another person's code does not work, so a mail that
+   was forwarded proves nothing. A new code ends the one before, and the code of a
+   mail that came back proves nothing either.
+4. The proof is stored as a new version of that mailbox and never changed. It
+   counts while the person who gave it is still such an administrator, until the
+   provider reports that the mail with its code came back, or until mail to the
+   mailbox arrives in Asym (`private.reply_mailbox_proof_problem`).
+
+A person waits one minute before the next code. Core also limits codes for each
+person, organization and address and in total, and tells the person only when the
+next one may go. Operators hear of many addresses, many organizations or repeated
+wrong codes through Sentry, which gets the organization's id and no address.
+
+The mail carries `Auto-Submitted: auto-generated`. `freezeMail` adds that header to
+the mail that checks an address. It stores no mail of another purpose that has it.
+
+Such a mail can come back into Asym, for example because the mailbox passes its mail
+on. The provider reports a Message-ID for every mail it sends, and Core keeps it for
+the mail that checks an address (`private.reply_check_message_ids`), including
+`newsletter_reply_check`. An incoming message of the same organization with that
+Message-ID is that very mail. The database closes it in the transaction that stores
+it (`private.close_reply_check_copy`), before staff, the router or a history can read
+it, and keeps only that it came (`private.reply_check_copies`).
+
+Every other message is a person's own message and stays, also when it quotes or
+forwards the mail: a mail program gives it a new Message-ID. The database replaces
+only a mailbox code in its subject and text with `[code removed]`
+(`private.hide_reply_mailbox_code`). It never decides by the subject, the sender, a
+quote or an attachment. A Message-ID counts only inside its organization: when the
+mail of one organization reaches Support of another one, it is an ordinary message
+there, without the mailbox code.
+
+The evidence can't tell some things apart, so these stay ordinary messages:
+
+- A newsletter code in a person's message. It is six digits, like any other number.
+- A code inside an attachment. Core doesn't open it.
+- A message with more than a thousand mailbox codes. No person quotes the mail that
+  often, and replacing them all would keep the database busy.
+- The mail itself, when a person or a rule sends it on as a new message, or when it
+  arrives before the provider has reported its Message-ID and a conversation already
+  has it.
+
+### Proving a public address whose mail comes to Asym
+
+An organization can keep a public address, such as its help address, and let its mail
+come to Asym. Before that address may be switched on, one person proves that mail to it,
+and an answer to it, really arrive (`20270357366827`,
+[`reply-route.ts`](../../../packages/api/src/email/reply-route.ts)). The same switch,
+`REPLY_CHECK_SENDING_ENABLED`, lets the test message leave.
+
+1. A staff administrator who holds `system_messages.reply.manage` and proved the
+   password again names the setup of the address and one of their own proved mailboxes.
+   The check belongs to exactly that version of the setup, its inbox, its receiving
+   address and its receiving connection.
+2. Core mails one fixed test message to that mailbox, with the public address as its
+   Reply-To. Nobody can choose its text, its sender or another recipient. The page shows a
+   reference that starts with `TEST-`.
+3. The person answers the test message, and writes one new message to the public address
+   with only the reference as its subject. Both have to come from the same mailbox within
+   24 hours. The answer has to be in the thread of the test message.
+4. A staff administrator accepts, and names the person on the staff who reads what
+   arrives. The proof is stored as a new version of the address and never changed. The
+   address has to be switched on within seven days. After that the proof lasts until
+   its receiving connection changes.
+
+An address in use can be tested again in the same way. That is needed when the
+organization connects another Resend account, because the earlier proof stops counting
+then. A new test changes nothing about the proof that the address runs on.
+
+A message counts only with the evidence of the receiving connection: the provider said
+that it came to exactly the receiving address of this setup. Headers alone prove nothing.
+While the original of a message isn't read yet, the message waits, at most until the test
+ends. The page says when a message came late, looked automatic, went to another address,
+came over another connection, or belongs to an earlier test, and it says what is still
+missing. That the email service took the test message proves nothing either.
+
+What this proves is the way that mail takes. It doesn't prove who wrote: a person who
+knows the receiving address can write there directly and name the public address too.
+
+Only the two messages of a check stay out of Support Hub, with the test message itself
+when it comes back. A message that quotes the reference, or comes from somebody else, is
+an ordinary message (`private.mail_reply_check_match`).
+
+The page of an administrator uses these addresses under `/api/email/reply-destinations`
+([`reply-destinations.ts`](../../../packages/api/src/email/reply-destinations.ts)): `GET`
+for everything that is proved or under way, `mailbox-checks` and
+`mailbox-checks/[id]/confirm` for a mailbox, `route-checks` and
+`route-checks/[id]/accept` for a public address. Reading needs no fresh password.
+Every change does.
+
+### Saved Support routes
+
+A saved route says which Support inbox gets the mail for an address, or for a
+whole domain. A Support agent saves one for an email that waits
+(`20270357366820`,
+[`inbound-routes.ts`](../../../packages/api/src/admin/support-hub/inbound-routes.ts)).
+An email waits while its review is open, and also when its last run gave up. A
+save adds a route or uses the one that is there. It never moves a route to
+another inbox. Only a tenant administrator does that, on the route itself.
+
+`POST /api/admin/support-hub/inbound/routes` answers with a `status`. Every
+answer but `saved` changes no route and lets no email go.
+
+| `status`                | HTTP | Meaning                                                                                |
+| ----------------------- | ---- | -------------------------------------------------------------------------------------- |
+| `saved`                 | 200  | The route is there. An email that it settles is on its way.                            |
+| `confirmation_required` | 409  | A route for a whole domain needs `domainDefaultConfirmed`.                             |
+| `conflict`              | 409  | Another inbox already gets this mail. A tenant administrator also gets its `routeId`.  |
+| `reserved`              | 409  | A guided Support address setup holds this address.                                     |
+| `not_waiting`           | 409  | The email waits for no route, for example because a colleague settled it a moment ago. |
+
+- `resumedPendingReviews` counts the other emails that went with the save: up to
+  50, oldest first. `morePendingReviews: true` says that more wait. The job
+  `support_route_resume` then lets the rest go, 50 at a time, and looks at the
+  routes again each time. A route that was moved, turned off or deleted decides
+  then, not the job.
+- The same save again, after a lost answer, gives the same answer and sends
+  nothing twice. It also does not start a run again that gave up. That is what
+  `POST /api/admin/support-hub/inbound/retry` is for.
+- A body that could not be fetched is fetched again.
+- An email whose addresses lead to two inboxes stays in review.
+- An unknown inbox, or one without an email address, is refused with 400.
+- An email that is being judged while somebody saves its route follows that route.
+- `saved` with `dispatch: "dead_letter"` is 409: the route is there, but the email
+  could not be handed over and needs an operator.
+
+`PATCH /api/admin/support-hub/inbound/routes/[routeId]` answers 409 and changes
+nothing when one address would get two inboxes, or when a guided setup holds it.
+
+While the organization is suspended the job waits, and emails stay in review. An
+email that was already on its way comes back: the dispatch recovery scan sends it
+again when the organization is active. When the organization is closed the job
+ends.
 
 ## Consent & Suppression Enforcement (Outbound)
 
@@ -678,11 +859,15 @@ These tables are server-only. RLS is enabled, `anon` and `authenticated` grants
 are revoked, and the service role is granted table access, except that it only
 reads `email_suppressions` and `email_events` (`20261218010100`). Application
 code must continue to access these tables only through server-side `@asym/api`
-handlers using the Supabase admin client. `email_events` is
+handlers using the Supabase admin client. One exception: signed-in staff read
+which received messages exist and what became of each, never the sender,
+subject, recipients, headers or text
+([tenant guard](../../security/tenant-guard.md)). `email_events` is
 written only by `mail_delivery_apply_event`. `email_suppressions` is written by
 that function and, for a donor's own news choice, by
 `update_donor_portal_profile`. An inbound message is stored only by
-`mail_inbound_store`. All three run as their owner.
+`mail_inbound_store` and, for an organization that receives through its own
+Resend account, by `mail_receiving_store`. All four run as their owner.
 
 ## Webhook Organization Resolution
 
@@ -736,6 +921,217 @@ it is answered `200` with `ignored: true` and nothing is stored.
   call of the function answers `503` so that Resend retries. A persistence
   failure answers `503` with `webhook_persistence_failed` and a correlation id;
   database context is logged server-side only.
+
+### Setting up a receiving connection
+
+An organization that wants to receive mail through its own Resend account
+(AL-1806) saves a second key there, the receiving key. Resend has no key that
+only reads received mail, so this one has full access. Asym uses it only to
+read. It is stored sealed, apart from the sending key, and no answer shows more
+of it than its last four characters. A key that was ever saved for receiving
+never sends, also after it was replaced or removed.
+
+An administrator does this under `Settings -> Integrations -> Resend`, in the
+card **Receiving mail**. The card names the next step:
+
+1. Save a second Resend key with **full access**. The page checks it at once.
+2. Create a webhook at Resend with the address and the events the page shows.
+   Check again.
+3. Turn on receiving for a domain at Resend, check again, and add the DNS
+   records the page then shows. It shows them only once mail would arrive.
+4. Move a domain whose mail comes in at the shared address today. Every other
+   domain moves by itself.
+
+In a release that has not tested Resend's mail servers the page stops after the
+first step and says so (`source_unqualified`). A finding about a domain counts
+for a day. After that the page calls the check old, and mail comes in as before.
+
+| Request                                   | What it does                                                                                                                                                                 | Who                                          |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `GET /api/email/receiving`                | Shows the state and its reason, the findings of the last checks, the signed address, the domains with their DNS records, and how many messages wait. It asks Resend nothing. | Tenant administrator                         |
+| `POST /api/email/receiving/key`           | Saves a new key. The key in use goes on until a check proves the new one.                                                                                                    | Tenant administrator, with a recent password |
+| `POST /api/email/receiving/check`         | Asks Resend about the account, the signed address and the domains, and records what it finds.                                                                                | Tenant administrator                         |
+| `POST /api/email/receiving/change`        | Makes one of the changes below.                                                                                                                                              | Tenant administrator, with a recent password |
+| `POST /api/email/receiving/domains/check` | Checks one domain of a proved account.                                                                                                                                       | Tenant administrator                         |
+
+The four requests that are not `GET` answer `200` with an `outcome`. `changed`
+means that somebody changed the connection meanwhile: read the state again.
+`off` means that `RESEND_RECEIVING_ENABLED` is not `true`. The state can be read
+and receiving can be paused, stopped and removed while it is off.
+
+| `change`       | What it does                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pause`        | Nothing is read with the key. Mail still arrives and waits.                                                                                                                                                                                                  |
+| `resume`       | Reading goes on, and the time since the pause is looked up. After `stop_secrets` it answers `not_ready` until everything is complete again.                                                                                                                  |
+| `stop_secrets` | For a key that somebody else may have. All keys and signing secrets of the connection end at once and can never be saved here again. The signed address takes nothing until a new key is saved, the signing secret is changed at Resend and a check is good. |
+| `cancel_key`   | Drops a key that waits for its proof. The one in use goes on.                                                                                                                                                                                                |
+| `move_domain`  | From now on the mail of this domain comes in at the signed address only, for good. A domain the shared address does not serve moves by itself once it is ready.                                                                                              |
+| `remove`       | Ends receiving and erases the keys and secrets. A key saved later begins a new connection with a new signed address.                                                                                                                                         |
+
+A check first proves that the receiving key belongs to the account that sends.
+It asks with the receiving key for a message that went out with the saved
+sending key in the last seven days: a newsletter, a Support reply or a test mail
+with the saved key, which carries `connection_key` in `email_send_logs.metadata`
+for this. While the sending key stays the same, the signed address it found
+before is proof enough, and a proved key stays proved. Only then does it read
+the webhooks and the domains of the account. It takes the signing secret of the
+signed address from Resend, so nobody has to copy it.
+
+It changes nothing at Resend, sends at most one request every 400 milliseconds
+and stops after 30 seconds. It reads up to 1,000 webhooks and 5,000 domains, and
+the details of up to 20 domains that can receive. A list it cannot read to its
+end counts as `unavailable`, and what was known before stays. A check needs ten
+seconds after the one before (`wait`). Saving the sender again checks receiving
+by itself.
+
+The state is `ready`, `paused` or `unproved`. `reason` names the first thing
+that is missing:
+
+| `reason`             | Meaning                                                                                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `disconnected`       | The organization has no Resend connection for sending.                                                                                                                                        |
+| `no_key`             | No receiving key is saved.                                                                                                                                                                    |
+| `paused`             | An administrator paused reading or stopped the key; `pausedReason` says which.                                                                                                                |
+| `key_unproved`       | No check has proved the key. `account.outcome` says why. After `no_recent_message`, send a test mail with the saved key and check again.                                                      |
+| `account_changed`    | The sender was saved again since the proof. Check again. Mail still arrives.                                                                                                                  |
+| `source_unqualified` | This release has not tested how Resend marks arriving mail, so nobody is shown a signed address. Only a migration changes this.                                                               |
+| `events_missing`     | The signed address does not report all eight events: received, sent, delayed, delivered, failed, bounced, suppressed and complained. `address.missingEvents` names the ones to add at Resend. |
+| `no_signed_address`  | Resend has no enabled webhook for the signed address, has several, or uses a signing secret that was stopped; `address.outcome` says which. Or Asym has no public address of its own.         |
+
+### The signed address of a receiving connection
+
+An organization that receives mail through its own Resend account (AL-1806) has
+an address of its own there:
+`/api/email/webhooks/resend/connection?id=<id>`. Its account sends every event
+to it, for received and for sent mail. The connection behind the id decides the
+organization, before the body is parsed. Nothing in the event does.
+
+It takes a call only with a signature by one of the signing secrets stored for
+that connection. While a new secret replaces an old one, both count for 24
+hours, as at Resend. An unknown id, a closed connection and a wrong signature
+get the same answer, `401` with `call_refused`.
+
+| Answer                               | Meaning                                                                                                                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200` `stored`                       | The message is stored for the organization, or was before, and its work is recorded.                                                                                |
+| `200` `applied`                      | The event counts for the delivery record of a message this organization sent.                                                                                       |
+| `200` `held`                         | The event is on hold: the message names another organization's domain, the event cannot be read or stored, or its delivery record did not come within twelve hours. |
+| `200` `left_to_the_shared_address`   | The receiving key cannot read now, and the message is for the domain the shared address serves. That address takes it.                                              |
+| `200` `ignored`                      | The body is no event, or the event is not about mail, or it is about mail that did not go out through Asym.                                                         |
+| `503` `mail_record_not_found`        | A marked message has no delivery record yet. Resend tries again.                                                                                                    |
+| `503` `workflow_dispatch_unrecorded` | The message is stored, but its work is not recorded. Resend tries again.                                                                                            |
+| `503` `receiving_secret_unopened`    | This server cannot open the stored signing secret. Check `RESEND_ENCRYPTION_KEY`.                                                                                   |
+| `503` `receiving_failed`             | The database did not answer.                                                                                                                                        |
+| `503` `receiving_off`                | `RESEND_RECEIVING_ENABLED` is not `true`.                                                                                                                           |
+
+A call is at most 1 MiB. Resend keeps asking for about 27 hours, so a short
+outage loses nothing. What an event says is stored without half characters and
+without NUL. If the database still refuses it, the event goes on hold without
+its words; one about sent mail does so only when it carries Asym's mark. The
+next look-up of the account finds a received message again.
+
+### Reading a message of a receiving connection
+
+The inbound job reads such a message with the receiving key of its connection,
+and never falls back to a sending key. The database hands out the key for that
+one message, or says why no key may read it. A message that came in at the
+shared address is read as before.
+
+In one step the job takes the message, counts its files up to the last page and
+reads the head of the original. It records the files first, then the mailbox and
+the sender's domain that a tested mail server wrote into the original, and the
+words last. While the release trusts no mail server, it does not ask for the
+original. If the original lies on a host the release has not tested, the job
+does not go there and logs only the host.
+
+Only a migration adds a mail server the release trusts, to
+`private.mail_receiving_sources`. Add none for the mailbox before Support routes
+a message by the recorded mailbox. Until then a message goes where its visible
+recipients point, as at the shared address.
+
+An answer counts only when it is complete and about this message. The files
+count only when Resend lists as many as the message names. A message with
+nothing but files or a subject is complete: it is stored with an empty text and
+goes to Support Hub.
+
+If the message names several different messages it answers, all of them are kept
+as references, so that an answer to a sealed conversation is not taken for a new
+question. Two different ids of its own count as none.
+
+If the organization is suspended meanwhile, the job stores nothing and gives the
+message back. The recovery scan hands it over again once the organization is
+active, also when a person had asked for the message once more.
+
+| `body_retrieval_error`                | Meaning                                                                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `inbound_receiving_waiting`           | No key may read now: an administrator paused reading, or Resend refused the key. The message waits for a key that may. |
+| `inbound_receiving_key_gone`          | The account the message came in through is no longer connected, and no key of it is left. The message is `failed`.     |
+| `inbound_receiving_message_too_large` | Its text or its HTML is over 2 MiB. The message is `failed`.                                                           |
+| `inbound_receiving_key_unopened`      | This server cannot open the stored key. Check `RESEND_ENCRYPTION_KEY`.                                                 |
+| `inbound_receiving_key_unread`        | The database did not hand out the key.                                                                                 |
+| `inbound_receiving_message_missing`   | Resend does not have the message any more. It keeps received mail for 30 days.                                         |
+| `inbound_receiving_answer_incomplete` | Resend's answer left something out, or was about another message.                                                      |
+| `inbound_receiving_original_unread`   | The original could not be read. At the last try the words are kept without it, and the mailbox stays unknown.          |
+| `inbound_receiving_origin_unrecorded` | The database did not take the mailbox.                                                                                 |
+| `inbound_body_provider_error`         | Resend was busy or away.                                                                                               |
+
+The last seven are tried again, five times in all. After that the message is
+`failed`, and staff can ask for it once more.
+
+When Resend refuses the key, the job notes it. No message uses that key again
+until an administrator checks the connection. Mail still arrives meanwhile.
+
+### The regular job for received mail
+
+Every half hour the dispatch recovery scan also looks after the mail of
+receiving connections (`packages/api/src/workflows/received-mail-recovery.ts`).
+The database says what is due, for active organizations only:
+
+- **Messages that waited for a key**, once a key may read them again or none is
+  left. The job hands them to the inbound job.
+- **Originals that could not be read.** The first new try comes after 15
+  minutes, each further one after twice as long. After ten tries, about five
+  days, the mailbox stays unknown.
+- **Look-ups** of mail that Resend took in and may never have told about. One is
+  due after every check that finds the signed address complete, after a pause,
+  and a day after the last complete one. The job lists the received mail of the
+  account from the newest message back to an hour before the last complete
+  look-up began, or 30 days at most, as Resend keeps it no longer. It stores the
+  messages Asym does not have and hands them to the inbound job.
+
+A look-up uses only the organization's own receiving key and reads only the
+list. The list names no envelope recipient, so a found message goes by the
+recipients people see. It goes on hold when they name another organization's
+domain and none of its own.
+
+One run takes at most 250 of each kind, works on five of a kind at once and
+starts nothing new after 90 seconds. A look-up notes its place after each page
+and goes on there in the next run. While `RESEND_RECEIVING_ENABLED` is not
+`true`, look-ups wait; the other two go on for mail that is stored already.
+
+The same account sends the organization's mail, and Resend counts its requests
+together. So a run asks one account at most every 400 milliseconds, half of what
+Resend allows by default. Once Resend is busy or away for an account, the run
+asks it nothing more.
+
+The result of the scan carries the run as `receivedMail`: messages handed over
+again (`resumed`), messages found (`found`), originals and look-ups settled, and
+parts that failed. `complete` is `false` when anything is left. `receivedMail` is
+`null` when the database did not say what is due. A failure never stops the rest
+of the scan. It is reported as `[received-mail] recovery_failed`. The log says
+why, without an address, a key or anything a message says:
+
+| Code                       | Meaning                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `received_page_incomplete` | Resend's list is not what it documents. The look-up stays open.                        |
+| `receiving_key_unopened`   | This server cannot open the stored key. Check `RESEND_ENCRYPTION_KEY`.                 |
+| `key_refusal_unrecorded`   | Resend refused the key, and the database did not take the note.                        |
+| `hand_over_failed`         | The message is stored, but its work did not start. A later scan hands it over again.   |
+| `unreadable_answer`        | The database answered something this release does not know.                            |
+| five letters or digits     | The error code of the database, such as `40001`. A look-up stops there and stays open. |
+
+When an administrator stops a key, a run that began just before can still read
+with it once, up to about two minutes later. It stores nothing of that.
 
 ### Release check for inbound mail
 
@@ -1053,7 +1449,9 @@ secret in Resend if needed.
 
 ### Rotate `RESEND_ENCRYPTION_KEY` (Critical)
 
-`RESEND_ENCRYPTION_KEY` protects `tenant_email_settings.resend_api_key_encrypted`.
+`RESEND_ENCRYPTION_KEY` protects `tenant_email_settings.resend_api_key_encrypted`
+and the keys and signing secrets of receiving connections, in
+`private.tenant_resend_secret_revisions.sealed`.
 Each stored value names the key that wrote it (`v2:<key ID>:...`); a `v1` value,
 written before key IDs, was written with the key in use when the feature
 shipped. A deployment writes with `RESEND_ENCRYPTION_KEY` and reads with it and
@@ -1087,7 +1485,9 @@ the step before. Call the value in use `old` and the new one `new`.
    only why it stopped. Run it first as it is: it only
    reads, and prints one line of the counts it would produce,
    `{"mode":"scan","changed":…,"skipped":…,"conflicted":…,"unreadable":…}`.
-   Then run it with `--write --project-ref <ref>`, where `<ref>` is the
+   It takes the sending keys first and the receiving secrets after them, and
+   each count adds up both. Then run it with `--write --project-ref <ref>`,
+   where `<ref>` is the
    project reference of the database the scope reads (`local` for a local
    database): it stops before any read unless the host is `<ref>.supabase.co`,
    or a loopback host for `local`. It rewrites each stored key that is not
@@ -1100,6 +1500,8 @@ the step before. Call the value in use `old` and the new one `new`.
    stored key it was sealed for, so each organization's waiting messages end as
    `sender_changed` when its key is rewritten: run this step when none wait
    (`SELECT count(*) FROM private.mail_frozen_messages WHERE sealed IS NOT NULL`).
+   Receiving connections stay proved. The query below the steps shows where a
+   key ID is left.
 4. **Remove.** Remove every deployment built before step 2, which writes with
    `old`, in every scope that reads the database, previews included. Promoting
    a newer deployment does not stop an older one: it keeps answering at its
@@ -1121,8 +1523,24 @@ the step before. Call the value in use `old` and the new one `new`.
    values back and repeat step 3. Keep `old` where it is kept until this check
    is clean. A key saved late under `old` can be recovered (step 2's values
    back, step 3 again) only while `old` is still held. After `old` is
-   destroyed, that organization connects its mail again.
+   destroyed, that organization connects its mail again. If it receives through
+   its own account, it also saves its receiving key again and checks the
+   connection, which stores the signing secret again.
 6. Verify tenants can still hydrate integration state and send test email.
+
+```sql
+SELECT 'sending' AS purpose, count(*) AS stored,
+       CASE WHEN s.resend_api_key_encrypted LIKE 'v2:%'
+            THEN split_part(s.resend_api_key_encrypted, ':', 2) ELSE 'v1' END AS key_id
+  FROM public.tenant_email_settings AS s
+ WHERE s.resend_api_key_encrypted IS NOT NULL
+ GROUP BY 3
+UNION ALL
+SELECT x.purpose, count(*), x.key_id
+  FROM private.tenant_resend_secret_revisions AS x
+ WHERE x.sealed IS NOT NULL
+ GROUP BY 1, 3;
+```
 
 Step 1 is not optional: a deployment that still holds `old` alone cannot read a
 key that a deployment already holding `new` has saved, so `new` must be readable
@@ -1141,7 +1559,8 @@ Rollback is a change of settings and loses no save:
 Never go from step 2, 3 or 4 straight to `old` alone: keys saved with `new`
 would be unreadable. `tests/unit/packages/api/email/tenant-key-rotation.test.ts`
 runs this procedure, with tenant saves before, during and after each step, and
-each rollback.
+each rollback. `receiving-secret-rotation.test.ts` beside it covers the
+receiving secrets and the script itself.
 
 ## Webhook Replay Handling
 

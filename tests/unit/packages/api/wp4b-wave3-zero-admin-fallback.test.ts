@@ -177,7 +177,7 @@ function rpcAnswer(fn: string) {
       return { data: null, error: null };
     }
 
-    case "disconnect_tenant_email_settings": {
+    case "disconnect_tenant_email_after_review": {
       return { data: null, error: null };
     }
 
@@ -476,14 +476,23 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     );
     expect((await connect.GET(request("/api/email/connect"))).status).toBe(200);
 
+    const reviewed = {
+      revision: 6,
+      movedDomains: ["help.example.org"],
+      waitingMessages: 1000,
+      lookupSince: null,
+    };
+
     const disconnected = await connect.DELETE(
-      request("/api/email/connect", { method: "DELETE" }),
+      request("/api/email/connect", { method: "DELETE", body: reviewed }),
     );
 
     expect(disconnected.status).toBe(200);
-    expect(rpcCalls("disconnect_tenant_email_settings")[0]?.[1]).toEqual({
+    expect(rpcCalls("disconnect_tenant_email_after_review")[0]?.[1]).toEqual({
       p_tenant_id: TENANT_ID,
+      p_impact: reviewed,
     });
+    expect(rpcCalls("disconnect_tenant_email_settings")).toEqual([]);
     await expectNoAdminClient();
   });
 

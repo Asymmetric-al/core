@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { RECEIVING_NOT_SET_UP } from "../../../fixtures/receiving-status";
 import {
   cleanup,
   fireEvent,
@@ -144,6 +145,7 @@ describe("Resend connected surface", () => {
     (provedAt, visible) => {
       const { container } = render(
         <ResendConnectedView
+          receivingStatus={RECEIVING_NOT_SET_UP}
           connection={{
             ...connection,
             inboundProof: {
@@ -178,6 +180,7 @@ describe("Resend connected surface", () => {
   it("preserves a session-only sender without offering to replace a saved key", () => {
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={{ ...connection, persisted: false }}
         canSendTestEmail={false}
         onDisconnect={vi.fn()}
@@ -193,6 +196,7 @@ describe("Resend connected surface", () => {
     const onDisconnect = vi.fn();
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={onDisconnect}
@@ -210,6 +214,7 @@ describe("Resend connected surface", () => {
     const onOpenTestDialog = vi.fn<() => void>();
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={onDisconnect}
@@ -251,6 +256,7 @@ describe("Resend connected surface", () => {
   it("uses real external anchors and announces their new tabs", () => {
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={{
           ...connection,
           warnings: [
@@ -317,6 +323,7 @@ describe("Resend connected surface", () => {
     (details, reason) => {
       render(
         <ResendConnectedView
+          receivingStatus={RECEIVING_NOT_SET_UP}
           connection={{ ...connection, ...details }}
           canSendTestEmail={false}
           onDisconnect={vi.fn()}
@@ -342,6 +349,7 @@ describe("Resend connected surface", () => {
 
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={onDisconnect}
@@ -372,6 +380,7 @@ describe("Resend connected surface", () => {
   it("announces a rejected disconnect without closing the confirmation", async () => {
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={vi
@@ -394,6 +403,7 @@ describe("Resend connected surface", () => {
     const onOpenTestDialog = vi.fn<() => void>();
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={{
           ...connection,
           hasValidationMetadata: true,
@@ -414,6 +424,7 @@ describe("Resend connected surface", () => {
   it("states a recommendation once: the title, then only what to do", () => {
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={{
           ...connection,
           warnings: [
@@ -453,6 +464,7 @@ describe("Resend delivery summary layout", () => {
   it("keeps the summary tiles close to the header and even on phones", () => {
     render(
       <ResendConnectedView
+        receivingStatus={RECEIVING_NOT_SET_UP}
         connection={connection}
         canSendTestEmail
         onDisconnect={vi.fn()}

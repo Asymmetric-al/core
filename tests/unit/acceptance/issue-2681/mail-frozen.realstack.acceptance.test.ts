@@ -42,6 +42,10 @@ import {
 import { migrationBody } from "../issue-2674/harness";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
+  RECEIVING_NEWEST_FIRST,
+  SAVED_ROUTES,
+} from "./support-address-migrations";
+import {
   ADMIN_URL,
   holdMailPart,
   IN_MIGRATE_JOB,
@@ -58,11 +62,12 @@ const FORWARD = "supabase/migrations/20270357366540_al2113_frozen_mail.sql";
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366540_al2113_frozen_mail.sql";
 
-const LATER_MIGRATION =
-  "supabase/migrations/20270357366781_al1743_support_reply.sql";
-
-const LATER_ROLLBACK =
-  "supabase/migrations/rollback_20270357366781_al1743_support_reply.sql";
+const LATER_MIGRATIONS = [
+  "20270357366781_al1743_support_reply.sql",
+  ...RECEIVING_NEWEST_FIRST.filter(
+    (file) => file !== SAVED_ROUTES,
+  ).toReversed(),
+];
 
 const RETRIES = "supabase/migrations/20270357366658_al897_frozen_retries.sql";
 
@@ -2211,7 +2216,13 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.email_send_logs SET status = 'unknown' WHERE status = 'submitting' AND purpose = $1",
             [PURPOSE],
           );
-          await db.query(migrationBody(LATER_ROLLBACK));
+
+          for (const later of LATER_MIGRATIONS.toReversed()) {
+            await db.query(
+              migrationBody(`supabase/migrations/rollback_${later}`),
+            );
+          }
+
           await db.query(migrationBody(UNDO_RETRIES));
           await db.query("SAVEPOINT live");
           await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject(
@@ -2244,7 +2255,11 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query(migrationBody(FORWARD));
           await db.query(migrationBody(RETRIES));
-          await db.query(migrationBody(LATER_MIGRATION));
+
+          for (const later of LATER_MIGRATIONS) {
+            await db.query(migrationBody(`supabase/migrations/${later}`));
+          }
+
           await expect(mailFunctions()).resolves.toStrictEqual(before);
         } finally {
           await db.query("ROLLBACK");

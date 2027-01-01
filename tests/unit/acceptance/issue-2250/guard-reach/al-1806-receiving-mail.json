@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1806 (20270357366824): the worker that reads a message from an organization's own Resend account asks the guard which key may read it, and what the original proves about its mailbox. The three functions are postgres-owned invokers with an empty search path. They run with the guard's rights on the receiving tables of 20270357366822 and on private.mail_receiving_arrivals and private.mail_receiving_origins, whose policies admit the entered organization only, and on private.mail_receiving_sources, which names no organization."
+  ],
+  "entries": [
+    "private.arrived_mail_keys(uuid,text,uuid[]) EXECUTE",
+    "private.mail_receiving_evidence(uuid,uuid) EXECUTE",
+    "private.usable_receiving_secrets(uuid,text) EXECUTE"
+  ]
+}

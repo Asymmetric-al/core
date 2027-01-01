@@ -224,6 +224,10 @@ export const LARGE_TABLES = Object.freeze({
     "at most one row per field and run of an import, kept as run evidence",
   "public.imports_migration_row_duplicates":
     "one row per person an import added after an uncertain match, kept as run evidence",
+  "private.mail_receiving_arrivals":
+    "one row per message that arrives at an organization's own signed address, for each Resend account it came through",
+  "private.mail_receiving_origins":
+    "one row per message that arrived at an organization's own signed address and was read",
 });
 
 export const LOCK_KINDS = Object.freeze({

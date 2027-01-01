@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sendEmail } from "@asym/email";
 import {
   mailAdministrator,
@@ -56,6 +57,11 @@ const POST = createTestSendHandler({
   },
 });
 
+const isReceivingKeyMock = vi.fn<(args: RpcArgs) => string | null>();
+
+const digest = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
 const testSenderMock =
   vi.fn<(args: RpcArgs) => Promise<TestSenderRow | null>>();
 
@@ -102,6 +108,10 @@ const STORED_SENDER = {
 };
 
 async function senderAnswer(name: string, args: RpcArgs) {
+  if (name === "mail_receiving_key_known") {
+    return { data: isReceivingKeyMock(args), error: null };
+  }
+
   if (name !== "mail_read_test_sender") {
     return null;
   }
@@ -127,6 +137,7 @@ describe("api/email/test-send", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    isReceivingKeyMock.mockReset().mockReturnValue(null);
     consentState.donor = null;
     consentState.suppressions = [];
     consentState.suppressionsFail = false;
@@ -326,6 +337,82 @@ describe("api/email/test-send", () => {
     expect(JSON.stringify(request.metadata)).not.toContain("@");
     expect(JSON.stringify(request.consent)).not.toContain("@");
     expect(JSON.stringify(logs)).not.toContain("recipient@example.com");
+  });
+
+  it("never sends with a key that reads arriving mail", async () => {
+    isReceivingKeyMock.mockReturnValue("7d0b4a52-3f0e-4c1c-9d58-0f7a6a3f9c21");
+
+    const response = await POST(
+      createPostRequest({
+        apiKey: "re_receiving_key",
+        toEmail: "recipient@example.com",
+        fromEmail: "session-from@example.com",
+        fromName: "Session Sender",
+      }),
+    );
+
+    const body = resendTestSendRefusalSchema.parse(await response.json());
+
+    expect(response.status).toBe(422);
+    expect(body.error).toBe(
+      "This key reads arriving mail. Create another key in Resend for sending.",
+    );
+    expect(isReceivingKeyMock).toHaveBeenCalledExactlyOnceWith({
+      p_membership_id: "assignment_1",
+      p_actor_user_id: "user_1",
+      p_environment: "local",
+      p_fingerprint: digest("re_receiving_key"),
+    });
+    expect(validateResendApiKeyMock).not.toHaveBeenCalled();
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(rpcNames(rpc)).toEqual(["mail_receiving_key_known"]);
+  });
+
+  it("notes which saved key sent a test, as a digest of its sealed form", async () => {
+    const sealed = encryptResendApiKey("re_stored_key");
+    testSenderMock.mockResolvedValueOnce({
+      resend_api_key_encrypted: sealed,
+      default_from_email: "stored-from@example.com",
+      default_from_name: "Stored Sender",
+    });
+    delivery.answer.mockImplementationOnce(accepted);
+
+    await POST(createPostRequest({ toEmail: "recipient@example.com" }));
+
+    expect(logs).toEqual([
+      expect.objectContaining({
+        status: "sent",
+        metadata: {
+          source: "admin_test_send",
+          connection_key: digest(sealed),
+          address_format: 2,
+        },
+      }),
+    ]);
+    expect(isReceivingKeyMock).not.toHaveBeenCalled();
+  });
+
+  it("notes no saved key for a test with a typed key", async () => {
+    testSenderMock.mockResolvedValueOnce({
+      resend_api_key_encrypted: encryptResendApiKey("re_stored_key"),
+    });
+    delivery.answer.mockImplementationOnce(accepted);
+
+    await POST(
+      createPostRequest({
+        apiKey: "re_session_key",
+        toEmail: "recipient@example.com",
+        fromEmail: "session-from@example.com",
+        fromName: "Session Sender",
+      }),
+    );
+
+    expect(logs).toEqual([
+      expect.objectContaining({
+        status: "sent",
+        metadata: { source: "admin_test_send", address_format: 2 },
+      }),
+    ]);
   });
 
   it("refuses an address whose donor asked for no contact: no call, a suppressed record, and the reason for staff", async () => {
@@ -542,7 +629,7 @@ describe("api/email/test-send", () => {
     expect(rpcNames(rpc)).toEqual(["mail_read_test_sender"]);
   });
 
-  it("blocks test sends when the from address is not on a verified Resend domain (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
+  it("blocks test sends when the from address is not on a verified Resend domain (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender; AL-1806: a typed key is first compared with the receiving keys)", async () => {
     testSenderMock.mockResolvedValueOnce(null);
     validateResendApiKeyMock.mockResolvedValueOnce({
       valid: true,
@@ -571,7 +658,10 @@ describe("api/email/test-send", () => {
     expect(body.code).toBe("default_from_email_domain_not_verified");
     expect(body.error).toContain("exact verified Resend domains");
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(rpcNames(rpc)).toEqual(["mail_read_test_sender"]);
+    expect(rpcNames(rpc)).toEqual([
+      "mail_receiving_key_known",
+      "mail_read_test_sender",
+    ]);
   });
 
   it("falls back to a generic validation code for unknown blocking warnings (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {

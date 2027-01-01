@@ -179,6 +179,12 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_assignments",
     "save_field_support_updates.support_id":
       "private.field_support_assignments",
+    "confirm_reply_mailbox_check.check_id": "private.reply_mailbox_checks",
+    "accept_reply_route_check.check_id": "private.reply_route_checks",
+    "accept_reply_route_check.monitored_by": "staff membership:user_id",
+    "read_reply_route_check.setup_id": "private.reply_route_checks:setup_id",
+    "request_reply_route_check.setup_id": "private.reply_route_checks:setup_id",
+    "request_reply_route_check.test_mailbox_id": "private.reply_destinations",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
@@ -521,6 +527,8 @@ const NEW_ROW_ID = new Map(
       "private.field_support_participants:command_id",
     "save_field_support_updates.command_id":
       "private.field_support_update_choices:command_id",
+    "request_reply_mailbox_check.request_id": "private.reply_mailbox_checks",
+    "request_reply_route_check.request_id": "private.reply_route_checks",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
     "save_workspace_resource_draft.command_id":
@@ -960,6 +968,8 @@ const VALUES = new Map<string, Json>(
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",
     "release_import_legal_hold.reason": "matter_ended",
+    "request_reply_mailbox_check.address": "sweep-box@outside.example.test",
+    "request_reply_mailbox_check.label": "Office mailbox",
     "request_contribution_change.action": "fund_correction",
     "request_reviewed_gift_change.action": "fund_correction",
     "request_reviewed_gift_change.revision": 0,

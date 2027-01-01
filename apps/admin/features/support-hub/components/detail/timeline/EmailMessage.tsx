@@ -193,6 +193,19 @@ function showInboundAttachmentState(
   );
 }
 
+function foundLabel({
+  inboundAttachmentStatus,
+  inboundAttachmentCount,
+}: SupportMessage): string | null {
+  if (inboundAttachmentStatus !== "available" || !inboundAttachmentCount) {
+    return null;
+  }
+
+  return inboundAttachmentCount === 1
+    ? "1 attachment found"
+    : `${inboundAttachmentCount} attachments found`;
+}
+
 type RetryInteraction =
   | { state: "idle" | "requesting" | "checking" }
   | { message: SupportMessage; state: "parked" | "unread" | "refused" };
@@ -324,7 +337,7 @@ function InboundAttachmentState({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <Badge role="status" variant={warning ? "warning" : config.variant}>
         <Paperclip className="size-3" />
-        {warning ?? config.label}
+        {warning ?? foundLabel(message) ?? config.label}
       </Badge>
       {status === "failed" || checkOnly ? (
         <Button
@@ -385,6 +398,16 @@ function EmailMessageAttachmentsFooter({
   );
 }
 
+function hasNoText({ body, direction }: SupportMessage): boolean {
+  const written = (body.html ?? "")
+    .replaceAll(/<[^>]*>/g, " ")
+    .replaceAll("&nbsp;", " ");
+
+  return (
+    direction === "inbound" && `${body.text ?? ""}${written}`.trim() === ""
+  );
+}
+
 function renderableBody(message: SupportMessage): string {
   const html = message.body.html?.trim();
 
@@ -425,6 +448,11 @@ export function EmailMessage({ message }: EmailMessageProps) {
       <EmailMessageHeader message={message} isDraft={chrome.isDraft} />
 
       <div className="px-4 py-3">
+        {hasNoText(message) ? (
+          <p className="text-sm text-muted-foreground">
+            This message has no text.
+          </p>
+        ) : null}
         <RichTextViewer value={renderableBody(message)} />
       </div>
 

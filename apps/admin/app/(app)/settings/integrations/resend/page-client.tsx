@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReceivingImpact } from "@asym/api/email/receiving/answers";
 import {
   resendConnectAnswerSchema,
   resendConnectionStateAnswerSchema,
@@ -21,6 +22,8 @@ import { toast } from "sonner";
 
 import { runDetached } from "../../../_lib/route-guards";
 
+import { ReceivingSection } from "./receiving/receiving-section";
+import { useReceiving } from "./receiving/use-receiving";
 import { toResendConnectPayload } from "./resend-form-schema";
 import type { ResendConnectFormValues } from "./resend-form-schema";
 import {
@@ -158,6 +161,7 @@ function connectionFromRead(
 }
 
 export default function ResendSettingsPage() {
+  const receiving = useReceiving();
   const [showApiKey, setShowApiKey] = useState(false);
   const [showTestDialog, setShowTestDialog] = useState(false);
   const [testStatus, setTestStatus] = useState<TestEmailStatus>("idle");
@@ -292,6 +296,8 @@ export default function ResendSettingsPage() {
           warnings: data.warnings ?? [],
         });
 
+        runDetached(receiving.readAgain());
+
         if (data.persisted ?? true) {
           connectForm.reset({
             apiKey: "",
@@ -324,6 +330,7 @@ export default function ResendSettingsPage() {
             description: message,
           });
           reread.afterWriteError(error, "connect");
+          runDetached(receiving.readAgain());
 
           return;
         }
@@ -364,6 +371,7 @@ export default function ResendSettingsPage() {
         );
 
         setTestStatus("success");
+        runDetached(receiving.readAgain());
         toast.success("Test email sent!", {
           description: `Check ${value.testEmail} for the test email`,
         });
@@ -419,12 +427,15 @@ export default function ResendSettingsPage() {
     }
   }, [connectForm, storedSender]);
 
-  const handleDisconnect = async (): Promise<boolean> => {
+  const handleDisconnect = async (
+    reviewed: ReceivingImpact,
+  ): Promise<boolean> => {
     try {
       const data = await writeRoute(
         () =>
           ownApiFetch("/api/email/connect", {
             method: "DELETE",
+            body: JSON.stringify(reviewed),
             headers: JSON_HEADERS,
           }),
         resendDisconnectAnswerSchema,
@@ -446,6 +457,7 @@ export default function ResendSettingsPage() {
         warnings: [],
       });
       connectForm.setFieldValue("apiKey", "");
+      runDetached(receiving.readAgain());
       toast.info("Resend disconnected");
 
       return true;
@@ -457,7 +469,12 @@ export default function ResendSettingsPage() {
           description: message,
         });
         reread.afterWriteError(error, "disconnect");
+        runDetached(receiving.readAgain());
       } else {
+        if (error instanceof RefusedWrite && error.status === 409) {
+          await receiving.readAgain();
+        }
+
         toast.error("Disconnect failed", { description: message });
       }
 
@@ -521,6 +538,10 @@ export default function ResendSettingsPage() {
           <ResendConnectedView
             canSendTestEmail={canSendTestEmail}
             connection={connection}
+            receivingStatus={
+              receiving.isRefreshing ? undefined : receiving.status
+            }
+            receivingBusy={receiving.isBusy}
             unconfirmed={disconnectHeld}
             onReconnect={() => {
               setPreviousConnection({
@@ -567,6 +588,8 @@ export default function ResendSettingsPage() {
             }
           />
         )}
+
+        <ReceivingSection receiving={receiving} />
 
         <ResendTestDialog
           form={testForm}

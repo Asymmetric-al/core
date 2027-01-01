@@ -5,6 +5,7 @@ import { z } from "zod";
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
 
+import type { ReceivingImpact } from "./receiving/answers";
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { Json } from "@asym/database/types";
 
@@ -192,10 +193,29 @@ export async function upsertTenantEmailSettings(
 export async function disconnectTenantEmailSettings(
   client: RequestSessionClient,
   tenantId: string,
+  reviewed: ReceivingImpact,
 ): Promise<TenantEmailSettingsRow | null> {
-  const { data, error } = await client.rpc("disconnect_tenant_email_settings", {
-    p_tenant_id: tenantId,
-  });
+  const { data, error } = await client.rpc(
+    "disconnect_tenant_email_after_review",
+    {
+      p_tenant_id: tenantId,
+      p_impact: reviewed,
+    },
+  );
+
+  if (error?.code === "PGRST202" || error?.code === "42883") {
+    throw new ApiHttpError(
+      503,
+      "Disconnect is unavailable. Refresh the settings and try again.",
+    );
+  }
+
+  if (error?.code === "40001" && error.message === "receiving_impact_changed") {
+    throw new ApiHttpError(
+      409,
+      "Receiving changed. Review the new details before disconnecting.",
+    );
+  }
 
   if (error) {
     throw settingsError(error);

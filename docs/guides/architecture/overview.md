@@ -72,7 +72,8 @@ with `403` (`no-store`) except on its own explicit decoded path allowlist:
 
 - Staff (`apps/admin`): `/api/health/migrations`,
   `/api/webhooks/stripe-connect`, `/api/webhooks/stripe-payment-events`,
-  `/api/email/webhooks/resend`, `/api/inngest`, `/eve/v1/github`
+  `/api/email/webhooks/resend`, `/api/email/webhooks/resend/connection`,
+  `/api/inngest`, `/eve/v1/github`
   (`STAFF_READ_ONLY_EXEMPT_PREFIXES` is empty after WP6 part 2a retired
   `/api/cms/public/*`).
 - Missionary (`apps/missionary`): `/api/health/migrations`.

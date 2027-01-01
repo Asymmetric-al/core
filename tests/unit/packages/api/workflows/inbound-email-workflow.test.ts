@@ -2384,6 +2384,40 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(route).not.toHaveBeenCalled();
   });
 
+  it("routes a message without words that the organization's own account received", async () => {
+    const mock = createInboundClientMock(
+      inboundRow({
+        received_via_connection: true,
+        body_retrieval_status: "available",
+        parsed_text: "",
+        parsed_html: null,
+      }),
+    );
+
+    const route = vi.fn().mockResolvedValue({
+      status: "routed",
+      conversationId: "conv-1",
+      messageId: "msg-1",
+      reason: "created a new Support Hub conversation.",
+    });
+
+    const result = await routeReadyInboundEmail(
+      mock.client,
+      { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      route,
+      vi.fn().mockResolvedValue({
+        kind: "inbox",
+        inboxId: "inbox-1",
+        source: "inbox_address",
+      }),
+    );
+
+    expect(result.status).toBe("routed");
+    expect(route).toHaveBeenCalledWith(
+      expect.objectContaining({ bodyText: "", bodyHtml: null }),
+    );
+  });
+
   it("prevents duplicate routing when a support message already exists", async () => {
     const mock = createInboundClientMock(
       inboundRow({

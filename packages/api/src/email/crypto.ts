@@ -2,6 +2,8 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
+  hkdfSync,
   randomBytes,
 } from "node:crypto";
 
@@ -200,6 +202,9 @@ export function decryptResendApiKey(encryptedApiKey: string): string {
   throw new ApiHttpError(500, "Stored tenant API key decryption failed.");
 }
 
+export const fingerprintOf = (secret: string): string =>
+  createHash("sha256").update(secret, "utf-8").digest("hex");
+
 export function isUnderCurrentResendKey(encryptedApiKey: string): boolean {
   const [current] = heldKeys();
   const parts = encryptedApiKey.split(":");
@@ -244,3 +249,31 @@ export function openSealedMail(
     ? decryptWith(held.key, parts, associatedDataFor(held.id))
     : null;
 }
+
+export interface KeyedDigest {
+  keyId: string;
+  digest: Buffer;
+}
+
+const digestUnder = (
+  { id, key }: HeldKey,
+  use: string,
+  value: string,
+): KeyedDigest => ({
+  keyId: id,
+  digest: createHmac(
+    "sha256",
+    Buffer.from(hkdfSync("sha256", key, "", use, 32)),
+  )
+    .update(value)
+    .digest(),
+});
+
+export function currentMailDigest(use: string, value: string): KeyedDigest {
+  const [current] = heldKeys();
+
+  return digestUnder(current, use, value);
+}
+
+export const heldMailDigests = (use: string, value: string): KeyedDigest[] =>
+  heldKeys().map((held) => digestUnder(held, use, value));

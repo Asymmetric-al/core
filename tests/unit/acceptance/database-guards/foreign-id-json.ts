@@ -251,6 +251,22 @@ const jsonArguments = {
       ),
     }),
   },
+  "disconnect_tenant_email_settings.impact": {
+    names: (organization) => ({
+      revision: Number(
+        seededRow(organization, "private.tenant_resend_receiving").revision,
+      ),
+      movedDomains: [
+        String(
+          seededRow(organization, "private.tenant_resend_moved_domains").domain,
+        ),
+      ],
+      lookupSince: String(
+        seededRow(organization, "private.tenant_resend_lookups").since,
+      ),
+      waitingMessages: 0,
+    }),
+  },
   "duplicate_email_template.binding": templateBinding,
   "evaluate_eve_model_policy_draft.eval_summary": {
     namesNoRow: "Ignored: the command evaluates the stored policy itself",
