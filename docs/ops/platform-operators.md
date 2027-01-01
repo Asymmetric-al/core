@@ -108,14 +108,16 @@ Without `OPERATIONS_NAMES` the area answers `404` everywhere (`403` to a request
 
 ## Organization lifecycle: provision, invite, suspend, reactivate, close
 
-No screen lists organizations or changes an organization's status yet, and none provisions an organization or issues its first administrator's invitation. Until one is built, an operator uses the paths in this section.
+The operator area lists organizations with their status and suspends, reactivates and closes them ([Change the status](#change-the-status)). No screen provisions an organization or issues its first administrator's invitation yet. Until one is built, an operator uses the paths in this section for those.
 
 | Step                          | Path                                                                        | Session it needs |
 | ----------------------------- | --------------------------------------------------------------------------- | ---------------- |
 | Provision                     | `POST /rest/v1/rpc/provision_tenant` on the project's Supabase origin       | API session      |
 | Reissue the first invitation  | `POST /rest/v1/rpc/issue_admin_invitation` on the project's Supabase origin | API session      |
 | Hand the invitation over      | `POST /api/operator/core-handoff` on the operations address                 | Operator area    |
-| Suspend, reactivate, close    | `POST /api/operator/tenants/{tenantId}/status` on the operations address    | Operator area    |
+| List organizations            | **Organizations** on `/operator`, or `GET /api/operator/tenants?search=`    | Operator area    |
+| Suspend, reactivate, close    | **Organizations** on `/operator`                                            | Operator area    |
+| The same, by its route        | `POST /api/operator/tenants/{tenantId}/status` on the operations address    | Operator area    |
 | The same, without the browser | `POST /rest/v1/rpc/set_tenant_status` on the project's Supabase origin      | API session      |
 
 ### Before you start
@@ -269,6 +271,10 @@ It answers `201` with `{"url":"…"}`. Clear the console afterwards. Give the wh
 | `P0002` | No organization has that ID                                                                                                                             |
 
 ### Change the status
+
+On the verified `/operator` page, find the organization under **Organizations** and select **Suspend**, **Reactivate** or **Close**. Each asks for a reason, and **Close** also for the organization's slug. The list shows at most 50 organizations, so search by name, slug or ID for the rest. **Status history** shows the five newest changes. When the answer to a change is lost, the organization is marked **Not confirmed** and cannot be changed again until its stored status has been read.
+
+The list needs migration `20270357366958`. Without it the screen says that the organizations couldn't be read, and the route below still works.
 
 Suspending, reactivating and closing are one command. From the verified `/operator` page, send this to `POST /api/operator/tenants/{tenantId}/status`:
 
