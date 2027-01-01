@@ -16,6 +16,7 @@ import {
   migrationBody,
 } from "../issue-2674/harness";
 import {
+  actAs,
   askCheck,
   askDomain,
   asServer,
@@ -42,7 +43,7 @@ import {
   sendMail,
   serverOk,
 } from "./receiving-harness";
-import type { Ids } from "./receiving-harness";
+import type { Ids, Person } from "./receiving-harness";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { SUPPORT_ADDRESSES_NEWEST_FIRST } from "./support-address-migrations";
 
@@ -202,10 +203,14 @@ describe.skipIf(!ADMIN_URL)(
         values,
       );
 
-    const evidenceOf = async (tenant: unknown, inbound: unknown) => {
+    const evidenceOf = async (
+      tenant: unknown,
+      inbound: unknown,
+      source: "delivery" | "receiving" = "receiving",
+    ) => {
       const answer = await asGuard(
         tenant,
-        "select * from private.mail_receiving_evidence($1, $2)",
+        `select * from private.mail_${source}_evidence($1, $2)`,
         [tenant, inbound],
       );
 
@@ -1295,6 +1300,128 @@ describe.skipIf(!ADMIN_URL)(
             reason: null,
           });
         }));
+
+      describe("for delivery, when it came through an earlier account", () => {
+        const deliveryOf = async (id: Ids, inbound: unknown) => {
+          const { receiving_address, reason } = await evidenceOf(
+            id.TA,
+            inbound,
+            "delivery",
+          );
+
+          return receiving_address ?? reason;
+        };
+
+        const readWith = async (id: Ids, inbound: unknown, key: string) => {
+          const answer = await noteOrigin(
+            id.TA,
+            inbound,
+            originOf(own(id)),
+            key,
+          );
+
+          expect(answer.value).toEqual({ outcome: "recorded" });
+        };
+
+        it("still counts the mailbox that was read before the change, for delivery only", () =>
+          inTransaction(db, async (id) => {
+            await makeReady(db, id);
+            const inbound = await takeIn(id.TA, mailTo([own(id)]));
+            await read(id.TA, inbound, own(id));
+            await expect(deliveryOf(id, inbound)).resolves.toBe(own(id));
+            await changeAccount(id);
+            await expect(deliveryOf(id, inbound)).resolves.toBe(own(id));
+            await expect(evidenceOf(id.TA, inbound)).resolves.toMatchObject({
+              receiving_address: null,
+              reason: "connection_changed",
+            });
+
+            await letTimePass(db, id.TA, "8 days");
+            await due();
+            await expect(deliveryOf(id, inbound)).resolves.toBe(own(id));
+          }));
+
+        it("counts mail of both accounts during the seven days, and waits for an original that can still be read", () =>
+          inTransaction(db, async (id) => {
+            await makeReady(db, id);
+            await changeAccount(id);
+
+            const oldSecret = await secretOf(
+              id.TA,
+              "signing_secret",
+              "overlap",
+            );
+
+            const oldKey = await secretOf(id.TA, "receiving_key", "overlap");
+
+            const late = idOf(await store(id.TA, oldSecret, mailTo([own(id)])));
+            const now = await takeIn(id.TA, mailTo([own(id)]));
+            await expect(deliveryOf(id, late)).resolves.toBe("not_read");
+            await noteOrigin(id.TA, late, NOT_READ, oldKey);
+            await expect(deliveryOf(id, late)).resolves.toBe("not_read");
+            await readWith(id, late, oldKey);
+            await read(id.TA, now, own(id));
+            await expect(deliveryOf(id, late)).resolves.toBe(own(id));
+            await expect(deliveryOf(id, now)).resolves.toBe(own(id));
+          }));
+
+        it("counts nothing once the old key was stopped on purpose", () =>
+          inTransaction(db, async (id) => {
+            await makeReady(db, id);
+            const inbound = await takeIn(id.TA, mailTo([own(id)]));
+            await read(id.TA, inbound, own(id));
+            await changeAccount(id);
+            await changeReceiving(db, id, "stop_secrets");
+            await expect(deliveryOf(id, inbound)).resolves.toBe(
+              "connection_changed",
+            );
+          }));
+
+        it("counts nothing that was read after the seven days", () =>
+          inTransaction(db, async (id) => {
+            await makeReady(db, id);
+            const inbound = await takeIn(id.TA, mailTo([own(id)]));
+            const unread = await takeIn(id.TA, mailTo([own(id)]));
+            const key = await secretOf(id.TA, "receiving_key");
+            await changeAccount(id);
+            await letTimePass(db, id.TA, "8 days");
+            await db.query(
+              "update private.tenant_resend_accounts set started_at = started_at - interval '8 days' where tenant_id = $1",
+              [id.TA],
+            );
+            await due();
+            await readWith(id, inbound, key);
+
+            for (const message of [inbound, unread]) {
+              await expect(deliveryOf(id, message)).resolves.toBe(
+                "connection_changed",
+              );
+            }
+          }));
+
+        it("counts nothing from a server the release no longer trusts, or for another organization", () =>
+          inTransaction(db, async (id) => {
+            await makeReady(db, id);
+            await makeReady(db, id, "BRAVO");
+            await qualify(db, "other.example.test");
+            const inbound = await takeIn(id.TA, mailTo([own(id)]));
+            await read(id.TA, inbound, own(id));
+            await changeAccount(id);
+            await expect(
+              evidenceOf(id.TB, inbound, "delivery"),
+            ).resolves.toMatchObject({
+              receiving_address: null,
+              reason: "not_received_here",
+            });
+            await db.query(
+              "delete from private.mail_receiving_sources where mail_server = $1",
+              [MAIL_SERVER],
+            );
+            await expect(deliveryOf(id, inbound)).resolves.toBe(
+              "source_unqualified",
+            );
+          }));
+      });
 
       it("names the sender's domain only when a tested server vouches for it", () =>
         inTransaction(db, async (id) => {
@@ -2535,6 +2662,60 @@ describe.skipIf(!ADMIN_URL)(
         }));
     });
 
+    describe("why an email could not be read", () => {
+      const reasonsFor = (
+        id: Ids,
+        who: Person,
+        tenant: unknown,
+        mail: string[],
+      ) =>
+        attempt(
+          db,
+          () => actAs(db, id, who),
+          "select * from public.admin_unread_mail_reasons($1, $2)",
+          [tenant, mail],
+        );
+
+      it("names the three reasons with words of their own, and no other text", () =>
+        inTransaction(db, async (id) => {
+          await makeReady(db, id);
+
+          const errors = [
+            "inbound_receiving_message_too_large",
+            "inbound_receiving_message_missing",
+            KEY_GONE,
+            "Ana <ana@person.example> could not be read",
+          ];
+
+          const mail: string[] = [];
+
+          for (const error of errors) {
+            const inbound = await takeIn(id.TA, mailTo([own(id)]));
+            await failToRead(inbound, error);
+            mail.push(inbound);
+          }
+
+          mail.push(await takeIn(id.TA, mailTo([own(id)])));
+          const answer = await reasonsFor(id, "ADMIN", id.TA, mail);
+          expect(answer.message).toBe("");
+          expect(
+            readRows(answer.rows).toSorted((a, b) =>
+              readText(a.reason).localeCompare(readText(b.reason)),
+            ),
+          ).toEqual([
+            { inbound_email_id: mail[2], reason: errors[2] },
+            { inbound_email_id: mail[1], reason: errors[1] },
+            { inbound_email_id: mail[0], reason: errors[0] },
+          ]);
+          await expect(
+            reasonsFor(id, "BRAVO", id.TB, mail),
+          ).resolves.toMatchObject({ message: "", rows: [] });
+          await expect(
+            reasonsFor(id, "BRAVO", id.TA, mail),
+          ).resolves.toMatchObject({ code: REFUSED });
+        }));
+    });
+
     describe("who can reach it", () => {
       it("closes its tables to the browser, the server key and every other organization", () =>
         inTransaction(db, async (id) => {
@@ -2588,8 +2769,10 @@ describe.skipIf(!ADMIN_URL)(
             order by 1`,
           [
             [
+              "admin_unread_mail_reasons",
               "arrived_mail_keys",
               "forget_mail_origin",
+              "mail_delivery_evidence",
               "mail_domain_comes_in",
               "mail_domain_moved",
               "mail_names_other_organization",
@@ -2616,6 +2799,7 @@ describe.skipIf(!ADMIN_URL)(
               `${readText(row.name)}: ${[row.may].flat().join(", ") || "nobody"}`,
           ),
         ).toEqual([
+          "admin_unread_mail_reasons(uuid,uuid[]): authenticated",
           "mail_receiving_apply_event(uuid,uuid,text,jsonb): service_role",
           "mail_receiving_door(uuid,text): service_role",
           "mail_receiving_due(text,integer): service_role",
@@ -2629,11 +2813,13 @@ describe.skipIf(!ADMIN_URL)(
           "private.end_receiving_overlap(uuid,uuid): nobody",
           "private.forget_mail_origin(): nobody",
           "private.lock_mail_waiting_change(): nobody",
+          "private.mail_delivery_evidence(uuid,uuid): tenant_guard",
           "private.mail_domain_comes_in(uuid,text): nobody",
           "private.mail_domain_moved(uuid,text): nobody",
           "private.mail_names_other_organization(uuid,integer,text[]): nobody",
           "private.mail_receiving_evidence(uuid,uuid): tenant_guard",
           "private.usable_receiving_secrets(uuid,text): tenant_guard",
+          "tenant_guard.admin_unread_mail_reasons(uuid,uuid[]): authenticated, tenant_guard",
           "tenant_guard.mail_receiving_read_key(uuid,uuid,text): service_role, tenant_guard",
           "tenant_guard.mail_receiving_record_origin(uuid,uuid,uuid,jsonb): service_role, tenant_guard",
         ]);
@@ -2682,7 +2868,7 @@ describe.skipIf(!ADMIN_URL)(
             .map(signatureOf)
             .filter((name) => !kept.has(name))
             .filter((name) => !name.includes("_pkey")),
-        ).toHaveLength(20 + TABLES.length + 3 + 2);
+        ).toHaveLength(23 + TABLES.length + 3 + 2);
 
         expect(
           before

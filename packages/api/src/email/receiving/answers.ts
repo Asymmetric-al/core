@@ -155,6 +155,20 @@ export const receivingImpactSchema = receivingStatusSchema.pick({
 
 export type ReceivingImpact = z.infer<typeof receivingImpactSchema>;
 
+export const disconnectDecisionSchema = z.union([
+  receivingImpactSchema,
+  z.strictObject({ unreviewed: z.literal(true) }),
+]);
+
+export type DisconnectDecision = z.infer<typeof disconnectDecisionSchema>;
+
+export const NO_RECEIVING: ReceivingImpact = {
+  revision: 0,
+  movedDomains: [],
+  waitingMessages: 0,
+  lookupSince: null,
+};
+
 export function sameReceivingImpact(
   left: ReceivingImpact,
   right: ReceivingImpact,

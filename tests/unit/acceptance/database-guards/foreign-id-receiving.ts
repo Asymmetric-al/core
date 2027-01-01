@@ -182,14 +182,18 @@ export const RECEIVING_JSON_ARGUMENTS = {
     }),
   },
   "mail_receiving_save_key.key": {
-    namesNoRow: "A new sealed key under an ID that the server just made",
-    value: {
+    names: (organization: Organization): Json => ({
       id: randomUUID(),
       sealed: "v1:sweep",
       key_id: "sweep",
       fingerprint: "b".repeat(64),
       hint: "1a2b",
-    },
+      compared_with: text(
+        organization,
+        "public.tenant_email_settings",
+        "resend_api_key_encrypted",
+      ),
+    }),
   },
   "mail_receiving_store.message": {
     names: (organization: Organization): Json => ({

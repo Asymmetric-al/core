@@ -56,6 +56,7 @@ import type { ResendAccount } from "../../../fixtures/resend-account";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import {
   checkDomain,
+  comparedKey,
   checkReceiving,
   domainItem,
   insertPeople,
@@ -215,7 +216,7 @@ describe.runIf(ADMIN_URL)("the operations of the receiving connection", () => {
       serverOk(db, "mail_receiving_save_key", [
         ...callerOf(id, "ADMIN"),
         revision,
-        JSON.stringify({ ...key, sealed, key_id: keyId }),
+        await comparedKey(db, id.TA, { ...key, sealed, key_id: keyId }),
       ]),
     ).resolves.toEqual({ outcome: "saved" });
   }
@@ -578,6 +579,30 @@ describe.runIf(ADMIN_URL)("the operations of the receiving connection", () => {
           outcome: "same_key",
         });
         await expect(secretsOf(id.TA, "receiving_key")).resolves.toEqual([]);
+      });
+    });
+
+    it("refuses it too when a colleague began to send with it after the comparison", async () => {
+      await inTransaction(db, async (id) => {
+        await connect(id);
+
+        const late = receivingOperations({
+          client: () => serverClient(db),
+          readDomain,
+          readAccount: async () => ({ outcome: "unavailable" }),
+          readSender: async (tenantId) => {
+            const sender = await readSender(tenantId);
+            await connect(id, RECEIVING_KEY);
+
+            return sender;
+          },
+        });
+
+        await expect(
+          late.saveKey(caller(id), { revision: 0, key: RECEIVING_KEY }),
+        ).resolves.toEqual({ outcome: "changed" });
+        await expect(secretsOf(id.TA, "receiving_key")).resolves.toEqual([]);
+        await expect(save(id)).resolves.toEqual({ outcome: "same_key" });
       });
     });
 

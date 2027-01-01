@@ -13,7 +13,7 @@ export interface ReceivingCaller {
 }
 
 export const KEY_READS_MAIL =
-  "This key reads arriving mail. Create another key in Resend for sending.";
+  "This key is or was saved here for reading arriving mail. Create another key in Resend for sending.";
 
 const NOT_ADMITTED = new Set(["42501", "22004"]);
 

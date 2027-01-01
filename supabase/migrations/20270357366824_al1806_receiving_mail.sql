@@ -22,8 +22,10 @@
 --    job. It ends old secrets in time, hands messages on that waited for a key, asks again for
 --    originals that could not be read, and looks through each account once a day for missed mail.
 -- 7. private.mail_receiving_evidence, for the setup of a Support address (tenant_guard): the exact
---    mailbox, or the reason why there is none.
+--    mailbox, or the reason why there is none. private.mail_delivery_evidence, for the delivery of a
+--    message, also counts what was read through an earlier account of the organization.
 -- 8. An index on private.mail_event_holds: a path that stores a message clears what is on hold for it.
+-- 12. admin_unread_mail_reasons, for Mission Control: why the body of an email could not be read.
 --
 -- Changes:
 -- 9. public.mail_inbound_store: today's path leaves out a domain that has moved to an organization's
@@ -271,6 +273,45 @@ $$;
 COMMENT ON FUNCTION private.mail_receiving_evidence(uuid, uuid) IS
   'AL-1806: the exact mailbox a message was sent to and the proved domain of its sender, or the reason why there is none. Always one row. It needs no organization in the session: it answers for the one in its argument.';
 
+-- A test proves the way through one account, so the function above answers for the newest account only. A
+-- message is no test: the mailbox it was sent to stays true when the organization changes its account.
+CREATE FUNCTION private.mail_delivery_evidence(p_tenant_id uuid, p_inbound_email_id uuid)
+RETURNS TABLE (receiving_address text, received_at timestamptz, reason text, sender_domain text)
+LANGUAGE sql STABLE ROWS 1 SET search_path = ''
+AS $$
+  SELECT CASE WHEN e.reason IS NULL THEN e.receiving_address ELSE earlier.address END, e.received_at,
+         CASE WHEN e.reason = 'connection_changed' AND earlier.counts THEN earlier.reason ELSE e.reason END,
+         e.sender_domain
+    FROM private.mail_receiving_evidence(p_tenant_id, p_inbound_email_id) AS e
+    LEFT JOIN LATERAL (
+      SELECT true AS counts, CASE WHEN why.reason IS NULL THEN o.address END AS address, why.reason
+        FROM private.tenant_resend_secret_revisions AS x
+        LEFT JOIN private.mail_receiving_origins AS o
+          ON o.tenant_id = x.tenant_id AND o.inbound_email_id = p_inbound_email_id
+        -- The next account ends the time of this one: seven days later.
+        LEFT JOIN private.tenant_resend_accounts AS later
+          ON later.tenant_id = x.tenant_id AND later.generation = x.generation + 1
+       CROSS JOIN LATERAL (
+         SELECT CASE
+                  WHEN NOT EXISTS (SELECT 1 FROM private.mail_receiving_sources AS source
+                                    WHERE source.fact = 'receiving_address'
+                                      AND (o.address IS NULL OR source.mail_server = o.mail_server))
+                    THEN 'source_unqualified'
+                  WHEN o.inbound_email_id IS NULL THEN 'not_read'
+                  ELSE o.address_reason END AS reason) AS why
+       WHERE x.tenant_id = p_tenant_id AND x.purpose = 'receiving_key' AND x.state NOT IN ('pending', 'fenced')
+         AND x.generation IN (SELECT a.generation FROM private.mail_receiving_arrivals AS a
+                               WHERE a.tenant_id = p_tenant_id AND a.inbound_email_id = p_inbound_email_id)
+         AND CASE WHEN o.inbound_email_id IS NULL OR o.address_reason = 'not_read'
+                  THEN x.state = 'overlap' AND x.overlap_until > pg_catalog.now()
+                  ELSE x.id = o.key_id
+                       AND (later.started_at IS NULL OR o.recorded_at < later.started_at + interval '7 days') END
+       LIMIT 1
+    ) AS earlier ON e.reason = 'connection_changed';
+$$;
+COMMENT ON FUNCTION private.mail_delivery_evidence(uuid, uuid) IS
+  'AL-1806: the exact mailbox a message goes to, or the reason why nobody can name it. It says what private.mail_receiving_evidence says, and for a message of an earlier account of the same organization also what was read there, until seven days after the change, with a key that nobody stopped. For delivery only: a test counts for its own account. Always one row.';
+
 -- An organization's own move counts for good. Another organization's move counts while that one still
 -- receives the domain.
 CREATE FUNCTION private.mail_domain_moved(p_tenant_id uuid, p_domain text)
@@ -358,13 +399,14 @@ COMMENT ON FUNCTION private.end_receiving_overlap(uuid, uuid) IS
 REVOKE ALL ON FUNCTION
   private.lock_mail_waiting_change(), private.forget_mail_origin(), private.usable_receiving_secrets(uuid, text),
   private.arrived_mail_keys(uuid, text, uuid[]),
-  private.mail_receiving_evidence(uuid, uuid), private.mail_domain_moved(uuid, text),
+  private.mail_receiving_evidence(uuid, uuid), private.mail_delivery_evidence(uuid, uuid),
+  private.mail_domain_moved(uuid, text),
   private.mail_domain_comes_in(uuid, text), private.mail_names_other_organization(uuid, integer, text[]),
   private.end_receiving_overlap(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION
   private.usable_receiving_secrets(uuid, text), private.arrived_mail_keys(uuid, text, uuid[]),
-  private.mail_receiving_evidence(uuid, uuid)
+  private.mail_receiving_evidence(uuid, uuid), private.mail_delivery_evidence(uuid, uuid)
   TO tenant_guard;
 
 -- The route asks this before it can check a signature. It answers the same for an address that does
@@ -906,6 +948,29 @@ BEGIN
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
 
+-- Mission Control lists the emails that could not be read. This says why, for the reasons that staff can act on.
+-- Any other stored text stays in the database.
+CREATE FUNCTION tenant_guard.admin_unread_mail_reasons(p_tenant_id uuid, p_inbound_email_ids uuid[])
+RETURNS TABLE (inbound_email_id uuid, reason text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
+  RETURN QUERY
+    SELECT m.id, m.body_retrieval_error
+      FROM public.email_inbound_messages AS m
+     WHERE m.tenant_id = v_ctx.tenant_id AND m.id = ANY (p_inbound_email_ids)
+       AND m.body_retrieval_status = 'failed'
+       AND m.body_retrieval_error IN ('inbound_receiving_message_too_large', 'inbound_receiving_message_missing',
+                                      'inbound_receiving_key_gone');
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.admin_unread_mail_reasons(uuid, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.admin_unread_mail_reasons(uuid, uuid[]) TO authenticated;
+
 REVOKE ALL ON FUNCTION
   tenant_guard.mail_receiving_read_key(uuid, uuid, text),
   tenant_guard.mail_receiving_record_origin(uuid, uuid, uuid, jsonb)
@@ -967,6 +1032,16 @@ GRANT EXECUTE ON FUNCTION
   public.mail_receiving_read_key(uuid, uuid, text),
   public.mail_receiving_record_origin(uuid, uuid, uuid, jsonb)
   TO service_role;
+
+CREATE FUNCTION public.admin_unread_mail_reasons(p_tenant_id uuid, p_inbound_email_ids uuid[])
+RETURNS TABLE (inbound_email_id uuid, reason text)
+LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT * FROM tenant_guard.admin_unread_mail_reasons(p_tenant_id, p_inbound_email_ids);
+$$;
+REVOKE ALL ON FUNCTION public.admin_unread_mail_reasons(uuid, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.admin_unread_mail_reasons(uuid, uuid[]) TO authenticated;
 
 DO $edit$
 DECLARE

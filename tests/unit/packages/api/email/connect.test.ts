@@ -105,8 +105,19 @@ function settings(overrides: JsonObject) {
   };
 }
 
+const passwordProof = vi.fn<() => string | null>();
+
 const session = sessionRequests(async (url, request) => {
   try {
+    if (url.pathname === "/rest/v1/rpc/check_staff_session") {
+      return Response.json({
+        state: "active",
+        user_id: mailCaller.userId,
+        session_id: "50000000-0000-4000-8000-000000000001",
+        proof: passwordProof(),
+      });
+    }
+
     if (
       request.method === "GET" &&
       url.pathname === "/rest/v1/tenant_email_settings"
@@ -133,7 +144,9 @@ const session = sessionRequests(async (url, request) => {
       if (url.pathname === "/rest/v1/rpc/upsert_tenant_email_settings") {
         const saved = await upsertTenantEmailSettingsMock(args);
 
-        return Response.json(settings(saved));
+        return Object.hasOwn(saved, "code")
+          ? Response.json(saved, { status: 409 })
+          : Response.json(settings(saved));
       }
 
       if (
@@ -247,6 +260,7 @@ describe("api/email/connect", () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "connection-fixture");
     transport.mockImplementation(callerOrHub);
     receivingCommand.mockReset().mockImplementation(onlyOtherKeys);
+    passwordProof.mockReset().mockReturnValue("password");
   });
 
   afterEach(() => {
@@ -293,6 +307,9 @@ describe("api/email/connect", () => {
       p_settings: {
         resend_api_key_encrypted: ciphertext,
         resend_api_key_hint: "1234",
+        resend_api_key_fingerprint: createHash("sha256")
+          .update("re_live_1234")
+          .digest("hex"),
         default_from_email: "from@example.com",
         default_from_name: "From Team",
         reply_to_email: null,
@@ -450,7 +467,7 @@ describe("api/email/connect", () => {
 
         expect(response.status).toBe(422);
         expect(error).toBe(
-          "This key reads arriving mail. Create another key in Resend for sending.",
+          "This key is or was saved here for reading arriving mail. Create another key in Resend for sending.",
         );
         expect(receivingCommand.mock.calls).toEqual([
           [
@@ -467,6 +484,28 @@ describe("api/email/connect", () => {
         expect(upsertTenantEmailSettingsMock).not.toHaveBeenCalled();
       },
     );
+
+    it("gives the same answer when the database finds the key at the last moment", async () => {
+      validateResendApiKeyMock.mockResolvedValueOnce(
+        verifiedResendValidationResult(),
+      );
+      upsertTenantEmailSettingsMock.mockResolvedValueOnce({
+        code: "23505",
+        message: "key_saved_for_receiving",
+      });
+
+      const response = await POST(createPostRequest(SENDER));
+
+      const body: unknown = await response.json();
+
+      expect(response.status).toBe(422);
+      expect(body).toMatchObject({
+        error: expect.stringContaining(
+          "saved here for reading arriving mail",
+        ) as unknown,
+      });
+      expect(recordVerifiedProviderFactsMock).not.toHaveBeenCalled();
+    });
 
     it("saves nothing when nobody can tell which key it is", async () => {
       receivingCommand.mockReturnValue(
@@ -744,10 +783,64 @@ describe("api/email/connect", () => {
     expect(receivingCommand).not.toHaveBeenCalled();
   });
 
-  it("does not disconnect without a receiving review", async () => {
+  it.each([{}, { ...reviewed, revision: "6" }, { unreviewed: false }])(
+    "does not disconnect for the decision %j",
+    async (decision) => {
+      const response = await disconnect(decision);
+
+      expect(response.status).toBe(400);
+      expect(disconnectTenantEmailSettingsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("takes the request of a page from before this release as one that saw no receiving", async () => {
+    disconnectTenantEmailSettingsMock.mockResolvedValueOnce({});
+
+    const nothing = {
+      revision: 0,
+      movedDomains: [],
+      waitingMessages: 0,
+      lookupSince: null,
+    };
+
     const response = await DELETE(sessionRequest("DELETE"));
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
+    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith({
+      p_tenant_id: mailCaller.tenantId,
+      p_impact: nothing,
+    });
+
+    disconnectTenantEmailSettingsMock.mockResolvedValueOnce({
+      code: "40001",
+      message: "receiving_impact_changed",
+    });
+
+    const refused = await DELETE(sessionRequest("DELETE"));
+
+    expect(refused.status).toBe(409);
+    await expect(refused.text()).resolves.toContain("reload it");
+  });
+
+  it("passes on that nobody could read receiving", async () => {
+    disconnectTenantEmailSettingsMock.mockResolvedValueOnce({});
+
+    const response = await disconnect({ unreviewed: true });
+
+    expect(response.status).toBe(200);
+    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith({
+      p_tenant_id: mailCaller.tenantId,
+      p_impact: { unreviewed: true },
+    });
+  });
+
+  it("asks for the password before it disconnects", async () => {
+    passwordProof.mockReturnValue(null);
+
+    const response = await disconnect(reviewed);
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("x-asym-fresh-proof")).toBeTruthy();
     expect(disconnectTenantEmailSettingsMock).not.toHaveBeenCalled();
   });
 

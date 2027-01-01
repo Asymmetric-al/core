@@ -741,6 +741,51 @@ describe.skipIf(!ADMIN_URL)(
         }, "ROLLBACK");
       });
 
+      it("are read by every address once, in the order of the email", async () => {
+        const { named } = await rowOf(
+          "SELECT array(SELECT address FROM private.support_named_addresses($1)) AS named",
+          [
+            [
+              "Zoe <Z@b.example.test>",
+              "a@b.example.test",
+              "no address",
+              "z@B.example.test",
+              null,
+              "\uFF41@b.example.test",
+              "A@b.example.test",
+              "m@b.example.test",
+            ],
+          ],
+        );
+
+        expect(named).toEqual([
+          "z@b.example.test",
+          "a@b.example.test",
+          "m@b.example.test",
+        ]);
+        await expect(
+          rowOf(
+            "SELECT count(*)::integer AS none FROM private.support_named_addresses(NULL)",
+          ),
+        ).resolves.toEqual({ none: 0 });
+      });
+
+      it("are read in time that grows with their number, not with its square", async () => {
+        await connected(async (on) => {
+          await on.query("SET LOCAL statement_timeout = '8s'");
+
+          const { found } = await rowOf(
+            `SELECT count(*)::integer AS found
+               FROM private.support_named_addresses(
+                 array(SELECT 'p' || n || '@crowd.example.test' FROM generate_series(1, 60000) AS n))`,
+            [],
+            on,
+          );
+
+          expect(found).toBe(60_000);
+        }, "ROLLBACK");
+      });
+
       it("stay in review when the worker could not read their address", async () => {
         const desk = await newDesk();
         const unusual = await waiting(desk, `\uFB01nance@${desk.domain}`);

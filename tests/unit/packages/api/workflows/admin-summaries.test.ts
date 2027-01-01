@@ -103,6 +103,10 @@ async function mounted(
         return routing?.issues ?? Response.json([]);
       }
 
+      if (url.pathname === "/rest/v1/rpc/admin_unread_mail_reasons") {
+        return Response.json([]);
+      }
+
       if (url.pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
         return summaryResponse.bodyUsed && routing?.refreshed
           ? routing.refreshed

@@ -779,6 +779,25 @@ export function endOfReceiving({
   return lines;
 }
 
+export const END_OF_UNREAD_RECEIVING = [
+  "Asym couldn’t read what is set up under Receiving mail, so it can’t show the details here. If you disconnect, all of it ends:",
+  "Asym erases all receiving keys and signing secrets, and stops looking for missed mail.",
+  "Mail to domains that only your own Resend account receives no longer comes in, and messages that still wait can’t be read any more.",
+];
+
+export function endOfDisconnect(known: ReceivingStatus | "unread"): string[] {
+  if (known === "unread") {
+    return END_OF_UNREAD_RECEIVING;
+  }
+
+  return hasKey(known)
+    ? [
+        "Asym erases all receiving keys and signing secrets, too.",
+        ...endOfReceiving(known),
+      ]
+    : endOfReceiving(known);
+}
+
 export function questionOf(
   ask: ReceivingAsk,
   status: ReceivingStatus,

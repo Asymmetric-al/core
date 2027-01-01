@@ -2686,6 +2686,7 @@ describe.skipIf(!ADMIN_URL)(
           defaultFromName: "Team",
           encryptedApiKey: encryptResendApiKey("local-fixture"),
           apiKeyHint: "fixture",
+          apiKeyFingerprint: "0".repeat(64),
         });
 
         expect(saved.last_error).toBeNull();
@@ -2754,6 +2755,7 @@ describe.skipIf(!ADMIN_URL)(
           defaultFromName: "Team",
           encryptedApiKey: encryptResendApiKey("local-fixture"),
           apiKeyHint: "fixture",
+          apiKeyFingerprint: "0".repeat(64),
         });
 
         const proved = await recordVerifiedProviderFacts({

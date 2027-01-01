@@ -488,6 +488,36 @@ describe("the regular job for received mail", () => {
       },
     );
 
+    it("goes on past a message that Resend lists without a time, and says that one is left out", async () => {
+      answers.resend = inTurn(
+        () =>
+          page(
+            [
+              mail("mail_1"),
+              { ...mail("mail_2"), created_at: "yesterday" },
+              mail("mail_3"),
+            ],
+            true,
+          ),
+        () => page([mail("mail_4")]),
+      );
+
+      await expect(run()).resolves.toEqual({
+        ...NOTHING_LEFT,
+        found: 3,
+        lookups: 1,
+        failed: 1,
+        complete: false,
+      });
+      expect(asked.map(([path]) => path)).toEqual([
+        "/emails/receiving?limit=100",
+        "/emails/receiving?limit=100&after=mail_3",
+      ]);
+      expect(logged).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+        code: "received_entries_unreadable_1",
+      });
+    });
+
     it("goes on where it was, and notes its place after each page", async () => {
       due.lookups = [lookup({ after_message: "mail_0" })];
       answers.resend = inTurn(

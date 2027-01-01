@@ -15,9 +15,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { extractEmailAddress } from "./address";
-import { encryptResendApiKey } from "./crypto";
+import { encryptResendApiKey, fingerprintOf } from "./crypto";
 import { KEY_READS_MAIL, receivingCaller } from "./receiving/administrator";
-import { receivingImpactSchema } from "./receiving/answers";
+import { disconnectDecisionSchema, NO_RECEIVING } from "./receiving/answers";
 import type { ReceivingCaller } from "./receiving/administrator";
 import type {
   ResendConnectAnswer,
@@ -35,6 +35,7 @@ import {
   ApiHttpError,
   ensureJsonBody,
   logApiError,
+  readJsonBodyOrNull,
 } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
@@ -338,6 +339,7 @@ export function createConnectHandler(validate: typeof validateResendApiKey) {
         replyToEmail: body.replyToEmail,
         encryptedApiKey: encryptResendApiKey(body.apiKey),
         apiKeyHint: getApiKeyHint(body.apiKey),
+        apiKeyFingerprint: fingerprintOf(body.apiKey.trim()),
       });
 
       if (!saved.connection_verified_at) {
@@ -409,7 +411,9 @@ export const POST = createConnectHandler(validateResendApiKey);
 
 export const DELETE = withOperation(
   async ({ auth, sessionClient, request }) => {
-    const reviewed = receivingImpactSchema.parse(await ensureJsonBody(request));
+    const decision = disconnectDecisionSchema.parse(
+      (await readJsonBodyOrNull(request)) ?? NO_RECEIVING,
+    );
 
     let persisted = true;
 
@@ -417,7 +421,7 @@ export const DELETE = withOperation(
       await disconnectTenantEmailSettings(
         sessionClient,
         auth.tenantId,
-        reviewed,
+        decision,
       );
     } catch (error) {
       if (!isTenantEmailSettingsStorageUnavailable(error)) {
@@ -437,5 +441,5 @@ export const DELETE = withOperation(
       { status: 200 },
     );
   },
-  ADMINISTRATOR,
+  { ...ADMINISTRATOR, freshProof: true },
 );

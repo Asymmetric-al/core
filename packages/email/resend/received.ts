@@ -41,7 +41,12 @@ export interface ArrivedMail {
 }
 
 export type ReceivedPage =
-  | { outcome: "read"; mails: ArrivedMail[]; hasMore: boolean }
+  | {
+      outcome: "read";
+      mails: ArrivedMail[];
+      hasMore: boolean;
+      unreadable: number;
+    }
   | { outcome: "restart" | "incomplete" | ReceivingReadFailure };
 
 export type OriginalHeader =
@@ -101,11 +106,14 @@ const envelope = z.object({
   received_for: recipients,
 });
 
+const listedMail = envelope.extend({
+  id: providerId,
+  created_at: providerMoment,
+});
+
 const listedPage = z.object({
   has_more: z.boolean(),
-  data: z
-    .array(envelope.extend({ id: providerId, created_at: providerMoment }))
-    .max(PAGE_SIZE),
+  data: z.array(z.unknown()).max(PAGE_SIZE),
 });
 
 const arrival = envelope.extend({
@@ -269,14 +277,22 @@ export async function listReceivedPage(
   }
 
   const { has_more: hasMore, data } = page.data;
-  const last = data.at(-1)?.id ?? after;
+
+  const mails = data.flatMap((entry) => {
+    const { data: mail } = listedMail.safeParse(entry);
+
+    return mail ? [arrived(mail.id, mail.created_at, mail)] : [];
+  });
+
+  const last = mails.at(-1)?.id ?? after;
 
   return hasMore && last === after
     ? { outcome: "incomplete" }
     : {
         outcome: "read",
         hasMore,
-        mails: data.map((mail) => arrived(mail.id, mail.created_at, mail)),
+        mails,
+        unreadable: data.length - mails.length,
       };
 }
 

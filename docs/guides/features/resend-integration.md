@@ -64,7 +64,9 @@ The admin integration UI now uses:
 settings in `tenant_email_settings`. API keys are stored encrypted. A key that
 was ever saved for receiving is refused with `422` before Resend is asked, there
 and in the test sends: it may only read mail
-([setting up a receiving connection](#setting-up-a-receiving-connection)).
+([setting up a receiving connection](#setting-up-a-receiving-connection)). The
+database asks the same once more while it saves, so two people who save the same
+key for both uses at the same moment cannot pass each other.
 
 The connect flow now fails fast when `defaultFromEmail` does not use one of the
 account's exact verified Resend domains or subdomains. This prevents a
@@ -83,6 +85,14 @@ Deploy note: apply
 `supabase/migrations/20260402100000_resend_validation_snapshot.sql` before, or
 in the same rollout as, any app version that reads or writes
 `tenant_email_settings.validation_snapshot`.
+
+Disconnecting asks for a recent password. It ends receiving too, so the dialog
+first shows what ends, and `DELETE /api/email/connect` carries what the person
+saw. If that changed meanwhile, or a page from before this release sends
+nothing, the answer is `409` and nothing ends. When the receiving details cannot
+be read, the dialog says that all of receiving ends, and the request carries
+`{"unreviewed": true}`. So a broken receiving setup never keeps anybody from
+disconnecting.
 
 When a tenant disconnects Resend, the stored default sender fields remain
 available so the admin form can preserve the last known `from` address, sender
@@ -1075,6 +1085,10 @@ active, also when a person had asked for the message once more.
 | `inbound_receiving_origin_unrecorded` | The database did not take the mailbox.                                                                                 |
 | `inbound_body_provider_error`         | Resend was busy or away.                                                                                               |
 
+For the first three that end as `failed` (`inbound_receiving_key_gone`,
+`inbound_receiving_message_too_large` and `inbound_receiving_message_missing`)
+the Workflows page of Mission Control says the reason in words.
+
 The last seven are tried again, five times in all. After that the message is
 `failed`, and staff can ask for it once more.
 
@@ -1102,7 +1116,8 @@ The database says what is due, for active organizations only:
 A look-up uses only the organization's own receiving key and reads only the
 list. The list names no envelope recipient, so a found message goes by the
 recipients people see. It goes on hold when they name another organization's
-domain and none of its own.
+domain and none of its own. An entry of the list that Asym cannot read is left
+out and reported, and the rest goes on.
 
 One run takes at most 250 of each kind, works on five of a kind at once and
 starts nothing new after 90 seconds. A look-up notes its place after each page
@@ -1121,14 +1136,15 @@ parts that failed. `complete` is `false` when anything is left. `receivedMail` i
 of the scan. It is reported as `[received-mail] recovery_failed`. The log says
 why, without an address, a key or anything a message says:
 
-| Code                       | Meaning                                                                                |
-| -------------------------- | -------------------------------------------------------------------------------------- |
-| `received_page_incomplete` | Resend's list is not what it documents. The look-up stays open.                        |
-| `receiving_key_unopened`   | This server cannot open the stored key. Check `RESEND_ENCRYPTION_KEY`.                 |
-| `key_refusal_unrecorded`   | Resend refused the key, and the database did not take the note.                        |
-| `hand_over_failed`         | The message is stored, but its work did not start. A later scan hands it over again.   |
-| `unreadable_answer`        | The database answered something this release does not know.                            |
-| five letters or digits     | The error code of the database, such as `40001`. A look-up stops there and stays open. |
+| Code                            | Meaning                                                                                   |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `received_page_incomplete`      | Resend's list is not what it documents. The look-up stays open.                           |
+| `received_entries_unreadable_N` | Resend's list had N entries that Asym cannot read. They are left out; the rest is stored. |
+| `receiving_key_unopened`        | This server cannot open the stored key. Check `RESEND_ENCRYPTION_KEY`.                    |
+| `key_refusal_unrecorded`        | Resend refused the key, and the database did not take the note.                           |
+| `hand_over_failed`              | The message is stored, but its work did not start. A later scan hands it over again.      |
+| `unreadable_answer`             | The database answered something this release does not know.                               |
+| five letters or digits          | The error code of the database, such as `40001`. A look-up stops there and stays open.    |
 
 When an administrator stops a key, a run that began just before can still read
 with it once, up to about two minutes later. It stores nothing of that.

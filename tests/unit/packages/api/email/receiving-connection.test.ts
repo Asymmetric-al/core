@@ -356,6 +356,7 @@ describe("saving the receiving key", () => {
         key_id: someText,
         fingerprint: expect.stringMatching(/^[\da-f]{64}$/) as unknown,
         hint: "_key",
+        compared_with: someText,
       },
     });
     expect(JSON.stringify(command.mock.calls)).not.toContain(NEW_KEY);

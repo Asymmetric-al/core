@@ -97,20 +97,15 @@ LANGUAGE plpgsql
 IMMUTABLE
 SET search_path = ''
 AS $$
-DECLARE
-  v_line text;
-  v_address text;
-  v_named text[] := '{}';
 BEGIN
-  FOREACH v_line IN ARRAY COALESCE(p_recipients, '{}') LOOP
-    v_address := pg_catalog.lower(private.mail_bare_address(v_line));
-
-    IF v_address IS NFKC NORMALIZED AND v_address <> ALL (v_named) THEN
-      v_named := v_named || v_address;
-    END IF;
-  END LOOP;
-
-  RETURN QUERY SELECT n.value FROM pg_catalog.unnest(v_named) AS n (value);
+  -- Anybody can send an email to thousands of addresses, so they are grouped and never compared one by one.
+  RETURN QUERY
+    SELECT n.value
+      FROM (SELECT pg_catalog.lower(private.mail_bare_address(line.value)) AS value, pg_catalog.min(line.place) AS place
+              FROM pg_catalog.unnest(p_recipients) WITH ORDINALITY AS line (value, place)
+             GROUP BY 1) AS n
+     WHERE n.value IS NFKC NORMALIZED
+     ORDER BY n.place;
 END;
 $$;
 

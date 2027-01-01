@@ -367,6 +367,19 @@ export const keyOf = (plain: string): SealedKey => ({
   hint: plain.slice(-4),
 });
 
+export async function comparedKey(
+  db: Client,
+  tenant: unknown,
+  key: SealedKey,
+): Promise<string> {
+  const { rows } = await db.query<{ sealed: string | null }>(
+    "select resend_api_key_encrypted as sealed from public.tenant_email_settings where tenant_id = $1",
+    [tenant],
+  );
+
+  return JSON.stringify({ ...key, compared_with: rows[0]?.sealed ?? null });
+}
+
 export async function saveKey(
   db: Client,
   id: Ids,
@@ -375,11 +388,12 @@ export async function saveKey(
   key = keyOf(plain),
 ) {
   const { revision } = await receivingStatus(db, id, who);
+  const tenant = id[who === "BRAVO" ? "TB" : "TA"];
 
   return await serverOk(db, "mail_receiving_save_key", [
     ...callerOf(id, who),
     revision,
-    JSON.stringify(key),
+    await comparedKey(db, tenant, key),
   ]);
 }
 

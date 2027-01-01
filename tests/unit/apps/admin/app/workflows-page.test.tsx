@@ -342,6 +342,36 @@ describe("Workflow runs page", () => {
   });
 });
 
+describe("An email that could not be read", () => {
+  it.each([
+    ["inbound_receiving_message_too_large", /over 2 MiB/],
+    ["inbound_receiving_message_missing", /doesn’t have this email any more/],
+    ["inbound_receiving_key_gone", /no longer connected/],
+  ] as const)("says why in words: %s", async (reason, words) => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          workflowAnswer(
+            failedEmail("body"),
+            undefined,
+            undefined,
+            undefined,
+            reason,
+          ),
+        ),
+    );
+    render(<WorkflowsRoute />);
+
+    const recovery = await screen.findByRole("region", {
+      name: "Inbound email recovery",
+    });
+
+    expect(recovery.textContent).toMatch(words);
+  });
+});
+
 describe("Workflow runs when inbound routing is unavailable", () => {
   const partial = {
     summaries: [run("a", "completed", "visible", "Donation receipt")],

@@ -218,6 +218,15 @@ async function takePage(
   const isWanted = ({ receivedAt }: ArrivedMail) =>
     Date.parse(receivedAt) >= Date.parse(lookup.since);
 
+  if (page.unreadable > 0) {
+    reportCause(
+      "Received messages that Resend listed could not be read",
+      new CommandError(`received_entries_unreadable_${page.unreadable}`),
+    );
+    job.summary.failed += page.unreadable;
+    job.summary.complete = false;
+  }
+
   let last = after;
 
   for (const mail of page.mails) {

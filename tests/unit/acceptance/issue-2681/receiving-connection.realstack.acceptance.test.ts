@@ -16,6 +16,7 @@ import {
   migrationBody,
 } from "../issue-2674/harness";
 import {
+  actAs,
   asPerson,
   askCheck,
   askDomain,
@@ -25,6 +26,7 @@ import {
   changeReceiving,
   checkDomain,
   checkReceiving,
+  comparedKey,
   connectSender,
   digest,
   domainItem,
@@ -553,7 +555,7 @@ describe.skipIf(!ADMIN_URL)(
             serverOk(db, "mail_receiving_save_key", [
               ...callerOf(id, "COLLEAGUE"),
               0,
-              JSON.stringify(keyOf("receiving-2")),
+              await comparedKey(db, id.TA, keyOf("receiving-2")),
             ]),
           ).resolves.toEqual({ outcome: "stale" });
           await expect(receivingStatus(db, id)).resolves.toMatchObject({
@@ -563,13 +565,13 @@ describe.skipIf(!ADMIN_URL)(
 
       it("needs a connection, and leaves a connection of another deployment alone", () =>
         inTransaction(db, async (id) => {
-          const save = (environment: string, revision: number) =>
-            serverOk(db, "mail_receiving_save_key", [
+          const save = async (environment: string, revision: number) =>
+            await serverOk(db, "mail_receiving_save_key", [
               id.mADMIN,
               id.ADMIN,
               environment,
               revision,
-              JSON.stringify(keyOf("receiving")),
+              await comparedKey(db, id.TA, keyOf("receiving")),
             ]);
 
           await expect(save("local", 0)).resolves.toEqual({
@@ -617,7 +619,7 @@ describe.skipIf(!ADMIN_URL)(
             await expect(
               call("mail_receiving_save_key", [
                 revision,
-                JSON.stringify(keyOf("receiving-new")),
+                await comparedKey(db, id.TA, keyOf("receiving-new")),
               ]),
             ).resolves.toEqual(refused);
             await expect(call("mail_receiving_check_context")).resolves.toEqual(
@@ -2192,6 +2194,44 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toEqual([]);
         }));
 
+      it("disconnects without a review only when the request says that nobody could read one", () =>
+        inTransaction(db, async (id) => {
+          await makeReady(db, id);
+
+          const disconnect = (who: Person, impact: unknown) =>
+            asPerson(
+              db,
+              id,
+              who,
+              "select public.disconnect_tenant_email_after_review($1, $2) as answer",
+              [id.TA, impact],
+            );
+
+          for (const near of [
+            { unreviewed: false },
+            { unreviewed: "true" },
+            { unreviewed: true, revision: 0 },
+          ]) {
+            await expect(disconnect("ADMIN", near)).resolves.toMatchObject({
+              code: "40001",
+            });
+          }
+
+          await expect(
+            disconnect("AGENT", { unreviewed: true }),
+          ).resolves.toMatchObject({ code: REFUSED });
+          await expect(
+            disconnect("ADMIN", { unreviewed: true }),
+          ).resolves.toMatchObject({
+            code: null,
+            value: { is_connected: false },
+          });
+          await expect(secretsOf(id.TA)).resolves.toEqual([
+            "receiving_key retired erased 1",
+            "signing_secret retired erased 1",
+          ]);
+        }));
+
       it("ends with the shared connection, and stays ended when that comes back", () =>
         inTransaction(db, async (id) => {
           await makeReady(db, id);
@@ -2682,8 +2722,14 @@ describe.skipIf(!ADMIN_URL)(
         const disconnect =
           "tenant_guard.disconnect_tenant_email_settings(uuid) ";
 
+        const connect =
+          "tenant_guard.upsert_tenant_email_settings(uuid,jsonb) ";
+
         const others = after.filter(
-          (name) => !mine.test(name) && !name.startsWith(disconnect),
+          (name) =>
+            !mine.test(name) &&
+            !name.startsWith(disconnect) &&
+            !name.startsWith(connect),
         );
 
         await db.query("savepoint taken_back");
@@ -2692,7 +2738,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect([...left].filter((name) => mine.test(name))).toEqual([]);
         expect(others.filter((name) => !left.has(name))).toEqual([]);
-        expect(left.size).toBe(others.length + 1);
+        expect(left.size).toBe(others.length + 2);
+        expect([...left].find((name) => name.startsWith(connect))).toBe(
+          `${connect}fa9e384331cfcae12efbbf37071c0fef {tenant_guard=X/tenant_guard,authenticated=X/tenant_guard}`,
+        );
         expect([...left].find((name) => name.startsWith(disconnect))).toBe(
           `${disconnect}b01a8d3f9544e29faaf8a53715aed155 {tenant_guard=X/tenant_guard,authenticated=X/tenant_guard}`,
         );
@@ -2794,10 +2843,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("takes the first of two keys saved at once and tells the second person", async () => {
-      const save = (client: Client, who: Person, plain: string) =>
-        call(client, who, "mail_receiving_save_key", [
+      const save = async (client: Client, who: Person, plain: string) =>
+        await call(client, who, "mail_receiving_save_key", [
           0,
-          JSON.stringify(keyOf(plain)),
+          await comparedKey(client, id.TA, keyOf(plain)),
         ]);
 
       const blocked = await waits(other);
@@ -2811,6 +2860,69 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(second).resolves.toEqual({ outcome: "stale" });
       await other.query("commit");
+    });
+
+    const connectWith = async (client: Client, plain: string) => {
+      await client.query("begin");
+      await actAs(client, id, "COLLEAGUE");
+      await client.query("set local statement_timeout = '20s'");
+
+      await client.query("select public.upsert_tenant_email_settings($1, $2)", [
+        id.TA,
+        JSON.stringify({
+          default_from_email: `news@${domainOf(id.TA)}`,
+          default_from_name: "News",
+          resend_api_key_encrypted: `sealed:${plain}:${randomUUID()}`,
+          resend_api_key_hint: plain.slice(-4),
+          resend_api_key_fingerprint: digest(plain),
+        }),
+      ]);
+    };
+
+    it("never stores one key for both sides, whoever saves first", async () => {
+      const save = async (client: Client, plain: string) => {
+        await db.query("begin");
+        const { revision } = await receivingStatus(db, id);
+        const key = await comparedKey(db, id.TA, keyOf(plain));
+        await db.query("commit");
+
+        return async () =>
+          await call(client, "ADMIN", "mail_receiving_save_key", [
+            revision,
+            key,
+          ]);
+      };
+
+      const blocked = await waits(other);
+
+      const receiveFirst = await save(db, "shared-1");
+      await expect(receiveFirst()).resolves.toEqual({ outcome: "saved" });
+      const sendSecond = connectWith(other, "shared-1");
+      await blocked();
+      await db.query("commit");
+      await expect(sendSecond).rejects.toMatchObject({
+        code: "23505",
+        message: "key_saved_for_receiving",
+      });
+      await other.query("rollback");
+
+      const receiveSecond = await save(other, "shared-2");
+      await connectWith(db, "shared-2");
+      const late = receiveSecond();
+      await blocked();
+      await db.query("commit");
+      await expect(late).resolves.toEqual({ outcome: "stale" });
+      await other.query("rollback");
+
+      await db.query("begin");
+
+      const { rows } = await db.query(
+        `select fingerprint from private.tenant_resend_secret_revisions where tenant_id = $1 and fingerprint = $2`,
+        [id.TA, digest("shared-2")],
+      );
+
+      await db.query("commit");
+      expect(rows).toEqual([]);
     });
 
     it("gives one Resend account to the first of two organizations that prove it at once", async () => {

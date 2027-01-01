@@ -21,8 +21,10 @@ import {
 import type { WorkflowRunSummary } from "../../workflows/summaries";
 import type {
   InboundProcessingIssue,
+  UnreadMailReason,
   WorkflowSummariesAnswer,
 } from "./summaries-answers";
+import { unreadMailReasons } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const summaryRowSchema = z.object({
@@ -148,6 +150,29 @@ const issuePageSchema = z.array(
   }),
 );
 
+async function readUnreadReasons(
+  client: RequestSessionClient,
+  tenantId: string,
+  inboundEmailIds: string[],
+) {
+  if (inboundEmailIds.length === 0) {
+    return new Map<string, UnreadMailReason>();
+  }
+
+  const result = await client.rpc("admin_unread_mail_reasons", {
+    p_tenant_id: tenantId,
+    p_inbound_email_ids: inboundEmailIds,
+  });
+
+  const rows = unreadMailReasons.parse(
+    summaryRows(result, "reasons for unread mail"),
+  );
+
+  return new Map(
+    rows.map(({ inbound_email_id: id, reason }) => [id, reason] as const),
+  );
+}
+
 async function loadInboundIssues(
   client: RequestSessionClient,
   tenantId: string,
@@ -171,12 +196,24 @@ async function loadInboundIssues(
       }
 
       after = row.inbound_email_id;
-      issues.push({
+    }
+
+    const reasons = await readUnreadReasons(
+      client,
+      tenantId,
+      page.flatMap((row) =>
+        row.retry_kind === "body" ? [row.inbound_email_id] : [],
+      ),
+    );
+
+    issues.push(
+      ...page.map((row) => ({
         inboundEmailRowId: row.inbound_email_id,
         failedDispatchRequestId: row.failed_dispatch_id,
         kind: row.retry_kind,
-      });
-    }
+        reason: reasons.get(row.inbound_email_id),
+      })),
+    );
 
     if (page.length < 100) {
       return issues;
