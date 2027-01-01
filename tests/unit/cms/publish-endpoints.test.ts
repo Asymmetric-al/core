@@ -1132,6 +1132,9 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         );
       }
 
+      expect(mocks.audit.mock.calls.at(-1)?.[1].phase).toBe(
+        rolledBack ? "refused" : "unknown",
+      );
       expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
     },
   );

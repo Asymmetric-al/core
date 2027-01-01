@@ -1229,7 +1229,7 @@ function publishHandler({
     } else {
       const unknown =
         response.ok ||
-        response.status >= 500 ||
+        (response.status >= 500 && receipt.data?.code !== PUBLISH_CODES.busy) ||
         receipt.data?.code === PUBLISH_CODES.unknown;
 
       await record(unknown ? "unknown" : "refused");
