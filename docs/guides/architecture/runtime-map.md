@@ -446,6 +446,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workflows/summaries`                               | Node.js (no `runtime` segment export) | Workflow run summaries, notification policy                                 |
 | admin      | `/api/admin/users`                                             | Node.js (no `runtime` segment export) | Request-scoped member directory RPC                                         |
 | admin      | `/api/assignment`                                              | Node.js (no `runtime` segment export) | Whether the page's own assignment is live, asked by open pages              |
+| admin      | `/api/auth/account-closure`                                    | Node.js (no `runtime` segment export) | Check availability or close the signed-in account with fresh proof          |
+| admin      | `/api/auth/account-closure/code`                               | Node.js (no `runtime` segment export) | Send a closure code to the signed-in login’s own mailbox                    |
+| admin      | `/api/auth/account-closure/proof`                              | Node.js (no `runtime` segment export) | Verify the closure code for the requesting session                          |
 | admin      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines      |
 | admin      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                     |
 | admin      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail       |
@@ -516,6 +519,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/[...slug]`                                               | Node.js (no `runtime` segment export) | Reserved-address miss: `404`, `no-store`, reads nothing                     |
 | donor      | `/api/account/claim`                                           | Node.js (no `runtime` segment export) | Requests a mailed giving-history link for the login and its entry Site      |
 | donor      | `/api/assignment`                                              | Node.js (no `runtime` segment export) | Whether the page's own assignment is live, asked by held pages              |
+| donor      | `/api/auth/account-closure`                                    | Node.js (no `runtime` segment export) | Check availability or close the signed-in account with fresh proof          |
+| donor      | `/api/auth/account-closure/code`                               | Node.js (no `runtime` segment export) | Send a closure code to the signed-in login’s own mailbox                    |
+| donor      | `/api/auth/account-closure/proof`                              | Node.js (no `runtime` segment export) | Verify the closure code for the requesting session                          |
 | donor      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines      |
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                     |
 | donor      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail       |
@@ -567,6 +573,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/profile`                                                 | Node.js (no `runtime` segment export) | Service role; selected-assignment missionary RPCs                           |
 | donor      | `/api/upload/image`                                            | Node.js (no `runtime` segment export) | Shared profile-photo upload, request-scoped client                          |
 | missionary | `/api/assignment`                                              | Node.js (no `runtime` segment export) | Whether the page's own assignment is live, asked by open pages              |
+| missionary | `/api/auth/account-closure`                                    | Node.js (no `runtime` segment export) | Check availability or close the signed-in account with fresh proof          |
+| missionary | `/api/auth/account-closure/code`                               | Node.js (no `runtime` segment export) | Send a closure code to the signed-in login’s own mailbox                    |
+| missionary | `/api/auth/account-closure/proof`                              | Node.js (no `runtime` segment export) | Verify the closure code for the requesting session                          |
 | missionary | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines      |
 | missionary | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                     |
 | missionary | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail       |

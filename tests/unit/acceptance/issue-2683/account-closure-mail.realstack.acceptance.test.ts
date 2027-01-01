@@ -166,20 +166,29 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function browser(side: Side, user: string, held: string, at: string) {
+    function browser(
+      side: Side,
+      user: string,
+      held: string,
+      at: string,
+      suspended = false,
+    ) {
       let cookie = "";
 
       const routes = createAccountClosure({
         connect: closureConnection,
         readOwner: () => Promise.resolve({ userId: user, sessionId: held }),
-        readContext: () =>
+        readContext: (_request, options) =>
           Promise.resolve({
-            assignment: {
-              userId: user,
-              assignmentId: at,
-              tenantId: side.tenant,
-              membershipRole: "donor",
-            },
+            assignment:
+              suspended && options?.tenantStatus !== "suspended"
+                ? null
+                : {
+                    userId: user,
+                    assignmentId: at,
+                    tenantId: side.tenant,
+                    membershipRole: "donor",
+                  },
           }),
       });
 
@@ -324,6 +333,34 @@ describe.skipIf(!ADMIN_URL)(
         await expect(ask("proveCode", { code })).resolves.toMatchObject({
           http: 200,
         });
+      }));
+
+    it("lets a suspended organization's donor prove the login through the same mail gateway", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        await sender(A);
+        await donorLoginZone(db);
+        const mailbox = `closure-${randomUUID().slice(0, 8)}@example.test`;
+        const held = await donorLogin(db, A, mailbox);
+        const { membership } = await donor(db, A, { user: held.id });
+        const live = await session(db, held.id);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+          [A.tenant],
+        );
+
+        const ask = browser(A, held.id, live, membership ?? "", true);
+
+        await expect(ask("sendCode", {})).resolves.toMatchObject({ http: 200 });
+        expect(mailed.map(({ to }) => to)).toEqual([[mailbox]]);
+
+        const digits = /\d{4} \d{4}/.exec(mailed[0]?.text ?? "")?.[0];
+
+        expect(digits).toBeDefined();
+        await expect(
+          ask("proveCode", { code: digits?.replace(" ", "") ?? "" }),
+        ).resolves.toMatchObject({ http: 200 });
       }));
 
     it("calls no provider and says so when the mailbox is blocked", () =>

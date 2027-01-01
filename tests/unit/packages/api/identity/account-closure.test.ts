@@ -424,6 +424,36 @@ describe("the code", () => {
     );
   });
 
+  it("uses the donor's suspended membership only when no ordinary assignment exists", async () => {
+    readContext.mockResolvedValueOnce({ assignment: null });
+    await expect(ask("sendCode")).resolves.toMatchObject({ status: 200 });
+    expect(readContext.mock.calls[1]?.[1]).toEqual({
+      roleClass: "donor",
+      tenantStatus: "suspended",
+    });
+    expect(deliver.mock.lastCall?.[0]).toMatchObject({
+      membershipId: MEMBERSHIP,
+      userId: USER,
+      tenantId: TENANT,
+    });
+  });
+
+  it("checks ownership again before using a suspended donor's mail sender", async () => {
+    readContext
+      .mockResolvedValueOnce({ assignment: null })
+      .mockResolvedValueOnce({
+        assignment: {
+          userId: crypto.randomUUID(),
+          assignmentId: MEMBERSHIP,
+          tenantId: TENANT,
+          membershipRole: "donor",
+        },
+      });
+    expect((await ask("sendCode")).status).toBe(403);
+    expect(readSender).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it("needs a live membership on this surface to send from", async () => {
     readContext.mockResolvedValue({
       assignment: {
@@ -481,6 +511,21 @@ describe("the code", () => {
 
 describe("the last step", () => {
   const close = () => ask("close", { body: { confirm: true } });
+
+  it("never infers that a previous attempt failed when it cannot verify the outcome", async () => {
+    readOwner.mockResolvedValueOnce("unavailable");
+    const unavailable = await close();
+
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.body.error).not.toMatch(
+      /still open|nothing has changed/i,
+    );
+    database({ close_account: () => refused("55P03", null) });
+    const busy = await close();
+
+    expect(busy.status).toBe(503);
+    expect(busy.body.error).not.toMatch(/still open|nothing has changed/i);
+  });
 
   it("needs an explicit confirmation", async () => {
     for (const body of [{}, { confirm: false }, { confirm: "true" }]) {

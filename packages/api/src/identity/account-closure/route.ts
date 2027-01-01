@@ -41,7 +41,7 @@ const ANSWERS = {
   unavailable: [
     503,
     "TRY_AGAIN",
-    "We can’t do this right now. Your account is still open. Try again in a few minutes.",
+    "We can’t check your account right now. Try again in a few minutes.",
   ],
   notMember: [
     403,
@@ -87,12 +87,12 @@ const ANSWERS = {
   notClosed: [
     503,
     "NOT_CLOSED",
-    "We couldn’t close your account, and nothing has changed. Try again.",
+    "We couldn’t confirm the closure. You can safely try again.",
   ],
   uncertain: [
     503,
     "UNCERTAIN",
-    "We couldn’t confirm whether your account closed. Try again: it’s safe to repeat.",
+    "We couldn’t confirm whether your account closed. You can safely try again.",
   ],
 } as const satisfies Record<string, readonly [number, string, string]>;
 
@@ -146,7 +146,10 @@ const BODY_BYTES = 1024;
 export interface AccountClosurePorts {
   connect: () => ClosureConnection | null;
   readOwner: () => Promise<ClosureOwner | null | "unavailable">;
-  readContext: (request: Request) => Promise<{
+  readContext: (
+    request: Request,
+    options?: { roleClass: "donor"; tenantStatus: "suspended" },
+  ) => Promise<{
     assignment?: Pick<
       NonNullable<AuthContext["assignment"]>,
       "userId" | "assignmentId" | "tenantId" | "membershipRole"
@@ -278,7 +281,15 @@ export function createAccountClosure(overrides: Partial<AccountClosurePorts>) {
     sendBody,
     async ({ request, owner, connection: { issueCode, mail } }) => {
       const surface = surfaceOfRequest(request);
-      const { assignment } = await ports.readContext(request);
+      const active = await ports.readContext(request);
+
+      const { assignment } =
+        !active.assignment && surface === "donor_account"
+          ? await ports.readContext(request, {
+              roleClass: "donor",
+              tenantStatus: "suspended",
+            })
+          : active;
 
       if (
         !surface ||
