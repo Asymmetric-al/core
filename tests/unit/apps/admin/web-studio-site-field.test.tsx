@@ -97,13 +97,14 @@ describe("the Site of a page or menu in its document form", () => {
   it("shows the saved website of a menu without offering to move it to a different website", async () => {
     form.document = { collectionSlug: "navigation", id: "menu" };
 
-    const { view, settled } = renderField(
+    const { view } = renderField(
       SITE,
       sites({ id: SITE, label: "Site 1" }, { id: OTHER_SITE, label: "Site 2" }),
     );
 
-    await settled();
-    expect(view.container.textContent).toContain("Site 1");
+    await waitFor(() => {
+      expect(view.container.textContent).toContain("Site 1");
+    });
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(form.setValue).not.toHaveBeenCalled();
   });
