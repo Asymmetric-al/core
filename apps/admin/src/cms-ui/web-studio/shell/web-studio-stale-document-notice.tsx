@@ -7,8 +7,10 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { reloadDocument } from "@asym/database/document-reload";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { createPortal } from "react-dom";
 
 import { PageConflict } from "../pages/document/PageConflict";
+import { useTopDrawer } from "./web-studio-leave-question";
 import { loadedSaveKey, useStaleDocument } from "./web-studio-loaded-save";
 import {
   useWebStudioRefusalNotice,
@@ -26,6 +28,7 @@ export function WebStudioStaleDocumentNotice() {
   const stale = useStaleDocument();
   const openRefusal = useWebStudioRefusalNotice();
   const closedRefusal = useWebStudioStaleRefusal();
+  const drawer = useTopDrawer();
 
   const status = useSaveStatus(
     stale ? loadedSaveKey(stale.collection, stale.id) : null,
@@ -41,7 +44,7 @@ export function WebStudioStaleDocumentNotice() {
     ? LOST_ANSWER_MESSAGE
     : STALE_DOCUMENT_MESSAGE;
 
-  return (
+  const notice = (
     <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
       <Alert variant="destructive">
         <AlertTitle>
@@ -67,4 +70,6 @@ export function WebStudioStaleDocumentNotice() {
       </Alert>
     </div>
   );
+
+  return drawer ? createPortal(notice, drawer) : notice;
 }

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { runDetached } from "../../../../apps/admin/lib/detached";
 import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
 import { startEditingServer } from "./web-studio-editing-server";
 import {
@@ -98,7 +99,7 @@ export function connectEditing(): Connected {
   vi.setSystemTime(NOW);
   const editing = startEditingServer(ME);
   network.otherwise = async (request) =>
-    (await editing.answer(request)) ?? saved(request);
+    (await editing.answer(request)) ?? (await saved(request));
   formStateServer.answer = answerFormState;
   formStateServer.config = realConfig;
   formStateServer.editing = editing;
@@ -164,17 +165,51 @@ export async function openDocument(
       setTimeout(resolve, REFRESH_MS);
     });
 
-    if (order === asked) {
+    if (order === asked && editor.container.isConnected) {
       editor.arrives(next);
     }
   };
 
   router.refresh.mockImplementation(() => {
     asked += 1;
-    void refresh(asked);
+    runDetached(refresh(asked));
   });
 
   return { ...editor, load };
+}
+
+export async function openInside(
+  below: EditedCollection,
+  above: EditedCollection,
+  before?: () => void,
+  isNew = false,
+) {
+  server().store(above, OTHER, DOCUMENTS[above], OPENED);
+  await openDocument(below, {
+    before,
+    inside: { collection: above, id: isNew ? undefined : OTHER },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { hidden: true, name: "Open the other one" }),
+  );
+  await pass(1500);
+  const drawer = document.querySelector<HTMLElement>(".doc-drawer");
+
+  if (!drawer) {
+    throw new Error("No document opened above the other one");
+  }
+
+  return drawer;
+}
+
+export function fieldIn(root: ParentNode, name: string) {
+  const input = root.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+
+  if (!input) {
+    throw new Error(`No ${name} field here`);
+  }
+
+  return input;
 }
 
 const NOTICE = /is editing this|editing this .* in another tab|^Nobody else/;

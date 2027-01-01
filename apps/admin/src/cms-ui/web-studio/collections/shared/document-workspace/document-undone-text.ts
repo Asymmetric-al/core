@@ -67,8 +67,7 @@ export function DocumentUndoneText({
     return () => clearTimeout(timer);
   }, [fields, form, modified, status]);
 
-  const isStored =
-    !modified && status?.outcome.kind === "saved" && isSettled(status);
+  const isStored = !modified && status !== null && isSettled(status);
 
   useEffect(() => {
     if (isStored && !form.isValid) {

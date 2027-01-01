@@ -16,6 +16,7 @@ import { getDataFromFormState } from "payload/shared";
 import { useState } from "react";
 import { z } from "zod";
 
+import { useTopDrawer } from "../../shell/web-studio-leave-question";
 import {
   loadedSaveKey,
   readLoadedSave,
@@ -125,6 +126,8 @@ function ConflictColumns({ id, collection }: Draft) {
 }
 
 export function PageConflict({ id, collection }: Draft) {
+  const drawer = useTopDrawer();
+
   if (!readForm(loadedSaveKey(collection, id))) {
     return null;
   }
@@ -143,7 +146,11 @@ export function PageConflict({ id, collection }: Draft) {
           </Button>
         }
       />
-      <DialogContent scrollable className="sm:max-w-6xl">
+      <DialogContent
+        scrollable
+        className="sm:max-w-6xl"
+        portalProps={{ container: drawer }}
+      >
         <DialogHeader>
           <DialogTitle>Compare changes</DialogTitle>
           <DialogDescription>

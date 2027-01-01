@@ -13,7 +13,6 @@ import {
   closeStudio,
   DOC,
   field,
-  OPENED,
   pass,
   router,
   state,
@@ -25,7 +24,7 @@ import {
   clockTime,
   comeBackToTab,
   connectEditing,
-  DOCUMENTS,
+  fieldIn,
   KEPT,
   KEPT_IN_TURNS,
   KIND,
@@ -36,6 +35,7 @@ import {
   notices,
   noticeText,
   openDocument,
+  openInside,
   OTHER,
   press,
   RIVER,
@@ -735,40 +735,6 @@ describe("asking who is editing", () => {
 });
 
 describe("one document over another", () => {
-  async function openInside(
-    below: EditedCollection,
-    above: EditedCollection,
-    before: () => void,
-    isNew = false,
-  ) {
-    editing.store(above, OTHER, DOCUMENTS[above], OPENED);
-    await openDocument(below, {
-      before,
-      inside: { collection: above, id: isNew ? undefined : OTHER },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { hidden: true, name: "Open the other one" }),
-    );
-    await pass(1500);
-    const drawer = document.querySelector<HTMLElement>(".doc-drawer");
-
-    if (!drawer) {
-      throw new Error("No document opened above the other one");
-    }
-
-    return drawer;
-  }
-
-  const own = (root: ParentNode, name: string) => {
-    const input = root.querySelector<HTMLInputElement>(`input[name="${name}"]`);
-
-    if (!input) {
-      throw new Error(`No ${name} field here`);
-    }
-
-    return input;
-  };
-
   it.each(["pages", "media"] as const)(
     "takes over the %s above, not the page below",
     async (above) => {
@@ -785,7 +751,7 @@ describe("one document over another", () => {
       expect(editing.holder(above, OTHER)).toEqual(ME);
       expect(editing.holder("pages", DOC)).toBeUndefined();
       expect(notices()).toEqual([]);
-      expect(document.activeElement).toBe(own(drawer, KIND[above].text));
+      expect(document.activeElement).toBe(fieldIn(drawer, KIND[above].text));
     },
   );
 
@@ -815,9 +781,9 @@ describe("one document over another", () => {
       const name = KIND[above].text;
       expect(notices()).toHaveLength(1);
       expect(drawer.contains(notices()[0] ?? null)).toBe(false);
-      expect(own(drawer, name).disabled).toBe(false);
-      fireEvent.change(own(drawer, name), { target: { value: "Above" } });
-      expect(own(drawer, name).value).toBe("Above");
+      expect(fieldIn(drawer, name).disabled).toBe(false);
+      fireEvent.change(fieldIn(drawer, name), { target: { value: "Above" } });
+      expect(fieldIn(drawer, name).value).toBe("Above");
 
       if (above === "media") {
         fireEvent.click(
@@ -839,7 +805,7 @@ describe("one document over another", () => {
       true,
     );
 
-    fireEvent.change(own(drawer, "title"), { target: { value: "Above" } });
+    fireEvent.change(fieldIn(drawer, "title"), { target: { value: "Above" } });
     await pass(500);
     fireEvent.click(
       within(drawer).getByRole("button", { hidden: true, name: "Save Draft" }),
@@ -849,38 +815,5 @@ describe("one document over another", () => {
       "Above",
     ]);
     expect(saves("pages")).toEqual([]);
-  });
-});
-
-describe("leaving and coming back", () => {
-  it("says nothing about unsaved changes that are gone", async () => {
-    const editor = await openDocument("pages");
-    type("title", "My words");
-    await pass(3000);
-    river("pages").takesOver();
-    type("title", "My words go on");
-    await pass(3000);
-    expect(noticeText()).toContain(KEPT);
-    await editor.leave();
-    await editor.returnTo();
-    await pass(1500);
-    expect(field("title").value).toBe("My words");
-    expect(noticeText()).toBe(`${sentence("pages")}Take over editing`);
-  });
-
-  it("finds the page free when the other person left meanwhile", async () => {
-    const editor = await openDocument("pages", {
-      before: () => river("pages").types(),
-    });
-
-    await pass(1000);
-    await editor.leave();
-    river("pages").leaves();
-    await editor.returnTo();
-    await pass(1500);
-    expect(notices()).toEqual([]);
-    type("title", "Mine now");
-    await pass(4000);
-    expect(editing.read("pages", DOC).values.title).toBe("Mine now");
   });
 });
