@@ -24,6 +24,8 @@ import type { Told } from "./openings-harness";
 
 export const OPENING = openingIn(BOOKS_TIME_ZONE);
 
+export const NEXT_OPENING = `${Number(OPENING.slice(0, 4)) + 1}-01-01`;
+
 export const GIVEN = "2025-06-30T12:00:00Z";
 
 export const GIFT_DATE = "2025-06-30";

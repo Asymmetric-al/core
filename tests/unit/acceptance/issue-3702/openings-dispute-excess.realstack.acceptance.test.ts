@@ -12,12 +12,13 @@ import {
   recordReference,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
-import { NEXT_OPENING } from "./native-books-answers";
+import { dateIn } from "./native-books-answers";
 import {
   FIRST_MOMENT,
   GIVEN,
   LAST_MOMENT_BEFORE,
   LATER,
+  NEXT_OPENING,
   OPENING,
   disputed,
   disputesKit,
@@ -337,6 +338,11 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await giftIntake(db, org, {
           lines: [{ amount: 10_000, fund: org.fund }],
         });
+
+        await giving.rows(
+          "UPDATE public.donations SET gift_date = $2 WHERE id = $1 RETURNING id",
+          [intake.donationId, dateIn()],
+        );
 
         const pi = paymentIntent();
         await recordReference(db, intake.donationId, pi);
