@@ -90,6 +90,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
 
   it("loads every saved position once across batches beside other websites", async () => {
     const { id: siteId } = await s.site(tenant);
+    const editor = { ...user, selectedWebsite: siteId };
 
     const sites = [
       siteId,
@@ -104,7 +105,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input) => {
         const path = input instanceof Request ? input.url : String(input);
-        const { json, status } = await s.restAs(user, "GET", path);
+        const { json, status } = await s.restAs(editor, "GET", path);
 
         return Response.json(json, { status });
       });
@@ -154,6 +155,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     "uses only the newest placement when an %s version is also marked latest",
     async (_, prefix, seconds) => {
       const { id: siteId } = await s.site(tenant);
+      const editor = { ...user, selectedWebsite: siteId };
       const parent = await s.page(tenant, siteId);
       const peer = await s.page(tenant, siteId);
       const child = await s.page(tenant, siteId, { parentPage: parent.id });
@@ -167,13 +169,13 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       );
 
       await expect(
-        s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
+        s.restAs(editor, "POST", "/web-studio/api/web-studio/page-order", {
           siteId,
           pages: pageOrder([peer.id, parent.id]),
         }),
       ).resolves.toMatchObject({ status: 200 });
       await expect(
-        s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
+        s.restAs(editor, "POST", "/web-studio/api/web-studio/page-order", {
           siteId,
           parentPage: parent.id,
           pages: pageOrder([child.id]),
@@ -468,7 +470,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     );
 
     const request = s.restAs(
-      user,
+      { ...user, selectedWebsite: siteId },
       "POST",
       "/web-studio/api/web-studio/page-order",
       {
