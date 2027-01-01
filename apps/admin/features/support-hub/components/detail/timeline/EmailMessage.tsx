@@ -197,13 +197,13 @@ function foundLabel({
   inboundAttachmentStatus,
   inboundAttachmentCount,
 }: SupportMessage): string | null {
-  if (inboundAttachmentStatus !== "available" || !inboundAttachmentCount) {
+  const found = inboundAttachmentCount ?? 0;
+
+  if (inboundAttachmentStatus !== "available" || found === 0) {
     return null;
   }
 
-  return inboundAttachmentCount === 1
-    ? "1 attachment found"
-    : `${inboundAttachmentCount} attachments found`;
+  return found === 1 ? "1 attachment found" : `${found} attachments found`;
 }
 
 type RetryInteraction =
