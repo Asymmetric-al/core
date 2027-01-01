@@ -557,7 +557,7 @@ export const SERVICE_COMMANDS = {
     collection: "menu_checkpoints",
     scope: "Organization and site of the saved menu",
     effect: "write",
-    input: `One menu and up to ${SERVICE_LIMITS.protectedVersions} protected dates.`,
+    input: `One menu and up to ${SERVICE_LIMITS.protectedVersions} protected dates. Delete up to ${SERVICE_LIMITS.pruneVersions} rows in whole saves, or one larger save alone.`,
     expectedState: "A deliberate save and fresh release information.",
     repeat: `Keep the newest ${SERVICE_LIMITS.keepVersions} ordinary versions.`,
     retry: "Check again after the next save.",

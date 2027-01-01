@@ -770,20 +770,25 @@ async function history() {
   const stored = await s.navigation(tenant, menuSite);
   const menuScope = { tenantId: tenant, siteId: menuSite, menuId: stored.id };
   await s.admin.query(
-    `insert into cms.menu_checkpoints(tenant,site_id,menu_id,saved_at,cause,snapshot)
-    select $1,$2,$3,date_trunc('millisecond',now())-i*interval '1 minute',
-      case when i=350 then 'taken_over' else 'saved' end,jsonb_build_object('label',i::text)
-    from generate_series(1,350) i`,
-    [tenant, menuSite, stored.id],
+    `insert into cms.menu_checkpoints(tenant,site_id,menu_id,saved_at,cause,snapshot,created_at)
+    select n.tenant,n.site_id,n.id,n.updated_at-i*interval '1 minute',event,
+      jsonb_build_object('label',i::text),case when i=350 then now() else now()-interval '45 days' end
+    from cms.navigation n cross join generate_series(0,350) i
+    cross join unnest(array['saved','before_restore','taken_over']) event
+    where n.id=$1`,
+    [stored.id],
   );
-  const read = () => s.service.readMenuHistory(s.payload, menuScope);
-  const initial = await read();
-  const published = initial?.at(-2)?.saved.toISOString();
 
-  if (!published) {
-    throw new Error("Expected a published menu revision");
-  }
+  const menuRows = () =>
+    rows(
+      `select id,cause,saved_at,snapshot->>'label' as title from cms.menu_checkpoints
+     where menu_id=$1 order by saved_at desc,cause`,
+      stored.id,
+    );
 
+  const initial = await menuRows();
+  expect(initial).toHaveLength(1053);
+  const published = z.date().parse(initial.at(-6)?.saved_at).toISOString();
   const protect = new Set([published]);
 
   const pruneMenu = () =>
@@ -794,22 +799,32 @@ async function history() {
     { ...menuScope, siteId: away },
     protect,
   );
-  await expect(read()).resolves.toHaveLength(350);
+  await expect(menuRows()).resolves.toEqual(initial);
   await interrupt(
     `delete on cms.menu_checkpoints for each row when (old.menu_id='${stored.id}')`,
     async () => {
       await expect(pruneMenu()).rejects.toThrow(Error);
     },
   );
-  await expect(read()).resolves.toHaveLength(350);
-  await pruneMenu();
-  await expect(read()).resolves.toHaveLength(150);
-  await pruneMenu();
-  const remaining = await read();
-  expect(remaining).toHaveLength(102);
-  expect(remaining?.slice(-2).map((row) => row.title)).toEqual(["349", "350"]);
-  await pruneMenu();
-  await expect(read()).resolves.toEqual(remaining);
+  await expect(menuRows()).resolves.toEqual(initial);
+
+  for (const count of [855, 657, 459, 309, 309]) {
+    await pruneMenu();
+    const remaining = await menuRows();
+    expect(remaining).toHaveLength(count);
+    expect(remaining).toEqual([
+      ...initial.slice(0, 303),
+      ...initial.slice(303 - count),
+    ]);
+  }
+
+  await expect(
+    s.service.readMenuHistory(s.payload, menuScope),
+  ).resolves.toMatchObject(
+    Array.from({ length: 103 }, (_, index) => ({
+      title: String(index < 101 ? index : index + 248),
+    })),
+  );
 }
 
 async function folders() {

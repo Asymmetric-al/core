@@ -343,17 +343,19 @@ export async function pruneMenuHistory(
 ) {
   await pool.query(
     `with ordinary as (
-    select c.saved_at from cms.menu_checkpoints c
+    select c.saved_at,count(*) as events from cms.menu_checkpoints c
     join cms.navigation n on n.id=c.menu_id and n.site_id=c.site_id and n.tenant=c.tenant
     where c.menu_id=$1 and c.tenant=$2 and c.site_id=$3 and c.locale='en' and c.saved_at<n.updated_at
       and not (c.saved_at = any(array(select jsonb_array_elements_text($4::jsonb)::timestamptz)))
     group by c.saved_at having not bool_or(c.cause in ('taken_over','conflict') and c.created_at>=now()-make_interval(days=>$5))
-  ), discard as (
-    select saved_at from ordinary where exists(select from ordinary offset $6)
+  ), candidates as (
+    select saved_at,events from ordinary where exists(select from ordinary offset $6)
     order by saved_at desc offset $7 limit $8
+  ), counted as (
+    select saved_at,events,sum(events) over(order by saved_at desc) as total from candidates
   )
-  delete from cms.menu_checkpoints c using discard d where c.menu_id=$1 and c.tenant=$2 and c.site_id=$3
-    and c.locale='en' and c.saved_at=d.saved_at`,
+  delete from cms.menu_checkpoints c using counted d where c.menu_id=$1 and c.tenant=$2 and c.site_id=$3
+    and c.locale='en' and c.saved_at=d.saved_at and (d.total<=$8 or d.total=d.events)`,
     [
       scope.menuId,
       scope.tenantId,
