@@ -1505,10 +1505,10 @@ function ScopedPublishControls({
               className="flex flex-col gap-4"
             >
               <DialogHeader>
-                <DialogTitle>Withdraw from site</DialogTitle>
+                <DialogTitle>Withdraw from the website</DialogTitle>
                 <DialogDescription>
-                  Remove the live release from the public site. Your draft stays
-                  in Web Studio.
+                  Remove the live release from the public website. Your draft
+                  stays in Web Studio.
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-2">

@@ -318,7 +318,7 @@ test.describe("@cms CMS publish flow guards", () => {
       await withdrawButton.click();
 
       const withdrawDialog = page.getByRole("dialog", {
-        name: /Withdraw from site/i,
+        name: /Withdraw from the website/i,
       });
 
       await expect(withdrawDialog).toBeVisible();

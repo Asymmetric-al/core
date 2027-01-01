@@ -273,9 +273,7 @@ describe("PageStructureWorkspace", () => {
     await renderWorkspace(client);
 
     expect(
-      screen.getByText(
-        "No website yet. Add a site in Web Studio to organize its pages.",
-      ),
+      screen.getByText("This organization has no website in Web Studio yet."),
     ).toBeTruthy();
     expect(screen.queryByText("Loading page structure…")).toBeNull();
   });
@@ -738,7 +736,7 @@ describe("PageStructureWorkspace", () => {
   it("clears a refused order when changing websites", async () => {
     const pending = await refuseReorder();
     await pending.finish();
-    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Site/ }), {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Website/ }), {
       key: "ArrowDown",
       keyCode: 40,
     });

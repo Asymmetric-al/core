@@ -486,7 +486,7 @@ const DATA: WebStudioDashboardData = {
         {
           slug: "media",
           title: "Media",
-          description: "Images and files used across the public site.",
+          description: "Images and files used across the public website.",
           href: "/web-studio/collections/media",
           total: null,
           editorsOnly: null,

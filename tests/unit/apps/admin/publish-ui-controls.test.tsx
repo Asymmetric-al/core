@@ -2151,7 +2151,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdrawDialog = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     fireEvent.click(
@@ -2647,7 +2647,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const dialog = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     expect(within(dialog).queryByText(/newer version/i)).toBeNull();
@@ -2690,9 +2690,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expectedReleaseId: RELEASE_N,
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(screen.getByRole("dialog", { name: /Withdraw from site/i })).toBe(
-      dialog,
-    );
+    expect(
+      screen.getByRole("dialog", { name: /Withdraw from the website/i }),
+    ).toBe(dialog);
   });
 
   it("3b publish help: before a publish is confirmed, the dialog states what the name check refuses and what it does not catch, and the confirm button is described by it", async () => {
@@ -3878,7 +3878,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdrawDialog = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     expect(editorSubmit).not.toHaveBeenCalled();
@@ -3909,7 +3909,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdrawDialogAgain = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     fireEvent.change(within(withdrawDialogAgain).getByLabelText("Reason"), {

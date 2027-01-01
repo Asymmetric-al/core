@@ -68,7 +68,7 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   media: {
     createLabel: "New media record",
     description:
-      "Alt text, credit and folder for the images used across the public site.",
+      "Alt text, credit and folder for the images used across the public website.",
     hasDrafts: false,
     hasVersions: false,
     icon: ImageIcon,
@@ -82,7 +82,7 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   },
   navigation: {
     createLabel: "New navigation",
-    description: "Menus and links for the public site.",
+    description: "Menus and links for the public website.",
     hasDrafts: false,
     hasVersions: false,
     icon: LayoutList,

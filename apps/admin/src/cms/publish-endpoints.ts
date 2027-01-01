@@ -687,7 +687,10 @@ function publishHandler({
       ]);
     } catch {
       return json(
-        { error: "Could not read site publication state; retry safely." },
+        {
+          error:
+            "Couldn't read whether this is live on the website. Try again.",
+        },
         503,
       );
     }
@@ -873,7 +876,10 @@ function publishHandler({
       verifiedLiveSitePages = await readLiveSitePages(session, siteId, locale);
     } catch {
       return json(
-        { error: "Could not read site publication state; retry safely." },
+        {
+          error:
+            "Couldn't read whether this is live on the website. Try again.",
+        },
         503,
       );
     }

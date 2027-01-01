@@ -487,7 +487,10 @@ async function withdrawPublishedPage(
     exact: true,
   });
 
-  const dialog = page.getByRole("dialog", { name: "Withdraw from site" });
+  const dialog = page.getByRole("dialog", {
+    name: "Withdraw from the website",
+  });
+
   await withdraw.click();
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("Reason", { exact: true }).fill("The outreach ended");
@@ -1428,7 +1431,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
         await page.getByRole("button", { name: "Withdraw", exact: true }).tap();
 
         const withdraw = page.getByRole("dialog", {
-          name: "Withdraw from site",
+          name: "Withdraw from the website",
         });
 
         await expect(

@@ -71,7 +71,7 @@ async function verifyDraftPublicationRow(publicationRow: Locator) {
     ).toBeVisible();
     await expect(
       publicationRow.getByText(
-        "The site can't show this until it is published.",
+        "The website can't show this until it is published.",
         { exact: true },
       ),
     ).toBeVisible();

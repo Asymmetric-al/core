@@ -1017,7 +1017,7 @@ export function PageStructureWorkspace() {
   if (siteList.length === 0) {
     return (
       <StructureNotice>
-        No website yet. Add a site in Web Studio to organize its pages.
+        This organization has no website in Web Studio yet.
       </StructureNotice>
     );
   }

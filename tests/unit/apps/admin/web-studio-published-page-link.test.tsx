@@ -307,7 +307,7 @@ async function refuseWithdrawal(status: number, error: string) {
   fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
 
   const dialog = within(
-    await screen.findByRole("dialog", { name: "Withdraw from site" }),
+    await screen.findByRole("dialog", { name: "Withdraw from the website" }),
   );
 
   fireEvent.change(dialog.getByLabelText("Reason"), {
@@ -379,7 +379,7 @@ describe("Web Studio published page address from Core heads", () => {
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdraw = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     fireEvent.change(within(withdraw).getByLabelText("Reason"), {
@@ -783,7 +783,7 @@ describe("Web Studio published page address from Core heads", () => {
         .mockResolvedValueOnce(new Response(null, { status: 503 }));
       render(editor());
       fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
-      await screen.findByRole("dialog", { name: "Withdraw from site" });
+      await screen.findByRole("dialog", { name: "Withdraw from the website" });
       fireEvent(window, new Event("visibilitychange"));
       const [retry] = await screen.findAllByRole("button", { name: "Retry" });
       assert.isDefined(retry);
