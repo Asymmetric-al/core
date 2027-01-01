@@ -16,12 +16,21 @@ const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
 const ONE_MAILBOX =
   /^(?:(?:"(?:[^"\\\p{Cc}]|\\.)*"|[^()<>[\]:;@\\,."\p{Cc}]+) <[^\s<>,;"@]+@[^\s<>,;"@]+>|[^\s<>,;"@]+@[^\s<>,;"@]+)$/u;
 
-const HEADERS: ReadonlySet<string> = new Set([
+const AUTHORED_HEADERS = [
   "In-Reply-To",
   "List-Unsubscribe",
   "List-Unsubscribe-Post",
   "References",
-]);
+] as const;
+
+export type AuthoredHeaders = Partial<
+  Record<(typeof AUTHORED_HEADERS)[number], string>
+>;
+
+const AUTOMATIC_HEADER = "Auto-Submitted";
+const AUTOMATIC = "auto-generated";
+
+const HEADERS: ReadonlySet<string> = new Set(AUTHORED_HEADERS);
 
 export interface PreparedEmail {
   from: string;
@@ -64,7 +73,12 @@ export const preparedEmailSchema: z.ZodType<PreparedEmail> = z.strictObject({
   headers: z
     .record(z.string(), oneLine)
     .refine(
-      (headers) => Object.keys(headers).every((name) => HEADERS.has(name)),
+      (headers) =>
+        Object.entries(headers).every(
+          ([name, value]) =>
+            HEADERS.has(name) ||
+            (name === AUTOMATIC_HEADER && value === AUTOMATIC),
+        ),
       "Expected a header this product sends.",
     )
     .optional(),
@@ -78,7 +92,7 @@ export interface PrepareEmailInput {
   subject: string;
   html: string;
   text: string;
-  headers?: Record<string, string> | undefined;
+  headers?: AuthoredHeaders | undefined;
   tags: { name: string; value: string }[];
 }
 
@@ -96,6 +110,14 @@ export function prepareEmail(input: PrepareEmailInput): PreparedEmail {
     tags: buildTags(input.tags) ?? [],
   });
 }
+
+export const isAutomaticMail = ({ headers }: PreparedEmail): boolean =>
+  headers?.[AUTOMATIC_HEADER] !== undefined;
+
+export const automaticMail = (email: PreparedEmail): PreparedEmail => ({
+  ...email,
+  headers: { ...email.headers, [AUTOMATIC_HEADER]: AUTOMATIC },
+});
 
 interface UnacceptedAnswer {
   answer: "held_back" | "no_answer" | "refused" | "unclear";

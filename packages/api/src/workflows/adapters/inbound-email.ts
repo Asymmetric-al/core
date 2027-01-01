@@ -1,4 +1,5 @@
 import { MIMEType } from "node:util";
+import { settledRoute, takeInboundMail } from "./inbound-custody";
 import {
   ensureRoutingReview,
   resolveInboundRouteDecision,
@@ -18,7 +19,7 @@ import { rpcArgs } from "@asym/database/types";
 import type { Json, RpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
-type InboundWorkflowClient = NonNullable<
+export type InboundWorkflowClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
 
@@ -79,7 +80,7 @@ const inboundEmailRowSchema = z.object({
 const INBOUND_COLUMNS =
   "id, tenant_id, resend_email_id, received_via_connection, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, attachments_retrieved_at, conversation_id, support_message_id";
 
-type InboundRun = {
+export type InboundRun = {
   tenantId: string;
   inboundEmailRowId: string;
   dispatchRequestId?: string;
@@ -194,13 +195,19 @@ export interface InboundProviderClient {
   tenantKey?: (tenantId: string) => Promise<string>;
 }
 
-type InboundProviderSource =
+export type InboundProviderSource =
   | InboundProviderClient
   | {
       getProviderClient: (
         receivedViaConnection: boolean,
       ) => InboundProviderClient;
     };
+
+export type ListedFiles = ProviderAnswer<unknown[]> | "held";
+
+export interface InboundFileSource {
+  listFiles: (row: InboundEmailRow) => Promise<ListedFiles>;
+}
 
 function resolveProvider(source: InboundProviderSource, row: InboundEmailRow) {
   return "getProviderClient" in source
@@ -234,7 +241,7 @@ const namedAddresses = z
   .nullish()
   .transform((entries) => entries?.filter((entry) => entry !== "") ?? []);
 
-function readReplyTo(mail: { headers?: Json; reply_to?: Json }) {
+export function readReplyTo(mail: { headers?: Json; reply_to?: Json }) {
   const listed = namedAddresses.safeParse(mail.reply_to);
 
   if (!listed.success || listed.data.length > 0) {
@@ -314,11 +321,25 @@ async function callProviderWhileActive<T>(
   }
 }
 
-const ALLOWED_PROVIDER_ERROR_CODES = new Set([
+export const RECEIVED_MAIL_CODES = {
+  waiting: "inbound_receiving_waiting",
+  gone: "inbound_receiving_key_gone",
+  withdrawn: "inbound_receiving_withdrawn",
+  unopened: "inbound_receiving_key_unopened",
+  unread: "inbound_receiving_key_unread",
+  missing: "inbound_receiving_message_missing",
+  incomplete: "inbound_receiving_answer_incomplete",
+  too_large: "inbound_receiving_message_too_large",
+  original: "inbound_receiving_original_unread",
+  origin: "inbound_receiving_origin_unrecorded",
+} as const;
+
+const ALLOWED_PROVIDER_ERROR_CODES = new Set<string>([
   "inbound_email_connection_unavailable",
   "inbound_email_provider_unconfigured",
   "inbound_body_provider_error",
   "inbound_attachments_provider_error",
+  ...Object.values(RECEIVED_MAIL_CODES),
 ]);
 
 function classifyProviderErrorCode(
@@ -394,11 +415,12 @@ async function recordBody(
     .success;
 }
 
-async function recordBodyFailure(
+export async function recordBodyFailure(
   client: InboundWorkflowClient,
   input: InboundRun,
   attempts: number | null,
   error: string | null,
+  ended = attempts === null,
 ) {
   return await recordBody(
     client,
@@ -406,7 +428,7 @@ async function recordBodyFailure(
     {
       p_expected_tenant_id: input.tenantId,
       p_inbound_email_id: input.inboundEmailRowId,
-      p_status: attempts === null ? "failed" : "attempt_failed",
+      p_status: ended ? "failed" : "attempt_failed",
       p_attempts: attempts,
       p_parsed_text: null,
       p_parsed_html: null,
@@ -432,7 +454,7 @@ const receivedHeaders = z.union([
     ),
 ]);
 
-function replyKind(headers: Json) {
+export function replyKind(headers: Json) {
   const parsed = receivedHeaders.safeParse(headers);
 
   if (!parsed.success || parsed.data.length === 0) {
@@ -537,6 +559,56 @@ function replyKind(headers: Json) {
   return token === undefined ? "human" : null;
 }
 
+export async function recordReadBody(
+  client: InboundWorkflowClient,
+  input: InboundRun,
+  attempts: number,
+  read: {
+    text: string;
+    html: string | null;
+    kind: ReturnType<typeof replyKind>;
+    messageId: string | null;
+    inReplyTo: string | null;
+    references: string[];
+    replyTo: string[] | null;
+  },
+  failure: string | null = null,
+) {
+  if (!input.dispatchRequestId && read.replyTo) {
+    const kept = await client.rpc("inbound_email_record_reply_to", {
+      p_expected_tenant_id: input.tenantId,
+      p_inbound_email_id: input.inboundEmailRowId,
+      p_reply_to: read.replyTo,
+    });
+
+    if (kept.error && kept.error.code !== FUNCTION_NOT_FOUND) {
+      throw new Error("inbound_reply_to_persist_failed");
+    }
+  }
+
+  const status = failure === null ? "available" : "attempt_failed";
+
+  return await recordBody(
+    client,
+    input,
+    {
+      p_expected_tenant_id: input.tenantId,
+      p_inbound_email_id: input.inboundEmailRowId,
+      p_status: read.kind ? `${read.kind}:${status}` : status,
+      p_attempts: attempts,
+      p_parsed_text: failure === null ? read.text : null,
+      p_parsed_html: failure === null ? read.html : null,
+      p_message_id_header: read.messageId,
+      p_in_reply_to_header: read.inReplyTo,
+      p_references_headers: read.references,
+      p_error: failure,
+    },
+    "inbound_body_persist_failed",
+    read.kind ? status : undefined,
+    read.replyTo,
+  );
+}
+
 /**
  * Inbound body retrieval: the durable workflow step that loads the received
  * email body from the provider. Until it succeeds the placeholder stays
@@ -610,43 +682,22 @@ export async function retrieveInboundBody(
     ? referencesHeader.split(/\s+/).filter(Boolean)
     : row.references_headers;
 
-  const replyTo = readReplyTo(received.data);
-
-  if (!input.dispatchRequestId && replyTo) {
-    const kept = await client.rpc("inbound_email_record_reply_to", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_reply_to: replyTo,
-    });
-
-    if (kept.error && kept.error.code !== FUNCTION_NOT_FOUND) {
-      throw new Error("inbound_reply_to_persist_failed");
-    }
-  }
-
   const empty = !parsedText && !parsedHtml;
 
-  const status = empty ? "attempt_failed" : "available";
-  const kind = replyKind(headers);
-
-  const updated = await recordBody(
+  const updated = await recordReadBody(
     client,
     input,
+    attempts,
     {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: kind ? `${kind}:${status}` : status,
-      p_attempts: attempts,
-      p_parsed_text: empty ? null : parsedText,
-      p_parsed_html: empty ? null : parsedHtml,
-      p_message_id_header: messageIdHeader,
-      p_in_reply_to_header: inReplyToHeader,
-      p_references_headers: referencesHeaders,
-      p_error: empty ? "provider returned empty body" : null,
+      text: parsedText,
+      html: parsedHtml,
+      kind: replyKind(headers),
+      messageId: messageIdHeader,
+      inReplyTo: inReplyToHeader,
+      references: referencesHeaders,
+      replyTo: readReplyTo(received.data),
     },
-    "inbound_body_persist_failed",
-    kind ? status : undefined,
-    replyTo,
+    empty ? "provider returned empty body" : null,
   );
 
   if (!updated) {
@@ -762,6 +813,19 @@ async function resolveAttachmentRetry(
     : "superseded";
 }
 
+export async function listFilesAtProvider(
+  client: InboundWorkflowClient,
+  source: InboundProviderSource,
+  row: InboundEmailRow,
+  input: InboundRun,
+): Promise<ListedFiles> {
+  const provider = resolveProvider(source, row);
+
+  return await callProviderWhileActive(client, provider, row, input, (key) =>
+    provider.fetchAttachments(key, row.resend_email_id),
+  );
+}
+
 /**
  * Attachment metadata listing. Attachment failures are visible and retryable
  * but never block the support conversation after the body is available, so
@@ -769,7 +833,7 @@ async function resolveAttachmentRetry(
  */
 export async function listInboundAttachments(
   client: InboundWorkflowClient,
-  source: InboundProviderSource,
+  source: InboundProviderSource | InboundFileSource,
   input: InboundRun,
 ): Promise<ListInboundAttachmentsResult> {
   const row = await loadInboundEmailForWorkflow(client, input);
@@ -801,15 +865,10 @@ export async function listInboundAttachments(
 
   const attempts = row.attachment_retrieval_attempts + 1;
 
-  const provider = resolveProvider(source, row);
-
-  const listed = await callProviderWhileActive(
-    client,
-    provider,
-    row,
-    input,
-    (key) => provider.fetchAttachments(key, row.resend_email_id),
-  );
+  const listed =
+    "listFiles" in source
+      ? await source.listFiles(row)
+      : await listFilesAtProvider(client, source, row, input);
 
   if (listed === "held") {
     return { status: "held", count: row.attachment_count ?? 0 };
@@ -891,6 +950,7 @@ export interface RouteReadyInboundEmailResult {
     | "skipped_no_body"
     | "review_pending"
     | "superseded"
+    | "kept"
     | "held";
   conversationId: string | null;
   messageId: string | null;
@@ -988,7 +1048,32 @@ export async function routeReadyInboundEmail(
     };
   }
 
-  if (!row.parsed_text?.trim() && !row.parsed_html?.trim()) {
+  const held = {
+    status: "held" as const,
+    conversationId: null,
+    messageId: null,
+    reason: "The organization is not active; the message waits.",
+  };
+
+  const taken = await takeInboundMail(client, input);
+
+  if (taken.outcome === "inactive") {
+    if (await holdInboundForInactiveTenant(client, input)) {
+      return held;
+    }
+
+    throw new Error("inbound_tenant_inactive");
+  }
+
+  if (taken.outcome !== "none") {
+    return settledRoute(taken);
+  }
+
+  if (
+    !row.received_via_connection &&
+    !row.parsed_text?.trim() &&
+    !row.parsed_html?.trim()
+  ) {
     return {
       status: "skipped_no_body",
       conversationId: null,
@@ -999,13 +1084,6 @@ export async function routeReadyInboundEmail(
   }
 
   const decision = await resolveDecision(client, row);
-
-  const held = {
-    status: "held" as const,
-    conversationId: null,
-    messageId: null,
-    reason: "The organization is not active; the message waits.",
-  };
 
   if (await holdInboundForInactiveTenant(client, input)) {
     return held;

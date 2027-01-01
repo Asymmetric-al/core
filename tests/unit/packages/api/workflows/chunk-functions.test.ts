@@ -26,6 +26,15 @@ const chunks = {
 
 const refunds = { scanned: 0, adopted: 0, failed: 0, outcomes: [] };
 
+const receivedMail = {
+  resumed: 0,
+  found: 0,
+  originals: 0,
+  lookups: 0,
+  failed: 0,
+  complete: true,
+};
+
 const ledger = {
   retried: 0,
   scanned: 0,
@@ -59,6 +68,7 @@ const run = vi.fn<typeof runChunkEvent<string>>();
 const scanFunction = createDispatchRecoveryScan({
   recoverIdentity: async () => undefined,
   trimCredentials: async () => 0,
+  recoverMail: async () => receivedMail,
   requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient,
   scan: async () => ledger,
@@ -93,7 +103,7 @@ describe("chunk recovery inside the dispatch recovery scan (AL-2547)", () => {
       new InngestTestEngine({ function: scanFunction }),
     );
 
-    expect(result).toEqual({ ...ledger, chunks, refunds });
+    expect(result).toEqual({ ...ledger, chunks, refunds, receivedMail });
     expect(requireClient).toHaveBeenCalledExactlyOnceWith("workflow_recovery");
     expect(recoverChunks).toHaveBeenCalledExactlyOnceWith({ client });
     expect(requestWaiting).toHaveBeenCalledExactlyOnceWith({ client });
@@ -148,7 +158,7 @@ describe("chunk recovery inside the dispatch recovery scan (AL-2547)", () => {
         new InngestTestEngine({ function: scanFunction }),
       );
 
-      expect(result).toEqual({ ...ledger, chunks, refunds });
+      expect(result).toEqual({ ...ledger, chunks, refunds, receivedMail });
       expect(reportWaitingFailure).toHaveBeenCalledOnce();
     },
   );

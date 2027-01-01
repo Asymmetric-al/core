@@ -25,6 +25,7 @@ const result = await sendEmail("re_xxx", {
 | File                  | Purpose                                                                 |
 | --------------------- | ----------------------------------------------------------------------- |
 | `index.ts`            | Public exports                                                          |
+| `mailbox.ts`          | The identity of one email address (server only, `@asym/email/mailbox`)  |
 | `constants.ts`        | Error codes, retry settings, limits and help links                      |
 | `resend.ts`           | Barrel for `@asym/email/resend`                                         |
 | `resend/`             | Client, key validation, sending, inbound email and webhook verification |

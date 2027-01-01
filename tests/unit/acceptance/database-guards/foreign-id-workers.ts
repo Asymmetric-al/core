@@ -11,6 +11,16 @@ import {
 import { JSON_ARGUMENTS } from "./foreign-id-json";
 import { seededRow } from "./foreign-id-organizations";
 import {
+  RECEIVING_CALL_SETUP,
+  RECEIVING_CROSS_ORGANIZATION,
+  RECEIVING_JSON_ARGUMENTS,
+  RECEIVING_NAMED_ROWS,
+  RECEIVING_SCALARS,
+  RECEIVING_TENANT_ANCHORED,
+  RECEIVING_UNTENANTED_WRITES,
+  releaseKeptMail,
+} from "./foreign-id-receiving";
+import {
   ensureWatchedTempTable,
   fingerprint,
   ghostOf,
@@ -85,6 +95,7 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
   CrossOrganizationEntry
 >(
   Object.entries({
+    ...RECEIVING_CROSS_ORGANIZATION,
     "platform.health()": {
       touches:
         "Reads platform.migration_heads and supabase_migrations.schema_migrations; touches no organization rows",
@@ -501,6 +512,7 @@ export const WORKER_UNTENANTED_WRITES_BY_DESIGN = new Map<
   WorkerUntenantedWrite
 >(
   Object.entries({
+    ...RECEIVING_UNTENANTED_WRITES,
     "public.advance_login_link_epoch": {
       tables: ["private.login_link_epochs"],
       phases: ["cross"],
@@ -741,6 +753,7 @@ export const WORKER_UNREACHED_OWN_CALLS = new Map<string, string>(
 
 const WORKER_NAMED_ROW = new Map<string, string | null>(
   Object.entries({
+    ...RECEIVING_NAMED_ROWS,
     access_digest: "authz.agent_tokens:access_digest",
     account_id: "public.payment_provider_accounts",
     acting_profile_id: "operator profile",
@@ -997,6 +1010,7 @@ export const TENANT_ANCHORED_WORKERS = new Map<
   { anchor: string; liveCallerTenantSource: string }
 >(
   Object.entries({
+    ...RECEIVING_TENANT_ANCHORED,
     "public.admin_contributions_summary": {
       anchor: "p_tenant_id",
       liveCallerTenantSource:
@@ -1252,6 +1266,7 @@ const taskPatch = (organization: Organization): Json => ({
 
 const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
   Object.entries({
+    ...RECEIVING_JSON_ARGUMENTS,
     "advance_contribution_refund_attempt.charge_snapshot": {
       namesNoRow: "Stripe charge snapshot stored on the refund attempt",
       value: { id: "ch_sweep", amount: 1000 },
@@ -2151,6 +2166,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
 
   const bySpecific = new Map<string, string | null>(
     Object.entries({
+      ...RECEIVING_SCALARS,
       "apply_contribution_adjustment_locked.adjustment_type": "amount_change",
       "apply_contribution_adjustment_locked.expected_receipt_decision":
         "not_due",
@@ -3186,6 +3202,15 @@ const setupReleaseInboundDispatch: WorkerRoutineSetup = async (
   }
 };
 
+const setupRouteInboundDispatch: WorkerRoutineSetup = async (
+  db,
+  organizations,
+  onCleanup,
+) => {
+  await setupReleaseInboundDispatch(db, organizations, onCleanup);
+  await releaseKeptMail(db);
+};
+
 const setupReviewInboundDispatch: WorkerRoutineSetup = async (
   db,
   organizations,
@@ -4215,6 +4240,7 @@ function withClosureCode(proved: boolean): WorkerRoutineSetup {
 
 const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   Object.entries({
+    ...RECEIVING_CALL_SETUP,
     "public.advance_contribution_refund_attempt": async (
       db,
       organizations,
@@ -4416,7 +4442,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.inbound_email_record_routing_failure": setupRecordRoutingFailure,
     "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "public.inbound_email_review_dispatch": setupReviewInboundDispatch,
-    "public.inbound_email_route_dispatch": setupReleaseInboundDispatch,
+    "public.inbound_email_route_dispatch": setupRouteInboundDispatch,
     "public.bind_sign_in": setupSignInLink("redeemed"),
     "public.issue_sign_in": setupDonorAccountZone,
     "public.redeem_sign_in": setupSignInLink("issued"),
@@ -4556,7 +4582,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       setupRecordRoutingFailure,
     "tenant_guard.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "tenant_guard.inbound_email_review_dispatch": setupReviewInboundDispatch,
-    "tenant_guard.inbound_email_route_dispatch": setupReleaseInboundDispatch,
+    "tenant_guard.inbound_email_route_dispatch": setupRouteInboundDispatch,
     "tenant_guard.bind_sign_in": setupSignInLink("redeemed"),
     "tenant_guard.issue_sign_in": setupDonorAccountZone,
     "tenant_guard.redeem_sign_in": setupSignInLink("issued"),
@@ -4596,7 +4622,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   }),
 );
 
-export const WORKER_ANSWER_DIFF_ONLY_CEILING = 86;
+export const WORKER_ANSWER_DIFF_ONLY_CEILING = 88;
 
 export async function sweepServiceWorkers(
   sweep: Sweep,

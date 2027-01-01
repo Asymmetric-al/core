@@ -1,0 +1,17 @@
+{
+  "reasons": [
+    "AL-1806 (20270357366820): a saved Support route no longer moves an address to another inbox, and every email that waits for it goes on. private.check_support_route_change, private.lock_support_settings, private.support_named_addresses, private.support_route_holders, private.support_route_matches, private.support_route_settles, tenant_guard.continue_by_saved_route, tenant_guard.continue_route_mail and tenant_guard.save_route_for_mail are postgres-owned invokers: they run with the guard's rights, on Support tables and the dispatch ledger that it already reads and writes. private.support_address_reserved is a postgres-owned SECURITY DEFINER function with an empty search path, because the guided address setup keeps its records where the guard cannot read them. It only answers whether that setup holds an address of the organization."
+  ],
+  "entries": [
+    "private.check_support_route_change(uuid,uuid,text,boolean) EXECUTE",
+    "private.lock_support_settings(uuid,boolean) EXECUTE",
+    "private.support_address_reserved(uuid,text) EXECUTE",
+    "private.support_named_addresses(text[]) EXECUTE",
+    "private.support_route_holders(uuid,text,text) EXECUTE",
+    "private.support_route_matches(uuid,text[]) EXECUTE",
+    "private.support_route_settles(public.support_inbound_routes,text[]) EXECUTE",
+    "tenant_guard.continue_by_saved_route(uuid,uuid) EXECUTE",
+    "tenant_guard.continue_route_mail(uuid,uuid,uuid,integer,timestamp with time zone,uuid) EXECUTE",
+    "tenant_guard.save_route_for_mail(tenant_guard.command_context,uuid,text,text,text,boolean) EXECUTE"
+  ]
+}

@@ -481,6 +481,20 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Refused: the one-argument disconnect assumes no moved domains or outstanding lookups, and the caller has both",
+    [
+      "public.disconnect_tenant_email_settings(uuid)",
+      "tenant_guard.disconnect_tenant_email_settings(uuid)",
+    ],
+  ],
+  [
+    "Refused: the sent setup of a public address does not exist",
+    [
+      "public.request_reply_route_check(uuid, uuid, uuid, integer, uuid)",
+      "tenant_guard.request_reply_route_check(uuid, uuid, uuid, integer, uuid)",
+    ],
+  ],
+  [
     "Refused: the sent document is not a valid launch manifest",
     [
       "public.create_eve_launch_manifest(uuid, jsonb, text)",

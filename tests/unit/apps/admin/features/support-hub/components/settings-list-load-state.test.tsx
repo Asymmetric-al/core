@@ -21,9 +21,11 @@ import { InboxSettingsForm } from "../../../../../../../apps/admin/features/supp
 import { MacroList } from "../../../../../../../apps/admin/features/support-hub/components/settings/macros/MacroList";
 import { SavedViewsList } from "../../../../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList";
 import { SettingsListState } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsListState";
+import { SettingsPanel } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsPanel";
 import { SignatureList } from "../../../../../../../apps/admin/features/support-hub/components/settings/signatures/SignatureList";
 import { SlaPolicyList } from "../../../../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyList";
 
+import { useState } from "react";
 import type * as React from "react";
 
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
@@ -380,7 +382,68 @@ describe("Support inbox defaults after a failed reread", () => {
   );
 });
 
+function Labels() {
+  const [isRead, setIsRead] = useState(false);
+
+  return (
+    <SettingsListState
+      noun="labels"
+      isLoading={false}
+      isError={!isRead}
+      itemCount={isRead ? 1 : 0}
+      onRetry={async () => {
+        setIsRead(true);
+
+        return { isError: false };
+      }}
+    >
+      <p>Receipts</p>
+    </SettingsListState>
+  );
+}
+
 describe("SettingsListState", () => {
+  it.each(["Labels", "Support settings"])(
+    "returns focus to %s after retry",
+    async (name) => {
+      render(
+        <main>
+          <h1>Support settings</h1>
+          {name === "Labels" ? (
+            <SettingsPanel title="Labels">
+              <Labels />
+            </SettingsPanel>
+          ) : (
+            <Labels />
+          )}
+        </main>,
+      );
+      const retry = screen.getByRole("button", { name: "Try again" });
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByText("Receipts");
+
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name }),
+      );
+    },
+  );
+
+  it("leaves the focus where somebody has put it meanwhile", async () => {
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <Labels />
+      </>,
+    );
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Receipts");
+
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it("disables Try again while the retry runs", async () => {
     const response = pendingSupportResponse();
 

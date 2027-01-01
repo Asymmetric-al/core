@@ -101,6 +101,20 @@ describe("the schedule of finished messages", () => {
     expect(commands).toEqual([]);
   });
 
+  it.each(["reply_mailbox_check", "reply_route_check"] as const)(
+    "looks for the mails of %s under the check itself",
+    async (purpose) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+      const { client, commands, deps } = world(true);
+      await retryFrozenMail(client, purpose, deps);
+
+      expect(commands[0]?.args).toMatchObject({
+        p_purpose: purpose,
+        p_source_kind: purpose,
+      });
+    },
+  );
+
   it("goes on after a message it could not take up, and names no address", async () => {
     const warned = vi.spyOn(console, "warn").mockReturnValue();
     const { client, commands, deps } = world(true);
@@ -132,6 +146,22 @@ async function switchWith(value: string | undefined) {
 
   return await import("../../../../../packages/api/src/email/frozen-mail-switch");
 }
+
+describe.each(["reply_mailbox_check", "reply_route_check"] as const)(
+  "the %s switch",
+  (purpose) => {
+    it.each([undefined, "false", "true"])(
+      "requires an explicit check-mail setting (%s)",
+      async (value) => {
+        vi.stubEnv("REPLY_CHECK_SENDING_ENABLED", value);
+        const { isFrozenMailOn } = await switchWith("false");
+
+        expect(isFrozenMailOn(purpose)).toBe(value === "true");
+        expect(isFrozenMailOn("support_reply")).toBe(false);
+      },
+    );
+  },
+);
 
 describe("the switch of each purpose", () => {
   it.each([

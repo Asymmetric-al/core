@@ -202,6 +202,15 @@ describe("#2555 the scan asks for the sweeps", () => {
 
   const refunds = { scanned: 0, adopted: 0, failed: 0, outcomes: [] };
 
+  const receivedMail = {
+    resumed: 0,
+    found: 0,
+    originals: 0,
+    lookups: 0,
+    failed: 0,
+    complete: true,
+  };
+
   it.each([
     [
       "nothing",
@@ -236,10 +245,16 @@ describe("#2555 the scan asks for the sweeps", () => {
           sweep,
           requestSweeps,
           reportSweepFailure,
+          recoverMail: async () => await Promise.resolve(receivedMail),
         }),
       }).execute();
 
-      expect(result).toEqual({ ...recovered, chunks: counts, refunds });
+      expect(result).toEqual({
+        ...recovered,
+        chunks: counts,
+        refunds,
+        receivedMail,
+      });
       expect(scan).toHaveBeenCalledOnce();
       expect(recoverChunks).toHaveBeenCalledOnce();
       expect(sweep).toHaveBeenCalledOnce();

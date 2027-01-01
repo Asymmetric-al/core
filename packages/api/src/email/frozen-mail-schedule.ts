@@ -16,7 +16,7 @@ export interface FrozenMailRun {
 
 export async function retryFrozenMail(
   client: AdminSupabaseClient,
-  purpose: "support_reply",
+  purpose: "support_reply" | "reply_route_check" | "reply_mailbox_check",
   deps: FrozenMailDependencies = frozenMailDependencies(client),
 ): Promise<FrozenMailRun> {
   const run: FrozenMailRun = { listed: 0, called: 0, sent: 0, failures: 0 };

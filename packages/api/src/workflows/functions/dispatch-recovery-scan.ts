@@ -10,6 +10,10 @@ import { CHUNK_JOBS } from "../chunk-jobs";
 import { recoverStaleChunks } from "../chunk-recovery";
 import { WORKFLOW_CHUNK_EVENT } from "../events";
 import { inngest } from "../inngest/client";
+import {
+  recoverReceivedMail,
+  reportReceivedMailFailure,
+} from "../received-mail-recovery";
 import { runDispatchRecoveryScan } from "../recovery";
 import {
   reportSweepRequestFailure,
@@ -83,6 +87,8 @@ export function createDispatchRecoveryScan({
   reportWaitingFailure = reportWaitingImportFailure,
   trimCredentials = trimAgentCredentials,
   recoverIdentity = recoverIdentityWork,
+  recoverMail = recoverReceivedMail,
+  reportMailFailure = reportReceivedMailFailure,
 } = {}) {
   const recoverAndRequestWaiting = async (client: WorkflowClient) => {
     const chunks = await settleRecovery(client, recoverChunks);
@@ -105,14 +111,21 @@ export function createDispatchRecoveryScan({
         try {
           const client = requireClient("workflow_recovery");
 
-          const [dispatch, { chunks, waiting }, refunds, sweeps, identity] =
-            await Promise.all([
-              settleRecovery(client, scan),
-              recoverAndRequestWaiting(client),
-              sweep({ supabaseAdmin: client }),
-              settleRecovery(client, requestSweeps),
-              settleRecovery(client, recoverIdentity),
-            ]);
+          const [
+            dispatch,
+            { chunks, waiting },
+            refunds,
+            sweeps,
+            identity,
+            mail,
+          ] = await Promise.all([
+            settleRecovery(client, scan),
+            recoverAndRequestWaiting(client),
+            sweep({ supabaseAdmin: client }),
+            settleRecovery(client, requestSweeps),
+            settleRecovery(client, recoverIdentity),
+            settleRecovery(client, recoverMail),
+          ]);
 
           if (!identity.ok) {
             console.error("[auth] identity_cleanup_failed");
@@ -126,6 +139,10 @@ export function createDispatchRecoveryScan({
             reportWaitingFailure();
           }
 
+          if (!mail.ok || mail.value.failed > 0) {
+            reportMailFailure();
+          }
+
           if (!dispatch.ok) {
             throw dispatch.error;
           }
@@ -134,7 +151,12 @@ export function createDispatchRecoveryScan({
             throw chunks.error;
           }
 
-          return { ...dispatch.value, chunks: chunks.value, refunds };
+          return {
+            ...dispatch.value,
+            chunks: chunks.value,
+            refunds,
+            receivedMail: mail.ok ? mail.value : null,
+          };
         } finally {
           await Promise.all([
             trimEndedSignInWindows(),

@@ -31,6 +31,24 @@ function assertRouteManageError(
     throw new ApiHttpError(404, "Inbound route not found.");
   }
 
+  if (error.code === "23505") {
+    throw new ApiHttpError(
+      409,
+      "Another route or inbox already gets this mail, so nothing was changed.",
+    );
+  }
+
+  if (error.code === "55000") {
+    throw new ApiHttpError(
+      409,
+      "A Support email setup already uses this address, so nothing was changed.",
+    );
+  }
+
+  if (error.code === "22023") {
+    throw new ApiHttpError(400, "Invalid route update.");
+  }
+
   throw new ApiHttpError(500, "Inbound route update failed.");
 }
 

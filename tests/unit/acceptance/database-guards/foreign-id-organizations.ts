@@ -88,13 +88,16 @@ const sortsFirst = () => `00000000${randomUUID().slice(8)}`;
 const homeHost = ({ marker }: Organization) =>
   `giving-${marker.toLowerCase()}.example.org`;
 
-const dayFromNow = () => {
-  const startedAt = minutesFromNow(0);
+const fromNowFor = (minutes: number) => {
+  const from = minutesFromNow(0);
 
-  return {
-    started_at: startedAt,
-    expires_at: new Date(startedAt.getTime() + 24 * 60 * 60_000),
-  };
+  return { from, until: new Date(from.getTime() + minutes * 60_000) };
+};
+
+const dayFromNow = () => {
+  const { from, until } = fromNowFor(24 * 60);
+
+  return { started_at: from, expires_at: until };
 };
 
 const adjustedGift = (rows: Map<string, Row>) => ({
@@ -803,6 +806,113 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       conversation_id: `${marker}-before-handover`,
       intake_id: null,
     }),
+    "private.mail_receiving_arrivals": ({ marker }) => ({
+      provider_event_id: `${marker} event`,
+      older_domain: null,
+    }),
+    "private.mail_receiving_origins": ({ marker }) => ({
+      mail_server: "inbound.example.test",
+      address: `${marker.toLowerCase()}@in.example.test`,
+      address_reason: null,
+      sender_domain: `${marker.toLowerCase()}.example.test`,
+      sender_reason: null,
+    }),
+    "private.tenant_resend_accounts": () => ({ environment: "preview" }),
+    "private.tenant_resend_evidence": () => ({
+      kind: "domains",
+      outcome: "read",
+    }),
+    "private.tenant_resend_lookups": ({ marker }) => ({
+      since: "2026-02-15T12:00:00Z",
+      begun_at: "2026-02-15T13:00:00Z",
+      after_message: `${marker} message`,
+    }),
+    "private.tenant_resend_moved_domains": ({ marker }) => ({
+      domain: `${marker.toLowerCase()}.example.test`,
+    }),
+    "private.tenant_resend_secret_revisions": ({ marker }) => ({
+      purpose: "receiving_key",
+      state: "current",
+      sealed: `${marker} sealed key`,
+      key_id: "fixture",
+      hint: "9f2c",
+    }),
+    "private.reply_destinations": ({ marker, staff: actor }) => ({
+      method: "external_mailbox",
+      address: `${marker.toLowerCase()}-box@outside.example.test`,
+      label: `${marker} box`,
+      created_by: actor.user,
+    }),
+    "private.reply_mailbox_checks": ({ marker, staff: actor }) => {
+      const { from, until } = fromNowFor(15);
+
+      return {
+        address_key: `${marker.toLowerCase()}-box@outside.example.test`,
+        started_by: actor.user,
+        assignment_id: actor.assignment,
+        started_at: from,
+        key_id: "sweep",
+        code_digest: Buffer.alloc(32, 1),
+        issued_at: from,
+        expires_at: until,
+        matched_at: minutesFromNow(60),
+      };
+    },
+    "private.reply_destination_revisions": ({ staff: actor }) => ({
+      revision: 1,
+      check_id: randomUUID(),
+      proved_by: actor.user,
+      proved_at: minutesFromNow(0),
+    }),
+    "private.reply_route_checks": ({ marker, staff: actor }) => ({
+      ...dayFromNow(),
+      receiving_address: `${marker.toLowerCase()}@route.example.test`,
+      reference: `TEST-${randomUUID().slice(0, 8).toUpperCase()}`,
+      started_by: actor.user,
+      assignment_id: actor.assignment,
+      new_message_problem: null,
+      reply_problem: null,
+      ended_at: null,
+      ended_reason: null,
+      accept_request_id: null,
+      accepted_by: null,
+      accept_assignment_id: null,
+      monitored_by: null,
+    }),
+    "private.support_address_setups": () => ({
+      state: "open",
+      inbox_id: null,
+      path: null,
+      existing_address: null,
+      new_address: null,
+      address_policy: null,
+      mail_service: null,
+      receiving_address: null,
+      connection_id: null,
+    }),
+    "private.support_address_requests": () => ({
+      input_digest: Buffer.alloc(32, 1),
+    }),
+    "private.support_address_targets": ({ marker }) => ({
+      address: `sweep-${marker}@inbound.example.test`,
+      public_address: `sweep-${marker}@inbound.example.test`,
+      address_policy: "mailbox/1",
+      connection_id: randomUUID(),
+      mailbox_proof_id: null,
+    }),
+    "private.support_address_mail": ({ marker }) => {
+      const { from, until } = fromNowFor(14 * 24 * 60);
+
+      return {
+        state: "held",
+        reason: "in_setup",
+        receiving_address: `sweep-${marker}@inbound.example.test`,
+        received_at: from,
+        receipt: "provider",
+        expires_at: until,
+        emptied_at: null,
+      };
+    },
     "private.support_reply_drafts": ({ marker, staff: actor }) => ({
       user_id: actor.user,
       body: JSON.stringify({ type: "doc", note: `${marker} draft` }),
@@ -2077,6 +2187,7 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       initial_dispatch_request_id: rows.get("inbound body dispatch")?.id,
       resend_email_id: randomUUID(),
       body_retrieval_status: "failed",
+      body_retrieval_error: "inbound_receiving_key_gone",
       body_retrieval_attempts: 1,
     }),
   ],

@@ -76,6 +76,14 @@ const sweep = (
 const dispatchRecoveryScan = createDispatchRecoveryScan({
   recoverIdentity: async () => undefined,
   trimCredentials: async () => 0,
+  recoverMail: async () => ({
+    resumed: 0,
+    found: 0,
+    originals: 0,
+    lookups: 0,
+    failed: 0,
+    complete: true,
+  }),
   requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient: state.client,
   scan: state.scan,
