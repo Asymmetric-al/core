@@ -30,6 +30,6 @@
 | `tenant_guard.set_security_clearance_role(uuid, text, boolean, text)`                 | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.start_identity_emergency(uuid, uuid, uuid, text)`                       | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270357366845_al2687_worker_clearance.sql` limits identity reveals to active staff with clearance or a live grant for the selected worker. The existing reveal signature keeps its grantees. An opening writes both the audit event and the sensitive-read record in that transaction.
+Migration `20270357366875_al2687_worker_clearance.sql` limits identity reveals to active staff with clearance or a live grant for the selected worker. The existing reveal signature keeps its grantees. An opening writes both the audit event and the sensitive-read record in that transaction.
 
 The signed-in caller uses the public wrappers. The guard can read and insert the three new tenant-scoped tables, update a role decision and its provenance, and update the decision, expiry, ending or review of a grant. It cannot update a sensitive read or delete any of the three records. The login and erasure triggers run inside the transaction changing the membership or worker.

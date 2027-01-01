@@ -1,4 +1,4 @@
--- Rollback of 20270357366845_al2687_worker_clearance.sql. It refuses while a role was
+-- Rollback of 20270357366875_al2687_worker_clearance.sql. It refuses while a role was
 -- switched, a grant exists or an opening is on record: the function it brings
 -- back admits everybody with safety.restrict_publication, so it would give
 -- access back to administrators who lost it, and it would drop a record that
