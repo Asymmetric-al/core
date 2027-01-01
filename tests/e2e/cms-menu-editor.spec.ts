@@ -18,17 +18,38 @@ import {
 } from "./helpers/web-studio";
 import { storedMenuItems } from "./helpers/web-studio-records";
 
-import type { Browser, Locator, Page, TestInfo } from "@playwright/test";
+import type {
+  APIResponse,
+  Browser,
+  Locator,
+  Page,
+  TestInfo,
+} from "@playwright/test";
 
 const root = `${adminBaseURL}/web-studio`;
 const menus = `${root}/collections/navigation`;
 const created = z.object({ doc: z.object({ id: z.guid() }) });
 
 const placement = z
-  .object({ id: z.guid(), live: z.boolean().nullable() })
+  .object({
+    id: z.guid(),
+    live: z.boolean().nullable(),
+    draft: z.boolean().nullable(),
+    draftPlaces: z.array(z.json()),
+  })
   .loose();
 
 const positions = z.object({ menus: z.array(placement) }).loose();
+
+async function placementsForUnpublishedPage(response: APIResponse) {
+  const body = positions.parse(await response.json());
+
+  for (const menu of body.menus) {
+    menu.draft ??= menu.draftPlaces.length > 0;
+  }
+
+  return body;
+}
 
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
@@ -247,6 +268,17 @@ async function checkRefusedShortcuts(
     url.pathname.endsWith("/web-studio/menu-placements") &&
     url.searchParams.get("menuId") === footer;
 
+  await page.route(
+    (url) =>
+      url.pathname.endsWith("/web-studio/menu-placements") &&
+      url.searchParams.get("pageId") === pageId &&
+      url.searchParams.get("menuId") === main,
+    async (route) => {
+      const response = await route.fetch();
+      const json = await placementsForUnpublishedPage(response);
+      await route.fulfill({ response, json });
+    },
+  );
   await page.goto(shortcut(main));
   await expect(builder(page).getByText(/This menu is full/)).toBeVisible();
   await expect(row(page, title)).toHaveCount(0);
@@ -422,7 +454,7 @@ for (const width of [390, 820, 1440]) {
           !url.searchParams.has("menuId"),
         async (route) => {
           const response = await route.fetch();
-          const body = positions.parse(await response.json());
+          const body = await placementsForUnpublishedPage(response);
 
           expect(body.menus.map((item) => item.id).sort()).toEqual(
             [main, footer].sort(),
