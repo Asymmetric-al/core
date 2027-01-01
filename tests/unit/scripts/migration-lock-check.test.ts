@@ -91,6 +91,8 @@ describe("the large-table list", () => {
     "public.communication_event_relations",
     "public.imports_migration_deletion_log",
     "public.workflow_chunk_leases",
+    "private.cms_media_site_uses",
+    "private.cms_media_release_answers",
   ];
 
   it("lists the growing private and authz tables and the gift, intake, payment, message and import tables", () => {
