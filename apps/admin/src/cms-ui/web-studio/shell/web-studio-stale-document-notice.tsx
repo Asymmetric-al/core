@@ -16,6 +16,7 @@ import {
 import { useSaveStatus } from "./web-studio-save-status";
 import {
   LOST_ANSWER_MESSAGE,
+  EDITING_MOVED_MESSAGE,
   readInstant,
   STALE_DOCUMENT_MESSAGE,
 } from "../../../cms/stale-document";
@@ -44,9 +45,12 @@ export function WebStudioStaleDocumentNotice() {
 
   const confirmed = readInstant(stale.acknowledgedAt) !== null;
 
-  const message = status?.isOutcomeUnknown
+  const staleMessage = status?.isOutcomeUnknown
     ? LOST_ANSWER_MESSAGE
     : STALE_DOCUMENT_MESSAGE;
+
+  const message =
+    stale.code === "editing_moved" ? EDITING_MOVED_MESSAGE : staleMessage;
 
   return (
     <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">

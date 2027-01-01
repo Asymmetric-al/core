@@ -25,6 +25,7 @@ export type SaveStopReason =
   | WebStudioRefusal
   | "access"
   | "locked"
+  | "moved"
   | "missing"
   | "refused"
   | "session"
@@ -139,6 +140,12 @@ const decided = (
 ): SaveResult => ({ isUnknown, outcome, retryAfterMs });
 
 export const LOST_ANSWER = decided(retrying("connection"), { isUnknown: true });
+
+export const MOVED_SAVE = decided({
+  kind: "stopped",
+  noticed: true,
+  reason: "moved",
+});
 
 export const STALE_SAVE = decided({
   kind: "stopped",

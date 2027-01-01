@@ -17,6 +17,7 @@ const REASON: Record<SaveStopReason, string> = {
   fields: "Fix the marked fields and save again.",
   locked: "Someone else is editing this.",
   missing: "This is no longer here.",
+  moved: "This tab is now read-only.",
   scope_mismatch: "This page belongs to another organization.",
   refused: "The server refused this save.",
   no_session: "Your session has ended.",

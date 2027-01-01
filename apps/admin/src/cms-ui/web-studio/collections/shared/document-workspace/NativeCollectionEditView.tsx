@@ -1077,7 +1077,7 @@ function NativeDocumentFormBridge({
     previewURL: model.authenticatedPreviewURL,
     processing: processing || documentIsInitializing || formInitializing,
     saveOutcomeUnknown: saveStatus?.isOutcomeUnknown,
-    saveRefused: Boolean(loadedSave?.conflict),
+    saveRefused: loadedSave?.conflict?.code === "stale_document",
     status: documentData?._status,
     unpublishedVersionCount,
     uploadStatus,
@@ -1136,6 +1136,7 @@ function NativeDocumentFormBridge({
             <OtherEditingTab
               setReadOnly={setReadOnly}
               failed={loadedSave?.takeoverFailed}
+              displaced={loadedSave?.conflict?.code === "editing_moved"}
               key={documentId}
               id={documentId}
               collection={studioConfig.slug}

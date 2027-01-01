@@ -58,6 +58,15 @@ function publish(key: string, next: LoadedSave | null) {
   }
 }
 
+export function resumeEditing(key: string) {
+  const current = loadedSaves.get(key);
+
+  if (current?.conflict?.code === "editing_moved") {
+    publish(key, { ...current, conflict: null });
+    resetSaveStatus(key);
+  }
+}
+
 export function refuseTakeover(key: string) {
   const current = loadedSaves.get(key);
 

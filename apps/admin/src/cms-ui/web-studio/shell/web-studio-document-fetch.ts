@@ -27,6 +27,7 @@ import {
   loadedSaveKey,
   readLoadedSave,
   refuseTakeover,
+  resumeEditing,
 } from "./web-studio-loaded-save";
 import { WEB_STUDIO_LOADED_AT_HEADER } from "../../../cms/stale-document";
 import { runDetached } from "../../../../lib/detached";
@@ -274,7 +275,10 @@ function trackEditorLocks() {
       if (lock) {
         const loaded = readLoadedSave(lock.key);
 
-        if (loaded?.loadedAt && !loaded.conflict) {
+        if (
+          loaded?.loadedAt &&
+          (!loaded.conflict || loaded.conflict.code === "editing_moved")
+        ) {
           headers.set(WEB_STUDIO_LOADED_AT_HEADER, loaded.loadedAt);
           headers.set(LOCK_GENERATION_HEADER, String(lock.generation));
         }
@@ -304,6 +308,7 @@ function trackEditorLocks() {
 
         if (transfer?.id === lockId && lock) {
           acquired.set(lock.key, transfer.editorGeneration);
+          resumeEditing(lock.key);
         } else {
           this.failed(lockId);
         }

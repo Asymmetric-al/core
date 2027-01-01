@@ -634,6 +634,57 @@ test("matches the same reference across all three drafts even while the current 
   expect(JSON.stringify(complete)).not.toContain(VERSION);
 });
 
+test("keeps displaced words read-only for comparison and a deliberate return", async () => {
+  const path = "/web-studio/api/payload-locked-documents";
+
+  const lock = {
+    id: VERSION,
+    document: { relationTo: "pages", value: DOC },
+    editorGeneration: 1,
+    anotherTab: true,
+  };
+
+  await openStudioEditor();
+  await pass(100);
+
+  network.session = (pathname) => {
+    if (pathname === path) {
+      return Response.json({ docs: [lock] });
+    }
+
+    if (pathname === `${path}/${VERSION}`) {
+      return Response.json({
+        doc: { ...lock, editorGeneration: 2, anotherTab: false },
+      });
+    }
+
+    return null;
+  };
+
+  network.answers.push(
+    failed(409, {
+      errors: [
+        {
+          message: "Editing moved",
+          data: { ...stale, code: "editing_moved", savedAt: OPENED },
+        },
+      ],
+    }),
+  );
+  type("title", "Keep these words");
+  await pass(3500);
+  expect(network.saves).toHaveLength(1);
+  expect(screen.getByText(/Editing moved to another tab/)).toBeTruthy();
+  expect(screen.queryAllByText(/saved somewhere else/)).toHaveLength(0);
+  expect(field("title").matches(":disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
+  await pass(150);
+  expect(field("title").matches(":disabled")).toBe(false);
+  expect(field("title").value).toBe("Keep these words");
+  expect(screen.queryAllByText(/Editing moved to another tab/)).toHaveLength(0);
+});
+
 test.each(["refused", "offline"])(
   "keeps the locked document read-only when takeover is %s",
   async (answer) => {

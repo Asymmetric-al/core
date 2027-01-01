@@ -31,6 +31,7 @@ import {
   holdSave,
   LOST_ANSWER,
   MISSED_SESSION,
+  MOVED_SAVE,
   readFinalRefusal,
   readSaveResult,
   refuseSave,
@@ -231,7 +232,7 @@ function readAnswer(
 
       let result = stale
         ? {
-            ...STALE_SAVE,
+            ...(stale.code === "editing_moved" ? MOVED_SAVE : STALE_SAVE),
             acknowledged: readInstant(stale.acknowledgedAt) !== null,
           }
         : readSaveResult(
@@ -332,6 +333,12 @@ export function sendDocumentSave(
     const loaded = readLoadedSave(key);
 
     if (!isOpen()) {
+      return skippedSave();
+    }
+
+    if (loaded?.conflict?.code === "editing_moved") {
+      settle(MOVED_SAVE);
+
       return skippedSave();
     }
 

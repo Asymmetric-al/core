@@ -18,11 +18,13 @@ const locks = z.object({
 
 export function OtherEditingTab({
   collection,
+  displaced,
   failed,
   setReadOnly,
   id,
 }: {
   collection: string;
+  displaced: boolean;
   failed?: boolean;
   setReadOnly: (value: boolean) => void;
   id: string;
@@ -34,7 +36,7 @@ export function OtherEditingTab({
   );
 
   const query = useQuery({
-    queryKey: ["web-studio", "editing-tab", collection, id],
+    queryKey: ["web-studio", "editing-tab", collection, id, displaced],
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -53,13 +55,13 @@ export function OtherEditingTab({
       return response.ok
         ? (locks
             .safeParse((await readJsonBody(response)).body)
-            .data?.docs.find((row) => row.anotherTab)?.id ?? null)
+            .data?.docs.find((row) => displaced || row.anotherTab)?.id ?? null)
         : null;
     },
   });
 
-  const lock = state === "taken" ? null : query.data;
-  const blocked = Boolean(lock || failed);
+  const lock = state === "taken" && !displaced ? null : query.data;
+  const blocked = Boolean(lock || failed || displaced);
 
   useEffect(() => {
     if (blocked) {
@@ -75,7 +77,7 @@ export function OtherEditingTab({
     return () => undefined;
   }, [blocked, setDisabled, setReadOnly]);
 
-  if (!blocked) {
+  if (!blocked || (displaced && !lock && !failed)) {
     return null;
   }
 
@@ -96,7 +98,7 @@ export function OtherEditingTab({
   }
 
   return (
-    <Alert variant="warning">
+    <Alert variant="warning" role={displaced ? "group" : "alert"}>
       <AlertDescription>
         {failed || state === "failed" ? (
           <>

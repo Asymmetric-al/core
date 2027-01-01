@@ -2,6 +2,11 @@ import { z } from "zod";
 
 export const WEB_STUDIO_LOADED_AT_HEADER = "x-asym-web-studio-loaded-at";
 
+export const EDITING_MOVED_CODE = "editing_moved";
+
+export const EDITING_MOVED_MESSAGE =
+  "Editing moved to another tab. Your unsaved changes are still here. Compare or copy them before you reload.";
+
 export const STALE_DOCUMENT_CODE = "stale_document";
 
 export const STALE_DOCUMENT_MESSAGE =
@@ -26,7 +31,7 @@ export function isSaveCheckedCollection(
 }
 
 const staleDocumentSchema = z.object({
-  code: z.literal(STALE_DOCUMENT_CODE),
+  code: z.enum([STALE_DOCUMENT_CODE, EDITING_MOVED_CODE]),
   collection: z.enum(SAVE_CHECKED_COLLECTIONS),
   id: z.string(),
   loadedAt: z.string().nullable(),

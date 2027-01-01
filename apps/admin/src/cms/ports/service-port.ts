@@ -27,8 +27,8 @@ import {
 import {
   readInstant,
   WEB_STUDIO_LOADED_AT_HEADER,
-  STALE_DOCUMENT_CODE,
-  STALE_DOCUMENT_MESSAGE,
+  EDITING_MOVED_CODE,
+  EDITING_MOVED_MESSAGE,
   pageVersionSave,
   sameInstant,
 } from "../stale-document";
@@ -1743,9 +1743,9 @@ export async function checkEditorLease(
     (lease.generation > 0 &&
       req.headers.get(LOCK_GENERATION_HEADER) !== String(lease.generation))
   ) {
-    throw new APIError(STALE_DOCUMENT_MESSAGE, 409, {
+    throw new APIError(EDITING_MOVED_MESSAGE, 409, {
       ...document,
-      code: STALE_DOCUMENT_CODE,
+      code: EDITING_MOVED_CODE,
       loadedAt: req.headers.get(WEB_STUDIO_LOADED_AT_HEADER),
       savedAt: new Date(savedAt).toISOString(),
     });

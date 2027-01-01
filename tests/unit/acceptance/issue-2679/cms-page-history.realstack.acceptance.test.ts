@@ -374,6 +374,17 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
         await expect(edit(randomUUID(), 1)).resolves.toMatchObject({
           status: 409,
+          json: {
+            errors: [
+              {
+                data: {
+                  code: "editing_moved",
+                  savedAt: current.saved.toISOString(),
+                  loadedAt: current.saved.toISOString(),
+                },
+              },
+            ],
+          },
         });
         await expect(edit(tab, 0)).resolves.toMatchObject({ status: 409 });
         await expect(edit(tab, 1)).resolves.toMatchObject({ status: 200 });
