@@ -1,4 +1,5 @@
 import { SESSION_CACHE_CONTROL } from "@asym/database/session-cookie";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -56,7 +57,11 @@ export function readEmail(value: string | null | undefined): string | null {
 
   const email = parsed.data.trim();
 
-  return email && email.length <= SIGN_IN_EMAIL_MAX_LENGTH ? email : null;
+  return email &&
+    email.length <= SIGN_IN_EMAIL_MAX_LENGTH &&
+    !isDonorLoginAddress(email)
+    ? email
+    : null;
 }
 
 export const wait = (milliseconds: number) =>

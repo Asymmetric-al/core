@@ -931,10 +931,15 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
 
       const place = { host, origin: `https://${host}` };
 
+      const csrfName =
+        tenant !== null && process.env.DONOR_ACCOUNT_ZONE
+          ? "doorway-csrf"
+          : "asym_doorway_csrf";
+
       const response = await press(
         selector,
         { csrf, step: "redeem", verifier },
-        { asym_doorway_csrf: csrf },
+        { [csrfName]: csrf },
         tenant === null ? place : { ...place, "x-asym-account-tenant": tenant },
       );
 

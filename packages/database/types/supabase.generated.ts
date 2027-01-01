@@ -24027,6 +24027,10 @@ export type Database = {
           id: string;
         }[];
       };
+      login_address_at: {
+        Args: { p_mailbox: string | null; p_tenant_id: string };
+        Returns: string;
+      };
       login_ids_at_address: {
         Args: { p_email: string | null };
         Returns: string[];
@@ -25385,6 +25389,7 @@ export type Database = {
           host: string;
         }[];
       };
+      own_login_mailbox: { Args: Record<PropertyKey, never>; Returns: string };
       parked_allocation_destinations: {
         Args: {
           p_candidates: string[] | null;
@@ -27363,6 +27368,17 @@ export type Database = {
           p_expected_tenant_id: string;
         };
         Returns: Json;
+      };
+      reserve_donor_login: {
+        Args: {
+          p_link_selector: string | null;
+          p_mailbox: string | null;
+          p_site_id: string | null;
+        };
+        Returns: {
+          login_address: string;
+          user_id: string;
+        }[];
       };
       reserve_login_finish: {
         Args: { p_user_id: string | null };

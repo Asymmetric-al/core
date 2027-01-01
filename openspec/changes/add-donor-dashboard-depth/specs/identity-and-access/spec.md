@@ -69,6 +69,63 @@ Where a donor account zone is configured, each organization's donor account SHAL
 - **THEN** every address in use answers as it did before this requirement
 - **AND** a name two or more labels below a Core name, unless the environment's own settings name it, is answered in the donor app as temporarily unavailable, and never by the shared address
 
+### Requirement: A Login Of Its Own For Each Donor Account
+
+Where a donor account zone is configured, a new donor account SHALL get a login of its own for its organization and email address. Core SHALL keep the email address and SHALL give the auth server a generated address that receives no mail. The generated address MUST NOT be shown, mailed, logged or used as the person's address. A change to one organization's login SHALL leave the person's donor accounts at other organizations as they are.
+
+#### Scenario: One mailbox with donor accounts at two organizations
+
+- **GIVEN** a person whose donor accounts at two organizations have logins of their own
+- **WHEN** the person sets a password, recovers the account, signs out other sessions or changes the email address at the first organization
+- **THEN** the password, the sessions and the email address at the second organization are unchanged
+- **AND** mail about the change comes from the first organization alone
+
+#### Scenario: A login that several organizations share
+
+- **GIVEN** a login that already has a donor account at the organization from before
+- **WHEN** the person signs in there
+- **THEN** that login keeps serving the account until the account is moved
+
+#### Scenario: A colleague who also gives
+
+- **WHEN** a person with a staff or missionary login opens a donor account at an organization with the same email address
+- **THEN** the donor account gets a login of its own, and the staff or missionary login stays as it is
+
+#### Scenario: Rules about a person who has several logins
+
+- **GIVEN** a person whose staff login and donor login have or had the same confirmed email address, or were separated by a move
+- **WHEN** Core decides whether to keep the person's name back, whether a public page may show it, whether they are staff in CRM, or whether a care case, claim or access is their own
+- **THEN** it considers the records of all their logins, also after one of the email addresses changes
+- **AND** neither login gains access to the other, and no answer says that they belong together
+
+#### Scenario: An address goes to a new owner
+
+- **GIVEN** a staff login left an email address that the person's donor account still uses
+- **WHEN** somebody else gets a login with that address
+- **THEN** Core treats the two as different people
+
+#### Scenario: An operator moves an earlier donor account
+
+- **GIVEN** a donor account whose login several organizations or a staff role share
+- **WHEN** a platform operator moves that account to a login of its own
+- **THEN** the donor's access moves to the new login, the other roles keep the earlier one, and the gifts and their authors stay as they are
+- **AND** the operator can move the account back while the earlier login exists
+
+#### Scenario: The email address of a login cannot be read
+
+- **WHEN** Core cannot read the email address that belongs to a signed-in donor's login
+- **THEN** the request fails, and the generated address is not used in its place
+
+#### Scenario: An address that Core does not know
+
+- **WHEN** a password is entered for an email address without a login at the organization
+- **THEN** the auth server is asked all the same, and the answer is the one for a wrong password
+
+#### Scenario: A donor login is deleted
+
+- **WHEN** the login of a donor account is deleted at the auth server
+- **THEN** Core no longer keeps the email address with it, and a later sign-in with that address starts a new login
+
 ### Requirement: Email-First Sign-In On A Donor Account Address
 
 At an organization's donor account address, sign-in SHALL start with the email address alone. One mail from that organization SHALL carry one link and one code for the same issuance. No session, login or claim SHALL come from the request itself or from opening the link without pressing its button. The page MUST answer the same for every email address, before Core reads anything about it.

@@ -48,6 +48,7 @@ const NOT_A_TENANT_READER = new Set([
   "record_mail_communication true",
   "crm_duplicate_donors true",
   "crm_note_author_names false",
+  "transfer_donor_rights true",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -672,6 +673,15 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       );
 
       expect(profilesTenantIdReads(String(updateOwnProfileSrc))).toEqual([]);
+
+      const transferDonorRightsSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.transfer_donor_rights(uuid,uuid,uuid,boolean,text,text)'::regprocedure",
+      );
+
+      expect(String(transferDonorRightsSrc)).toMatch(
+        /\bWHERE src\.id\s*=\s*p_from AND dest\.id\s*=\s*p_to\b/,
+      );
+      expect(profilesTenantIdReads(String(transferDonorRightsSrc))).toEqual([]);
     }));
 
   it("8: donor_merge_candidates: same-tenant pair is 'open'; cross-tenant pairs 23503 on the composite FKs; no matching trigger (D-18, AL-2686: only the two AFTER row triggers that preserve references during import reversal)", () =>

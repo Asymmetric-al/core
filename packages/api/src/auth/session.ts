@@ -1,3 +1,4 @@
+import { loginMailbox } from "@asym/auth/login-mailbox";
 import { sessionProfileOf, sessionUserOf } from "@asym/auth/session-profile";
 import type { SessionProfile } from "@asym/auth/session-profile";
 import { createClient } from "@asym/database/supabase/server";
@@ -12,6 +13,7 @@ type SessionClient = Awaited<ReturnType<typeof createClient>>;
 async function readProfile(
   supabase: SessionClient,
   user: User,
+  mailbox: string | null,
 ): Promise<SessionProfile | null> {
   try {
     const { data, error } = await supabase
@@ -20,7 +22,7 @@ async function readProfile(
       .eq("user_id", user.id)
       .maybeSingle();
 
-    return error ? null : sessionProfileOf(data, user.email ?? null);
+    return error ? null : sessionProfileOf(data, mailbox);
   } catch {
     return null;
   }
@@ -51,13 +53,15 @@ export async function GET(request: Request) {
         : noStoreJson(body);
     }
 
+    const mailbox = user ? await loginMailbox(supabase, user) : null;
+
     if (!withProfile) {
-      return noStoreJson({ user: sessionUserOf(user) });
+      return noStoreJson({ user: sessionUserOf(user, mailbox) });
     }
 
     return noStoreJson({
-      user: sessionUserOf(user),
-      profile: user ? await readProfile(supabase, user) : null,
+      user: sessionUserOf(user, mailbox),
+      profile: user ? await readProfile(supabase, user, mailbox) : null,
     });
   } catch {
     return noStoreJson(

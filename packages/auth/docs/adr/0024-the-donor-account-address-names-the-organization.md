@@ -18,7 +18,9 @@ missing is a trusted statement of the organization for each request.
 
 1. **Off by default.** Without `DONOR_ACCOUNT_ZONE` there is no such address,
    `readAccountTenantState` answers `absent` whatever a request carries, and
-   every address in use answers as before. The variable is the only switch. A
+   every address in use answers as before. Mailed links and logins of their own
+   also need the zone in the database (`private.core_surface_hosts.account_zone`);
+   `docs/ops/environments.md` (5.10) has the order. A
    name two or more labels below a Core suffix is where such addresses lie, so
    without the variable the donor proxy answers it `503` before anything else
    (`isUnswitchedDonorAddress`), unless a setting names that host itself.
@@ -60,6 +62,8 @@ missing is a trusted statement of the organization for each request.
    original host. A claim cannot start on the shared address.
    Only the shared address serves `/forgot-password/address` while the zone
    is set. It mails the person the address of each donor account they have.
+   On an organization's own address the path leads to `/login`, as `/register`
+   and `/forgot-password` do.
 
 6. **A staff time limit still counts.** A login that also holds a staff role
    keeps the staff limit and its sign-out on a donor account address. Only the
@@ -121,8 +125,9 @@ missing is a trusted statement of the organization for each request.
     in the browser goes on after the sign-in while guest giving is open, or for
     a person with a giving record.
 
-15. **One place finds or creates the login.** `account-login.ts` is the only
-    caller that does so for a donor. The email address comes from the issued
+15. **One place finds or creates the login of a sign-in.** That is
+    `account-login.ts`. Registration reserves its login in `link-request.ts`,
+    through the same database command. The email address comes from the issued
     link, never from the login or its token, so a login of its own for each
     organization changes that file and not the flow.
 
@@ -139,8 +144,8 @@ missing is a trusted statement of the organization for each request.
     cookie of the browser that asked, which holds the return page of each recent
     request and is not readable by scripts, and the mark that makes the next page say once which
     account is signed in. Both carry the `__Host-` prefix wherever the session
-    cookies do. The older names change when each organization's account gets its
-    own login.
+    cookies do. The other cookies carry no name of Core there either: record
+    0025 lists them.
 
 19. **Every identity screen names the organization.** `lib/core-metadata.ts` in
     the donor app decides the title. When the name cannot be read, the page
@@ -159,14 +164,15 @@ missing is a trusted statement of the organization for each request.
 
 - One more anonymous read for each request on such an address.
 - Preview deployments have no second level, so they run without the zone.
-- Until the login is separate, the identity provider keeps one recovery token
+- Until a donor account opened before the zone is moved to a login of its own,
+  the identity provider keeps one recovery token
   for it: a recovery link asked for at a second organization ends the first one.
-- The login behind two addresses is still one login. Its password, its email
+- Until then the login behind two addresses is one login. Its password, its email
   address and "sign out other devices" are shared.
 - Sign-in mails have their own limit: 3 for each email address, together with
   the other mails to it, and 30 for each visitor in 15 minutes. The page gives
   the same help to everybody, because it cannot tell whether a mail was sent.
-- Until the login is separate, signing in by mail ends a recovery link that the
+- Until then, signing in by mail ends a recovery link that the
   same person asked for elsewhere.
 - When the provider's answer to a sign-in is lost, one session stays there whose
   tokens nobody received. The next sign-in by mail works beside it.

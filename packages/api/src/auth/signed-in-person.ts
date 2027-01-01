@@ -1,3 +1,4 @@
+import { isDonorLogin, loginMailbox } from "@asym/auth/login-mailbox";
 import { createClient } from "@asym/database/supabase/server";
 
 import type { Supabase } from "./doorway-password";
@@ -6,6 +7,7 @@ import { providerUnavailable } from "./sign-in-answers";
 export interface SignedInPerson {
   id: string;
   email: string;
+  separateLogin: boolean;
   supabase: Supabase;
 }
 
@@ -20,10 +22,11 @@ export async function signedInPerson(): Promise<
       return "unavailable";
     }
 
-    const user = data.user;
+    const { user } = data;
+    const email = user ? await loginMailbox(supabase, user) : null;
 
-    return user?.id && user.email
-      ? { id: user.id, email: user.email, supabase }
+    return user?.id && email
+      ? { id: user.id, email, separateLogin: isDonorLogin(user), supabase }
       : null;
   } catch {
     return "unavailable";

@@ -1936,6 +1936,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         "INVALID_INPUT",
       ],
       [
+        "generated address of a donor login",
+        { email: `${"a".repeat(32)}@donor-login.invalid`, reason: "R" },
+        row(),
+        400,
+        "INVALID_INPUT",
+      ],
+      [
         "blank reason",
         { email: "a@example.org", reason: " " },
         row(),
