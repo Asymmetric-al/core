@@ -25,11 +25,17 @@ const digestOf = (text: string) =>
 
 export async function startCapture() {
   const mails: CapturedMail[] = [];
+  const accepted: CapturedMail[] = [];
   const files = new Map<string, string>();
   const attempts: string[] = [];
 
   const answers = {
-    send: "accept" as "accept" | "refuse" | "accept and hang up" | "redirect",
+    send: "accept" as
+      | "accept"
+      | "refuse"
+      | "accept and hang up"
+      | "accept and stall"
+      | "redirect",
     delivery: new Map<string, string>(),
     health: new Map<string, { status: number; body: string }>(),
   };
@@ -61,17 +67,18 @@ export async function startCapture() {
           return;
         }
 
-        let held = mails.find((known) => known.key === key);
+        let held = accepted.find((known) => known.key === key);
 
         if (!held) {
           const [to = ""] = mail.to;
           held = {
-            id: `mail-${mails.length + 1}`,
+            id: `mail-${accepted.length + 1}`,
             key,
             to,
             subject: mail.subject,
             text: mail.text,
           };
+          accepted.push(held);
           mails.push(held);
         }
 
@@ -81,13 +88,17 @@ export async function startCapture() {
           return;
         }
 
+        if (answers.send === "accept and stall") {
+          return;
+        }
+
         reply(200, JSON.stringify({ id: held.id }));
 
         return;
       }
 
       if (url.pathname.startsWith("/emails/")) {
-        const mail = mails.find(
+        const mail = accepted.find(
           ({ id }) => id === url.pathname.slice("/emails/".length),
         );
 
@@ -95,7 +106,10 @@ export async function startCapture() {
           mail ? 200 : 404,
           JSON.stringify({
             id: mail?.id,
-            last_event: answers.delivery.get(mail?.to ?? "") ?? "delivered",
+            last_event:
+              answers.delivery.get(mail?.id ?? "") ??
+              answers.delivery.get(mail?.to ?? "") ??
+              "delivered",
           }),
         );
 

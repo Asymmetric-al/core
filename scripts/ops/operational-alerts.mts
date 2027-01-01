@@ -17,11 +17,11 @@ import {
   contactFinding,
   decide,
   incidentLines,
+  reachesSomebody,
   render,
 } from "./operational-alerts/decide.mts";
 import {
   newMessage,
-  reachesSomebody,
   readDeliveries,
   sendWaiting,
 } from "./operational-alerts/deliver.mts";
@@ -44,8 +44,9 @@ list     --check NAME            the records behind a problem, at most 50
 record   --job NAME --result R   the result of a scheduled job; success, or anything else
 
 Every address must be on this machine. Without --apply, check sends and saves nothing.
-check ends with 0 when all is well, 1 when a problem is open and both people were
-told, and 2 when somebody could not be told. Every other failure ends with 2.`;
+check ends with 0 when all is well, 1 when a problem is open and mail reaches at
+least one person, and 2 when an alert is unsent or no person is known to get mail.
+Every other failure ends with 2.`;
 
 const PROBLEM = 1;
 const NOT_TOLD = 2;
@@ -224,7 +225,7 @@ async function check(config: AlertConfig, apply: boolean, tools: Tools) {
   await save();
 
   const sent = await sendWaiting(state, channel, recipientsOf(config), save);
-  const told = sent && reachesSomebody(state, addresses);
+  const told = sent && reachesSomebody(state, addresses, now);
   const exitCode = told ? problems : NOT_TOLD;
   state.lastRun = { at: tools.now().toISOString(), exitCode };
   await save();
@@ -233,8 +234,8 @@ async function check(config: AlertConfig, apply: boolean, tools: Tools) {
       incidents,
       findings,
       told
-        ? "The mail service took every alert."
-        : "AN ALERT REACHED NOBODY OR IS STILL UNSENT. The next run tries again. Tell both people yourself.",
+        ? "Every alert that was due is sent, and mail reaches at least one person."
+        : "AN ALERT IS UNSENT, OR NOBODY IS KNOWN TO GET MAIL. Open problems are kept and told again. Tell both people yourself.",
     ),
   );
 
@@ -264,25 +265,26 @@ async function confirm(config: AlertConfig, tools: Tools) {
   await save();
   await sendWaiting(state, channel, recipientsOf(config), save);
 
-  const open = () =>
-    tests.filter(({ id }) => state.messages.some((held) => held.id === id));
+  const outcomes: Awaited<ReturnType<typeof readDeliveries>> = new Map();
 
   for (let tries = 0; ; tries += 1) {
-    await readDeliveries(state, channel, addresses, tools.now());
+    const read = await readDeliveries(state, channel, addresses, tools.now());
     await save();
 
-    if (open().length === 0 || tries === CONFIRM_TRIES) {
+    for (const [id, outcome] of read) {
+      outcomes.set(id, outcome);
+    }
+
+    if (tests.every(({ id }) => outcomes.has(id)) || tries === CONFIRM_TRIES) {
       break;
     }
 
     await tools.pause(CONFIRM_PAUSE);
   }
 
-  const waiting = new Set(open().map(({ role }) => role));
-
-  const answers = ROLES.map((role) => ({
+  const answers = tests.map(({ id, role }) => ({
     role,
-    delivered: !waiting.has(role) && state.contacts[role]?.failedAt === null,
+    delivered: outcomes.get(id) === "delivered",
   }));
 
   tools.log(

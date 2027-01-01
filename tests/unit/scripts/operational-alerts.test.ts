@@ -1,9 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runCli } from "../../../scripts/ops/operational-alerts.mts";
 import type {
@@ -31,6 +33,39 @@ const JOBS = [
   "restore_rehearsal",
 ];
 
+const SCRIPT = fileURLToPath(
+  new URL("../../../scripts/ops/operational-alerts.mts", import.meta.url),
+);
+
+const STATE_MODULE = new URL(
+  "../../../scripts/ops/operational-alerts/state.mts",
+  import.meta.url,
+).href;
+
+const HOLD_LOCK = `
+  import { withLock } from ${JSON.stringify(STATE_MODULE)};
+  process.stdin.resume();
+  try {
+    await withLock(process.argv[1], async () => {
+      console.log("held");
+      await new Promise((resolve) => process.stdin.once("end", resolve));
+    });
+  } catch (error) {
+    console.log(error.message);
+    process.exit(3);
+  }
+`;
+
+const startHolder = (directory: string) => {
+  const child = spawn(
+    process.execPath,
+    ["--input-type=module", "-e", HOLD_LOCK, directory],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
+
+  return { child, said: once(child.stdout, "data").then(String) };
+};
+
 type Found = Awaited<ReturnType<AlertDatabase["summary"]>>;
 
 const NONE: Found = { count: 0, organizations: 0, since: null };
@@ -44,6 +79,7 @@ describe("AL-2683: operations alerts", () => {
   let found: Partial<Record<DatabaseCheck, Found | Error>> = {};
   let heads = { expected: "20270101000000", applied: "20270101000000" };
   let connection: Error | null = null;
+  let paused: () => void = () => undefined;
   let config: ReturnType<typeof alertConfig>;
 
   const connect = (): Promise<AlertDatabase> =>
@@ -76,12 +112,17 @@ describe("AL-2683: operations alerts", () => {
         printed.push(text);
       },
       now: () => now,
-      pause: () => Promise.resolve(),
+      pause: () => {
+        paused();
+
+        return Promise.resolve();
+      },
       connect,
     });
   };
 
   const check = () => run("check", "--apply");
+  const monitorStatus = () => run("status", "--max-age-minutes", "45");
 
   const later = (ms: number) => {
     now = new Date(now.getTime() + ms);
@@ -111,6 +152,7 @@ describe("AL-2683: operations alerts", () => {
     found = {};
     heads = { expected: "20270101000000", applied: "20270101000000" };
     connection = null;
+    paused = () => undefined;
     later(0);
     await recordJobs();
     confirmed = await run("confirm");
@@ -359,6 +401,159 @@ describe("AL-2683: operations alerts", () => {
     await expect(check()).resolves.toBe(2);
   });
 
+  it.each(["unconfirmed", "refused"])(
+    "goes on after mail was %s for three days",
+    async (how) => {
+      found.jobs_failed = { count: 1, organizations: 1, since: START };
+
+      if (how === "refused") {
+        capture.answers.send = "refuse";
+      } else {
+        capture.answers.delivery.set(BACKUP, "sent");
+      }
+
+      await check();
+      later(73 * HOUR);
+      await recordJobs();
+      capture.takeMails();
+      found.publication_failed = { count: 1, organizations: 1, since: START };
+      const expected = how === "refused" ? 2 : 1;
+      await expect(check()).resolves.toBe(expected);
+      later(15 * MINUTE);
+      await recordJobs();
+      capture.answers.send = "accept";
+      await expect(check()).resolves.toBe(expected);
+      later(15 * MINUTE);
+      await expect(check()).resolves.toBe(1);
+      expect(textsTo(RESPONSIBLE).join("\n")).toContain("publication_failed");
+      expect(textsTo(BACKUP).join("\n")).toContain("NEW: Background work");
+      await expect(run("check")).resolves.toBe(1);
+      await expect(monitorStatus()).resolves.toBe(0);
+    },
+  );
+
+  it.each(["bounced", "failed", "suppressed"])(
+    "tells the problem again after a %s alert, at most once an hour",
+    async (event) => {
+      capture.answers.delivery.set(RESPONSIBLE, event);
+      capture.answers.delivery.set(BACKUP, event);
+      found.gift_not_staged = { count: 1, organizations: 1, since: START };
+      await check();
+      capture.takeMails();
+
+      for (let quiet = 0; quiet < 3; quiet += 1) {
+        later(15 * MINUTE);
+        await expect(check()).resolves.toBe(2);
+        await expect(monitorStatus()).resolves.toBe(2);
+      }
+
+      expect(capture.mails).toEqual([]);
+      later(15 * MINUTE);
+      await recordJobs();
+      await expect(check()).resolves.toBe(2);
+      expect(capture.mails).toHaveLength(2);
+      capture.answers.delivery.clear();
+      later(15 * MINUTE);
+      await expect(check()).resolves.toBe(1);
+      expect(textsTo(RESPONSIBLE)[0]).toContain("NEW: Money was collected");
+      expect(textsTo(BACKUP)[0]).toContain("NEW: Money was collected");
+      expect(capture.mails).toHaveLength(2);
+    },
+  );
+
+  it("tells a bounced problem in the first run after confirm succeeds", async () => {
+    capture.answers.delivery.set(RESPONSIBLE, "bounced");
+    capture.answers.delivery.set(BACKUP, "bounced");
+    found.refund_uncertain = { count: 1, organizations: 1, since: START };
+    await check();
+    later(15 * MINUTE);
+    await expect(check()).resolves.toBe(2);
+    capture.answers.delivery.clear();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    capture.takeMails();
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo(RESPONSIBLE)[0]).toContain("NEW: The result of a refund");
+    expect(textsTo(BACKUP)[0]).toContain("NEW: The result of a refund");
+  });
+
+  it("sends no recovery for a problem whose alert bounced", async () => {
+    capture.answers.delivery.set(RESPONSIBLE, "bounced");
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    capture.takeMails();
+    found = {};
+    later(15 * MINUTE);
+    await check();
+    later(15 * MINUTE);
+    await check();
+    expect(textsTo(RESPONSIBLE)).toEqual([]);
+    expect(textsTo(BACKUP).join("\n")).toContain("RECOVERED: Background work");
+  });
+
+  it("keeps what a newer alert said when an older one fails", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    const older = capture.mails.find(({ to }) => to === BACKUP)?.id ?? "";
+    capture.answers.delivery.set(older, "sent");
+    later(15 * MINUTE);
+    found.jobs_failed = { count: 2, organizations: 1, since: START };
+    await check();
+    later(MINUTE);
+    await check();
+    capture.answers.delivery.set(older, "bounced");
+    later(MINUTE);
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo(BACKUP)).toHaveLength(2);
+    expect(printed.at(-1)).not.toContain("alerts_to_backup");
+  });
+
+  it("counts mail that nobody's service confirms as reaching nobody", async () => {
+    capture.answers.delivery.set(RESPONSIBLE, "sent");
+    capture.answers.delivery.set(BACKUP, "sent");
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await expect(check()).resolves.toBe(1);
+    later(31 * MINUTE);
+    await expect(check()).resolves.toBe(2);
+    await expect(monitorStatus()).resolves.toBe(2);
+    capture.answers.delivery.delete(RESPONSIBLE);
+    await expect(check()).resolves.toBe(1);
+    await expect(monitorStatus()).resolves.toBe(0);
+  });
+
+  it("counts two people who were never confirmed as nobody", async () => {
+    await rm(path.join(folder, "state", "state.json"));
+    await expect(check()).resolves.toBe(2);
+    await expect(check()).resolves.toBe(1);
+  });
+
+  it("confirm reports its own test, not an older message", async () => {
+    capture.answers.delivery.set(BACKUP, "sent");
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    const older = capture.mails.find(({ to }) => to === BACKUP)?.id ?? "";
+    capture.answers.delivery.set(older, "sent");
+    capture.answers.delivery.set(BACKUP, "bounced");
+    capture.answers.delivery.set(RESPONSIBLE, "sent");
+    later(MINUTE);
+    let pauses = 0;
+    paused = () => {
+      pauses += 1;
+      capture.answers.delivery.set(older, "delivered");
+
+      if (pauses === 2) {
+        capture.answers.delivery.delete(RESPONSIBLE);
+      }
+    };
+
+    await expect(run("confirm")).resolves.toBe(2);
+    expect(pauses).toBe(2);
+    expect(printed.at(-1)).toContain("responsible: delivered");
+    expect(printed.at(-1)).toContain("backup: not confirmed");
+    await check();
+    expect(printed.at(-1)).toContain("alerts_to_backup");
+  });
+
   it("tells a newly named person about what is open", async () => {
     found.jobs_failed = { count: 1, organizations: 1, since: START };
     await check();
@@ -434,30 +629,100 @@ describe("AL-2683: operations alerts", () => {
     await expect(run("status", "--max-age-minutes", "45")).resolves.toBe(2);
   });
 
-  it("refuses two runs at once, and takes over from one that died", async () => {
-    const lock = path.join(folder, "state", "lock");
-    await writeFile(lock, String(process.pid));
-    await expect(check()).rejects.toThrow("under way");
+  it.each([
+    ["the number of a live process", String(process.pid)],
+    ["nothing", ""],
+  ])(
+    "is not stopped by an old lock file that holds %s",
+    async (_name, held) => {
+      await writeFile(path.join(folder, "state", "lock"), held);
+      await expect(check()).resolves.toBe(0);
+    },
+  );
 
-    const stdout = execFileSync(process.execPath, ["-p", "process.pid"], {
-      encoding: "utf-8",
-    });
+  it("does not run without a lock when flock is missing", async () => {
+    vi.stubEnv("PATH", folder);
 
-    await writeFile(lock, stdout.trim());
+    try {
+      await expect(check()).rejects.toThrow("flock must be installed");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(capture.mails).toEqual([]);
+  });
+
+  it("lets exactly one of several starters run", async () => {
+    const directory = path.join(folder, "state");
+    await writeFile(path.join(directory, "lock"), "999999999");
+    const holders = Array.from({ length: 4 }, () => startHolder(directory));
+
+    try {
+      const said = await Promise.all(holders.map((holder) => holder.said));
+      expect(said.filter((text) => text === "held\n")).toHaveLength(1);
+      expect(said.filter((text) => text.includes("under way"))).toHaveLength(3);
+      await expect(check()).rejects.toThrow("under way");
+    } finally {
+      for (const { child } of holders) {
+        child.stdin.end();
+      }
+
+      await Promise.all(
+        holders.map(async ({ child }) => {
+          if (child.exitCode === null) {
+            await once(child, "exit");
+          }
+        }),
+      );
+    }
+
     await expect(check()).resolves.toBe(0);
   });
 
+  it("goes on after a run was killed while it sent, without a second mail", async () => {
+    now = new Date();
+    later(0);
+    await recordJobs();
+    await expect(run("confirm")).resolves.toBe(0);
+    capture.takeMails();
+    const before = capture.attempts.length;
+    capture.answers.send = "accept and stall";
+
+    const child = spawn(
+      process.execPath,
+      [SCRIPT, "confirm", "--config", path.join(folder, "alerts.json")],
+      { env: { ...process.env, ...SECRETS }, stdio: "inherit" },
+    );
+
+    const exited = once(child, "exit");
+
+    try {
+      await expect
+        .poll(() => capture.attempts.length, { timeout: 10_000 })
+        .toBe(before + 1);
+      await expect(check()).rejects.toThrow("under way");
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+
+    capture.answers.send = "accept";
+    now = new Date();
+    await expect(check()).resolves.toBe(0);
+    expect(capture.mails.map(({ to }) => to)).toEqual([RESPONSIBLE, BACKUP]);
+    expect(capture.attempts).toHaveLength(before + 3);
+  });
+
   it("status notices a monitor that stopped or could not tell anybody", async () => {
-    const status = () => run("status", "--max-age-minutes", "45");
-    await expect(status()).resolves.toBe(2);
+    await expect(monitorStatus()).resolves.toBe(2);
     await check();
-    await expect(status()).resolves.toBe(0);
+    await expect(monitorStatus()).resolves.toBe(0);
     later(46 * MINUTE);
-    await expect(status()).resolves.toBe(2);
+    await expect(monitorStatus()).resolves.toBe(2);
     found.jobs_failed = { count: 1, organizations: 1, since: START };
     capture.answers.send = "refuse";
     await check();
-    await expect(status()).resolves.toBe(2);
+    await expect(monitorStatus()).resolves.toBe(2);
   });
 
   it.each([

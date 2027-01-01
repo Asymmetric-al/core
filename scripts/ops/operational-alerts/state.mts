@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 
 import { z } from "zod";
@@ -57,6 +58,8 @@ export type Incident = z.infer<typeof incident>;
 export type Message = z.infer<typeof message>;
 
 export type State = z.infer<typeof stateSchema>;
+
+const LOCK_IS_TAKEN = 75;
 
 const jobSchema = z.strictObject({
   version: z.literal(1),
@@ -174,64 +177,33 @@ export async function recordJob(
   });
 }
 
-function isRunning(pid: number) {
-  try {
-    process.kill(pid, 0);
+function takeLock(descriptor: number, directory: string) {
+  const { error, status } = spawnSync(
+    "flock",
+    ["--exclusive", "--nonblock", "-E", String(LOCK_IS_TAKEN), "3"],
+    { stdio: ["ignore", "ignore", "ignore", descriptor] },
+  );
 
-    return true;
-  } catch (error) {
-    return !(
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "ESRCH"
+  if (status === LOCK_IS_TAKEN) {
+    throw new Error("Another run is under way.");
+  }
+
+  if (error || status !== 0) {
+    throw new Error(
+      `${directory} can't be locked. It must be on a local Linux disk, and flock must be installed.`,
     );
   }
 }
 
-async function takeLock(file: string) {
-  for (const last of [false, true]) {
-    try {
-      const handle = await open(file, "wx", 0o600);
-      await handle.writeFile(String(process.pid));
-      await handle.close();
-
-      return;
-    } catch (error) {
-      if (!(
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "EEXIST"
-      )) {
-        throw error;
-      }
-    }
-
-    const holder = Number(await readFile(file, "utf-8").catch(() => ""));
-
-    if (last || !Number.isSafeInteger(holder) || holder < 1) {
-      break;
-    }
-
-    if (isRunning(holder)) {
-      break;
-    }
-
-    await rm(file, { force: true });
-  }
-
-  throw new Error(
-    `Another run is under way. If none is, remove ${file} and run again.`,
-  );
-}
-
 export async function withLock<T>(directory: string, work: () => Promise<T>) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const file = path.join(directory, "lock");
-  await takeLock(file);
+  const handle = await open(directory, "r");
 
   try {
+    takeLock(handle.fd, directory);
+
     return await work();
   } finally {
-    await rm(file, { force: true });
+    await handle.close();
   }
 }

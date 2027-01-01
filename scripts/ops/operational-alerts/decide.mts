@@ -4,6 +4,7 @@ import type { Incident, State } from "./state.mts";
 
 const HOUR = 3_600_000;
 const UNCONFIRMED_AFTER = HOUR / 2;
+const RETRY_AFTER = HOUR;
 
 export type Addresses = Record<Role, string>;
 
@@ -13,6 +14,27 @@ interface Notice {
   change: Change;
   code: Code;
   incident: Incident;
+}
+
+function lastFailure(state: State, role: Role, address: string) {
+  const contact = state.contacts[role];
+
+  if (contact?.address !== address || contact.failedAt === null) {
+    return null;
+  }
+
+  return contact.deliveredAt === null || contact.failedAt >= contact.deliveredAt
+    ? contact.failedAt
+    : null;
+}
+
+function isResting(state: State, role: Role, address: string, now: Date) {
+  const failedAt = lastFailure(state, role, address);
+
+  return (
+    failedAt !== null &&
+    Math.abs(now.getTime() - Date.parse(failedAt)) < RETRY_AFTER
+  );
 }
 
 export function contactFinding(
@@ -38,12 +60,24 @@ export function contactFinding(
     return { state: "unknown" };
   }
 
-  if (contact.failedAt !== null) {
-    return failing(contact.failedAt);
+  const failedAt = lastFailure(state, role, address);
+
+  if (failedAt !== null) {
+    return failing(failedAt);
   }
 
   return contact.deliveredAt === null ? { state: "unknown" } : CLEAR;
 }
+
+export const reachesSomebody = (
+  state: State,
+  addresses: Addresses,
+  now: Date,
+) =>
+  ROLES.some(
+    (role) =>
+      contactFinding(state, role, addresses[role], now).state === "clear",
+  );
 
 function updated(
   earlier: Incident | undefined,
@@ -115,6 +149,10 @@ export function decide(
   const incidents: State["incidents"] = {};
   const notices: Record<Role, Notice[]> = { responsible: [], backup: [] };
 
+  const reachable = ROLES.filter(
+    (role) => !isResting(state, role, addresses[role], now),
+  );
+
   const tellKnown = (change: Change, code: Code, incident: Incident) => {
     for (const role of ROLES) {
       if (incident.told[role]?.address === addresses[role]) {
@@ -148,7 +186,7 @@ export function decide(
     const incident = updated(earlier, finding, now);
     const told = { ...incident.told };
 
-    for (const role of ROLES) {
+    for (const role of reachable) {
       const change = changeFor(
         incident,
         role,

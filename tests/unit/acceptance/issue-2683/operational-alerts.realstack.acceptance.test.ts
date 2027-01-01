@@ -28,6 +28,8 @@ import {
 } from "../../scripts/operational-alerts-capture";
 import type { Capture } from "../../scripts/operational-alerts-capture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { postingKit } from "../issue-2681/donor-giving-posting-harness";
+import { readCommand, readRow, readText } from "../issue-2681/postgres-result";
 import { copyOfDatabase } from "../shared/database-copy";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
@@ -110,6 +112,46 @@ const mail = (status: string) => `
     (id, tenant_id, idempotency_key, correlation_id, status, requested_at, claimed_at)
   VALUES ($1, $2, $3::text, $3::text, '${status}', now() - interval '2 hours', now() - interval '2 hours')`;
 
+const frozenMail = (
+  status: "pending" | "submitting",
+  age: string,
+  retryDelay = "NULL",
+) => `
+  WITH mail AS (
+    INSERT INTO public.email_send_logs
+      (id, tenant_id, idempotency_key, correlation_id, status, requested_at, claimed_at, purpose,
+       source_kind, source_id, recipient_kind, recipient_id, consent, request_digest)
+    VALUES ($1, $2, $3::uuid::text, $3::uuid::text, '${status}', now() - interval '${age}',
+       ${status === "submitting" ? `now() - interval '${age}'` : "NULL"}, 'support_reply',
+       'support_reply', $3::uuid, 'conversation', $3::uuid, '{}', repeat('a', 64))
+  )
+  INSERT INTO private.mail_frozen_messages
+    (id, tenant_id, send_log_id, environment, envelope_version, artifact_version, renderer_version,
+     request_sha256, recipient_ref, profile_ref, connection_sha256, credential_sha256, key_id, sealed,
+     calls, answered, unanswered, last_answer, retry_delay_ms, created_at, expires_at)
+  SELECT $3::uuid, $2, $1, 'test', 'envelope@1', 'reply@1', 'renderer@1', repeat('a', 64), 'recipient',
+         'profile', repeat('a', 64), repeat('a', 64), 'key', '${DONOR}', c.calls, c.calls, c.calls,
+         CASE c.calls WHEN 1 THEN 'provider_5xx' END, ${retryDelay},
+         now() - interval '${age}', now() - interval '${age}' + interval '23 hours'
+    FROM (SELECT ${status === "submitting" ? 1 : 0} AS calls) AS c`;
+
+const settlement = (read: string, binding = "active", failed = "NULL") => `
+  WITH account AS (
+    INSERT INTO public.payment_provider_accounts
+      (tenant_id, legal_entity_id, provider_account_id, livemode, onboarding_intent_id, confirmed_at)
+    VALUES ($2, $3::uuid, 'acct_' || replace($3::uuid::text, '-', ''), false, $3::uuid, now())
+  ), binding AS (
+    INSERT INTO public.payment_account_bindings
+      (tenant_id, legal_entity_id, version, status, provider_account_ref, livemode)
+    VALUES ($2, $3::uuid, 1, '${binding}', 'acct_' || replace($3::uuid::text, '-', ''), false)
+  )
+  INSERT INTO private.settlement_accounts
+    (id, tenant_id, legal_entity_id, provider_account_id, livemode, last_read_at, last_complete_pass_at,
+     last_failure_at, last_failure_class)
+  SELECT $1, $2, $3::uuid, 'acct_' || replace($3::uuid::text, '-', ''), false, now() - interval '${read}',
+         now() - interval '2 days', f.at, CASE WHEN f.at IS NOT NULL THEN 'access_lost' END
+    FROM (SELECT (${failed})::timestamptz AS at) AS f`;
+
 const pdfBatch = (status: string, age: string) => `
   INSERT INTO public.pdf_template_batches (id, tenant_id, template_id, status, created_at, updated_at)
   VALUES ($1, $2, $3, '${status}', now() - interval '${age}', now() - interval '${age}')`;
@@ -186,6 +228,36 @@ const BROKEN: [string, string, string, string][] = [
     "public.email_send_logs",
   ],
   [
+    "a sealed message nobody took",
+    "jobs_overdue",
+    frozenMail("pending", "2 hours"),
+    "public.email_send_logs",
+  ],
+  [
+    "a sealed message nobody took before its time ran out",
+    "jobs_overdue",
+    frozenMail("pending", "30 hours"),
+    "public.email_send_logs",
+  ],
+  [
+    "a sealed message whose next try is long overdue",
+    "jobs_overdue",
+    frozenMail("submitting", "3 hours", "3600000"),
+    "public.email_send_logs",
+  ],
+  [
+    "a settlement account nobody reads any more",
+    "jobs_overdue",
+    settlement("25 hours"),
+    "private.settlement_accounts",
+  ],
+  [
+    "a settlement account whose reads fail",
+    "jobs_failed",
+    settlement("10 minutes", "active", "now() - interval '10 minutes'"),
+    "private.settlement_accounts",
+  ],
+  [
     "a PDF batch that stopped",
     "jobs_overdue",
     pdfBatch("running", "2 hours"),
@@ -231,6 +303,16 @@ const HARMLESS: [string, string][] = [
   ],
   ["a message that just came", event("received", "10 minutes")],
   ["a mail delivery already confirmed", mail("sent")],
+  ["a sealed message from just now", frozenMail("pending", "10 minutes")],
+  [
+    "a sealed message the provider asked to try later",
+    frozenMail("submitting", "3 hours", "14400000"),
+  ],
+  ["a settlement account read today", settlement("20 hours")],
+  [
+    "a disconnected settlement account",
+    settlement("3 days", "disconnected", "now() - interval '1 day'"),
+  ],
   ["a PDF batch making progress", pdfBatch("running", "4 minutes")],
   ["a canceled PDF batch", pdfBatch("canceled", "2 hours")],
   ["a job between two runs", dispatch("pending", "40 minutes")],
@@ -243,11 +325,14 @@ const WATCHED = new Set([
   "private.field_account_gift_work",
   "private.file_removals",
   "private.import_batches",
+  "private.mail_frozen_messages",
   "private.settlement_accounts",
   "public.contribution_refund_attempts",
   "public.email_send_logs",
   "public.gift_receipt_files",
   "public.media_purge_runs",
+  "public.payment_account_bindings",
+  "public.payment_provider_accounts",
   "public.recurring_provider_ops",
 ]);
 
@@ -420,6 +505,33 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("does not report the settlement account of a suspended organization", async () => {
+      await plant(
+        settlement("3 days", "active", "now() - interval '10 minutes'"),
+      );
+
+      try {
+        await db.query("SET session_replication_role = replica");
+        await db.query(
+          "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+          [tenant],
+        );
+        await expect(check()).resolves.toBe(0);
+        await db.query(
+          "UPDATE public.tenants SET status = 'active' WHERE id = $1",
+          [tenant],
+        );
+        await expect(check()).resolves.toBe(1);
+      } finally {
+        await db.query(
+          "UPDATE public.tenants SET status = 'active' WHERE id = $1",
+          [tenant],
+        );
+        await db.query("RESET session_replication_role");
+        await empty("private.settlement_accounts");
+      }
+    });
+
     it("counts work on a PDF in a batch as progress on the batch", async () => {
       const batch = await plant(pdfBatch("running", "2 hours"));
 
@@ -454,6 +566,303 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RESET session_replication_role");
         await empty("public.publish_intents");
       }
+    });
+
+    describe("receipt files of posted gifts", () => {
+      let kit: ReturnType<typeof postingKit>;
+      let world: Awaited<ReturnType<typeof kit.world>>;
+
+      const inOne = async <T>(work: () => Promise<T>) => {
+        await db.query("BEGIN");
+
+        try {
+          const result = await work();
+          await db.query("COMMIT");
+
+          return result;
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+      };
+
+      const change = async (sql: string, values: unknown[] = []) => {
+        await db.query("SET session_replication_role = replica");
+
+        try {
+          return await db.query(sql, values);
+        } finally {
+          await db.query("RESET session_replication_role");
+        }
+      };
+
+      const age = (interval: string) =>
+        change(
+          `WITH facts AS (
+             UPDATE public.gift_receipt_facts SET created_at = now() - interval '${interval}'
+           )
+           UPDATE public.gift_receipt_files
+              SET created_at = now() - interval '${interval}', updated_at = now() - interval '${interval}',
+                  claimed_at = claimed_at - interval '${interval}',
+                  next_attempt_at = next_attempt_at - interval '${interval}'`,
+        );
+
+      const receipt = async () => {
+        const gift = await inOne(async () => {
+          const staged = await kit.stage(world.A, world.admin);
+
+          return (await kit.approve(staged)).posted_gift_id;
+        });
+
+        const { rows } = await db.query(
+          `SELECT f.id AS facts, r.id AS file FROM public.gift_receipt_facts AS f
+             JOIN public.gift_receipt_files AS r ON r.tenant_id = f.tenant_id AND r.facts_id = f.id
+            WHERE f.posted_gift_id = $1 AND r.status = 'pending' AND r.pending_reason = 'awaiting_render'`,
+          [gift],
+        );
+
+        expect(rows).toHaveLength(1);
+        const row = readRow(rows[0]);
+
+        return { gift, facts: readText(row.facts), fileId: readText(row.file) };
+      };
+
+      const claim = async () => {
+        const { rows } = await db.query(
+          "SELECT public.gift_receipt_file_claim(1, 4, '{}'::uuid[]) AS r",
+        );
+
+        const { rows: claimed } = readCommand(rows[0]);
+        expect(claimed).toHaveLength(1);
+
+        return readRow(Array.isArray(claimed) ? claimed[0] : null);
+      };
+
+      const fail = async (reason: string) => {
+        const { id, claim_token: token } = await claim();
+        await db.query("SELECT public.gift_receipt_file_fail($1, $2, $3)", [
+          id,
+          token,
+          reason,
+        ]);
+        await change(
+          "UPDATE public.gift_receipt_files SET next_attempt_at = NULL",
+        );
+      };
+
+      const failForGood = async () => {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await fail("render_failed");
+        }
+      };
+
+      const successor = (facts: string, reason: string) =>
+        change(
+          `INSERT INTO public.gift_receipt_facts
+           SELECT (jsonb_populate_record(f, jsonb_build_object(
+                    'id', gen_random_uuid(), 'facts_version', f.facts_version + 1, 'fact_reason', $2::text,
+                    'created_at', now(),
+                    'total_amount_cents', CASE $2::text WHEN 'void' THEN 0 ELSE f.total_amount_cents END,
+                    'tax_deductible_amount_cents',
+                      CASE $2::text WHEN 'void' THEN 0 ELSE f.tax_deductible_amount_cents END))).*
+             FROM public.gift_receipt_facts AS f WHERE f.id = $1`,
+          [facts, reason],
+        );
+
+      const reported = async (code: string) => {
+        await expect(check()).resolves.toBe(1);
+        expect(capture.mails).toHaveLength(2);
+
+        for (const { text } of capture.mails) {
+          expect(text.match(/\[\w+\]/g)).toEqual([`[${code}]`]);
+          expect(text).toContain("1 record in 1 organization since ");
+        }
+
+        await run("list", "--check", code);
+
+        return new RegExp(
+          `organization ${world.A.tenant}, record ([0-9a-f-]{36})`,
+        ).exec(lines.at(-1) ?? "")?.[1];
+      };
+
+      beforeAll(async () => {
+        kit = postingKit(db);
+        world = await inOne(() => kit.world());
+        await db.query(
+          `DO $$
+           DECLARE guard name;
+           BEGIN
+             FOR guard IN SELECT tgname FROM pg_trigger
+                           WHERE tgrelid = 'public.gift_receipt_facts'::regclass AND tgenabled = 'A'
+             LOOP
+               EXECUTE format('ALTER TABLE public.gift_receipt_facts ENABLE TRIGGER %I', guard);
+             END LOOP;
+           END $$`,
+        );
+      }, LONG);
+
+      afterEach(async () => {
+        for (const table of [
+          "private.receipt_reissues",
+          "public.gift_receipt_files",
+          "public.gift_receipt_facts",
+        ]) {
+          await empty(table);
+        }
+      });
+
+      it("reports a receipt nobody took", async () => {
+        const { fileId } = await receipt();
+        await expect(check()).resolves.toBe(0);
+        await age("2 hours");
+        await expect(reported("jobs_overdue")).resolves.toBe(fileId);
+      });
+
+      it("reports a receipt whose next try is long overdue", async () => {
+        const { fileId } = await receipt();
+        await fail("render_failed");
+        await age("2 hours");
+        await expect(reported("jobs_overdue")).resolves.toBe(fileId);
+      });
+
+      it("reports a receipt whose renderer died", async () => {
+        const { fileId } = await receipt();
+        await claim();
+        await age("2 hours");
+        await expect(reported("jobs_overdue")).resolves.toBe(fileId);
+      });
+
+      it("reports a receipt that has no file row", async () => {
+        const { facts } = await receipt();
+        await empty("public.gift_receipt_files");
+        await expect(check()).resolves.toBe(0);
+        await age("2 hours");
+        await expect(reported("jobs_overdue")).resolves.toBe(facts);
+      });
+
+      it("reports a receipt that failed for good, until somebody starts it again", async () => {
+        const { fileId } = await receipt();
+        await failForGood();
+        await expect(reported("jobs_failed")).resolves.toBe(fileId);
+        await age("2 days");
+        await db.query(
+          `UPDATE public.gift_receipt_files
+              SET pending_reason = 'awaiting_render', attempts = 0, updated_at = now()
+            WHERE id = $1 AND pending_reason = 'render_failed'`,
+          [fileId],
+        );
+        await check();
+        await expect(check()).resolves.toBe(0);
+      });
+
+      it("reports a receipt whose layout no build knows", async () => {
+        const { fileId } = await receipt();
+        await fail("template_unknown");
+        await expect(reported("jobs_failed")).resolves.toBe(fileId);
+      });
+
+      it("does not report a receipt held while rendering is off", async () => {
+        await receipt();
+        await db.query("SELECT public.gift_receipt_file_hold()");
+        await age("3 days");
+        await expect(check()).resolves.toBe(0);
+      });
+
+      it("does not report a receipt that waits for an answer about the gift", async () => {
+        await receipt();
+        await empty("public.gift_receipt_files");
+        await change(
+          "UPDATE public.gift_receipt_facts SET disclosure = 'waiting'",
+        );
+        await age("3 days");
+        await expect(check()).resolves.toBe(0);
+      });
+
+      it("does not report a receipt whose gift changed since", async () => {
+        const { gift } = await receipt();
+        await change(
+          `UPDATE public.donations SET refund_amount = 100
+            WHERE id = (SELECT donation_id FROM public.posted_gifts WHERE id = $1)`,
+          [gift],
+        );
+        await age("3 days");
+        await expect(check()).resolves.toBe(0);
+      });
+
+      it("counts a long backlog without checking every receipt in it", async () => {
+        const { gift } = await receipt();
+        await change(
+          `WITH gifts AS (
+             INSERT INTO public.posted_gifts
+             SELECT (jsonb_populate_record(g, jsonb_build_object('id', n.id, 'donation_id', n.id, 'staged_gift_id', n.id, 'source_occurrence_key', n.id))).*
+               FROM public.posted_gifts AS g, LATERAL (SELECT md5('gift' || i)::uuid AS id FROM generate_series(1, 305) AS i) AS n
+              WHERE g.id = $1
+           ), facts AS (
+             INSERT INTO public.gift_receipt_facts
+             SELECT (jsonb_populate_record(f, jsonb_build_object(
+                      'id', md5('gift' || i)::uuid, 'posted_gift_id', md5('gift' || i)::uuid, 'receipt_number', 9000 + i))).*
+               FROM public.gift_receipt_facts AS f, generate_series(1, 305) AS i WHERE f.posted_gift_id = $1
+           )
+           INSERT INTO public.gift_receipt_files (tenant_id, facts_id, template_version)
+           SELECT r.tenant_id, md5('gift' || i)::uuid, r.template_version
+             FROM public.gift_receipt_files AS r, generate_series(1, 305) AS i`,
+          [gift],
+        );
+        await age("2 hours");
+        await expect(check()).resolves.toBe(1);
+        expect(capture.mails[0]?.text).toContain("[jobs_overdue]");
+        expect(capture.mails[0]?.text).toMatch(
+          /\b[67] records in 1 organization/,
+        );
+      });
+
+      it.each(["waiting", "failed", "rendering", "without a row"])(
+        "does not report a replaced or void receipt that was %s",
+        async (state) => {
+          const { facts } = await receipt();
+          const replaced = await receipt();
+
+          if (state === "failed") {
+            await change(
+              "UPDATE public.gift_receipt_files SET pending_reason = 'render_failed', attempts = 3",
+            );
+          } else if (state === "rendering") {
+            await change(
+              `UPDATE public.gift_receipt_files
+                  SET status = 'rendering', pending_reason = NULL, claim_token = gen_random_uuid(),
+                      claimed_at = now(), prior_delivery_checked_at = now(), attempts = 1`,
+            );
+          } else if (state === "without a row") {
+            await empty("public.gift_receipt_files");
+          }
+
+          await age("3 days");
+          await expect(check()).resolves.toBe(1);
+          await successor(facts, "void");
+          await successor(replaced.facts, "correction");
+          await check();
+          await expect(check()).resolves.toBe(0);
+        },
+      );
+
+      it.each(["waiting", "failed"])(
+        "does not report a %s receipt that is being reissued",
+        async (state) => {
+          const { gift, facts } = await receipt();
+
+          if (state === "failed") {
+            await failForGood();
+          }
+
+          await age("3 days");
+          await change(
+            `INSERT INTO private.receipt_reissues (tenant_id, posted_gift_id, previous_facts_id)
+             VALUES ($1, $2, $3)`,
+            [world.A.tenant, gift, facts],
+          );
+          await expect(check()).resolves.toBe(0);
+        },
+      );
     });
 
     it("leaves out a failed job that a person settled, and no other", async () => {

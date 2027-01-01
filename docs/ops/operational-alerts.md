@@ -12,29 +12,29 @@ in `config.mts`, `channel.mts` and `collect.mts` change in a reviewed pull reque
 
 ## What it watches
 
-| Name in the mail                       | It reports                                                                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `gift_not_staged`                      | A completed gift that after 30 minutes is neither waiting for review nor posted                                                 |
-| `refund_uncertain`                     | A refund request that is parked, dead or 90 minutes overdue; an old unfinished refund attempt; an open refund case              |
-| `provider_uncertain`                   | The same for other requests to the payment provider, monthly gifts included, and every other open payment case                  |
-| `payment_events_stuck`                 | A provider message that is dead, stopped, 90 minutes overdue, or waiting for more than a day                                    |
-| `mail_uncertain`                       | A message may already have been sent and needs a delivery check                                                                 |
-| `jobs_overdue`                         | Handoffs, imports, mail, PDF batches, receipt files, file removals, field-account gifts or media purges 90 minutes overdue      |
-| `jobs_failed`                          | A handoff that gave up, a failed PDF batch, a failed last media purge, a settlement account that has failed for more than a day |
-| `publication_failed`                   | A publication that expired unfinished, with no later success for the same page or menu                                          |
-| `journal_unwritten`                    | A decision that has waited an hour for its copy outside the database                                                            |
-| `schema_mismatch`                      | The database is not at the migration head the release job recorded                                                              |
-| `app_mismatch`                         | An application's `/api/health/migrations` says `behind`, or gives no clear answer                                               |
-| `stored_copy_old`                      | The newest manifest of the [second copy](./scale-observability-reliability.md#the-second-copy-of-stored-files) is too old       |
-| `outside_journal_old`                  | The [outside journal](./scale-observability-reliability.md#the-outside-journal) is complete to a time too long ago              |
-| `database_backup_failed`               | The last recorded backup failed, is too old, or is missing                                                                      |
-| `stored_file_copy_failed`              | The same for the copy of stored files                                                                                           |
-| `outside_journal_write_failed`         | The same for the journal's write                                                                                                |
-| `restore_rehearsal_failed`             | The same for the restore rehearsal                                                                                              |
-| `alerts_to_responsible`, `…_to_backup` | Mail to that person bounced, was refused, stayed unconfirmed for 30 minutes, or was never confirmed                             |
+| Name in the mail                       | It reports                                                                                                                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gift_not_staged`                      | A completed gift that after 30 minutes is neither waiting for review nor posted                                                                                                                                                       |
+| `refund_uncertain`                     | A refund request that is parked, dead or 90 minutes overdue; an old unfinished refund attempt; an open refund case                                                                                                                    |
+| `provider_uncertain`                   | The same for other requests to the payment provider, monthly gifts included, and every other open payment case                                                                                                                        |
+| `payment_events_stuck`                 | A provider message that is dead, stopped, 90 minutes overdue, or waiting for more than a day                                                                                                                                          |
+| `mail_uncertain`                       | A message may already have been sent and needs a delivery check                                                                                                                                                                       |
+| `jobs_overdue`                         | After 90 minutes, delayed handoffs, imports, sealed or submitting mail, stalled PDF batches, overdue or absent receipt files, file removals, field-account gifts or media purges. Also a settlement account last read over a day ago. |
+| `jobs_failed`                          | A handoff that gave up, a failed receipt PDF or PDF batch, a failed last media purge, or settlement failures lasting over a day for a connected account of an active organization.                                                    |
+| `publication_failed`                   | A publication that expired unfinished, with no later success for the same page or menu                                                                                                                                                |
+| `journal_unwritten`                    | A decision that has waited an hour for its copy outside the database                                                                                                                                                                  |
+| `schema_mismatch`                      | The database is not at the migration head the release job recorded                                                                                                                                                                    |
+| `app_mismatch`                         | An application's `/api/health/migrations` says `behind`, or gives no clear answer                                                                                                                                                     |
+| `stored_copy_old`                      | The newest manifest of the [second copy](./scale-observability-reliability.md#the-second-copy-of-stored-files) is too old                                                                                                             |
+| `outside_journal_old`                  | The [outside journal](./scale-observability-reliability.md#the-outside-journal) is complete to a time too long ago                                                                                                                    |
+| `database_backup_failed`               | The last recorded backup failed, is too old, or is missing                                                                                                                                                                            |
+| `stored_file_copy_failed`              | The same for the copy of stored files                                                                                                                                                                                                 |
+| `outside_journal_write_failed`         | The same for the journal's write                                                                                                                                                                                                      |
+| `restore_rehearsal_failed`             | The same for the restore rehearsal                                                                                                                                                                                                    |
+| `alerts_to_responsible`, `…_to_backup` | Mail to that person bounced, was refused, stayed unconfirmed for 30 minutes, or was never confirmed                                                                                                                                   |
 
-The worker schedules run every half hour, so 90 minutes means that about three
-runs did not do the work.
+For a half-hourly schedule, 90 minutes covers about three missed runs.
+The hourly settlement schedule has a one-day threshold.
 
 **What cannot be checked counts as a problem.** A database that does not answer,
 a query that fails, an unreadable manifest, a time in the future, an application
@@ -47,6 +47,11 @@ address or error text. The state on disk holds the same, with the two addresses
 as digests.
 
 ## Setting it up
+
+Install `flock` from util-linux. Put the state directory on persistent local
+Linux storage. Use the same directory for every run on this machine. Do not
+replace it during a run. The operating system releases its lock if the process
+dies or the machine restarts.
 
 Keep the configuration outside the repository: it names people. It holds the
 names of variables, never a key.
@@ -106,8 +111,9 @@ Then prove that both people get mail, and ask each of them whether they read it:
 node scripts/ops/operational-alerts.mts confirm --config /etc/core-alerts.json
 ```
 
-Run `confirm` again whenever a person or an address changes, and every three
-months.
+Run `confirm` before the first check, whenever an address or person changes,
+after recovering from lost state, and every three months. Check both results.
+Each result belongs to this test. A previous delivery cannot confirm it.
 
 ## Running it
 
@@ -118,16 +124,23 @@ node scripts/ops/operational-alerts.mts list --config FILE --check refund_uncert
 node scripts/ops/operational-alerts.mts status --config FILE --max-age-minutes 45
 ```
 
-| `check` ends with | Meaning                                                                         |
-| ----------------- | ------------------------------------------------------------------------------- |
-| 0                 | All is well                                                                     |
-| 1                 | A problem is open, and the mail service took every alert                        |
-| 2                 | An alert is unsent or reaches nobody, or the script itself failed. **Act now.** |
+| `check` ends with | Meaning                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| 0                 | All is well                                                                                       |
+| 1                 | A problem is open, all due alerts were sent and delivery is confirmed for at least one person     |
+| 2                 | A due alert is unsent, neither contact has confirmed delivery, or the script failed. **Act now.** |
 
-Both people are told once about a problem; again when it doubles, when a check
-that could not run turns out to be a problem, and once a day while it is open. Two
-clear runs in a row close it, and they are told that too. An alert that could not
-be sent is kept and sent by the next run.
+Both people get an alert when a problem opens, when its size doubles and
+when a check that failed to run confirms a problem. They get reminders daily
+by default. Two consecutive clear results trigger recovery notices.
+
+A bounced message does not count as delivered. New alerts to that address
+wait an hour from the failed attempt. The next check after that hour sends
+open problems again. To retry sooner, repair the mailbox and run `confirm`,
+then `check --apply`. A contact without a confirmed delivery, with a later
+failure or with mail unconfirmed for over 30 minutes cannot establish health.
+After three days without confirmation, the monitor starts another attempt.
+Check again after delivery. A new send alone cannot restore contact health.
 
 `list` prints organization and record IDs for the person at the keyboard. Do not
 paste them into a public issue.
@@ -212,12 +225,24 @@ and give the incident reference as the reason.
 ### jobs_overdue
 
 Look in Inngest at `workflow-dispatch-recovery-scan`, `import-schedule`,
-`mail-schedule`, `receipt-file-schedule`, `file-cleanup` and `media-purge`. When
+`mail-schedule`, `receipt-file-schedule`, `settlement-schedule`, `file-cleanup` and
+`media-purge`. When
 many are late at once, check the schedules and their keys. For a PDF batch,
 check the latest job progress and the renderer before restarting work.
 A recent job update keeps its parent batch out of this warning.
 
+For a receipt, the record ID identifies the receipt file or, if it was never
+created, the `gift_receipt_facts` row. The monitor checks the first 300
+candidates in detail. Additional candidates count as due and the total can
+overstate a large backlog. Verify the rendering and settlement switches when
+a schedule has been deliberately paused.
+
 ### jobs_failed
+
+For `render_failed` repair the renderer. For `template_unknown` first deploy
+the missing layout. An engineer can then follow the documented reset in
+`20261228010000_wp8b_3_p4a_receipt_files.sql`. Only reset the rendering work.
+Preserve the gift, receipt facts and financial history.
 
 For a failed PDF batch, check which documents already exist before restarting
 the unfinished work. Check the batch totals once the replacement completes.
@@ -230,7 +255,8 @@ done another way, or is no longer needed, enter it in the configuration:
 "settled": [{ "check": "jobs_failed", "record": "RECORD-ID", "reason": "Sent again on 4 January" }]
 ```
 
-Only `jobs_failed` and `publication_failed` can be settled so. Money cannot.
+Only `jobs_failed`, `publication_failed` and `mail_uncertain` accept these entries.
+Financial discrepancies require reconciliation.
 
 ### publication_failed
 
@@ -283,8 +309,8 @@ address, and run `confirm`.
   again: the alerts were kept.
 - **The state is damaged.** Keep a copy, remove the file that the message names, and
   run `confirm`. Open problems are told again.
-- **"Another run is under way."** A run that died is taken over by itself. If the
-  message stays and no run exists, remove the `lock` file it names.
+- **"Another run is under way."** Look for the live process holding the directory lock.
+  A dead process needs no cleanup. A legacy `lock` file has no effect.
 
 ## Proof on this machine
 
@@ -299,6 +325,9 @@ database problem, reads both captured mails, repairs the cause and reads the
 recovery.
 
 ## What it does not tell
+
+- Unsealed pending mail, incomplete receipt reissues, partially completed PDF
+  batches and settlement accounts with no previous read need separate review.
 
 - A person may have paused an import to check its contents. Staff follow up on
   paused and stopped imports in the product.

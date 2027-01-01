@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { ROLES } from "./catalog.mts";
 import type { Role } from "./catalog.mts";
 import type { Channel } from "./channel.mts";
 import type { Addresses } from "./decide.mts";
 import type { Message, State } from "./state.mts";
 
 const GIVE_UP_AFTER = 3 * 24 * 3_600_000;
+
+type Outcome = "delivered" | "failed";
 
 export const newMessage = (
   role: Role,
@@ -22,21 +23,26 @@ export const newMessage = (
   providerId: null,
 });
 
-function forget(state: State, { role, address, codes }: Message) {
+function forget(state: State, { role, address, codes, queuedAt }: Message) {
   for (const code of codes) {
     const incident = state.incidents[code];
 
-    if (incident?.told[role]?.address === address) {
-      incident.told = { ...incident.told, [role]: undefined };
+    const told = incident?.told[role];
+
+    if (incident && told?.address === address && told.at <= queuedAt) {
+      const { [role]: _forgotten, ...others } = incident.told;
+      incident.told = others;
     }
   }
 }
 
+const later = (one: string | null, other: string) =>
+  one !== null && one > other ? one : other;
+
 function settle(
   state: State,
-  { role, address }: Message,
-  outcome: "delivered" | "failed",
-  at: string,
+  { role, address, queuedAt }: Message,
+  outcome: Outcome,
 ) {
   const known = state.contacts[role];
 
@@ -47,8 +53,8 @@ function settle(
 
   state.contacts[role] =
     outcome === "delivered"
-      ? { address, deliveredAt: at, failedAt: null }
-      : { ...contact, failedAt: at };
+      ? { ...contact, deliveredAt: later(contact.deliveredAt, queuedAt) }
+      : { ...contact, failedAt: later(contact.failedAt, queuedAt) };
 }
 
 export async function readDeliveries(
@@ -58,28 +64,39 @@ export async function readDeliveries(
   now: Date,
 ) {
   const waiting: Message[] = [];
+  const outcomes = new Map<string, Outcome>();
 
   for (const message of state.messages) {
     if (message.address !== addresses[message.role]) {
       continue;
     }
 
-    const outcome =
+    const answer =
       message.providerId === null
         ? "pending"
         : await channel.delivery(message.providerId);
 
-    if (outcome !== "pending") {
-      settle(state, message, outcome, now.toISOString());
-    } else if (now.getTime() - Date.parse(message.queuedAt) > GIVE_UP_AFTER) {
-      settle(state, message, "failed", now.toISOString());
-      forget(state, message);
-    } else {
+    const expired =
+      now.getTime() - Date.parse(message.queuedAt) > GIVE_UP_AFTER;
+
+    const outcome = answer === "pending" && expired ? "failed" : answer;
+
+    if (outcome === "pending") {
       waiting.push(message);
+      continue;
+    }
+
+    settle(state, message, outcome);
+    outcomes.set(message.id, outcome);
+
+    if (outcome === "failed") {
+      forget(state, message);
     }
   }
 
   state.messages = waiting;
+
+  return outcomes;
 }
 
 export async function sendWaiting(
@@ -100,10 +117,3 @@ export async function sendWaiting(
 
   return state.messages.every(({ providerId }) => providerId !== null);
 }
-
-export const reachesSomebody = (state: State, addresses: Addresses) =>
-  ROLES.some((role) => {
-    const contact = state.contacts[role];
-
-    return contact?.address !== addresses[role] || contact.failedAt === null;
-  });
