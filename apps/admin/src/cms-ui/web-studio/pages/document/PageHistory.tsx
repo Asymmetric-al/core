@@ -25,8 +25,13 @@ import {
   loadDocument,
   reloadWebStudioDocument,
 } from "../../../../cms/web-studio-document-load";
-import { WEB_STUDIO_REFUSAL_HEADER } from "../../../../cms/auth/web-studio-refusal";
+import {
+  isWebStudioRefusal,
+  WEB_STUDIO_REFUSAL_HEADER,
+  WEB_STUDIO_REFUSAL_MESSAGES,
+} from "../../../../cms/auth/web-studio-refusal";
 import { historyNameInSentence } from "../../../../cms/page-history-name";
+import { useWebStudioRefusalNotice } from "../../shell/web-studio-refusal-notice";
 import { readSaveStatus } from "../../shell/web-studio-save-status";
 import { sameInstant } from "../../../../cms/stale-document";
 import { Link, usePathname } from "../../routing";
@@ -148,6 +153,11 @@ function RestoreDraft({
   const [error, setError] = useState("");
   const [changed, setChanged] = useState(false);
   const key = loadedSaveKey("pages", id);
+  const openRefusal = useWebStudioRefusalNotice();
+
+  if (error === openRefusal) {
+    setError("");
+  }
 
   async function restore() {
     const loaded = readLoadedSave(key);
@@ -170,9 +180,11 @@ function RestoreDraft({
 
       if (!response.ok) {
         const status = readSaveStatus(key);
+        const reason = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
 
-        if (
-          !response.headers.has(WEB_STUDIO_REFUSAL_HEADER) &&
+        if (isWebStudioRefusal(reason)) {
+          setError(reason);
+        } else if (
           !readLoadedSave(key)?.conflict &&
           !(status?.outcome.kind === "retrying" && status.hasUnconfirmedSave)
         ) {
@@ -234,7 +246,9 @@ function RestoreDraft({
       </Dialog>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {isWebStudioRefusal(error)
+            ? WEB_STUDIO_REFUSAL_MESSAGES[error]
+            : error}
         </p>
       ) : null}
     </div>

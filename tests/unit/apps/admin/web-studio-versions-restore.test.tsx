@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { comparePages } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/page-comparison";
 import { PageHistory } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PageHistory";
 import {
@@ -215,11 +216,10 @@ describe("Restore from the page comparison", () => {
     },
   );
 
-  it("shows only the website refusal when the website changed before restore", async () => {
+  it("explains the first refused restore in the dialog and the next one on the page", async () => {
     const trigger = await compare();
-    network.answers.push(
-      failed(409, undefined, { "x-asym-web-studio-refusal": "site_mismatch" }),
-    );
+    const refuse = () => webStudioRefusalResponse("site_mismatch");
+    network.answers.push(refuse, refuse);
 
     await confirmRestore(trigger);
 
@@ -227,10 +227,19 @@ describe("Restore from the page comparison", () => {
       name: "This page is for a website that isn't open now",
     });
 
+    expect(screen.queryByRole("alert", { hidden: true })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
     await pass(300);
     expect(screen.queryByText(/The draft has changed/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(network.saves).toHaveLength(1);
+
+    await confirmRestore(trigger);
+    expect(network.saves).toHaveLength(2);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "This page was opened for a website that isn't open now",
+    );
   });
 
   it("announces a lost answer once and returns focus to the action that checks it", async () => {
