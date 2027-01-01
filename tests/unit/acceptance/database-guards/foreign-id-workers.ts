@@ -101,6 +101,24 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
         "Takes only p_limit and fairness-turn array p_tried (staged_gifts.id[]); scans all active organizations in turn order and cannot filter to a caller-chosen organization",
       allowedUuidOrTenantArgs: ["p_tried"],
     },
+    "public.claim_identity_obligations(text[], integer, uuid)": {
+      touches:
+        "Leases due identity cleanup across organizations or a single outstanding obligation for immediate recovery.",
+      whyCallerCannotChoose:
+        "The recovery scan takes the next due rows. An immediate attempt uses the ID returned by a closure, lock or erasure command and derives the scope and target from that row.",
+      allowedUuidOrTenantArgs: ["p_id"],
+    },
+    "public.identity_obligation_health()": {
+      touches:
+        "Counts open identity cleanup by kind and reports the oldest time and most attempts across organizations.",
+      whyCallerCannotChoose: "Takes no arguments.",
+    },
+    "public.retry_identity_stops(integer)": {
+      touches:
+        "Finds active commitments for erased donors and processes due gift stops across organizations.",
+      whyCallerCannotChoose:
+        "Takes only a batch size. The erasure and the gift identify the organization.",
+    },
     "public.claim_import_chunk(text)": {
       touches:
         "Reads tenant_guard.import_batch_anchors and claims the next due chunk across all organizations for p_phase",
@@ -813,6 +831,18 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "check_cms_media_source.assignment_id": "staff membership",
     "checkout_payment_state.intake_id": "public.donations",
     "checkout_payment_state.missionary_id": null,
+    "close_account.user_id": "staff membership:user_id",
+    "close_account.session_id": "staff session:id",
+    "issue_closure_code.code_digest": null,
+    "prove_closure_code.code_digest": null,
+    "issue_closure_code.user_id": "staff membership:user_id",
+    "issue_closure_code.session_id": "staff session:id",
+    "prove_closure_code.user_id": "staff membership:user_id",
+    "prove_closure_code.session_id": "staff session:id",
+    "finish_identity_obligation.id": "private.identity_obligations",
+    "finish_identity_obligation.lease": "private.identity_obligations:lease",
+    "identity_image_keys.id": "private.identity_obligations",
+    "identity_image_keys.lease": "private.identity_obligations:lease",
     "checkout_payment_state.user_id": "public.account_links:user_id",
     "claim_contribution_refund_attempt_locked.correction_request_id":
       "pending refund request",
@@ -1666,6 +1696,7 @@ const isTenantParameter = (parameter: Parameter) =>
 const isGuardParameter = (parameter: Parameter) =>
   isTenantParameter(parameter) ||
   [
+    "lease",
     "lease_token",
     "claim_token",
     "fencing_token",
@@ -4165,6 +4196,23 @@ const setupFieldAccountGiftWork: WorkerRoutineSetup = async (
   }
 };
 
+function withClosureCode(proved: boolean): WorkerRoutineSetup {
+  return async (db, organizations) => {
+    for (const organization of [organizations.north, organizations.south]) {
+      await db.query(
+        `INSERT INTO private.closure_codes (user_id, session_id, code_digest, proved_at)
+         VALUES ($1, $2, $3, CASE WHEN $4 THEN clock_timestamp() END)`,
+        [
+          organization.staff.user,
+          idOf(organization, "staff session"),
+          Buffer.alloc(32, 3),
+          proved,
+        ],
+      );
+    }
+  };
+}
+
 const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   Object.entries({
     "public.advance_contribution_refund_attempt": async (
@@ -4182,6 +4230,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
     },
     "public.begin_login_confirmation": setupBeginLoginConfirmation,
+    "public.prove_closure_code": withClosureCode(false),
+    "public.close_account": withClosureCode(true),
     "public.check_correction_receipt_claim_current": async (
       db,
       organizations,

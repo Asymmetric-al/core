@@ -1,0 +1,608 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+  endClean,
+  inTx,
+  role,
+  uniqueEmail,
+} from "../issue-2681/wp8a-rest1-harness";
+import { commitment } from "../issue-2685/monthly-commitment-fixture";
+import {
+  answer,
+  answered,
+  asPerson,
+  asServer,
+  authServerBans,
+  authServerDeletes,
+  claim,
+  closeAccount,
+  connect,
+  donor,
+  donorLogin,
+  donorLoginZone,
+  finish,
+  issueCode,
+  login,
+  member,
+  proveCode,
+  said,
+  session,
+  setting,
+  value,
+} from "./identity-harness";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "a person closes their account, and an operator locks a login (AL-2683, ADR-0239)",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    beforeAll(async () => await db.connect());
+
+    afterAll(async () => await endClean(db));
+
+    const count = async (from: string, params: unknown[]) =>
+      await value(db, `count(*)::int FROM ${from}`, params);
+
+    const rowOf = async (table: string, id: string) =>
+      answer.parse(
+        await value(db, `to_jsonb(t) FROM ${table} AS t WHERE t.id = $1`, [id]),
+      );
+
+    async function proved(user: string) {
+      const own = await session(db, user);
+      await expect(issueCode(db, user, own, "12345678")).resolves.toMatchObject(
+        {
+          issued: true,
+        },
+      );
+      await expect(proveCode(db, user, own, "12345678")).resolves.toBe(true);
+
+      return own;
+    }
+
+    it("closes the login everywhere and leaves each organization's record as it was", () =>
+      inTx(db, async () => {
+        const { A, B } = await setting(db);
+        const person = await login(db);
+        const here = await donor(db, A, { user: person.id });
+        const there = await donor(db, B, { user: person.id });
+
+        const before = [
+          await rowOf("public.parties", here.party),
+          await rowOf("public.donors", there.donor),
+        ];
+
+        const live = await commitment(db, A, { donor: here.donor });
+        const own = await proved(person.id);
+        const elsewhere = await session(db, person.id);
+
+        const result = answer.parse(
+          answered(await closeAccount(db, person.id, own)),
+        );
+
+        expect(result).toMatchObject({
+          outcome: "closed",
+          organizations: 2,
+          memberships_ended: 2,
+          gifts_stopping: 1,
+          gifts_to_stop: 0,
+        });
+        await expect(
+          rowOf("public.profiles", person.id),
+        ).resolves.toMatchObject({
+          email: null,
+          first_name: null,
+          last_name: null,
+          full_name: null,
+          phone: null,
+          closed_at: expect.stringMatching(/^\d{4}-/) as unknown,
+        });
+        await expect(
+          count("public.account_links WHERE user_id = $1", [person.id]),
+        ).resolves.toBe(0);
+        await expect(
+          count("authz.memberships WHERE user_id = $1 AND NOT is_active", [
+            person.id,
+          ]),
+        ).resolves.toBe(2);
+        expect([
+          await rowOf("public.parties", here.party),
+          await rowOf("public.donors", there.donor),
+        ]).toEqual(before);
+        await expect(
+          rowOf("public.recurring_groups", live.group),
+        ).resolves.toMatchObject({
+          commitment_status: "stop_pending",
+          cancel_kind: "donor",
+          cancel_user_id: person.id,
+        });
+        await expect(
+          count("auth.sessions WHERE id = $1", [elsewhere]),
+        ).resolves.toBe(0);
+        await expect(
+          count(
+            "public.audit_logs WHERE tenant_id IS NULL AND action = 'account_closed' AND user_id = $1",
+            [person.id],
+          ),
+        ).resolves.toBe(1);
+
+        const [work] = await claim(
+          db,
+          "soft_delete_login",
+          String(result.login_obligation_id),
+        );
+
+        if (!work) {
+          throw new Error("nothing was owed");
+        }
+
+        await expect(finish(db, work, "auth_server_down")).resolves.toBe(
+          "open",
+        );
+        expect(answered(await closeAccount(db, person.id, own))).toMatchObject({
+          outcome: "already_closed",
+          login_obligation_id: work.obligation_id,
+        });
+        const [again] = await claim(db, "soft_delete_login");
+
+        if (!again) {
+          throw new Error("the work was lost");
+        }
+
+        await authServerDeletes(db, person.id);
+        await expect(finish(db, again)).resolves.toBe("done");
+        await expect(
+          count("auth.sessions WHERE user_id = $1", [person.id]),
+        ).resolves.toBe(0);
+        await expect(
+          count("auth.users WHERE id = $1", [person.id]),
+        ).resolves.toBe(1);
+      }));
+
+    it("refuses a signed-in person who calls the database directly, whatever login they name", () =>
+      inTx(db, async () => {
+        const person = await login(db);
+        const own = await session(db, person.id);
+        await issueCode(db, person.id, own, "12345678");
+        await expect(proveCode(db, person.id, own, "12345678")).resolves.toBe(
+          true,
+        );
+
+        const direct = await asPerson(
+          db,
+          { sub: person.id, session_id: own },
+          "SELECT public.close_account($1, $2) AS r",
+          [person.id, own],
+        );
+
+        expect(said(direct)).toMatch(
+          /permission denied for function close_account/,
+        );
+        await expect(
+          rowOf("public.profiles", person.id),
+        ).resolves.toMatchObject({
+          closed_at: null,
+        });
+      }));
+
+    it("needs a code from the same session, entered within ten minutes, and uses it once", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        const person = await login(db);
+        await donor(db, A, { user: person.id });
+        const own = await session(db, person.id);
+        const other = await session(db, person.id);
+
+        const refused = async (from: string) =>
+          expect(said(await closeAccount(db, person.id, from))).toMatch(
+            /Enter the code/,
+          );
+
+        await refused(own);
+        await expect(
+          issueCode(db, person.id, own, "12345678"),
+        ).resolves.toMatchObject({
+          mailbox: person.email,
+        });
+        await refused(own);
+        await expect(proveCode(db, person.id, other, "12345678")).resolves.toBe(
+          false,
+        );
+        await expect(proveCode(db, person.id, own, "12345678")).resolves.toBe(
+          true,
+        );
+        await refused(other);
+        await db.query(
+          "UPDATE private.closure_codes SET proved_at = now() - interval '11 minutes'",
+        );
+        await refused(own);
+        expect(said(await closeAccount(db, person.id, randomUUID()))).toMatch(
+          /Sign in/,
+        );
+        await expect(
+          rowOf("public.profiles", person.id),
+        ).resolves.toMatchObject({
+          closed_at: null,
+        });
+      }));
+
+    it("ends a code after five wrong tries and limits how often one is sent", () =>
+      inTx(db, async () => {
+        await setting(db);
+        const person = await login(db);
+        const own = await session(db, person.id);
+        await issueCode(db, person.id, own, "12345678");
+        await expect(
+          issueCode(db, person.id, own, "87654321"),
+        ).resolves.toEqual({
+          issued: false,
+          reason: "too_many",
+        });
+
+        for (let wrong = 0; wrong < 5; wrong += 1) {
+          await expect(proveCode(db, person.id, own, "00000000")).resolves.toBe(
+            false,
+          );
+        }
+
+        await expect(proveCode(db, person.id, own, "12345678")).resolves.toBe(
+          false,
+        );
+
+        for (let sent = 1; sent < 5; sent += 1) {
+          await db.query(
+            "UPDATE private.closure_codes SET created_at = created_at - interval '2 minutes'",
+          );
+          await expect(
+            issueCode(db, person.id, own, "12345678"),
+          ).resolves.toMatchObject({ issued: true });
+        }
+
+        await db.query(
+          "UPDATE private.closure_codes SET created_at = created_at - interval '2 minutes'",
+        );
+        await expect(
+          issueCode(db, person.id, own, "12345678"),
+        ).resolves.toEqual({
+          issued: false,
+          reason: "too_many",
+        });
+        await expect(
+          issueCode(db, person.id, randomUUID(), "12345678"),
+        ).resolves.toEqual({ issued: false, reason: "no_session" });
+      }));
+
+    it("is refused for the last administrator, and changes nothing then", () =>
+      inTx(db, async () => {
+        const { A, B, admin } = await setting(db);
+        await donor(db, B, { user: admin.user });
+        const own = await proved(admin.user);
+        expect(said(await closeAccount(db, admin.user, own))).toMatch(
+          /last administrator/,
+        );
+        await expect(
+          count("public.account_links WHERE user_id = $1", [admin.user]),
+        ).resolves.toBe(1);
+        const second = await login(db);
+        await member(db, A, second.id, "admin");
+        expect(answered(await closeAccount(db, admin.user, own))).toMatchObject(
+          { outcome: "closed" },
+        );
+      }));
+
+    it("closes one donor account when the login serves one organization, with a code to the donor's mailbox", () =>
+      inTx(db, async () => {
+        const { A, B } = await setting(db);
+        await donorLoginZone(db);
+        const mailbox = uniqueEmail("giver");
+        const here = await donorLogin(db, A, mailbox);
+        const there = await donorLogin(db, B, mailbox);
+        await donor(db, A, { user: here.id, email: mailbox });
+        await donor(db, B, { user: there.id, email: mailbox });
+        const own = await session(db, here.id);
+        await expect(
+          issueCode(db, here.id, own, "12345678"),
+        ).resolves.toMatchObject({
+          mailbox,
+        });
+        await proveCode(db, here.id, own, "12345678");
+        expect(answered(await closeAccount(db, here.id, own))).toMatchObject({
+          organizations: 1,
+        });
+        await expect(rowOf("public.profiles", there.id)).resolves.toMatchObject(
+          {
+            closed_at: null,
+            first_name: "Robin",
+          },
+        );
+        await expect(
+          count("public.account_links WHERE user_id = $1", [there.id]),
+        ).resolves.toBe(1);
+        const [work] = await claim(db, "soft_delete_login");
+
+        if (!work) {
+          throw new Error("nothing was owed");
+        }
+
+        await authServerDeletes(db, here.id);
+        await expect(finish(db, work)).resolves.toBe("done");
+        await expect(
+          count("private.donor_logins WHERE mailbox = $1 AND tenant_id = $2", [
+            mailbox,
+            A.tenant,
+          ]),
+        ).resolves.toBe(0);
+        await expect(
+          count("private.donor_logins WHERE mailbox = $1 AND tenant_id = $2", [
+            mailbox,
+            B.tenant,
+          ]),
+        ).resolves.toBe(1);
+      }));
+
+    it("leaves a monthly gift that another person of a shared record set up", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        const one = await login(db);
+        const two = await login(db);
+        const record = await donor(db, A, { user: one.id });
+        await connect(db, A, record.party, two.id, "donor");
+        const mine = await commitment(db, A, { donor: record.donor });
+        const theirs = await commitment(db, A, { donor: record.donor });
+
+        for (const [group, user] of [
+          [mine.group, one.id],
+          [theirs.group, two.id],
+        ]) {
+          await db.query(
+            `INSERT INTO public.recurring_intake_contacts (tenant_id, group_id, email, actor_user_id, email_confirmed)
+             VALUES ($1, $2, 'giver@example.test', $3, true)`,
+            [A.tenant, group, user],
+          );
+        }
+
+        answered(await closeAccount(db, one.id, await proved(one.id)));
+        await expect(
+          rowOf("public.recurring_groups", mine.group),
+        ).resolves.toMatchObject({ commitment_status: "stop_pending" });
+        await expect(
+          rowOf("public.recurring_groups", theirs.group),
+        ).resolves.toMatchObject({ commitment_status: "active" });
+      }));
+
+    it("stops a monthly gift that the person set up before their donor account had its own login", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        await donorLoginZone(db);
+        const before = await login(db);
+        const other = await login(db);
+        const own = await donorLogin(db, A, before.email);
+        const record = await donor(db, A, { user: own.id });
+
+        await connect(db, A, record.party, other.id, "donor");
+
+        const mine = await commitment(db, A, { donor: record.donor });
+
+        await db.query(
+          `INSERT INTO public.recurring_intake_contacts (tenant_id, group_id, email, actor_user_id, email_confirmed)
+           VALUES ($1, $2, 'giver@example.test', $3, true)`,
+          [A.tenant, mine.group, before.id],
+        );
+
+        answered(await closeAccount(db, own.id, await proved(own.id)));
+
+        await expect(
+          rowOf("public.recurring_groups", mine.group),
+        ).resolves.toMatchObject({ commitment_status: "stop_pending" });
+      }));
+
+    it("doesn't take a person's second login for another person", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        await donorLoginZone(db);
+        const first = await login(db);
+        const own = await donorLogin(db, A, first.email);
+        const record = await donor(db, A, { user: own.id });
+
+        await connect(db, A, record.party, first.id, "donor");
+
+        const gift = await commitment(db, A, { donor: record.donor });
+
+        answered(await closeAccount(db, own.id, await proved(own.id)));
+
+        await expect(
+          rowOf("public.recurring_groups", gift.group),
+        ).resolves.toMatchObject({ commitment_status: "stop_pending" });
+      }));
+
+    it("takes no write to a closed profile from a token that is still valid", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        const person = await login(db);
+        await donor(db, A, { user: person.id });
+        const own = await proved(person.id);
+        answered(await closeAccount(db, person.id, own));
+
+        const result = await asPerson(
+          db,
+          { sub: person.id, session_id: own },
+          'SELECT public.update_own_profile($1, \'{"first_name": "Robin"}\') AS r',
+          [A.tenant],
+        );
+
+        expect(result.ok).toBe(false);
+        expect(
+          said(
+            await attempt(
+              db,
+              "UPDATE public.profiles SET closed_at = NULL WHERE id = $1",
+              [person.id],
+            ),
+          ),
+        ).toMatch(/profile_is_closed/);
+      }));
+
+    it("owes the images under every organization's folder", () =>
+      inTx(db, async () => {
+        const { A, B } = await setting(db);
+        const person = await login(db);
+        await donor(db, A, { user: person.id });
+
+        for (const side of [A, B]) {
+          await db.query(
+            "INSERT INTO storage.objects (bucket_id, name) VALUES ('profiles', $1)",
+            [`avatars/${side.tenant}/${person.id}/me.png`],
+          );
+        }
+
+        answered(await closeAccount(db, person.id, await proved(person.id)));
+        await expect(claim(db, "remove_images")).resolves.toHaveLength(2);
+      }));
+
+    const LOCK = "SELECT public.lock_login($1, $2) AS r";
+
+    async function operator() {
+      const person = await login(db);
+      await db.query(
+        "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'test', 'test')",
+        [person.id],
+      );
+
+      return { ...person, session: await session(db, person.id) };
+    }
+
+    it("locks a login for an operator with a second factor and a reason", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        const person = await login(db);
+        const record = await donor(db, A, { user: person.id });
+        await session(db, person.id);
+        const op = await operator();
+
+        const as = (aal: string) => ({
+          sub: op.id,
+          session_id: op.session,
+          aal,
+        });
+
+        expect(
+          said(
+            await asPerson(db, as("aal1"), LOCK, [
+              person.id,
+              "Stolen password",
+            ]),
+          ),
+        ).toMatch(/second factor/);
+        expect(
+          said(await asPerson(db, as("aal2"), LOCK, [person.id, "\u00A0"])),
+        ).toMatch(/reason/);
+        expect(
+          said(await asPerson(db, as("aal2"), LOCK, [op.id, "Mine"])),
+        ).toMatch(/own login/);
+        expect(
+          said(
+            await asPerson(db, { ...as("aal2"), sub: person.id }, LOCK, [
+              op.id,
+              "Mine",
+            ]),
+          ),
+        ).toMatch(/not a platform operator/);
+
+        const profile = await rowOf("public.profiles", person.id);
+
+        const result = answer.parse(
+          answered(
+            await asPerson(db, as("aal2"), LOCK, [
+              person.id,
+              "Stolen password",
+            ]),
+          ),
+        );
+
+        await expect(rowOf("public.profiles", person.id)).resolves.toEqual(
+          profile,
+        );
+        await expect(
+          rowOf("authz.memberships", record.membership ?? ""),
+        ).resolves.toMatchObject({ is_active: true });
+        await expect(
+          count("public.account_links WHERE user_id = $1", [person.id]),
+        ).resolves.toBe(1);
+        await expect(
+          count("auth.sessions WHERE user_id = $1", [person.id]),
+        ).resolves.toBe(0);
+        await expect(
+          count(
+            "public.audit_logs WHERE tenant_id IS NULL AND action = 'login_locked' AND user_id = $1 AND resource_id = $2 AND details ->> 'reason' = 'Stolen password'",
+            [op.id, person.id],
+          ),
+        ).resolves.toBe(1);
+
+        const [work] = await claim(
+          db,
+          "ban_login",
+          String(result.login_obligation_id),
+        );
+
+        if (!work) {
+          throw new Error("nothing was owed");
+        }
+
+        await expect(finish(db, work)).resolves.toBe("open");
+        const [again] = await claim(db, "ban_login", work.obligation_id);
+
+        if (!again) {
+          throw new Error("the work was lost");
+        }
+
+        await session(db, person.id);
+        await authServerBans(db, person.id);
+        await expect(finish(db, again)).resolves.toBe("done");
+        await expect(
+          count("auth.sessions WHERE user_id = $1", [person.id]),
+        ).resolves.toBe(0);
+      }));
+
+    it("shows what is still owed, and gives the code calls to the server alone", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        const person = await login(db);
+        await donor(db, A, { user: person.id });
+        answered(await closeAccount(db, person.id, await proved(person.id)));
+
+        const health = await asServer(
+          db,
+          "SELECT to_jsonb(h) AS r FROM public.identity_obligation_health() AS h",
+        );
+
+        expect(answered(health)).toMatchObject({
+          kind: "soft_delete_login",
+          open_count: 1,
+        });
+        await role(db, "authenticated");
+
+        for (const call of [
+          "issue_closure_code(gen_random_uuid(), gen_random_uuid(), '')",
+          "prove_closure_code(gen_random_uuid(), gen_random_uuid(), '')",
+          "identity_obligation_health()",
+        ]) {
+          expect(
+            said(await attempt(db, `SELECT public.${call}`)),
+            call,
+          ).toMatch(/permission denied/);
+        }
+
+        await role(db, null);
+      }));
+  },
+);

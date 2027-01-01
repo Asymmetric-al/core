@@ -1086,4 +1086,22 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         "Keep it on the mail gateway under auth_sign_in and assign a stable catalog key in the second part of #874.",
     },
   },
+  {
+    id: "RUN-043",
+    place:
+      "Person erasure removes queued notifications and clears the recipient address from contribution notifications in the same organization.",
+    anchors: [
+      {
+        file: "supabase/migrations/20270357366812_al2683_erase_person.sql",
+        symbol: "private.empty_records_about",
+      },
+    ],
+    owner: "Mission Control",
+    disposition: "not_a_message",
+    closure: {
+      state: "open",
+      action:
+        "Keep this in the erasure transaction. It removes recipients and sends no mail.",
+    },
+  },
 ];

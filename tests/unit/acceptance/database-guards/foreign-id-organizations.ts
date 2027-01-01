@@ -947,6 +947,26 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "public.donation_saga_outbox": ({ rows }) => ({
       donor_id: rows.get("public.donors")?.id,
     }),
+    "private.person_erasures": ({ rows, staff: actor }) => ({
+      party_id: rows.get("erased person")?.id,
+      actor_id: actor.user,
+      request_key: randomUUID(),
+      outcome: { outcome: "erased" },
+    }),
+    "private.erased_parties": ({ rows }) => ({
+      party_id: rows.get("erased person")?.id,
+      erasure_id: rows.get("private.person_erasures")?.id,
+    }),
+    "private.identity_obligations": ({ side, donor }) => ({
+      kind: "remove_images",
+      cause: "erasure",
+      cause_id: randomUUID(),
+      user_id: donor.user,
+      bucket: "private-files",
+      target: `avatars/${side.tenant}/${donor.user}/`,
+      lease: randomUUID(),
+      lease_until: minutesFromNow(30),
+    }),
     "public.account_claim_requests": ({ marker, donor }) => ({
       email: `${marker.toLowerCase()}-claim@example.test`,
       requested_by: donor.user,
@@ -1805,6 +1825,17 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
+  [
+    "erased person",
+    "public.parties",
+    () => ({
+      display_name: "Erased",
+      party_kind: "person",
+      party_kind_source: "staff",
+      security_level: "standard",
+      security_level_source: "manual",
+    }),
+  ],
   [
     "duplicate partner party",
     "public.parties",
@@ -2863,6 +2894,16 @@ async function seedOrganization(
   );
 
   organization.rows.set("former address", { path: formerPath });
+  const images = seededRow(organization, "private.identity_obligations");
+  await db.query(
+    "INSERT INTO storage.objects (id, bucket_id, name, created_at) VALUES ($1, $2, $3, $4)",
+    [
+      randomUUID(),
+      images.bucket,
+      `${readText(images.target)}${marker}.png`,
+      images.owed_at,
+    ],
+  );
   await uploadFile(db, organization, "bank file to import");
   await uploadFile(db, organization, "case file to add");
   await readImportFile(db, organization);

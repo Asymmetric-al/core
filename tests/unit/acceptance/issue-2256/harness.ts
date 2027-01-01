@@ -103,6 +103,9 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
  * proves by name that its source names neither column.
  */
 export const READER_FUNCTIONS = {
+  close_account: true,
+  erase_person: true,
+  owe_images: false,
   tenant_member_directory: true,
   tenant_member_profiles: false,
   profile_in_tenant: false,

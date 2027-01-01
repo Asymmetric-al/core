@@ -37,7 +37,8 @@
     "RUN-039",
     "RUN-040",
     "RUN-041",
-    "RUN-042"
+    "RUN-042",
+    "RUN-043"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -972,6 +973,22 @@
           "file": "packages/api/src/auth/sign-in-link-request.ts",
           "symbol": "liveMail",
           "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-043",
+      "place": "Person erasure removes queued notifications and clears the recipient address from contribution notifications in the same organization.",
+      "owner": "Mission Control",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20270357366812_al2683_erase_person.sql",
+          "symbol": "private.empty_records_about",
+          "kinds": ["table-writer"]
         }
       ]
     }

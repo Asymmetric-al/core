@@ -80,6 +80,12 @@ const LEGACY_CORRECTION_NOTIFICATION_TABLES = new Set([
   "contribution_notification_settings",
 ]);
 
+const AL_2683_IDENTITY_TABLES = new Set([
+  "private.erased_parties",
+  "private.identity_obligations",
+  "private.person_erasures",
+]);
+
 const AL_2266_TABLES = new Set([
   "platform.tenant_provisioning",
   "private.crm_donor_giving",
@@ -150,6 +156,10 @@ function reviewer(table: string) {
 
   if (AL_1390_TABLES.has(table)) {
     return /^AL-1390 picture permission review, 2026-12-30$/;
+  }
+
+  if (AL_2683_IDENTITY_TABLES.has(table)) {
+    return /^AL-2683 identity lifecycle, 2027-01-01$/;
   }
 
   if (AL_2266_TABLES.has(table)) {

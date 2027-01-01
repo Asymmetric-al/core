@@ -53,6 +53,7 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_release_id: "public.site_releases",
     expected_page_release_id: "public.site_releases",
     expected_navigation_release_id: "public.site_releases",
+    "erase_person.request_key": "private.person_erasures:request_key",
     "read_site_publish_result.request_key":
       "public.publish_intents:request_key",
     external_id: "public.external_identifiers:external_id",
