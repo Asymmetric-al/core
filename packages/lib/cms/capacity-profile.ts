@@ -862,7 +862,7 @@ const budgets = {
   "public.workerNameCharacters": {
     lane: "public",
     unit: "characters",
-    limit: 160,
+    limit: 240,
     owner: "packages/api/src/cms/public/frames.ts",
     basis: inherited("AL-2680"),
   },

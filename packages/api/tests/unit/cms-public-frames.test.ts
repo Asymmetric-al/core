@@ -58,6 +58,18 @@ beforeEach(() => {
 afterEach(restorePublicCmsRpc);
 
 describe("readPublicWorkerFrame", () => {
+  it.each([200, 240])(
+    "shows a display name of %i characters",
+    async (length) => {
+      const name = "A".repeat(length);
+      state.answer = { data: [{ ...WORKER_ROW, name }], error: null };
+
+      await expect(
+        readPublicWorkerFrame(HOST, "/w-ok", R1),
+      ).resolves.toMatchObject({ name });
+    },
+  );
+
   it("reads the frame through read_public_worker_frame with the host, path and release ID, as plain text", async () => {
     await expect(readPublicWorkerFrame(HOST, "/w-ok", R1)).resolves.toEqual({
       workerId: WORKER,
@@ -223,7 +235,7 @@ describe("readPublicWorkerFrame", () => {
     ["no name", null],
     ["a name with a direction control", "Alias‮ok"],
     ["a name with a control character", "Alias\u0007ok"],
-    ["a name past 160 characters", "A".repeat(161)],
+    ["a name past 240 characters", "A".repeat(241)],
     ["a blank name", "   "],
   ])("names nobody for %s", async (_label, name) => {
     state.answer = { data: [{ ...WORKER_ROW, name }], error: null };
