@@ -414,6 +414,9 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       const shared = await seedChildren(db, f, 1101);
       const unanswered = randomUUID();
 
+      await publishPage(db, f, "work");
+      await publishPage(db, f, "work/page-998");
+
       await db.query(
         `insert into public.media_assets
           (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,created_by)
@@ -462,11 +465,11 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       };
 
       const plain = { count: 1001, matches: 1001, blockerCount: 0 };
-      const full = { count: 1101, matches: 1101, blockerCount: 1 };
+      const full = { count: 1101, matches: 1101, blockerCount: 2 };
 
       await expect(review("", 0)).resolves.toEqual([
         { ...plain, shown: 100, first: "/about/page-1" },
-        { ...full, shown: 100, first: "/about/page-999" },
+        { ...full, shown: 100, first: "/about/page-998" },
       ]);
 
       await expect(review("letter", 1000)).resolves.toMatchObject([
@@ -481,7 +484,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
 
       await expect(review("page-99", 0)).resolves.toMatchObject([
         { ...plain, matches: 0, shown: 0 },
-        { ...full, matches: 11, shown: 11, first: "/about/page-999" },
+        { ...full, matches: 11, shown: 11, first: "/about/page-998" },
       ]);
 
       await beginAsUser(db, f.publisher, f.tenant, f.devAssignment);
