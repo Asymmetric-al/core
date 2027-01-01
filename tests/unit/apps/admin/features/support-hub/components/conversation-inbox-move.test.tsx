@@ -203,6 +203,34 @@ test("moves the selected conversation through the audited command and refreshes 
   await expect(refreshed.findByText(/Receipts/)).resolves.toBeTruthy();
 });
 
+test("names an inbox without an email address by its name alone", async () => {
+  const { state } = mount();
+
+  const withoutAddress = {
+    inboundAddress: null,
+    fromAddress: null,
+    fromName: null,
+  };
+
+  state.inboxes = [
+    { ...source, ...withoutAddress, name: "Phone" },
+    { ...destination, ...withoutAddress, name: "Front desk" },
+    { ...destination, id: "inbox-3" },
+  ];
+  const dialog = await openMove();
+  await expect(
+    dialog.findByText("Current inbox: Phone", { exact: true }),
+  ).resolves.toBeTruthy();
+  fireEvent.click(
+    await dialog.findByRole("combobox", { name: "Destination inbox" }),
+  );
+  const options = await screen.findAllByRole("option");
+  expect(options.map((option) => option.textContent)).toStrictEqual([
+    "Front desk",
+    "Receipts (receipts@example.test)",
+  ]);
+});
+
 test.each([{ capabilities: [] }, { tenantId: "another-tenant" }])(
   "withholds Move outside the staff member's authorized tenant (%j)",
   async (options) => {

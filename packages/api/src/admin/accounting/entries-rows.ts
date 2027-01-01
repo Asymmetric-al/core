@@ -7,19 +7,26 @@ import {
   entryPreviewSchema,
   entryRefusalSchema,
 } from "./entries-answer";
+import { refundDatesRow } from "./releases-rows";
 
 import type { JsonObject } from "@asym/database/types";
 import type { AskedEntry, AskedLine } from "./entries-answer";
 
-const lineArgument = (line: AskedLine) => ({
-  account_id: line.accountId,
-  fund_id: line.fundId,
-  debit_amount: line.debitCents,
-  credit_amount: line.creditCents,
-  donor_restriction: line.donorRestriction,
-  expense_function: line.expenseFunction,
-  activity_region: line.activityRegion,
-});
+function lineArgument(line: AskedLine): JsonObject {
+  const asked = {
+    account_id: line.accountId,
+    fund_id: line.fundId,
+    debit_amount: line.debitCents,
+    credit_amount: line.creditCents,
+    donor_restriction: line.donorRestriction,
+    expense_function: line.expenseFunction,
+    activity_region: line.activityRegion,
+  };
+
+  return line.restrictionKey === null
+    ? asked
+    : { ...asked, restriction_key: line.restrictionKey };
+}
 
 export const entryArgument = (entry: AskedEntry): JsonObject => ({
   entry_date: entry.entryDate,
@@ -38,6 +45,35 @@ const expenseRow = z
     activityRegion: row.activity_region,
   }));
 
+const releasedGiftRow = z.strictObject({
+  contribution_id: z.string().nullable(),
+  release_id: z.string(),
+  release_sequence: z.number(),
+});
+
+const releasedGiftOf = (row: z.infer<typeof releasedGiftRow>) => ({
+  contributionId: row.contribution_id,
+  releaseId: row.release_id,
+  releaseSequence: row.release_sequence,
+});
+
+const entrySourceRow = z
+  .object({
+    event: z.string(),
+    ...releasedGiftRow.shape,
+    gift_entry_id: z.string().nullish(),
+    returns_entry_id: z.string().nullish(),
+    dates: refundDatesRow.nullish(),
+  })
+  .transform((row) => ({
+    ...releasedGiftOf(row),
+    event: row.event,
+    giftEntryId: row.gift_entry_id ?? null,
+    returnsEntryId: row.returns_entry_id ?? null,
+    dates: row.dates ?? null,
+  }))
+  .or(releasedGiftRow.transform(releasedGiftOf));
+
 const entryColumns = {
   entry_id: z.string(),
   entry_date: z.string(),
@@ -48,13 +84,7 @@ const entryColumns = {
   reference: z.string().nullable(),
   correction: z.string().nullable(),
   corrects_entry_id: z.string().nullable(),
-  source: z
-    .object({
-      contribution_id: z.string().nullable(),
-      release_id: z.string(),
-      release_sequence: z.number(),
-    })
-    .nullable(),
+  source: entrySourceRow.nullable(),
   posted_at: z.string(),
   posted_by_name: z.string().nullable(),
 };
@@ -69,11 +99,7 @@ const wordsOf = (row: z.infer<z.ZodObject<typeof entryColumns>>) => ({
   reference: row.reference,
   correction: row.correction,
   correctsEntryId: row.corrects_entry_id,
-  source: row.source && {
-    contributionId: row.source.contribution_id,
-    releaseId: row.source.release_id,
-    releaseSequence: row.source.release_sequence,
-  },
+  source: row.source,
   postedAt: row.posted_at,
   postedByName: row.posted_by_name,
 });
@@ -124,11 +150,16 @@ const shownColumns = {
         ordinal: z.number(),
         account_number: z.string().nullable(),
         account_name: z.string().nullable(),
+        fund_id: z.string().nullish(),
         fund_name: z.string().nullable(),
         toward_missionary: z.boolean(),
         donor_restriction: z.string().nullable(),
+        restriction_key: z.string().nullish(),
         expense_function: z.string().nullable(),
         activity_region: z.string().nullable(),
+        evidence_entry_id: z.string().nullish(),
+        evidence_entry_date: z.string().nullish(),
+        evidence_on: z.string().nullish(),
         debit_amount: z.number().nullable(),
         credit_amount: z.number().nullable(),
       })
@@ -136,9 +167,24 @@ const shownColumns = {
         ordinal: row.ordinal,
         accountNumber: row.account_number,
         accountName: row.account_name,
+        ...(row.fund_id !== undefined && { fundId: row.fund_id }),
         fundName: row.fund_name,
         towardMissionary: row.toward_missionary,
         donorRestriction: row.donor_restriction,
+        ...(row.restriction_key !== undefined && {
+          restrictionKey: row.restriction_key,
+        }),
+        ...((row.evidence_entry_id !== undefined ||
+          row.evidence_on !== undefined) && {
+          evidence:
+            row.evidence_entry_id === null && row.evidence_on === null
+              ? null
+              : {
+                  entryId: row.evidence_entry_id ?? null,
+                  entryDate: row.evidence_entry_date ?? null,
+                  day: row.evidence_on ?? null,
+                },
+        }),
         expenseFunction: row.expense_function,
         activityRegion: row.activity_region,
         debitCents: row.debit_amount,
@@ -199,12 +245,14 @@ export const entryPreviewRow = z
           line: z.number().optional(),
           fund_id: z.string().optional(),
           entry_id: z.string().optional(),
+          amount: z.number().nullish(),
         })
         .transform((row) => ({
           reason: row.reason,
           line: row.line ?? null,
           fundId: row.fund_id ?? null,
           entryId: row.entry_id ?? null,
+          ...(row.amount !== undefined && { amountCents: row.amount }),
         })),
     ),
     ...shownColumns,

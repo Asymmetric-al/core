@@ -11,7 +11,7 @@ import {
 
 const tallyRow = z.object({ gifts: z.number(), amount: z.number() });
 
-const recordedRow = z
+export const recordedRow = z
   .object({
     side: z.string(),
     role: z.string(),
@@ -162,26 +162,69 @@ export const monthNotFoundRow = z.object({
   outcome: z.literal("month_not_found"),
 });
 
+export const refundDatesRow = z
+  .object({
+    source_effective_date: z.string(),
+    discovery_date: z.string(),
+    accounting_date: z.string(),
+    treatment: z.string(),
+  })
+  .transform((row) => ({
+    happenedOn: row.source_effective_date,
+    recordedOn: row.discovery_date,
+    accountingDate: row.accounting_date,
+    treatment: row.treatment,
+  }));
+
+export const shortfallRow = z
+  .object({
+    fund_id: z.string(),
+    fund_name: z.string().nullable(),
+    amount: z.number(),
+  })
+  .transform((row) => ({
+    fundId: row.fund_id,
+    fundName: row.fund_name,
+    amount: row.amount,
+  }));
+
+const refundTallyRow = z.object({ refunds: z.number(), amount: z.number() });
+
 const summaryRow = z.object({
   id: z.string(),
   sequence: z.number(),
+  holds: z.string(),
   period_start: z.string(),
   currency: z.string(),
   gift_count: z.number(),
   amount: z.number(),
+  refund_totals: z
+    .object({ refunded: refundTallyRow, returned: refundTallyRow })
+    .nullable(),
   reason: z.string(),
   released_at: z.string(),
   released_by_name: z.string().nullable(),
   review_sha256: z.string(),
 });
 
+const afterGiftReleases = {
+  holds: true,
+  refund_totals: true,
+} as const;
+
+const earlierSummary = z
+  .strictObject(summaryRow.omit(afterGiftReleases).shape)
+  .transform((row) => ({ ...row, holds: "gifts", refund_totals: null }));
+
 const summaryOf = (row: z.infer<typeof summaryRow>) => ({
   id: row.id,
   sequence: row.sequence,
+  holds: row.holds,
   periodStart: row.period_start,
   currency: row.currency,
   giftCount: row.gift_count,
   amount: row.amount,
+  refundTotals: row.refund_totals,
   reason: row.reason,
   releasedAt: row.released_at,
   releasedByName: row.released_by_name,
@@ -192,7 +235,7 @@ export const releaseListRow = z
   .object({
     outcome: z.literal("found"),
     legal_entity_id: z.string(),
-    releases: z.array(summaryRow),
+    releases: z.array(summaryRow.or(earlierSummary)),
     next_before: z.number().nullable(),
   })
   .transform((row) => ({
@@ -202,25 +245,69 @@ export const releaseListRow = z
   }))
   .pipe(releaseListSchema);
 
-export const releaseDetailRow = summaryRow
-  .extend({
-    outcome: z.literal("found"),
-    legal_entity_id: z.string(),
-    policy_version: z.number(),
-    mapping_version: z.number(),
-    evidence_sha256: z.string(),
-    gifts: z.array(
-      z.object({
+const detailRow = summaryRow.extend({
+  outcome: z.literal("found"),
+  legal_entity_id: z.string(),
+  policy_version: z.number(),
+  mapping_version: z.number(),
+  evidence_sha256: z.string(),
+  gifts: z.array(
+    z.object({
+      posted_gift_id: z.string(),
+      contribution_id: z.string().nullable(),
+      entry_id: z.string(),
+      date: z.string(),
+      amount: z.number(),
+      returned: z.number(),
+    }),
+  ),
+  refunds: z.array(
+    z
+      .object({
+        refund_id: z.string(),
+        event: z.string(),
         posted_gift_id: z.string(),
         contribution_id: z.string().nullable(),
-        entry_id: z.string(),
-        date: z.string(),
+        gift_date: z.string(),
         amount: z.number(),
-        returned: z.number(),
-      }),
-    ),
-    recorded: z.array(recordedRow),
+        entry_id: z.string(),
+        gift_entry_id: z.string().nullable(),
+        dates: refundDatesRow,
+      })
+      .transform((row) => ({
+        refundId: row.refund_id,
+        event: row.event,
+        postedGiftId: row.posted_gift_id,
+        contributionId: row.contribution_id,
+        giftDate: row.gift_date,
+        amount: row.amount,
+        entryId: row.entry_id,
+        giftEntryId: row.gift_entry_id,
+        dates: row.dates,
+      })),
+  ),
+  shortfalls: z.array(shortfallRow),
+  recorded: z.array(recordedRow),
+});
+
+const earlierDetail = z
+  .strictObject({
+    ...detailRow.omit({
+      ...afterGiftReleases,
+      refunds: true,
+      shortfalls: true,
+    }).shape,
   })
+  .transform((row) => ({
+    ...row,
+    holds: "gifts",
+    refund_totals: null,
+    refunds: [],
+    shortfalls: [],
+  }));
+
+export const releaseDetailRow = detailRow
+  .or(earlierDetail)
   .transform((row) => ({
     ...summaryOf(row),
     legalEntityId: row.legal_entity_id,
@@ -235,6 +322,8 @@ export const releaseDetailRow = summaryRow
       amount: gift.amount,
       returned: gift.returned,
     })),
+    refunds: row.refunds,
+    shortfalls: row.shortfalls,
     recorded: row.recorded,
   }))
   .pipe(releaseDetailSchema);

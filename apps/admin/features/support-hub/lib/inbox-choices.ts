@@ -8,6 +8,16 @@ export interface InboxChoice {
 
 export type InboxNames = ReadonlyMap<string, string>;
 
+export function inboxLabel({
+  name,
+  inboundAddress,
+}: {
+  name: string;
+  inboundAddress: string | null;
+}) {
+  return inboundAddress ? `${name} (${inboundAddress})` : name;
+}
+
 export function inboxChoices(
   cover: { data: SupportCover | undefined; isError: boolean },
   userId: string | undefined,

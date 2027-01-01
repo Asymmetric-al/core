@@ -1,5 +1,6 @@
 "use client";
 
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -21,6 +22,7 @@ import { ChangeForm } from "./change-form";
 import { ChartList } from "./chart-list";
 import { nameProblem, numberProblem } from "./chart-words";
 import { Moment } from "./moment";
+import { reconciliationHref } from "./reconciliation/reconciliation-address";
 import { TextField } from "./text-field";
 import { useChartChange } from "./use-chart-change";
 
@@ -47,12 +49,36 @@ const hasAnother = (
       other.retiredAt === null,
   );
 
-function kindCanChange(chart: AccountingChart, account: Account) {
-  const now =
-    chart.accounts.find(({ accountId }) => accountId === account.accountId) ??
-    account;
+const asItIsNow = (chart: AccountingChart, account: Account) =>
+  chart.accounts.find(({ accountId }) => accountId === account.accountId) ??
+  account;
 
-  return !now.kindIsFixed && hasAnother(chart, account);
+const kindCanChange = (chart: AccountingChart, account: Account) =>
+  !asItIsNow(chart, account).kindIsFixed && hasAnother(chart, account);
+
+function HeldByBank({
+  chart,
+  account,
+}: {
+  chart: AccountingChart;
+  account: Account;
+}) {
+  const { fixedByBankAccount } = asItIsNow(chart, account);
+
+  return fixedByBankAccount !== null && hasAnother(chart, account) ? (
+    <p className="text-sm wrap-anywhere text-muted-foreground">
+      It is linked to the bank account “{fixedByBankAccount}”, so what it’s for
+      can’t change. Change the link first, in{" "}
+      <Link
+        href={reconciliationHref()}
+        className="underline underline-offset-4"
+      >
+        Bank reconciliation
+      </Link>
+      . If that bank account has finished reconciliations, reopen all of them
+      before that, the latest one first.
+    </p>
+  ) : null;
 }
 
 function UseField({
@@ -210,7 +236,9 @@ function AccountForm({
               onChange={setAccountUse}
               problem={problemOf(`${id}-use`)}
             />
-          ) : null}
+          ) : (
+            <HeldByBank chart={chart} account={account} />
+          )}
           <div className="flex flex-wrap items-start gap-3">
             <div className="w-full sm:w-48">
               <TextField

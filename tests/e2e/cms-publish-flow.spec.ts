@@ -396,8 +396,11 @@ test.describe("@cms CMS publish flow guards", () => {
       expect(afterWithdrawDoc.label).toBe(originalLabel);
       expect(afterWithdrawDoc.updatedAt).toBe(originalUpdatedAt);
     } finally {
-      await cleanupNavigation(page, db, documentId);
-      await db?.end();
+      try {
+        await cleanupNavigation(page, db, documentId);
+      } finally {
+        await db?.end();
+      }
 
       await page.request
         .post(`${adminBaseURL}/api/auth/signout`, {

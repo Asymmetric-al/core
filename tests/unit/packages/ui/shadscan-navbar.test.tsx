@@ -679,6 +679,52 @@ test("closing a group on plain article text returns focus to its label, while a 
   expect(document.activeElement).toBe(link);
 });
 
+test("an open group stays open for a link that opens in a new tab, and closes when its page opens here", () => {
+  render(
+    <NavbarClient
+      navLinks={[
+        {
+          label: "About",
+          items: [
+            { label: "Story", href: "/story" },
+            {
+              label: "Partner",
+              href: "https://partner.example",
+              opensInNewTab: true,
+            },
+          ],
+        },
+      ]}
+    />,
+  );
+
+  const bar = within(
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  );
+
+  const about = bar.getByText("About");
+  fireEvent.click(about);
+  const group = about.closest("details");
+  const partner = bar.getByRole("link", { name: /^Partner/ });
+  const story = bar.getByRole("link", { name: "Story" });
+
+  partner.focus();
+  fireEvent.click(partner);
+  expect(group?.open).toBe(true);
+  expect(document.activeElement).toBe(partner);
+
+  story.focus();
+
+  for (const key of ["ctrlKey", "metaKey", "shiftKey"]) {
+    fireEvent.click(story, { [key]: true });
+    expect(group?.open).toBe(true);
+    expect(document.activeElement).toBe(story);
+  }
+
+  fireEvent.click(story);
+  expect(group?.open).toBe(false);
+});
+
 test("Escape returns to the open group's label when its link loses focus to the document", () => {
   render(
     <NavbarClient

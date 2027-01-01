@@ -322,9 +322,11 @@ export async function confirmNativePolicy(
   db: Client,
   org: Org,
   choices: JsonObject = {},
+  giftChoices: JsonObject = {},
 ) {
   const { data } = await confirm(db, org, {
     ...START,
+    ...giftChoices,
     native_books: { ...NATIVE_POLICY.native_books, ...choices },
   });
 

@@ -188,6 +188,8 @@ describe("AL-3702: the terms of the donors", () => {
         donorRestriction: "with_donor_restrictions",
         supportCondition: "unconditional",
         heldAs: "own",
+        endsBy: null,
+        endsOn: null,
         reason: REASON,
       }),
     );

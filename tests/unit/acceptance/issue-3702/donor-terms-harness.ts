@@ -74,6 +74,8 @@ const ARGUMENTS = {
     "p_reason",
     "p_command_id",
     "p_correlation_id",
+    "p_ends_by",
+    "p_ends_on",
   ],
 } as const;
 
@@ -106,11 +108,18 @@ export async function callTerms(
     throw new Error(`Unexpected arguments for ${name}`);
   }
 
+  const given = ARGUMENTS[name].filter(
+    (argument) =>
+      !argument.startsWith("p_ends_") || (args[argument] ?? null) !== null,
+  );
+
   const answer = await asCaller(
     db,
     who,
-    termsSql(name),
-    termsParams(name, args),
+    `SELECT public.${name}(${given
+      .map((argument, index) => `${argument} => $${index + 1}`)
+      .join(", ")}) AS r`,
+    given.map((argument) => args[argument] ?? null),
   );
 
   return answer.ok
@@ -211,6 +220,8 @@ export const decision = (
   p_reason: "Our accountant read these words.",
   p_command_id: randomUUID(),
   p_correlation_id: randomUUID(),
+  p_ends_by: null,
+  p_ends_on: null,
   ...extra,
 });
 

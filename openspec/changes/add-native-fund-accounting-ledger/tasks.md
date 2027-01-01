@@ -1,7 +1,8 @@
 # Tasks
 
-Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5, 6.1 and 6.3 that they name. No entity can start Native books yet: the one
-readiness answer (`private.native_books_can_start`) stays "no" until the books can be
+Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3, 6.5, 8.1 and 8.2 are built, and the parts of
+1.3, 2.2, 2.3, 3.1, 3.5, 5.1, 6.1, 6.3, 7.1 and 7.2 that they name. No entity can start
+Native books yet. The readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
 
@@ -123,8 +124,13 @@ and 6.1.
       a release posts each gift in its own transaction, as income or as one of the
       two liabilities. A gift toward a missionary posts to the program Fund, and its
       line names the ministry assignment that Giving froze on the gift; the Support
-      Assignment of Phase 21 is reached from it once the two are linked. Refunds and
-      corrections are still open.
+      Assignment of Phase 21 is reached from it once the two are linked. Finance can
+      review and release refunds, including the return of a failed refund. A refund
+      lowers the gift's own restriction and shows any shortfall per restriction. A
+      refund of a restricted gift from before the opening still waits with
+      `opening_restriction_unknown` because B5 has no way to name which opening
+      restriction holds it yet; corrections and comparison with External books also
+      remain open.
 - [ ] 5.2 Follow the entity's release cadence (#1092), and hold a release that a rule
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,
@@ -196,9 +202,13 @@ and 6.1.
       Funds. Release a gift for a building or equipment when the asset is placed in
       service. The first part lets a person decide, for each distinct set of terms in
       a Fund, whether it restricts the money, whether it sets a condition and whose
-      money it is; posting by those decisions comes with 5.1.
+      money it is. Finance can release against evidence and record why an expense
+      was set aside. For an opening restriction with a last day, Finance says whether
+      the date alone ends it. Transfers, loans and the asset register remain open.
 - [ ] 7.2 Test a limit on the entry's own date and on every later date. Race a
-      release against a transfer, and two releases against one expense.
+      release against a transfer, and two releases against one expense. Two releases
+      now compete for one expense or one restriction, and a refund can race a release.
+      The race with a transfer is still open.
 - [x] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
       gift, its receipt or the missionary's balance.
 
@@ -206,9 +216,11 @@ and 6.1.
 
 Needs the bank statement import (#1086).
 
-- [ ] 8.1 Read the statement rows that #1086 imports, propose matches and reconcile
+- [x] 8.1 Read the statement rows that #1086 imports, propose matches and reconcile
       to 0.00. Add no second import. Bank Match (#1088) keeps its meaning.
-- [ ] 8.2 Refuse a posting that would change a finalized reconciliation.
+- [x] 8.2 Refuse a posting that would change a finalized reconciliation.
+      Posting names the bank account and date that block the entry. The preview
+      does not yet check the reconciled balance.
 
 ## 9. Reports and the auditor's export
 
@@ -216,8 +228,9 @@ Needs the bank statement import (#1086).
       All three are built and tested as working reports, also over gifts that a
       release posted: income of both kinds, a conditional gift, money held only as an
       agent, and fees the donor covered. Without the hard close of 3.1 none of them
-      can be more. Refunds, disputes and corrections aren't in the figures until 5.1
-      and 5.3 post them; until then each report counts the posted gifts they touch.
+      can be more. Refunds are in the figures once Finance releases them. Disputes and
+      corrections aren't until 5.1 and 5.3 post them; until then each report counts the
+      posted gifts they touch.
 - [x] 9.2 Open any figure down to its sources. Every figure of these three that comes
       from entries opens its lines, a line opens its entry, and the entry of a posted
       gift leads to the gift in Contributions. An entry by hand is itself the source,

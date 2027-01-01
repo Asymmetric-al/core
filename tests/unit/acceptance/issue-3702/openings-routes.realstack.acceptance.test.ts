@@ -104,6 +104,7 @@ const lineOf = (
   reason: null,
   purpose: null,
   endsOn: null,
+  dateAlone: null,
   perpetual: null,
   giftId: null,
   giftReference: null,
@@ -414,6 +415,7 @@ describe.skipIf(!ADMIN_URL)(
           source: "The schedule of our accountant",
           purpose: "Wells in the north",
           endsOn: "2030-12-31",
+          dateAlone: true,
           perpetual: false,
         });
 

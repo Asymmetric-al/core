@@ -1991,35 +1991,46 @@ test("@cms searching, sorting and paging a list stay in the same document", asyn
 async function createMenu(page: Page, label: string) {
   const place = await holdFooterPlace();
 
-  const created = await page.request.post(`${base}/web-studio/api/navigation`, {
-    headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
-    data: {
-      purpose: "footer",
-      site: await siteOf(page, base, NO_IDLE_CONNECTION),
-      label,
-      items: [{ label: "Home", href: "https://example.org/" }],
-    },
-  });
+  try {
+    const created = await page.request.post(
+      `${base}/web-studio/api/navigation`,
+      {
+        headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
+        data: {
+          purpose: "footer",
+          site: await siteOf(page, base, NO_IDLE_CONNECTION),
+          label,
+          items: [{ label: "Home", href: "https://example.org/" }],
+        },
+      },
+    );
 
-  expect(created.status()).toBe(201);
-  const id = String(createdDocSchema.parse(await created.json()).doc.id);
+    expect(created.status()).toBe(201);
+    const id = String(createdDocSchema.parse(await created.json()).doc.id);
 
-  const locks = async () =>
-    docsCountSchema.parse(
-      await (
-        await page.request.get(
-          `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=navigation`,
-          { headers: NO_IDLE_CONNECTION },
-        )
-      ).json(),
-    ).docs.length;
+    const locks = async () =>
+      docsCountSchema.parse(
+        await (
+          await page.request.get(
+            `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=navigation`,
+            { headers: NO_IDLE_CONNECTION },
+          )
+        ).json(),
+      ).docs.length;
 
-  const remove = async () => {
-    await cleanUp(page, "navigation", id);
+    const remove = async () => {
+      try {
+        await cleanUp(page, "navigation", id);
+      } finally {
+        await place?.end();
+      }
+    };
+
+    return { id, locks, remove };
+  } catch (error) {
     await place?.end();
-  };
-
-  return { id, locks, remove };
+    throw error;
+  }
 }
 
 test("@cms Switch organization with unsaved changes asks once, then loads the chooser as a new document (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({

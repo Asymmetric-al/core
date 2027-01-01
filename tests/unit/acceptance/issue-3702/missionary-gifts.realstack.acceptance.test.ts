@@ -1071,7 +1071,7 @@ describe.skipIf(!ADMIN_URL)(
           policyServiceFor(db, org.finance).getPostingSetup(scope),
         ).resolves.toMatchObject({
           outcome: "found",
-          setup: { proposed: { rulesVersion: 3 } },
+          setup: { proposed: { rulesVersion: 4 } },
         });
         await released(db, org);
         const [entry] = await postedFor(db, gift);

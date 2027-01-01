@@ -2097,6 +2097,78 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual([navDoc]);
     });
 
+    it("leaves out a menu while its only link to the page names a closed fund", async () => {
+      const site = await newSite("menu link with a fund");
+      const host = `menu-fund-${randomUUID()}.example.test`;
+      const fund = randomUUID();
+      const page = { doc: randomUUID(), slug: "camp" };
+      const href = `https://${host}/camp?fund_id=${fund}`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      await db.query(
+        "insert into public.funds (id, tenant_id, legal_entity_id, name, is_active) values ($1, $2, $2, 'Summer camp', true)",
+        [fund, id.TA],
+      );
+      await published({ site, page: { slug: "home" } });
+      await published({ site, page });
+
+      const menu = serializeNavigationForPublish(
+        {
+          label: "Main menu",
+          purpose: "primary",
+          items: [
+            { label: "Home", sitePath: "/" },
+            { label: "Camp", href },
+          ],
+        },
+        new Map([[page.doc, "/camp"]]),
+        undefined,
+        new Set([host]),
+      );
+
+      expect(menu.referencedFundIds).toEqual([fund]);
+
+      const { navDoc } = await published({
+        site,
+        nav: {
+          body: menu.body,
+          paths: menu.referencedPagePaths,
+          funds: menu.referencedFundIds,
+        },
+      });
+
+      const state = async () => {
+        const placements = await runAs(
+          dev,
+          "select public.web_studio_menu_placements($1,$2,$3) as res",
+          [id.TA, site, page.doc],
+        );
+
+        const shown = await db.query<{ links: string[] }>(
+          "select jsonb_path_query_array(navigation, '$.items[*].href') as links from public.read_public_site($1)",
+          [host],
+        );
+
+        expect(placements.ok, placements.message).toBe(true);
+
+        return {
+          menus: placements.row?.res,
+          shown: shown.rows[0]?.links.includes(href),
+        };
+      };
+
+      const setActive = (active: boolean) =>
+        db.query("update public.funds set is_active = $2 where id = $1", [
+          fund,
+          active,
+        ]);
+
+      await expect(state()).resolves.toEqual({ menus: [navDoc], shown: true });
+      await setActive(false);
+      await expect(state()).resolves.toEqual({ menus: [], shown: false });
+      await setActive(true);
+      await expect(state()).resolves.toEqual({ menus: [navDoc], shown: true });
+    });
+
     it("keeps Home at / while a link to the original page follows its move", async () => {
       const site = await newSite("replacement home");
       const host = `replacement-${randomUUID()}.example.test`;

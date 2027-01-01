@@ -17,9 +17,8 @@ export function upgradeKit(db: Client) {
   const sinceEntryTimes = [LOCKS_MIGRATION, ...since];
 
   async function migrate(files: readonly string[]) {
-    await settle(db);
-
     for (const file of files) {
+      await settle(db);
       await db.query(sqlOf(file));
       await db.query("reset search_path");
     }
