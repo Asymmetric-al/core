@@ -113,6 +113,7 @@ const serverValues = {
   RESEND_BASE_URL: `http://localhost:${process.env.AUTH_MAIL_MAIL_PORT || 3199}`,
   RESEND_ENCRYPTION_KEY: process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
   SUPPORT_REQUESTS_ENABLED: "true",
+  ACCOUNT_CLOSURE_ENABLED: "true",
   // Web Studio's Payload reads the stack's database. Without this it assumes
   // the default local port, which a stack started on other ports does not use.
   PAYLOAD_DATABASE_URI:
@@ -210,6 +211,7 @@ export default defineConfig({
     "**/auth-starting-guide.spec.ts",
     "**/auth-operator-area.spec.ts",
     "**/auth-session-cookie.spec.ts",
+    "**/auth-account-closure.spec.ts",
     "**/missionary-independent-work.spec.ts",
   ],
   globalSetup: strict ? "./scripts/cms/lib/strict-setup.mjs" : undefined,

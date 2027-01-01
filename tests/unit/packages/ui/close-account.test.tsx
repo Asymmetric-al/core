@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CloseAccount } from "../../../../packages/ui/components/auth/close-account";
+import { observeDocumentLoads } from "../../apps/donor/donor-policy-navigation-fixture";
 
 type Answer = () => Response | Promise<Response>;
 
@@ -24,6 +25,7 @@ const refusal = (code: string, error: string, status = 409) =>
   );
 
 beforeEach(() => {
+  observeDocumentLoads();
   sent.length = 0;
   answers.clear();
   answers.set("GET /api/auth/account-closure", () =>
@@ -62,6 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -172,6 +175,134 @@ describe("closing your own account from settings", () => {
     );
   });
 
+  it.each([
+    ["TRY_AGAIN", "Your account is still open. Try again."],
+    ["NOT_CLOSED", "We couldn’t close your account, and nothing has changed."],
+    ["REFUSED", "Your account is still open."],
+  ])(
+    "claims no result for a %s answer that follows a lost one",
+    async (code, error) => {
+      answers.set("POST /api/auth/account-closure", () => {
+        throw new TypeError("offline");
+      });
+      await atConfirmation();
+      press("Close my account");
+      await screen.findByRole("alert");
+
+      for (const key of ["", "/code"]) {
+        answers.set(`POST /api/auth/account-closure${key}`, () =>
+          refusal(code, error, 503),
+        );
+      }
+
+      for (const attempt of [2, 3]) {
+        press("Close my account");
+        await vi.waitFor(() => {
+          expect(
+            sent.filter(({ key }) => key === "POST /api/auth/account-closure"),
+          ).toHaveLength(attempt);
+          expect(screen.getByRole("alert").textContent).toMatch(
+            /couldn’t confirm whether/,
+          );
+        });
+      }
+
+      expect(
+        screen.queryByRole("button", { name: "Keep my account" }),
+      ).toBeNull();
+      press("Go back");
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("alertdialog")).toBeNull(),
+      );
+      expect(screen.getByRole("alert").textContent).toMatch(
+        /couldn’t confirm whether/,
+      );
+    },
+  );
+
+  it.each([
+    [
+      "an answer from outside the closure route",
+      () =>
+        Response.json(
+          { code: "SESSION_UNAVAILABLE", error: "Session unavailable." },
+          { status: 503 },
+        ),
+    ],
+    ["a failure with no code", () => new Response(null, { status: 502 })],
+    [
+      "a general failure",
+      () => refusal("TRY_AGAIN", "Your account is still open.", 503),
+    ],
+    [
+      "a close the server couldn’t confirm",
+      () => refusal("NOT_CLOSED", "Nothing has changed.", 503),
+    ],
+  ])("claims no result after %s on the first try", async (_case, answer) => {
+    answers.set("POST /api/auth/account-closure", answer);
+    await atConfirmation();
+    press("Close my account");
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /couldn’t confirm whether/,
+    );
+  });
+
+  it("believes a definite refusal again, even after a lost answer", async () => {
+    answers.set("POST /api/auth/account-closure", () => {
+      throw new TypeError("offline");
+    });
+    await atConfirmation();
+    press("Close my account");
+    await screen.findByRole("alert");
+    answers.set("POST /api/auth/account-closure", () =>
+      refusal("LAST_ADMINISTRATOR", "Make someone else an administrator."),
+    );
+    press("Close my account");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Make someone else an administrator.",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Keep my account" }),
+    ).toBeDefined();
+  });
+
+  it("doesn’t say the account is open when a code request fails", async () => {
+    answers.set("POST /api/auth/account-closure/code", () => {
+      throw new TypeError("offline");
+    });
+    render(<CloseAccount />);
+    fireEvent.click(await screen.findByRole("button", { name: "Send a code" }));
+    expect((await screen.findByRole("alert")).textContent).not.toMatch(/open/);
+  });
+
+  it("moves focus to the code field after each send", async () => {
+    const field = await atCode();
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    const again = screen.getByRole("button", { name: "Send a new code" });
+    again.focus();
+    fireEvent.click(again);
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+  });
+
+  it("moves focus to the heading of the result", async () => {
+    await atConfirmation();
+    press("Close my account");
+    const title = await screen.findByText("Your account is closed");
+    await vi.waitFor(() => expect(document.activeElement).toBe(title));
+  });
+
+  it("returns focus to the way on when the person keeps the account", async () => {
+    await atConfirmation();
+    press("Keep my account");
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Continue to close" }),
+      ),
+    );
+  });
+
   it("goes back for a new code when the old one ran out", async () => {
     answers.set("POST /api/auth/account-closure", () =>
       refusal("PROOF_REQUIRED", "Your code has expired."),
@@ -181,8 +312,11 @@ describe("closing your own account from settings", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Your code has expired.",
     );
-    await screen.findByRole("button", { name: "Send a code" });
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const again = await screen.findByRole("button", { name: "Send a code" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(document.activeElement).toBe(again);
+    });
   });
 
   it("marks a refused code on its field and keeps it", async () => {

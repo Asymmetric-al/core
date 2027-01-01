@@ -395,6 +395,7 @@ jobs:
         run: >-
           bun run test:e2e:auth-mail
           tests/e2e/auth-session-cookie.spec.ts
+          tests/e2e/auth-account-closure.spec.ts
       - *auth-logs
       - name: Upload artifact on failure
         if: failure()

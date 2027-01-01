@@ -1,10 +1,22 @@
 "use client";
 
-import { readDocumentScopeForSend } from "@asym/database/document-scope";
+import { runSessionChangeCleanups } from "@asym/auth/client-session";
+import { leaveInsteadOfReloading } from "@asym/database/document-reload-claim";
+import {
+  checkSessionPerson,
+  readDocumentScopeForSend,
+} from "@asym/database/document-scope";
+import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
 
+import {
+  CLOSED_TITLE,
+  closedDescription,
+  MAYBE_CLOSED,
+} from "./account-closure-notice";
+import { prepareClosureOutcome } from "../../lib/account-closure-outcome";
 import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
 import { runDetached } from "../../lib/detached";
 import { isObjectValue } from "../../lib/guards";
@@ -19,17 +31,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../shadcn/alert-dialog";
-import { Button } from "../shadcn/button";
+import { Button, ButtonLink } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 
 const PATH = "/api/auth/account-closure";
 
 const MESSAGES = {
-  failed: "That didn’t work, and your account is still open. Try again.",
+  failed: "That didn’t work. Try again.",
   uncertain:
     "We couldn’t confirm whether your account closed. Try again: it’s safe to repeat.",
-  maybeClosed:
-    "You’re signed out, and your account may already be closed. To check, try to sign in again.",
   retired:
     "This page was opened for a different sign-in. Reload the page, then try again.",
   code: "Enter the 8 digits from the email.",
@@ -91,8 +101,47 @@ async function readAvailable(): Promise<boolean> {
   }
 }
 
-const isUncertain = ({ code }: { code: string | null }): boolean =>
-  code === null || code === "ACCOUNT_CLOSURE_UNCERTAIN";
+type Refusal = Extract<Answer, { ok: false }>;
+
+const SIGNED_OUT = "ACCOUNT_CLOSURE_SIGNED_OUT";
+
+const STILL_OPEN = new Set([
+  "ACCOUNT_CLOSURE_LAST_ADMINISTRATOR",
+  "ACCOUNT_CLOSURE_OPERATOR",
+  "ACCOUNT_CLOSURE_PROOF_REQUIRED",
+]);
+
+const DID_NOT_CLOSE = new Set([
+  ...STILL_OPEN,
+  SIGNED_OUT,
+  "ACCOUNT_CLOSURE_INVALID",
+  "ACCOUNT_CLOSURE_REFUSED",
+  "ACCOUNT_CLOSURE_UNAVAILABLE",
+]);
+
+const TRUE_EITHER_WAY = new Set([
+  ...STILL_OPEN,
+  "ACCOUNT_CLOSURE_ALREADY_CLOSED",
+  "ACCOUNT_CLOSURE_CODE_REFUSED",
+  "ACCOUNT_CLOSURE_MAIL_NOT_SENT",
+  "ACCOUNT_CLOSURE_MAIL_UNAVAILABLE",
+  "ACCOUNT_CLOSURE_TOO_MANY",
+]);
+
+const isOneOf = (codes: ReadonlySet<string>, code: string | null): boolean =>
+  code !== null && codes.has(code);
+
+function leavesUncertain({ code }: Refusal, before: boolean): boolean {
+  return before ? !isOneOf(STILL_OPEN, code) : !isOneOf(DID_NOT_CLOSE, code);
+}
+
+function refusalText({ code, message }: Refusal, uncertain: boolean): string {
+  if (!uncertain || isOneOf(TRUE_EITHER_WAY, code)) {
+    return message ?? MESSAGES.failed;
+  }
+
+  return code === SIGNED_OUT ? MAYBE_CLOSED : MESSAGES.uncertain;
+}
 
 function FormError({ children }: { children: string | null }) {
   return children === null ? null : (
@@ -102,22 +151,31 @@ function FormError({ children }: { children: string | null }) {
   );
 }
 
-function ClosedNotice({ stopsGifts }: { stopsGifts: boolean }) {
+function ClosedNotice({
+  stopsGifts,
+  leaveHref,
+}: {
+  stopsGifts: boolean;
+  leaveHref: string;
+}) {
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+
+  React.useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
+
   return (
     <>
       <AlertDialogHeader>
-        <AlertDialogTitle>Your account is closed</AlertDialogTitle>
+        <AlertDialogTitle ref={titleRef} tabIndex={-1}>
+          {CLOSED_TITLE}
+        </AlertDialogTitle>
         <AlertDialogDescription>
-          We’re now removing your sign-in and your stored photos.
-          {stopsGifts
-            ? " Each monthly gift you set up is being stopped. That can take a little while to finish."
-            : null}
+          {closedDescription(stopsGifts)}
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
-        <Button type="button" onClick={() => window.location.reload()}>
-          Leave this page
-        </Button>
+        <ButtonLink render={<a href={leaveHref}>Leave this page</a>} />
       </AlertDialogFooter>
     </>
   );
@@ -133,8 +191,19 @@ export function CloseAccount() {
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState("");
   const [stopsGifts, setStopsGifts] = React.useState(false);
+  const [leaveHref, setLeaveHref] = React.useState("");
+  const [closeUncertain, setCloseUncertain] = React.useState(false);
+  const [codesAsked, setCodesAsked] = React.useState(0);
   const inFlight = React.useRef(false);
-  const closeUncertain = React.useRef(false);
+  const codeRef = React.useRef<HTMLInputElement>(null);
+  const startRef = React.useRef<HTMLButtonElement>(null);
+  const continueRef = React.useRef<HTMLButtonElement>(null);
+
+  React.useEffect(() => {
+    if (codesAsked > 0) {
+      codeRef.current?.focus();
+    }
+  }, [codesAsked]);
 
   React.useEffect(() => {
     let current = true;
@@ -192,13 +261,14 @@ export function CloseAccount() {
     }
 
     if (!answer.ok) {
-      setError(answer.message ?? MESSAGES.failed);
+      setError(refusalText(answer, closeUncertain));
 
       return;
     }
 
     setCode("");
     setStep("code");
+    setCodesAsked((asked) => asked + 1);
     setNotice(
       answer.body.delivery === "sent"
         ? "We sent a code to your sign-in email. It works for 10 minutes."
@@ -226,41 +296,60 @@ export function CloseAccount() {
     } else if (answer.code === "ACCOUNT_CLOSURE_CODE_REFUSED") {
       setCodeError(answer.message ?? MESSAGES.code);
     } else {
-      setError(answer.message ?? MESSAGES.failed);
+      setError(refusalText(answer, closeUncertain));
     }
   };
 
   const close = async () => {
-    const answer = await send("", { confirm: true });
+    if (inFlight.current) {
+      return;
+    }
 
-    if (!answer) {
+    const session = readBrowserSessionSignal();
+    const outcome = prepareClosureOutcome();
+    const leave = leaveInsteadOfReloading(outcome.href, { replace: true });
+    const answer = await send("", { confirm: true });
+    const sessionNow = readBrowserSessionSignal();
+
+    const stay = () => {
+      outcome.forget();
+      leave.stay();
+    };
+
+    if (!answer || (sessionNow && sessionNow !== session)) {
+      checkSessionPerson();
+      stay();
+
       return;
     }
 
     if (answer.ok) {
-      setStopsGifts(answer.body.stopsMonthlyGifts === true);
+      const stopping = answer.body.stopsMonthlyGifts === true;
+      runSessionChangeCleanups();
+      outcome.record(stopping ? "closed_stopping_gifts" : "closed");
+      setStopsGifts(stopping);
+      setLeaveHref(outcome.href);
       setStep("closed");
+      leave.go();
 
       return;
     }
 
-    if (isUncertain(answer)) {
-      closeUncertain.current = true;
-      setError(MESSAGES.uncertain);
-
-      return;
-    }
+    const uncertain = leavesUncertain(answer, closeUncertain);
 
     if (
-      closeUncertain.current &&
-      answer.code === "ACCOUNT_CLOSURE_SIGNED_OUT"
+      uncertain &&
+      !sessionNow &&
+      readDocumentScopeForSend().kind === "retired"
     ) {
-      setError(MESSAGES.maybeClosed);
+      leave.go();
 
       return;
     }
 
-    setError(answer.message ?? MESSAGES.failed);
+    stay();
+    setCloseUncertain(uncertain);
+    setError(refusalText(answer, uncertain));
 
     if (answer.code === "ACCOUNT_CLOSURE_PROOF_REQUIRED") {
       setConfirming(false);
@@ -284,13 +373,17 @@ export function CloseAccount() {
               runDetached(checkCode());
             }}
           >
-            <LabeledField label="Code from the email" error={codeError}>
+            <LabeledField
+              label="Code from the email"
+              error={codeError}
+              className="max-w-48"
+            >
               <Input
+                ref={codeRef}
                 name="code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={16}
-                className="max-w-48"
                 value={code}
                 onChange={(event) => {
                   setCode(event.target.value);
@@ -317,6 +410,7 @@ export function CloseAccount() {
         {step === "start" ? (
           <div>
             <Button
+              ref={startRef}
               type="button"
               variant="outline"
               disabled={working}
@@ -330,10 +424,11 @@ export function CloseAccount() {
         {step === "proved" ? (
           <div>
             <Button
+              ref={continueRef}
               type="button"
               variant="destructive"
               onClick={() => {
-                setError(null);
+                setError(closeUncertain ? MESSAGES.uncertain : null);
                 setConfirming(true);
               }}
             >
@@ -352,13 +447,15 @@ export function CloseAccount() {
         onOpenChange={(open) => {
           if (!working && step !== "closed") {
             setConfirming(open);
-            setError(null);
+            setError(closeUncertain ? MESSAGES.uncertain : null);
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent
+          finalFocus={() => startRef.current ?? continueRef.current ?? true}
+        >
           {step === "closed" ? (
-            <ClosedNotice stopsGifts={stopsGifts} />
+            <ClosedNotice stopsGifts={stopsGifts} leaveHref={leaveHref} />
           ) : (
             <>
               <AlertDialogHeader>
@@ -371,7 +468,7 @@ export function CloseAccount() {
               <FormError>{error}</FormError>
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={working}>
-                  Keep my account
+                  {closeUncertain ? "Go back" : "Keep my account"}
                 </AlertDialogCancel>
                 <Button
                   type="button"
