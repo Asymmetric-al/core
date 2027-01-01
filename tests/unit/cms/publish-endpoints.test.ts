@@ -1243,6 +1243,78 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       navigationHeadRevision: null,
     };
 
+    const draft = (title: string) => ({
+      ok: true as const,
+      pageVersion: {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title,
+          slug: "about",
+          layout: [],
+        },
+      },
+      navigationDoc: null,
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+      readMediaAlt: async () => new Map<string, string>(),
+    });
+
+    async function failAudit(failedPhase: "intent" | "published") {
+      const receipt = {
+        ...original,
+        path: "/about",
+        code: "published" as const,
+        reach: "listed" as const,
+        alreadyFulfilled: false,
+      };
+
+      mocks.readPublishDocuments.mockResolvedValue(draft("About"));
+      mocks.rpc.mockResolvedValueOnce({
+        data: { intent_id: INTENT, resolved_reach: "listed" },
+        error: null,
+      });
+      mocks.fulfilSitePublish.mockResolvedValueOnce(receipt);
+      mocks.audit.mockImplementation(async (_req, event) => {
+        if (event.phase === failedPhase) {
+          throw new Error("Write failed");
+        }
+      });
+
+      const answer = await replay({
+        siteId: SITE,
+        page: choice.page,
+        reach: "listed",
+      });
+
+      const phases = mocks.audit.mock.calls.map(([, event]) => event.phase);
+
+      return { answer, phases, receipt };
+    }
+
+    it("stops delivery when the intent audit write fails", async () => {
+      const { answer, phases } = await failAudit("intent");
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+      expect(phases).toEqual(["started", "intent", "unknown"]);
+      expect(answer.status).toBe(503);
+      await expect(answer.json()).resolves.toMatchObject({
+        code: "outcome_unknown",
+      });
+    });
+
+    it("keeps the original receipt when the final audit write fails", async () => {
+      const { answer, phases, receipt } = await failAudit("published");
+      expect(mocks.fulfilSitePublish).toHaveBeenCalledOnce();
+      expect(phases).toEqual(["started", "intent", "published"]);
+      expect(answer.status).toBe(200);
+      await expect(answer.json()).resolves.toEqual(receipt);
+    });
+
     it("keeps result-read lock timeouts unconfirmed on both result lookup and publish retry", async () => {
       mocks.rpc.mockResolvedValue({
         data: null,
@@ -1269,28 +1341,6 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     ])(
       "returns a concurrent receipt before a refusal during %s draft %s",
       async (stage, failure) => {
-        const draft = (title: string) => ({
-          ok: true as const,
-          pageVersion: {
-            id: PAGE_VER,
-            updatedAt: PAGE_SAVED_AT,
-            parent: PAGE_DOC,
-            version: {
-              id: PAGE_DOC,
-              tenant: TENANT,
-              site: SITE,
-              family: "standard",
-              title,
-              slug: "about",
-              layout: [],
-            },
-          },
-          navigationDoc: null,
-          sitePageSubjects: new Map(),
-          sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-          readMediaAlt: async () => new Map<string, string>(),
-        });
-
         mocks.rpc.mockResolvedValueOnce({
           data: { status: "pending" },
           error: null,
