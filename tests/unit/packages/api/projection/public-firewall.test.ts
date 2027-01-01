@@ -58,7 +58,6 @@ describe("toPublicProjection", () => {
       publishable: true,
       reachCeiling: "link_only",
       name: "Cedar",
-      bio: "Serves children.",
     });
   });
 
@@ -119,13 +118,63 @@ describe("toPublicProjection", () => {
     ).toMatchObject({ publishable: true, name: "Cedar" });
   });
 
-  it("drops a protected worker's story that names them", () => {
-    const row = { ...worker, security_level: "restricted" };
+  it.each(PROTECTED)(
+    "drops the story at level %j, with or without a legal name to check",
+    (level) => {
+      const row = { ...worker, security_level: level };
 
-    for (const bio of ["Jane Doe serves.", "The Doe's home"]) {
-      expect(toPublicProjection({ ...row, bio })).not.toHaveProperty("bio");
-    }
+      for (const legal_name of ["Jane Doe", null, undefined]) {
+        for (const bio of ["Jane Doe serves.", "Serves children."]) {
+          expect(
+            toPublicProjection({ ...row, legal_name, bio }),
+          ).not.toHaveProperty("bio");
+        }
+      }
+    },
+  );
+
+  it.each([
+    ["Jane Ann Doe", "Jane Doe"],
+    ["Jane Ann Doe", "Doe Jane"],
+    ["Jane Ann Doe", "JANEDOE"],
+    ["Jane Ann Doe", "Team DoeAnnJane"],
+    ["Jane Doe", "Jane\u200BDoe"],
+    ["Jane\u200BDoe", "Jane Doe"],
+    ["Jane Doe", "J\u00ADane D\u2060oe"],
+    ["Jane Doe", "Jane\u0085Doe"],
+    ["Sukarno", "Su\u200Bkarno"],
+    ["Sukarno", "Sukarno family"],
+    ["Sukarno", "\uFEFFSu\u200D\u200Ckar\u034Fno\u3164"],
+    ["S\u00F8ren \u00D8rsted", "Soren Orsted"],
+    ["\u0141ukasz Gro\u00DF", "Lukasz Gross"],
+    ["\u00C6gir \u0152uvre", "Aegir Oeuvre"],
+    ["\u0110or\u0111e Gu\u00F0mund", "Dorde Gudmund"],
+    ["\u00DE\u00F3r Ek", "Thor Ek"],
+    ["\u00DE\u00F3r Ek", "Tor Ek"],
+  ])("refuses for legal name %j the alias %j", (legal_name, public_alias) => {
+    expect(
+      toPublicProjection({
+        ...worker,
+        security_level: "restricted",
+        legal_name,
+        public_alias,
+      }),
+    ).toEqual({ publishable: false, reachCeiling: "not_public" });
   });
+
+  it.each(["Jane", "Doe family", "Cedar Ann", "Joanne"])(
+    "accepts the alias %j, which the database also accepts",
+    (public_alias) => {
+      expect(
+        toPublicProjection({
+          ...worker,
+          security_level: "restricted",
+          legal_name: "Jane Ann Doe",
+          public_alias,
+        }),
+      ).toMatchObject({ publishable: true, name: public_alias });
+    },
+  );
 
   it("refuses a worker with no name to show", () => {
     expect(
@@ -148,7 +197,6 @@ describe("field policies compose with the level", () => {
       publishable: true,
       reachCeiling: "link_only",
       name: "Cedar",
-      bio: "Serves children.",
     });
     expect(
       toPublicProjection({ ...worker, do_not_publish: true }, open),
@@ -259,6 +307,31 @@ describe("secondary leaks", () => {
       expect(message).not.toMatch(/Jane|Doe/i);
     },
   );
+
+  it.each([
+    ["Jane Ann Doe", "JANEDOE"],
+    ["Jane Ann Doe", "give-doejane-2027"],
+    ["Jane Ann Doe", "Doe Jane"],
+    ["Jane Smith", "SMITHFUND"],
+    ["Jane Smith", "teamsmith2027"],
+    ["Jane Doe", "D\u200Boe family"],
+    ["Jane Doe", "Doe\u200Bfamily"],
+    ["Sukarno", "Su\u200Bkarno"],
+    ["S\u00F8ren \u00D8rsted", "SORENORSTED"],
+    ["\u0141ukasz Gro\u00DF", "gross-fund"],
+  ])("finds %j inside %j", (legal_name, text) => {
+    const owner = { ...worker, security_level: "restricted", legal_name };
+
+    expect(() => assertNoRestrictedLegalNameLeak(owner, [text])).toThrow(
+      "legal name",
+    );
+    expect(
+      toPublicFundProjection(
+        { name: text, slug: text, statement_descriptor: text },
+        owner,
+      ),
+    ).toEqual({ name: "Cedar", slug: null, statement_descriptor: null });
+  });
 
   it("accepts text without the name, words the alias shares and open workers", () => {
     const owner = { ...worker, security_level: "restricted" };

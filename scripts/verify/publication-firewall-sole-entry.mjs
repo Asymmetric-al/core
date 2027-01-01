@@ -4,9 +4,16 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
+import {
+  LOCKED_ROOM_FIELDS,
+  LOCKED_ROOM_TABLE,
+  isLockedRoomFieldName,
+} from "../../packages/lib/locked-room.ts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import {
   accessedProperty,
+  bindingsOf,
+  isConstant,
   listReachableSourceFiles,
   normalizeRepoPath,
   propertyNameText,
@@ -38,38 +45,54 @@ export const PUBLIC_EGRESS_PATH_PATTERNS = [
   /^packages\/ui\/components\/public\//,
 ];
 
-export const LOCKED_ROOM_WORKER_FIELDS = [
-  "legal_name",
-  "real_country",
-  "precise_location",
-  "real_photo_ref",
-];
+export const LOCKED_ROOM_WORKER_FIELDS = [...LOCKED_ROOM_FIELDS];
 
 export const LOCKED_ROOM_READ_ALLOWLIST = ["packages/lib/locked-room.ts"];
 
+export const OTHER_LEGAL_NAME_FILES = {
+  "apps/donor/openpolicy.ts": "The company that runs the website.",
+  "packages/api/src/stripe/connect.ts":
+    "The organization that opens a Stripe account.",
+  "packages/database/partner-page.ts":
+    "A missionary's partner, on the missionary's own screens.",
+};
+
+const PROJECTION_FOLDER = "packages/api/src/projection/";
+const SECURITY_LEVEL_MODULE = `${PROJECTION_FOLDER}security-level.ts`;
+const SAFETY_TABLE = "parties";
+
 const LOCKED_ROOM_READS = [
-  "party_restricted",
+  LOCKED_ROOM_TABLE,
   "reveal_worker_identity",
   "read_party_restricted",
 ].map(foldName);
-
-const LOCKED_FIELDS = LOCKED_ROOM_WORKER_FIELDS.map(foldName);
-
-const TAX_ENTITY_NAMES = new Set(
-  [
-    "donor_legal_name",
-    "donor_legal_name_missing",
-    "issuer_legal_name",
-    "needs_legal_name",
-  ].map(foldName),
-);
 
 const SAFETY_FACTS = new Set(
   ["security_level", "do_not_publish", "worker_security_level"].map(foldName),
 );
 
+const RENAMED_SAFETY_FACT =
+  /(?<!:):\s*"?(?:security_level|do_not_publish|worker_security_level)\b|\b(?:security_level|do_not_publish|worker_security_level)"?\s+as\s/i;
+
+const EVERY_COLUMN = /(?:^|[,(])\s*\*/;
+const EVERY_TOP_LEVEL_COLUMN = /^(?:[^()]|\([^()]*\))*(?<![^\s,])\*/;
+
+const EVERY_SAFETY_COLUMN = new RegExp(
+  `\\b${SAFETY_TABLE}\\b[^()]*\\(.*\\*`,
+  "s",
+);
+
 const SAFETY_VOCABULARY = new Set(
-  ["HIDDEN_WORKER_LEVELS", "high_risk"].map(foldName),
+  [
+    "HIDDEN_WORKER_LEVELS",
+    "high_risk",
+    "SECURITY_LEVELS",
+    "effectiveSensitivity",
+    "isIdentityProtected",
+    "readSecurityLevel",
+    "securityLevelRank",
+    "strictestSecurityLevel",
+  ].map(foldName),
 );
 
 const FIREWALL_ENTRIES = new Set([
@@ -79,9 +102,11 @@ const FIREWALL_ENTRIES = new Set([
 ]);
 
 const FIREWALL_MODULES = new Set([
-  "packages/api/src/projection/index.ts",
-  "packages/api/src/projection/public-firewall.ts",
+  `${PROJECTION_FOLDER}index.ts`,
+  `${PROJECTION_FOLDER}public-firewall.ts`,
 ]);
+
+const KNOWN_MODULES = new Set([...FIREWALL_MODULES, SECURITY_LEVEL_MODULE]);
 
 const RULE_MESSAGES = {
   "locked-room-read":
@@ -101,23 +126,15 @@ export function isPublicEgressPath(file) {
 }
 
 function namesIn(text) {
-  return text.split(/[^A-Za-z0-9_$]+/).map(foldName);
+  return text.split(/[^A-Za-z0-9_$]+/);
 }
 
-function constantsOf(source) {
-  const constants = new Map();
+function scopeOf(source) {
+  const constants = new Set();
 
   function visit(node) {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      (node.parent.flags & ts.NodeFlags.Const) !== 0
-    ) {
-      constants.set(
-        node.name.text,
-        constants.has(node.name.text) ? null : node.initializer,
-      );
+    if (isConstant(node) && node.initializer) {
+      constants.add(node.name.text);
     }
 
     ts.forEachChild(node, visit);
@@ -125,11 +142,11 @@ function constantsOf(source) {
 
   visit(source);
 
-  return constants;
+  return { constants, declarationOf: bindingsOf(source) };
 }
 
-function staticText(node, constants, seen = new Set()) {
-  const read = (child) => staticText(child, constants, seen);
+function staticText(node, scope, seen = new Set()) {
+  const read = (child) => staticText(child, scope, seen);
 
   if (ts.isStringLiteralLike(node)) {
     return node.text;
@@ -144,10 +161,14 @@ function staticText(node, constants, seen = new Set()) {
   }
 
   if (ts.isIdentifier(node)) {
-    const value = constants.get(node.text);
+    const declaration = scope.constants.has(node.text)
+      ? scope.declarationOf(node)
+      : undefined;
+
+    const value = isConstant(declaration) ? declaration.initializer : undefined;
 
     return value && !seen.has(value)
-      ? staticText(value, constants, new Set([...seen, value]))
+      ? staticText(value, scope, new Set([...seen, value]))
       : null;
   }
 
@@ -215,17 +236,14 @@ function resolveImport(file, specifier, files) {
     return target;
   }
 
-  return [...FIREWALL_MODULES].find(
-    (known) =>
-      resolveReachableImport(file, specifier, FIREWALL_MODULES) === known,
-  );
+  return resolveReachableImport(file, specifier, KNOWN_MODULES);
 }
 
 function readImports(file, source, files) {
   const targets = [];
-  const firewall = new Set();
+  const levelImports = [];
 
-  function add(specifier) {
+  function add(node, specifier) {
     const target =
       specifier && ts.isStringLiteralLike(specifier)
         ? resolveImport(file, specifier.text, files)
@@ -235,7 +253,9 @@ function readImports(file, source, files) {
       targets.push(target);
     }
 
-    return target;
+    if (target === SECURITY_LEVEL_MODULE) {
+      levelImports.push(node);
+    }
   }
 
   function visit(node) {
@@ -244,30 +264,14 @@ function readImports(file, source, files) {
       node.moduleSpecifier &&
       !isTypeOnlyImport(node)
     ) {
-      const target = add(node.moduleSpecifier);
-
-      const bindings = ts.isImportDeclaration(node)
-        ? node.importClause?.namedBindings
-        : undefined;
-
-      if (
-        FIREWALL_MODULES.has(target) &&
-        bindings &&
-        ts.isNamedImports(bindings)
-      ) {
-        for (const { name, propertyName } of bindings.elements) {
-          if (FIREWALL_ENTRIES.has((propertyName ?? name).text)) {
-            firewall.add(name.text);
-          }
-        }
-      }
+      add(node, node.moduleSpecifier);
     } else if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
         (ts.isIdentifier(node.expression) &&
           node.expression.text === "require"))
     ) {
-      add(node.arguments[0]);
+      add(node, node.arguments[0]);
     }
 
     ts.forEachChild(node, visit);
@@ -275,19 +279,36 @@ function readImports(file, source, files) {
 
   visit(source);
 
-  return { targets, firewall };
+  return { targets, levelImports };
 }
 
-function isHandedToFirewall(node, firewall) {
+function firewallCheck(file, files, { declarationOf }) {
+  return (callee) => {
+    const declaration = declarationOf(callee);
+
+    return (
+      declaration !== undefined &&
+      ts.isImportSpecifier(declaration) &&
+      FIREWALL_ENTRIES.has(
+        (declaration.propertyName ?? declaration.name).text,
+      ) &&
+      FIREWALL_MODULES.has(
+        resolveImport(
+          file,
+          declaration.parent.parent.parent.moduleSpecifier.text,
+          files,
+        ),
+      )
+    );
+  };
+}
+
+function isHandedToFirewall(node, isFirewall) {
   let child = node;
 
   for (let { parent } = node; parent; { parent } = parent) {
     if (ts.isCallExpression(parent)) {
-      return (
-        child !== parent.expression &&
-        ts.isIdentifier(parent.expression) &&
-        firewall.has(parent.expression.text)
-      );
+      return child !== parent.expression && isFirewall(parent.expression);
     }
 
     const passesValueOn =
@@ -309,52 +330,147 @@ function isHandedToFirewall(node, firewall) {
   return false;
 }
 
-function accessedNames(node, constants) {
+function accessedNames(node, scope) {
   if (ts.isPropertyAccessExpression(node)) {
-    return [foldName(node.name.text)];
+    return [node.name.text];
   }
 
   if (ts.isElementAccessExpression(node)) {
-    const text = staticText(node.argumentExpression, constants);
-
-    return text === null ? [] : namesIn(text);
+    return namesIn(staticText(node.argumentExpression, scope) ?? "");
   }
 
   return [];
 }
 
-function readsSafetyFact(node, constants, firewall) {
-  const isFact = (name) => SAFETY_FACTS.has(name);
-  const mentionsFact = (text) => text !== null && namesIn(text).some(isFact);
+function isAssignmentTarget(node) {
+  let child = node;
+  let { parent } = node;
 
-  if (accessedNames(node, constants).some(isFact)) {
-    return !isHandedToFirewall(node, firewall);
+  while (
+    ts.isParenthesizedExpression(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isObjectLiteralExpression(parent) ||
+    ts.isPropertyAssignment(parent)
+  ) {
+    child = parent;
+    ({ parent } = parent);
   }
 
+  return (
+    (ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      parent.left === child) ||
+    (ts.isForOfStatement(parent) && parent.initializer === child)
+  );
+}
+
+function destructuredKey(node) {
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-    const name = node.propertyName ?? node.name;
+    return node.propertyName ?? node.name;
+  }
 
-    const text =
-      ts.isBindingName(name) && !ts.isIdentifier(name)
-        ? null
-        : propertyNameText(name);
+  return (ts.isPropertyAssignment(node) ||
+    ts.isShorthandPropertyAssignment(node)) &&
+    isAssignmentTarget(node.parent)
+    ? node.name
+    : null;
+}
 
-    return text !== null && isFact(foldName(text));
+function keyText(name, scope) {
+  if (ts.isComputedPropertyName(name)) {
+    return staticText(name.expression, scope);
+  }
+
+  return ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)
+    ? null
+    : propertyNameText(name);
+}
+
+function tableOf(node, scope) {
+  for (
+    let property = accessedProperty(node.expression);
+    property;
+    property = ts.isCallExpression(property.receiver)
+      ? accessedProperty(property.receiver.expression)
+      : null
+  ) {
+    const { receiver } = property;
+
+    if (
+      ts.isCallExpression(receiver) &&
+      accessedProperty(receiver.expression)?.name === "from"
+    ) {
+      const [table] = receiver.arguments;
+
+      return { name: table ? staticText(table, scope) : null };
+    }
+  }
+
+  return null;
+}
+
+function selectsEveryColumn(node, scope, isEgress) {
+  if (
+    !ts.isCallExpression(node) ||
+    accessedProperty(node.expression)?.name !== "select"
+  ) {
+    return false;
+  }
+
+  const table = tableOf(node, scope);
+  const [columns] = node.arguments;
+
+  if (!columns) {
+    return table !== null && (isEgress || table.name === SAFETY_TABLE);
+  }
+
+  const text = staticText(columns, scope) ?? "";
+
+  return (
+    EVERY_SAFETY_COLUMN.test(text) ||
+    (isEgress && EVERY_COLUMN.test(text)) ||
+    (table?.name === SAFETY_TABLE && EVERY_TOP_LEVEL_COLUMN.test(text))
+  );
+}
+
+function standsInForFirewall(node) {
+  return (
+    (ts.isVariableDeclaration(node) ||
+      ts.isParameter(node) ||
+      ts.isBindingElement(node) ||
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node)) &&
+    node.name !== undefined &&
+    ts.isIdentifier(node.name) &&
+    FIREWALL_ENTRIES.has(node.name.text)
+  );
+}
+
+function readsSafetyFact(node, scope, isFirewall) {
+  const isFact = (name) => SAFETY_FACTS.has(foldName(name));
+  const mentionsFact = (text) => text !== null && namesIn(text).some(isFact);
+
+  if (accessedNames(node, scope).some(isFact)) {
+    return !isHandedToFirewall(node, isFirewall);
+  }
+
+  const key = destructuredKey(node);
+
+  if (key) {
+    return mentionsFact(keyText(key, scope));
   }
 
   if (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind === ts.SyntaxKind.InKeyword
   ) {
-    return mentionsFact(staticText(node.left, constants));
+    return mentionsFact(staticText(node.left, scope));
   }
 
   return (
     ts.isCallExpression(node) &&
     accessedProperty(node.expression)?.name !== "select" &&
-    node.arguments.some((argument) =>
-      mentionsFact(staticText(argument, constants)),
-    )
+    node.arguments.some((argument) => mentionsFact(staticText(argument, scope)))
   );
 }
 
@@ -367,11 +483,25 @@ function isTextNode(node) {
   );
 }
 
+function isLockedField(file, name) {
+  const isOtherLegalName =
+    Object.hasOwn(OTHER_LEGAL_NAME_FILES, file) &&
+    foldName(name).includes("legalname");
+
+  return (
+    isLockedRoomFieldName(name) &&
+    !isOtherLegalName &&
+    !FIREWALL_ENTRIES.has(name)
+  );
+}
+
 function inspect(file, text, files) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
-  const constants = constantsOf(source);
-  const { targets, firewall } = readImports(file, source, files);
+  const scope = scopeOf(source);
+  const isFirewall = firewallCheck(file, files, scope);
+  const isEgress = isPublicEgressPath(file);
+  const { targets, levelImports } = readImports(file, source, files);
   const lockedRoom = new Set();
   const egress = new Set();
 
@@ -387,32 +517,33 @@ function inspect(file, text, files) {
     let names = [];
 
     if (ts.isIdentifier(node)) {
-      names = [foldName(node.text)];
+      names = [node.text];
     } else if (isTextNode(node)) {
-      names = namesIn(staticText(node, constants) ?? "");
+      const spelled = staticText(node, scope) ?? "";
+      names = namesIn(spelled);
+
+      if (RENAMED_SAFETY_FACT.test(spelled)) {
+        add(egress, node, "inline-safety-check");
+      }
     }
 
     if (
       names.some((name) =>
-        LOCKED_ROOM_READS.some((read) => name.includes(read)),
+        LOCKED_ROOM_READS.some((read) => foldName(name).includes(read)),
       )
     ) {
       add(lockedRoom, node, "locked-room-read");
     }
 
-    if (
-      names.some(
-        (name) =>
-          !TAX_ENTITY_NAMES.has(name) &&
-          LOCKED_FIELDS.some((field) => name.includes(field)),
-      )
-    ) {
+    if (names.some((name) => isLockedField(file, name))) {
       add(egress, node, "locked-room-field");
     }
 
     if (
-      names.some((name) => SAFETY_VOCABULARY.has(name)) ||
-      readsSafetyFact(node, constants, firewall)
+      names.some((name) => SAFETY_VOCABULARY.has(foldName(name))) ||
+      standsInForFirewall(node) ||
+      selectsEveryColumn(node, scope, isEgress) ||
+      readsSafetyFact(node, scope, isFirewall)
     ) {
       add(egress, node, "inline-safety-check");
     }
@@ -421,6 +552,10 @@ function inspect(file, text, files) {
   }
 
   visit(source);
+
+  for (const node of levelImports) {
+    add(egress, node, "inline-safety-check");
+  }
 
   return { targets, lockedRoom: [...lockedRoom], egress: [...egress] };
 }
@@ -463,12 +598,15 @@ export function collectPublicationFirewallViolations(sources) {
       }
     }
 
+    if (LOCKED_ROOM_READ_ALLOWLIST.includes(file)) {
+      continue;
+    }
+
     violations.push(
-      ...(LOCKED_ROOM_READ_ALLOWLIST.includes(file)
-        ? []
-        : result.lockedRoom
-      ).map((message) => `${message} (${chain})`),
-      ...(isPublicEgressPath(file) ? result.egress : []),
+      ...[
+        ...result.lockedRoom,
+        ...(file.startsWith(PROJECTION_FOLDER) ? [] : result.egress),
+      ].map((message) => `${message} (${chain})`),
     );
   }
 
@@ -495,7 +633,7 @@ function main() {
   }
 
   console.log(
-    `Publication firewall check passed: ${egressCount} public and external files read no locked-room identity and decide no safety level themselves.`,
+    `Publication firewall check passed: ${egressCount} public and external files and the code they import read no locked-room identity and decide no safety level themselves.`,
   );
 }
 

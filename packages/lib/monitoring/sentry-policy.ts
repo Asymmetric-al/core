@@ -275,61 +275,257 @@ function filterLockedRoomKey({
   );
 }
 
-export function redactLockedRoomTelemetry<T>(value: T): T {
-  const safe = { value };
-  const copies = new Map<object, object>();
+const FILTERED = "[Filtered]";
+const MAX_REDACTED_OBJECTS = 50_000;
+const ERROR_TEXT = ["name", "message", "stack"] as const;
 
-  const pending: { source: object; copy: object }[] = [
-    { source: { value }, copy: safe },
-  ];
+interface TelemetryNode {
+  readonly [key: string]: TelemetryValue;
+}
+
+type TelemetryValue =
+  | TelemetryNode
+  | string
+  | number
+  | bigint
+  | boolean
+  | symbol
+  | null
+  | undefined;
+
+type TelemetryCopy = TelemetryValue | object;
+
+type Redact = (value: TelemetryValue) => TelemetryCopy;
+
+interface TelemetrySerializer {
+  toJSON: (key: string) => TelemetryValue;
+}
+
+function isTelemetryNode<T>(value: T): value is T & TelemetryNode {
+  return typeof value === "object" && value !== null;
+}
+
+function holdsProperties(value: TelemetryValue): value is TelemetryNode {
+  return typeof value === "object" && value !== null;
+}
+
+function isTelemetryMap(
+  value: TelemetryNode,
+): value is TelemetryNode & ReadonlyMap<TelemetryValue, TelemetryValue> {
+  return value instanceof Map;
+}
+
+function isTelemetrySet(
+  value: TelemetryNode,
+): value is TelemetryNode & ReadonlySet<TelemetryValue> {
+  return value instanceof Set;
+}
+
+function isFunctionValue(value: unknown): value is () => void {
+  return typeof value === "function";
+}
+
+function isSerializer(
+  value: TelemetryNode,
+): value is TelemetryNode & TelemetrySerializer {
+  return typeof value.toJSON === "function";
+}
+
+function isBinary(
+  value: TelemetryNode,
+): value is TelemetryNode & (ArrayBufferLike | ArrayBufferView) {
+  return (
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer ||
+    (typeof SharedArrayBuffer !== "undefined" &&
+      value instanceof SharedArrayBuffer)
+  );
+}
+
+function isPlatformObject(
+  value: TelemetryNode,
+): value is TelemetryNode & EventTarget {
+  return typeof EventTarget !== "undefined" && value instanceof EventTarget;
+}
+
+function readOrFilter<Value>(read: () => Value): Value | typeof FILTERED {
+  try {
+    return read();
+  } catch {
+    return FILTERED;
+  }
+}
+
+function propertyKeys(source: TelemetryNode): ReadonlySet<string> {
+  const keys = new Set(Object.getOwnPropertyNames(source));
+
+  for (const key in source) {
+    if (!keys.has(key)) {
+      keys.add(key);
+    }
+  }
+
+  return keys;
+}
+
+function copyProperties({
+  source,
+  copy,
+  redact,
+}: {
+  source: TelemetryNode;
+  copy: object;
+  redact: Redact;
+}): void {
+  for (const key of propertyKeys(source)) {
+    if (key === "length" && Array.isArray(source)) {
+      continue;
+    }
+
+    const own = Object.getOwnPropertyDescriptor(source, key);
+
+    const value = isLockedRoomKey(key)
+      ? FILTERED
+      : readOrFilter(() => source[key]);
+
+    if (isFunctionValue(value) && (key === "toJSON" || !own)) {
+      continue;
+    }
+
+    Object.defineProperty(copy, key, {
+      value: redact(value),
+      enumerable: own?.enumerable ?? true,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
+function copyErrorText(source: Error, copy: Error): void {
+  for (const key of ERROR_TEXT) {
+    Object.defineProperty(copy, key, {
+      value: readOrFilter(() => source[key]),
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
+export function redactLockedRoomTelemetry<T>(value: T): T {
+  const copies = new Map<TelemetryNode, TelemetryCopy>();
+  const pending: (() => void)[] = [];
+
+  const copyStructure = (source: TelemetryNode): TelemetryCopy => {
+    if (isTelemetryMap(source)) {
+      const copy = new Map<TelemetryCopy, TelemetryCopy>();
+
+      pending.push(() => {
+        for (const [key, item] of source) {
+          copy.set(
+            redact(key),
+            isStringValue(key) && isLockedRoomKey(key)
+              ? FILTERED
+              : redact(item),
+          );
+        }
+      });
+
+      return copy;
+    }
+
+    if (isTelemetrySet(source)) {
+      const copy = new Set<TelemetryCopy>();
+
+      pending.push(() => {
+        for (const item of source) {
+          copy.add(redact(item));
+        }
+      });
+
+      return copy;
+    }
+
+    if (source instanceof Error) {
+      const copy = new Error(FILTERED);
+
+      pending.push(() => {
+        copyProperties({ source, copy, redact });
+        copyErrorText(source, copy);
+      });
+
+      return copy;
+    }
+
+    const list: TelemetryCopy[] = [];
+
+    if (Array.isArray(source)) {
+      list.length = source.length;
+    }
+
+    const copy = Array.isArray(source) ? list : {};
+
+    pending.push(() => {
+      copyProperties({ source, copy, redact });
+    });
+
+    return copy;
+  };
+
+  const copyNode = (
+    source: TelemetryNode,
+    callsToJSON: boolean,
+  ): TelemetryCopy => {
+    if (isBinary(source)) {
+      return source;
+    }
+
+    if (source instanceof Date) {
+      return new Date(source);
+    }
+
+    if (source instanceof RegExp) {
+      return new RegExp(source.source, source.flags);
+    }
+
+    if (isPlatformObject(source)) {
+      return Object.prototype.toString.call(source);
+    }
+
+    if (!callsToJSON || source instanceof Error || !isSerializer(source)) {
+      return copyStructure(source);
+    }
+
+    const output = source.toJSON("");
+
+    return holdsProperties(output) ? copyNode(output, false) : output;
+  };
+
+  const redact: Redact = (item) => {
+    if (!holdsProperties(item)) {
+      return item;
+    }
+
+    if (!copies.has(item)) {
+      copies.set(
+        item,
+        copies.size < MAX_REDACTED_OBJECTS
+          ? readOrFilter(() => copyNode(item, true))
+          : FILTERED,
+      );
+    }
+
+    return copies.get(item);
+  };
+
+  const safe = { value };
+
+  if (isTelemetryNode(value)) {
+    Object.defineProperty(safe, "value", { value: redact(value) });
+  }
 
   for (let next = pending.pop(); next; next = pending.pop()) {
-    const { source, copy } = next;
-
-    for (const key of Object.getOwnPropertyNames(source)) {
-      const descriptor = Object.getOwnPropertyDescriptor(source, key);
-
-      if (!descriptor) {
-        continue;
-      }
-
-      if (isLockedRoomKey(key)) {
-        filterLockedRoomKey({
-          node: copy,
-          key,
-          descriptor: { ...descriptor, configurable: true },
-        });
-        continue;
-      }
-
-      const item: unknown = descriptor.value;
-
-      if (
-        isNonNullObject(item) &&
-        Object.getOwnPropertyNames(item).length > 0
-      ) {
-        let itemCopy = copies.get(item);
-
-        if (!itemCopy) {
-          const proto: unknown = Object.getPrototypeOf(item);
-          itemCopy = Array.isArray(item) ? [] : {};
-
-          if (!Array.isArray(item)) {
-            Object.setPrototypeOf(
-              itemCopy,
-              isNonNullObject(proto) ? proto : null,
-            );
-          }
-
-          copies.set(item, itemCopy);
-          pending.push({ source: item, copy: itemCopy });
-        }
-
-        descriptor.value = itemCopy;
-      }
-
-      Reflect.defineProperty(copy, key, descriptor);
-    }
+    readOrFilter(next);
   }
 
   return safe.value;

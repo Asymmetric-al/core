@@ -44,48 +44,120 @@ const NOT_PUBLIC = Object.freeze({
   reachCeiling: "not_public",
 } as const);
 
-const NAME_PART_MIN = 3;
-const IDENTIFYING_FIELDS = ["photo", "country", "location"] as const;
+const WHOLE_WORD_MIN = 3;
+const INSIDE_WORD_MIN = 4;
+const PUBLIC_DETAILS = ["bio", "photo", "country", "location"] as const;
 
-type PublicDetails = Partial<
-  Record<"bio" | (typeof IDENTIFYING_FIELDS)[number], string>
->;
+type PublicDetails = Partial<Record<(typeof PUBLIC_DETAILS)[number], string>>;
 
-function words(value: Text): string[] {
-  return (value ?? "")
+const INVISIBLE =
+  /(?![\t-\r\u0085])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu;
+
+const PLAIN_LETTERS: Readonly<Record<string, string>> = Object.freeze({
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  ł: "l",
+  đ: "d",
+  ð: "d",
+  ħ: "h",
+  ŧ: "t",
+  ı: "i",
+  ς: "σ",
+});
+
+type Words = readonly string[];
+
+function wordsOf(text: string, thorn: string): Words {
+  return text
     .normalize("NFKD")
     .replaceAll(/\p{M}/gu, "")
     .toLowerCase()
+    .replaceAll(/[ßæœøłđðħŧıς]/g, (letter) => PLAIN_LETTERS[letter] ?? letter)
+    .replaceAll("þ", thorn)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 }
 
-function namesInFull(value: string, legal: readonly string[]): boolean {
-  const shown = words(value);
+function readingsOf(value: Text): readonly Words[] {
+  return ["", " "]
+    .map((gap) => (value ?? "").replaceAll(INVISIBLE, gap))
+    .flatMap((visible) => ["th", "t"].map((thorn) => wordsOf(visible, thorn)))
+    .filter((words) => words.length > 0);
+}
+
+function includesAll(words: Words, others: Words): boolean {
+  return others.every((word) => words.includes(word));
+}
+
+function isJoinedFrom(word: string, parts: Words, used = 0): boolean {
+  return word === ""
+    ? used > 1
+    : parts.some(
+        (part, index) =>
+          part.length > 1 &&
+          word.startsWith(part) &&
+          isJoinedFrom(
+            word.slice(part.length),
+            parts.filter((_, other) => other !== index),
+            used + 1,
+          ),
+      );
+}
+
+function repeatsName(shown: Words, legal: Words): boolean {
   const joined = shown.join("");
 
   return (
-    legal.length > 0 &&
-    (legal.every((part) => shown.includes(part)) ||
-      (legal.length > 1 &&
-        (joined.includes(legal.join("")) ||
-          joined.includes([...legal].reverse().join("")))))
+    joined === legal.join("") ||
+    (shown.length > 1 && includesAll(legal, shown)) ||
+    includesAll(shown, legal) ||
+    (legal.length > 1 &&
+      (joined.includes(legal.join("")) ||
+        joined.includes([...legal].reverse().join("")))) ||
+    shown.some((word) => isJoinedFrom(word, legal))
+  );
+}
+
+function holdsNamePart(shown: Words, legal: Words, approved: Words): boolean {
+  const joined = shown.join("");
+  const parts = legal.filter((part) => !approved.includes(part));
+
+  return (
+    parts.some(
+      (part) =>
+        (part.length >= WHOLE_WORD_MIN && shown.includes(part)) ||
+        (part.length >= INSIDE_WORD_MIN && joined.includes(part)),
+    ) ||
+    legal.some((first, index) =>
+      legal.some(
+        (second, other) =>
+          index !== other &&
+          first.length + second.length >= INSIDE_WORD_MIN &&
+          joined.includes(first + second),
+      ),
+    )
+  );
+}
+
+function namesInFull(value: string, legalName: Text): boolean {
+  const legalReadings = readingsOf(legalName);
+
+  return readingsOf(value).some((shown) =>
+    legalReadings.some((legal) => repeatsName(shown, legal)),
   );
 }
 
 function leaksLegalName(value: string, legalName: Text, alias: Text): boolean {
-  const legal = words(legalName);
-  const approved = new Set(words(alias));
-  const shown = words(value);
+  const legalReadings = readingsOf(legalName);
+  const approved = readingsOf(alias).flat();
 
-  return (
-    namesInFull(value, legal) ||
-    legal.some(
-      (part) =>
-        part.length >= NAME_PART_MIN &&
-        !approved.has(part) &&
-        shown.includes(part),
-    )
+  return readingsOf(value).some((shown) =>
+    legalReadings.some(
+      (legal) =>
+        repeatsName(shown, legal) || holdsNamePart(shown, legal, approved),
+    ),
   );
 }
 
@@ -100,7 +172,7 @@ function publicName(subject: PublicationSubject): string | null {
     .map((candidate) => candidate?.trim())
     .find(Boolean);
 
-  return name && !(isProtected && namesInFull(name, words(subject.legal_name)))
+  return name && !(isProtected && namesInFull(name, subject.legal_name))
     ? name
     : null;
 }
@@ -138,19 +210,9 @@ export function toPublicProjection(
   }
 
   const level = subject.security_level;
-  const isProtected = isIdentityProtected(level);
   const shown: PublicDetails = {};
-  const bio = subject.bio?.trim();
 
-  if (
-    bio &&
-    publicCategory(policies, "bio") === "public" &&
-    !(isProtected && leaksLegalName(bio, subject.legal_name, name))
-  ) {
-    shown.bio = bio;
-  }
-
-  for (const field of IDENTIFYING_FIELDS) {
+  for (const field of PUBLIC_DETAILS) {
     const value = subject[field]?.trim();
 
     if (
@@ -163,7 +225,7 @@ export function toPublicProjection(
 
   return {
     publishable: true,
-    reachCeiling: isProtected ? "link_only" : "listed",
+    reachCeiling: isIdentityProtected(level) ? "link_only" : "listed",
     name,
     ...shown,
   };
@@ -180,7 +242,7 @@ export function assertNoRestrictedLegalNameLeak(
     return;
   }
 
-  if (words(subject.legal_name).length === 0) {
+  if (readingsOf(subject.legal_name).length === 0) {
     throw new Error(
       "The legal name needed to check this public text was not supplied.",
     );
@@ -238,7 +300,7 @@ export function toPublicFundProjection(
   }
 
   return fundFacts(fund, worker.name, (value) =>
-    words(owner.legal_name).length > 0 &&
+    readingsOf(owner.legal_name).length > 0 &&
     !leaksLegalName(value, owner.legal_name, worker.name)
       ? value
       : null,

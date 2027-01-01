@@ -9,6 +9,7 @@ import { LOCKED_ROOM_FIELDS } from "../../../packages/lib/locked-room";
 import {
   LOCKED_ROOM_READ_ALLOWLIST,
   LOCKED_ROOM_WORKER_FIELDS,
+  OTHER_LEGAL_NAME_FILES,
   collectPublicationFirewallViolations,
   collectPublicationFirewallViolationsFromSource,
   isPublicEgressPath,
@@ -127,6 +128,89 @@ describe("the locked room", () => {
     expect(violations[0]).toContain(FILE);
   });
 
+  const reached = (helper: string) =>
+    z.array(z.string()).parse(
+      collectPublicationFirewallViolations(
+        new Map([
+          [FILE, 'import { show } from "../../shared/one";\nshow(party);'],
+          ["packages/api/src/shared/one.ts", helper],
+        ]),
+      ),
+    );
+
+  it.each([
+    [
+      'export const show = (p) => p.security_level === "restricted";',
+      "inline-safety-check",
+    ],
+    ["export const show = (p) => !p.doNotPublish;", "inline-safety-check"],
+    [
+      'import { isIdentityProtected } from "../projection/security-level"; export const show = (p) => isIdentityProtected(p.level);',
+      "inline-safety-check",
+    ],
+    [
+      'export const show = () => db.from("parties").select("*");',
+      "inline-safety-check",
+    ],
+    ["export const show = (p) => p.real_country;", "locked-room-field"],
+    ["export const show = (p) => p.worker_legal_name;", "locked-room-field"],
+    ["export const show = (p) => p.legal_name;", "locked-room-field"],
+  ])("refuses the imported helper %s", (helper, rule) => {
+    const violations = reached(helper);
+    expect(violations.join("\n")).toContain(`[${rule}]`);
+    expect(violations[0]).toContain("packages/api/src/shared/one.ts:1");
+    expect(violations[0]).toContain(FILE);
+  });
+
+  it("lets a helper read every column of a table that holds no safety fact", () => {
+    expect(
+      reached('export const show = () => db.from("gifts").select("*");'),
+    ).toEqual([]);
+  });
+
+  it("does not hold the firewall's own folder to its rules", () => {
+    const file = "packages/api/src/projection/extra.ts";
+
+    expect(
+      collectPublicationFirewallViolations(
+        new Map([
+          [FILE, 'import { show } from "../../projection/extra";'],
+          [file, "export const show = (p) => p.security_level;"],
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it("exempts a legal name that is not a worker's in the named files alone", () => {
+    const page = "apps/donor/app/(public)/page.tsx";
+
+    const fieldsIn = (file: string, source: string) =>
+      z
+        .array(z.string())
+        .parse(
+          collectPublicationFirewallViolations(
+            new Map([
+              [
+                page,
+                `import "${file.replace("apps/donor/", "@/").replace("packages/", "@asym/")}";`,
+              ],
+              [file, source],
+            ]),
+          ),
+        )
+        .filter((message) => message.includes("[locked-room-field]"));
+
+    for (const file of Object.keys(OTHER_LEGAL_NAME_FILES)) {
+      expect(readFileSync(file, "utf-8")).toMatch(/legal_?name/i);
+      expect(fieldsIn(file, "const a = p.legalName;")).toEqual([]);
+      expect(fieldsIn(file, "const a = p.realCountry;")).toHaveLength(1);
+    }
+
+    expect(
+      fieldsIn("packages/database/other.ts", "const a = p.legalName;"),
+    ).toHaveLength(1);
+  });
+
   it("exempts only the list of field names that telemetry filters", () => {
     expect(LOCKED_ROOM_READ_ALLOWLIST).toEqual(["packages/lib/locked-room.ts"]);
     expect(readFileSync("packages/lib/locked-room.ts", "utf-8")).not.toMatch(
@@ -210,6 +294,86 @@ describe("inline safety checks", () => {
     ).toEqual([]);
   });
 
+  it.each([
+    'client.from("parties").select("id, lvl:security_level");',
+    'client.from("parties").select("id, dnp:do_not_publish");',
+    'client.from("parties").select(`id, lvl : "security_level"::text`);',
+    'const columns = "lvl:security_level"; client.from("parties").select(columns);',
+    "sql`select p.security_level as lvl from public.parties p`;",
+    'client.from("parties").select("*");',
+    'client.from("parties").select("*, tenants(id)");',
+    'client.from("missionaries").select("id, party:parties(*)");',
+    'client.from("parties").select();',
+    'const k = "security_level"; const { [k]: x } = row;',
+    'const k = "do_not_publish"; function f({ [k]: x }) { return x; }',
+    'const { ["security_level"]: x } = row;',
+    'const k = "do_not_publish"; const a = row[k];',
+    'function a() { const k = "security_level"; return row[k]; }\nfunction b() { const k = "id"; return row[k]; }',
+    'let x; const k = "security_level"; ({ [k]: x } = row);',
+    "let x; [{ security_level: x }] = rows;",
+  ])("refuses the indirect read %s", (source) => {
+    expect(lint(source).join("\n")).toContain("[inline-safety-check]");
+  });
+
+  it("allows counting and selecting named columns", () => {
+    expect(
+      lint(
+        [
+          'client.from("gifts").select("fund:funds(id, name), security_level");',
+          "input.current.select();",
+          'const k = "id"; const { [k]: x } = row;',
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    'import { isIdentityProtected } from "../../projection/security-level";',
+    'import { isIdentityProtected as hide } from "../../projection";',
+    'import { securityLevelRank } from "@asym/api/projection";',
+    'import * as levels from "../../projection/security-level";',
+    'import * as projection from "../../projection";\nprojection.strictestSecurityLevel(level);',
+    'export * from "../../projection/security-level";',
+    'const levels = await import("../../projection/security-level");',
+  ])("refuses the level helper taken by %s", (source) => {
+    expect(lint(source).join("\n")).toContain("[inline-safety-check]");
+  });
+
+  it("allows a type taken from the level module", () => {
+    expect(
+      lint(
+        'import type { SecurityLevel } from "../../projection/security-level";',
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "function show(toPublicProjection, party) { return toPublicProjection({ security_level: party.security_level }); }",
+    "function show(party) { const toPublicProjection = (row) => row; return toPublicProjection({ security_level: party.security_level }); }",
+    "const show = ({ toPublicProjection }) => toPublicProjection(party);",
+    "{ function toPublicProjection(row) { return row; } toPublicProjection(party); }",
+  ])("refuses a local stand-in for the firewall: %s", (source) => {
+    expect(lint(`${FIREWALL}${source}`).join("\n")).toContain(
+      "[inline-safety-check]",
+    );
+  });
+
+  it("still accepts the real firewall beside an unrelated scope", () => {
+    expect(
+      lint(
+        `${FIREWALL}const show = (party) => toPublicProjection({ security_level: party.security_level });`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("accepts the leak assertion, whose own name holds a locked field", () => {
+    expect(
+      lint(
+        'import { assertNoRestrictedLegalNameLeak } from "../../projection/public-firewall";\nassertNoRestrictedLegalNameLeak(party, [slug]);',
+      ),
+    ).toEqual([]);
+  });
+
   it("does not let the firewall call hide a check", () => {
     expect(
       lint(
@@ -224,7 +388,7 @@ describe("inline safety checks", () => {
 
     expect(
       lint(`const toPublicProjection = (facts) => facts;\n${call}`),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       lint(`import { toPublicProjection } from "./mine";\n${call}`),
     ).toHaveLength(1);

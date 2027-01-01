@@ -150,7 +150,7 @@ function bindingChecker(source) {
   return ts.createProgram([source.fileName], options, host).getTypeChecker();
 }
 
-function bindingsOf(source) {
+export function bindingsOf(source) {
   let checker;
 
   return (node) => {
@@ -594,7 +594,7 @@ function isReference(node) {
   );
 }
 
-function isConstant(node) {
+export function isConstant(node) {
   return (
     node &&
     ts.isVariableDeclaration(node) &&
