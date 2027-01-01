@@ -26,16 +26,6 @@ const ANSWER = {
       name: "Hope Missions",
       slug: "hope-missions",
       status: "suspended",
-      history: [
-        {
-          id: "00000000-0000-4000-8000-0000000000e1",
-          from: "active",
-          to: "suspended",
-          reason: "Billing hold",
-          changedBy: OP_USER,
-          changedAt: "2026-12-09T10:00:00.123456+00:00",
-        },
-      ],
     },
   ],
   more: false,
@@ -207,6 +197,37 @@ describe("AL-2683 WP10 FR-84: the operators' list of organizations", () => {
     expect(response.status).toBe(status);
     expect(JSON.parse(text)).toMatchObject({ code: expected });
     expect(text).not.toContain("private detail");
+  });
+
+  it("never passes on audit details, even if the database answers them", async () => {
+    answers({
+      list: {
+        data: {
+          ...ANSWER,
+          organizations: [
+            {
+              ...ANSWER.organizations[0],
+              history: [
+                {
+                  id: "00000000-0000-4000-8000-0000000000e1",
+                  from: "active",
+                  to: "suspended",
+                  reason: "Billing hold",
+                  changedBy: OP_USER,
+                  changedAt: "2026-12-09T10:00:00.123456+00:00",
+                },
+              ],
+            },
+          ],
+        },
+        error: null,
+      },
+    });
+
+    const response = await list();
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(ANSWER);
   });
 
   it("answers an error, never a partial list, when the database answers a status Core does not know", async () => {

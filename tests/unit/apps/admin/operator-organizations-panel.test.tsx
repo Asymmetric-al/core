@@ -29,7 +29,6 @@ interface Row {
   name: string;
   slug: string;
   status: Status;
-  history: object[];
 }
 
 const read = vi.fn<(search: string) => Response | Promise<Response>>();
@@ -40,7 +39,7 @@ const write =
 const checkSession = vi.fn<() => void>();
 
 function row(id: string, name: string, slug: string, status: Status): Row {
-  return { id, name, slug, status, history: [] };
+  return { id, name, slug, status };
 }
 
 function rows(...organizations: Row[]) {
@@ -190,33 +189,33 @@ describe("AL-2683 WP10 FR-84: the operators' organizations", () => {
     expect(read).toHaveBeenLastCalledWith("hope");
   });
 
-  it("lists the recorded status changes of an organization", async () => {
-    read.mockResolvedValue(
-      rows({
-        ...hope("suspended"),
-        history: [
-          {
-            id: "00000000-0000-4000-8000-0000000000e1",
-            from: "active",
-            to: "suspended",
-            reason: "Billing hold",
-            changedBy: OPERATOR,
-            changedAt: "2026-12-09T10:00:00+00:00",
-          },
-        ],
-      }),
-    );
+  it("shows no status history, reason or actor, even if an answer carries them", async () => {
+    const withHistory = {
+      ...hope("suspended"),
+      history: [
+        {
+          id: "00000000-0000-4000-8000-0000000000e1",
+          from: "active",
+          to: "suspended",
+          reason: "Billing hold",
+          changedBy: OPERATOR,
+          changedAt: "2026-12-09T10:00:00+00:00",
+        },
+      ],
+    };
+
+    read.mockResolvedValue(rows(withHistory));
     show();
 
-    const trigger = await screen.findByRole("button", {
-      name: "Status history of Hope Missions",
-    });
+    const shown = await item("Hope Missions");
 
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    await screen.findByText("Active to Suspended");
-    expect(screen.getByText("Billing hold")).toBeTruthy();
+    expect(
+      within(shown)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Reactivate", "Close"]);
+    expect(shown.textContent).not.toContain("Billing hold");
+    expect(shown.textContent).not.toContain(OPERATOR);
   });
 
   it("suspends with a reason after saying what stops and what does not, then reads the status again", async () => {

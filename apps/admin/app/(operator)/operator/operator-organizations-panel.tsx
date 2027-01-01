@@ -5,7 +5,6 @@ import type {
   OperatorOrganization,
   OrganizationStatus,
   OrganizationStatusAnswer,
-  OrganizationStatusChange,
 } from "@asym/api/operator/tenant-answers";
 import {
   Alert,
@@ -21,11 +20,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@asym/ui/components/shadcn/collapsible";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
@@ -39,7 +33,6 @@ import {
 } from "./operator-organizations-api";
 import { OrganizationStatusDialog } from "./organization-status-dialog";
 import type { StatusChange } from "./organization-status-dialog";
-import { recordedAt } from "./recorded-at";
 import { SessionRefusedAlert } from "./session-refused-alert";
 
 import {
@@ -77,43 +70,6 @@ const STATUSES = {
     changes: readonly { status: OrganizationStatus; label: string }[];
   }
 >;
-
-function StatusHistory({
-  name,
-  history,
-}: {
-  name: string;
-  history: OrganizationStatusChange[];
-}) {
-  return (
-    <Collapsible className="flex flex-col items-start gap-2">
-      <CollapsibleTrigger
-        aria-label={`Status history of ${name}`}
-        render={<Button type="button" variant="ghost" size="sm" />}
-      >
-        Status history
-      </CollapsibleTrigger>
-      <CollapsibleContent className="w-full">
-        <ol className="flex flex-col gap-3 border-l pl-3 text-sm">
-          {history.map((change) => (
-            <li key={change.id} className="flex flex-col gap-0.5">
-              <span className="font-medium">
-                {STATUSES[change.from].label} to {STATUSES[change.to].label}
-              </span>
-              <span className="wrap-anywhere">{change.reason}</span>
-              <span className="text-xs wrap-anywhere text-muted-foreground">
-                <time dateTime={change.changedAt}>
-                  {recordedAt(change.changedAt)}
-                </time>
-                {change.changedBy ? ` · ${change.changedBy}` : null}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
 
 function OrganizationRow({
   organization,
@@ -170,12 +126,6 @@ function OrganizationRow({
             </Button>
           ))}
         </div>
-      ) : null}
-      {organization.history.length > 0 ? (
-        <StatusHistory
-          name={organization.name}
-          history={organization.history}
-        />
       ) : null}
     </li>
   );

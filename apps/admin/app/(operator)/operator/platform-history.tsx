@@ -20,8 +20,6 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { recordedAt } from "./recorded-at";
-
 import type {
   PlatformHistory,
   PlatformHistoryRow,
@@ -55,6 +53,17 @@ function loadedAnnouncement(view: View): string {
   }
 
   return `History loaded: ${count} ${count === 1 ? "change" : "changes"}.`;
+}
+
+function recordedAt(createdAt: string): string {
+  const date = new Date(createdAt);
+
+  return Number.isNaN(date.getTime())
+    ? createdAt
+    : new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date);
 }
 
 function HistoryItem({ row }: { row: PlatformHistoryRow }) {

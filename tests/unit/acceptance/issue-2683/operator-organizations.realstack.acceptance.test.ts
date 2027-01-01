@@ -30,7 +30,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2683 WP10 FR-84: the operators' list of organizations and their status changes (real stack)",
+  "AL-2683 WP10 FR-84: the operators' list of organizations and their status (real stack)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
     let id = fixtureIds();
@@ -115,14 +115,12 @@ describe.skipIf(!ADMIN_URL)(
             name: "acc2683 100% Alpha_One",
             slug: `acc2683-alpha-${id.TA}`,
             status: "active",
-            history: [],
           },
           {
             id: id.TB,
             name: "acc2683 Bravo",
             slug: `acc2683-bravo-${id.TB}`,
             status: "active",
-            history: [],
           },
         ]);
 
@@ -136,46 +134,53 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("gives each organization only its own status changes, newest first, at most five, and no other audit row", () =>
+    it("returns only the ID, name, slug and status, and nothing from the audit log, when status changes are recorded", () =>
       tx(async () => {
-        await db.query(
-          `insert into public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details, created_at)
-           select $1::uuid, $2::uuid, 'tenant_status_changed', 'tenant', $1::text,
-                  jsonb_build_object('previous_status', 'active', 'new_status', 'suspended', 'reason', 'Change ' || n),
-                  '2026-12-01T00:00:00Z'::timestamptz + make_interval(mins => n)
-             from generate_series(1, 7) as n`,
-          [id.TA, id.UOP],
-        );
-        await db.query(
-          `insert into public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
-           values ($1::uuid, $2::uuid, 'settings_changed', 'tenant', $1::text, '{"reason":"Private to the organization"}')`,
-          [id.TA, id.UOP],
-        );
-        await setStatus("TB", "suspended", "Only in B");
+        await setStatus("TA", "suspended", "Private reason in A");
+        await setStatus("TB", "suspended", "Private reason in B");
 
-        const { organizations } = await read("acc2683");
-        const [alpha, bravo] = organizations;
-
-        expect(alpha?.history.map((change) => change.reason)).toEqual([
-          "Change 7",
-          "Change 6",
-          "Change 5",
-          "Change 4",
-          "Change 3",
-        ]);
-        expect(bravo?.history).toHaveLength(1);
-        expect(bravo?.history).toMatchObject([
-          {
-            from: "active",
-            to: "suspended",
-            reason: "Only in B",
-            changedBy: id.UOP,
-          },
-        ]);
-        expect(JSON.stringify(organizations)).not.toContain(
-          "Private to the organization",
+        const recorded = await db.query(
+          `select tenant_id from public.audit_logs
+            where action = 'tenant_status_changed' and tenant_id in ($1, $2) and user_id = $3`,
+          [id.TA, id.TB, id.UOP],
         );
+
+        expect(recorded.rows).toHaveLength(2);
+
+        const out = await list("acc2683");
+        expect([out.code, out.message]).toEqual([null, ""]);
+        expect(readRow(out.rows[0]).r).toEqual({
+          organizations: [
+            {
+              id: id.TA,
+              name: "acc2683 100% Alpha_One",
+              slug: `acc2683-alpha-${id.TA}`,
+              status: "suspended",
+            },
+            {
+              id: id.TB,
+              name: "acc2683 Bravo",
+              slug: `acc2683-bravo-${id.TB}`,
+              status: "suspended",
+            },
+          ],
+          more: false,
+        });
       }));
+
+    it("names no audit table in either function", async () => {
+      const { rows } = await db.query(
+        `select n.nspname as schema, p.prosrc ~* 'audit' as reads_audit
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where p.proname = 'operator_organizations'
+          order by 1`,
+      );
+
+      expect(rows).toEqual([
+        { schema: "platform", reads_audit: false },
+        { schema: "public", reads_audit: false },
+      ]);
+    });
 
     it("finds by part of the name or slug in any case, or by the whole ID, and treats % and _ as text", () =>
       tx(async () => {

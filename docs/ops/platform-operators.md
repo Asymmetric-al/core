@@ -272,9 +272,9 @@ It answers `201` with `{"url":"…"}`. Clear the console afterwards. Give the wh
 
 ### Change the status
 
-On the verified `/operator` page, find the organization under **Organizations** and select **Suspend**, **Reactivate** or **Close**. Each asks for a reason, and **Close** also for the organization's slug. The list shows at most 50 organizations, so search by name, slug or ID for the rest. **Status history** shows the five newest changes. When the answer to a change is lost, the organization is marked **Not confirmed** and cannot be changed again until its stored status has been read.
+On the verified `/operator` page, find the organization under **Organizations** and select **Suspend**, **Reactivate** or **Close**. Each asks for a reason, and **Close** also for the organization's slug. The list shows at most 50 organizations, so search by name, slug or ID for the rest. The list shows no past changes, reasons or actors: those are in the organization's audit log, which operator status alone does not open. When the answer to a change is lost, the organization is marked **Not confirmed** and cannot be changed again until its stored status has been read.
 
-The list needs migration `20270357366958`. Without it the screen says that the organizations couldn't be read, and the route below still works.
+The list needs migration `20270357366960`. Without it the screen says that the organizations couldn't be read, and the route below still works.
 
 Suspending, reactivating and closing are one command. From the verified `/operator` page, send this to `POST /api/operator/tenants/{tenantId}/status`:
 

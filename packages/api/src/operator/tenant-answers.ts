@@ -42,25 +42,11 @@ export const organizationStatusRefusalSchema = z.object({
   requestId: z.string(),
 });
 
-const organizationStatusChangeSchema = z.object({
-  id: z.guid(),
-  from: organizationStatusSchema,
-  to: organizationStatusSchema,
-  reason: z.string(),
-  changedBy: z.guid().nullable(),
-  changedAt: z.iso.datetime({ offset: true }),
-});
-
-export type OrganizationStatusChange = z.infer<
-  typeof organizationStatusChangeSchema
->;
-
 const operatorOrganizationSchema = z.object({
   id: z.guid(),
   name: z.string(),
   slug: z.string(),
   status: organizationStatusSchema,
-  history: z.array(organizationStatusChangeSchema),
 });
 
 export type OperatorOrganization = z.infer<typeof operatorOrganizationSchema>;
