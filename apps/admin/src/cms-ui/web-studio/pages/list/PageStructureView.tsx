@@ -1025,10 +1025,16 @@ export function PageStructureWorkspace() {
   }
 
   const { failureView, ...reload } = useLoadRetry({
-    error: sitePages.error ?? siteOrders.error,
+    error: sites.error ?? sitePages.error ?? siteOrders.error,
     loading: sites.isFetching || sitePages.isFetching || siteOrders.isFetching,
     onRetry: () =>
-      Promise.all([sites.refetch(), sitePages.refetch(), siteOrders.refetch()]),
+      sites.isError
+        ? sites.refetch()
+        : Promise.all([
+            sites.refetch(),
+            sitePages.refetch(),
+            siteOrders.refetch(),
+          ]),
     landing: () => structureRef.current,
     resetKey: activeSiteId,
   });
@@ -1280,40 +1286,6 @@ export function PageStructureWorkspace() {
     finish(refreshedPages.isError ? undefined : freshRoots);
   }
 
-  if (sites.isPending) {
-    return <StructureNotice loading>Loading page structure…</StructureNotice>;
-  }
-
-  if (sites.isError) {
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>Couldn’t load the page structure.</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                runDetached(sites.refetch());
-              }}
-            >
-              Try again
-            </Button>
-          </div>
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
-  if (siteList.length === 0) {
-    return (
-      <StructureNotice>
-        This organization has no website in Web Studio yet.
-      </StructureNotice>
-    );
-  }
-
   function renderStructure(content: ReactNode) {
     return (
       <div
@@ -1323,7 +1295,7 @@ export function PageStructureWorkspace() {
         tabIndex={-1}
         className="flex flex-col gap-4"
       >
-        {siteList.length > 1 && activeSiteId ? (
+        {!sites.isError && siteList.length > 1 && activeSiteId ? (
           <div className="flex flex-wrap items-center gap-2">
             <label
               htmlFor={siteSelectId}
@@ -1362,12 +1334,6 @@ export function PageStructureWorkspace() {
     );
   }
 
-  if (!reload.error && (sitePages.isPending || siteOrders.isPending)) {
-    return renderStructure(
-      <StructureNotice loading>Loading page structure…</StructureNotice>,
-    );
-  }
-
   if (reload.error) {
     return renderStructure(
       <div key="load-error" ref={failureView}>
@@ -1389,6 +1355,20 @@ export function PageStructureWorkspace() {
           </AlertDescription>
         </Alert>
       </div>,
+    );
+  }
+
+  if (sites.isSuccess && siteList.length === 0) {
+    return renderStructure(
+      <StructureNotice>
+        This organization has no website in Web Studio yet.
+      </StructureNotice>,
+    );
+  }
+
+  if (sites.isPending || sitePages.isPending || siteOrders.isPending) {
+    return renderStructure(
+      <StructureNotice loading>Loading page structure…</StructureNotice>,
     );
   }
 

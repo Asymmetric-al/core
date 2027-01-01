@@ -280,6 +280,27 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
+  it("hands the website retry to the structure when the website list recovers", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ sites: [] }));
+
+    await renderWorkspace(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    );
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    await screen.findByText(
+      "This organization has no website in Web Studio yet.",
+    );
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Page structure",
+      ),
+    );
+  });
+
   it("shows an empty state instead of loading forever when the organization has no websites", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { refetchOnMount: false, retry: false } },
