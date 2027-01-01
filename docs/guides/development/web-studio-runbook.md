@@ -257,11 +257,12 @@ cache, share, refresh, or removal result is guaranteed by this local proof.
 ### Content Library folders (D18)
 
 Ordinary **Pages** (`standard`) and **Articles** (`article`) can be organized
-into optional staff-only folders up to five levels deep plus derived
-**Unfiled**. Folders are strictly private to Web Studio: they never change
-`parentPage`, `slug`, navigation, publication status, page versions,
-`updated_at`, releases, release heads, or public output. Missionary and project
-pages stay outside folders.
+into optional staff-only folders plus derived **Unfiled**. The [capacity
+profile](../operations/website-capacity.md) sets `folder.depth`,
+`folder.nameCharacters` and `folder.moveItems`. Folders are private to Web
+Studio. They never change `parentPage`, `slug`, navigation, publication status,
+page versions, `updated_at`, releases, release heads, or public output.
+Missionary and project pages stay outside folders.
 
 - **Data model:** Two hidden `cms` tables (`cms.library_folders` and
   `cms.library_placements`), one append-only privacy-safe audit log
@@ -269,9 +270,9 @@ pages stay outside folders.
   folder labels), and `cms.save_receipts.result` for idempotent command replay.
   Payload’s built-in folder feature stays disabled in `4.0.0-beta.9`.
 - **Command boundary:** Every create, rename, folder move, item/bulk move
-  (1–100 items, all-or-none), removal preview, and safe removal runs through
-  `GET`/`POST /web-studio/api/web-studio/folders` inside one serialized
-  PostgreSQL transaction (`pg_advisory_xact_lock` per tenant and site) using
+  (up to `folder.moveItems` items, all-or-none), removal preview, and safe
+  removal runs through `GET`/`POST /web-studio/api/web-studio/folders` inside
+  one serialized PostgreSQL transaction (`pg_advisory_xact_lock` per tenant and site) using
   `overrideAccess: false` and `overrideLock: false`. Direct REST or Local API
   writes against `library-folders` or `library-placements` are refused.
 - **Selected website:** Folders show and change the website chosen in Web
@@ -279,7 +280,7 @@ pages stay outside folders.
   before anything is read. A folder address of another website answers like one
   that does not exist, and the list shows all pages of the selected website.
   Switching website loads the page again without the open folder.
-- **Many rows, one statement:** Moving 1–100 pages, and emptying a folder
+- **Many rows, one statement:** Moving a group of pages, and emptying a folder
   before it is removed (its pages and its subfolders), each take one SQL
   statement in `service-port.ts`, whatever the number of rows. Only one save
   runs at a time per server, so one write per page would hold up everybody

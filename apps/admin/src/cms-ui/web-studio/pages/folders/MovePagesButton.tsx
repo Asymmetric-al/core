@@ -38,7 +38,11 @@ export function MovePagesButton() {
       variant="outline"
       size="sm"
       disabled={tooMany}
-      title={tooMany ? "Select up to 100 items to move at once." : undefined}
+      title={
+        tooMany
+          ? `Select up to ${MAX_BULK_MOVE_ITEMS} items to move at once.`
+          : undefined
+      }
       onClick={(event) =>
         begin(
           {

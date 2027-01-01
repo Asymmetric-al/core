@@ -1,21 +1,14 @@
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import type { BudgetName } from "@asym/lib/cms/capacity-profile";
-import { onTestFinished, vi } from "vitest";
+import { onTestFinished } from "vitest";
 
-export async function loadWithLimits<Loaded>(
-  limits: [BudgetName, number][],
-  load: () => Promise<Loaded>,
-) {
-  vi.resetModules();
+export { loadWithLimits } from "../../packages/api/tests/fixtures/cms-capacity";
+
+export function setLimitForTest(name: BudgetName, limit: number) {
+  const budget = CAPACITY_PROFILE.budgets[name];
+  const original = budget.limit;
+  Object.assign(budget, { limit });
   onTestFinished(() => {
-    vi.resetModules();
+    Object.assign(budget, { limit: original });
   });
-
-  const { CAPACITY_PROFILE: profile } =
-    await import("@asym/lib/cms/capacity-profile");
-
-  for (const [name, limit] of limits) {
-    Object.assign(profile.budgets[name], { limit });
-  }
-
-  return await load();
 }

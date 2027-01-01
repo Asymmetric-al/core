@@ -270,7 +270,7 @@ export type EditedDocument = {
 };
 
 const LEFT_EDITOR = "left-editor:";
-const LEFT_EDITOR_KEPT_MS = 15 * 60_000;
+const LEFT_EDITOR_KEPT_MS = budgetLimit("save.departureMinutes") * 60_000;
 
 function leftEditorKey(
   user: NonNullable<PayloadRequest["user"]>,

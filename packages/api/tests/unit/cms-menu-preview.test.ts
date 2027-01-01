@@ -1,4 +1,5 @@
 import type { Json } from "@asym/database/types";
+import { loadWithLimits } from "../fixtures/cms-capacity";
 import { expect, test } from "vitest";
 import { z } from "zod";
 
@@ -159,4 +160,22 @@ test("asks nothing about a menu that cannot be sent", async () => {
     readMenuPreview(client, { ...primary, body: undefined }),
   ).resolves.toBeNull();
   expect(calls).toEqual([]);
+});
+
+test("stops an oversized preview before sending it and counts UTF-8 bytes", async () => {
+  const { readMenuPreview: preview } = await loadWithLimits(
+    [["menu.previewBytes", 25]],
+    () => import("../../src/cms/publish/menu-preview"),
+  );
+
+  const { calls, client } = answering(answer);
+
+  const read = (label: string) =>
+    preview(client, { ...primary, body: { items: [], label } });
+
+  await expect(read("é")).resolves.toMatchObject({
+    siteName: "Harbor Light Mission",
+  });
+  await expect(read("éa")).resolves.toBeNull();
+  expect(calls).toHaveLength(1);
 });

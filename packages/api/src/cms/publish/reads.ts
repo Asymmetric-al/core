@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
 import type { Database, Json } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -297,17 +298,23 @@ export async function readSitePageLinks(
     parentId?: string;
   },
 ) {
+  const batchSize = budgetLimit("publish.linkPaths");
+
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
+    throw new Error("Could not check the page addresses. Try again.");
+  }
+
   const paths = [...new Set(input.paths)];
   const links: Record<string, string> = {};
   const redirects = new Map<string, "repair" | "replacement">();
   const returning = new Map<string, "page" | "repair">();
   let unchangedParent = true;
 
-  for (let start = 0; start < Math.max(1, paths.length); start += 500) {
+  for (let start = 0; start < Math.max(1, paths.length); start += batchSize) {
     const { data, error } = await client.rpc("web_studio_page_links", {
       p_tenant_id: input.tenantId,
       p_site_id: input.siteId,
-      p_paths: paths.slice(start, start + 500),
+      p_paths: paths.slice(start, start + batchSize),
       p_page_doc_id: input.pageId,
       p_parent_page_id: input.parentId,
     });
@@ -486,6 +493,10 @@ export async function readLinksToPage(
   client: PublishReadClient,
   input: { tenantId: string; siteId: string; pageId: string; hrefs: string[] },
 ): Promise<ReadonlySet<string> | null> {
+  if (input.hrefs.length > budgetLimit("menu.typedLinks")) {
+    return null;
+  }
+
   const answer = draftLinksAnswer.safeParse(
     await client.rpc("web_studio_links_to_page", {
       p_tenant_id: input.tenantId,

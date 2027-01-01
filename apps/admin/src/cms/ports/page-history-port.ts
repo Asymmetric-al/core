@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
 import { z } from "zod";
 
@@ -103,11 +104,20 @@ const ordinaryVersions = `from cms._pages_v v where v.parent_id=$1 and v.version
         and not (v.id = any(array(select jsonb_array_elements_text($4::jsonb)::uuid)))
         and not exists (
           select from cms.page_checkpoints c where c.version_id=v.id
-            and c.cause in ('taken_over','conflict') and c.created_at >= now()-interval '30 days'
+            and c.cause in ('taken_over','conflict') and c.created_at >= now()-make_interval(days => $5)
         )`;
 
+const pruningLimit = z
+  .int()
+  .positive("Page history cleanup needs a positive limit.");
+
 function pruningArgs(scope: PageScope, protectedVersions: ReadonlySet<string>) {
-  return [...scopeArgs(scope), JSON.stringify([...protectedVersions])];
+  return [
+    ...scopeArgs(scope),
+    JSON.stringify([...protectedVersions]),
+    pruningLimit.parse(budgetLimit("history.checkpointDays")),
+    pruningLimit.parse(budgetLimit("history.pruneAbove")),
+  ];
 }
 
 export async function needsPruning(
@@ -116,7 +126,7 @@ export async function needsPruning(
   protectedVersions: ReadonlySet<string> = new Set(),
 ) {
   const result = await pool.query(
-    `select v.id ${ordinaryVersions} and v.autosave is not true offset 120 limit 1`,
+    `select v.id ${ordinaryVersions} and v.autosave is not true offset $6 limit 1`,
     pruningArgs(scope, protectedVersions),
   );
 
@@ -137,12 +147,16 @@ export async function prunePageHistory(
         select id,hidden, row_number() over(partition by hidden order by updated_at desc,id desc) as position
         from ordinary
       ) ranked
-      where (hidden or position>100) and exists(select from ordinary where not hidden offset 120)
-      order by hidden,position desc limit 200
+      where (hidden or position>$7) and exists(select from ordinary where not hidden offset $6)
+      order by hidden,position desc limit $8
     )
     delete from cms._pages_v v using discard d where v.id=d.id and v.parent_id=$1
       and v.version_tenant=$2 and v.version_site_id=$3 and v.latest is not true`,
-    pruningArgs(scope, protectedVersions),
+    [
+      ...pruningArgs(scope, protectedVersions),
+      pruningLimit.parse(budgetLimit("history.keepVersions")),
+      pruningLimit.parse(budgetLimit("history.batchRows")),
+    ],
   );
 }
 

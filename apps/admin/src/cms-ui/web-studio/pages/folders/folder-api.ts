@@ -3,6 +3,7 @@ import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
 import {
+  MAX_BULK_MOVE_ITEMS,
   MAX_FOLDER_DEPTH,
   normalizeFolderName,
 } from "../../../../cms/folders/name-rules";
@@ -314,8 +315,6 @@ export function eligibleParentOptions(
   });
 }
 
-const PAGES_PER_REQUEST = 100;
-
 const REFUSALS = new Map([
   [
     401,
@@ -377,6 +376,11 @@ function refusedAs(
   });
 }
 
+const unavailable = {
+  code: "unavailable",
+  error: "Folders are unavailable right now.",
+};
+
 async function requestFoldersState({
   apiRoute,
   siteId,
@@ -388,11 +392,6 @@ async function requestFoldersState({
   pageIds: readonly string[];
   signal?: AbortSignal;
 }): Promise<{ ok: true; data: FoldersStateResponse } | FolderCommandFailure> {
-  const unavailable = {
-    code: "unavailable",
-    error: "Folders are unavailable right now.",
-  };
-
   const params = new URLSearchParams();
 
   if (siteId) {
@@ -436,15 +435,19 @@ export async function fetchFoldersState({
   pageIds?: readonly string[];
   signal?: AbortSignal;
 }): Promise<{ ok: true; data: FoldersStateResponse } | FolderCommandFailure> {
-  const parts = Math.max(1, Math.ceil(pageIds.length / PAGES_PER_REQUEST));
+  if (!Number.isSafeInteger(MAX_BULK_MOVE_ITEMS) || MAX_BULK_MOVE_ITEMS < 1) {
+    return failed({ ...unavailable, status: 500 });
+  }
+
+  const parts = Math.max(1, Math.ceil(pageIds.length / MAX_BULK_MOVE_ITEMS));
 
   const answers = await Promise.all(
     Array.from({ length: parts }, (_, part) =>
       requestFoldersState({
         ...request,
         pageIds: pageIds.slice(
-          part * PAGES_PER_REQUEST,
-          (part + 1) * PAGES_PER_REQUEST,
+          part * MAX_BULK_MOVE_ITEMS,
+          (part + 1) * MAX_BULK_MOVE_ITEMS,
         ),
       }),
     ),
@@ -455,14 +458,7 @@ export async function fetchFoldersState({
   const [first] = states;
 
   if (failure || !first) {
-    return (
-      failure ??
-      failed({
-        status: 500,
-        code: "unavailable",
-        error: "Folders are unavailable right now.",
-      })
-    );
+    return failure ?? failed({ ...unavailable, status: 500 });
   }
 
   return {

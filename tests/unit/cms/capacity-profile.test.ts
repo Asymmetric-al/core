@@ -28,7 +28,7 @@ const root = path.resolve(import.meta.dirname, "../../..");
 const source = "packages/lib/cms/capacity-profile.ts";
 
 const FINGERPRINTS = new Map([
-  [1, "36f9653826ba8475adbaec1145df4699013733fa372521ad543dfc40b74b7249"],
+  [1, "7762053ebe407827a3359b4507f0f8c1574f3517138c54edf752868b2bbcb3ba"],
 ]);
 
 const names = Object.keys(CAPACITY_PROFILE.budgets).filter(

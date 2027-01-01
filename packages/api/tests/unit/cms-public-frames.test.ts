@@ -1,5 +1,6 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadWithLimits } from "../fixtures/cms-capacity";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { entryAt } from "../fixtures/defined";
 import {
@@ -522,4 +523,57 @@ describe("an update's text is plain paragraphs: no link, image or embed", () => 
       expect(plainUpdateParagraphs(content)).toEqual([]);
     },
   );
+});
+
+test("applies each public text limit independently and counts whole characters", async () => {
+  const { readPublicWorkerFrame: worker, readPublicProjectFrame: project } =
+    await loadWithLimits(
+      [
+        ["public.workerNameCharacters", 4],
+        ["public.taglineCharacters", 5],
+        ["public.updateTitleCharacters", 6],
+        ["public.projectNameCharacters", 7],
+        ["public.projectNoteCharacters", 8],
+      ],
+      () => import("../../src/cms/public/frames"),
+    );
+
+  const showWorker = (suffix: string) => {
+    state.answer.data = [
+      {
+        ...WORKER_ROW,
+        name: `Jo 🌱${suffix}`,
+        tagline: `Serve${suffix}`,
+        updates: [{ ...WORKER_ROW.updates[0], title: `Newest${suffix}` }],
+      },
+    ];
+
+    return worker(HOST, "/w-ok", R1);
+  };
+
+  await expect(showWorker("")).resolves.toMatchObject({
+    name: "Jo 🌱",
+    tagline: "Serve",
+    updates: [{ title: "Newest" }],
+  });
+  await expect(showWorker("!")).resolves.toMatchObject({
+    name: null,
+    tagline: null,
+    updates: [{ title: null }],
+  });
+
+  const showProject = (name: string, note: string) => {
+    state.answer.data = [{ ...PROJECT_ROW, name, public_note: note }];
+
+    return project(HOST, "/p-ok", R1);
+  };
+
+  await expect(showProject("Library", "New site")).resolves.toMatchObject({
+    name: "Library",
+    publicNote: "New site",
+  });
+  await expect(showProject("Library", "New site!")).resolves.toMatchObject({
+    publicNote: null,
+  });
+  await expect(showProject("Library!", "New site")).resolves.toBeNull();
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { loadWithLimits } from "../fixtures/cms-capacity";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   readPageReleases,
@@ -34,6 +35,7 @@ function historyClient({
   headId = live,
   failure = "",
   reads = [],
+  otherPublishedAt = new Date().toISOString(),
   staff = true,
 }: {
   savedAt?: string | null;
@@ -41,6 +43,7 @@ function historyClient({
   headId?: string;
   failure?: string;
   reads?: string[];
+  otherPublishedAt?: string;
   staff?: boolean;
 } = {}) {
   const page = {
@@ -87,7 +90,7 @@ function historyClient({
           ...release,
           id: randomUUID(),
           doc_version_id: otherVersion,
-          published_at: new Date().toISOString(),
+          published_at: otherPublishedAt,
         },
         {
           ...release,
@@ -167,6 +170,32 @@ describe("Publication labels for a saved page version", () => {
     });
   });
 
+  it("protects a calendar month of releases when the profile is lowered and always keeps the live version", async ({
+    onTestFinished,
+  }) => {
+    const { readPageReleases: read } = await loadWithLimits(
+      [["history.publishedMonths", 1]],
+      () => import("../../src/cms/publish/page-history"),
+    );
+
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(new Date("2026-03-15T12:00:00Z"));
+
+    const protectedAt = async (otherPublishedAt: string) =>
+      (await read(historyClient({ otherPublishedAt }), scope))
+        ?.protectedVersions;
+
+    await expect(protectedAt("2026-02-15T12:00:00Z")).resolves.toEqual(
+      new Set([version, otherVersion]),
+    );
+    await expect(protectedAt("2026-02-15T11:59:59Z")).resolves.toEqual(
+      new Set([version]),
+    );
+  });
+
   it("uses publication time only when an older release has no saved time", async () => {
     const result = defined(
       await history({ savedAt: null, releasedAt: earlier }),
@@ -195,6 +224,15 @@ describe("Publication labels for a saved page version", () => {
 });
 
 describe("History cleanup after a deliberate save", () => {
+  it("withholds cleanup when the published retention period is broken", async () => {
+    const { readPruningProtection: read } = await loadWithLimits(
+      [["history.publishedMonths", 0]],
+      () => import("../../src/cms/publish/page-history"),
+    );
+
+    await expect(read(historyClient(), scope, editor)).resolves.toBeNull();
+  });
+
   it("checks current staff access after reading every page of releases", async () => {
     const reads: string[] = [];
 

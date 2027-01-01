@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 
-import { validateFolderName } from "../../../../cms/folders/name-rules";
+import {
+  MAX_FOLDER_DEPTH,
+  validateFolderName,
+} from "../../../../cms/folders/name-rules";
 import {
   FolderFormDialog,
   FolderNameField,
@@ -80,7 +83,7 @@ export function CreateFolderDialog({
       <FolderParentField
         parents={parent.parents}
         value={parent.value}
-        description="Folders can nest up to 5 levels."
+        description={`Folders can nest up to ${MAX_FOLDER_DEPTH} levels.`}
         disabled={command.isSending}
         onChange={(next) => {
           setChosen(next);

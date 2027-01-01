@@ -44,6 +44,7 @@ import {
 } from "./remove-folder";
 import {
   MAX_BULK_MOVE_ITEMS,
+  MAX_FOLDER_DEPTH,
   canPlaceFolderUnder,
   findSiblingCollision,
   validateFolderName,
@@ -659,7 +660,7 @@ async function runFolderCommand(
                   status: 400,
                   body: {
                     code: placementCheck.code,
-                    error: "Folders can be at most five levels deep.",
+                    error: `Folders can be at most ${MAX_FOLDER_DEPTH} levels deep.`,
                   },
                 },
               };
@@ -964,8 +965,7 @@ async function runFolderCommand(
                   status: 400,
                   body: {
                     code: "max_depth",
-                    error:
-                      "This move would exceed the five-level folder limit.",
+                    error: `This move would exceed the ${MAX_FOLDER_DEPTH}-level folder limit.`,
                   },
                 },
               };

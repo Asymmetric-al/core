@@ -280,7 +280,10 @@ function updateOf(value: Json, position: number): PublicWorkerUpdate[] {
     return [
       {
         position,
-        title: shownText(update.data.title, 300),
+        title: shownText(
+          update.data.title,
+          budgetLimit("public.updateTitleCharacters"),
+        ),
         ...updateBody(update.data.content),
         createdAt: update.data.created_at,
         timeZone: update.data.time_zone ?? null,
@@ -349,8 +352,8 @@ export async function readPublicWorkerFrame(
     photoAssetId: isReleaseAssetId(row.photo_asset_id)
       ? row.photo_asset_id
       : null,
-    name: shownText(row.name, 160),
-    tagline: shownText(row.tagline, 300),
+    name: shownText(row.name, budgetLimit("public.workerNameCharacters")),
+    tagline: shownText(row.tagline, budgetLimit("public.taglineCharacters")),
     story: row.story === null ? [] : paragraphsOf(row.story),
     updates: row.updates.flatMap(updateOf),
   };
@@ -375,7 +378,7 @@ export async function readPublicProjectFrame(
     return null;
   }
 
-  const name = shownText(row.name, 160);
+  const name = shownText(row.name, budgetLimit("public.projectNameCharacters"));
 
   if (name === null) {
     return null;
@@ -384,6 +387,9 @@ export async function readPublicProjectFrame(
   return {
     fundId: row.fund_id,
     name,
-    publicNote: shownText(row.public_note, 500),
+    publicNote: shownText(
+      row.public_note,
+      budgetLimit("public.projectNoteCharacters"),
+    ),
   };
 }

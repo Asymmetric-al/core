@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { shownText } from "@asym/lib/cms/public-menu";
 import type { MenuPurpose, PublicMenuItem } from "@asym/lib/cms/public-menu";
 import { z } from "zod";
@@ -29,7 +30,11 @@ export async function readMenuPreview(
 } | null> {
   const body = z.json().safeParse(input.body);
 
-  if (!body.success) {
+  if (
+    !body.success ||
+    new TextEncoder().encode(JSON.stringify(body.data)).byteLength >
+      budgetLimit("menu.previewBytes")
+  ) {
     return null;
   }
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import { loadWithLimits } from "../../../fixtures/cms-capacity";
 import { readColumn, readText } from "../../../fixtures/pg-results";
 
 import type { CmsStack, Person } from "./cms-harness";
@@ -242,6 +243,56 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         by: null,
       }),
     );
+  });
+
+  it("uses the profile for both cleanup decisions, the checkpoint age and each deletion batch", async () => {
+    const { pageNeedsPruning, prunePageVersions } = await loadWithLimits(
+      [
+        ["history.pruneAbove", 4],
+        ["history.keepVersions", 2],
+        ["history.batchRows", 3],
+        ["history.checkpointDays", 7],
+      ],
+      () => import("../../../../apps/admin/src/cms/ports/service-port"),
+    );
+
+    const { id } = await s.page(tenant, site);
+    const scope = { pageId: id, tenantId: tenant, siteId: site };
+    await s.admin.query(
+      `insert into cms._pages_v (parent_id, version_tenant, version_site_id, version_title, updated_at)
+       select $1, $2, $3, 'Save ' || i, now() - i * interval '1 minute' from generate_series(1,9) i`,
+      [id, tenant, site],
+    );
+    await s.admin.query(
+      `insert into cms.page_checkpoints (tenant, page_id, version_id, actor, cause, created_at)
+       select version_tenant, parent_id, id, $2, 'conflict',
+         now() - case version_title when 'Save 9' then interval '6 days' else interval '8 days' end
+       from cms._pages_v where parent_id=$1 and version_title in ('Save 8', 'Save 9')`,
+      [id, ben.id],
+    );
+
+    const kept = async () => {
+      const { rows } = await s.admin.query<{ title: string }>(
+        "select version_title as title from cms._pages_v where parent_id=$1 and latest is not true order by version_title",
+        [id],
+      );
+
+      return rows.map(({ title }) => title);
+    };
+
+    await expect(pageNeedsPruning(s.payload, scope)).resolves.toBe(true);
+    await prunePageVersions(s.payload, scope, new Set());
+    await expect(kept()).resolves.toEqual([
+      "Save 1",
+      "Save 2",
+      "Save 3",
+      "Save 4",
+      "Save 5",
+      "Save 9",
+    ]);
+    await prunePageVersions(s.payload, scope, new Set());
+    await expect(kept()).resolves.toEqual(["Save 1", "Save 2", "Save 9"]);
+    await expect(pageNeedsPruning(s.payload, scope)).resolves.toBe(false);
   });
 
   it("counts ordinary history separately from protected saves and recent work", async () => {

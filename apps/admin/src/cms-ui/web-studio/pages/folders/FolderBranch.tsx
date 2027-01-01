@@ -58,7 +58,9 @@ function FolderMenu({
           disabled={isDeepest}
           onClick={() => start({ kind: "create", parentId: folder.id })}
         >
-          {isDeepest ? "New subfolder (5-level limit)" : "New subfolder"}
+          {isDeepest
+            ? `New subfolder (${MAX_FOLDER_DEPTH}-level limit)`
+            : "New subfolder"}
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => start({ kind: "rename", folderId: folder.id })}

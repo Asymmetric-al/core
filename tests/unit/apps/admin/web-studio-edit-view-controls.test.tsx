@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -530,4 +536,28 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
       ),
     ).toEqual(["42"]);
   });
+});
+
+test("Back recovers only the most recent texts allowed by the profile", async () => {
+  const { WebStudioSavedTexts, useSavedTexts } = await loadWithLimits(
+    [["save.cachedTexts", 2]],
+    () =>
+      import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-saved-texts"),
+  );
+
+  const { result } = renderHook(useSavedTexts, {
+    wrapper: WebStudioSavedTexts,
+  });
+
+  const text = { fields: {}, isSending: false, savedAt: null };
+
+  for (const id of ["first", "second", "third"]) {
+    result.current.remember(id, text);
+  }
+
+  expect(["first", "second", "third"].map(result.current.read)).toEqual([
+    null,
+    text,
+    text,
+  ]);
 });

@@ -36,7 +36,9 @@ import {
 const OPEN_LIMIT = budgetLimit("publish.openConfirmations");
 const MIGRATION = migration("_al1416_capacity_profile");
 
-const NUMBERS_IN_SQL: [BudgetName, string, RegExp, number?][] = [
+type SqlNumber = [BudgetName, string, RegExp, (number | "lookahead")?];
+
+const NUMBERS_IN_SQL: SqlNumber[] = [
   [
     "page.addressParts",
     "private.normalize_site_page_path",
@@ -56,6 +58,48 @@ const NUMBERS_IN_SQL: [BudgetName, string, RegExp, number?][] = [
     "menu.olderPrimaryItems",
     "public.web_studio_menu_preview",
     /\{items,(\d+)\}/,
+  ],
+  [
+    "menu.typedLinks",
+    "public.web_studio_links_to_page",
+    /cardinality\(p_hrefs\) > (\d+)/,
+  ],
+  [
+    "publish.linkPaths",
+    "public.web_studio_page_links",
+    /cardinality\(p_paths\)>(\d+)/,
+  ],
+  [
+    "address.targetRows",
+    "public.web_studio_address_targets",
+    /position<=(\d+)[\s\S]*count\(\*\)>\1\b/,
+  ],
+  [
+    "address.historyRows",
+    "public.web_studio_old_addresses",
+    /position<=(\d+)[\s\S]*count\(\*\)>\1\b/,
+  ],
+  [
+    "address.targetRows",
+    "public.web_studio_address_targets",
+    /LIMIT (\d+) OFFSET p_offset/,
+    "lookahead",
+  ],
+  [
+    "address.historyRows",
+    "public.web_studio_old_addresses",
+    /LIMIT (\d+) OFFSET p_offset/,
+    "lookahead",
+  ],
+  [
+    "address.searchCharacters",
+    "public.web_studio_address_targets",
+    /char_length\(p_search\)>(\d+)/,
+  ],
+  [
+    "menu.previewBytes",
+    "public.web_studio_menu_preview",
+    /octet_length\(p_body::text\) > (\d+)/,
   ],
   ["menu.groupLinks", "public.web_studio_menu_preview", /\.items\[(\d+)\]/],
   [
@@ -332,7 +376,10 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
 
       const found = pattern.exec(readText(readColumn(rows[0], "prosrc")));
 
-      expect(Number(found?.[1]) * factor).toBe(budgetLimit(name));
+      const value = Number(found?.[1]);
+      expect(factor === "lookahead" ? value - 1 : value * factor).toBe(
+        budgetLimit(name),
+      );
     },
   );
 

@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 import { readAllPages } from "../../shared/read-all-pages";
 
@@ -66,8 +67,11 @@ export async function readPageReleases(
   ]);
 
   const parsed = releaseRows.safeParse(releases);
+  const months = budgetLimit("history.publishedMonths");
 
   if (
+    !Number.isSafeInteger(months) ||
+    months < 1 ||
     head.error ||
     !parsed.success ||
     (head.data && !parsed.data.some((row) => row.id === head.data?.release_id))
@@ -78,7 +82,7 @@ export async function readPageReleases(
   const publishedThrough = new Map<string, number>();
   const protectedVersions = new Set<string>();
   const since = new Date();
-  since.setUTCFullYear(since.getUTCFullYear() - 1);
+  since.setUTCMonth(since.getUTCMonth() - months);
   let live: { id: string; savedAt: number } | null = null;
 
   for (const row of parsed.data) {

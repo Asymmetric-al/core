@@ -95,6 +95,7 @@ import {
   isReferenceId,
   isSortableField,
   LIST_DATE_OPTIONS,
+  listPageSizes,
   PRIMARY_COLUMN_SIZE,
   listDateValue,
   PAYLOAD_FALLBACK_SORT,
@@ -220,7 +221,6 @@ export type NativeCollectionGridProps = {
   listSlots?: NativeCollectionListSlots;
 };
 
-const PAGE_SIZES = [10, 25, 50, 100];
 const PANEL_BORDERS = 2;
 
 function isUpdaterFunction<T>(
@@ -955,9 +955,7 @@ function GroupGrid({
     },
   });
 
-  const sizes = PAGE_SIZES.includes(limit)
-    ? PAGE_SIZES
-    : [...PAGE_SIZES, limit].sort((a, b) => a - b);
+  const sizes = listPageSizes(limit);
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
@@ -1065,7 +1063,7 @@ function CollectionGrid({
 
   const pagination: PaginationState = {
     pageIndex: Math.max((data?.page ?? 1) - 1, 0),
-    pageSize: data?.limit ?? Number(query?.limit ?? PAGE_SIZES[0]),
+    pageSize: data?.limit ?? Number(query?.limit ?? listPageSizes()[0]),
   };
 
   // Cells also name the missionary or fund behind a reference ID.
@@ -1435,9 +1433,7 @@ function CollectionGrid({
     (column): column is Column => Boolean(column) && column !== secondaryColumn,
   );
 
-  const pageSizes = PAGE_SIZES.includes(pagination.pageSize)
-    ? PAGE_SIZES
-    : [...PAGE_SIZES, pagination.pageSize].sort((a, b) => a - b);
+  const pageSizes = listPageSizes(pagination.pageSize);
 
   const noun = title.toLowerCase();
 

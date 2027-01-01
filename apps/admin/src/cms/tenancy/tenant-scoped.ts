@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { APIError } from "payload";
 import { z } from "zod";
 
@@ -391,7 +392,7 @@ function guardLiveSiteHeadAfterDelete(
               true,
             ),
           ),
-        5000,
+        budgetLimit("publish.liveReadTime"),
       );
 
       deadline.signal.addEventListener("abort", () => clearTimeout(timer), {

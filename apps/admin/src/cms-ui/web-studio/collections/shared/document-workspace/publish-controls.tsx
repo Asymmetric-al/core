@@ -825,7 +825,7 @@ function ScopedPublishControls({
         offset: branchOffset,
         signal: AbortSignal.any([
           controller.signal,
-          AbortSignal.timeout(10_000),
+          AbortSignal.timeout(budgetLimit("publish.branchRequestTime")),
         ]),
       });
 
