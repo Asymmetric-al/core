@@ -227,10 +227,6 @@ export async function fulfilSitePublish(
   );
 
   if (rpcError) {
-    if (!EXPECTED_PUBLICATION_ERRORS.has(rpcError.code)) {
-      logApiError("cms.publish.fulfil", rpcError);
-    }
-
     if (rpcError.code === "42501" && rpcError.hint === "picture_not_allowed") {
       const reason = pictureReason.safeParse(rpcError.message);
 
@@ -347,6 +343,10 @@ export async function fulfilSitePublish(
 
     if (rpcError.code === "23505") {
       throw new ApiHttpError(409, "Publish conflict");
+    }
+
+    if (!EXPECTED_PUBLICATION_ERRORS.has(rpcError.code)) {
+      logApiError("cms.publish.fulfil", rpcError);
     }
 
     const busy = publicationBusyStatus(rpcError.code);

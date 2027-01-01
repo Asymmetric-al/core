@@ -285,6 +285,11 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       },
     })),
     {
+      code: "08006",
+      hint: null,
+      expected: { status: 503, code: "outcome_unknown" },
+    },
+    {
       code: "55006",
       hint: null,
       expected: { status: 409, code: "busy" },
@@ -338,9 +343,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
     async ({ code, hint, expected }) => {
       const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 
-      const quiet = ["40001", "55006", "40P01", "57014", "55P03"].includes(
-        code,
-      );
+      const unexpected = ["P0001", "42883", "08006"].includes(code);
 
       mocks.adminRpc.mockResolvedValueOnce({
         data: null,
@@ -368,7 +371,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       );
 
       logged.mockRestore();
-      expect(calls).toHaveLength(quiet ? 0 : 1);
+      expect(calls).toHaveLength(unexpected ? 1 : 0);
     },
   );
 
