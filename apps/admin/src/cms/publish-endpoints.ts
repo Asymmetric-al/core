@@ -36,7 +36,10 @@ import {
   ParentPageRequiredError,
   plannedPageAddress,
   publicationAddresses,
+  readDraftParent,
 } from "./publication-addresses";
+import { pageAddressFromParts } from "./page-address";
+import { idOf } from "./tenancy/reference-id";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
@@ -44,6 +47,7 @@ import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
+  PageAddressRefusalError,
   readLinkAddresses,
   serializeNavigationForPublish,
   serializePageForPublish,
@@ -1027,6 +1031,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 }
 
 type DraftLinkChecks = {
+  addressBlockingMessage?: string;
   parentBlockingMessage?: string;
   plannedPath?: string;
   missingPagePaths?: (string | null)[] | null;
@@ -1116,9 +1121,33 @@ async function readDraftChecks(
   try {
     plan = await plannedPageAddress(addressInput);
   } catch (error) {
-    return error instanceof ParentPageRequiredError
-      ? { parentBlockingMessage: error.message }
-      : { missingPagePaths: null };
+    if (error instanceof ParentPageRequiredError) {
+      return { parentBlockingMessage: error.message };
+    }
+
+    if (!(error instanceof PageAddressRefusalError)) {
+      return { missingPagePaths: null };
+    }
+
+    const parentId = idOf(saved.parentPage)?.toLowerCase();
+    let action = "Choose another address for this page.";
+
+    if (parentId && livePages) {
+      const parent = await readDraftParent(input, parentId).catch(() => null);
+      const above = idOf(parent?.parentPage)?.toLowerCase();
+      const prefix = above ? livePages.get(above) : undefined;
+
+      if (
+        isString(parent?.title) &&
+        isString(parent.slug) &&
+        (!above || prefix) &&
+        pageAddressFromParts(parent.slug, prefix) !== livePages.get(parentId)
+      ) {
+        action = `Publish “${parent.title}” first.`;
+      }
+    }
+
+    return { addressBlockingMessage: `${error.reason} ${action}` };
   }
 
   const plannedPath = plan.path;

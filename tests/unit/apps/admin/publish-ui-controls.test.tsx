@@ -3588,6 +3588,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     function livePageProps({
       onChanged = vi.fn<() => void>(),
       plannedPath = "/who-we-are",
+      addressBlockingMessage,
       orgDefaultReach = "listed",
       status = "live",
       addressChanging = true,
@@ -3595,6 +3596,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     }: {
       onChanged?: () => void;
       plannedPath?: string | null;
+      addressBlockingMessage?: string;
       orgDefaultReach?: "listed" | "link_only" | null;
       status?: "live" | "withdrawn";
       addressChanging?: boolean;
@@ -3612,7 +3614,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           navigationUpdatedAt={null}
           pageUpdatedAt="2026-12-01T07:00:00.000Z"
           modified={false}
-          headState={{
+          headState={releaseHeadPayload.parse({
+            addressBlockingMessage,
             siteHost: "hope.example",
             canPublish: true,
             orgDefaultReach,
@@ -3636,7 +3639,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
               updatedAt: "2026-12-01T07:00:00.000Z",
             },
             siteNavigations: [],
-          }}
+          })}
           onChanged={onChanged}
         />
       );
@@ -3836,6 +3839,25 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
               ],
       });
     }
+
+    it("shows a refused address without offering to check it again", async () => {
+      const message = "This web address is reserved. Publish “Giving” first.";
+
+      render(
+        livePageProps({ plannedPath: null, addressBlockingMessage: message }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      expect(dialog.getByText(message)).toBeTruthy();
+      expect(dialog.queryByText(/couldn’t check/)).toBeNull();
+      expect(
+        dialog.queryByRole("button", { name: /^(Try|Check) again$/ }),
+      ).toBeNull();
+      expect(
+        dialog.getByRole("button", { name: "Publish now" }),
+      ).toHaveProperty("disabled", true);
+    });
 
     it.each(["live", "withdrawn"] as const)(
       "checks the address again before publishing a %s page",

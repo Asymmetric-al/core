@@ -46,6 +46,7 @@ export type SiteNavigationSummary = {
 
 export type DocumentReleaseHeadPayload = {
   addressChanging?: boolean | undefined;
+  addressBlockingMessage?: string | undefined;
   parentBlockingMessage?: string | undefined;
   plannedPath?: string | undefined;
   oldLinksCanFollow?: boolean | undefined;
@@ -117,6 +118,7 @@ const siteNavigationValue = z.object({
 
 export const releaseHeadPayload = z.object({
   addressChanging: z.boolean().optional(),
+  addressBlockingMessage: z.string().min(1).optional(),
   parentBlockingMessage: z.string().min(1).optional(),
   plannedPath: z.string().min(1).optional().catch(undefined),
   oldLinksCanFollow: z.boolean().optional(),

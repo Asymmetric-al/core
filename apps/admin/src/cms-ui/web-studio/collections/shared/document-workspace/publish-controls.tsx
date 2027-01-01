@@ -601,8 +601,13 @@ function ScopedPublishControls({
   const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
   const hasPlannedAddress = Boolean(headState.plannedPath);
 
-  const parentBlocker =
+  const addressBlocker =
     docKind === "page" && !hasPlannedAddress
+      ? headState.addressBlockingMessage
+      : undefined;
+
+  const parentBlocker =
+    docKind === "page" && !hasPlannedAddress && !addressBlocker
       ? (headState.parentBlockingMessage ??
         parentBlockingMessage ??
         contextParentBlocker ??
@@ -613,6 +618,7 @@ function ScopedPublishControls({
     docKind === "page" &&
     headState.head !== null &&
     !hasPlannedAddress &&
+    !addressBlocker &&
     parentBlocker === null;
 
   const isAddressChangingLive =
@@ -693,6 +699,7 @@ function ScopedPublishControls({
   const { formSection } = headState;
 
   const missingTarget =
+    Boolean(addressBlocker) ||
     addressUnavailable ||
     formSection !== undefined ||
     parentBlocker !== null ||
@@ -1133,6 +1140,12 @@ function ScopedPublishControls({
                 }}
                 onRetry={() => setBranchRefreshKey((current) => current + 1)}
               />
+            ) : null}
+            {addressBlocker ? (
+              <Alert variant="destructive">
+                <AlertTitle>This page can’t be published yet</AlertTitle>
+                <AlertDescription>{addressBlocker}</AlertDescription>
+              </Alert>
             ) : null}
             {addressUnavailable ? (
               <Alert variant="destructive">

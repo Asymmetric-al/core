@@ -2303,6 +2303,47 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
   });
 
+  it.each([
+    [
+      "/give",
+      "giving",
+      "This web address is reserved. Publish “Giving” first.",
+    ],
+    [
+      "/give",
+      "give",
+      "This web address is reserved. Choose another address for this page.",
+    ],
+    [
+      "/a/b/c/d/e/f/g/h/i/give",
+      "give",
+      "This web address has too many parts. Publish “Giving” first.",
+    ],
+    [
+      `/${"a".repeat(80)}/${"b".repeat(80)}/${"c".repeat(34)}`,
+      "giving",
+      "This web address is too long. Publish “Giving” first.",
+    ],
+  ])(
+    "explains a refused address below %s with saved parent slug %s",
+    async (path, slug, message) => {
+      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path }]);
+      mocks.actorFind.mockImplementation(async (_req, { collection }) =>
+        collection === "pages"
+          ? [{ id: OTHER_PAGE, title: "Giving", slug, parentPage: null }]
+          : [],
+      );
+
+      const answer = await heads({
+        version: { ...draft([], "team"), parentPage: OTHER_PAGE },
+      });
+
+      expect(answer).toMatchObject({ addressBlockingMessage: message });
+      expect(answer).not.toHaveProperty("parentBlockingMessage");
+      expect(answer).not.toHaveProperty("plannedPath");
+    },
+  );
+
   it("distinguishes an unpublished parent from a failed address check", async () => {
     const version = { ...draft([], "team"), parentPage: OTHER_PAGE };
     mocks.actorFind.mockResolvedValue([{ id: OTHER_PAGE, title: "North" }]);
@@ -2312,6 +2353,7 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     mocks.livePages.mockReturnValue(null);
     const unknown = await heads({ version });
     expect(unknown).not.toHaveProperty("parentBlockingMessage");
+    expect(unknown).not.toHaveProperty("addressBlockingMessage");
     expect(unknown).not.toHaveProperty("plannedPath");
   });
 

@@ -130,6 +130,16 @@ function freezeSourceMaps(maps: MutableSourceMaps): ReferenceSourceMap {
   return { workers, funds };
 }
 
+export class PageAddressRefusalError extends Error {
+  readonly reason: string;
+
+  constructor(message: string, reason: string) {
+    super(message);
+    this.name = "PageAddressRefusalError";
+    this.reason = reason;
+  }
+}
+
 export function normalizeSitePagePath(
   rawSlug: JsonBodyValue,
   parentPath?: string,
@@ -160,13 +170,19 @@ export function normalizeSitePagePath(
     slug.length > 200 ||
     parts.some((part) => part.length > 80 || !SAFE_SLUG_RE.test(part))
   ) {
-    throw new Error(
+    throw new PageAddressRefusalError(
       "Choose a shorter address with at most 10 parts and 200 characters.",
+      parts.length > 10
+        ? "This web address has too many parts."
+        : "This web address is too long.",
     );
   }
 
   if (isReservedPublicPageSlug(slug) || hasReservedPagePrefix(slug)) {
-    throw new Error(`Page slug "${rawSlug}" is reserved.`);
+    throw new PageAddressRefusalError(
+      `Page slug "${rawSlug}" is reserved.`,
+      "This web address is reserved.",
+    );
   }
 
   return `/${slug}`;

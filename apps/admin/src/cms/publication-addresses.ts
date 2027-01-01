@@ -28,6 +28,22 @@ type AddressInput = {
   page?: JsonBodyObject | null;
 };
 
+export async function readDraftParent(
+  { req, find, siteId }: Pick<AddressInput, "req" | "find" | "siteId">,
+  parentId: string,
+) {
+  const [parent] = await find(req, {
+    collection: "pages",
+    draft: true,
+    limit: 1,
+    where: {
+      and: [{ site: { equals: siteId } }, { id: { equals: parentId } }],
+    },
+  });
+
+  return parent;
+}
+
 export async function plannedPageAddress({
   req,
   find,
@@ -63,14 +79,7 @@ export async function plannedPageAddress({
   }
 
   if (parentId && (!parentPath || parentPath === "/")) {
-    const [parent] = await find(req, {
-      collection: "pages",
-      draft: true,
-      limit: 1,
-      where: {
-        and: [{ site: { equals: siteId } }, { id: { equals: parentId } }],
-      },
-    });
+    const parent = await readDraftParent({ req, find, siteId }, parentId);
 
     throw new ParentPageRequiredError(
       isString(parent?.title)
