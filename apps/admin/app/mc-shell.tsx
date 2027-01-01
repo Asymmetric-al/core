@@ -73,7 +73,14 @@ import ProfileDropdown, {
 import type { ProfileDropdownMenuItem } from "@asym/ui/components/shadcn-studio/blocks/dropdown-profile";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
 import { cn } from "@asym/ui/lib/utils";
-import { ChevronRight, Info, Shield, UserRound, Users } from "lucide-react";
+import {
+  ChevronRight,
+  Info,
+  LockKeyhole,
+  Shield,
+  UserRound,
+  Users,
+} from "lucide-react";
 import { useState } from "react";
 
 import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
@@ -105,6 +112,12 @@ const ACCOUNT_MENU_ITEM: ProfileDropdownMenuItem = {
   icon: UserRound,
 };
 
+const IDENTITY_MENU_ITEM: ProfileDropdownMenuItem = {
+  label: "Worker identity access",
+  href: "/settings/security",
+  icon: LockKeyhole,
+};
+
 const ABOUT_MENU_ITEM: ProfileDropdownMenuItem = {
   label: "About",
   href: "/help/about",
@@ -121,7 +134,7 @@ function profileMenuItems(
   );
 
   if (!administration) {
-    return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+    return [ACCOUNT_MENU_ITEM, IDENTITY_MENU_ITEM, ABOUT_MENU_ITEM];
   }
 
   const staffDirectory = administration.items?.find(
@@ -130,6 +143,7 @@ function profileMenuItems(
 
   return [
     ACCOUNT_MENU_ITEM,
+    IDENTITY_MENU_ITEM,
     { label: "Administration", href: "/settings", icon: Shield },
     ...(staffDirectory
       ? [

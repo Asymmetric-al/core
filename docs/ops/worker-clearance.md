@@ -20,8 +20,8 @@ duration before approving. End a grant when the task ends. A membership that
 ends or stops being a staff assignment loses its grants. Restoring a membership
 does not restore those grants.
 
-Open **Settings → Security** to review requests and active grants across the
-organization. You need clearance for this view, even if you can manage members.
+Choose **Worker identity access** in your profile menu, or open **Settings →
+Security**, to review requests and active grants across the organization. You need clearance for this view, even if you can manage members.
 Check the safe worker label and record reference before deciding. A missing
 label does not give permission to look up the legal name. If there are more
 items than the queue shows, refresh it after completing the oldest items.
