@@ -70,6 +70,7 @@ CREATE FUNCTION private.branch_review_position(
 DECLARE
   saved record;
   changed boolean;
+  checked_at timestamptz := statement_timestamp();
   total integer := (p_branch->>'count')::integer;
 BEGIN
   IF p_ctx.tenant_id IS DISTINCT FROM nullif(current_setting('app.current_tenant_id',true),'')::uuid THEN
@@ -77,8 +78,9 @@ BEGIN
   END IF;
   SELECT digest,prepared,search,list_offset,expires_at INTO saved FROM private.site_branch_preparations
    WHERE tenant_id=p_ctx.tenant_id AND site_id=p_site_id AND locale='en' AND actor_id=p_ctx.actor_id
-     AND assignment_id=p_ctx.assignment_id AND page_id=p_page_doc_id AND used_at IS NULL;
-  changed := FOUND AND (saved.digest<>p_branch->>'digest' OR saved.expires_at<=clock_timestamp());
+     AND assignment_id=p_ctx.assignment_id AND page_id=p_page_doc_id AND used_at IS NULL
+     AND destination=p_branch->>'destination' AND (total>250 OR expires_at>checked_at);
+  changed := FOUND AND (saved.digest<>p_branch->>'digest' OR saved.expires_at<=checked_at);
   IF total<=250 OR total>2000 THEN
     RETURN CASE WHEN changed THEN '{"changed":true}' ELSE '{}' END::jsonb;
   END IF;
@@ -174,6 +176,13 @@ DECLARE
 BEGIN
   IF p_intent.tenant_id IS DISTINCT FROM nullif(current_setting('app.current_tenant_id',true),'')::uuid THEN
     RAISE EXCEPTION 'Website unavailable.' USING ERRCODE='42501';
+  END IF;
+  IF p_count<=250 THEN
+    DELETE FROM private.site_branch_preparations
+     WHERE tenant_id=p_intent.tenant_id AND site_id=p_intent.site_id AND locale=p_intent.locale
+       AND actor_id=p_intent.requested_by AND assignment_id=p_intent.assignment_id
+       AND page_id=p_intent.page_doc_id AND used_at IS NULL;
+    RETURN '[]'::jsonb;
   END IF;
   SELECT * INTO work FROM private.site_branch_preparations
    WHERE tenant_id=p_intent.tenant_id AND site_id=p_intent.site_id AND locale=p_intent.locale
@@ -344,6 +353,12 @@ BEGIN
   END IF;
   RETURN v_result;$new$),
     ('move_site_page_branch',
+     $old$  IF v_count=0 THEN$old$,
+     $new$  IF v_count<=250 AND v_base<>p_intent.page_path THEN
+    PERFORM private.take_site_branch(p_intent,v_count);
+  END IF;
+  IF v_count=0 THEN$new$),
+    ('move_site_page_branch',
      $old$  v_blockers text;$old$,
      $new$  v_blockers text;
   v_moved jsonb;
@@ -469,7 +484,8 @@ BEGIN
   v_position jsonb;$new$),
     ('review_site_page_branch',
      $old$  WITH checked AS MATERIALIZED ($old$,
-     $new$  v_position := private.branch_review_position(v_ctx,p_site_id,p_page_doc_id,v_branch);
+     $new$  v_position := private.branch_review_position(v_ctx,p_site_id,p_page_doc_id,
+    jsonb_build_object('destination',p_path,'count',v_branch->'count','digest',v_branch->'digest'));
   IF p_search IS NULL THEN
     p_search := coalesce(v_position->>'search','');
     p_offset := coalesce((v_position->>'offset')::integer,0);

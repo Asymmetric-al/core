@@ -35,7 +35,8 @@ BEGIN
      $old$WHEN (v_branch->>'picturesAllowed')::boolean IS NOT TRUE AND item->>'blocker' IS NULL AND EXISTS ($old$,
      $new$WHEN item->>'blocker' IS NULL AND EXISTS ($new$),
     ('review_site_page_branch',
-     $old$  v_position := private.branch_review_position(v_ctx,p_site_id,p_page_doc_id,v_branch);
+     $old$  v_position := private.branch_review_position(v_ctx,p_site_id,p_page_doc_id,
+    jsonb_build_object('destination',p_path,'count',v_branch->'count','digest',v_branch->'digest'));
   IF p_search IS NULL THEN
     p_search := coalesce(v_position->>'search','');
     p_offset := coalesce((v_position->>'offset')::integer,0);
@@ -143,6 +144,12 @@ BEGIN
     ('site_page_branch',
      $old$ORDER BY h.path LIMIT 2001$old$,
      $new$ORDER BY h.path LIMIT 1001$new$),
+    ('move_site_page_branch',
+     $old$  IF v_count<=250 AND v_base<>p_intent.page_path THEN
+    PERFORM private.take_site_branch(p_intent,v_count);
+  END IF;
+  IF v_count=0 THEN$old$,
+     $new$  IF v_count=0 THEN$new$),
     ('move_site_page_branch',
      $old$    FROM copies c;
   GET DIAGNOSTICS v_written = ROW_COUNT;

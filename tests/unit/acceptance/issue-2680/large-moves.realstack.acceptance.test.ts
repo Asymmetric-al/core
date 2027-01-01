@@ -53,6 +53,90 @@ async function step(
 }
 
 describe.skipIf(!ADMIN_URL)("Large page moves", () => {
+  it("starts at zero without a change notice for another destination", async () => {
+    await withFixture(async (f, [writer, , db]) => {
+      const root = await publishPage(db, f, "about");
+      await seedChildren(db, f, 251);
+
+      const { digest } = progress.parse(
+        await reviewBranch(db, f, root, "/work"),
+      );
+
+      await step(writer, f, root, digest, 0, "page", 100);
+      const next = await reviewBranch(db, f, root, "/next");
+      expect(next).toMatchObject({ prepared: 0, search: "", offset: 0 });
+      expect(next).not.toMatchObject({ changed: true });
+
+      await expect(reviewBranch(db, f, root, "/work")).resolves.toMatchObject({
+        prepared: 250,
+        search: "page",
+        offset: 100,
+      });
+    });
+  });
+
+  it("ignores expired work below the limit and clears only the publisher's preparation on a small move", async () => {
+    await withFixture(async (f, [writer, other, db]) => {
+      const root = await publishPage(db, f, "about");
+      await seedChildren(db, f, 251);
+
+      const { digest } = progress.parse(
+        await reviewBranch(db, f, root, "/work"),
+      );
+
+      const admin = {
+        ...f,
+        publisher: f.admin,
+        devAssignment: f.adminAssignment,
+      };
+
+      await step(writer, f, root, digest, 0);
+      await step(other, admin, root, digest, 0);
+
+      const last = await db.query(
+        "select doc_id,release_id from public.site_release_heads where site_id=$1 and path='/about/page-251'",
+        [f.site],
+      );
+
+      const child = z
+        .object({ doc_id: z.guid(), release_id: z.guid() })
+        .parse(last.rows[0]);
+
+      await beginAsUser(other, f.admin, f.tenant, f.adminAssignment);
+      await other.query(
+        "select public.withdraw_site_release($1,$2,'page',$3,'en','Season ended',$4)",
+        [f.tenant, f.site, child.doc_id, child.release_id],
+      );
+      await other.query("commit");
+
+      await db.query(
+        "update private.site_branch_preparations set expires_at=now() where site_id=$1 and actor_id=$2",
+        [f.site, f.admin],
+      );
+
+      const expired = await reviewBranch(db, admin, root, "/work");
+      expect(expired).toMatchObject({ count: 250 });
+      expect.soft(expired).not.toMatchObject({ changed: true });
+      const small = await reviewBranch(db, f, root, "/work");
+      expect(small).toMatchObject({ count: 250, changed: true });
+      const current = z.object({ digest: z.string() }).parse(small);
+      const move = await preparePage(writer, f, root, "work", current.digest);
+      await beginAsService(writer);
+      await fulfilQuery(writer, move);
+      await writer.query("commit");
+
+      const rows = await db.query(
+        "select actor_id from private.site_branch_preparations where site_id=$1 and used_at is null",
+        [f.site],
+      );
+
+      expect(rows.rows).toEqual([{ actor_id: f.admin }]);
+      await expect(
+        reviewBranch(db, f, root, "/work"),
+      ).resolves.not.toMatchObject({ changed: true });
+    });
+  });
+
   it.each([
     "published",
     "withdrawn",
