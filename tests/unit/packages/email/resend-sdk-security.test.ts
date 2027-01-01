@@ -154,6 +154,7 @@ describe("real Resend SDK security boundaries", () => {
       .mockResolvedValueOnce(
         Response.json(
           {
+            has_more: false,
             data: [
               {
                 id: "attachment_local",

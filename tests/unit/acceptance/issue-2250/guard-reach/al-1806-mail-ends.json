@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1806 (20270357366858): received mail comes to an end. The three helpers are postgres-owned invokers. private.mail_sender_is_readable reads no table. private.support_delivery_failed counts a failed delivery with the guard's rights over the stored message, its routing review and the private row of kept mail, all in the organization of its argument. private.support_place_inbound_mail runs inside tenant_guard.support_take_inbound_mail with the same rights and holds the locks across a failed delivery."
+  ],
+  "entries": [
+    "private.mail_sender_is_readable(text) EXECUTE",
+    "private.support_delivery_failed(uuid,uuid) EXECUTE",
+    "private.support_place_inbound_mail(uuid,uuid) EXECUTE"
+  ]
+}
