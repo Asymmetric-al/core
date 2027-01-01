@@ -452,4 +452,26 @@ describe("AL-2683: the files of one recovered organization", () => {
       { bucket: "gift-files", file: receipt, problem: "missing" },
     ]);
   });
+
+  it("does not silently skip an email-assets listing key with an uppercase tenant segment", async () => {
+    const world = await recovered();
+    const upperLogo = `email-assets/${A.toUpperCase()}/draft/Jane Donor.png`;
+    world.primary("email-assets").held.set(upperLogo, `upper logo of ${A}`);
+
+    const outcome = await world.verify(A);
+
+    expect(outcome.kinds).toContainEqual({
+      bucket: "email-assets",
+      label: "Email images",
+      expected: 2,
+      verified: 1,
+    });
+    expect(outcome.failures).toEqual([
+      {
+        bucket: "email-assets",
+        file: `sha256:${sha(upperLogo).slice(0, 16)}`,
+        problem: "not in the manifest",
+      },
+    ]);
+  });
 });

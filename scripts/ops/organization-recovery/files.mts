@@ -49,7 +49,10 @@ export interface FileFailure {
 }
 
 const organizationOf = (kind: CopiedKind, key: string) =>
-  kind.basis === "listing" ? kind.organizationOf(key) : key.split("/")[0];
+  (kind.basis === "listing"
+    ? kind.organizationOf(key)
+    : key.split("/")[0]
+  )?.toLowerCase();
 
 const isInside = (kind: CopiedKind, key: string, organization: string) =>
   organizationOf(kind, key) === organization &&
@@ -81,7 +84,7 @@ function listedFiles(kind: CopiedKind, snapshot: Snapshot, tenantId: string) {
 
   return [...(snapshot.objects.get(kind.bucket)?.keys() ?? [])].flatMap(
     (key): WantedFile[] =>
-      kind.organizationOf(key) === tenantId
+      organizationOf(kind, key) === tenantId
         ? [
             {
               bucket: kind.bucket,

@@ -75,7 +75,7 @@ const COMMANDS = {
 const isCommand = (value: string | undefined): value is keyof typeof COMMANDS =>
   value !== undefined && Object.hasOwn(COMMANDS, value);
 
-function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
+function readOptions(argv: string[], env: Record<string, string | undefined>) {
   const [command, ...args] = argv;
 
   if (!isCommand(command)) {
@@ -299,7 +299,10 @@ export async function runCli(
   {
     env = process.env,
     log = console.log,
-  }: { env?: NodeJS.ProcessEnv; log?: (text: string) => void } = {},
+  }: {
+    env?: Record<string, string | undefined>;
+    log?: (text: string) => void;
+  } = {},
 ) {
   const options = readOptions(argv, env);
 
