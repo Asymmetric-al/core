@@ -159,3 +159,61 @@ test("stops on the wrong schema, a missing page or incomplete claim count", () =
     "The inventory does not reconcile.",
   );
 });
+
+test("accounts for non-page links and matches only the address of an internal page", () => {
+  const paths = [
+    "https://example.org/",
+    "http://example.org/",
+    "mailto:team@example.org",
+    "tel:+123456",
+    "#team",
+    "/visit#team",
+    "/visit?section=1#team",
+    "/checkout?fund_id=x",
+    "/help/about#team",
+  ];
+
+  const claims = [
+    draft,
+    ...paths.map((path, index) => ({
+      ...draft,
+      kind: index === 0 ? "menu" : "literal",
+      path,
+      source: String(index),
+      page: null,
+    })),
+  ];
+
+  const report = reconcilePageTree({
+    ...inventory,
+    claims,
+    total: claims.length,
+  });
+
+  expect(report.exitCode).toBe(0);
+  expect(report.totals).toMatchObject({
+    external: 2,
+    mail: 1,
+    phone: 1,
+    fragment: 1,
+    screen: 2,
+  });
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({ source: "5", page, disposition: "mapped" }),
+  );
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({ source: "6", page, disposition: "mapped" }),
+  );
+  expect(JSON.stringify(report)).not.toContain("team@example.org");
+
+  claims.push({
+    ...draft,
+    kind: "literal",
+    path: "/nowhere?x",
+    source: "missing",
+    page: null,
+  });
+  expect(
+    reconcilePageTree({ ...inventory, claims, total: claims.length }).exitCode,
+  ).toBe(1);
+});

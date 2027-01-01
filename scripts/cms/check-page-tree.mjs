@@ -8,6 +8,7 @@ import {
   hasReservedPagePrefix,
   isPublicSiteScreen,
   isReservedPublicPageSlug,
+  sanitizePublicCmsHref,
 } from "../../packages/lib/cms/public-page.ts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { queryJson } from "../release/lib/postgres.mjs";
@@ -202,8 +203,13 @@ function referenceDisposition(row, pages, targets) {
     return quarantine(row.issue ?? "unknown site or locale");
   }
 
+  const href =
+    row.kind === "legacy" ? row.path : sanitizePublicCmsHref(row.path);
+
+  const path = row.kind === "legacy" ? href : href?.split(/[?#]/u)[0];
+
   if (row.kind === "menu" && row.page) {
-    const samePage = !row.path || targets.get(key(row, row.path)) === row.page;
+    const samePage = !row.path || targets.get(key(row, path)) === row.page;
 
     return samePage && pages.has(key(row, row.page))
       ? mapped("page reference", row.page)
@@ -225,15 +231,31 @@ function referenceDisposition(row, pages, targets) {
     return quarantine("no declared owner");
   }
 
-  if (
-    row.path &&
-    (reserved.includes(row.path) || isPublicSiteScreen(row.path)) &&
-    row.kind !== "legacy"
-  ) {
-    return mapped("site destination", null);
+  if (row.kind !== "legacy" && href) {
+    if (href.startsWith("#")) {
+      return { disposition: "fragment", reason: "same page" };
+    }
+
+    if (!href.startsWith("/")) {
+      const { protocol } = new URL(href);
+
+      if (protocol === "mailto:") {
+        return { disposition: "mail", reason: "email address" };
+      }
+
+      if (protocol === "tel:") {
+        return { disposition: "phone", reason: "phone number" };
+      }
+
+      return { disposition: "external", reason: "external website" };
+    }
+
+    if (reserved.includes(path) || isPublicSiteScreen(path)) {
+      return { disposition: "screen", reason: "site destination" };
+    }
   }
 
-  const owner = targets.get(key(row, row.path));
+  const owner = targets.get(key(row, path));
 
   if (!owner || row.retired || (row.page && row.page !== owner)) {
     return quarantine("unresolved or conflicting destination");
@@ -255,7 +277,18 @@ export function reconcilePageTree(input, extra = []) {
   const targets = new Map();
   const claims = [];
   const references = [];
-  const totals = { mapped: 0, retired: 0, quarantined: 0, total: 0 };
+
+  const totals = {
+    mapped: 0,
+    retired: 0,
+    quarantined: 0,
+    external: 0,
+    mail: 0,
+    phone: 0,
+    fragment: 0,
+    screen: 0,
+  };
+
   const counts = new Map();
 
   function record(row, result) {
@@ -322,13 +355,13 @@ export function reconcilePageTree(input, extra = []) {
     record(row, referenceDisposition(row, pages, targets));
   }
 
-  totals.total =
+  const total =
     inventory.total + legacy.length + inventory.sites.length * reserved.length;
 
   if (
     seenPages.size !== inventory.pages ||
-    totals.total !== claims.length ||
-    totals.total !== totals.mapped + totals.retired + totals.quarantined
+    total !== claims.length ||
+    total !== Object.values(totals).reduce((sum, value) => sum + value, 0)
   ) {
     throw new Error("The inventory does not reconcile.");
   }
@@ -342,7 +375,7 @@ export function reconcilePageTree(input, extra = []) {
       : "All claims accounted for.",
     pages: inventory.pages,
     counts: Object.fromEntries(counts),
-    totals,
+    totals: { ...totals, total },
     claims,
   };
 }

@@ -147,7 +147,12 @@ test.skipIf(!ADMIN_URL)(
       expect(
         report.totals.mapped +
           report.totals.retired +
-          report.totals.quarantined,
+          report.totals.quarantined +
+          report.totals.external +
+          report.totals.mail +
+          report.totals.phone +
+          report.totals.fragment +
+          report.totals.screen,
       ).toBe(report.totals.total);
 
       const drafts = claims.filter(
