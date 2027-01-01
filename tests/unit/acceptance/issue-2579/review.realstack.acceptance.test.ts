@@ -55,7 +55,7 @@ const BEFORE_NEWEST_FIRST = [
   "20270357366751_al2579_held_expiry.sql",
 ];
 
-const BEFORE_BRING_IN = "20270357366848_al2575_clear_values.sql";
+const BEFORE_BRING_IN = "20270357366872_al2575_clear_values.sql";
 const MIGRATION = "20270357366753_al2579_held_review.sql";
 const IMPORTS = T("imports");
 const HELD = T("held_rows");
@@ -417,7 +417,7 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
       await expect(
         db.query(
           migrationBody(
-            "supabase/migrations/rollback_20270357366849_al2579_bring_held_rows_in.sql",
+            "supabase/migrations/rollback_20270357366873_al2579_bring_held_rows_in.sql",
           ),
         ),
       ).rejects.toMatchObject({ code: "55000" });
