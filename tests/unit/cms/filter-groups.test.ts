@@ -101,6 +101,20 @@ describe("saved list filters at Payload’s depth limit", () => {
     });
   });
 
+  it("leaves the address alone when Payload reads 22 conditions as an object", () => {
+    const params = Object.fromEntries(
+      Array.from({ length: 22 }, (_, index) => [
+        `where[or][0][and][${index}][title][like]`,
+        "News",
+      ]),
+    );
+
+    expect(groupedListQuery(params)).toBeNull();
+    expect(
+      groupedListQuery({ ...params, "where[slug][equals]": "today" }),
+    ).toBeNull();
+  });
+
   it("leaves an irreducible alternating filter at its original address", () => {
     const params = {
       "where[and][0][title][like]": "New",

@@ -9,14 +9,13 @@ import type {
 const isGroup = (key: string) => ["and", "or"].includes(key.toLowerCase());
 
 export const listFilter = z.record(z.string(), z.unknown());
-const listGroup = z.array(z.unknown());
+const listGroup = z.array(listFilter);
 
 type ListFilter = z.infer<typeof listFilter>;
 
-function compactGroup(key: string, entries: unknown[]): ListFilter {
+function compactGroup(key: string, entries: ListFilter[]): ListFilter {
   const children = entries.flatMap((entry) => {
-    const child = listFilter.safeParse(entry);
-    const fields = child.success ? Object.entries(child.data) : [];
+    const fields = Object.entries(entry);
     const [field] = fields;
 
     if (fields.length === 1 && field?.[0].toLowerCase() === key.toLowerCase()) {
@@ -30,32 +29,19 @@ function compactGroup(key: string, entries: unknown[]): ListFilter {
     return [entry];
   });
 
-  if (children.length === 1) {
-    const only = listFilter.safeParse(children[0]);
-
-    if (only.success) {
-      return only.data;
-    }
+  if (children.length === 1 && children[0]) {
+    return children[0];
   }
 
   return { [key]: children };
 }
 
-export function separateFilterGroups(where: Where): Where;
-export function separateFilterGroups(where: ListFilter): ListFilter;
-export function separateFilterGroups(where: ListFilter): ListFilter {
+function compactFilter(where: ListFilter): ListFilter {
   const conditions = Object.entries(where).map(([key, condition]) => {
     const group = isGroup(key) ? listGroup.safeParse(condition) : null;
 
     if (group?.success) {
-      return compactGroup(
-        key,
-        group.data.map((entry) => {
-          const nested = listFilter.safeParse(entry);
-
-          return nested.success ? separateFilterGroups(nested.data) : entry;
-        }),
-      );
+      return compactGroup(key, group.data.map(compactFilter));
     }
 
     return { [key]: condition };
@@ -70,6 +56,35 @@ export function separateFilterGroups(where: ListFilter): ListFilter {
   return Object.keys(where).some(isGroup)
     ? compactGroup("and", conditions)
     : where;
+}
+
+function grouping(where: ListFilter): "mixed" | "plain" | "unreadable" {
+  const keys = Object.keys(where);
+  let mixed = false;
+
+  for (const key of keys.filter(isGroup)) {
+    const group = listGroup.safeParse(where[key]);
+
+    if (!group.success) {
+      return "unreadable";
+    }
+
+    const children = new Set(group.data.map(grouping));
+
+    if (children.has("unreadable")) {
+      return "unreadable";
+    }
+
+    mixed ||= keys.length > 1 || children.has("mixed");
+  }
+
+  return mixed ? "mixed" : "plain";
+}
+
+export function separateFilterGroups(where: Where): Where;
+export function separateFilterGroups(where: ListFilter): ListFilter;
+export function separateFilterGroups(where: ListFilter): ListFilter {
+  return grouping(where) === "mixed" ? compactFilter(where) : where;
 }
 
 export const applyEveryFilterGroup: CollectionBeforeOperationHook = ({

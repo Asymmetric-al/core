@@ -773,6 +773,23 @@ describe("NativeCollectionGrid", () => {
     expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
   });
 
+  it("counts both single conditions in an or filter and offers Reset", () => {
+    setup({
+      query: {
+        page: 1,
+        limit: 10,
+        where: {
+          or: [{ title: { like: "Kenya" } }, { slug: { equals: "home" } }],
+        },
+      },
+    });
+
+    expect(screen.getByRole("button", { name: /^Filters/ }).textContent).toBe(
+      "Filters2",
+    );
+    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
+  });
+
   it("repairs a saved status group and mixed bookmarked filters in a single Payload refinement", () => {
     const title = { title: { like: "Kenya" } };
     const slug = { slug: { equals: "home" } };
