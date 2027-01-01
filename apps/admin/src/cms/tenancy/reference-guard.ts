@@ -586,7 +586,7 @@ function refusalMessageFor(relationTo: string): string {
     }
 
     case "library-folders": {
-      return "Choose a folder of this organization's Site.";
+      return "Choose a folder of this organization's website.";
     }
 
     default: {

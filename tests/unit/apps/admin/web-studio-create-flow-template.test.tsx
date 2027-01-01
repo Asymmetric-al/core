@@ -1967,7 +1967,7 @@ describe("New page from an open folder", () => {
   it("does not send the folder of another website", async () => {
     const { sent, submit } = await openFromFolder();
 
-    fireEvent.click(screen.getByRole("combobox", { name: "Site" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Website" }));
     fireEvent.click(await screen.findByRole("option", { name: "Youth" }));
     expect(
       screen.getByText(
