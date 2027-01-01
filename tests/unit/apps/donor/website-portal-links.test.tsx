@@ -87,6 +87,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
 
@@ -137,6 +138,25 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
       expect(request.lookups).toEqual([
         `resolve_verified_host:${ORGANIZATION_NAME}`,
       ]);
+    });
+
+    it("holds the page up for at most three seconds when the lookup does not answer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let asked: AbortSignal | null | undefined;
+
+      vi.stubGlobal(
+        "fetch",
+        (_input: RequestInfo | URL, init?: RequestInit) => {
+          asked = init?.signal;
+
+          return Promise.withResolvers<Response>().promise;
+        },
+      );
+
+      const shown = markup(component);
+      await vi.advanceTimersByTimeAsync(3000);
+      await expect(shown).resolves.toBe("");
+      expect(asked?.aborted).toBe(true);
     });
 
     it(`${name} is not rendered at all with no usable Core origin`, async () => {
