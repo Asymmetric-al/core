@@ -511,7 +511,9 @@ export function installWebStudioDocumentFetch(
       });
     };
 
-    if (save && readLoadedSave(save.key)?.takeoverFailed) {
+    const opened = save && readLoadedSave(save.key);
+
+    if (opened?.takeoverFailed || opened?.conflict?.code === "locked") {
       return Promise.resolve(Response.json({ errors: [] }, { status: 409 }));
     }
 

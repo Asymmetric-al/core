@@ -49,8 +49,13 @@ export function WebStudioStaleDocumentNotice() {
     ? LOST_ANSWER_MESSAGE
     : STALE_DOCUMENT_MESSAGE;
 
-  const message =
+  const otherMessage =
     stale.code === "editing_moved" ? EDITING_MOVED_MESSAGE : staleMessage;
+
+  const message =
+    stale.code === "locked"
+      ? `${stale.editor ?? "Someone else"} is editing this ${DOCUMENT_NAMES[stale.collection]}. Your unsaved changes are still here. Compare or copy them before you reload.`
+      : otherMessage;
 
   return (
     <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">

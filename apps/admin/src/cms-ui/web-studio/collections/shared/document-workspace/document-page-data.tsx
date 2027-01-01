@@ -82,13 +82,23 @@ export function DocumentTextRecord({
   const modified = useFormModified();
 
   useEffect(() => {
-    const { hasLeft, stored, typed } = textRef.current;
+    const { form, hasLeft, stored, typed } = textRef.current;
+
+    const remounted =
+      !modified &&
+      typed &&
+      saveKey &&
+      saveKey === textRef.current.saveKey &&
+      form?.setModified !== setModified;
+
     const now = { fields, isSending, savedAt };
     const unsaved = hasLeft && typed?.isSending ? typed : now;
+    const nextTyped = modified ? unsaved : null;
 
     textRef.current = {
       ...textRef.current,
-      ...(modified ? { stored, typed: unsaved } : { stored: now, typed: null }),
+      stored: modified || remounted ? stored : now,
+      typed: remounted ? typed : nextTyped,
       form: { dispatchFields, setModified },
       isModified: modified,
       saveKey,

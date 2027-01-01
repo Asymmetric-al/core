@@ -117,21 +117,21 @@ payload.config = await buildConfig({
       slug: "forms",
       admin: { useAsTitle: "title" },
       fields: [textField("title", true)],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: false,
     },
     {
       slug: "navigation",
       admin: { useAsTitle: "label" },
       fields: [textField("label", true)],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: false,
     },
     {
       slug: "media",
       admin: { useAsTitle: "alt" },
       fields: [textField("alt", true), textField("credit")],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: false,
     },
   ],
@@ -151,7 +151,7 @@ const clientConfig = createClientConfig({
 const unlockedClient = {
   ...clientConfig,
   collections: clientConfig.collections.map((entry) =>
-    entry.slug === "pages"
+    Object.hasOwn(FIELDS, entry.slug)
       ? { ...entry, lockDocuments: false as const }
       : entry,
   ),
@@ -783,7 +783,9 @@ function Editor({
           id={isNew ? undefined : id}
           collectionSlug={collection}
           currentEditor={
-            lockedBy ? { ...studioUser(), id: lockedBy } : studioUser()
+            lockedBy && lockedBy !== PERSON
+              ? { ...studioUser(), id: lockedBy, email: "river@example.org" }
+              : studioUser()
           }
           docPermissions={ALL_ALLOWED}
           hasPublishedDoc={isPublished}
@@ -998,7 +1000,10 @@ export async function openStudioEditor(options: EditorOptions = {}) {
       await show({ isLeft: true });
       await show({ isTakenOut: true });
     },
-    pageDataArrives: (pageData: PageData) => show({ pageData }),
+    pageDataArrives: (
+      pageData: PageData,
+      lock?: Pick<EditorOptions, "lockedBy" | "lockedAt">,
+    ) => show({ pageData, ...lock }),
     unlock: () => show({ lockedBy: undefined }),
     returnTo: (pageData = shown.pageData) =>
       show({ isLeft: false, isTakenOut: false, pageData }),

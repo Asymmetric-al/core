@@ -18,6 +18,9 @@ import {
   connectStudio,
   disconnected,
   field,
+  formStateServer,
+  router,
+  state,
   type,
   DOC,
   failed,
@@ -769,6 +772,123 @@ test("keeps keyboard focus while taking over and announces the first editable fi
   expect(
     document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
   ).toContain("You can edit this draft now.");
+});
+
+const otherHolder = () => ({ lockedBy: VERSION, lockedAt: Date.now() });
+
+async function viewReadOnly() {
+  fireEvent.click(screen.getByRole("button", { name: /view read.only/i }));
+  await pass(150);
+}
+
+async function displacedEditor(
+  collection: "pages" | "navigation",
+  sentRequest: boolean,
+) {
+  const editor = await openStudioEditor({ collection, locking: true });
+  const name = collection === "pages" ? "title" : "label";
+
+  if (sentRequest) {
+    network.answers.push(failed(423));
+    type(name, "Keep my words here");
+    await pass(3500);
+    await editor.pageDataArrives({}, otherHolder());
+  } else {
+    formStateServer.answer = async () => ({
+      lockedState: {
+        user: { id: VERSION, email: "river@example.org" },
+        lastEditedAt: new Date().toISOString(),
+      },
+      state: {},
+    });
+    type(name, "Keep my words here");
+    await pass(900);
+  }
+
+  expect(screen.getByText("Editing taken over")).toBeTruthy();
+
+  return editor;
+}
+
+test.each([
+  ["pages", "title", OPENED, true],
+  ["pages", "title", NEWER, false],
+  ["navigation", "label", OPENED, false],
+  ["navigation", "label", NEWER, false],
+] as const)(
+  "keeps displaced %s %s for copying after the lock refresh at %s",
+  async (collection, name, updatedAt, sentRequest) => {
+    const editor = await displacedEditor(collection, sentRequest);
+    const current = updatedAt === OPENED ? `The ${name}` : "New draft";
+    network.session = (pathname) =>
+      pathname.endsWith("-history")
+        ? Response.json({ current: { [name]: current, updatedAt } })
+        : null;
+    await viewReadOnly();
+    await editor.pageDataArrives(
+      { updatedAt, values: { [name]: current } },
+      otherHolder(),
+    );
+    await pass(3500);
+    expect(field(name).value).toBe("Keep my words here");
+    expect(network.saves).toHaveLength(Number(sentRequest));
+    expect(document.querySelector("header h1 + span")?.textContent).not.toBe(
+      "Saved",
+    );
+    expect(screen.getByText(/river@example.org is editing/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+    await pass(250);
+    expect(columnText("Started from")).toContain(`The ${name}`);
+    expect(columnText("Current draft")).toContain(current);
+    expect(columnText("Your unsaved work")).toContain("Keep my words here");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy Your unsaved work" }),
+    );
+    await pass(100);
+    const copy = screen.getByRole("textbox", { name: "Your unsaved work" });
+    expect(copy).toHaveProperty(
+      "value",
+      expect.stringContaining("Keep my words here"),
+    );
+    expect(document.activeElement).toBe(copy);
+  },
+);
+
+test("offers comparison as soon as a save is refused as locked", async () => {
+  await openStudioEditor({ locking: true });
+  network.answers.push(failed(423));
+  type("title", "Before the refusal");
+  await pass(3500);
+  expect(network.saves).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+  expect(state().autosave[0]).toBe("Stopped");
+});
+
+test("keeps displaced text when the page data gives the first lock warning", async () => {
+  const editor = await openStudioEditor({ locking: true });
+  type("title", "Before the debounce");
+  await editor.pageDataArrives(
+    { updatedAt: NEWER, values: { title: "Other draft" } },
+    otherHolder(),
+  );
+  await viewReadOnly();
+  await pass(3500);
+  expect(field("title").value).toBe("Before the debounce");
+  expect(state().autosave[0]).toBe("Stopped");
+  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+  expect(network.saves).toHaveLength(0);
+});
+
+test("guards displaced text on the way back to the dashboard", async () => {
+  await displacedEditor("pages", false);
+  fireEvent.click(screen.getByRole("button", { name: /back to dashboard/i }));
+  await pass(150);
+  expect(router.push).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /stay on this page/i }));
+  await pass(150);
+  await viewReadOnly();
+  expect(field("title").value).toBe("Keep my words here");
+  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
 });
 
 test("keeps displaced words read-only for comparison and a deliberate return", async () => {

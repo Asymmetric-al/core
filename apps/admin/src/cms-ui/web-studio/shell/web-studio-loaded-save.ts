@@ -26,9 +26,19 @@ type DelayedAnswer = {
   stale: StaleDocument | null;
 };
 
+type LockedDraft = {
+  code: "locked";
+  collection: "pages" | "navigation";
+  id: string;
+  editor: string | null;
+  acknowledgedAt?: never;
+};
+
+type ChangeNotice = StaleDocument | LockedDraft;
+
 export type LoadedSave = {
   readonly takeoverFailed?: boolean;
-  readonly conflict: StaleDocument | null;
+  readonly conflict: ChangeNotice | null;
   readonly original?: Data | null;
   readonly loadedAt: string | null;
   readonly owner: symbol | null;
@@ -88,6 +98,30 @@ export function loadedSaveKey(
   id: string,
 ): string {
   return `${collection}/${id.toLowerCase()}`;
+}
+
+export function holdLockedDraft(
+  draft: LockedDraft,
+  original: Data | null,
+  loadedAt: string | null,
+) {
+  const key = loadedSaveKey(draft.collection, draft.id);
+  const current = loadedSaves.get(key);
+
+  if (
+    !current ||
+    (current.conflict?.code === "locked" &&
+      (!draft.editor || draft.editor === current.conflict.editor))
+  ) {
+    return;
+  }
+
+  publish(key, {
+    ...current,
+    original: original ?? current.original,
+    loadedAt: loadedAt ?? current.loadedAt,
+    conflict: draft,
+  });
 }
 
 export function readLoadedSave(key: string): LoadedSave | null {
@@ -154,7 +188,10 @@ function openLoadedSave(
 
   if (
     isSameForm &&
-    (current.takeoverFailed || current.seen.has(instant) || mustAsk)
+    (current.conflict?.code === "locked" ||
+      current.takeoverFailed ||
+      current.seen.has(instant) ||
+      mustAsk)
   ) {
     return;
   }
@@ -369,7 +406,7 @@ export function useLoadedSave(
   );
 }
 
-function firstConflict(): StaleDocument | null {
+function firstConflict(): ChangeNotice | null {
   for (const { conflict } of loadedSaves.values()) {
     if (conflict) {
       return conflict;
@@ -379,6 +416,6 @@ function firstConflict(): StaleDocument | null {
   return null;
 }
 
-export function useStaleDocument(): StaleDocument | null {
+export function useStaleDocument(): ChangeNotice | null {
   return useSyncExternalStore(subscribe, firstConflict, () => null);
 }

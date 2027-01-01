@@ -37,6 +37,7 @@ import {
   useLivePreviewContext,
   usePreferences,
 } from "@payloadcms/ui";
+import { getDataFromFormState } from "payload/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
 import {
@@ -115,6 +116,7 @@ import {
   useCreateProblem,
 } from "../../../shell/web-studio-document-create";
 import {
+  holdLockedDraft,
   loadedSaveKey,
   useLoadedSave,
   useStaleDocument,
@@ -955,6 +957,7 @@ function NativeDocumentFormBridge({
 }) {
   const {
     currentEditor,
+    docConfig,
     data,
     documentIsLocked,
     hasPublishedDoc,
@@ -1047,6 +1050,61 @@ function NativeDocumentFormBridge({
     userId: user?.id,
   });
 
+  const outcome = saveStatus?.outcome;
+
+  const locked =
+    isLockedByAnother ||
+    (docConfig?.lockDocuments !== false &&
+      outcome?.kind === "stopped" &&
+      outcome.reason === "locked");
+
+  const editorName =
+    isLockedByAnother && !isString(currentEditor) && !isNumber(currentEditor)
+      ? (currentEditor?.email ?? null)
+      : null;
+
+  useEffect(() => {
+    if (
+      !modified ||
+      !locked ||
+      !documentId ||
+      (saveCheckedSlug !== "pages" && saveCheckedSlug !== "navigation")
+    ) {
+      return;
+    }
+
+    const { stored } = documentTextRef.current;
+    holdLockedDraft(
+      {
+        code: "locked",
+        collection: saveCheckedSlug,
+        id: documentId,
+        editor: editorName,
+      },
+      stored ? getDataFromFormState(stored.fields, true) : null,
+      stored?.savedAt ?? null,
+    );
+  }, [
+    modified,
+    locked,
+    documentId,
+    saveCheckedSlug,
+    documentTextRef,
+    editorName,
+  ]);
+
+  const heldByAnother = loadedSave?.conflict?.code === "locked";
+
+  useLayoutEffect(() => {
+    if (!heldByAnother) {
+      return () => undefined;
+    }
+
+    setDisabled(true);
+
+    return () => setDisabled(false);
+  }, [heldByAnother, setDisabled]);
+
   useDocumentLockRelease({
     apiRoute: releaseHead.apiRoute,
     collection: studioConfig.slug,
@@ -1061,7 +1119,9 @@ function NativeDocumentFormBridge({
 
   const saveState = {
     isValid: !hasInvalidFields,
-    saveOutcome: saveStatus?.outcome,
+    saveOutcome: heldByAnother
+      ? ({ kind: "stopped", reason: "locked", noticed: true } as const)
+      : outcome,
     submitted,
   };
 
