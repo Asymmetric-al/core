@@ -178,7 +178,7 @@ beforeEach(() => {
     (path, init) =>
       answerTaskRead(path, init.method, stored) ??
       (path.startsWith("/api/missionary/donors")
-        ? Response.json({ donors: [], total: 0 })
+        ? Response.json({ donors: [], hasMore: false, nextOffset: null })
         : hold.then(() => answerWrite(path, init.method ?? "", init.body))),
   );
 });
