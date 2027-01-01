@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsHeld } from "../../collections/shared/document-workspace/held-document";
 import { UndoRemoval } from "../../collections/shared/document-workspace/UndoRemoval";
 import { useAllFormFields, useDocumentInfo, useForm } from "@payloadcms/ui";
 import { useState } from "react";
@@ -44,6 +45,7 @@ export function UndoSectionRemoval() {
   const [fields] = useAllFormFields();
   const { id } = useDocumentInfo();
   const { addFieldRow, disabled } = useForm();
+  const isHeld = useIsHeld();
   const [previous, setPrevious] = useState({ fields, id });
 
   const [removed, setRemoved] =
@@ -60,7 +62,7 @@ export function UndoSectionRemoval() {
         before.length !== after.length ||
         before.some((row, index) => row.id !== after[index]?.id)
       ) {
-        setRemoved(removedSection(previous.fields, fields));
+        setRemoved(isHeld ? null : removedSection(previous.fields, fields));
       }
     } else {
       setRemoved(null);

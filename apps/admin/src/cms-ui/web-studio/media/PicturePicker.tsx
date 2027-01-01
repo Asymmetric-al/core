@@ -2,11 +2,12 @@
 
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { RelationshipInput, useField, useFormFields } from "@payloadcms/ui";
+import { RelationshipInput, useFormFields } from "@payloadcms/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { isString } from "../../../../lib/value-guards";
 import { CollectionImage } from "../collections/shared/collection-image";
+import { useOwnField } from "../collections/shared/document-workspace/held-document";
 import { documentReferenceId } from "../collections/shared/document-workspace/use-document-release-head";
 import { mediaAddress } from "./media-upload";
 import { PicturePanel } from "./PicturePanel";
@@ -31,7 +32,7 @@ export function PicturePicker({
     documentReferenceId.parse(state.site?.value),
   );
 
-  const input = useField<string | null>({ potentiallyStalePath: path });
+  const input = useOwnField<string | null>({ potentiallyStalePath: path });
   const current = documentReferenceId.parse(input.value);
   const picker = useRef<HTMLDivElement>(null);
   const [searchRevision, setSearchRevision] = useState(0);
@@ -46,8 +47,10 @@ export function PicturePicker({
 
   const disabled = readOnly || input.disabled || !site;
 
+  const isClosed = disabled || input.isHeld;
+
   const candidate =
-    !disabled && pending?.site === site && pending.current === current
+    !isClosed && pending?.site === site && pending.current === current
       ? pending
       : null;
 
@@ -99,7 +102,7 @@ export function PicturePicker({
         hasMany={false}
         label={field.label}
         required={field.required}
-        readOnly={disabled}
+        readOnly={isClosed}
         allowCreate={false}
         allowEdit={false}
         showError={input.showError}

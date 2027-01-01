@@ -1,8 +1,9 @@
 "use client";
 
-import { SelectInput, useDocumentInfo, useField } from "@payloadcms/ui";
+import { SelectInput, useDocumentInfo } from "@payloadcms/ui";
 
 import { isString } from "../../../../lib/value-guards";
+import { useOwnField } from "../collections/shared/document-workspace/held-document";
 import { useStudioSites } from "./studio-sites";
 
 import type { RelationshipFieldClientProps } from "payload";
@@ -12,9 +13,8 @@ export function StudioSiteField({
   path: pathFromProps,
   readOnly,
 }: Pick<RelationshipFieldClientProps, "field" | "path" | "readOnly">) {
-  const { disabled, initialValue, path, setValue, showError, value } = useField<
-    string | undefined
-  >({ potentiallyStalePath: pathFromProps });
+  const { disabled, initialValue, isHeld, path, setValue, showError, value } =
+    useOwnField<string | undefined>({ potentiallyStalePath: pathFromProps });
 
   const sites = useStudioSites();
   const { collectionSlug, id: documentId } = useDocumentInfo();
@@ -48,7 +48,9 @@ export function StudioSiteField({
       name={field.name}
       label={field.label}
       required={field.required}
-      readOnly={savedMenu || readOnly || disabled || description !== undefined}
+      readOnly={
+        savedMenu || readOnly || disabled || isHeld || description !== undefined
+      }
       showError={showError}
       isClearable={false}
       options={options}

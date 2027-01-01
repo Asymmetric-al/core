@@ -391,6 +391,27 @@ export function startEditingServer(me: Person) {
       : null;
   }
 
+  function serveList({ headers, method, url }: EditorRequest): Response | null {
+    const list = `${new URL(url, "http://localhost").pathname.split("/api/")[1]}/`;
+
+    const docs = [...documents].flatMap(([key, { savedAt, values }]) =>
+      key.startsWith(list)
+        ? [
+            {
+              ...values,
+              id: key.slice(list.length),
+              updatedAt: instant(savedAt),
+            },
+          ]
+        : [],
+    );
+
+    return docs.length > 0 &&
+      (method === "GET" || headers.has("x-payload-http-method-override"))
+      ? Response.json({ docs, hasNextPage: false })
+      : null;
+  }
+
   async function answer(request: EditorRequest): Promise<Response | null> {
     const serve = () => {
       if (request.url.includes(LOCKS_PATH)) {
@@ -399,7 +420,7 @@ export function startEditingServer(me: Person) {
 
       return request.url.includes(EDITING_PATH)
         ? serveEditing(request)
-        : serveDocument(request);
+        : (serveDocument(request) ?? serveList(request));
     };
 
     requests.push(request);

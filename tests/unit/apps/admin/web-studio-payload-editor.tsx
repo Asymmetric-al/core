@@ -191,12 +191,29 @@ const browserForm = await new Response("", {
   headers: { "content-type": "application/x-www-form-urlencoded" },
 }).formData();
 
+const PageFormData = window.FormData;
+
+const BrowserFormData = new Proxy(browserForm.constructor, {
+  construct(create, [form]: [HTMLFormElement?]) {
+    const data: FormData = Reflect.construct(create, []);
+
+    for (const [name, value] of form ? new PageFormData(form) : []) {
+      data.append(name, value);
+    }
+
+    return data;
+  },
+});
+
 async function readBody(request: Request) {
   const bytes = await request.clone().text();
+  const kind = request.headers.get("content-type") ?? "";
 
-  const text = request.headers
-    .get("content-type")
-    ?.startsWith("multipart/form-data")
+  if (kind.startsWith("application/x-www-form-urlencoded")) {
+    return { bytes, body: {} };
+  }
+
+  const text = kind.startsWith("multipart/form-data")
     ? sentTextSchema.parse((await request.formData()).get("_payload"))
     : bytes;
 
@@ -476,7 +493,7 @@ export async function closeStudio() {
 }
 
 export function connectStudio() {
-  vi.stubGlobal("FormData", browserForm.constructor);
+  vi.stubGlobal("FormData", BrowserFormData);
   vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const network = studioNetwork();

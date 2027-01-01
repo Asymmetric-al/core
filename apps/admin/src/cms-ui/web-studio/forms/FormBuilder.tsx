@@ -18,12 +18,16 @@ import {
   TabsList,
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
-import { useField, useDocumentInfo, useFormModified } from "@payloadcms/ui";
+import { useDocumentInfo, useFormModified } from "@payloadcms/ui";
 import { Check } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
+import {
+  EditButton,
+  useOwnField,
+} from "../collections/shared/document-workspace/held-document";
 import {
   FormPlacements,
   PageAfterSending,
@@ -58,7 +62,11 @@ function Step({
 
 export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
   const { id, data } = useDocumentInfo();
-  const field = useField<PublicFormDefinition | null>({ path: "definition" });
+
+  const field = useOwnField<PublicFormDefinition | null>({
+    path: "definition",
+  });
+
   const modified = useFormModified();
   const [next, setNext] = useState<FormPurpose | null>(null);
   const [undo, setUndo] = useState<PublicFormDefinition | null>(null);
@@ -95,9 +103,8 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
           <h2 className="text-lg font-semibold">What is this form for?</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {purposes.map((purpose) => (
-              <Button
+              <EditButton
                 key={purpose}
-                type="button"
                 variant="outline"
                 aria-pressed={value.purpose === purpose}
                 disabled={locked}
@@ -115,7 +122,7 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
                     {formPurposes[purpose].description}
                   </span>
                 </span>
-              </Button>
+              </EditButton>
             ))}
           </div>
           {locked && (
@@ -137,8 +144,7 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
                 ))}
               </ul>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
+                <EditButton
                   onClick={() => {
                     setUndo(value);
                     change({
@@ -150,7 +156,7 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
                   }}
                 >
                   Change purpose
-                </Button>
+                </EditButton>
                 <Button
                   type="button"
                   variant="outline"
@@ -162,8 +168,7 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
             </div>
           )}
           {modified && undo && !locked && !next && (
-            <Button
-              type="button"
+            <EditButton
               variant="outline"
               onClick={() => {
                 change(undo);
@@ -171,14 +176,18 @@ export function FormBuilder({ readOnly }: { readOnly?: boolean }) {
               }}
             >
               Undo purpose change
-            </Button>
+            </EditButton>
           )}
           <p className="text-sm text-muted-foreground">
             For gifts, link to your giving page.
           </p>
         </Step>
         <Step name="Questions" disabled={disabled}>
-          <FormQuestions value={value} change={change} disabled={disabled} />
+          <FormQuestions
+            value={value}
+            change={change}
+            disabled={disabled || field.isHeld}
+          />
         </Step>
         <Step name="Delivery" disabled={disabled}>
           <h2 className="text-lg font-semibold">Where the messages go</h2>

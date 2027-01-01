@@ -1,251 +1,68 @@
 // @vitest-environment jsdom
 
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
 import {
   EDITING_PATH,
   LOCK_GENERATION_HEADER,
 } from "../../../../apps/admin/src/cms/editor-calls";
 import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
-import { startEditingServer } from "./web-studio-editing-server";
 import {
   asksBeforeUnload,
   closeStudio,
-  connectStudio,
   DOC,
   field,
-  formStateServer,
-  openStudioEditor,
   OPENED,
-  PageLink,
   pass,
-  payloadForm,
-  PERSON,
   router,
-  saved,
-  SITE,
   state,
   type,
 } from "./web-studio-payload-editor";
 import {
-  answerFormState,
-  realConfig,
-  realFields,
-  richText,
-} from "./web-studio-real-fields";
+  button,
+  changeLate,
+  clockTime,
+  comeBackToTab,
+  connectEditing,
+  DOCUMENTS,
+  KEPT,
+  KEPT_IN_TURNS,
+  KIND,
+  KINDS,
+  LOCK_MS,
+  looks,
+  ME,
+  notices,
+  noticeText,
+  openDocument,
+  OTHER,
+  press,
+  RIVER,
+  river,
+  SAM,
+  save,
+  saveButton,
+  saves,
+  sent,
+  sentence,
+  spoken,
+  takeovers,
+  watchReload,
+} from "./web-studio-takeover";
 
-import type { EditedCollection, Values } from "./web-studio-editing-server";
+import type {
+  EditedCollection,
+  EditingServer,
+} from "./web-studio-editing-server";
 
-const REFRESH_MS = 300;
-const LOCK_MS = 300_000;
-
-const ME = { id: PERSON, email: "editor@example.org" };
-
-const RIVER = {
-  id: "00000000-0000-4000-8000-0000000000c2",
-  email: "river@example.org",
-};
-
-const SAM = {
-  id: "00000000-0000-4000-8000-0000000000c3",
-  email: "sam@example.org",
-};
-
-const OTHER = "22222222-2222-4222-8222-222222222222";
-
-const KINDS = ["pages", "navigation", "media", "forms"] as const;
-const KEPT_IN_TURNS = ["pages", "navigation"] as const;
-
-const KIND: Record<EditedCollection, { name: string; text: string }> = {
-  forms: { name: "form", text: "title" },
-  media: { name: "image", text: "alt" },
-  navigation: { name: "menu", text: "label" },
-  pages: { name: "page", text: "title" },
-};
-
-const DOCUMENTS: Record<EditedCollection, Values> = {
-  forms: { title: "The title", site: SITE },
-  media: { alt: "The alt", credit: "The credit", site: SITE },
-  navigation: {
-    items: [{ id: "link-1", kind: "link", label: "Home", sitePath: "/" }],
-    label: "The label",
-    purpose: "primary",
-    site: SITE,
-  },
-  pages: {
-    content: richText("The body"),
-    family: "standard",
-    layout: [{ id: "hero-1", blockType: "hero", headline: "The hero" }],
-    site: SITE,
-    slug: "about",
-    title: "The title",
-  },
-};
-
-let network: ReturnType<typeof connectStudio>;
-let editing: ReturnType<typeof startEditingServer>;
+let editing: EditingServer;
 
 beforeEach(() => {
-  network = connectStudio();
-  editing = startEditingServer(ME);
-  network.otherwise = async (request) =>
-    (await editing.answer(request)) ?? saved(request);
-  formStateServer.answer = answerFormState;
-  formStateServer.config = realConfig;
-  formStateServer.editing = editing;
-  formStateServer.load = async (collection, id) => {
-    const { updatedAt, values } = editing.read(collection, id);
-
-    return {
-      fields: await realFields(collection, id, values),
-      pageData: { updatedAt, values },
-    };
-  };
+  ({ editing } = connectEditing());
 });
 
 afterEach(closeStudio);
-
-type Opening = {
-  before?: () => void;
-  canSave?: boolean;
-  inside?: { collection: EditedCollection; id?: string };
-};
-
-async function openDocument(
-  collection: EditedCollection = "pages",
-  { before, canSave, inside }: Opening = {},
-) {
-  const load = async () => {
-    const { fields, pageData } =
-      (await formStateServer.load?.(collection, DOC)) ?? {};
-
-    const link = fields?.[collection === "pages" ? "summary" : "credit"];
-
-    if (inside && link) {
-      link.customComponents = {
-        Field: <PageLink {...inside} name="Open the other one" />,
-      };
-    }
-
-    return { fields, pageData };
-  };
-
-  editing.store(collection, DOC, DOCUMENTS[collection], OPENED);
-  before?.();
-
-  const editor = await openStudioEditor({
-    ...(await load()),
-    canSave,
-    collection,
-  });
-
-  let asked = 0;
-
-  const refresh = async (order: number) => {
-    const next = await load();
-    await new Promise((resolve) => {
-      setTimeout(resolve, REFRESH_MS);
-    });
-
-    if (order === asked) {
-      editor.arrives(next);
-    }
-  };
-
-  router.refresh.mockImplementation(() => {
-    asked += 1;
-    void refresh(asked);
-  });
-
-  return editor;
-}
-
-const NOTICE = /is editing this|editing this .* in another tab|^Nobody else/;
-
-const notices = () =>
-  screen.queryAllByRole("group", { hidden: true, name: NOTICE });
-
-const noticeText = () => notices()[0]?.textContent;
-
-function button(name: string, place: HTMLElement | undefined = notices()[0]) {
-  if (!place) {
-    throw new Error("No notice says who is editing");
-  }
-
-  return within(place).getByRole("button", { hidden: true, name });
-}
-
-async function press(control: Element) {
-  if (control instanceof HTMLElement) {
-    control.focus();
-  }
-
-  fireEvent.click(control);
-  await pass(50);
-}
-
-const clockTime = (time: number) =>
-  new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(time);
-
-const sentence = (collection: EditedCollection, time = Date.now()) =>
-  `river@example.org is editing this ${KIND[collection].name}. Last activity: ${clockTime(time)}. You can read it here. If you take over, they can no longer save.`;
-
-const spoken = (collection: EditedCollection) =>
-  `river@example.org is editing this ${KIND[collection].name}. You can read it here. If you take over, they can no longer save.`;
-
-const KEPT = "Your unsaved changes are still here, in this tab only.";
-
-const sent = (method: string, path: string) =>
-  editing.requests.filter(
-    (request) => request.method === method && request.url.includes(path),
-  );
-
-const saves = (collection: EditedCollection) =>
-  sent("PATCH", `/api/${collection}/${DOC}`);
-
-const looks = () => sent("GET", EDITING_PATH);
-const takeovers = () => sent("POST", EDITING_PATH);
-
-const river = (collection: EditedCollection, id = DOC) =>
-  editing.somebody(RIVER, collection, id, "river-tab");
-
-function comeBackToTab() {
-  act(() => {
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-  });
-}
-
-function changeLate(path: string, value: string) {
-  act(() => {
-    payloadForm().dispatchFields({ type: "UPDATE", path, value });
-    payloadForm().setModified(true);
-  });
-}
-
-const saveButton = () =>
-  screen.getByRole("button", { hidden: true, name: "Save" });
-
-async function save(collection: EditedCollection) {
-  if (collection !== "pages") {
-    fireEvent.click(saveButton());
-  }
-
-  await pass(4000);
-}
-
-function watchReload() {
-  const reload = vi.fn<() => boolean>(() => asksBeforeUnload());
-  vi.stubGlobal(
-    "location",
-    Object.assign(new URL(window.location.href), { reload }),
-  );
-
-  return reload;
-}
 
 test.each(KINDS)(
   "keeps %s editable for the person who holds its lock",
@@ -986,6 +803,52 @@ describe("one document over another", () => {
       `river@example.org is editing this page. Last activity: ${clockTime(Date.now())}. You can read it here. A newer version was saved. Reload to edit it.Reload`,
     );
     expect(drawer.contains(notices()[0] ?? null)).toBe(true);
+  });
+
+  it.each(["pages", "media"] as const)(
+    "keeps the %s above editable over a held page",
+    async (above) => {
+      const drawer = await openInside("pages", above, () =>
+        river("pages").types(),
+      );
+
+      const name = KIND[above].text;
+      expect(notices()).toHaveLength(1);
+      expect(drawer.contains(notices()[0] ?? null)).toBe(false);
+      expect(own(drawer, name).disabled).toBe(false);
+      fireEvent.change(own(drawer, name), { target: { value: "Above" } });
+      expect(own(drawer, name).value).toBe("Above");
+
+      if (above === "media") {
+        fireEvent.click(
+          within(drawer).getByRole("button", { hidden: true, name: "Save" }),
+        );
+      }
+
+      await pass(4000);
+      expect(editing.read(above, OTHER).values[name]).toBe("Above");
+      expect(saves("pages")).toEqual([]);
+    },
+  );
+
+  it("sends a new page that is made above a held page", async () => {
+    const drawer = await openInside(
+      "pages",
+      "pages",
+      () => river("pages").types(),
+      true,
+    );
+
+    fireEvent.change(own(drawer, "title"), { target: { value: "Above" } });
+    await pass(500);
+    fireEvent.click(
+      within(drawer).getByRole("button", { hidden: true, name: "Save Draft" }),
+    );
+    await pass(1500);
+    expect(sent("POST", "/api/pages").map(({ body }) => body.title)).toEqual([
+      "Above",
+    ]);
+    expect(saves("pages")).toEqual([]);
   });
 });
 

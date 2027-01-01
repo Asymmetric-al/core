@@ -65,7 +65,7 @@ import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { MenuHistory } from "../../../pages/document/PageHistory";
 import { EditingNotice } from "./editing-notice";
-import { LockedDocumentFields } from "./locked-document-fields";
+import { DocumentEditor } from "./held-document";
 import { OldAddresses } from "./old-addresses";
 import {
   DocumentPageData,
@@ -92,6 +92,7 @@ import {
 import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
 import { usePopupTriggerRoles } from "./popup-trigger-roles";
+import { ReadableTextInputs } from "./readable-text-inputs";
 import {
   DocumentPublishControls,
   EMPTY_GIVING_LIST_MESSAGE,
@@ -1546,24 +1547,18 @@ function NativeCollectionEditor({
                 (isStale || isHeld) && "[&_.autosave]:hidden",
               )}
             >
-              <LockedDocumentFields
-                readOnly={isHeld}
-                collection={studioCollection}
-              >
+              <DocumentEditor collection={studioCollection} isHeld={isHeld}>
+                <ReadableTextInputs root={payloadEditRoot} />
                 <DefaultEditView
                   {...props}
                   SaveButton={
-                    !isCreateForm(id) && collectionSlug === "navigation" ? (
-                      <DocumentSaveButton />
-                    ) : (
-                      props.SaveButton
-                    )
+                    isCreateForm(id) ? props.SaveButton : <DocumentSaveButton />
                   }
                   SaveDraftButton={
-                    !isCreateForm(id) && collectionSlug === "pages" ? (
-                      <DocumentSaveButton />
-                    ) : (
+                    isCreateForm(id) ? (
                       props.SaveDraftButton
+                    ) : (
+                      <DocumentSaveButton />
                     )
                   }
                   BeforeDocumentMeta={
@@ -1598,7 +1593,7 @@ function NativeCollectionEditor({
                   PublishButton={<NoPayloadPublishButton />}
                   UnpublishButton={<NoPayloadPublishButton />}
                 />
-              </LockedDocumentFields>
+              </DocumentEditor>
               <DocumentPageData textRef={documentTextRef} />
               {documentPanel}
             </div>

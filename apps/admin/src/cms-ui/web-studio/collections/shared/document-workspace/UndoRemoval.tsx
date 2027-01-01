@@ -1,5 +1,7 @@
-import { Button } from "@asym/ui/components/shadcn/button";
+import { focusIsLost } from "@asym/ui/hooks";
 import { useEffect, useId, useRef } from "react";
+
+import { EditButton } from "./held-document";
 
 export function UndoRemoval({
   label,
@@ -13,12 +15,19 @@ export function UndoRemoval({
   removalId: string | undefined;
 }) {
   const button = useRef<HTMLButtonElement>(null);
+  const offered = useRef<string>(undefined);
   const statusId = useId();
 
   useEffect(() => {
-    if (removalId) {
+    if (!removalId) {
+      return;
+    }
+
+    if (removalId !== offered.current || focusIsLost()) {
       button.current?.focus();
     }
+
+    offered.current = removalId;
   }, [removalId]);
 
   return (
@@ -27,16 +36,18 @@ export function UndoRemoval({
         <span id={statusId}>{removalId ? message : null}</span>
       </span>
       {removalId && (
-        <Button
+        <EditButton
           ref={button}
           aria-describedby={statusId}
-          type="button"
           variant="outline"
           size="sm"
-          onClick={onUndo}
+          onClick={() => {
+            offered.current = undefined;
+            onUndo();
+          }}
         >
           Undo removal
-        </Button>
+        </EditButton>
       )}
     </div>
   );

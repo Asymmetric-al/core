@@ -12,7 +12,6 @@ import { useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import {
   useDocumentInfo,
-  useField,
   useFormModified,
   WatchCondition,
 } from "@payloadcms/ui";
@@ -30,6 +29,7 @@ import { createPortal } from "react-dom";
 import { runDetached } from "../../../../../lib/detached";
 import { isString } from "../../../../../lib/value-guards";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../collections/config";
+import { useOwnField } from "../../collections/shared/document-workspace/held-document";
 import {
   documentRecordId,
   documentReferenceId,
@@ -103,6 +103,7 @@ export type PageAddressControlProps = {
   parentLivePath?: string | null;
   modified?: boolean;
   disabled?: boolean;
+  readOnly?: boolean;
   pagesLoading?: boolean;
   pagesError?: string | null;
   onRetryPages?: () => void;
@@ -130,6 +131,7 @@ export function PageAddressControl({
   parentLivePath,
   modified = false,
   disabled = false,
+  readOnly = false,
   pagesLoading = false,
   pagesError = null,
   onRetryPages,
@@ -209,7 +211,7 @@ export function PageAddressControl({
             loading={pagesLoading}
             loadError={pagesError}
             onRetryLoad={onRetryPages}
-            disabled={disabled}
+            disabled={disabled || readOnly}
             invalid={Boolean(parentError)}
             aria-labelledby={parentLabelId}
             aria-describedby={parentError ? parentErrorId : undefined}
@@ -233,6 +235,7 @@ export function PageAddressControl({
           name={slugName}
           value={slug}
           disabled={disabled}
+          readOnly={readOnly}
           autoComplete="off"
           aria-invalid={Boolean(slugError) || undefined}
           aria-describedby={slugDescribedBy}
@@ -265,8 +268,8 @@ export function PageAddressField({
   path: fieldPath,
   readOnly,
 }: Pick<TextFieldClientProps, "path" | "readOnly">) {
-  const slugField = useField<string>({ potentiallyStalePath: fieldPath });
-  const parentField = useField<string | null>({ path: "parentPage" });
+  const slugField = useOwnField<string>({ potentiallyStalePath: fieldPath });
+  const parentField = useOwnField<string | null>({ path: "parentPage" });
   const { id, data } = useDocumentInfo();
   const modified = useFormModified();
   const [pickerOpened, setPickerOpened] = useState(false);
@@ -322,6 +325,7 @@ export function PageAddressField({
             parentLivePath={parentLivePath}
             modified={modified}
             disabled={readOnly || slugField.disabled || parentField.disabled}
+            readOnly={slugField.isHeld}
             pagesLoading={sitePages.isFetching}
             pagesError={
               sitePages.isError ? "Couldn’t load the website’s pages." : null
