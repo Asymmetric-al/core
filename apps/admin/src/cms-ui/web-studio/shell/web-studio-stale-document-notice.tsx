@@ -5,6 +5,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
+import { reloadDocument } from "@asym/database/document-reload";
 import { Button } from "@asym/ui/components/shadcn/button";
 
 import { PageConflict } from "../pages/document/PageConflict";
@@ -81,7 +82,11 @@ export function WebStudioStaleDocumentNotice() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => reloadWebStudioDocument()}
+              onClick={
+                stale.collection === "navigation"
+                  ? reloadDocument
+                  : reloadWebStudioDocument
+              }
             >
               Reload
             </Button>

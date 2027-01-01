@@ -6,6 +6,7 @@ import {
   readDocumentScopeForSend,
 } from "@asym/database/document-scope";
 import { isSessionHeld, watchSessionEnd } from "@asym/database/session-hold";
+import { getDataFromFormState } from "payload/shared";
 import { z } from "zod";
 
 import {
@@ -23,7 +24,7 @@ import {
   readLoadedSave,
   refuseLoadedSave,
 } from "./web-studio-loaded-save";
-import { isTextUnsent } from "./web-studio-open-text";
+import { comparableText, isTextUnsent } from "./web-studio-open-text";
 import {
   settlesRepeatedSave,
   dismissRestoreRefusal,
@@ -311,12 +312,13 @@ export function reportMenuRestore(
   }
 }
 
-export function resumeMenuRestore(key: string) {
+export function resumeMenuRestore(key: string, hasTypedText: boolean) {
   const away = readLoadedSave(key)?.whileAway;
 
   if (
     away?.current?.key !== key ||
-    away.current.result.menuRestore === undefined
+    away.current.result.menuRestore === undefined ||
+    (hasTypedText && away.current.stale !== null)
   ) {
     return false;
   }
@@ -325,6 +327,17 @@ export function resumeMenuRestore(key: string) {
   away.current = null;
 
   return true;
+}
+
+function menuChanged(key: string, sent: FormState | null) {
+  const current = readForm(key);
+
+  return (
+    sent &&
+    current &&
+    comparableText(getDataFromFormState(sent, true)) !==
+      comparableText(getDataFromFormState(current, true))
+  );
 }
 
 export function refuseDocumentSave({ key }: DocumentSave): void {
@@ -569,7 +582,8 @@ export function sendDocumentSave(
         ((command.request.method === "POST" && stale.collection === "pages") ||
           (command.menuRestore &&
             !replayedRestore &&
-            stale.code === "stale_document"))
+            stale.code === "stale_document" &&
+            !menuChanged(key, command.sentForm)))
       ) {
         dismissRestoreRefusal(key, attempt);
 

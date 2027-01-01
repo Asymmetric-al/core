@@ -1,6 +1,7 @@
 "use client";
 
 import { WEB_STUDIO_API_PATH, WEB_STUDIO_PATH } from "@asym/auth/web-studio";
+import { reloadDocument } from "@asym/database/document-reload";
 import { MISSING_FORM } from "@asym/lib/cms/public-form";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
@@ -171,11 +172,7 @@ const NEWER_MENU =
 
 function ReloadMenu() {
   return (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={() => reloadWebStudioDocument()}
-    >
+    <Button type="button" variant="outline" onClick={reloadDocument}>
       Reload
     </Button>
   );

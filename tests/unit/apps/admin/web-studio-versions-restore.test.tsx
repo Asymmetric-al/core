@@ -1802,6 +1802,60 @@ test.each([
   },
 );
 
+const staleMenu = failed(409, {
+  errors: [
+    { message: "Changed", data: { ...stale, collection: "navigation" } },
+  ],
+});
+
+test.each([
+  ["stale_document", false],
+  ["editing_moved", false],
+  ["stale_document", true],
+  ["editing_moved", true],
+] as const)(
+  "keeps typing available to compare and asks before reloading after %s with a return %s",
+  async (code, away) => {
+    menuAnswers();
+    const editor = await openStudioEditor({ collection: "navigation" });
+    await chooseMenuVersion();
+    const gate = held();
+    network.answers.push(gate.answer);
+    await restoreMenu();
+    await closeMenuHistory();
+    type("label", "Words during restore");
+    await pass(100);
+
+    if (away) {
+      await editor.leave();
+    }
+
+    gate.release(code === "editing_moved" ? movedMenu : staleMenu);
+    await pass(200);
+
+    if (away) {
+      await editor.returnTo();
+      await pass(200);
+    }
+
+    expect(field("label").value).toBe("Words during restore");
+    expect(pageAlerts().join(" ")).toMatch(
+      /unsaved changes|copy anything you want to keep/i,
+    );
+    expect(asksBeforeUnload()).toBe(true);
+    const reload = vi.fn<() => boolean>(() => asksBeforeUnload());
+    vi.stubGlobal(
+      "location",
+      Object.assign(new URL(window.location.href), { reload }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveReturnedWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+    await pass(150);
+    expect(columnText("Your unsaved work")).toContain("Words during restore");
+  },
+);
+
 test("names the restored draft instead of advising a stale save in menu history", async () => {
   await openMenuVersion();
   const gate = held();

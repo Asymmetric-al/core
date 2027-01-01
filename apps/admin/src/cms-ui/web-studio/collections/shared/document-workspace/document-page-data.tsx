@@ -171,7 +171,10 @@ export function DocumentPageData({
         : null;
 
     const received =
-      isSameDocument && hasLeft && saveKey && !resumeMenuRestore(saveKey)
+      isSameDocument &&
+      hasLeft &&
+      saveKey &&
+      !resumeMenuRestore(saveKey, typed !== null)
         ? resumeSave(saveKey, typed !== null)
         : null;
 
