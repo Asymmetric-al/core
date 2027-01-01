@@ -169,6 +169,98 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe(1);
       }));
 
+    it("keeps the stop for a signed-in checkout without a donor until the first invoice arrives", () =>
+      inTx(db, async () => {
+        const { A, B } = await setting(db);
+        const person = await login(db);
+        const other = await login(db);
+        const record = await donor(db, A, { user: person.id });
+        const pending = await commitment(db, A, { status: "pending" });
+        const separate = await commitment(db, B, { status: "pending" });
+        const unrelated = await commitment(db, A, { status: "pending" });
+
+        await db.query(
+          `INSERT INTO public.recurring_intake_contacts (tenant_id, group_id, email, actor_user_id, email_confirmed)
+           VALUES ($1, $2, 'same@example.test', $3, true),
+                  ($4, $5, 'same@example.test', $3, true),
+                  ($1, $6, 'same@example.test', $7, true)`,
+          [
+            A.tenant,
+            pending.group,
+            person.id,
+            B.tenant,
+            separate.group,
+            unrelated.group,
+            other.id,
+          ],
+        );
+
+        expect(
+          answered(await closeAccount(db, person.id, await proved(person.id))),
+        ).toMatchObject({
+          gifts_stopping: 0,
+          gifts_to_stop: 2,
+        });
+
+        const retry = "SELECT public.retry_identity_stops(10) AS r";
+
+        expect(answered(await asServer(db, retry))).toMatchObject({ open: 2 });
+        await expect(
+          count(
+            "private.identity_obligations WHERE kind = 'stop_gift' AND gift_id = $1",
+            [unrelated.group],
+          ),
+        ).resolves.toBe(0);
+        await db.query(
+          "UPDATE public.recurring_groups SET donor_id = $2, commitment_status = 'active' WHERE id = $1",
+          [pending.group, record.donor],
+        );
+        await db.query(
+          "UPDATE private.identity_obligations SET next_at = now()",
+        );
+        expect(answered(await asServer(db, retry))).toMatchObject({
+          stopped: 1,
+          open: 1,
+        });
+        await expect(
+          rowOf("public.recurring_groups", pending.group),
+        ).resolves.toMatchObject({
+          commitment_status: "stop_pending",
+          cancel_user_id: person.id,
+        });
+        await expect(
+          count(
+            "private.identity_obligations WHERE kind = 'stop_gift' AND done_at IS NULL AND gift_id = $1",
+            [separate.group],
+          ),
+        ).resolves.toBe(1);
+      }));
+
+    it("recovers a pending checkout that commits just after the closure scan", () =>
+      inTx(db, async () => {
+        const { A } = await setting(db);
+        const person = await login(db);
+        const pending = await commitment(db, A, { status: "pending" });
+
+        answered(await closeAccount(db, person.id, await proved(person.id)));
+        await db.query(
+          `INSERT INTO public.recurring_intake_contacts (tenant_id, group_id, email, actor_user_id, email_confirmed)
+           VALUES ($1, $2, 'pending@example.test', $3, true)`,
+          [A.tenant, pending.group, person.id],
+        );
+        expect(
+          answered(
+            await asServer(db, "SELECT public.retry_identity_stops(10) AS r"),
+          ),
+        ).toMatchObject({ open: 1 });
+        await expect(
+          count(
+            "private.identity_obligations WHERE kind = 'stop_gift' AND cause = 'closure' AND user_id = $1 AND gift_id = $2",
+            [person.id, pending.group],
+          ),
+        ).resolves.toBe(1);
+      }));
+
     it("refuses a signed-in person who calls the database directly, whatever login they name", () =>
       inTx(db, async () => {
         const person = await login(db);

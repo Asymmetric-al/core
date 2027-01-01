@@ -198,7 +198,12 @@ BEGIN
   SELECT COALESCE(pg_catalog.array_agg(t.id ORDER BY t.id), '{}') INTO v_tenants
     FROM (SELECT a.tenant_id FROM public.account_links AS a WHERE a.user_id = v_user
           UNION
-          SELECT m.tenant_id FROM authz.memberships AS m WHERE m.user_id = v_user AND m.is_active) AS t (id);
+          SELECT m.tenant_id FROM authz.memberships AS m WHERE m.user_id = v_user AND m.is_active
+          UNION
+          SELECT c.tenant_id FROM public.recurring_intake_contacts AS c
+            JOIN public.recurring_groups AS g ON g.tenant_id = c.tenant_id AND g.id = c.group_id
+           WHERE c.actor_user_id = v_user
+             AND g.commitment_status IN ('pending', 'active', 'past_due', 'stop_pending')) AS t (id);
   FOREACH v_tenant IN ARRAY v_tenants LOOP
     PERFORM private.hold_agent_work_for_members(v_tenant);
     PERFORM private.share_lock_tenant(v_tenant);

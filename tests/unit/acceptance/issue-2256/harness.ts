@@ -106,6 +106,7 @@ export const READER_FUNCTIONS = {
   close_account: true,
   erase_person: true,
   owe_images: false,
+  retry_identity_stops: true,
   tenant_member_directory: true,
   tenant_member_profiles: false,
   profile_in_tenant: false,

@@ -62,6 +62,27 @@ separately. The recovery job logs only a fixed code if the sweep fails.
    stop open until the provider confirms it. Never hard-delete an Auth user,
    directly delete Storage metadata or edit the ledger to clear an alert.
 
+## Pending monthly gifts
+
+A signed-in monthly checkout can still be waiting for its first paid invoice
+when the owner closes the login. The intake actor identifies that checkout
+even before a donor exists. The retry job also checks for checkouts that
+committed after the scan. The same email alone does not select a checkout.
+Expect an open `stop_gift` until the subscription can be stopped or the
+checkout is confirmed never to have started. A queued cancellation still
+needs the provider worker and its confirmation.
+
+## Pages after erasure
+
+Changing a release ID must never restore a withdrawn page. The erasure
+records where a withdrawn release used a protected name, using references
+to the retained text. The publish check compares the proposed content
+against those passages even after the account links and names are gone.
+Remove the identifying content before publishing a replacement. Do not
+change the retained release, its withdrawal record or the erasure record.
+Recheck these references before changing the text normalizer or the
+retention policy for release bodies.
+
 ## Limits and recovery
 
 `stop_old_gift` marks an older subscription that needs cancellation at its

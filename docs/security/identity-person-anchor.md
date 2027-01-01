@@ -50,7 +50,11 @@ moved.
 
 `public.close_account` locks the signed-in profile by user ID and ends only
 that login's links and memberships. It takes the organization IDs from those
-links and active memberships. `private.is_logins_gift` checks all of the
+links, active memberships and monthly checkouts attributed to that login.
+`public.retry_identity_stops` reads the closed profile by user ID and gets the
+organization from the intake contact joined to its recurring group. It never
+uses an email or the profile's tenant to choose a pending subscription.
+`private.is_logins_gift` checks all of the
 person's logins before treating a gift as shared with somebody else.
 
 `private.erase_person` starts from one organization's Party. It reads the

@@ -428,6 +428,39 @@ describe.skipIf(!ADMIN_URL)(
           ).toMatch(/erased_person_is_final/);
         }
 
+        const republish = (words: string) =>
+          attempt(
+            db,
+            `WITH next_intent AS (
+             INSERT INTO public.publish_intents
+               (tenant_id, site_id, requested_by, assignment_id, resolved_reach, page_doc_id, page_version_id,
+                page_path, expected_page_head_revision, subject_kind, expires_at)
+             SELECT tenant_id, site_id, published_by, published_by_assignment_id, reach, doc_id,
+                    gen_random_uuid(), path, 2, 'standard', now() + interval '10 minutes'
+               FROM public.site_releases WHERE id = $1
+             RETURNING *
+           )
+           INSERT INTO public.site_releases
+             (tenant_id, site_id, intent_id, doc_kind, doc_id, doc_version_id, path, subject_kind, reach,
+              content_digest, body, screened_text, published_by, published_by_assignment_id)
+           SELECT tenant_id, site_id, id, 'page', page_doc_id, page_version_id, page_path,
+                  'standard', resolved_reach, repeat('b',64), jsonb_build_object('t', $2::text),
+                  private.fold_name_for_screening($2), requested_by, assignment_id
+             FROM next_intent RETURNING id AS r`,
+            [byWords.release, words],
+          );
+
+        expect(answered(await republish("An unrelated update"))).toBeTruthy();
+
+        for (const words of [
+          "A letter from Rest1 worker this week",
+          "An update about REST1 Worker abroad",
+        ]) {
+          expect(said(await republish(words))).toMatch(
+            /erased_person_is_final/,
+          );
+        }
+
         expect(
           said(
             await attempt(

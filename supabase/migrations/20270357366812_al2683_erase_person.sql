@@ -234,6 +234,7 @@ DECLARE
     E' \t\n\r\u000B\f\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF');
   v_id uuid := pg_catalog.gen_random_uuid();
   v_before private.person_erasures;
+  v_spans jsonb := '[]';
   v_party public.parties;
   v_parties uuid[];
   v_donors uuid[];
@@ -353,6 +354,23 @@ BEGIN
 
   IF pg_catalog.cardinality(v_workers) > 0 THEN
     PERFORM private.withdraw_erased_workers(p_tenant_id, v_parties, v_workers);
+
+    -- Before the names and account links go, mark where this person's names
+    -- occurred in withdrawn releases. Keep references, never the words themselves.
+    WITH withheld AS MATERIALIZED (
+      SELECT pat FROM pg_catalog.unnest(private.withheld_folded_names_for_parties(p_tenant_id, v_parties)) AS wn(pat)
+       WHERE pat <> ''
+    ), matches AS (
+      SELECT DISTINCT r.id AS release_id,
+             pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(entry.line, 'UTF8')), 'hex') AS line_key,
+             pg_catalog.strpos(entry.line, wn.pat) AS at_char, pg_catalog.char_length(wn.pat) AS width
+        FROM private.site_release_withdrawals AS w
+        JOIN public.site_releases AS r ON r.tenant_id = w.tenant_id AND r.id = w.release_id
+       CROSS JOIN LATERAL private.extract_screened_entries(r.doc_kind, r.path, r.body) AS entry
+        JOIN withheld AS wn ON pg_catalog.strpos(entry.line, wn.pat) > 0
+       WHERE w.tenant_id = p_tenant_id AND w.party_id = ANY (v_parties)
+    )
+    SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(m)), '[]') INTO v_spans FROM matches AS m;
   END IF;
 
   FOR v_user IN SELECT DISTINCT u.id FROM (
@@ -394,8 +412,8 @@ BEGIN
          public_alias = CASE WHEN p.security_level IN ('restricted', 'high_risk') THEN 'Former worker' END
    WHERE p.tenant_id = p_tenant_id AND p.id = ANY (v_parties);
 
-  INSERT INTO private.person_erasures (id, tenant_id, party_id, request_key, actor_id, reason, outcome)
-  VALUES (v_id, p_tenant_id, p_party_id, p_request_key, p_actor_id, v_reason, '{}');
+  INSERT INTO private.person_erasures (id, tenant_id, party_id, request_key, actor_id, reason, withdrawn_spans, outcome)
+  VALUES (v_id, p_tenant_id, p_party_id, p_request_key, p_actor_id, v_reason, v_spans, '{}');
   INSERT INTO private.erased_parties (tenant_id, party_id, erasure_id)
   SELECT p_tenant_id, party.id, v_id FROM pg_catalog.unnest(v_parties) AS party (id);
   UPDATE public.donors AS d SET updated_at = pg_catalog.now()

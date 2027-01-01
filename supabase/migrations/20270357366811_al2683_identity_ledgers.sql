@@ -64,6 +64,8 @@ CREATE TABLE private.person_erasures (
   request_key uuid NOT NULL,
   actor_id uuid NOT NULL,
   reason text NOT NULL CHECK (pg_catalog.char_length(reason) BETWEEN 1 AND 500),
+  -- Positions in already retained, immutable releases, never another copy of a name.
+  withdrawn_spans jsonb NOT NULL DEFAULT '[]' CHECK (pg_catalog.jsonb_typeof(withdrawn_spans) = 'array'),
   outcome jsonb NOT NULL CHECK (pg_catalog.jsonb_typeof(outcome) = 'object'),
   erased_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
   UNIQUE (tenant_id, party_id),
@@ -211,6 +213,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
   v_refused boolean;
+  v_release public.site_releases;
 BEGIN
   CASE TG_TABLE_NAME
     WHEN 'parties' THEN
@@ -231,19 +234,40 @@ BEGIN
         v_refused := private.any_worker_is_erased(NEW.tenant_id, ARRAY[NEW.ministry_assignment_id]);
       END IF;
     WHEN 'site_releases' THEN
-      v_refused := private.any_worker_is_erased(
-        NEW.tenant_id, NEW.referenced_worker_ids || NEW.ministry_assignment_id);
+      v_release := NEW;
     WHEN 'site_release_heads' THEN
-      -- The withdrawal records a release that named the worker in its words alone.
-      v_refused := EXISTS (
-          SELECT 1 FROM public.site_releases AS r
-           WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.release_id
-             AND private.any_worker_is_erased(r.tenant_id, r.referenced_worker_ids || r.ministry_assignment_id))
-        OR EXISTS (
-          SELECT 1 FROM private.site_release_withdrawals AS w
-            JOIN private.erased_parties AS e ON e.tenant_id = w.tenant_id AND e.party_id = w.party_id
-           WHERE w.tenant_id = NEW.tenant_id AND w.head_id = NEW.id AND w.release_id = NEW.release_id);
+      IF NEW.release_id IS NULL THEN RETURN NEW; END IF;
+      SELECT * INTO STRICT v_release FROM public.site_releases AS r
+       WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.release_id;
   END CASE;
+
+  IF v_release.id IS NOT NULL THEN
+    v_refused := private.any_worker_is_erased(
+      v_release.tenant_id, v_release.referenced_worker_ids || v_release.ministry_assignment_id)
+      OR EXISTS (
+        SELECT 1 FROM private.site_release_withdrawals AS w
+          JOIN private.erased_parties AS e ON e.tenant_id = w.tenant_id AND e.party_id = w.party_id
+         WHERE w.tenant_id = v_release.tenant_id AND w.release_id = v_release.id)
+      OR EXISTS (
+        -- A draft can be published under a different id or with edits. Recheck the
+        -- words that caused a withdrawal, including on an old release becoming live.
+        WITH spans AS MATERIALIZED (
+          SELECT pos.release_id, pos.line_key, pos.at_char, pos.width
+            FROM private.person_erasures AS e
+           CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(e.withdrawn_spans)
+             AS pos(release_id uuid, line_key text, at_char integer, width integer)
+           WHERE e.tenant_id = v_release.tenant_id AND e.withdrawn_spans <> '[]'::jsonb
+        ), names AS MATERIALIZED (
+          SELECT DISTINCT pg_catalog.substr(old_entry.line, s.at_char, s.width) AS word
+            FROM spans AS s
+            JOIN public.site_releases AS r ON r.tenant_id = v_release.tenant_id AND r.id = s.release_id
+           CROSS JOIN LATERAL private.extract_screened_entries(r.doc_kind, r.path, r.body) AS old_entry
+           WHERE pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(old_entry.line, 'UTF8')), 'hex') = s.line_key
+        )
+        SELECT 1 FROM names AS n
+          JOIN private.extract_screened_entries(v_release.doc_kind, v_release.path, v_release.body) AS fresh
+            ON pg_catalog.strpos(fresh.line, n.word) > 0);
+  END IF;
   IF v_refused THEN
     RAISE EXCEPTION 'erased_person_is_final' USING ERRCODE = '42501';
   END IF;
@@ -435,9 +459,13 @@ DECLARE
 BEGIN
   FOR v_group IN
     SELECT g.id FROM public.recurring_groups AS g
-     WHERE g.tenant_id = p_tenant_id AND g.donor_id = ANY (p_donor_ids)
+     WHERE g.tenant_id = p_tenant_id
        AND g.commitment_status IN ('pending', 'active', 'past_due', 'stop_pending')
-       AND (p_user_id IS NULL OR private.is_logins_gift(p_tenant_id, g.donor_id, g.id, p_user_id))
+       AND ((g.donor_id = ANY (p_donor_ids)
+             AND (p_user_id IS NULL OR private.is_logins_gift(p_tenant_id, g.donor_id, g.id, p_user_id)))
+            OR (p_user_id IS NOT NULL AND EXISTS (
+              SELECT 1 FROM public.recurring_intake_contacts AS c
+               WHERE c.tenant_id = g.tenant_id AND c.group_id = g.id AND c.actor_user_id = p_user_id)))
      ORDER BY g.id
   LOOP
     IF private.stop_persons_gift(p_tenant_id, v_group, p_user_id, p_actor_id) THEN
@@ -567,6 +595,17 @@ BEGIN
     JOIN public.donors AS d ON d.tenant_id = e.tenant_id AND d.party_id = e.party_id
     JOIN public.recurring_groups AS g ON g.tenant_id = d.tenant_id AND g.donor_id = d.id
    WHERE g.commitment_status IN ('pending', 'active', 'past_due')
+  ON CONFLICT (gift_id, kind) WHERE gift_id IS NOT NULL DO UPDATE
+    SET done_at = NULL WHERE identity_obligations.done_at IS NOT NULL;
+
+  -- A checkout can also commit after the closing login's scan. An intake
+  -- actor identifies the login before there is a donor. Never infer it from email.
+  INSERT INTO private.identity_obligations (kind, cause, cause_id, tenant_id, user_id, gift_id)
+  SELECT 'stop_gift', 'closure', p.user_id, g.tenant_id, p.user_id, g.id
+    FROM public.profiles AS p
+    JOIN public.recurring_intake_contacts AS c ON c.actor_user_id = p.user_id
+    JOIN public.recurring_groups AS g ON g.tenant_id = c.tenant_id AND g.id = c.group_id
+   WHERE p.closed_at IS NOT NULL AND g.commitment_status IN ('pending', 'active', 'past_due')
   ON CONFLICT (gift_id, kind) WHERE gift_id IS NOT NULL DO UPDATE
     SET done_at = NULL WHERE identity_obligations.done_at IS NOT NULL;
 
