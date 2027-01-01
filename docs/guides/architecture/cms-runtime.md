@@ -138,7 +138,7 @@ The publish endpoint and `fulfilSitePublish` use `PUBLISH_CODES` in `packages/ap
 
 - `published` returns the receipt. `replay` returns the original release IDs, even if a later publication has replaced them.
 - For `stale`, reload the draft. For `live_release_changed`, review what went live in the meantime. For `intent_expired`, review and confirm again.
-- `revoked` means publishing access ended. `not_found` deliberately gives the same answer for a missing ID and a document outside the organization or website so callers cannot discover another organization's records.
+- `revoked` means publishing access ended or the website was deactivated. Check both. `not_found` deliberately gives the same answer for a missing ID and a document outside the organization or website so callers cannot discover another organization's records.
 - `busy` means this attempt published nothing. Try again. For `outcome_unknown`, check the receipt or repeat the same confirmation with the same key. A timeout while checking a receipt leaves the outcome unknown.
 
 ### What the override gate cannot see
