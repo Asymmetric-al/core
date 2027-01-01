@@ -15,6 +15,7 @@ import type { ExpectedProjectKey } from "./host-validator";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RequestOptions } from "node:https";
 import type { TLSSocket } from "node:tls";
+import type { RefusalProbeAnswer } from "./website-refusals";
 
 export interface DnsAddressLookup {
   a: string[];
@@ -54,16 +55,7 @@ export type SignedProbeResponse =
     }
   | { ok: false; reason: string; outage?: true };
 
-export type RefusalProbeAnswer =
-  | {
-      kind: "answered";
-      status: number;
-      cacheControl: string | null;
-      setCookieCount: number;
-      location: string | null;
-    }
-  | { kind: "failed"; reason: string }
-  | { kind: "lookup_outage" };
+export type { RefusalProbeAnswer } from "./website-refusals";
 
 export interface DomainProbeTransportPort {
   fetchSignedProbe: (input: {

@@ -913,6 +913,48 @@ leaves cancelled check runs on it, and branch protection on `production` then
 refuses the release push for that commit, even though a newer run of the same
 checks is green.
 
+### The domain release check
+
+Run this by hand after the promotions. It asks, in one command, whether Core's
+own names are healthy, whether sign-in works on Core's name, and whether an
+organization-owned website serves the public and refuses sign-in (item 61 of
+issue 2877). The Release workflow does not run it.
+
+```bash
+node scripts/release/vercel-release.mjs check-domains --site-url https://<test website> --require-sign-in
+```
+
+Use a test organization's own active website name. The command refuses a Core
+name, an IP address, a local name, plain `http`, a port or a path in
+`--site-url`, and asks nothing.
+
+| Setting                                                         | Effect                                                                                                                                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--site-path /<page>`                                           | The public page to read; `/` by default. While `PUBLIC_RELEASES_ENABLED` is off, `/` answers `404` on an organization's name, so name a built-in page such as `/privacy` |
+| `--require-sign-in`                                             | Stops before asking anything when the test sign-in is missing                                                                                                            |
+| `RELEASE_CHECK_SIGN_IN_EMAIL`, `RELEASE_CHECK_SIGN_IN_PASSWORD` | A donor test account on Core's shared donor address. Pass both through the environment, never as arguments                                                               |
+| `VERCEL_<APP>_AUTOMATION_BYPASS_SECRET`                         | Optional. Each goes only to its own project's migration health route, which then must answer with its detail                                                             |
+| `RELEASE_SUPABASE_PROJECT_REF`                                  | Optional. Compared with the detail above, so it needs the bypass values                                                                                                  |
+| `RELEASE_SHA`                                                   | Optional. Every app must serve this commit, so leave it unset when the release promoted only some apps                                                                   |
+| `CORE_SERVE_UNDER_PATHS`                                        | The release's value                                                                                                                                                      |
+
+**What it checks**
+
+- **Health:** `/api/health` and `/api/health/migrations` on the three production names.
+- **Sign-in on Core's name:** `/login` on the donor name answers a page. With the test account it also signs in, reads the session and signs out. A sign-out that fails is a failure, because the test session may still be open.
+- **The website:** the public page answers `200` with HTML and sets no cookie, once without cookies and once with made-up session cookies. Every address in `SITE_REFUSALS` (`scripts/release/domain-release-check.mjs`) answers `404` with `no-store`, no `Location` and no cookie. The list starts with the activation proof's own (`packages/api/src/domains/website-refusals.ts`) and uses its rule.
+
+It follows no redirect, gives each request 20 seconds and the whole check three
+minutes, and never repeats a request. It prints a line for each part that
+passed, then the verdict as one line of JSON, and exits `1` naming each failure.
+It prints no account, password, cookie or bypass value.
+
+Read `signIn.proof` in the verdict. `signed-in` proves a sign-in. `login-screen`
+proves only that the page answers: without the test account the command can pass
+on that alone, so a release record needs `--require-sign-in`. The made-up
+cookies cannot show what an expired real session would do; the proxy's own
+tests cover that.
+
 ### If the route probe stops a promotion
 
 The job ends red with
