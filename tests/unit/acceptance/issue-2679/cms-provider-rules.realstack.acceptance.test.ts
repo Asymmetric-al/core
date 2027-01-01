@@ -764,7 +764,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         await expect(core.confirm()).resolves.toMatchObject({
           status: 200,
-          json: { assetId: mediaA.id, revision: 1, state: "allowed" },
+          json: {
+            assetId: mediaA.id,
+            website: "Site 1",
+            revision: 1,
+            state: "allowed",
+          },
         });
 
         const hero = await save(heroSection);

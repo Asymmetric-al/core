@@ -632,11 +632,14 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       );
     });
 
-    it("is the stored one while the list of websites can't be read", async () => {
+    it.each([
+      ["the list of websites can't be read", null],
+      ["the list doesn't name this website", LABELS.slice(1)],
+    ])("is the stored one while %s", async (_, websites) => {
       mocks.rpc.mockResolvedValue({ data: [use(SITE, "Main")], error: null });
 
       await expect(
-        ask({ siteId: SITE, assetIds: [PICTURE] }, null),
+        ask({ siteId: SITE, assetIds: [PICTURE] }, websites),
       ).resolves.toEqual({ status: 200, body: [use(SITE, "Main")] });
     });
   });

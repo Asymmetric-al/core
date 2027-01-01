@@ -449,7 +449,7 @@ for (const width of [390, 820, 1440]) {
         .press("Enter");
       await expect(page).toHaveURL(`${menus}/${footer}`);
       await expect(
-        page.getByRole("combobox", { name: /^(Site|Menu)$/ }),
+        page.getByRole("combobox", { name: /^(Website|Menu)$/ }),
       ).toHaveCount(0);
       await expect(label(row(page, title))).toBeFocused();
       await expect(
