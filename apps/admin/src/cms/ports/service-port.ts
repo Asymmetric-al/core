@@ -1,6 +1,6 @@
 import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
-import { APIError } from "payload";
+import { APIError, Locked } from "payload";
 import { z } from "zod";
 
 import {
@@ -1741,9 +1741,12 @@ export async function checkEditorLease(
     return;
   }
 
+  if (lease.actor !== req.user?.id) {
+    throw new Locked("Someone else is editing this document.");
+  }
+
   if (
     lease.session !== call?.page ||
-    lease.actor !== req.user?.id ||
     (lease.generation > 0 &&
       req.headers.get(LOCK_GENERATION_HEADER) !== String(lease.generation))
   ) {

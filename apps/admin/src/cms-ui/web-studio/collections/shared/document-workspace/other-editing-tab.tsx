@@ -20,6 +20,7 @@ import { reloadWebStudioDocument } from "../../../../../cms/web-studio-document-
 
 import { documentLock } from "../../../shell/web-studio-document-fetch";
 import {
+  holdLockedDraft,
   loadedSaveKey,
   refuseTakeover,
 } from "../../../shell/web-studio-loaded-save";
@@ -211,14 +212,28 @@ export function OtherEditingTab({
     retry: false,
     refetchOnWindowFocus: false,
     enabled: !failed,
-    queryFn: async ({ signal }) => {
-      const row = await readLock(collection, id, signal);
-
-      return row && (displaced || row.anotherTab) ? row : null;
-    },
+    queryFn: ({ signal }) => readLock(collection, id, signal),
   });
 
-  const lock = state === "taken" && !displaced ? null : query.data;
+  const row = query.data;
+
+  useEffect(() => {
+    if (
+      displaced &&
+      row?.user &&
+      row.user.value !== user?.id &&
+      (collection === "pages" || collection === "navigation")
+    ) {
+      holdLockedDraft(
+        { code: "locked", collection, id, editor: null },
+        null,
+        null,
+      );
+    }
+  }, [collection, displaced, id, row, user?.id]);
+
+  const ownTab = row?.anotherTab && (!row.user || row.user.value === user?.id);
+  const lock = ownTab && (state !== "taken" || displaced) ? row : null;
   const blocked = Boolean(lock || failed || displaced);
 
   useEffect(() => {

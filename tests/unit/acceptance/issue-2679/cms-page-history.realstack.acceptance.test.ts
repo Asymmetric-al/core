@@ -225,6 +225,36 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     }
   });
 
+  it("reports another editor while their lease outlasts the lock timestamp", async () => {
+    const { id } = await s.page(tenant, site);
+    await enterPage(ana, id, randomUUID());
+    const before = await latest(id);
+
+    await s.admin.query(
+      `update cms.payload_locked_documents set updated_at=clock_timestamp()-interval '301 seconds'
+       where id in (select parent_id from cms.payload_locked_documents_rels where pages_id=$1)`,
+      [id],
+    );
+
+    const reply = await s.restAs(
+      ben,
+      "PATCH",
+      `/web-studio/api/pages/${id}?depth=0&draft=true&autosave=true`,
+      { title: "From another editor" },
+      {
+        headers: {
+          [loaded]: before.saved.toISOString(),
+          [saveKey]: randomUUID(),
+          [editorCall]: `${randomUUID()}:1`,
+        },
+      },
+    );
+
+    expect(reply.status, JSON.stringify(reply.json)).toBe(423);
+    expect(JSON.stringify(reply.json)).not.toContain("another tab");
+    await expect(latest(id)).resolves.toEqual(before);
+  });
+
   it("shows a second tab who holds the page after a first autosave", async () => {
     const { id } = await s.page(tenant, site);
     const tab = randomUUID();

@@ -997,6 +997,42 @@ test("keeps the comparison when a newer save prevents taking back", async () => 
   expect(network.saves).toHaveLength(1);
 });
 
+test("omits the other-tab takeover when the lock has since changed hands", async () => {
+  await openStudioEditor();
+  network.session = (pathname) =>
+    pathname.endsWith("/payload-locked-documents")
+      ? Response.json({
+          docs: [
+            {
+              id: VERSION,
+              document: { relationTo: "pages", value: DOC },
+              user: { value: VERSION },
+              editorGeneration: 2,
+              anotherTab: false,
+            },
+          ],
+        })
+      : null;
+  network.answers.push(
+    failed(409, {
+      errors: [
+        {
+          message: "Editing moved",
+          data: { ...stale, code: "editing_moved", savedAt: OPENED },
+        },
+      ],
+    }),
+  );
+  type("title", "Before the next transfer");
+  await pass(3500);
+  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Take over editing" }),
+  ).toBeNull();
+  expect(screen.queryByText(/You’re editing in another tab/)).toBeNull();
+  expect(screen.queryByText(/Editing moved to another tab/)).toBeNull();
+});
+
 test("keeps displaced words read-only for comparison and a deliberate return", async () => {
   const path = "/web-studio/api/payload-locked-documents";
 
