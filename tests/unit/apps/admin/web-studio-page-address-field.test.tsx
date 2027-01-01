@@ -543,7 +543,9 @@ describe("ParentPagePicker", () => {
       });
 
       expect(within(results).getAllByRole("listitem")).toHaveLength(20);
-      expect(results.textContent).toContain(`${remaining} can’t be chosen.`);
+      expect(results.textContent).toContain(
+        `${remaining} can’t be chosen. Narrow your search to see more.`,
+      );
       fireEvent.change(search, { target: { value: "Camp 20" } });
       expect(results.textContent).toContain("Camp 20");
       expect(results.textContent).not.toContain("more page");

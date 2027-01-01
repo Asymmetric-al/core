@@ -386,7 +386,7 @@ export function ParentPagePicker({
             {remaining > 0 && (
               <p className="px-2 pt-1 text-xs text-muted-foreground">
                 {remaining} more {remaining === 1 ? "page" : "pages"} can’t be
-                chosen. Narrow your search to see them.
+                chosen. Narrow your search to see more.
               </p>
             )}
           </div>
