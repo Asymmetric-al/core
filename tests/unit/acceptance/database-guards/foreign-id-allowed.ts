@@ -477,6 +477,20 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Refused after finding the caller's monthly gift: the call names a fund and a missionary, and a line goes to one",
+    [
+      "public.change_recurring_destination(uuid, uuid, uuid, uuid, uuid, date, integer, text)",
+      "tenant_guard.change_recurring_destination(uuid, uuid, uuid, uuid, uuid, date, integer, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's monthly gift: the seeded gift has one line, and the last line only stops with the gift",
+    [
+      "public.end_recurring_line(uuid, uuid, uuid, date, integer, text)",
+      "tenant_guard.end_recurring_line(uuid, uuid, uuid, date, integer, text)",
+    ],
+  ],
+  [
     "Refused: the one-argument disconnect assumes no moved domains or outstanding lookups, and the caller has both",
     [
       "public.disconnect_tenant_email_settings(uuid)",

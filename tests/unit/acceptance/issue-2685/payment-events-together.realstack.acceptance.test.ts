@@ -422,6 +422,8 @@ describe.skipIf(!ADMIN_URL)(
           pauseCollection: unused,
           resumeCollection: unused,
           checkCollection: unused,
+          changeNextDate: unused,
+          endLines: unused,
           retrieveInvoiceWithPayments: slowly([renewal]),
           retrieveInvoiceClientSecret: unused,
         }),

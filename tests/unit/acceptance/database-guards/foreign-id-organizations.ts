@@ -1774,6 +1774,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       donor_id: rows.get("public.donors")?.id,
       title: `${marker} task`,
     }),
+    "public.recurring_item_bindings": () => ({ is_current: true }),
     "public.recurring_execution_legs": ({ side }) => ({
       is_current: true,
       p_status: "active",

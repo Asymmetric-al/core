@@ -76,6 +76,25 @@ export const collection = z.object({
   skip_date: z.iso.date().nullable(),
 });
 
+export const dateMove = z.object({
+  sub_id: subscriptionId,
+  giving_tz: z.string().min(1),
+  from_date: z.iso.date(),
+  to_date: z.iso.date(),
+  confirm_only: z.boolean(),
+});
+
+export const linesEnd = z.object({
+  sub_id: subscriptionId,
+  currency,
+  recurring_product_id: productId,
+  remove: z
+    .array(z.object({ line_id: z.guid(), item_id: itemId }))
+    .min(1)
+    .max(20),
+  items: z.array(item.extend({ item_id: itemId })).max(1),
+});
+
 const pauseCollection = z
   .object({
     behavior: z.enum(["void", "keep_as_draft", "mark_uncollectible"]),
@@ -93,6 +112,8 @@ export const methods = {
   pause_collection: "pauseCollection",
   resume_collection: "resumeCollection",
   check_collection: "checkCollection",
+  change_next_date: "changeNextDate",
+  end_lines: "endLines",
 } as const;
 
 export const operationOutcome = z.looseObject({ outcome: z.string() });

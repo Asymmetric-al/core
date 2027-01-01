@@ -33,7 +33,8 @@ import { CircleStop } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { giftDay, listFormat, money } from "./recurring-gift-text";
+import { lineEnding, LinePanel, NextDatePanel } from "./recurring-change";
+import { dayOfMonth, giftDay, listFormat, money } from "./recurring-gift-text";
 import type { Detail } from "./recurring-gift-text";
 import {
   PAUSE_REQUESTED,
@@ -89,15 +90,41 @@ const skipStatus = {
     `We couldn’t skip your gift on ${date}. It may still be charged.`,
 };
 
+const dateStatus = {
+  requested: (date: string) =>
+    `New date requested: ${date}. We’ll show it here when it is set.`,
+  uncertain: (date: string) =>
+    `We couldn’t confirm that your next gift moved to ${date}. It may be charged on the old or the new date. Contact the organization before trying again.`,
+  failed: (date: string) =>
+    `We couldn’t move your gift to ${date}. It keeps the date shown above.`,
+};
+
+const lineNotices = new Map<Notice, string>([
+  ["destination", "New destination saved for your future gifts."],
+  ["last-date", "Your last day was saved."],
+  [
+    "end-line",
+    "That part of your gift is ending. We’ll take it off your monthly total once the payment provider confirms.",
+  ],
+]);
+
 type Edit =
   | { kind: "amount"; lineId: string }
   | { kind: "cancel" }
   | { kind: "skip"; date: string; following: string }
   | { kind: "pause" }
   | { kind: "resume" }
+  | { kind: "line"; lineId: string }
+  | { kind: "next-date" }
   | { kind: "card" };
 
-type Notice = Edit["kind"] | "parked" | null;
+type Notice =
+  | Exclude<Edit["kind"], "line">
+  | "destination"
+  | "last-date"
+  | "end-line"
+  | "parked"
+  | null;
 
 function billingTimeZone(timeZone: string, nextDate: string) {
   if (timeZone === "UTC") {
@@ -124,22 +151,18 @@ function renewals(gift: Detail) {
   }
 
   const next = new Date(gift.next_date);
-  const anchor = new Date(gift.anchor_date).getUTCDate();
+  const anchor = dayOfMonth(gift);
 
   return [0, 1, 2]
-    .map((offset) => {
+    .flatMap((offset) => {
       const date = new Date(
         Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + offset + 1, 0),
       );
 
       date.setUTCDate(Math.min(anchor, date.getUTCDate()));
+      const day = date.toISOString().slice(0, 10);
 
-      return date.toLocaleDateString("en-US", {
-        timeZone: "UTC",
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
+      return gift.final_date && day > gift.final_date ? [] : [giftDay(day)];
     })
     .join(", ");
 }
@@ -286,6 +309,9 @@ function Controls({
   const skipFocus = usePanelFocus();
   const pauseFocus = usePanelFocus();
   const resumeFocus = usePanelFocus();
+  const lineFocus = usePanelFocus();
+  const dateFocus = usePanelFocus();
+  const [lastLine, setLastLine] = useState("");
 
   function choose(next: Edit | null) {
     setKey(crypto.randomUUID());
@@ -369,19 +395,26 @@ function Controls({
       detail?.card_change === "uncertain" ||
       detail?.skip?.state === "uncertain" ||
       detail?.pause?.state === "uncertain" ||
-      detail?.pause?.state === "resume_uncertain";
+      detail?.pause?.state === "resume_uncertain" ||
+      detail?.date_change?.state === "uncertain";
+
+    const moving = detail?.date_change?.state === "requested";
+
+    const ending =
+      detail !== null && lines.some((line) => lineEnding(line, detail));
 
     const skippable =
       !wallet &&
       !restricted &&
       !uncertain &&
+      !moving &&
       detail.can_skip === true &&
       detail.next_date &&
       detail.following_date
         ? { date: detail.next_date, following: detail.following_date }
         : null;
 
-    const pausable = !wallet && !restricted && !uncertain;
+    const pausable = !wallet && !restricted && !uncertain && !moving;
 
     return (
       <div className="flex flex-wrap gap-2">
@@ -395,6 +428,8 @@ function Controls({
         {wallet ||
         restricted ||
         detail?.amount_change === "pending" ||
+        moving ||
+        ending ||
         uncertain
           ? null
           : lines.map((line) =>
@@ -412,6 +447,44 @@ function Controls({
                 </Button>
               ),
             )}
+        {wallet ||
+        restricted ||
+        uncertain ||
+        detail.can_change_lines !== true ||
+        detail.amount_change === "pending"
+          ? null
+          : lines.map((line) =>
+              line.is_fee_cover ? null : (
+                <Button
+                  key={line.line_id}
+                  id={line.line_id === lastLine ? lineFocus.id : undefined}
+                  ref={line.line_id === lastLine ? lineFocus.ref : undefined}
+                  variant="outline"
+                  size="multiline"
+                  className="max-w-full"
+                  onClick={() => {
+                    setLastLine(line.line_id);
+                    choose({ kind: "line", lineId: line.line_id });
+                  }}
+                >
+                  Destination and last day for {line.label}
+                </Button>
+              ),
+            )}
+        {pausable &&
+        detail.can_change_date === true &&
+        detail.amount_change !== "pending" ? (
+          <Button
+            id={dateFocus.id}
+            ref={dateFocus.ref}
+            variant="outline"
+            size="multiline"
+            className="max-w-full"
+            onClick={() => choose({ kind: "next-date" })}
+          >
+            Change next gift date
+          </Button>
+        ) : null}
         {restricted || uncertain || detail?.card_change === "pending" ? null : (
           <Button
             variant="outline"
@@ -477,7 +550,7 @@ function Controls({
     );
   }
 
-  async function submitPause(kind: "pause" | "resume", change: MonthlyChange) {
+  async function submitPanel(kind: Notice, change: MonthlyChange) {
     setError("");
 
     try {
@@ -489,13 +562,22 @@ function Controls({
     }
   }
 
-  if (edit.kind === "pause" || edit.kind === "resume") {
+  if (
+    edit.kind === "pause" ||
+    edit.kind === "resume" ||
+    edit.kind === "line" ||
+    edit.kind === "next-date"
+  ) {
     if (!detail) {
       return null;
     }
 
-    const { kind } = edit;
-    const focus = kind === "pause" ? pauseFocus : resumeFocus;
+    const focus = {
+      pause: pauseFocus,
+      resume: resumeFocus,
+      line: lineFocus,
+      "next-date": dateFocus,
+    }[edit.kind];
 
     const panel = {
       panelId: focus.id,
@@ -505,7 +587,13 @@ function Controls({
       busy: mutation.isPending,
       error,
       submit: (change: MonthlyChange) => {
-        submitPause(kind, change).catch(() => setError("Try again."));
+        submitPanel(
+          change.action === "payment-method/setup" ||
+            change.action === "payment-method/confirm"
+            ? null
+            : change.action,
+          change,
+        ).catch(() => setError("Try again."));
       },
       reload: () => {
         close();
@@ -514,7 +602,17 @@ function Controls({
       close,
     };
 
-    return kind === "pause" ? (
+    if (edit.kind === "line") {
+      const edited = lines.find((item) => item.line_id === edit.lineId);
+
+      return edited ? <LinePanel {...panel} line={edited} /> : null;
+    }
+
+    if (edit.kind === "next-date") {
+      return <NextDatePanel {...panel} />;
+    }
+
+    return edit.kind === "pause" ? (
       <PausePanel {...panel} present={openPause(detail)} />
     ) : (
       <ResumePanel {...panel} />
@@ -637,7 +735,8 @@ function Controls({
       }
 
       close();
-      notify(line ? "amount" : (edit?.kind ?? null));
+      const stoppedOrSkipped = edit?.kind === "skip" ? "skip" : "cancel";
+      notify(line ? "amount" : stoppedOrSkipped);
     } catch (error_) {
       const refused = error_ instanceof Error ? error_ : null;
 
@@ -800,7 +899,16 @@ function GiftDetail({
       <ul className="grid gap-2">
         {gift.lines.map((line) => (
           <li key={line.line_id} className="flex justify-between gap-3">
-            <span className="wrap-anywhere">{line.label}</span>
+            <span className="grid wrap-anywhere">
+              {line.label}
+              {line.last_date ? (
+                <span className="text-muted-foreground">
+                  {lineEnding(line, gift)
+                    ? `Ending. No gifts after ${giftDay(line.last_date)}.`
+                    : `Last day ${giftDay(line.last_date)}`}
+                </span>
+              ) : null}
+            </span>
             <span className="tabular-nums">
               {money(gift, line.amount_cents)}
             </span>
@@ -964,6 +1072,12 @@ function MonthlyGift({
       ? ({ date: detail.next_date, state: "requested" } as const)
       : null);
 
+  const dateUpdate =
+    detail?.date_change ??
+    (notice === "next-date" && askedAt === gift.revision
+      ? ({ date: null, state: "requested" } as const)
+      : null);
+
   let pauseUpdate = detail?.pause ? pauseText(detail.pause, detail) : null;
 
   if (askedAt === gift.revision && notice === "pause") {
@@ -990,7 +1104,7 @@ function MonthlyGift({
     setAskedAt(gift.revision);
     setRefusal("");
 
-    if (kind === "skip" || kind === "pause" || kind === "resume") {
+    if (kind && !["amount", "card", "cancel", "parked"].includes(kind)) {
       focusGift();
     }
   }
@@ -1050,7 +1164,7 @@ function MonthlyGift({
           ) : null}
           {parkedStop || restartable ? null : (
             <Controls
-              key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${detail?.can_edit}-${gift.can_request_stop}-${detail?.amount_change}-${detail?.card_change}-${detail?.skip?.state === "uncertain"}-${detail?.pause?.state.endsWith("uncertain")}-${gift.stop_failed}`}
+              key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${detail?.can_edit}-${gift.can_request_stop}-${detail?.amount_change}-${detail?.card_change}-${detail?.skip?.state === "uncertain"}-${detail?.pause?.state.endsWith("uncertain")}-${detail?.date_change?.state}-${gift.stop_failed}`}
               gift={gift}
               donorId={donorId}
               source={source}
@@ -1080,6 +1194,16 @@ function MonthlyGift({
                 </p>
               ) : null}
               {pauseUpdate ? <p>{pauseUpdate}</p> : null}
+              {dateUpdate ? (
+                <p>
+                  {dateUpdate.date
+                    ? dateStatus[dateUpdate.state](giftDay(dateUpdate.date))
+                    : "New date requested. We’ll show it here when it is set."}
+                </p>
+              ) : null}
+              {lineNotices.has(notice) ? (
+                <p>{lineNotices.get(notice)}</p>
+              ) : null}
               {refusal ? <p>{refusal}</p> : null}
               {notice === "cancel" ? (
                 <p>Stop requested. Allow time for the provider to confirm.</p>

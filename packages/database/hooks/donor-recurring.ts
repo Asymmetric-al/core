@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
+  keepPreviousData,
   skipToken,
   useInfiniteQuery,
   useMutation,
@@ -47,6 +48,7 @@ type MonthlyGift = {
   card_change?: string | null;
   skip?: { state: string } | null;
   pause?: { state: string; confirming?: boolean } | null;
+  date_change?: { state: string } | null;
   restarted_as?: { state: string }[];
 };
 
@@ -76,6 +78,7 @@ function awaitingProvider(gift: MonthlyGift) {
     (gift.amount_change === "pending" ||
       gift.card_change === "pending" ||
       gift.skip?.state === "requested" ||
+      gift.date_change?.state === "requested" ||
       gift.pause?.state === "requested" ||
       gift.pause?.confirming === true ||
       gift.pause?.state === "resume_requested")
@@ -128,12 +131,28 @@ export function useDonorRecurring<T extends MonthlyGift>(
   });
 }
 
+type ReviewedGift = { donorId: string; groupId: string; revision: number };
+
+async function readGiftReview<T>(
+  groupId: string,
+  path: string,
+  schema: z.ZodType<T>,
+  signal: AbortSignal,
+) {
+  const response = await ownApiFetch(
+    `${sources.portal.root}/${encodeURIComponent(groupId)}/${path}`,
+    { signal, cache: "no-store" },
+  );
+
+  return await parseJsonResponse(response, schema);
+}
+
 export type MonthlyPauseChoice =
   | { action: "pause"; resumesOn: string | null }
   | { action: "resume" };
 
 export function useMonthlyPauseReview<T>(
-  gift: { donorId: string; groupId: string; revision: number },
+  gift: ReviewedGift,
   choice: MonthlyPauseChoice | null,
   schema: z.ZodType<T>,
 ) {
@@ -145,12 +164,12 @@ export function useMonthlyPauseReview<T>(
         ? `?resumesOn=${encodeURIComponent(asked.resumesOn)}`
         : "";
 
-    const response = await ownApiFetch(
-      `${sources.portal.root}/${encodeURIComponent(groupId)}/${asked.action}${search}`,
-      { signal, cache: "no-store" },
+    return await readGiftReview(
+      groupId,
+      `${asked.action}${search}`,
+      schema,
+      signal,
     );
-
-    return await parseJsonResponse(response, schema);
   }
 
   return useQuery({
@@ -164,6 +183,82 @@ export function useMonthlyPauseReview<T>(
     ],
     queryFn: choice ? ({ signal }) => readReview(choice, signal) : skipToken,
     gcTime: 0,
+    retry: false,
+  });
+}
+
+export type MonthlyDestination =
+  | { fundId: string; missionaryId: null }
+  | { fundId: null; missionaryId: string };
+
+export type MonthlyLineChoice =
+  | ({ action: "destination"; lineId: string } & MonthlyDestination)
+  | { action: "last-date"; lineId: string; date: string | null }
+  | { action: "end-line"; lineId: string }
+  | { action: "next-date"; date: string };
+
+function lineReviewPath({ action, ...choice }: MonthlyLineChoice) {
+  const search = new URLSearchParams();
+
+  for (const [name, value] of Object.entries(choice)) {
+    if (value !== null) {
+      search.set(name, value);
+    }
+  }
+
+  return `${action}?${search}`;
+}
+
+export function useMonthlyLineReview<T>(
+  gift: ReviewedGift,
+  choice: MonthlyLineChoice | null,
+  schema: z.ZodType<T>,
+) {
+  const { donorId, groupId, revision } = gift;
+
+  async function readReview(asked: MonthlyLineChoice, signal: AbortSignal) {
+    return await readGiftReview(groupId, lineReviewPath(asked), schema, signal);
+  }
+
+  return useQuery({
+    queryKey: [
+      "donor",
+      "recurring-line-review",
+      donorId,
+      groupId,
+      revision,
+      choice,
+    ],
+    queryFn: choice
+      ? async ({ signal }) => await readReview(choice, signal)
+      : skipToken,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+export function useMonthlyDestinations<T>(
+  gift: Omit<ReviewedGift, "revision">,
+  search: string,
+  schema: z.ZodType<T>,
+) {
+  const { donorId, groupId } = gift;
+
+  async function readDestinations(signal: AbortSignal) {
+    const { destinations } = await readGiftReview(
+      groupId,
+      `destinations?search=${encodeURIComponent(search)}`,
+      z.object({ destinations: z.array(schema) }),
+      signal,
+    );
+
+    return destinations;
+  }
+
+  return useQuery({
+    queryKey: ["donor", "recurring-destinations", donorId, groupId, search],
+    queryFn: async ({ signal }) => await readDestinations(signal),
+    placeholderData: keepPreviousData,
     retry: false,
   });
 }
@@ -273,6 +368,11 @@ interface ChangeIdentity {
   key: string;
 }
 
+interface LineIdentity extends ChangeIdentity {
+  lineId: string;
+  nextDate: string;
+}
+
 export type MonthlyChange =
   | { action: "cancel"; body: ChangeIdentity }
   | { action: "skip"; body: ChangeIdentity & { date: string } }
@@ -281,6 +381,13 @@ export type MonthlyChange =
       body: ChangeIdentity & { startsOn: string; resumesOn: string | null };
     }
   | { action: "resume"; body: ChangeIdentity & { endsOn: string } }
+  | { action: "destination"; body: LineIdentity & MonthlyDestination }
+  | { action: "last-date"; body: LineIdentity & { lastDate: string | null } }
+  | { action: "end-line"; body: LineIdentity }
+  | {
+      action: "next-date";
+      body: ChangeIdentity & { date: string; nextDate: string };
+    }
   | {
       action: "amount";
       body: ChangeIdentity & { lineId: string; cents: number; fee: number };
@@ -347,7 +454,8 @@ export function useMonthlyChange(
     },
     onError: async (error, input) => {
       if (
-        ["amount", "skip", "pause", "resume"].includes(input.action) &&
+        !input.action.startsWith("payment-method/") &&
+        input.action !== "cancel" &&
         "status" in error &&
         error.status === 409
       ) {

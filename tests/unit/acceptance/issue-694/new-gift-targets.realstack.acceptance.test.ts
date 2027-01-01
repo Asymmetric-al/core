@@ -256,11 +256,13 @@ describe.skipIf(!ADMIN_URL)("which targets take a new gift (AL-694)", () => {
 
     expect(rows.map(({ name }) => name)).toEqual([
       "private.giving_config_for",
+      "private.recurring_change_plan",
       "public.list_public_organization_funds",
       "public.web_studio_organization_giving_fund",
       "tenant_guard.begin_line_gift",
       "tenant_guard.begin_recurring_gift",
       "tenant_guard.check_signed_in_repeat_gift",
+      "tenant_guard.list_recurring_destinations",
       "tenant_guard.signed_in_gift",
     ]);
   });

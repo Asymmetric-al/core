@@ -67,6 +67,8 @@ export type RecurringProviderAdapter = {
   pauseCollection: ProviderOperation;
   resumeCollection: ProviderOperation;
   checkCollection: ProviderOperation;
+  changeNextDate: ProviderOperation;
+  endLines: ProviderOperation;
 };
 
 type InvoiceRequest = AccountRequest & { invoiceId: string };
@@ -167,6 +169,7 @@ const line = z.object({
   label: z.string(),
   amount_cents: cents,
   is_fee_cover: z.boolean(),
+  last_date: z.iso.date().nullish(),
 });
 
 const pause = z.object({
@@ -225,6 +228,50 @@ export const RecurringPausePreview = z.object({
   next_dates: z.array(z.iso.date()),
   final_date: z.iso.date().nullable(),
 });
+
+export const RECURRING_LINE_ACTIONS = [
+  "destination",
+  "last_date",
+  "end",
+  "next_date",
+] as const;
+
+export const RecurringChangePreview = z.object({
+  action: z.enum(RECURRING_LINE_ACTIONS),
+  revision: z.int().nonnegative(),
+  next_date: z.iso.date(),
+  next_dates: z.array(z.iso.date()),
+  line: z
+    .object({
+      line_id: z.guid(),
+      label: z.string(),
+      amount_cents: cents,
+      last_date: z.iso.date().nullable(),
+    })
+    .nullable(),
+  target_label: z.string().nullable(),
+  last_date: z.iso.date().nullable(),
+  final_date: z.iso.date().nullable(),
+  today_goes_through: z.boolean(),
+  rest_cents: cents.nullable(),
+});
+
+export type RecurringChangePreviewRow = z.infer<typeof RecurringChangePreview>;
+
+export const RecurringDestination = z.union([
+  z.object({
+    fund_id: z.guid(),
+    missionary_id: z.null(),
+    label: z.string(),
+  }),
+  z.object({
+    fund_id: z.null(),
+    missionary_id: z.guid(),
+    label: z.string(),
+  }),
+]);
+
+export type RecurringDestinationRow = z.infer<typeof RecurringDestination>;
 
 export type RecurringPausePreviewRow = z.infer<typeof RecurringPausePreview>;
 
@@ -318,6 +365,16 @@ export const VerifiedDonorCommitment = commitment.extend({
   can_pause: z.boolean().optional(),
   can_resume: z.boolean().optional(),
   following_date: z.iso.date().nullish(),
+  can_change_lines: z.boolean().optional(),
+  can_change_date: z.boolean().optional(),
+  anchor_day: z.int().min(1).max(31).optional(),
+  final_date: z.iso.date().nullish(),
+  date_change: z
+    .object({
+      date: z.iso.date(),
+      state: z.enum(["requested", "uncertain", "failed"]),
+    })
+    .nullish(),
   can_request_stop: z.boolean().optional(),
   card_change: z
     .enum(["pending", "succeeded", "failed", "uncertain"])

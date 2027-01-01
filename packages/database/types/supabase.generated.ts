@@ -16121,9 +16121,12 @@ export type Database = {
           group_id: string;
           id: string;
           is_fee_cover: boolean;
+          key_digest: string | null;
+          last_date: string | null;
           line_id: string;
           missionary_id: string | null;
           purpose_snapshot: Json | null;
+          req_digest: string | null;
           tenant_id: string;
           term_rev: number;
           version_num: number;
@@ -16139,9 +16142,12 @@ export type Database = {
           group_id: string;
           id?: string;
           is_fee_cover: boolean;
+          key_digest?: string | null;
+          last_date?: string | null;
           line_id: string;
           missionary_id?: string | null;
           purpose_snapshot?: Json | null;
+          req_digest?: string | null;
           tenant_id: string;
           term_rev: number;
           version_num: number;
@@ -16156,9 +16162,12 @@ export type Database = {
           group_id?: string;
           id?: string;
           is_fee_cover?: boolean;
+          key_digest?: string | null;
+          last_date?: string | null;
           line_id?: string;
           missionary_id?: string | null;
           purpose_snapshot?: Json | null;
+          req_digest?: string | null;
           tenant_id?: string;
           term_rev?: number;
           version_num?: number;
@@ -21246,6 +21255,30 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_recurring_destination: {
+        Args: {
+          p_fund: string | null;
+          p_group: string | null;
+          p_key: string | null;
+          p_line: string | null;
+          p_missionary: string | null;
+          p_next: string | null;
+          p_rev: number | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      change_recurring_next_date: {
+        Args: {
+          p_date: string | null;
+          p_group: string | null;
+          p_key: string | null;
+          p_next: string | null;
+          p_rev: number | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       change_remembered_mapping: {
         Args: {
           p_activity: string | null;
@@ -23229,6 +23262,17 @@ export type Database = {
         Args: { p_client_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      end_recurring_line: {
+        Args: {
+          p_group: string | null;
+          p_key: string | null;
+          p_line: string | null;
+          p_next: string | null;
+          p_rev: number | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       end_sealed_care_emergency: {
         Args: { p_emergency_id: string | null };
         Returns: Json;
@@ -24178,6 +24222,14 @@ export type Database = {
           name: string;
           public_note: string;
         }[];
+      };
+      list_recurring_destinations: {
+        Args: {
+          p_group: string | null;
+          p_search: string | null;
+          p_tenant: string;
+        };
+        Returns: Json;
       };
       log_care_activity: {
         Args: {
@@ -26147,6 +26199,18 @@ export type Database = {
           p_amount_cents: number | null;
           p_gift_id: string | null;
           p_revision: number | null;
+        };
+        Returns: Json;
+      };
+      preview_recurring_change: {
+        Args: {
+          p_action: string | null;
+          p_date: string | null;
+          p_fund: string | null;
+          p_group: string | null;
+          p_line: string | null;
+          p_missionary: string | null;
+          p_tenant: string;
         };
         Returns: Json;
       };
@@ -28986,6 +29050,18 @@ export type Database = {
           p_default_reach: string | null;
           p_reason: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      set_recurring_last_date: {
+        Args: {
+          p_group: string | null;
+          p_key: string | null;
+          p_last: string | null;
+          p_line: string | null;
+          p_next: string | null;
+          p_rev: number | null;
+          p_tenant: string;
         };
         Returns: Json;
       };

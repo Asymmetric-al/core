@@ -92,7 +92,7 @@ export async function commitment(
   );
   await db.query(
     `INSERT INTO public.recurring_schedule_epochs (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
-     VALUES ($1,$2,1,'monthly','America/Chicago','2027-01-31',31,'2027-01-31')`,
+     VALUES ($1,$2,1,'monthly','America/Chicago','2026-01-31',31,'2026-01-31')`,
     [side.tenant, cohort],
   );
   await db.query(

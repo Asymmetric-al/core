@@ -3888,6 +3888,12 @@ describe("AL-2685 recurring commands for the signed-in donor", () => {
     "tenant_guard.pause_recurring_gift(p_tenant uuid, p_group uuid, p_starts_on date, p_resumes_on date, p_rev integer, p_key text)",
     "tenant_guard.preview_recurring_pause(p_tenant uuid, p_group uuid, p_action text, p_resumes_on date)",
     "tenant_guard.resume_recurring_gift(p_tenant uuid, p_group uuid, p_ends_on date, p_rev integer, p_key text)",
+    "tenant_guard.change_recurring_destination(p_tenant uuid, p_group uuid, p_line uuid, p_fund uuid, p_missionary uuid, p_next date, p_rev integer, p_key text)",
+    "tenant_guard.set_recurring_last_date(p_tenant uuid, p_group uuid, p_line uuid, p_last date, p_next date, p_rev integer, p_key text)",
+    "tenant_guard.end_recurring_line(p_tenant uuid, p_group uuid, p_line uuid, p_next date, p_rev integer, p_key text)",
+    "tenant_guard.change_recurring_next_date(p_tenant uuid, p_group uuid, p_date date, p_next date, p_rev integer, p_key text)",
+    "tenant_guard.preview_recurring_change(p_tenant uuid, p_group uuid, p_action text, p_line uuid, p_fund uuid, p_missionary uuid, p_date date)",
+    "tenant_guard.list_recurring_destinations(p_tenant uuid, p_group uuid, p_search text)",
     "tenant_guard.donor_live_recurring_commitments(p_tenant uuid, p_limit integer)",
   ];
 

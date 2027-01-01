@@ -291,7 +291,7 @@ function signIn(role: "staff" | "donor") {
 
   function request(
     path: string,
-    body?: Record<string, string | number | null>,
+    body?: Record<string, string | number | null | undefined>,
   ) {
     return new NextRequest(`http://localhost/api/donor/recurring${path}`, {
       method: body ? "POST" : "GET",
@@ -350,6 +350,24 @@ test.each([
     routes.previewRecurringResume,
     `/${groupId}/resume`,
     undefined,
+  ],
+  [
+    "destinations",
+    routes.listRecurringDestinations,
+    `/${groupId}/destinations`,
+    undefined,
+  ],
+  [
+    "line end",
+    routes.endRecurringLine,
+    `/${groupId}/end-line`,
+    { revision: 2, key, lineId: randomUUID(), nextDate: "2027-02-10" },
+  ],
+  [
+    "next date",
+    routes.changeRecurringNextDate,
+    `/${groupId}/next-date`,
+    { revision: 2, key, date: "2027-02-17", nextDate: "2027-02-10" },
   ],
   [
     "setup",
@@ -904,5 +922,256 @@ test.each([
   const { portal, rpc } = fixture();
 
   await expect(portal.resume(groupId, body)).rejects.toThrow(z.ZodError);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+const lineBody = { revision: 2, key, lineId, nextDate: "2027-02-10" };
+const fundId = randomUUID();
+
+test.each([
+  {
+    name: "a new destination",
+    handler: routes.changeRecurringDestination,
+    path: "destination",
+    body: { ...lineBody, fundId, missionaryId: null },
+    command: "change_recurring_destination",
+    args: {
+      p_line: lineId,
+      p_fund: fundId,
+      p_missionary: null,
+      p_next: "2027-02-10",
+    },
+  },
+  {
+    name: "a last date",
+    handler: routes.setRecurringLastDate,
+    path: "last-date",
+    body: { ...lineBody, lastDate: "2027-06-10" },
+    command: "set_recurring_last_date",
+    args: { p_line: lineId, p_last: "2027-06-10", p_next: "2027-02-10" },
+  },
+  {
+    name: "no last date",
+    handler: routes.setRecurringLastDate,
+    path: "last-date",
+    body: { ...lineBody, lastDate: null },
+    command: "set_recurring_last_date",
+    args: { p_line: lineId, p_last: null, p_next: "2027-02-10" },
+  },
+  {
+    name: "the end of one line",
+    handler: routes.endRecurringLine,
+    path: "end-line",
+    body: lineBody,
+    command: "end_recurring_line",
+    args: { p_line: lineId, p_next: "2027-02-10" },
+  },
+  {
+    name: "another next date",
+    handler: routes.changeRecurringNextDate,
+    path: "next-date",
+    body: { revision: 2, key, date: "2027-02-17", nextDate: "2027-02-10" },
+    command: "change_recurring_next_date",
+    args: { p_date: "2027-02-17", p_next: "2027-02-10" },
+  },
+])(
+  "asks for $name on the donor's own session",
+  async ({ handler, path, body, command, args }) => {
+    const { request, rpc, stripe } = signIn("donor");
+    rpc.mockResolvedValueOnce({
+      data: {
+        group_id: groupId,
+        op_id: null,
+        outcome: "recorded",
+        revision: 3,
+        effective_date: "2027-02-10",
+      },
+      error: null,
+    });
+
+    const response = await handler(request(`/${groupId}/${path}`, body), {
+      params: Promise.resolve({ groupId }),
+    });
+
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toEqual({
+      revision: 3,
+      effectiveDate: "2027-02-10",
+    });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(command, {
+      p_tenant: tenantId,
+      p_group: groupId,
+      p_rev: 2,
+      p_key: key,
+      ...args,
+    });
+    expect(stripe).not.toHaveBeenCalled();
+  },
+);
+
+const changePlan = {
+  action: "end",
+  revision: 2,
+  next_date: "2027-02-10",
+  next_dates: ["2027-02-10", "2027-03-10"],
+  line: {
+    line_id: lineId,
+    label: "Clean Water",
+    amount_cents: 4000,
+    last_date: null,
+  },
+  target_label: null,
+  last_date: "2027-01-20",
+  final_date: null,
+  today_goes_through: false,
+  rest_cents: 3500,
+};
+
+const noTarget = { p_fund: null, p_missionary: null };
+
+test.each([
+  [
+    routes.previewRecurringDestination,
+    `destination?lineId=${lineId}&fundId=${fundId}`,
+    "destination",
+    { p_line: lineId, p_fund: fundId, p_missionary: null, p_date: null },
+  ],
+  [
+    routes.previewRecurringLastDate,
+    `last-date?lineId=${lineId}&date=2027-06-10`,
+    "last_date",
+    { p_line: lineId, ...noTarget, p_date: "2027-06-10" },
+  ],
+  [
+    routes.previewRecurringLineEnd,
+    `end-line?lineId=${lineId}`,
+    "end",
+    { p_line: lineId, ...noTarget, p_date: null },
+  ],
+  [
+    routes.previewRecurringNextDate,
+    "next-date?date=2027-02-17",
+    "next_date",
+    { p_line: null, ...noTarget, p_date: "2027-02-17" },
+  ],
+] as const)(
+  "answers the review of %s %s from the database and changes nothing",
+  async (handler, path, action, args) => {
+    const { request, rpc, stripe } = signIn("donor");
+    rpc.mockResolvedValueOnce({
+      data: { ...changePlan, action },
+      error: null,
+    });
+
+    const response = await handler(request(`/${groupId}/${path}`), {
+      params: Promise.resolve({ groupId }),
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ...changePlan, action });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("preview_recurring_change", {
+      p_tenant: tenantId,
+      p_group: groupId,
+      p_action: action,
+      ...args,
+    });
+    expect(stripe).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  ["destination", `destination?lineId=${lineId}`],
+  ["destination", `destination?fundId=${fundId}`],
+  [
+    "destination",
+    `destination?lineId=${lineId}&fundId=${fundId}&missionaryId=${fundId}`,
+  ],
+] as const)(
+  "refuses a review of %s without one line and one destination: %s",
+  async (_, path) => {
+    const { request, rpc } = signIn("donor");
+
+    const response = await routes.previewRecurringDestination(
+      request(`/${groupId}/${path}`),
+      { params: Promise.resolve({ groupId }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  },
+);
+
+test("lists the destinations that match a search", async () => {
+  const { request, rpc } = signIn("donor");
+
+  const destinations = [
+    { fund_id: fundId, missionary_id: null, label: "Clean Water" },
+  ];
+
+  rpc.mockResolvedValueOnce({ data: destinations, error: null });
+
+  const response = await routes.listRecurringDestinations(
+    request(`/${groupId}/destinations?search=clean`),
+    { params: Promise.resolve({ groupId }) },
+  );
+
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({ destinations });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("list_recurring_destinations", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_search: "clean",
+  });
+});
+
+test.each([
+  ["recurring_last_line", "55000", 409, /stop the monthly gift/],
+  ["recurring_line_ending", "55000", 409, /is ending/],
+  ["recurring_rest_too_small", "22023", 409, /too small to charge/],
+  ["recurring_target_unavailable", "22023", 409, /isn’t open/],
+  ["recurring_target_unchanged", "22023", 409, /already goes there/],
+  ["recurring_last_date_invalid", "22023", 409, /on or after your next gift/],
+  ["recurring_last_date_unchanged", "22023", 409, /already ends that way/],
+  ["recurring_next_date_invalid", "22023", 409, /two days from now/],
+  ["recurring_date_after_last", "22023", 409, /after the last day/],
+  ["recurring_date_unavailable", "55000", 409, /unpaid gift/],
+  ["recurring_date_paused", "55000", 409, /Resume your gift/],
+  ["recurring_date_skipped", "55000", 409, /skip a gift/],
+  ["recurring_change_unsendable", "55000", 409, /still being confirmed/],
+  ["Monthly gift changed", "40001", 409, /Reload/],
+  ["Unknown line", "P0002", 404, /not found/],
+])(
+  "answers a line change refused with %s in plain words",
+  async (message, code, status, words) => {
+    const { portal, rpc, dispatch } = fixture();
+    rpc.mockResolvedValue({ data: null, error: { code, message } });
+
+    const inWords: unknown = expect.stringMatching(words);
+    const refusal = { status, message: inWords };
+
+    await expect(portal.endLine(groupId, lineBody)).rejects.toMatchObject(
+      refusal,
+    );
+    await expect(
+      portal.previewChange(groupId, {
+        action: "end",
+        lineId,
+        fundId: null,
+        missionaryId: null,
+        date: null,
+      }),
+    ).rejects.toMatchObject(refusal);
+    expect(dispatch.sendOperation).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { ...lineBody, fundId: null, missionaryId: null },
+  { ...lineBody, fundId, missionaryId: fundId },
+  { ...lineBody, fundId, missionaryId: null, cents: 1 },
+])("refuses a destination that is not exactly one %j", async (body) => {
+  const { portal, rpc } = fixture();
+
+  await expect(portal.destination(groupId, body)).rejects.toThrow(z.ZodError);
   expect(rpc).not.toHaveBeenCalled();
 });

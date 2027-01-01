@@ -558,6 +558,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/recurring`                                         | Node.js (no `runtime` segment export) | Own monthly gifts, session client                                           |
 | donor      | `/api/donor/recurring/[groupId]/amount`                        | Node.js (no `runtime` segment export) | Own monthly gift amount change, session client                              |
 | donor      | `/api/donor/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Own monthly gift stop, session client                                       |
+| donor      | `/api/donor/recurring/[groupId]/destination`                   | Node.js (no `runtime` segment export) | Own monthly gift destination change and its review, session client          |
+| donor      | `/api/donor/recurring/[groupId]/destinations`                  | Node.js (no `runtime` segment export) | Open destinations for an own monthly gift, session client                   |
+| donor      | `/api/donor/recurring/[groupId]/end-line`                      | Node.js (no `runtime` segment export) | End of one part of an own monthly gift and its review, session client       |
+| donor      | `/api/donor/recurring/[groupId]/last-date`                     | Node.js (no `runtime` segment export) | Last date of one part of an own monthly gift and its review, session client |
+| donor      | `/api/donor/recurring/[groupId]/next-date`                     | Node.js (no `runtime` segment export) | Own monthly gift date change and its review, session client                 |
 | donor      | `/api/donor/recurring/[groupId]/pause`                         | Node.js (no `runtime` segment export) | Own monthly gift pause and its review, session client                       |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/confirm`        | Node.js (no `runtime` segment export) | Own monthly gift card change, Stripe SetupIntent, session client            |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/setup`          | Node.js (no `runtime` segment export) | Own monthly gift card setup, Stripe SetupIntent, session client             |

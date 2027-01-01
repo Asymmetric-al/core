@@ -57,6 +57,7 @@ const LATER_MIGRATIONS = [
   "20270357366801_al2671_donor_account_move.sql",
   "20270357366802_al2671_validate_donor_moves.sql",
   ...DONOR_MOVE_DEPENDENTS,
+  "20270357366956_al812_monthly_line_controls.sql",
 ];
 
 const databaseRefusal = z.object({

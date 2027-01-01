@@ -596,6 +596,10 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
   post_comments_for_reader: "comments on an update the caller may read",
+  list_recurring_destinations:
+    "the public names of the open funds and workers of the gift's own legal entity that a donor may move a line of the gift to",
+  preview_recurring_change:
+    "the dates, the amounts and the destination's public name that a change to the caller's own monthly gift would lead to",
   preview_recurring_pause:
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_book_changes:
@@ -746,6 +750,9 @@ export const CHANGES_SOMETHING = {
   change_accounting_period:
     "soft closes or reopens a month of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
+  change_recurring_destination: RECURRING,
+  change_recurring_next_date: RECURRING,
+  end_recurring_line: RECURRING,
   check_accounting_books:
     "checks part of a legal entity's books after a restore",
   close_organization_fund: FUND,
@@ -870,6 +877,7 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_visibility: FUND,
   set_partner_update_access:
     "ends or restores a partner's reading of a missionary's partners-only updates",
+  set_recurring_last_date: RECURRING,
   set_recurring_pm: RECURRING,
   skip_recurring_gift: RECURRING,
   staff_set_update_reader:

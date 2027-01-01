@@ -29,3 +29,21 @@ export function todayIn(timeZone: string) {
 
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
+
+export function destinations(gift: Detail) {
+  return listFormat.format(
+    gift.lines.map(
+      (line) => `${line.label} (${money(gift, line.amount_cents)})`,
+    ),
+  );
+}
+
+export function followingGifts(first: string, rest: string[]) {
+  return rest.length > 0
+    ? `${giftDay(first)}, then ${listFormat.format(rest.map(giftDay))}`
+    : giftDay(first);
+}
+
+export function dayOfMonth(gift: Detail) {
+  return gift.anchor_day ?? Number(gift.anchor_date.slice(8, 10));
+}

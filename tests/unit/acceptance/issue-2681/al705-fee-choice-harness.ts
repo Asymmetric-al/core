@@ -22,6 +22,8 @@ export const MIGRATION = "20270357366783_al705_fee_choice.sql";
 
 export const NEXT_MIGRATION = "20270357366784_al695_missionary_words.sql";
 
+export const LINE_CONTROLS = "20270357366956_al812_monthly_line_controls.sql";
+
 export const DEFAULT = { choice: "optional_opt_out", rate_bps: 290 };
 
 export const SAVE_SQL =

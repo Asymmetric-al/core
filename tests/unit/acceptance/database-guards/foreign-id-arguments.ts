@@ -213,6 +213,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
     "resolve_donor_account_name.label": "private.donor_account_names:label",
+    "change_recurring_destination.fund": "public.funds",
+    "change_recurring_destination.missionary": "public.missionaries",
+    "preview_recurring_change.fund": "public.funds",
+    "preview_recurring_change.missionary": "public.missionaries",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "save_expense_program.reviewer_id": "colleague membership",
@@ -732,6 +736,10 @@ function firstOfNextMonth() {
     .slice(0, 10);
 }
 
+function fourthOfNextMonth() {
+  return firstOfNextMonth().replace(/01$/, "04");
+}
+
 const DAY = 86_400_000;
 
 export function waitForOneDay(now: number, needed: number) {
@@ -742,14 +750,21 @@ export function waitForOneDay(now: number, needed: number) {
 
 const VALUES_AT_THE_CALL = new Map<string, () => Json>(
   Object.entries({
+    "change_recurring_destination.next": firstOfNextMonth,
+    "change_recurring_next_date.date": fourthOfNextMonth,
+    "change_recurring_next_date.next": firstOfNextMonth,
     "confirm_accounting_connection.first_day": firstOfNextMonth,
     "donor_annual_activity.year": thisYear,
+    "end_recurring_line.next": firstOfNextMonth,
     "missionary_giving_summary.month": today,
     "missionary_supporter_summary.month": today,
     "pause_recurring_gift.starts_on": today,
     "record_support_request.received_on": today,
     "resume_recurring_gift.ends_on": today,
     "save_expense_program.starts_on": firstOfNextMonth,
+    "preview_recurring_change.date": firstOfNextMonth,
+    "set_recurring_last_date.last": firstOfNextMonth,
+    "set_recurring_last_date.next": firstOfNextMonth,
     "skip_recurring_gift.date": firstOfNextMonth,
   }),
 );
@@ -980,6 +995,7 @@ const VALUES = new Map<string, Json>(
     "invite_worker.legal_name": null,
     "invite_worker.precise_location": null,
     "invite_worker.real_country": null,
+    "list_recurring_destinations.search": null,
     "log_care_activity.type": "check_in",
     "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
@@ -1005,6 +1021,7 @@ const VALUES = new Map<string, Json>(
     "preview_posted_gift_change.revision": 0,
     "preview_posted_gift_split.action": "amount_correction",
     "preview_posted_gift_split.revision": 0,
+    "preview_recurring_change.action": "last_date",
     "preview_recurring_pause.action": "pause",
     "preview_recurring_pause.resumes_on": null,
     "publish_workspace_resource.expected_revision": 4,

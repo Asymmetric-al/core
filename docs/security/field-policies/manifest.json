@@ -1131,6 +1131,36 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "last_date": {
+        "type": "date",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "---"
+      },
+      "key_digest": {
+        "type": "text",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "req_digest": {
+        "type": "text",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "recurring_cohorts": {

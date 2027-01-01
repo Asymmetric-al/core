@@ -712,7 +712,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             },
           ],
           giving_tz: "America/Chicago",
-          anchor_date: "2027-01-31",
+          anchor_date: "2026-01-31",
           invoice_status: "payment_failed",
           donor_id: donor,
           needs_proof: false,

@@ -1,0 +1,19 @@
+{
+  "reasons": [
+    "AL-812 and AL-813 (20270357366956): the donor's commands for a line's destination, last date and end and for the next date, their preview, the claim and the recording of a provider answer, tenant_guard.apply_invoice, tenant_guard.adopt_recurring_invoice_case and the donor page ask the same private functions which lines a date charges, for which target, what a change would do, and when a line is taken off the subscription. They are postgres-owned SECURITY INVOKER functions with an empty search path, so they read and write only what the guard may already read and write. The one new table privilege is SELECT on the three new columns of public.recurring_line_terms: the last date and the two digests of a request."
+  ],
+  "entries": [
+    "private.add_recurring_epoch(uuid,uuid,date,date,integer,date) EXECUTE",
+    "private.add_recurring_terms(uuid,uuid,uuid,date,uuid,date,bigint,text,text) EXECUTE",
+    "private.change_recurring_schedule(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,date,date,integer,text) EXECUTE",
+    "private.postpone_recurring_line_end(uuid,uuid,text,boolean) EXECUTE",
+    "private.recurring_change_plan(uuid,uuid,uuid,text,uuid,uuid,uuid,date) EXECUTE",
+    "private.recurring_date_change(uuid,uuid) EXECUTE",
+    "private.recurring_fee_for(uuid,uuid,bigint) EXECUTE",
+    "private.recurring_line_label(uuid,uuid,uuid) EXECUTE",
+    "private.recurring_lines_at(uuid,uuid,integer) EXECUTE",
+    "private.recurring_running_lines(uuid,uuid) EXECUTE",
+    "private.recurring_terms_due(uuid,uuid,integer,date) EXECUTE",
+    "private.schedule_recurring_line_end(uuid,uuid) EXECUTE"
+  ]
+}

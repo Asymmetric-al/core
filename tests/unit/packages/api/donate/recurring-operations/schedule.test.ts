@@ -119,6 +119,8 @@ function schedule(monthly: ScheduledWork[], legacy: ScheduledWork[] = []) {
       pauseCollection: vi.fn(),
       resumeCollection: vi.fn(),
       checkCollection: vi.fn(),
+      changeNextDate: vi.fn(),
+      endLines: vi.fn(),
       retrieveInvoiceWithPayments: retrieve,
       retrieveInvoiceClientSecret: vi.fn(),
     }),

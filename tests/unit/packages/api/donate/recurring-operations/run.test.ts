@@ -55,6 +55,8 @@ function worker(
     pauseCollection: vi.fn(),
     resumeCollection: vi.fn(),
     checkCollection: vi.fn(),
+    changeNextDate: vi.fn(),
+    endLines: vi.fn(),
   };
 
   return { rpc, adapter, opId, claimed };

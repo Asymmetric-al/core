@@ -42,6 +42,9 @@ import {
 import type { Hosts, Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270319030000_al696_close_every_fund.sql";
+
+const LATER_MIGRATION = "20270357366956_al812_monthly_line_controls.sql";
+
 const KINDS = ["missionary", "project", "campaign", "other"] as const;
 const EVERY_KIND = ["organization", ...KINDS] as const;
 
@@ -605,6 +608,8 @@ describe.skipIf(!ADMIN_URL)("closing every kind of fund (AL-696)", () => {
 
     it("rolls back to the exact earlier texts with the same owners and grants, and runs again", () =>
       inTx(db, async () => {
+        await db.query(insideTransaction(`rollback_${LATER_MIGRATION}`));
+        await db.query("SET LOCAL search_path TO DEFAULT");
         const forward = await state();
         expect(forward.functions).toHaveLength(REPLACED.length);
 

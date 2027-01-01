@@ -260,6 +260,19 @@ const READERS = {
         `select public.donor_live_recurring_commitments(${t(x)}, 50) as r`,
     ),
   },
+  "public.list_recurring_destinations(uuid,uuid,text)": {
+    audience: "public",
+    calls: asDonor(
+      (o) =>
+        `select public.list_recurring_destinations(${t(o)}, '${ids[o].group}', '') as r`,
+      monthlyNames,
+    ),
+    cross: crossAs(
+      DONOR,
+      (o, x) =>
+        `select public.list_recurring_destinations(${t(x)}, '${ids[o].group}', '') as r`,
+    ),
+  },
   "public.feed_post_authors(uuid[])": {
     audience: "public",
     calls: (org) => [
@@ -964,6 +977,12 @@ const NOT_CALLED = {
     "reached through public.donor_live_recurring_commitments, swept here",
   "tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)":
     "reached through public.staff_recurring_commitments, swept here",
+  "tenant_guard.list_recurring_destinations(uuid,uuid,text)":
+    "reached through public.list_recurring_destinations, swept here",
+  "tenant_guard.preview_recurring_change(uuid,uuid,text,uuid,uuid,uuid,date)":
+    "needs a monthly gift the provider confirmed; issue-2685/al812-line-controls.realstack covers a restricted worker's alias",
+  "private.recurring_line_label(uuid,uuid,uuid)":
+    "reached through preview_recurring_change, named here",
   "public.staff_posted_contribution_rows(uuid,uuid[])":
     "serves staff the rows of public.line_based_gift_lines, swept here",
   "tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)":
@@ -1145,6 +1164,14 @@ const SERVES_NO_WORKER_NAME = {
     "donor ids and dates; no name of anyone",
   "private.worker_seen_donors(uuid,uuid,uuid[])":
     "the donor ids it was asked about; no name of anyone",
+  "tenant_guard.change_recurring_destination(uuid,uuid,uuid,uuid,uuid,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
+  "tenant_guard.change_recurring_next_date(uuid,uuid,date,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
+  "tenant_guard.end_recurring_line(uuid,uuid,uuid,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
+  "tenant_guard.set_recurring_last_date(uuid,uuid,uuid,date,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
   "private.worker_monthly_support_lines(uuid,uuid)":

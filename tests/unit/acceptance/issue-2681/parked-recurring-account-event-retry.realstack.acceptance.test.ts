@@ -283,6 +283,8 @@ describe.skipIf(!ADMIN_URL)(
           pauseCollection: denied,
           resumeCollection: denied,
           checkCollection: denied,
+          changeNextDate: denied,
+          endLines: denied,
           retrieveInvoiceWithPayments: denied,
           retrieveInvoiceClientSecret: denied,
         }),
