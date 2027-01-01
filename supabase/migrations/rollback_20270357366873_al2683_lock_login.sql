@@ -68,6 +68,18 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION authz.caller_is_verified_operator()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(private.is_platform_operator(auth.uid()), false)
+     AND COALESCE(auth.jwt() ->> 'aal', '') = 'aal2';
+$$;
+
 DROP TABLE private.login_locks;
 
 COMMIT;

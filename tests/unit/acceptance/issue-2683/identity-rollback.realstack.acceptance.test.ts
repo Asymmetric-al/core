@@ -96,6 +96,10 @@ describe.skipIf(!ADMIN_URL)(
             "tenant_guard.begin_eve_operator_command(uuid)",
             "0cf1ff4d3423839bfbdd7f1e7556b5fe",
           ],
+          [
+            "authz.caller_is_verified_operator()",
+            "0cd5af22b8f5b47c551f10993b345908",
+          ],
         ] as const) {
           await expect(bodyDigest(db, signature), signature).resolves.toBe(
             digest,

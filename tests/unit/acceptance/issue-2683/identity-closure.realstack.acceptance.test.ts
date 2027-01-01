@@ -839,6 +839,66 @@ describe.skipIf(!ADMIN_URL)(
         await expect(emailEnabled()).resolves.toBe(false);
       }));
 
+    it("hides every Eve row from a locked operator who selects it directly on a live session", () =>
+      inTx(db, async () => {
+        const responder = await operator();
+        const tenant = await eveOrg(db, "login lock rows");
+        const locked = await verifiedOperator(db, tenant);
+        const unlocked = await verifiedOperator(db, tenant);
+        await db.query(
+          `INSERT INTO public.eve_notification_channel_configs
+             (tenant_id, channel, minimum_severity, destination_key, dedupe_window_seconds, max_attempts, retry_base_seconds, policy_version)
+           VALUES ($1, 'email', 'medium', 'platform-owners', 21600, 3, 60, 1)`,
+          [tenant],
+        );
+
+        const seen = async (who: typeof locked) => ({
+          verified: answered(
+            await asEveCaller(
+              db,
+              who,
+              "SELECT authz.caller_is_verified_operator() AS r",
+            ),
+          ),
+          rows: answered(
+            await asEveCaller(
+              db,
+              who,
+              "SELECT count(*)::int AS r FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+              [tenant],
+            ),
+          ),
+        });
+
+        await expect(seen(locked)).resolves.toEqual({
+          verified: true,
+          rows: 1,
+        });
+
+        expect(
+          answered(
+            await asPerson(
+              db,
+              { sub: responder.id, aal: "aal2", session_id: responder.session },
+              LOCK,
+              [locked.user, "Stolen laptop"],
+            ),
+          ),
+        ).toMatchObject({ outcome: "lock_recorded" });
+
+        await expect(seen(locked)).resolves.toEqual({
+          verified: false,
+          rows: 0,
+        });
+        await expect(
+          count("auth.sessions WHERE user_id = $1", [locked.user]),
+        ).resolves.toBeGreaterThan(0);
+        await expect(seen(unlocked)).resolves.toEqual({
+          verified: true,
+          rows: 1,
+        });
+      }));
+
     it("locks a login for an operator with a second factor and a reason", () =>
       inTx(db, async () => {
         const { A } = await setting(db);

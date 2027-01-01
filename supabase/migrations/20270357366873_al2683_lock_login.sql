@@ -20,6 +20,10 @@
 -- operator list. That function now also refuses a locked login, with the refusal of
 -- the shared check. The opening, every owner and every grant stay as they are.
 --
+-- The 29 eve_admin_select policies open no command: a direct SELECT asks only
+-- authz.caller_is_verified_operator(). That function is now false for a locked login
+-- too, so its live session reads no Eve row. Its owner, marks and grants stay.
+--
 -- Locks: SHARE ROW EXCLUSIVE on auth.users, for the foreign key. Each wait is at most
 -- five seconds.
 --
@@ -63,6 +67,11 @@ BEGIN
        WHERE p.oid = 'private.lock_platform_operator_row(uuid)'::pg_catalog.regprocedure)
        IS DISTINCT FROM '4814072dad3ceb6ad59977acaae69a44' THEN
     RAISE EXCEPTION 'Unexpected operator row lock. Review the active definition before migrating.';
+  END IF;
+  IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc AS p
+       WHERE p.oid = 'authz.caller_is_verified_operator()'::pg_catalog.regprocedure)
+       IS DISTINCT FROM '0cd5af22b8f5b47c551f10993b345908' THEN
+    RAISE EXCEPTION 'Unexpected Eve row predicate. Review the active definition before migrating.';
   END IF;
 END $check$;
 
@@ -127,6 +136,19 @@ BEGIN
   END IF;
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION authz.caller_is_verified_operator()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(private.is_platform_operator(auth.uid()), false)
+     AND COALESCE(auth.jwt() ->> 'aal', '') = 'aal2'
+     AND NOT EXISTS (SELECT 1 FROM private.login_locks AS l WHERE l.user_id = auth.uid());
+$$;
 
 -- False for a login that the auth server has deleted.
 CREATE FUNCTION private.login_exists(p_user_id uuid)
