@@ -945,6 +945,7 @@ const matrix: Proof[] = [
       "insertFolderAudit",
       "placePages",
       "moveFolderPages",
+      "releaseFolderName",
       "liftSubfolders",
     ],
     exercise: folders,
