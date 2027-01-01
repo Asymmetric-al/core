@@ -14,7 +14,7 @@ SET LOCAL lock_timeout = '5s';
 DO $$
 BEGIN
   IF pg_catalog.to_regclass('private.accounting_payout_sources') IS NOT NULL THEN
-    RAISE EXCEPTION 'al3702: roll back 20270357366860 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al3702: roll back 20270357366890 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;

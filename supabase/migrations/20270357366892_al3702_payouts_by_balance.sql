@@ -19,6 +19,11 @@
 --    payout recorded after the change. A change first read later goes with this payout only
 --    when it explains exactly why a payout of everything took a different amount. If one entry
 --    books changes on both sides of the payout, it counts once and the later part stays behind.
+--    Four kinds of late change still leave this payout and every later one waiting, and Finance
+--    can't clear them: the cost of a movement that no earlier payout counted; a change that was
+--    already in the balance when only a part of it was paid out; several late changes of which
+--    the payout had only some; and a cost without an entry that rose and is 0 again. No amount
+--    is booked wrongly. Books in Asym can't start before this is repaired.
 --    The processor lends itself that money: one movement gives it and another takes it back
 --    later (advance, advance_funding). Such a pair changes nothing for a Fund, nor does money
 --    that was kept back and let go. In every payout, also one with a list, such movements pass
@@ -46,7 +51,7 @@
 --    belongs to the next payout, even when the processor dates it before this one.
 --    private.accounting_payout_sources stays what it was: what a payout with a list took whole.
 -- 6. The shares are frozen in the entry. A payout that fails, is cancelled or is reversed moves
---    the same shares back (20270357366860).
+--    the same shares back (20270357366890).
 -- 7. The amount that comes out of the opening balances is divided by the rule that payouts with
 --    a list have (private.accounting_opening_part). What such a payout took of them before goes
 --    with it (private.accounting_payout_from_the_opening), so nothing is taken twice.
@@ -58,7 +63,7 @@
 -- Not here: a payout that a person has to end, and money that nobody can explain.
 -- private.native_books_can_start still answers no, so no organization reaches this.
 --
--- Locks. As for every payout (20270357366860). The shared lock on the processor account lasts
+-- Locks. As for every payout (20270357366890). The shared lock on the processor account lasts
 -- until the release has kept both the shares and the time of the reading.
 --
 -- Recovery. The whole file is one transaction, so a run that fails leaves nothing
@@ -67,7 +72,7 @@
 -- earlier with 23514 when an admitted gift exists, and changes nothing. Whether the file has
 -- committed:
 -- SELECT to_regclass('private.accounting_payout_balances') IS NOT NULL;
--- Down: rollback_20270357366862_al3702_payouts_by_balance.sql, which refuses while an admitted
+-- Down: rollback_20270357366892_al3702_payouts_by_balance.sql, which refuses while an admitted
 -- gift exists.
 
 BEGIN;

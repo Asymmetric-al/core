@@ -35,7 +35,7 @@
 -- private.bank_evidence_exceptions with SQLSTATE 42P07 (duplicate_table) and changes nothing.
 -- Whether the file has committed:
 -- SELECT to_regclass('private.bank_evidence_exceptions') IS NOT NULL;
--- Down: rollback_20270357366865_al3702_year_end_close.sql, which refuses while an exception is
+-- Down: rollback_20270357366895_al3702_year_end_close.sql, which refuses while an exception is
 -- accepted.
 
 BEGIN;

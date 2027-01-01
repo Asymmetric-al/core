@@ -1,4 +1,4 @@
--- Rollback of 20270357366863_al3702_payout_own_costs.sql. Operator use only; the migration
+-- Rollback of 20270357366893_al3702_payout_own_costs.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. It refuses
 -- while the books hold the cost of a payout, or the return of one that cost something: nothing
 -- would be left that calls it a cost. The functions get their older text back in the named
@@ -9,7 +9,7 @@ SET LOCAL lock_timeout = '5s';
 DO $$
 BEGIN
   IF pg_catalog.to_regclass('private.accounting_closes') IS NOT NULL THEN
-    RAISE EXCEPTION 'al3702: roll back 20270357366864 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al3702: roll back 20270357366894 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;

@@ -57,10 +57,10 @@ import { confirmNativePolicy } from "./native-books-harness";
 import { NET_ASSETS, carried, opened, saved } from "./openings-harness";
 import { released } from "./posted-gifts-harness";
 
-export const PAYOUTS_MIGRATION = "20270357366860_al3702_payouts.sql";
+export const PAYOUTS_MIGRATION = "20270357366890_al3702_payouts.sql";
 
 export const BY_BALANCE_MIGRATION =
-  "20270357366862_al3702_payouts_by_balance.sql";
+  "20270357366892_al3702_payouts_by_balance.sql";
 
 export const DESTINATION = "ba_checking";
 

@@ -55,7 +55,7 @@
 -- private.close_payouts with SQLSTATE 42723 (duplicate_function) and changes nothing. Whether
 -- the file has committed:
 -- SELECT to_regprocedure('private.close_payouts(uuid,uuid,bigint,date)') IS NOT NULL;
--- Down: rollback_20270357366861_al3702_payouts_month_end.sql, which drops the function.
+-- Down: rollback_20270357366891_al3702_payouts_month_end.sql, which drops the function.
 
 BEGIN;
 

@@ -27,7 +27,7 @@
 -- can run again as it is. After a run that committed, a second run stops with P0001 (Unexpected
 -- text of ...) and changes nothing. Whether the file has committed:
 -- SELECT pg_get_functiondef('private.settlement_costs_at(uuid,uuid,text[],integer[])'::regprocedure) LIKE '%on the movement of the payout%';
--- Down: rollback_20270357366863_al3702_payout_own_costs.sql, which refuses while the books hold
+-- Down: rollback_20270357366893_al3702_payout_own_costs.sql, which refuses while the books hold
 -- the cost of a payout.
 
 BEGIN;

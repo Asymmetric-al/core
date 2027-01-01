@@ -30,12 +30,12 @@ const TRANSACTIONAL_FILES = [
   "20270357366856_al1141_people_receipts_in_the_command_log.sql",
   "20270357366857_al1195_expense_card_findings.sql",
   "20270357366858_al1806_mail_ends.sql",
-  "20270357366860_al3702_payouts.sql",
-  "20270357366861_al3702_payouts_month_end.sql",
-  "20270357366862_al3702_payouts_by_balance.sql",
-  "20270357366863_al3702_payout_own_costs.sql",
-  "20270357366864_al3702_hard_close.sql",
-  "20270357366865_al3702_year_end_close.sql",
+  "20270357366890_al3702_payouts.sql",
+  "20270357366891_al3702_payouts_month_end.sql",
+  "20270357366892_al3702_payouts_by_balance.sql",
+  "20270357366893_al3702_payout_own_costs.sql",
+  "20270357366894_al3702_hard_close.sql",
+  "20270357366895_al3702_year_end_close.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =

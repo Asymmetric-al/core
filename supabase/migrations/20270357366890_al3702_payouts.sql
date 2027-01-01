@@ -111,7 +111,7 @@
 -- ADD COLUMN payout_id with SQLSTATE 42701 (duplicate_column), or earlier with 23514 when an
 -- admitted gift exists, and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.accounting_payout_fact_id(uuid,text,text)') IS NOT NULL;
--- Down: rollback_20270357366860_al3702_payouts.sql, which refuses while an admitted gift, an
+-- Down: rollback_20270357366890_al3702_payouts.sql, which refuses while an admitted gift, an
 -- entry or a linked destination exists.
 
 BEGIN;

@@ -1,4 +1,4 @@
--- Rollback of 20270357366864_al3702_hard_close.sql. Operator use only; the migration runner never
+-- Rollback of 20270357366894_al3702_hard_close.sql. Operator use only; the migration runner never
 -- applies it. Run it only while that migration is the newest applied and after the application
 -- that calls these functions is rolled back. It refuses while a hard close exists. From the
 -- functions that the migration changed in named places it takes only the lines that the migration
@@ -10,7 +10,7 @@ SET LOCAL lock_timeout = '5s';
 DO $$
 BEGIN
   IF pg_catalog.to_regclass('private.bank_evidence_exceptions') IS NOT NULL THEN
-    RAISE EXCEPTION 'al3702: roll back 20270357366865 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al3702: roll back 20270357366895 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;
