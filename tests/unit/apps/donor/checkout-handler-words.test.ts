@@ -8,7 +8,10 @@ import {
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
 import type { CheckoutJsonRecord } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
 import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
-import type { GuestIntakeDeps } from "../../../../packages/api/src/donate/guest/intake-handler";
+import type {
+  GuestIntakeDeps,
+  GuestIntakeRpc,
+} from "../../../../packages/api/src/donate/guest/intake-handler";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 
@@ -49,7 +52,7 @@ function mount(c: Case) {
   const sendFirst = vi.fn(async () => ({ paymentIntentId: "pi_first1" }));
   const clientSecret = vi.fn(async () => "pi_first1_secret_abc");
 
-  const rpc = vi.fn(async (fn: string) =>
+  const rpc = vi.fn<GuestIntakeRpc>(async (...[fn]) =>
     fn === "take_intake_attempt"
       ? (c.attempt ?? {
           data: { admitted: true, retry_after_seconds: null },

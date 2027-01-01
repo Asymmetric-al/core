@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { CONTRIBUTION_ACTION_TYPES } from "./types";
+import {
+  CONTRIBUTION_ACTION_TYPES,
+  CONTRIBUTION_REFERENCE_KINDS,
+} from "./types";
 import {
   contributionDesignationSetSchema,
   sharedContributionRowFieldsSchema,
@@ -369,6 +372,10 @@ export const contributionActionResultSchema = z.object({
     })
     .optional(),
   canonicalContribution: z.unknown(),
+  reference: z
+    .object({ kind: z.enum(CONTRIBUTION_REFERENCE_KINDS), id: z.string() })
+    .optional()
+    .catch(undefined),
   auditEventId: z.string(),
   correctionId: nullableString.optional(),
   correctionRequestId: nullableString.optional(),

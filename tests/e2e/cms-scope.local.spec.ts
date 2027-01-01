@@ -14,6 +14,7 @@ import {
   expectVisitorSees,
   expectWrongWebsite,
   openEditor,
+  openWebsite,
   publishFromEditor,
   publishInitial,
   revokeForSave,
@@ -41,11 +42,6 @@ test(
       {
         type: "gap",
         description:
-          "#1410 — choosing a website in the list and in the link picker comes with #1410.",
-      },
-      {
-        type: "gap",
-        description:
           "#1349 and #1351 — reconciliation after a lost save or publish response.",
       },
     ],
@@ -62,12 +58,16 @@ test(
     try {
       await test.step("Staff establish three different public pages at the same path", async () => {
         await signInToStudio(page, "staffA");
-        await expectOnlyScope(page, [A1, A2]);
+        await expectOnlyScope(page, A1, [A1, A2]);
         await publishInitial(page, A1);
+        await openWebsite(page, A2);
+        await expectOnlyScope(page, A2, [A1, A2]);
         await publishInitial(page, A2);
         await expectWrongWebsite(page, A2, A1);
+        await openWebsite(page, A1);
+        await expectWrongWebsite(page, A2, A1);
         await signInToStudio(staffB, "staffB");
-        await expectOnlyScope(staffB, [B1]);
+        await expectOnlyScope(staffB, B1, [B1]);
         await publishInitial(staffB, B1);
       });
 
@@ -134,8 +134,10 @@ test(
         await expectSameAbsence(page, staffB, A1, newer, { ownSite: B1 });
         await expectPreviewClosed(page, staffB, A1, newer);
         await expectSameAbsence(page, donor, A1, newer, { donor: true });
+        await openWebsite(page, A2);
         await expectSameAbsence(page, staffB, A2, A2.marker, { ownSite: B1 });
         await expectSameAbsence(page, donor, A2, A2.marker, { donor: true });
+        await openWebsite(page, A1);
       });
 
       const dualEdit = `${A1.marker} private ${randomUUID()}`;
@@ -143,14 +145,14 @@ test(
       await test.step("The same editor switches to B without carrying A's work across", async () => {
         await page.goto(`${adminBaseURL}/web-studio`);
         await signInToStudio(dual, "both");
-        await expectOnlyScope(dual, [A1, A2]);
+        await expectOnlyScope(dual, A1, [A1, A2]);
         await openEditor(dual, A1);
         await saveTitle(dual, A1, dualEdit);
         expectReceipt(A1, dualEdit);
         const oldHeaders = await writeHeaders(dual, adminBaseURL);
         const before = storedState(B1);
         await chooseStudio(dual, "GiveHope Demo Organization");
-        await expectOnlyScope(dual, [B1]);
+        await expectOnlyScope(dual, B1, [B1]);
         await expectStaleTabRefused(dual, B1, oldHeaders, dualEdit);
         await expectSameAbsence(page, dual, A1, dualEdit, { ownSite: B1 });
         await expectNoCarryOver(dual, A1, dualEdit);

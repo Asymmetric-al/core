@@ -93,9 +93,9 @@ describe.skipIf(!ADMIN_URL)(
       pageB = await s.page(B, siteB.id);
       navA = await s.navigation(A, siteA.id);
       navB = await s.navigation(B, siteB.id);
-      editorA = await s.person(A);
-      viewerA = await s.person(A, null);
-      editorB = await s.person(B);
+      editorA = { ...(await s.person(A)), selectedWebsite: siteA.id };
+      viewerA = { ...(await s.person(A, null)), selectedWebsite: siteA.id };
+      editorB = { ...(await s.person(B)), selectedWebsite: siteB.id };
     }, 180_000);
 
     afterAll(async () => {
@@ -237,9 +237,9 @@ describe.skipIf(!ADMIN_URL)(
           "/web-studio/api/pages/versions?limit=0&depth=0",
         );
 
-        expect(restList.status).toBe(200);
-        const restIds = readDocs(restList.json?.docs).map(readRowId);
-        expect(restIds).not.toContain(bVersion);
+        expect(restList.status).toBe(404);
+        expect(restList.json).toEqual({ message: "Route not found" });
+        expect(JSON.stringify(restList.json)).not.toContain(bVersion);
 
         const restRestore = await s.restAs(
           editorA,
@@ -1462,8 +1462,10 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("a link saved with an address switches to a page when its address is cleared, and stores no address", async () => {
+        const editorA2 = { ...editorA, selectedWebsite: siteA2.id };
+
         const saved = await s.restAs(
-          editorA,
+          editorA2,
           "POST",
           "/web-studio/api/navigation",
           {
@@ -1493,7 +1495,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const href of ["", "   "]) {
           const switched = await s.restAs(
-            editorA,
+            editorA2,
             "PATCH",
             `/web-studio/api/navigation/${id}`,
             { items: [{ label: "Give", page: pageA2.id, href }] },
@@ -1565,10 +1567,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the Site of a new menu or page", () => {
-      it("is the organization's only Site when none is sent, and is asked for when there are several", async () => {
+      it("uses the only website or the confirmed website, and refuses an ambiguous choice", async () => {
         const single = randomUUID();
         const onlySite = await s.site(single);
-        const editor = await s.person(single);
+
+        const editor = {
+          ...(await s.person(single)),
+          selectedWebsite: onlySite.id,
+        };
 
         const menu = await s.restAs(
           editor,
@@ -1585,15 +1591,35 @@ describe.skipIf(!ADMIN_URL)(
           tenant: single,
         });
 
+        const confirmedSite = await s.site(A);
+
         const several = await s.restAs(
-          editorA,
+          { ...editorA, selectedWebsite: confirmedSite.id },
           "POST",
           "/web-studio/api/navigation",
           { label: "Main", items: [{ label: "Out", href: "https://x.test" }] },
         );
 
-        expect(several.status).toBe(400);
-        expect(JSON.stringify(several.json)).toContain('"path":"site"');
+        expect(several.status).toBe(201);
+        const selectedMenu = readRowId(several.json?.doc);
+        s.created.push(["navigation", selectedMenu]);
+        await expect(row("navigation", selectedMenu)).resolves.toMatchObject({
+          site_id: confirmedSite.id,
+          tenant: A,
+        });
+
+        const unconfirmed = await s.restAs(
+          await s.person(A),
+          "POST",
+          "/web-studio/api/navigation",
+          {
+            label: "Unconfirmed",
+            items: [{ label: "Out", href: "https://x.test" }],
+          },
+        );
+
+        expect(unconfirmed.status).toBe(409);
+        expect(unconfirmed.refusal).toBe("site_mismatch");
       });
 
       it("is named in Web Studio's list for the caller's organization alone", async () => {
@@ -1602,19 +1628,19 @@ describe.skipIf(!ADMIN_URL)(
         const second = await s.site(twoSites);
         const editor = await s.person(twoSites);
 
-        const answer = await s.restAs(
-          editor,
-          "GET",
-          "/web-studio/api/web-studio/sites",
-        );
+        for (const [id, label] of [
+          [first.id, "Site 1"],
+          [second.id, "Site 2"],
+        ] as const) {
+          const answer = await s.restAs(
+            { ...editor, selectedWebsite: id },
+            "GET",
+            "/web-studio/api/web-studio/sites",
+          );
 
-        expect(answer.status).toBe(200);
-        expect(answer.json).toEqual({
-          sites: [
-            { id: first.id, label: "Site 1" },
-            { id: second.id, label: "Site 2" },
-          ],
-        });
+          expect(answer.status).toBe(200);
+          expect(answer.json).toEqual({ sites: [{ id, label }] });
+        }
       });
     });
 
@@ -2200,7 +2226,7 @@ describe.skipIf(!ADMIN_URL)(
         it("in bulk: PATCH ?where[id][equals]=…&draft=true&unpublishAllLocales=true updates no page, and the published snapshot and the page are unchanged", async () => {
           const state = await publishedWithSnapshot();
 
-          const response = await s.restAs(
+          const response = await s.providerRestAs(
             editorA,
             "PATCH",
             `/web-studio/api/pages?where[id][equals]=${state.live.id}&draft=true&unpublishAllLocales=true`,
@@ -2536,7 +2562,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0],
         );
-        lockHolder = await s.person(A);
+        lockHolder = { ...(await s.person(A)), selectedWebsite: siteA.id };
       });
 
       it("refuses a restore while another person holds an unexpired lock, and changes nothing", async () => {

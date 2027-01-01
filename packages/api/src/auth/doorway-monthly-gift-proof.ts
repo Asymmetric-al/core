@@ -208,7 +208,7 @@ async function prove(
   ]);
 }
 
-export const monthlyGiftProofProducer: DoorwayProducer = {
+export const monthlyGiftProofProducer: DoorwayProducer<typeof KIND> = {
   kind: KIND,
   admit,
   async landing(context, error) {

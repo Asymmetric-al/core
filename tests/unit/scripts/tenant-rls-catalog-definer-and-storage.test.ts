@@ -56,11 +56,21 @@ const OLD_ADDRESS_ADDITION: ExceptionKey = {
   group: "public-site-releases",
 };
 
+const PAGE_TRAIL_ADDITION: ExceptionKey = {
+  function: "public.read_public_page_trail(p_host text, p_path text)",
+  group: "public-site-releases",
+};
+
 const refusedExceptions = <T extends ExceptionKey>(
   previous: readonly ExceptionKey[],
   current: readonly T[],
 ): T[] => {
-  const admitted = [...previous, REVIEWED_ADDITION, OLD_ADDRESS_ADDITION];
+  const admitted = [
+    ...previous,
+    REVIEWED_ADDITION,
+    OLD_ADDRESS_ADDITION,
+    PAGE_TRAIL_ADDITION,
+  ];
 
   return current.filter(
     (entry) =>
@@ -485,7 +495,7 @@ describe("the reviewed definer caller-check exceptions file", () => {
     }
   });
 
-  it("allows only removals and the reviewed old-address reader beyond origin/develop", (ctx) => {
+  it("allows only removals and the reviewed additions beyond origin/develop", (ctx) => {
     const base = "origin/develop";
 
     const listing = spawnSync(
@@ -522,12 +532,15 @@ describe("the reviewed definer caller-check exceptions file", () => {
 
     expect(
       initial ? current.length : refusedExceptions(previous, current),
-    ).toEqual(initial ? 14 : []);
+    ).toEqual(initial ? 15 : []);
   });
 
   it.each([
     ["before they are on develop", []],
-    ["once they are on develop", [REVIEWED_ADDITION, OLD_ADDRESS_ADDITION]],
+    [
+      "once they are on develop",
+      [REVIEWED_ADDITION, OLD_ADDRESS_ADDITION, PAGE_TRAIL_ADDITION],
+    ],
   ])(
     "admits the reviewed additions, and them alone, %s",
     (_label, addition: ExceptionKey[]) => {
@@ -555,6 +568,12 @@ describe("the reviewed definer caller-check exceptions file", () => {
           function:
             "public.read_public_old_address(p_host text, p_path text, p_all boolean)",
         },
+        { ...PAGE_TRAIL_ADDITION, group: "public-host-routing" },
+        {
+          ...PAGE_TRAIL_ADDITION,
+          function:
+            "public.read_public_page_trail(p_host text, p_path text, p_all boolean)",
+        },
         { ...known, group: REVIEWED_ADDITION.group },
       ];
 
@@ -563,6 +582,7 @@ describe("the reviewed definer caller-check exceptions file", () => {
           known,
           REVIEWED_ADDITION,
           OLD_ADDRESS_ADDITION,
+          PAGE_TRAIL_ADDITION,
         ]),
       ).toEqual([]);
       expect(refusedExceptions(previous, refused)).toEqual(refused);

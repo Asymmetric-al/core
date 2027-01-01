@@ -49,6 +49,7 @@ const SCOPE = {
   tenantId: "00000000-0000-0000-0000-000000000002",
   assignmentId: "00000000-0000-4000-8000-0000000000b1",
   addressPrefix: "",
+  webStudioSiteId: "site-a",
 };
 
 function openAccountMenu() {
@@ -101,6 +102,8 @@ test("offers no switch to a person with one place to work", async () => {
       </WebStudioDocument>
     </PathnameContext>,
   );
+  const bar = within(screen.getByRole("banner"));
+  expect(bar.getByText("No website to edit")).toBeTruthy();
   openAccountMenu();
 
   // The account menu names it too; the bar always does (JC3).
@@ -111,3 +114,44 @@ test("offers no switch to a person with one place to work", async () => {
     screen.queryByRole("menuitem", { name: /Switch organization/ }),
   ).toBeNull();
 });
+
+test.each([true, false])(
+  "names the active website before opening the menu and only offers a real switch (canSwitch %s)",
+  async (canSwitch) => {
+    render(
+      <PathnameContext value="/web-studio/collections/pages/old-document">
+        <WebStudioDocument
+          scope={SCOPE}
+          organization={{
+            name: "Bravo Mission",
+            canSwitch: false,
+            website: { id: "site-a", label: "bravo.example.org", canSwitch },
+            testSystem: canSwitch,
+            missionControlHref: "/00000000-0000-0000-0000-000000000002",
+          }}
+        >
+          <StudioTopBar sectionLabel="Pages" />
+        </WebStudioDocument>
+      </PathnameContext>,
+    );
+
+    const bar = within(screen.getByRole("banner"));
+    expect(bar.getByText("Bravo Mission")).toBeTruthy();
+    expect(bar.queryByText("No website to edit")).toBeNull();
+    expect(bar.getByText("bravo.example.org").title).toBe("bravo.example.org");
+    expect(Boolean(bar.queryByText("Test system"))).toBe(canSwitch);
+    openAccountMenu();
+
+    const menu = within(await screen.findByRole("menu"));
+    const link = menu.queryByRole("menuitem", { name: "Switch website" });
+    expect(
+      menu.queryByRole("menuitem", { name: "Switch organization" }),
+    ).toBeNull();
+
+    expect(link?.getAttribute("href")).toBe(
+      canSwitch
+        ? "/web-studio/organization?next=%2Fweb-studio&website=1"
+        : undefined,
+    );
+  },
+);

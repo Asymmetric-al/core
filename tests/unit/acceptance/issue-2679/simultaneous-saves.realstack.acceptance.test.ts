@@ -24,7 +24,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const tenant = randomUUID();
       const site = await cms.site(tenant);
-      editor = await cms.person(tenant);
+      editor = { ...(await cms.person(tenant)), selectedWebsite: site.id };
       pages = [];
 
       for (let made = 0; made < 10; made += 1) {

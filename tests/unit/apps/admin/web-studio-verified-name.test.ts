@@ -229,9 +229,11 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
     onName(TA);
     await selectCookie(TB, P_DEV_B.assignmentId);
     await expect(
-      redirectOf(() => requireWebStudioAccess("/web-studio")),
+      redirectOf(() => requireWebStudioAccess("/web-studio", async () => [])),
     ).resolves.toBe("/web-studio/organization?next=%2Fweb-studio&refused=1");
-    await expect(readWebStudioSelection()).resolves.toEqual({ kind: "none" });
+    await expect(readWebStudioSelection(async () => [])).resolves.toEqual({
+      kind: "none",
+    });
   });
 
   it("sends Q to /no-access on name B, never the chooser", async () => {
@@ -241,14 +243,16 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
     assert.isDefined(Q1);
     await selectCookie(TA, Q1.assignmentId);
     await expect(
-      redirectOf(() => requireWebStudioAccess("/web-studio")),
+      redirectOf(() => requireWebStudioAccess("/web-studio", async () => [])),
     ).resolves.toBe("/no-access");
   });
 
   it("lets Q with no cookie in on name A", async () => {
     onName(TA);
     state.signedIn = signedIn(Q);
-    await expect(requireWebStudioAccess("/web-studio")).resolves.toMatchObject({
+    await expect(
+      requireWebStudioAccess("/web-studio", async () => []),
+    ).resolves.toMatchObject({
       scope: { tenantId: TA, assignmentId: Q_CARE.assignmentId },
       organization: { canSwitch: false },
     });
@@ -257,13 +261,17 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
   it("counts the name's staff rows only for canSwitch: false for R on A, true for P", async () => {
     onName(TA);
     state.signedIn = signedIn(R);
-    await expect(requireWebStudioAccess("/web-studio")).resolves.toMatchObject({
+    await expect(
+      requireWebStudioAccess("/web-studio", async () => []),
+    ).resolves.toMatchObject({
       scope: { tenantId: TA },
       organization: { canSwitch: false },
     });
     state.signedIn = signedIn(P);
     await selectCookie(TA, P_FIN_A.assignmentId);
-    await expect(requireWebStudioAccess("/web-studio")).resolves.toMatchObject({
+    await expect(
+      requireWebStudioAccess("/web-studio", async () => []),
+    ).resolves.toMatchObject({
       scope: { tenantId: TA, assignmentId: P_FIN_A.assignmentId },
       organization: { canSwitch: true },
     });
@@ -283,9 +291,11 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
 
       state.signedIn = signedIn(Q);
       await expect(
-        redirectOf(() => requireWebStudioAccess("/web-studio")),
+        redirectOf(() => requireWebStudioAccess("/web-studio", async () => [])),
       ).resolves.toBe("/no-access");
-      await expect(readWebStudioSelection()).resolves.toEqual({ kind: "none" });
+      await expect(readWebStudioSelection(async () => [])).resolves.toEqual({
+        kind: "none",
+      });
     },
   );
 
@@ -293,7 +303,7 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
     onName(TB);
     state.signedIn = signedIn([P_DEV_A, P_FIN_A, P_MISS_A]);
     await expect(
-      redirectOf(() => requireWebStudioAccess("/web-studio")),
+      redirectOf(() => requireWebStudioAccess("/web-studio", async () => [])),
     ).resolves.toBe("/no-access");
   });
 });
@@ -401,7 +411,7 @@ describe.each([
 
     async function gate() {
       try {
-        return await requireWebStudioAccess("/web-studio");
+        return await requireWebStudioAccess("/web-studio", async () => []);
       } catch (error) {
         if (isRedirectError(error)) {
           return getURLFromRedirectError(error);
@@ -416,7 +426,7 @@ describe.each([
 
       const without = {
         gate: await gate(),
-        selection: await readWebStudioSelection(),
+        selection: await readWebStudioSelection(async () => []),
         studio: await loadWebStudioOrganizationChoices(),
         chooser: await loadOrganizationChoices({ roleClass: "staff" }),
       };
@@ -424,7 +434,7 @@ describe.each([
       state.headers = new Headers({ [NAME]: TA });
       expect({
         gate: await gate(),
-        selection: await readWebStudioSelection(),
+        selection: await readWebStudioSelection(async () => []),
         studio: await loadWebStudioOrganizationChoices(),
         chooser: await loadOrganizationChoices({ roleClass: "staff" }),
       }).toEqual(without);
@@ -448,7 +458,7 @@ describe("on: Web Studio's scope carries the name's generation", () => {
   it("gives Q's document on name A generation 7, so its own-API calls send it", async () => {
     onName(TA);
     state.signedIn = signedIn(Q);
-    const access = await requireWebStudioAccess("/web-studio");
+    const access = await requireWebStudioAccess("/web-studio", async () => []);
     const Q2 = Q[0];
     assert.isDefined(Q2);
     expect(access.scope).toEqual({
@@ -476,9 +486,9 @@ describe("on: Web Studio's scope carries the name's generation", () => {
 
       state.signedIn = signedIn(Q);
       await expect(
-        redirectOf(() => requireWebStudioAccess("/web-studio")),
+        redirectOf(() => requireWebStudioAccess("/web-studio", async () => [])),
       ).resolves.toBe("/no-access");
-      await expect(readWebStudioSelection()).resolves.toEqual({
+      await expect(readWebStudioSelection(async () => [])).resolves.toEqual({
         kind: "none",
       });
     },
@@ -495,12 +505,22 @@ describe.each([
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       state.signedIn = signedIn(Q);
-      const without = await requireWebStudioAccess("/web-studio");
+
+      const without = await requireWebStudioAccess(
+        "/web-studio",
+        async () => [],
+      );
+
       state.headers = new Headers({
         "x-asym-name-generation": "6",
         "x-asym-scope-generation": "6",
       });
-      const withThem = await requireWebStudioAccess("/web-studio");
+
+      const withThem = await requireWebStudioAccess(
+        "/web-studio",
+        async () => [],
+      );
+
       expect(withThem).toEqual(without);
       expect(Object.keys(withThem.scope).sort()).toEqual([
         "addressPrefix",

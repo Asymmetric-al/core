@@ -253,6 +253,20 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   pass. This holds for every contributor. The same rule governs a law in an
   oracle file (`docs/ai/rules/oracles.md`).
 
+## Giving journey across four surfaces
+
+Run `node scripts/e2e/run-one-gift.mjs` against a disposable local Supabase
+stack with the migrations and seed applied. Use `AUTH_MAIL_SUPABASE_WORKDIR`
+to select an isolated stack. The test leaves posted gifts in that database.
+It simulates Stripe, Turnstile, Resend and DocRaptor. Qualify real test
+accounts separately.
+
+The merge queue runs the journey in `local-supabase-journey`. The required
+`local-supabase-auth-mail-b` check needs that job and all five mail shards.
+Keep the complete case list in `tests/e2e/helpers/one-gift/journey-steps.ts`.
+The reporter checks the collected results against that list, so a filter,
+a skipped case or a retry cannot make an incomplete run pass.
+
 ## What a browser runner hands the servers it starts
 
 A browser runner never hands an app server its own environment: a login shell

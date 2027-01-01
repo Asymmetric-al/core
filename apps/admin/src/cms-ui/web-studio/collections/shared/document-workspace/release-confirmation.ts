@@ -11,6 +11,7 @@ import {
 const question = z.strictObject({
   requestKey: z.guid(),
   withdrawal: z.boolean(),
+  replacementReleaseId: z.guid().optional(),
   time: z.number(),
 });
 
@@ -69,7 +70,12 @@ const withdrawn = z.object({
 
 export type ConfirmationOutcome =
   | { kind: "confirmed"; message: string }
-  | { kind: "refused"; message: string; status: number }
+  | {
+      kind: "refused";
+      message: string;
+      status: number;
+      code?: string | undefined;
+    }
   | {
       kind: "unchecked";
       message: string | null;
@@ -174,6 +180,7 @@ export async function checkConfirmation(
       siteId: target.siteId,
       requestKey: saved.requestKey,
       withdrawal: saved.withdrawal,
+      replacementReleaseId: saved.replacementReleaseId,
     }),
     signal,
   );
@@ -289,6 +296,7 @@ function explainRefusal(
     return {
       kind: "refused",
       status: response.status,
+      code: detail.code,
       message: withdrawal
         ? "The published version changed. Check which version is published before withdrawing it."
         : "The published version changed while you were deciding. Look at what is live now, then publish again if you still want to.",
@@ -298,6 +306,7 @@ function explainRefusal(
   return {
     kind: "refused",
     status: response.status,
+    code: detail?.code,
     message:
       detail?.error?.trim() || detail?.errors?.[0]?.message?.trim() || fallback,
   };

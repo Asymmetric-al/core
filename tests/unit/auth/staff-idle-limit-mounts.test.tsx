@@ -26,6 +26,8 @@ import { resolveAsyncElement } from "../helpers/resolve-async-element";
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 
+const WEBSITE = "00000000-0000-4000-8000-0000000000d1";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000c1",
   tenantId: TENANT,
@@ -121,12 +123,22 @@ vi.mock(
       responseHeaders: new Headers(),
       user: null,
     }),
-    createPayloadRequest: async () => ({
-      payload: { config: { admin: { components: {} } } },
-      user: null,
+    createPayloadRequest: async ({
+      req,
+      user = null,
+    }: {
+      req?: { headers: Headers };
+      user?: object | null;
+    }) => ({
+      payload: {
+        config: { admin: { components: {} } },
+        find: async () => ({ docs: [{ id: WEBSITE, createdAt: "" }] }),
+      },
+      headers: req?.headers ?? new Headers(),
+      user,
       i18n: {},
     }),
-    getAccessResults: async () => ({}),
+    getAccessResults: async () => ({ canAccessAdmin: true }),
   }),
 );
 
@@ -261,6 +273,7 @@ const session = Buffer.from(
     access_token: "unit-session",
     refresh_token: "unit-refresh",
     expires_at: 4_102_444_800,
+    user: { id: SCOPE.userId },
   }),
 ).toString("base64url");
 
@@ -325,6 +338,14 @@ function sendFor(surface: string) {
         request.headers.get("x-asym-tenant") === TENANT &&
         request.headers.get("x-asym-assignment") === SCOPE.assignmentId
       ) {
+        if (
+          surface === "Web Studio" &&
+          endpoint === `POST ${ROOT}/rest/v1/rpc/web_studio_active_sites` &&
+          (await request.text()) === JSON.stringify({ p_tenant_id: TENANT })
+        ) {
+          return Response.json([{ id: WEBSITE, host: null }]);
+        }
+
         if (
           surface === "Mission Control" &&
           endpoint ===
@@ -470,7 +491,10 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
     stubSupabasePublicEnv();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("RESEND_API_KEY", undefined);
-    vi.stubEnv("PAYLOAD_DATABASE_URI", undefined);
+    vi.stubEnv(
+      "PAYLOAD_DATABASE_URI",
+      "postgresql://unit:unit@127.0.0.1:1/unit",
+    );
     vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
     vi.stubEnv("PAYLOAD_SECRET", "unit-test-payload-secret");
     vi.stubGlobal("fetch", vi.fn(sendFor(surface)));

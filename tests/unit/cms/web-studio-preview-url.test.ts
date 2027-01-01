@@ -20,10 +20,13 @@ describe("buildDonorPreviewPathForPageSlug", () => {
     expect(buildDonorPreviewPathForPageSlug("")).toBe("/");
   });
 
-  it("encodes path segments", () => {
+  it("encodes path segments and combines a parent path", () => {
     expect(buildDonorPreviewPathForPageSlug("a/b")).toBe("/a/b");
     expect(buildDonorPreviewPathForPageSlug("hello world")).toBe(
       "/hello%20world",
+    );
+    expect(buildDonorPreviewPathForPageSlug("team", "/about")).toBe(
+      "/about/team",
     );
   });
 });
@@ -118,9 +121,30 @@ test.each(["missionary", "project"] as const)(
   },
 );
 
-test("gives a standard page its public address", () => {
+test("gives a standard page its public address, including nested parents, and never guesses an unresolved parent", () => {
   const config = getWebStudioCollectionConfig("pages");
   expect(
     config.previewPathForData?.({ family: "standard", slug: "about" }),
   ).toBe("/about");
+  expect(
+    config.previewPathForData?.({
+      family: "standard",
+      slug: "team",
+      parentPage: { slug: "about" },
+    }),
+  ).toBe("/about/team");
+  expect(
+    config.previewPathForData?.({
+      family: "article",
+      slug: "update",
+      parentPage: { slug: "news", parentPage: { slug: "about" } },
+    }),
+  ).toBe("/about/news/update");
+  expect(
+    config.previewPathForData?.({
+      family: "standard",
+      slug: "team",
+      parentPage: "11111111-1111-4111-8111-111111111111",
+    }),
+  ).toBeNull();
 });

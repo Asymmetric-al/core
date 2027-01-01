@@ -1,23 +1,30 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { isString } from "../../../apps/admin/lib/value-guards";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 import type { Field } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 async function loadCollections() {
-  const [sites, pages, navigation, media, links, forms] = await Promise.all([
-    import("../../../apps/admin/src/cms/collections/site-presentations"),
-    import("../../../apps/admin/src/cms/collections/pages"),
-    import("../../../apps/admin/src/cms/collections/navigation"),
-    import("../../../apps/admin/src/cms/collections/media"),
-    import("../../../apps/admin/src/cms/collections/principal-links"),
-    import("../../../apps/admin/src/cms/collections/forms"),
-  ]);
+  const [sites, pages, pageOrders, navigation, media, links, forms] =
+    await Promise.all([
+      import("../../../apps/admin/src/cms/collections/site-presentations"),
+      import("../../../apps/admin/src/cms/collections/pages"),
+      import("../../../apps/admin/src/cms/collections/page-orders"),
+      import("../../../apps/admin/src/cms/collections/navigation"),
+      import("../../../apps/admin/src/cms/collections/media"),
+      import("../../../apps/admin/src/cms/collections/principal-links"),
+      import("../../../apps/admin/src/cms/collections/forms"),
+    ]);
 
   return {
     "site-presentations": sites.SitePresentations,
     pages: pages.Pages,
+    "page-orders": pageOrders.PageOrders,
     navigation: navigation.Navigation,
     forms: forms.Forms,
     media: media.Media,
@@ -44,10 +51,11 @@ function named(fields: Field[]) {
 }
 
 describe("CMS collection contracts", () => {
-  it("defines exactly the six target collections", () => {
+  it("defines exactly the seven target collections", () => {
     expect(Object.values(collections).map((config) => config.slug)).toEqual([
       "site-presentations",
       "pages",
+      "page-orders",
       "navigation",
       "forms",
       "media",
@@ -101,6 +109,7 @@ describe("CMS collection contracts", () => {
 
     for (const slug of [
       "site-presentations",
+      "page-orders",
       "navigation",
       "forms",
       "media",
@@ -110,10 +119,11 @@ describe("CMS collection contracts", () => {
     }
   });
 
-  it("records authorship on the five tenant collections and not on principal-links", () => {
+  it("records authorship on the six tenant collections and not on principal-links", () => {
     for (const slug of [
       "site-presentations",
       "pages",
+      "page-orders",
       "navigation",
       "forms",
       "media",
@@ -124,10 +134,11 @@ describe("CMS collection contracts", () => {
     expect(collections["principal-links"].authorship).toBe(false);
   });
 
-  it("gives the five tenant collections a required, indexed tenant text field and principal-links none", () => {
+  it("gives the six tenant collections a required, indexed tenant text field and principal-links none", () => {
     for (const slug of [
       "site-presentations",
       "pages",
+      "page-orders",
       "navigation",
       "forms",
       "media",
@@ -190,6 +201,14 @@ describe("CMS collection contracts", () => {
 
     expect(fields.get("title")).toMatchObject({ required: true });
     expect(fields.get("slug")).toMatchObject({ required: true, index: true });
+    expect(fields.get("slug")?.admin?.position).toBeUndefined();
+    const fieldOrder = [...fields.keys()];
+    expect(fieldOrder.indexOf("slug")).toBeGreaterThan(
+      fieldOrder.indexOf("title"),
+    );
+    expect(fieldOrder.indexOf("slug")).toBeLessThan(
+      fieldOrder.indexOf("summary"),
+    );
 
     for (const name of ["templateKey", "missionaryId", "fundId"]) {
       expect(fields.get(name), name).toMatchObject({
@@ -283,6 +302,7 @@ describe("CMS collection contracts", () => {
   it("offers rich-text relationships to media only and internal links to pages only (note 2)", () => {
     for (const slug of [
       "pages",
+      "page-orders",
       "navigation",
       "forms",
       "site-presentations",
@@ -297,6 +317,7 @@ describe("CMS collection contracts", () => {
 
     for (const slug of [
       "media",
+      "page-orders",
       "navigation",
       "forms",
       "site-presentations",
@@ -321,4 +342,37 @@ describe("CMS collection contracts", () => {
       expect(views?.edit, slug).toBeDefined();
     }
   });
+
+  it("refuses direct actor create, update, and delete on page-orders so only the dedicated endpoint writes them", async () => {
+    vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
+    vi.stubEnv("RESEND_API_KEY", undefined);
+
+    const { default: configured } =
+      await import("../../../apps/admin/payload.config");
+
+    const access = collections["page-orders"].access;
+    const payload = new BasePayload();
+    payload.config = await configured;
+
+    const req = await createPayloadRequest({
+      payload,
+      user: {
+        id: "11111111-1111-4111-8111-111111111111",
+        collection: "principal-links",
+      },
+      req: new Request("https://admin.local/web-studio/api/page-orders"),
+    });
+
+    await expect(
+      Promise.resolve(access?.create?.({ req, slug: "page-orders" })),
+    ).resolves.toBe(false);
+    await expect(
+      Promise.resolve(access?.update?.({ req, slug: "page-orders" })),
+    ).resolves.toBe(false);
+    await expect(
+      Promise.resolve(access?.delete?.({ req, slug: "page-orders" })),
+    ).resolves.toBe(false);
+  });
 });
+
+afterAll(() => vi.unstubAllEnvs());

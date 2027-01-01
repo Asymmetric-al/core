@@ -31,7 +31,7 @@ function partner(id: string, name: string): Donor {
     initials: name.slice(0, 2).toUpperCase(),
     type: "Person",
     status: "Active",
-    total_given: 20_400,
+    total_given: null,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",
@@ -46,6 +46,9 @@ function partner(id: string, name: string): Donor {
     activities: [],
     recurring_donations: [],
     has_active_pledge: false,
+    is_anonymous: false,
+    own_partner: true,
+    can_edit: true,
   };
 }
 

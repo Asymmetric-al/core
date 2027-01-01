@@ -53,6 +53,12 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_release_id: "public.site_releases",
     expected_page_release_id: "public.site_releases",
     expected_navigation_release_id: "public.site_releases",
+    "web_studio_address_source.release_id": "address target",
+    "withdraw_site_page_to.doc_id": "address source:doc_id",
+    "withdraw_site_page_to.expected_release_id": "address source",
+    target_release_id: "address target",
+    "repair_site_address.path": "repaired address:path",
+    "repair_site_address.revision": "private.site_address_receipts:request_key",
     "read_site_publish_result.request_key":
       "public.publish_intents:request_key",
     external_id: "public.external_identifiers:external_id",
@@ -294,6 +300,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "post_comments_for_reader.post_id": "approved update",
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
     "read_public_old_address.path": "former address:path",
+    "read_public_page_trail.path": "nested page:path",
     "web_studio_page_links.paths": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",
@@ -539,6 +546,8 @@ const NEW_ROW_ID = new Map(
       "public.workspace_resource_publications:command_id",
     "record_missionary_partner_activity.idempotency_key":
       "public.crm_command_logs:idempotency_key",
+    "repair_site_address.request_key":
+      "private.site_address_receipts:request_key",
     "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
