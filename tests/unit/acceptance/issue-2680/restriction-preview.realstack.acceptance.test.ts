@@ -38,11 +38,16 @@ const FORWARD =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
+const MENU_RESTRICTION = migration("_al1357_menu_restriction");
+
+const undoing = (file: string) => file.replace(/([^/]+)$/, "rollback_$1");
+
 const LATER_ROLLBACKS = [
-  "_al2671_validate_donor_moves",
-  "_al2671_donor_account_move",
-  "_al2671_link_standing",
-].map((name) => migration(name).replace(/(\d+_\w+\.sql)$/, "rollback_$1"));
+  MENU_RESTRICTION,
+  migration("_al2671_validate_donor_moves"),
+  migration("_al2671_donor_account_move"),
+  migration("_al2671_link_standing"),
+].map(undoing);
 
 const NAMES = "private.withheld_folded_names_for_parties(uuid,uuid[])";
 
@@ -724,6 +729,184 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([]);
         });
       });
+
+      async function addMoved(page: Page, from: string) {
+        const doc = await addPage({ ...page, path: from });
+        await addPage({ ...page, pageId: doc, path: `${from}-moved` });
+
+        return doc;
+      }
+
+      it("menus follow a worker and a fund by page ID after a move while buttons keep the old addresses", async () => {
+        await aside(async () => {
+          const host = `pages-${randomUUID()}.example.test`;
+          await db.query(claimSql({ host, tenant: id.TA, site: sites.TA }));
+          await addPage({ path: "/" });
+          await addMoved({}, "/team");
+          const worker = await addWorker(ORDINARY);
+          const project = { kind: "project" as const, fund: worker.fund };
+          const north = `/north-${worker.worker}`;
+          const support = `/support-${worker.worker}`;
+          const own = await addPage({ ...about(worker), path: north });
+          const fund = await addPage({ subject: project, path: support });
+
+          const docs = {
+            about: own,
+            fund,
+            oneHop: await addPage({
+              workers: [worker.worker],
+              body: { title: "Read more", blocks: [{ buttonHref: north }] },
+            }),
+            fundButton: await addPage({
+              funds: [worker.fund],
+              body: { title: "Give", blocks: [{ buttonHref: support }] },
+            }),
+            menu: await addPage({
+              kind: "navigation",
+              workers: [worker.worker],
+              body: {
+                label: "Main",
+                items: [{ label: "North", href: north, pageId: own }],
+              },
+            }),
+            fundMenu: await addPage({
+              kind: "navigation",
+              menuPurpose: "footer",
+              funds: [worker.fund],
+              body: {
+                label: "Footer",
+                items: [{ label: "Give", href: support, pageId: fund }],
+              },
+            }),
+            plain: await addPage({ body: { title: "About us" } }),
+          };
+
+          await addPage({
+            ...about(worker),
+            pageId: own,
+            path: `/moved-${worker.worker}`,
+          });
+          await addPage({
+            subject: project,
+            pageId: fund,
+            path: `/moved-support-${worker.worker}`,
+          });
+
+          const oldAddress = async (path: string) =>
+            (
+              await db.query<{ path: string }>(
+                "select path from public.read_public_old_address($1, $2)",
+                [host, path],
+              )
+            ).rows;
+
+          await expect(oldAddress("/team")).resolves.toEqual([
+            { path: "/team-moved" },
+          ]);
+          await expect(oldAddress(north)).resolves.toEqual([]);
+          await expect(oldAddress(support)).resolves.toEqual([]);
+
+          const change = {
+            level: "restricted",
+            alias: "The Radio Worker",
+          } satisfies Change;
+
+          const said = byDoc(await previewed(worker.party, change), docs);
+
+          const down = await takenDownBy(
+            () => restrict(worker.party, change),
+            docs,
+          );
+
+          expect(Object.keys(said).sort()).toEqual(down);
+          expect(said).toEqual({
+            about: "worker",
+            fund: "worker",
+            menu: "worker",
+            fundMenu: "worker",
+          });
+          await expect(statusOf(docs.oneHop)).resolves.toBe("live");
+          await expect(statusOf(docs.fundButton)).resolves.toBe("live");
+        });
+      });
+
+      const addMenu = (...items: unknown[]) =>
+        addPage({ kind: "navigation", body: { label: "Main", items } });
+
+      it.each<[string, (worker: Worker, path: string) => Promise<Docs>]>([
+        [
+          "the ID of a page that became the worker's and moved after the menu was published",
+          async (worker, path) => {
+            const own = await addPage({ path });
+
+            const menu = await addMenu({
+              label: "About",
+              items: [{ label: "North", href: path, pageId: own }],
+            });
+
+            await addPage({
+              ...about(worker),
+              pageId: own,
+              path: `${path}-moved`,
+            });
+
+            return { about: own, menu };
+          },
+        ],
+        [
+          "the address that the worker's page left before the menu was published",
+          async (worker, path) => ({
+            about: await addMoved(about(worker), path),
+            menu: await addMenu({ label: "North", href: path }),
+          }),
+        ],
+        [
+          "the address that the page of the worker's fund left before the menu was published",
+          async (worker, path) => ({
+            fund: await addMoved(
+              { subject: { kind: "project", fund: worker.fund } },
+              path,
+            ),
+            menu: await addMenu({ label: "Support", href: path }),
+          }),
+        ],
+      ])(
+        "a menu with %s goes down with that page, and a menu to other pages that moved stays",
+        async (_link, publish) => {
+          await aside(async () => {
+            const worker = await addWorker(ORDINARY);
+            const docs = await publish(worker, `/north-${worker.worker}`);
+            const crew = `/crew-${worker.worker}`;
+            const people = await addMoved({}, crew);
+
+            await addPage({
+              kind: "navigation",
+              menuPurpose: "footer",
+              body: {
+                label: "Footer",
+                items: [
+                  { label: "Crew", href: crew },
+                  { label: "People", href: crew, pageId: people },
+                ],
+              },
+            });
+
+            const change = {
+              level: "restricted",
+              alias: "The Radio Worker",
+            } satisfies Change;
+
+            expect(byDoc(await previewed(worker.party, change), docs)).toEqual(
+              Object.fromEntries(
+                Object.keys(docs).map((name) => [name, "worker"]),
+              ),
+            );
+            await expect(
+              takenDownBy(() => restrict(worker.party, change), docs),
+            ).resolves.toEqual(Object.keys(docs).sort());
+          });
+        },
+      );
 
       it("names nothing for a Party that is not a worker, as the restriction takes nothing down", async () => {
         await aside(async () => {
@@ -1733,6 +1916,31 @@ describe.skipIf(!ADMIN_URL)(
             replaced,
           );
           await expect(catalog(ADDED)).resolves.toEqual(added);
+        });
+      });
+
+      it("the menu restriction check keeps its definition, owner, grants and comment after rollback and reapplication", async () => {
+        await aside(async () => {
+          const judge = ["private.judge_live_site_heads(uuid,uuid[],text[])"];
+
+          const inForce = async () =>
+            readColumn(
+              (await db.query(checkSql(MENU_RESTRICTION))).rows[0],
+              "committed",
+            );
+
+          const before = await catalog(judge);
+          await expect(inForce()).resolves.toBe(true);
+
+          await db.query(migrationBody(undoing(MENU_RESTRICTION)));
+          await expect(inForce()).resolves.toBe(false);
+
+          await db.query(migrationBody(MENU_RESTRICTION));
+          await expect(inForce()).resolves.toBe(true);
+          await expect(catalog(judge)).resolves.toEqual(before);
+          await expect(
+            db.query(migrationBody(MENU_RESTRICTION)),
+          ).rejects.toThrow("Expected one matching section");
         });
       });
 
