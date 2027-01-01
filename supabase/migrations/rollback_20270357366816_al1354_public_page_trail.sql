@@ -1,4 +1,4 @@
--- Rollback for 20270357480500_al1354_public_page_trail.sql
+-- Rollback for 20270357366816_al1354_public_page_trail.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
