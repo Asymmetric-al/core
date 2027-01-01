@@ -1,12 +1,18 @@
-import { Button } from "@asym/ui/components/shadcn/button";
-import { useLayoutEffect, useState } from "react";
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { withAppBasePath } from "@asym/database/document-reload";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import {
   rememberEditorFocus,
   isOpening,
 } from "../../../shell/web-studio-open-created";
-import { isCreateForm } from "../../../shell/web-studio-document-create";
+import { runWithin } from "../../../shell/web-studio-save-request";
+import {
+  documentCreates,
+  isCreateForm,
+} from "../../../shell/web-studio-document-create";
 
 import type { ServerFunctionsContextType } from "@payloadcms/ui";
 import type { ReactNode } from "react";
@@ -14,6 +20,7 @@ import type { ReactNode } from "react";
 type RenderDocument = ServerFunctionsContextType["renderDocument"];
 
 export function useFirstSave(
+  collection: string,
   id: string | number | null | undefined,
   savedId: string | null,
   root: HTMLElement | null,
@@ -29,10 +36,32 @@ export function useFirstSave(
     }
   }, [id, root]);
 
-  return isCreateForm(id) && savedId !== null;
+  return useSyncExternalStore(
+    documentCreates.subscribe,
+    () =>
+      isCreateForm(id)
+        ? (savedId ?? documentCreates.completedId(`/${collection}`))
+        : null,
+    () => null,
+  );
 }
 
-function OpenSavedDraft({ load }: { load: () => ReturnType<RenderDocument> }) {
+export function SavedDraftLink({ path }: { path: string }) {
+  return (
+    <a
+      className={buttonVariants({ variant: "outline" })}
+      href={withAppBasePath(path)}
+    >
+      Open saved draft
+    </a>
+  );
+}
+
+function OpenSavedDraft({
+  load,
+}: {
+  load: () => Promise<Awaited<ReturnType<RenderDocument>> | null>;
+}) {
   const [editor, setEditor] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
 
@@ -68,19 +97,24 @@ function OpenSavedDraft({ load }: { load: () => ReturnType<RenderDocument> }) {
 export const retrySavedDrawer =
   (render: RenderDocument): RenderDocument =>
   async (request) => {
-    const result = await render(request);
+    if (!request.drawerSlug || !isOpening(request.docID)) {
+      return render(request);
+    }
 
-    if (
-      Boolean(result?.Document) ||
-      request.signal?.aborted ||
-      !request.drawerSlug ||
-      !isOpening(request.docID)
-    ) {
+    const load = () =>
+      runWithin(request.signal, budgetLimit("save.requestTime"), (signal) =>
+        render({ ...request, signal }),
+      );
+
+    const result = await load();
+
+    if (result?.Document) {
       return result;
     }
 
     return {
-      ...result,
-      Document: <OpenSavedDraft load={() => render(request)} />,
+      data: {},
+      preferences: { fields: {} },
+      Document: request.signal?.aborted ? null : <OpenSavedDraft load={load} />,
     };
   };

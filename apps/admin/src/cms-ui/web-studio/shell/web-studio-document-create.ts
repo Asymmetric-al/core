@@ -276,6 +276,7 @@ export function createRequests() {
         Boolean(form?.running ?? form?.completedId)
       );
     },
+    completedId: (path: string) => forms.get(path)?.completedId ?? null,
     paused: (path: string) => forms.get(path)?.message ?? null,
     hasUnconfirmedCreate: () => [...forms.values()].some(isUnconfirmed),
     keepOpen: () => {
@@ -332,6 +333,9 @@ export function sendDocumentCreate({
       pagePath,
     ]),
     isOpen: () => location.pathname === pagePath,
+    redirects: pagePath.endsWith(
+      `/collections${endpoint(new URL(request.url))}/create`,
+    ),
     deliver: (outgoing) => {
       const current = first
         ? { kind: "scoped", scope }

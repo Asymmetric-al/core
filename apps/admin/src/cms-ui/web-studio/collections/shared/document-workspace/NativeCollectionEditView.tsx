@@ -61,7 +61,7 @@ import {
 
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
-import { useFirstSave } from "./document-first-save";
+import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { OldAddresses } from "./old-addresses";
 import {
@@ -1258,7 +1258,13 @@ function NativeCollectionEditor({
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
 
-  const opening = useFirstSave(id, documentId, payloadEditRoot);
+  const opening = useFirstSave(
+    studioCollection,
+    id,
+    documentId,
+    payloadEditRoot,
+  );
+
   const copying = useOpenCreate(`/${studioCollection}`, id);
   const restoreFocus = useRef(false);
 
@@ -1344,14 +1350,23 @@ function NativeCollectionEditor({
   return (
     <div
       data-web-studio-native-document="true"
-      inert={opening}
       className="flex flex-1 flex-col"
     >
       <StudioLayout
         sectionLabel={studioConfig.sectionLabel}
         currentLabel={model.heading}
       >
-        <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 md:gap-6 md:py-6 lg:px-8">
+        {opening ? (
+          <div className="px-4 pt-4 sm:px-6 lg:px-8">
+            <SavedDraftLink
+              path={`${studioConfig.listPath}/${encodeURIComponent(opening)}`}
+            />
+          </div>
+        ) : null}
+        <div
+          inert={Boolean(opening)}
+          className="flex flex-col gap-4 px-4 py-4 sm:px-6 md:gap-6 md:py-6 lg:px-8"
+        >
           <NativeCollectionEditHeader
             actions={
               <>

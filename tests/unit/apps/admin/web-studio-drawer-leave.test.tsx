@@ -11,6 +11,7 @@ import {
   closeStudio,
   connectStudio,
   disconnected,
+  DOC,
   failed,
   formStatePace,
   formStateServer,
@@ -19,6 +20,7 @@ import {
   PageLink,
   pass,
   payloadForm,
+  router,
   saved,
   type,
 } from "./web-studio-payload-editor";
@@ -623,29 +625,62 @@ describe("opening the first save", () => {
     },
   );
 
-  it("opens a saved drawer again without repeating the create after a failed read", async () => {
-    await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
-    fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+  it("opens the saved ID with full storage and leaves navigation and a direct link available", async () => {
+    await openStudioEditor({ collection: "navigation", isNew: true });
+    type("label", "Footer");
     await pass(500);
-    const drawer = within(screen.getByRole("dialog"));
-    fireEvent.change(title(drawer), { target: { value: "Saved once" } });
-    await pass(500);
-    formStatePace.failNextDrawer = true;
-    network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
-    fireEvent.click(drawer.getByRole("button", { name: "Save Draft" }));
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Full", "QuotaExceededError");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await pass(1500);
-    const retry = drawer.getByRole("button", { name: "Open saved draft" });
-    expect(document.activeElement).toBe(retry);
-    fireEvent.click(retry);
-    await pass(1000);
-    expect(title(drawer).closest("[inert]")).toBeNull();
-    expect(document.activeElement).toBe(title(drawer));
-    fireEvent.change(title(drawer), { target: { value: "More words" } });
-    await pass(3000);
-    expect(network.saves.map(({ method }) => method)).toEqual([
-      "POST",
-      "PATCH",
-    ]);
-    expect(network.saves.at(-1)?.url).toContain(copy);
+    const path = `/web-studio/collections/navigation/${DOC}`;
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(path);
+    const link = screen.getByRole("link", { name: "Open saved draft" });
+    expect(link.getAttribute("href")).toBe(path);
+    expect(link.closest("[inert]")).toBeNull();
+    expect(
+      screen.getAllByRole("navigation").every((nav) => !nav.closest("[inert]")),
+    ).toBe(true);
+    expect(network.saves).toHaveLength(1);
   });
+
+  it.each(["failed", "stalled"])(
+    "opens a saved drawer again without repeating the create after a %s read",
+    async (failure) => {
+      await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
+      fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+      await pass(500);
+      const drawer = within(screen.getByRole("dialog"));
+      fireEvent.change(title(drawer), { target: { value: "Saved once" } });
+      await pass(500);
+      formStatePace.failNextDrawer = failure === "failed";
+      formStatePace.ms = failure === "stalled" ? 90_000 : 0;
+      network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
+      fireEvent.click(drawer.getByRole("button", { name: "Save Draft" }));
+      await pass(failure === "stalled" ? 31_000 : 1500);
+      const retry = drawer.getByRole("button", { name: "Open saved draft" });
+      expect(document.activeElement).toBe(retry);
+
+      if (failure === "stalled") {
+        fireEvent.click(retry);
+        await pass(31_000);
+        formStatePace.ms = 0;
+      }
+
+      expect(retry).toHaveProperty("disabled", false);
+      fireEvent.click(retry);
+      await pass(1000);
+
+      expect(title(drawer).closest("[inert]")).toBeNull();
+      expect(document.activeElement).toBe(title(drawer));
+      fireEvent.change(title(drawer), { target: { value: "More words" } });
+      await pass(3000);
+      expect(network.saves.map(({ method }) => method)).toEqual([
+        "POST",
+        "PATCH",
+      ]);
+      expect(network.saves.at(-1)?.url).toContain(copy);
+    },
+  );
 });
