@@ -43,7 +43,7 @@ import type { Hosts, Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270319030000_al696_close_every_fund.sql";
 
-const LATER_MIGRATION = "20270357366956_al812_monthly_line_controls.sql";
+const LATER_MIGRATION = "20270357366961_al812_monthly_line_controls.sql";
 
 const KINDS = ["missionary", "project", "campaign", "other"] as const;
 const EVERY_KIND = ["organization", ...KINDS] as const;

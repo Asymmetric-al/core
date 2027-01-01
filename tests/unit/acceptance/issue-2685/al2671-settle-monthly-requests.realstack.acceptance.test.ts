@@ -2092,6 +2092,13 @@ describe.skipIf(!ADMIN_URL)(
           return { ...due, who: await finance(due.gift) };
         });
 
+        const [latest] = await inTx(db, () =>
+          rowsOf(
+            db,
+            "SELECT pg_get_functiondef('private.refresh_task_attention(uuid,uuid)'::regprocedure) AS body",
+          ),
+        );
+
         try {
           const result = await race(rollBackQuarantinedRestart, (writer) =>
             rowsOf(
@@ -2106,11 +2113,12 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(result.waited).toBe(true);
         } finally {
-          await committed(() =>
-            db.query(
+          await committed(async () => {
+            await db.query(
               migrationBody(`supabase/migrations/${QUARANTINED_RESTART}`),
-            ),
-          );
+            );
+            await db.query(readText(readRow(latest).body));
+          });
         }
 
         await expect(inTx(db, () => openItem(who))).resolves.toMatchObject({

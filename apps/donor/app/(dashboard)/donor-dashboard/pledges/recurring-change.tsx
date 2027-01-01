@@ -207,15 +207,16 @@ function DestinationPicker({
       >
         <FieldLabel htmlFor={`${id}-search`}>Find a destination</FieldLabel>
         <div className="flex flex-wrap gap-2">
-          <Input
-            id={`${id}-search`}
-            type="search"
-            maxLength={200}
-            className="max-w-sm"
-            value={typed}
-            disabled={busy}
-            onChange={(event) => setTyped(event.target.value)}
-          />
+          <div className="w-full max-w-sm">
+            <Input
+              id={`${id}-search`}
+              type="search"
+              maxLength={200}
+              value={typed}
+              disabled={busy}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          </div>
           <Button type="submit" variant="outline" disabled={busy}>
             Search
           </Button>
@@ -243,34 +244,35 @@ function DestinationPicker({
         </div>
       ) : null}
       {rows.length > 0 ? (
-        <RadioGroup
-          aria-label="New destination"
-          className="max-h-80 overflow-y-auto"
-          value={selected ? destinationId(selected) : null}
-          disabled={busy}
-          onValueChange={(next) => {
-            const row = rows.find((entry) => destinationId(entry) === next);
+        <div className="max-h-80 overflow-y-auto">
+          <RadioGroup
+            aria-label="New destination"
+            value={selected ? destinationId(selected) : null}
+            disabled={busy}
+            onValueChange={(next) => {
+              const row = rows.find((entry) => destinationId(entry) === next);
 
-            if (row) {
-              choose(row);
-            }
-          }}
-        >
-          {rows.map((row) => {
-            const value = destinationId(row);
+              if (row) {
+                choose(row);
+              }
+            }}
+          >
+            {rows.map((row) => {
+              const value = destinationId(row);
 
-            return (
-              <Field key={value} orientation="horizontal">
-                <RadioGroupItem id={`${id}-${value}`} value={value} />
-                <FieldLabel htmlFor={`${id}-${value}`} className="grow">
-                  <span className="flex min-h-11 items-center wrap-anywhere">
-                    {row.label}
-                  </span>
-                </FieldLabel>
-              </Field>
-            );
-          })}
-        </RadioGroup>
+              return (
+                <Field key={value} orientation="horizontal">
+                  <RadioGroupItem id={`${id}-${value}`} value={value} />
+                  <FieldLabel htmlFor={`${id}-${value}`} className="grow">
+                    <span className="flex min-h-11 items-center wrap-anywhere">
+                      {row.label}
+                    </span>
+                  </FieldLabel>
+                </Field>
+              );
+            })}
+          </RadioGroup>
+        </div>
       ) : null}
     </div>
   );
@@ -370,9 +372,11 @@ export function LinePanel(panel: PanelProps & { line: Line }) {
           id={panelId}
           tabIndex={-1}
           variant="label"
-          className="mb-0 wrap-anywhere"
+          className="mb-0"
         >
-          What should change for {line.label}?
+          <span className="wrap-anywhere">
+            What should change for {line.label}?
+          </span>
         </FieldLegend>
         <RadioGroup
           aria-labelledby={panelId}

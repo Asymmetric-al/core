@@ -1114,10 +1114,6 @@ export function createStripeRecurringAdapter({
         return read;
       }
 
-      if (!movable.safeParse(read.sub.status).success) {
-        return refused("subscription_inactive");
-      }
-
       const dateSet = (sub: Stripe.Subscription) =>
         ({
           result: "succeeded",
@@ -1125,8 +1121,18 @@ export function createStripeRecurringAdapter({
           status: sub.status,
         }) as const satisfies RecurringProviderAnswer;
 
-      if (dayIn(req.giving_tz, read.ends) === req.to_date) {
+      const moved = [
+        read.ends,
+        read.starts,
+        read.sub.billing_cycle_anchor,
+      ].some((moment) => dayIn(req.giving_tz, moment) === req.to_date);
+
+      if (moved && running.safeParse(read.sub.status).success) {
         return dateSet(read.sub);
+      }
+
+      if (!movable.safeParse(read.sub.status).success) {
+        return refused("subscription_inactive");
       }
 
       if (req.confirm_only) {

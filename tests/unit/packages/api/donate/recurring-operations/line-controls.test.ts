@@ -26,6 +26,7 @@ const subscription = {
   id: "sub_1",
   livemode: false,
   status: "active",
+  billing_cycle_anchor: seconds("2026-06-10T15:00:00Z"),
   pause_collection: null,
   latest_invoice: { id: "in_Current", status: "paid" },
   items: {
@@ -145,6 +146,85 @@ describe("a new date for a monthly gift", () => {
       errorCode: "next_date_not_set",
     });
     expect(update).not.toHaveBeenCalled();
+  });
+
+  describe("read again after the gift of the new date was taken", () => {
+    const march = seconds("2027-03-17T15:00:00Z");
+
+    const renewed = {
+      ...subscription,
+      billing_cycle_anchor: moved,
+      trial_end: moved,
+      items: {
+        has_more: false,
+        data: [
+          { ...item("si_1", 4000, march), current_period_start: moved },
+          { ...item("si_2", 3500, march), current_period_start: moved },
+        ],
+      },
+    };
+
+    it.each(["active", "past_due"])(
+      "confirms the date of a gift that is %s",
+      async (status) => {
+        retrieve.mockResolvedValue({ ...renewed, status });
+
+        await expect(ask({ confirm_only: true })).resolves.toEqual({
+          result: "succeeded",
+          providerObjectId: "sub_1",
+          status,
+        });
+        expect(update).not.toHaveBeenCalled();
+      },
+    );
+
+    it("confirms it by the billing anchor after another renewal", async () => {
+      retrieve.mockResolvedValue({
+        ...renewed,
+        items: {
+          has_more: false,
+          data: [
+            {
+              ...item("si_1", 4000, seconds("2027-04-17T15:00:00Z")),
+              current_period_start: march,
+            },
+          ],
+        },
+      });
+
+      await expect(ask({ confirm_only: true })).resolves.toMatchObject({
+        result: "succeeded",
+      });
+    });
+
+    it("still refuses a gift that renewed on its old date", async () => {
+      retrieve.mockResolvedValue({
+        ...subscription,
+        items: {
+          has_more: false,
+          data: [
+            {
+              ...item("si_1", 4000, seconds("2027-03-10T15:00:00Z")),
+              current_period_start: renewal,
+            },
+          ],
+        },
+      });
+
+      await expect(ask({ confirm_only: true })).resolves.toEqual({
+        result: "refused",
+        errorCode: "next_date_not_set",
+      });
+    });
+
+    it("does not confirm the date of a subscription that stopped", async () => {
+      retrieve.mockResolvedValue({ ...renewed, status: "canceled" });
+
+      await expect(ask({ confirm_only: true })).resolves.toEqual({
+        result: "refused",
+        errorCode: "subscription_inactive",
+      });
+    });
   });
 
   it("waits while an invoice is a draft", async () => {
