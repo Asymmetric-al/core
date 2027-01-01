@@ -660,7 +660,7 @@ export async function readLiveMenuPlacements(
   readHosts?: ReadHosts,
 ): Promise<{ menuId: string; places: MenuPlace[] }[] | null> {
   const { data, error } = await client
-    .rpc("web_studio_menu_placements", {
+    .rpc("web_studio_menu_placements_v2", {
       p_tenant_id: input.tenantId,
       p_site_id: input.siteId,
       p_page_doc_id: input.pageId,

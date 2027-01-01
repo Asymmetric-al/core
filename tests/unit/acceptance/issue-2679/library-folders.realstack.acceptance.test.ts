@@ -67,6 +67,9 @@ describe("AL-1376 Content Library folders (real database proofs)", () => {
         send: postCommand,
         read: getFolders,
         create: createFolder,
+        move: movePages,
+        preview: previewRemoval,
+        remove: removePreviewed,
       } = folderCommands(() => s);
 
       describe("proof-01: cycles, collisions, scope, depth, stale state and raw API denial", () => {
@@ -1093,6 +1096,76 @@ describe("AL-1376 Content Library folders (real database proofs)", () => {
           ).toBe(sub.id);
         });
 
+        it("removes a folder whose subfolder has its name, at the top and inside another folder", async () => {
+          const site = await s.site(tenantA);
+          const around = await createFolder(ana, site.id, "Archive");
+
+          for (const destination of [null, around.id]) {
+            const outer = await createFolder(ana, site.id, "News", destination);
+
+            const inner = await createFolder(ana, site.id, "NEWS", outer.id);
+            const other = await createFolder(ana, site.id, "Events", outer.id);
+            const page = await s.page(tenantA, site.id);
+
+            const filed = await movePages(ana, site.id, {
+              ids: [page.id],
+              from: null,
+              to: outer.id,
+            });
+
+            expect(filed.status).toBe(200);
+
+            const preview = await previewRemoval(ana, site.id, outer.id);
+
+            expect(preview).toMatchObject({
+              canRemove: true,
+              collisions: [],
+              destination: { id: destination },
+            });
+
+            const removed = await removePreviewed(ana, preview);
+
+            expect(removed.status, JSON.stringify(removed.json)).toBe(200);
+            expect(removed.json).toMatchObject({
+              removedFolderId: outer.id,
+              destinationFolderId: destination,
+              movedItemCount: 1,
+              liftedFolderCount: 2,
+            });
+
+            const after = foldersStateSchema.parse(
+              (await getFolders(ana, `siteId=${site.id}&pageIds=${page.id}`))
+                .json,
+            );
+
+            expect(after.folders.map(({ id }) => id)).not.toContain(outer.id);
+            expect(after.placements[page.id]).toBe(destination);
+
+            for (const [folder, name] of [
+              [inner, "NEWS"],
+              [other, "Events"],
+            ] as const) {
+              expect(
+                after.folders.find(({ id }) => id === folder.id),
+              ).toMatchObject({
+                name,
+                parentId: destination,
+                revision: folder.revision + 1,
+              });
+            }
+
+            const again = await postCommand(ana, {
+              action: "create",
+              siteId: site.id,
+              requestKey: randomUUID(),
+              name: "News",
+              parentId: destination,
+            });
+
+            expect(again.status).toBe(409);
+          }
+        });
+
         it("rolls back completely when an error is planted after each write, detects mid-preview moves and serializes two removers", async () => {
           const site = await s.site(tenantA);
           const parent = await createFolder(ana, site.id, "Parent");
@@ -1112,7 +1185,7 @@ describe("AL-1376 Content Library folders (real database proofs)", () => {
           const snapshot = async () => ({
             folders: (
               await s.admin.query(
-                "select id, parent_id, name, revision from cms.library_folders where site_id = $1 order by id",
+                "select id, parent_id, name, normalized_name, revision, updated_at from cms.library_folders where site_id = $1 order by id",
                 [site.id],
               )
             ).rows,
@@ -1155,9 +1228,14 @@ describe("AL-1376 Content Library folders (real database proofs)", () => {
               timing: "AFTER UPDATE",
             },
             {
+              name: "after the folder gives up its name",
+              table: "cms.library_folders",
+              timing: "AFTER UPDATE OF normalized_name",
+            },
+            {
               name: "after child folder reparent",
               table: "cms.library_folders",
-              timing: "AFTER UPDATE",
+              timing: "AFTER UPDATE OF parent_id",
             },
             {
               name: "after folder delete",

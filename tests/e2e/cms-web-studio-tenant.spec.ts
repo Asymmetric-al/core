@@ -2215,6 +2215,7 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
     await question
       .getByRole("button", { name: "Stay on this page" })
       .press("Enter");
+    await expect(question).toHaveCount(0);
     await expect(label).toHaveValue(`Unsaved ${name}`);
     expect(await sameDocument(page)).toBe(true);
     expect(await siteOf(page, base)).toBe(first);
@@ -2737,6 +2738,60 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
     await expect.poll(locks).toBe(0);
   } finally {
     await second.close();
+    await remove();
+  }
+});
+
+test("@cms a lock check that a closing tab still sends takes no edit lock (FR-183)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock late ${Date.now()}`;
+  const { id, locks, remove } = await createMenu(page, name);
+
+  try {
+    await page.goto(`${base}/web-studio/collections/navigation/${id}`);
+
+    const checked = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        (request.postData() ?? "").includes('"returnLockStatus":true'),
+    );
+
+    await typeUnsaved(page, name, locks);
+    const check = await checked;
+
+    const released = page.waitForResponse(
+      (response) =>
+        response.request().method() === "DELETE" &&
+        new URL(response.url()).pathname.endsWith("/payload-locked-documents"),
+    );
+
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new PageTransitionEvent("pagehide", { persisted: false }),
+      ),
+    );
+    expect((await released).status()).toBe(200);
+    await expect(locks()).resolves.toBe(0);
+
+    const answer = await page.evaluate(
+      async ({ body, headers }) => {
+        const response = await fetch(window.location.href, {
+          method: "POST",
+          body,
+          headers,
+        });
+
+        return response.status;
+      },
+      { body: check.postData(), headers: check.headers() },
+    );
+
+    expect(answer).toBe(200);
+    await expect(locks()).resolves.toBe(0);
+  } finally {
     await remove();
   }
 });

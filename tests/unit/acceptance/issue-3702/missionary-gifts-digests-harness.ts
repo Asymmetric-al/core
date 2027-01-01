@@ -243,6 +243,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "update_organization_fund",
   "web_studio_links_to_page",
   "web_studio_menu_placements",
+  "web_studio_menu_placements_v2",
   "web_studio_menu_preview",
   "web_studio_page_links",
   "withdraw_bank_statement",

@@ -1088,6 +1088,20 @@ export async function moveFolderPages(
   );
 }
 
+export async function releaseFolderName(
+  req: PayloadRequest,
+  { tenant, site, folderId }: Omit<FolderContentsMove, "destinationId">,
+): Promise<number> {
+  return await countChangedRows(
+    req,
+    sql`
+      update cms.library_folders
+         set normalized_name = ' ' || id::text
+       where tenant = ${tenant} and site_id = ${site} and locale = 'en'
+         and id = ${folderId}`,
+  );
+}
+
 export async function liftSubfolders(
   req: PayloadRequest,
   { tenant, site, folderId, destinationId }: FolderContentsMove,

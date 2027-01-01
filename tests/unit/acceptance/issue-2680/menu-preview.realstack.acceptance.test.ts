@@ -74,6 +74,7 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
   const site = randomUUID();
   const host = `menu-${site}.example.test`;
   const siteName = "Harbor Light Mission";
+  let homePage = "";
   let about = "";
   let team = "";
   let story = "";
@@ -233,7 +234,7 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
       "update public.sites set primary_domain = $2 where id = $1",
       [site, host],
     );
-    await showPage("/");
+    homePage = await showPage("/");
     about = await showPage("/about");
     team = await showPage("/about/team");
     story = await showPage("/about/story");
@@ -585,6 +586,17 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
       `select public.web_studio_page_links(${lit(id.TA)},${lit(site)},array['/about/team']) as answer`,
     );
 
+  async function editorsSee(items: JsonBodyObject[]) {
+    const shown = [];
+
+    for (const person of [colleague, editor]) {
+      const saved = await readAs(person, items);
+      shown.push(saved.status === "ready" ? await preview(saved) : saved);
+    }
+
+    return shown;
+  }
+
   const moved = {
     code: null,
     rows: [{ answer: { links: { "/about/team": "/who-we-are/team" } } }],
@@ -610,6 +622,76 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
       },
     });
     await expect(readAs(editor, typed)).resolves.toEqual(saved);
+  });
+
+  it("keeps showing a saved menu to an editor after pages in it were taken down, without their links and the group left empty, as visitors get it", async () => {
+    const camp = await showPage("/camp");
+
+    const items = [
+      { label: "Our people", page: team },
+      {
+        kind: "group",
+        label: "Summer",
+        links: [{ label: "Camp", page: camp }],
+      },
+      { label: "Our story", page: story },
+    ];
+
+    const before = await readAs(editor, items);
+
+    if (before.status !== "ready") {
+      throw new Error("This menu could not be prepared.");
+    }
+
+    await publish(before);
+
+    for (const page of [team, camp]) {
+      const answer = await run(
+        "authenticated",
+        editor,
+        `select public.withdraw_site_release(${lit(id.TA)},${lit(site)},'page',${lit(page)},'en','Season ended',release_id)
+           from public.site_release_heads where doc_id = ${lit(page)}`,
+      );
+
+      expect(answer.code, answer.message).toBeNull();
+    }
+
+    const shown = {
+      siteName,
+      items: [{ label: "Our story", href: "/about/story" }],
+    };
+
+    await expect(visitorsSee()).resolves.toEqual(shown);
+    await expect(editorsSee(items)).resolves.toEqual([shown, shown]);
+  });
+
+  it("keeps showing a saved menu to an editor after a page in it became the home page, which the menu names already, as visitors get it", async () => {
+    const items = [
+      { label: "Home", sitePath: "/" },
+      { label: "Our story", page: story },
+      { label: "Privacy", sitePath: "/privacy" },
+    ];
+
+    const before = await readAs(editor, items);
+
+    if (before.status !== "ready") {
+      throw new Error("This menu could not be prepared.");
+    }
+
+    await publish(before);
+    await showPage("/former-home", { pageId: homePage });
+    await showPage("/", { pageId: story });
+
+    const shown = {
+      siteName,
+      items: [
+        { label: "Home", href: "/" },
+        { label: "Privacy", href: "/privacy" },
+      ],
+    };
+
+    await expect(visitorsSee()).resolves.toEqual(shown);
+    await expect(editorsSee(items)).resolves.toEqual([shown, shown]);
   });
 
   const addressOf = (path: string) => `https://${host}${path}`;
