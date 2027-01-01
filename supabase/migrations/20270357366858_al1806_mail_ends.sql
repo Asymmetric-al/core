@@ -13,7 +13,9 @@
 --    messages that fit on the page. A short page can still have a next batch of addresses.
 --    Both run with jit = off: compiling such a plan takes longer than the work itself.
 -- 4. The clock for held mail starts at provider receipt, or first storage if unknown. After 336 elapsed hours
---    admission is closed, including for a transaction still open when the limit passes. Cleanup needs no proof.
+--    admission is closed, including for a transaction still open when the limit passes. A signed arrival may have
+--    no custody row yet. Reconnect and the older address can also set received_via_connection, so the receiving
+--    evidence must distinguish them before Support claims a message for a retry or cleanup.
 --    Older mail in human review keeps its own rules. If it stops, its first receipt sets the limit too.
 --
 -- Each function that this file replaces keeps its owner and its grants.
@@ -32,10 +34,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('private.support_place_inbound_mail(uuid, uuid)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366845.
+-- Version: 20270357366858.
 --
 -- Grants: docs/security/function-execute-grants/al-1806-mail-ends.md.
--- Down: rollback_20270357366845_al1806_mail_ends.sql.
+-- Down: rollback_20270357366858_al1806_mail_ends.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -464,7 +466,9 @@ BEGIN
        $new$'name', COALESCE(p_from_name, NULLIF(p_from_address, 'unknown@example.invalid'), 'No name given')$new$),
       ('tenant_guard.inbound_email_record_routing_failure(uuid,uuid,uuid)'::pg_catalog.regprocedure,
        $old$  UPDATE public.email_inbound_messages SET routing_failure_dispatch_id = request.id$old$,
-       $new$  IF mail.received_via_connection THEN
+       $new$  IF mail.received_via_connection AND EXISTS (
+    SELECT FROM private.support_mail_evidence(mail.tenant_id, mail.id) AS e
+     WHERE e.reason IS DISTINCT FROM 'not_received_here') THEN
     INSERT INTO private.support_address_mail (
       tenant_id, inbound_email_id, state, reason, received_at, receipt, expires_at)
     VALUES (mail.tenant_id, mail.id, 'waiting', 'delivery_failed',
@@ -782,17 +786,36 @@ BEGIN
              WHERE c.tenant_id = o.id AND c.emptied_at IS NULL AND c.state <> 'delivered' AND c.expires_at <= v_now
              ORDER BY c.expires_at, c.inbound_email_id LIMIT v_limit)
            UNION ALL
-           (SELECT m.tenant_id, m.id, LEAST(m.received_at, m.created_at) + interval '336 hours', true
-              FROM public.email_inbound_messages AS m
-             WHERE m.tenant_id = o.id AND m.received_via_connection AND m.withdrawn_at IS NULL
-               AND m.support_message_id IS NULL AND LEAST(m.received_at, m.created_at) <= v_now - interval '336 hours'
-               AND NOT EXISTS (SELECT FROM private.support_address_mail AS c
-                                WHERE c.tenant_id = m.tenant_id AND c.inbound_email_id = m.id)
-               AND NOT EXISTS (SELECT FROM public.support_messages AS s
-                                WHERE s.tenant_id = m.tenant_id AND s.inbound_email_id = m.id)
-               AND NOT EXISTS (SELECT FROM public.support_inbound_routing_reviews AS r
-                                WHERE r.tenant_id = m.tenant_id AND r.inbound_email_id = m.id AND r.status = 'pending')
-             ORDER BY 3, 2 LIMIT v_limit)) AS w) AS d
+           (WITH unclaimed AS NOT MATERIALIZED (
+              SELECT m.tenant_id, m.id, LEAST(m.received_at, m.created_at) AS first_receipt
+                FROM public.email_inbound_messages AS m
+               WHERE m.tenant_id = o.id AND m.received_via_connection
+                 AND m.withdrawn_at IS NULL AND m.support_message_id IS NULL
+                 AND LEAST(m.received_at, m.created_at) <= v_now - interval '336 hours')
+            SELECT due.tenant_id, due.id, due.first_receipt + interval '336 hours', true
+              FROM (
+                -- Reconnect leaves no signed arrival. An older domain can count only if the original
+                -- names a different domain. Keep that exception, then ask the receiving evidence below.
+                SELECT m.* FROM unclaimed AS m
+                 WHERE EXISTS (
+                     SELECT FROM private.mail_receiving_arrivals AS a
+                       LEFT JOIN private.mail_receiving_origins AS x
+                         ON x.tenant_id = a.tenant_id AND x.inbound_email_id = a.inbound_email_id
+                      WHERE a.tenant_id = m.tenant_id AND a.inbound_email_id = m.id
+                        AND (a.older_domain IS NULL OR pg_catalog.split_part(x.address, '@', 2) <> a.older_domain))
+                   AND NOT EXISTS (SELECT FROM private.support_address_mail AS c
+                                    WHERE c.tenant_id = m.tenant_id AND c.inbound_email_id = m.id)
+                   AND NOT EXISTS (SELECT FROM public.support_messages AS s
+                                    WHERE s.tenant_id = m.tenant_id AND s.inbound_email_id = m.id)
+                   AND NOT EXISTS (SELECT FROM public.support_inbound_routing_reviews AS r
+                                    WHERE r.tenant_id = m.tenant_id AND r.inbound_email_id = m.id AND r.status = 'pending')
+                 -- Check the indexed candidates in order. Keep the per-message proof outside these joins.
+                 ORDER BY m.first_receipt, m.id OFFSET 0) AS due
+             -- Probe the oldest receipt once per organization before joining its mail to signed arrivals.
+             WHERE (SELECT m.first_receipt FROM unclaimed AS m ORDER BY m.first_receipt, m.id LIMIT 1) IS NOT NULL
+               AND EXISTS (SELECT FROM private.support_mail_evidence(due.tenant_id, due.id) AS e
+                            WHERE e.reason IS DISTINCT FROM 'not_received_here')
+             ORDER BY due.first_receipt, due.id LIMIT v_limit)) AS w) AS d
      ORDER BY d.round, d.expires_at, d.inbound_email_id LIMIT v_limit
   LOOP
     -- One message that cannot be emptied must not keep the words of all others.
@@ -806,6 +829,8 @@ BEGIN
         -- A first delivery may have finished since the scan. Recheck under its message lock.
         CONTINUE WHEN NOT v_mail.received_via_connection OR v_mail.support_message_id IS NOT NULL
           OR LEAST(v_mail.received_at, v_mail.created_at) + interval '336 hours' > v_now
+          OR NOT EXISTS (SELECT FROM private.support_mail_evidence(v_due.tenant_id, v_due.inbound_email_id) AS e
+                          WHERE e.reason IS DISTINCT FROM 'not_received_here')
           OR EXISTS (SELECT FROM public.support_messages AS s
                       WHERE s.tenant_id = v_due.tenant_id AND s.inbound_email_id = v_due.inbound_email_id)
           OR EXISTS (SELECT FROM public.support_inbound_routing_reviews AS r

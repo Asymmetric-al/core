@@ -300,6 +300,24 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.email_inbound_messages SET received_via_connection = id <> $1 WHERE id = ANY($2)",
           [older, [mail, older, pending, delivered]],
         );
+        await owners.evidence(desk.tenant, pending, { address: address() });
+        await owners.evidence(desk.tenant, delivered, { address: address() });
+        await db.query("BEGIN");
+
+        try {
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query(
+            `INSERT INTO private.mail_receiving_arrivals
+               (tenant_id, inbound_email_id, generation, secret_id)
+             SELECT $1, unnest($2::uuid[]), 1, gen_random_uuid()`,
+            [desk.tenant, [mail, pending, delivered]],
+          );
+          await db.query("COMMIT");
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+
         await missesSettingsLock(mail);
         await expect(keptOf(mail)).resolves.toBeUndefined();
         await db.query(

@@ -1299,7 +1299,7 @@ multiple senders, the placeholder `unknown@example.invalid`, control characters
 and direction marks. A missing sender appears as **No name given**. A quoted
 or encoded display name can still be valid.
 
-Migration `20270357366845` counts a failed delivery only after the worker has
+Migration `20270357366858` counts a failed delivery only after the worker has
 the locks it needs. A timeout, cancellation, deadlock, serialization failure,
 lost connection or resource failure goes back to the caller without spending
 an attempt. After five failed deliveries the run list shows **On hold** with
@@ -1333,6 +1333,14 @@ custody row and tries it again on a later pass. Pausing an organization or
 removing its connection does not stop cleanup. Signed messages that never
 reached routing also expire unless they are already in Support or in an open
 review. A late fetch cannot restore cleared text or reply headers.
+
+Reconnect can recover messages sent to the older address. Those messages
+keep the older routing rules, even when they came through the signed account.
+Before claiming unassigned mail for cleanup or retry, Support checks the
+receiving evidence. Migration `20270357366859` indexes unclaimed connected
+messages by organization and first receipt. Restore the earlier mail worker
+before rolling back `20270357366858`, which removes `support_mail_page` on
+rollback.
 
 Older mail in human routing review has no automatic deadline while under
 review. If delivery fails five times after release, the original receipt sets

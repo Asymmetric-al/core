@@ -1,4 +1,5 @@
--- Down for 20270357366845 (AL-1806). Mail that stopped after five failed tries is tried again every half hour while
+-- Restore the earlier mail worker before undoing 858. The new worker calls support_mail_page, which this file removes.
+-- Down for 20270357366858 (AL-1806). Mail that stopped after five failed tries is tried again every half hour while
 -- its address has an inbox, as before. No message, conversation or review is lost. An email whose sender is no
 -- address can't reach Support any more. Conversations that hold one stay.
 
@@ -152,7 +153,9 @@ BEGIN
        $new$'name', COALESCE(p_from_name, NULLIF(p_from_address, 'unknown@example.invalid'), 'No name given')$new$),
       ('tenant_guard.inbound_email_record_routing_failure(uuid,uuid,uuid)'::pg_catalog.regprocedure,
        $old$  UPDATE public.email_inbound_messages SET routing_failure_dispatch_id = request.id$old$,
-       $new$  IF mail.received_via_connection THEN
+       $new$  IF mail.received_via_connection AND EXISTS (
+    SELECT FROM private.support_mail_evidence(mail.tenant_id, mail.id) AS e
+     WHERE e.reason IS DISTINCT FROM 'not_received_here') THEN
     INSERT INTO private.support_address_mail (
       tenant_id, inbound_email_id, state, reason, received_at, receipt, expires_at)
     VALUES (mail.tenant_id, mail.id, 'waiting', 'delivery_failed',

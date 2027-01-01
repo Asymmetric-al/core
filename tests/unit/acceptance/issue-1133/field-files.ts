@@ -1,4 +1,4 @@
-const FILES = [
+const TRANSACTIONAL_FILES = [
   "20270357366785_al1144_live_balance.sql",
   "20270357366786_al1144_support_source_scope.sql",
   "20270357366787_al1141_command_id_scope.sql",
@@ -19,13 +19,16 @@ const FILES = [
   "20270357366842_al1051_change_of_books.sql",
   "20270357366843_al3702_processor_fees.sql",
   "20270357366844_al3702_disputes.sql",
-  "20270357366845_al1806_mail_ends.sql",
+  "20270357366858_al1806_mail_ends.sql",
 ] as const;
 
-export type FieldFile = (typeof FILES)[number];
+export const UNCLAIMED_MAIL_INDEX =
+  "20270357366859_al1806_unclaimed_mail_index.sql";
+
+export type FieldFile = (typeof TRANSACTIONAL_FILES)[number];
 
 export const filesFrom = (first: FieldFile): readonly string[] =>
-  FILES.slice(FILES.indexOf(first));
+  TRANSACTIONAL_FILES.slice(TRANSACTIONAL_FILES.indexOf(first));
 
 export const undoing = (files: readonly string[]) =>
   files.toReversed().map((name) => `rollback_${name}`);

@@ -1,4 +1,4 @@
--- Down for 20270357366830 (AL-1806). It refuses until the down files of 20270357366845, which changes its
+-- Down for 20270357366830 (AL-1806). It refuses until the down files of 20270357366858, which changes its
 -- commands, and of 20270357366831 have run, because a live address needs it. It refuses too while Support keeps
 -- mail, because nothing would let that mail in or remove its words any more. End the setups, or let the mail go,
 -- first. What became of earlier test mail, copies, confirmations of a forwarding and expired mail is deleted with
@@ -11,7 +11,7 @@ LOCK TABLE private.support_address_mail IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('private.support_place_inbound_mail(uuid, uuid)') IS NOT NULL THEN
-    RAISE EXCEPTION 'al1806: roll back 20270357366845 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al1806: roll back 20270357366858 first' USING ERRCODE = '55000';
   ELSIF pg_catalog.to_regprocedure('public.activate_support_address_setup(uuid, uuid, uuid, integer)') IS NOT NULL THEN
     RAISE EXCEPTION 'al1806: roll back 20270357366831 first' USING ERRCODE = '55000';
   ELSIF EXISTS (SELECT FROM private.support_address_mail WHERE state IN ('held', 'waiting')) THEN

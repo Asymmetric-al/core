@@ -15,6 +15,8 @@ import {
 } from "vitest";
 
 import { readRows, readText } from "../../../fixtures/pg-results";
+import { UNCLAIMED_MAIL_INDEX } from "../issue-1133/field-files";
+import { statements } from "../shared/migration-sql";
 import { migrationBody } from "../issue-2674/harness";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { addressSetups, loadAddressSetup } from "./support-address-harness";
@@ -31,7 +33,7 @@ const FILES = [
   "20270357366829_al1806_support_address_registration.sql",
   "20270357366830_al1806_support_address_custody.sql",
   "20270357366831_al1806_support_address_activation.sql",
-  "20270357366845_al1806_mail_ends.sql",
+  "20270357366858_al1806_mail_ends.sql",
 ];
 
 const up = (file: string) => migrationBody(`supabase/migrations/${file}`);
@@ -185,6 +187,43 @@ describe.skipIf(!ADMIN_URL)(
       }
     }, 300_000);
 
+    it("rebuilds the unclaimed mail index outside the rollback transaction", async () => {
+      const index = async () =>
+        readRows(
+          (
+            await db.query(
+              `SELECT i.indisvalid AS valid, pg_get_indexdef(i.indexrelid) AS definition
+             FROM pg_index AS i
+            WHERE i.indexrelid = to_regclass('public.email_inbound_unclaimed_receipt')`,
+            )
+          ).rows,
+        );
+
+      const before = await index();
+      expect(before).toMatchObject([{ valid: true }]);
+
+      try {
+        await db.query(
+          readFileSync(
+            `supabase/migrations/rollback_${UNCLAIMED_MAIL_INDEX}`,
+            "utf-8",
+          ),
+        );
+        await expect(index()).resolves.toEqual([]);
+      } finally {
+        const forward = readFileSync(
+          `supabase/migrations/${UNCLAIMED_MAIL_INDEX}`,
+          "utf-8",
+        );
+
+        for (const statement of statements(forward)) {
+          await db.query(statement);
+        }
+      }
+
+      await expect(index()).resolves.toEqual(before);
+    });
+
     it("starts with the newest file", () =>
       undone(async () => {
         const [setup, registration, custody, activation, ends] = FILES;
@@ -199,12 +238,12 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(asked(custody ?? "")).rejects.toMatchObject({
           code: "55000",
-          message: "al1806: roll back 20270357366845 first",
+          message: "al1806: roll back 20270357366858 first",
         });
 
         await expect(asked(activation ?? "")).rejects.toMatchObject({
           code: "55000",
-          message: "al1806: roll back 20270357366845 first",
+          message: "al1806: roll back 20270357366858 first",
         });
 
         await db.query(down(ends ?? ""));

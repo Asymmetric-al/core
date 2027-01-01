@@ -20,8 +20,8 @@
 | `tenant_guard.read_support_mail_status(uuid, uuid[])`                                                                                                      | DEFINER  | `authenticated`, `tenant_guard` (owner) |
 | `tenant_guard.support_take_inbound_mail(uuid, uuid)`                                                                                                       | DEFINER  | `service_role`, `tenant_guard` (owner)  |
 
-Migration `20270357366845_al1806_mail_ends.sql` adds six private functions and the service command `public.support_mail_page`. It replaces the other functions with their existing owners and grants.
+Migration `20270357366858_al1806_mail_ends.sql` adds six private functions and the service command `public.support_mail_page`. It replaces the other functions with their existing owners and grants.
 
 The worker enters through `tenant_guard.support_take_inbound_mail`. Placement, failure counting and recording an exhausted first dispatch run in the stored message’s organization. The deferred trigger checks the deadline on the delivery row. The late-write trigger reads custody for the same message and organization to prevent an outstanding fetch from restoring erased text or headers.
 
-The schedule uses `public.support_mail_page` to record address and message turns across organizations. Its cursor carries only the start time of the scan. Older workers can still call `public.support_mail_due` for the array of messages. Cleanup also covers signed arrivals that never reached placement. It skips messages already in Support or in an open review.
+The schedule uses `public.support_mail_page` to record address and message turns across organizations. Its cursor carries only the start time of the scan. Older workers can still call `public.support_mail_due` for the array of messages. Cleanup also covers signed arrivals that never reached placement. It skips messages already in Support or in an open review. Both cleanup and the exhausted dispatch check the receiving evidence so that Reconnect and the older address keep the older routing rules.

@@ -1,4 +1,4 @@
--- Down for 20270357366831 (AL-1806). It refuses until the down file of 20270357366845 has run, because that one
+-- Down for 20270357366831 (AL-1806). It refuses until the down file of 20270357366858 has run, because that one
 -- reads what this one removes. It refuses too while an address is live, because nothing would route its mail or
 -- send its answers any more. Ending a live address is work of its own: go forward instead. Replies by email get
 -- their older checks back.
@@ -10,7 +10,7 @@ LOCK TABLE private.support_address_setups IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('private.support_place_inbound_mail(uuid, uuid)') IS NOT NULL THEN
-    RAISE EXCEPTION 'al1806: roll back 20270357366845 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al1806: roll back 20270357366858 first' USING ERRCODE = '55000';
   ELSIF EXISTS (SELECT FROM private.support_address_setups WHERE state = 'active') THEN
     RAISE EXCEPTION 'support_address_is_live' USING ERRCODE = '55000';
   END IF;
