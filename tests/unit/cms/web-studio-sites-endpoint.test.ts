@@ -113,7 +113,7 @@ describe("GET /web-studio/sites names each Site of the organization", () => {
     await expect(readSites()).resolves.toEqual({
       sites: [
         { id: SECOND, label: "give.example.org" },
-        { id: THIRD, label: "Site 2" },
+        { id: THIRD, label: "Site 3" },
       ],
     });
   });

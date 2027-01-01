@@ -23,7 +23,7 @@ describe("which website staff can open", () => {
       ],
     });
 
-    expect(result).toEqual([first, second]);
+    expect(result).toEqual([{ ...first, label: "Site 2" }, second]);
   });
 
   it("distinguishes a failed read from a successful empty list", async () => {

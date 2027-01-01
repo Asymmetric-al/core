@@ -31,13 +31,13 @@ export async function readStudioWebsites(
 
     const hosts = new Map(active.map(({ id, host }) => [id, host]));
 
-    return presentations
-      .filter(({ id }) => hosts.has(id))
+    return [...presentations]
       .sort(byAge)
       .map(({ id }, index) => ({
         id,
         label: hosts.get(id) ?? `Site ${index + 1}`,
-      }));
+      }))
+      .filter(({ id }) => hosts.has(id));
   } catch {
     return null;
   }
