@@ -56,7 +56,6 @@ async function renderStats(
     id: String(index),
     has_active_pledge: index < 6,
     status: index < 13 ? "Active" : "Lapsed",
-    total_given: index === 0 ? 2_487_700 : 0,
   }));
 
   let portalResponse = portal();

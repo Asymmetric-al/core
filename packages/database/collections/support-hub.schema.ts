@@ -288,6 +288,7 @@ export const supportMessageSchema = z.object({
     .enum(["none", "pending", "retrying", "failed", "available"])
     .nullable()
     .optional(),
+  inboundAttachmentCount: z.number().int().nonnegative().nullable().optional(),
   postedAt: isoString,
   createdAt: isoString,
   updatedAt: isoString,

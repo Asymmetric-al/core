@@ -990,6 +990,22 @@ const NOT_CALLED = {
     "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
   "private.support_staff(uuid,uuid)":
     "names staff; a worker who is staff too only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker",
+  "tenant_guard.read_support_address_setup(uuid,uuid)":
+    "names the people who created, changed or activated an address through private.support_staff, swept here",
+  "tenant_guard.read_support_address_setups(uuid)":
+    "lists the same setup and staff names as read_support_address_setup",
+  "tenant_guard.save_support_address_setup(uuid,uuid,uuid,integer,text,text,text,text,text)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.register_support_address_setup(uuid,uuid,uuid,integer,text)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.cancel_support_address_setup(uuid,uuid,uuid,integer)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.read_support_address_review(uuid,uuid)":
+    "returns the setup and staff names of read_support_address_setup, and names who covers its inbox through private.support_staff, swept here",
+  "tenant_guard.activate_support_address_setup(uuid,uuid,uuid,integer)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.let_in_older_support_mail(uuid,uuid,uuid,integer,timestamp with time zone,integer)":
+    "returns the setup and staff names of read_support_address_setup",
   "tenant_guard.read_support_cover(uuid)":
     "names the staff that private.support_staff answers",
   "tenant_guard.create_support_inbox(uuid,uuid,text,uuid[])":
@@ -1041,16 +1057,28 @@ const SERVES_NO_WORKER_NAME = {
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
+  "public.web_studio_address_targets(uuid,uuid,uuid,text,integer)":
+    "returns screened titles and paths of eligible ordinary pages, covered by issue-2680/address-repairs.realstack",
+  "public.web_studio_old_addresses(uuid,uuid,uuid,integer)":
+    "returns screened paths and a count of hidden addresses, covered by issue-2680/address-repairs.realstack",
+  "tenant_guard.repair_site_address(uuid,uuid,text,uuid,uuid,uuid)":
+    "returns a revision ID after checking the source and listed destination",
+  "tenant_guard.withdraw_site_page_to(uuid,uuid,uuid,text,uuid,uuid)":
+    "returns the withdrawal receipt with IDs and a revision after checking the destination",
   "public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)":
     "checks an existing parent and returns screened page addresses, covered by issue-2680/publish-endpoint.realstack",
   "tenant_guard.review_site_page_branch(uuid,uuid,uuid,text,text,integer)":
     "compares published page titles and addresses and screens planned destinations, covered by issue-2680/branch-publish.realstack",
   "public.read_public_old_address(text,text)":
     "the admitted address of an ordinary page after screening the old spelling, covered by issue-2680/old-addresses.realstack",
+  "public.read_public_page_trail(text,text)":
+    "live, listed ancestor paths and titles after withheld-name screening on both path and title, covered by issue-2680/public-page-trail.realstack",
   "public.read_public_site(text)": "a Site's name",
   "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
+  "public.web_studio_menu_placements(uuid,uuid,uuid)":
+    "only the IDs of menus that link to the page",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",

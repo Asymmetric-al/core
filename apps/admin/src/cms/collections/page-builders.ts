@@ -108,6 +108,12 @@ const pageLayoutBlocks: Block[] = [
         name: "backgroundImage",
         type: "relationship",
         relationTo: "media",
+        admin: {
+          components: {
+            Field:
+              "/src/cms-ui/web-studio/media/PicturePicker.tsx#PicturePicker",
+          },
+        },
         filterOptions: sameTenantOptions,
       },
       {
@@ -169,6 +175,12 @@ const pageLayoutBlocks: Block[] = [
         name: "media",
         type: "relationship",
         relationTo: "media",
+        admin: {
+          components: {
+            Field:
+              "/src/cms-ui/web-studio/media/PicturePicker.tsx#PicturePicker",
+          },
+        },
         required: true,
         filterOptions: sameTenantOptions,
       },
@@ -194,6 +206,12 @@ const pageLayoutBlocks: Block[] = [
             label: "Picture",
             type: "relationship",
             relationTo: "media",
+            admin: {
+              components: {
+                Field:
+                  "/src/cms-ui/web-studio/media/PicturePicker.tsx#PicturePicker",
+              },
+            },
             required: true,
             filterOptions: sameTenantOptions,
           },

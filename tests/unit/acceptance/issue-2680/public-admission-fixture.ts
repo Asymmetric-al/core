@@ -149,6 +149,7 @@ export async function insertRelease(
     kind: "page" | "navigation";
     locale?: string;
     pageId?: string;
+    menuPurpose?: "primary" | "footer";
   },
 ) {
   const intent = randomUUID();
@@ -233,10 +234,11 @@ export async function insertRelease(
     return release;
   }
 
+  const footer = page.menuPurpose === "footer";
   await db.query(
     `insert into public.site_release_heads
-       (tenant_id, site_id, doc_kind, doc_id, locale, path, release_id, status, withdrawal_cause)
-     values ($1, $2, $3, $4, $9, $5, $6, $7, $8)`,
+       (tenant_id, site_id, doc_kind, doc_id, locale, path, release_id, status, withdrawal_cause${footer ? ", menu_purpose" : ""})
+     values ($1, $2, $3, $4, $9, $5, $6, $7, $8${footer ? ", 'footer'" : ""})`,
     [
       page.tenant,
       page.site,

@@ -17,6 +17,8 @@ export const CONTRIBUTION_RECEIPT_RESEND_EVENT =
 export const IMPORT_RUN_EVENT = "imports/run.requested";
 export const DUPLICATE_SCAN_EVENT = "crm/duplicate-scan.requested";
 
+export const SUPPORT_MAIL_EVENT = "support/mail-release.requested";
+
 export const EMAIL_INBOUND_PROCESS_EVENT =
   "email/inbound-email.process.requested";
 

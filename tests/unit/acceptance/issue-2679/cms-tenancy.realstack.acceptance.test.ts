@@ -45,6 +45,8 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 
+const pageFields = z.record(z.string(), z.json());
+
 function readDocs(value: unknown) {
   if (!Array.isArray(value)) {
     throw new TypeError("Expected CMS documents");
@@ -91,9 +93,9 @@ describe.skipIf(!ADMIN_URL)(
       pageB = await s.page(B, siteB.id);
       navA = await s.navigation(A, siteA.id);
       navB = await s.navigation(B, siteB.id);
-      editorA = await s.person(A);
-      viewerA = await s.person(A, null);
-      editorB = await s.person(B);
+      editorA = { ...(await s.person(A)), selectedWebsite: siteA.id };
+      viewerA = { ...(await s.person(A, null)), selectedWebsite: siteA.id };
+      editorB = { ...(await s.person(B)), selectedWebsite: siteB.id };
     }, 180_000);
 
     afterAll(async () => {
@@ -235,9 +237,9 @@ describe.skipIf(!ADMIN_URL)(
           "/web-studio/api/pages/versions?limit=0&depth=0",
         );
 
-        expect(restList.status).toBe(200);
-        const restIds = readDocs(restList.json?.docs).map(readRowId);
-        expect(restIds).not.toContain(bVersion);
+        expect(restList.status).toBe(404);
+        expect(restList.json).toEqual({ message: "Route not found" });
+        expect(JSON.stringify(restList.json)).not.toContain(bVersion);
 
         const restRestore = await s.restAs(
           editorA,
@@ -579,7 +581,7 @@ describe.skipIf(!ADMIN_URL)(
           collection: "navigation",
           data: {
             id: supplied,
-            site: siteA.id,
+            site: (await s.site(A)).id,
             label: "Supplied",
             items: [{ label: "x", href: "https://x.test" }],
           },
@@ -627,7 +629,7 @@ describe.skipIf(!ADMIN_URL)(
           data: {
             id: supplied,
             tenant: A,
-            site: siteA.id,
+            site: (await s.site(A)).id,
             label: "Service",
             items: [{ label: "x", href: "https://x.test" }],
           },
@@ -794,9 +796,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const cases = (): Case[] => [
         [
-          "a relationship to own media",
+          "a new relationship to own media without a website answer",
           () => relationshipNode("media", mediaA.id),
-          true,
+          false,
         ],
         [
           "a relationship to another organization's media",
@@ -1040,9 +1042,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("saves, restores, duplicates and publishes the existing editor features in one document", async () => {
+      it("saves and restores the existing editor features but refuses to copy unconfirmed media into another draft", async () => {
         const content = existingPageText(mediaA.id);
-        const { id } = await s.page(A, siteA.id);
+        const { id } = await s.page(A, siteA.id, { content });
 
         const page = { collection: "pages", id, draft: true } as const;
 
@@ -1058,20 +1060,22 @@ describe.skipIf(!ADMIN_URL)(
           asA({ ...page, where: { parent: { equals: id } }, limit: 1 }),
         );
 
-        await save(null);
+        await save(
+          pageFields.parse(lexical([relationshipNode("media", mediaA.id)])),
+        );
 
         const restored = await s.payload.restoreVersion(
           asA({ ...page, depth: 0, id: readRowId(versions.docs[0]) }),
         );
 
         expect(restored).toMatchObject({ content });
-        const copy = await duplicatePage(id, "library-copy");
-        s.created.push(["pages", readRowId(copy)]);
-        expect(copy).toMatchObject({ content });
+        await expect(duplicatePage(id, "library-copy")).rejects.toMatchObject({
+          status: 400,
+        });
 
         const published = await s.service.serviceUpdate(s.payload, {
           collection: "pages",
-          id: readRowId(copy),
+          id,
           data: { _status: "published" },
         });
 
@@ -1261,13 +1265,19 @@ describe.skipIf(!ADMIN_URL)(
         await expect(versionsOf(doc.id)).resolves.toBe(before);
       });
 
-      it("a relationship node to own media is kept as written in a draft", async () => {
+      it("a relationship node to own media is kept as written when editing existing draft text", async () => {
+        const content = pageFields.parse(
+          lexical([relationshipNode("media", mediaA.id)]),
+        );
+
+        const prior = await s.page(A, siteA.id, { content });
+
         const saved = await s.payload.update(
           asA({
             collection: "pages",
-            id: pageA.id,
+            id: prior.id,
             draft: true,
-            data: { content: lexical([relationshipNode("media", mediaA.id)]) },
+            data: { title: "Library", content },
           }),
         );
 
@@ -1412,12 +1422,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("test 7: navigation items", () => {
-      const save = async (item: JsonBodyObject) =>
+      const save = async (item: JsonBodyObject, site = siteA.id) =>
         await s.settle(
           s.actor.actorCreate(await s.reqFor(editorA), {
             collection: "navigation",
             data: {
-              site: siteA.id,
+              site,
+              purpose: "footer",
               label: "Nav",
               items: [{ label: "x", ...item }],
             },
@@ -1427,7 +1438,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each(["https://x.test/a", "HTTPS://x.test"])(
         "keeps %s",
         async (href) => {
-          const outcome = await save({ href });
+          const outcome = await save({ href }, (await s.site(A)).id);
           expect(outcome.ok).toBe(true);
 
           if (outcome.ok) {
@@ -1451,12 +1462,14 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("a link saved with an address switches to a page when its address is cleared, and stores no address", async () => {
+        const editorA2 = { ...editorA, selectedWebsite: siteA2.id };
+
         const saved = await s.restAs(
-          editorA,
+          editorA2,
           "POST",
           "/web-studio/api/navigation",
           {
-            site: siteA.id,
+            site: siteA2.id,
             label: "Switched",
             items: [{ label: "Give", href: "https://x.test/give" }],
           },
@@ -1482,15 +1495,15 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const href of ["", "   "]) {
           const switched = await s.restAs(
-            editorA,
+            editorA2,
             "PATCH",
             `/web-studio/api/navigation/${id}`,
-            { items: [{ label: "Give", page: pageA.id, href }] },
+            { items: [{ label: "Give", page: pageA2.id, href }] },
           );
 
           expect(switched.status).toBe(200);
           await expect(stored()).resolves.toEqual([
-            { page_id: pageA.id, href: null },
+            { page_id: pageA2.id, href: null },
           ]);
         }
       });
@@ -1554,10 +1567,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the Site of a new menu or page", () => {
-      it("is the organization's only Site when none is sent, and is asked for when there are several", async () => {
+      it("uses the only website or the confirmed website, and refuses an ambiguous choice", async () => {
         const single = randomUUID();
         const onlySite = await s.site(single);
-        const editor = await s.person(single);
+
+        const editor = {
+          ...(await s.person(single)),
+          selectedWebsite: onlySite.id,
+        };
 
         const menu = await s.restAs(
           editor,
@@ -1574,15 +1591,35 @@ describe.skipIf(!ADMIN_URL)(
           tenant: single,
         });
 
+        const confirmedSite = await s.site(A);
+
         const several = await s.restAs(
-          editorA,
+          { ...editorA, selectedWebsite: confirmedSite.id },
           "POST",
           "/web-studio/api/navigation",
           { label: "Main", items: [{ label: "Out", href: "https://x.test" }] },
         );
 
-        expect(several.status).toBe(400);
-        expect(JSON.stringify(several.json)).toContain('"path":"site"');
+        expect(several.status).toBe(201);
+        const selectedMenu = readRowId(several.json?.doc);
+        s.created.push(["navigation", selectedMenu]);
+        await expect(row("navigation", selectedMenu)).resolves.toMatchObject({
+          site_id: confirmedSite.id,
+          tenant: A,
+        });
+
+        const unconfirmed = await s.restAs(
+          await s.person(A),
+          "POST",
+          "/web-studio/api/navigation",
+          {
+            label: "Unconfirmed",
+            items: [{ label: "Out", href: "https://x.test" }],
+          },
+        );
+
+        expect(unconfirmed.status).toBe(409);
+        expect(unconfirmed.refusal).toBe("site_mismatch");
       });
 
       it("is named in Web Studio's list for the caller's organization alone", async () => {
@@ -1591,19 +1628,19 @@ describe.skipIf(!ADMIN_URL)(
         const second = await s.site(twoSites);
         const editor = await s.person(twoSites);
 
-        const answer = await s.restAs(
-          editor,
-          "GET",
-          "/web-studio/api/web-studio/sites",
-        );
+        for (const [id, label] of [
+          [first.id, "Site 1"],
+          [second.id, "Site 2"],
+        ] as const) {
+          const answer = await s.restAs(
+            { ...editor, selectedWebsite: id },
+            "GET",
+            "/web-studio/api/web-studio/sites",
+          );
 
-        expect(answer.status).toBe(200);
-        expect(answer.json).toEqual({
-          sites: [
-            { id: first.id, label: "Site 1" },
-            { id: second.id, label: "Site 2" },
-          ],
-        });
+          expect(answer.status).toBe(200);
+          expect(answer.json).toEqual({ sites: [{ id, label }] });
+        }
       });
     });
 
@@ -1821,7 +1858,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       ] as const)(
-        "an honest document with own media and a page of the same Site in %s is accepted on create and update",
+        "an honest document can link to a page of the same Site and keep existing media in %s",
         async (_label, build) => {
           const honest = () =>
             build([
@@ -1838,17 +1875,19 @@ describe.skipIf(!ADMIN_URL)(
                 site: siteA.id,
                 title: "Honest",
                 slug: `honest-${randomUUID().slice(0, 8)}`,
-                ...honest(),
+                ...build([textNode("a"), internalLink("pages", pageA.id)]),
               },
             }),
           );
 
           s.created.push(["pages", readText(created.id)]);
 
+          const prior = await s.page(A, siteA.id, pageFields.parse(honest()));
+
           const updated = await s.payload.update(
             asA({
               collection: "pages",
-              id: created.id,
+              id: prior.id,
               draft: true,
               data: honest(),
             }),
@@ -2187,7 +2226,7 @@ describe.skipIf(!ADMIN_URL)(
         it("in bulk: PATCH ?where[id][equals]=…&draft=true&unpublishAllLocales=true updates no page, and the published snapshot and the page are unchanged", async () => {
           const state = await publishedWithSnapshot();
 
-          const response = await s.restAs(
+          const response = await s.providerRestAs(
             editorA,
             "PATCH",
             `/web-studio/api/pages?where[id][equals]=${state.live.id}&draft=true&unpublishAllLocales=true`,
@@ -2523,7 +2562,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0],
         );
-        lockHolder = await s.person(A);
+        lockHolder = { ...(await s.person(A)), selectedWebsite: siteA.id };
       });
 
       it("refuses a restore while another person holds an unexpired lock, and changes nothing", async () => {

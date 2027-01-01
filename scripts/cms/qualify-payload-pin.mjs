@@ -332,6 +332,7 @@ import { buildConfig } from "payload";
 import { Forms } from "../src/cms/collections/forms";
 import { Media } from "../src/cms/collections/media";
 import { Navigation } from "../src/cms/collections/navigation";
+import { PageOrders } from "../src/cms/collections/page-orders";
 import { Pages } from "../src/cms/collections/pages";
 import { PrincipalLinks } from "../src/cms/collections/principal-links";
 import { SitePresentations } from "../src/cms/collections/site-presentations";
@@ -386,6 +387,7 @@ export default buildConfig({
     withVariant(Pages),
     Navigation,
     Forms,
+    PageOrders,
     Media,
   ],
   db: postgresAdapter({

@@ -77,6 +77,21 @@ function isReceiptStatus(value: string): value is ContributionReceiptStatus {
   return statuses.includes(value);
 }
 
+function parseReceiptStatuses(values: string[]): ContributionReceiptStatus[] {
+  const known = values.filter(isReceiptStatus);
+
+  if (known.length !== values.length) {
+    throw new ApiHttpError(
+      400,
+      "That receipt status is not one this list can filter by.",
+      undefined,
+      "INVALID_RECEIPT_STATUS",
+    );
+  }
+
+  return known;
+}
+
 function parseNumber(value: string | null) {
   if (!value) {
     return null;
@@ -237,10 +252,9 @@ export function parseAdminContributionsParams(
       sources: getNormalizedValues(searchParams, "source"),
       fundIds: getNormalizedValues(searchParams, "fundId"),
       missionaryIds: getNormalizedValues(searchParams, "missionaryId"),
-      receiptStatuses: getNormalizedValues(
-        searchParams,
-        "receiptStatus",
-      ).filter(isReceiptStatus),
+      receiptStatuses: parseReceiptStatuses(
+        getNormalizedValues(searchParams, "receiptStatus"),
+      ),
       anonymousOnly: parseBoolean(searchParams.get("anonymousOnly")),
       dateFrom: searchParams.get("dateFrom")?.trim() || null,
       dateTo: searchParams.get("dateTo")?.trim() || null,

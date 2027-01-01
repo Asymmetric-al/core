@@ -14,3 +14,101 @@ html:has([data-slot="donor-portal"]) {
 /* The repo-wide `prefers-reduced-motion` baseline lives in
  * `@asym/ui/styles/globals.css` (imported above). Do not redeclare it
  * here — see `docs/ai/skills/anim/SKILL.md`. */
+
+@media (scripting: none) {
+  body:has(.app-root [data-site-header]) {
+    display: flex;
+    flex-direction: column;
+    reading-flow: flex-visual;
+
+    > .app-root {
+      display: contents;
+    }
+
+    &:has(> div[hidden] > [data-site-header]) .app-root [data-site-header],
+    &:has(> div[hidden] > article) [data-release-loading],
+    &:has(> div[hidden] > footer) > .app-root > footer,
+    [data-menu-trigger] {
+      display: none;
+    }
+
+    > div[hidden] > [data-site-header] {
+      order: -1;
+    }
+
+    [data-site-header] > nav {
+      position: static;
+
+      > div,
+      [data-menu-list] {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+      }
+
+      > div > div:has(> [data-menu-list]) {
+        margin-inline: 0;
+      }
+
+      [data-menu-list] > li {
+        text-align: center;
+      }
+
+      [data-menu-list] :is(summary, a) {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      [data-menu-disclosure] {
+        position: static;
+        width: auto;
+        max-height: none;
+      }
+    }
+
+    > div[hidden] > #release-trail {
+      width: 100%;
+      max-width: 64rem;
+      margin: 1.5rem auto 0;
+      padding-inline: 1rem;
+    }
+
+    > div[hidden] > article {
+      order: 1;
+    }
+
+    &:has(> div[hidden] > #release-trail) > div[hidden] > article {
+      padding-block-start: 0;
+    }
+
+    > div[hidden] > #release-section {
+      order: 2;
+    }
+
+    > div[hidden] > #release-giving {
+      order: 3;
+    }
+
+    > div[hidden] > footer,
+    > .app-root > footer {
+      order: 4;
+    }
+  }
+
+  @layer base {
+    body:has(.app-root [data-site-header])
+      > div[hidden]:has(
+        > :is(
+          [data-site-header],
+          #release-trail,
+          article,
+          #release-section,
+          #release-giving,
+          footer
+        )
+      ) {
+      display: contents !important;
+    }
+  }
+}

@@ -25,7 +25,11 @@ import type { AfterErrorHook, AfterErrorResult, PayloadRequest } from "payload";
  * the Web Studio document recognizes it on any screen and asks the person to
  * reload (council C2; `web-studio-refusal-dialog.tsx`).
  */
-export type WebStudioRefusal = "no_session" | "no_selection" | "scope_mismatch";
+export type WebStudioRefusal =
+  | "no_session"
+  | "no_selection"
+  | "scope_mismatch"
+  | "site_mismatch";
 
 export const WEB_STUDIO_REFUSAL_HEADER = "x-asym-web-studio-refusal";
 
@@ -35,6 +39,7 @@ export function isWebStudioRefusal(value: unknown): value is WebStudioRefusal {
   return (
     value === "no_session" ||
     value === "no_selection" ||
+    value === "site_mismatch" ||
     value === "scope_mismatch"
   );
 }
@@ -53,6 +58,8 @@ export const WEB_STUDIO_CLAIM_TENANT_HEADER = "x-asym-web-studio-tenant";
 
 export const WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER =
   "x-asym-web-studio-assignment";
+
+export const WEB_STUDIO_CLAIM_SITE_HEADER = "x-asym-web-studio-site";
 
 export const WEB_STUDIO_CLAIM_GENERATION_HEADER =
   "x-asym-web-studio-generation";
@@ -130,6 +137,23 @@ type RequestWithContext = {
   responseHeaders?: Headers;
 };
 
+const WEBSITE_READ_FAILED = "asymStudioWebsiteReadFailed";
+
+export function markStudioWebsitesUnavailable(
+  req: RequestWithContext | undefined,
+) {
+  if (req) {
+    req.context ??= {};
+    req.context[WEBSITE_READ_FAILED] = true;
+  }
+}
+
+export function isStudioWebsitesUnavailable(
+  req: RequestWithContext | null | undefined,
+): boolean {
+  return req?.context?.[WEBSITE_READ_FAILED] === true;
+}
+
 export function markWebStudioRefusal(
   req: RequestWithContext | null | undefined,
   refusal: WebStudioRefusal,
@@ -192,6 +216,8 @@ export const WEB_STUDIO_REFUSAL_MESSAGES: Record<WebStudioRefusal, string> = {
   no_session: "Your session has ended. Sign in again to continue.",
   no_selection:
     "Choose the organization to work in. Open Web Studio again to choose.",
+  site_mismatch:
+    "This page was opened for a website that isn't open now, so changes here can't be saved. Reload the page to continue. If you just published something, check that website.",
   scope_mismatch:
     "This page was opened for a different organization, so changes here can't be saved. Reload the page to continue. If you just published something, go back to that organization to check it.",
 };
@@ -200,6 +226,7 @@ const STATUS: Record<WebStudioRefusal, number> = {
   no_session: 401,
   no_selection: 403,
   scope_mismatch: 409,
+  site_mismatch: 409,
 };
 
 export function webStudioRefusalResponse(refusal: WebStudioRefusal): Response {
@@ -238,6 +265,15 @@ function buildAfterErrorResult(
 
 /** Payload `hooks.afterError`: the refusal's status and message for an anonymous `Forbidden`. */
 export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
+  if (isStudioWebsitesUnavailable(req) && REFUSAL_ERROR_NAMES.has(error.name)) {
+    const message = "Web Studio couldn't check your websites. Try again.";
+
+    return {
+      status: 503,
+      response: { message, errors: [{ message }], docs: [] },
+    };
+  }
+
   const refusal = readWebStudioRefusal(req);
   const isRefused = REFUSAL_ERROR_NAMES.has(error.name);
 

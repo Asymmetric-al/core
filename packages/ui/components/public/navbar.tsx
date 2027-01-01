@@ -13,12 +13,17 @@ import {
 import type { ReactNode } from "react";
 
 import { FooterBrand, FooterCredit, siteInitials } from "./footer";
-import { NavbarClient, SiteSkipLinkProvider } from "./navbar-client";
-import type { NavLink } from "./navbar-client";
+import {
+  FooterNavigation,
+  NavbarClient,
+  SiteSkipLinkProvider,
+} from "./navbar-client";
+import type { PublicMenuItem } from "@asym/lib/cms/public-menu";
 
 export interface ServedSiteChrome {
   name: string | null;
-  menu: readonly NavLink[];
+  menu: readonly PublicMenuItem[];
+  footerMenu?: readonly PublicMenuItem[];
   footerCredit?: boolean;
 }
 
@@ -50,11 +55,9 @@ function sameSiteChrome(
     return false;
   }
 
-  return left.menu.every(
-    (item, index) =>
-      item.label === right.menu[index]?.label &&
-      item.href === right.menu[index]?.href &&
-      item.opensInNewTab === right.menu[index]?.opensInNewTab,
+  return (
+    JSON.stringify(left.menu) === JSON.stringify(right.menu) &&
+    JSON.stringify(left.footerMenu) === JSON.stringify(right.footerMenu)
   );
 }
 
@@ -94,6 +97,22 @@ export function SiteFooterBrandSlot({
   const name = override === undefined ? initialName : (override?.name ?? null);
 
   return name ? <FooterBrand name={name} /> : null;
+}
+
+export function SiteFooterMenuSlot({
+  initialMenu,
+}: {
+  initialMenu: readonly PublicMenuItem[];
+}) {
+  const override = useContext(SiteChromeValueContext);
+
+  return (
+    <FooterNavigation
+      items={
+        override === undefined ? initialMenu : (override?.footerMenu ?? [])
+      }
+    />
+  );
 }
 
 export function SiteFooterCreditSlot({

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { setsUpAddresses } from "./address-setup";
 import { supportCoverAnswer } from "./answers";
 import type { SupportCover } from "./answers";
 import { commandAnswer, SupportConflictError } from "./conflict";
@@ -129,7 +130,9 @@ export async function createSupportInbox(
   { session, tenantId }: SupportCommandPorts,
   { requestId, name, userIds }: z.output<typeof createSupportInboxSchema>,
 ): Promise<SupportCover> {
-  requireRequestsOn();
+  if (!setsUpAddresses()) {
+    requireRequestsOn();
+  }
 
   const answer = commandAnswer(
     "create_support_inbox",

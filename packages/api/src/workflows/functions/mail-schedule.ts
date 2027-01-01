@@ -2,6 +2,10 @@ import type { JsonObject } from "@asym/database/types";
 import { NonRetriableError } from "inngest";
 import { z } from "zod";
 
+import {
+  expireSupportMail,
+  releaseDueSupportMail,
+} from "../../admin/support-hub/address-mail";
 import { retryFrozenMail } from "../../email/frozen-mail-schedule";
 import { defaultMailDependencies } from "../../email/gateway";
 import type { MailDependencies } from "../../email/gateway";
@@ -17,6 +21,7 @@ import { requireWorkflowAdminClient } from "../admin-client";
 import {
   CONTRIBUTION_RECEIPT_RESEND_EVENT,
   receiptResendEvent,
+  SUPPORT_MAIL_EVENT,
 } from "../events";
 import { inngest } from "../inngest/client";
 import { receiptResendPickupArgs } from "../receipt-resend-pickup";
@@ -27,7 +32,19 @@ function mailScheduleClient(): MailScheduleClient {
   return requireWorkflowAdminClient("mail_schedule");
 }
 
+const releaseSupportMail = async () => ({
+  supportMail: await releaseDueSupportMail(mailScheduleClient()),
+});
+
 const mailScheduleErrorSchema = z.object({ error: z.string() });
+
+function valueOf<T>(part: PromiseSettledResult<T>): T {
+  if (part.status === "rejected") {
+    throw part.reason;
+  }
+
+  return part.value;
+}
 
 export async function runMailParts<Receipts extends object, Replies>(parts: {
   receipts: () => Promise<Receipts>;
@@ -48,7 +65,12 @@ export async function runMailParts<Receipts extends object, Replies>(parts: {
 async function runWithAdminClient() {
   const client = mailScheduleClient();
 
-  return await runMailParts({
+  const [released, emptied] = await Promise.allSettled([
+    releaseDueSupportMail(client),
+    expireSupportMail(client),
+  ]);
+
+  const mail = await runMailParts({
     receipts: () =>
       runMailPart({
         supabaseAdmin: client,
@@ -56,10 +78,19 @@ async function runWithAdminClient() {
       }),
     supportReplies: () => retryFrozenMail(client, "support_reply"),
   });
+
+  return {
+    ...mail,
+    replyMailboxChecks: await retryFrozenMail(client, "reply_mailbox_check"),
+    replyRouteChecks: await retryFrozenMail(client, "reply_route_check"),
+    supportMail: valueOf(released),
+    supportMailEmptied: valueOf(emptied),
+  };
 }
 
 type MailScheduleResult =
   | Awaited<ReturnType<typeof runWithAdminClient>>
+  | Awaited<ReturnType<typeof releaseSupportMail>>
   | JsonObject;
 
 export async function mailScheduleHandler(
@@ -78,11 +109,16 @@ export async function mailScheduleHandler(
 export const mailSchedule = inngest.createFunction(
   {
     id: "mail-schedule",
-    triggers: [{ cron: "*/30 * * * *" }],
+    triggers: [{ cron: "*/30 * * * *" }, { event: SUPPORT_MAIL_EVENT }],
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async () => await mailScheduleHandler(),
+  async ({ event }) =>
+    await mailScheduleHandler(
+      event.name === SUPPORT_MAIL_EVENT
+        ? releaseSupportMail
+        : runWithAdminClient,
+    ),
 );
 
 function resendRef(

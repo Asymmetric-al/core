@@ -8,6 +8,8 @@ import * as migration_20261228_151623_save_receipts from "./20261228_151623_save
 import * as migration_20261228_212910_al1353_articles from "./20261228_212910_al1353_articles";
 import * as migration_20261229_025838_page_forms from "./20261229_025838_page_forms";
 import * as migration_20261229_030000_page_tree from "./20261229_030000_page_tree";
+import * as migration_20261229_030500_two_menus from "./20261229_030500_two_menus";
+import * as migration_20261229_031000_page_orders from "./20261229_031000_page_orders";
 
 export const migrations = [
   {
@@ -59,5 +61,15 @@ export const migrations = [
     up: migration_20261229_030000_page_tree.up,
     down: migration_20261229_030000_page_tree.down,
     name: "20261229_030000_page_tree",
+  },
+  {
+    up: migration_20261229_030500_two_menus.up,
+    down: migration_20261229_030500_two_menus.down,
+    name: "20261229_030500_two_menus",
+  },
+  {
+    up: migration_20261229_031000_page_orders.up,
+    down: migration_20261229_031000_page_orders.down,
+    name: "20261229_031000_page_orders",
   },
 ];

@@ -377,11 +377,12 @@ function requestContext(command: Request): FixtureContext {
 }
 
 const RESUMED_BY_ROUTE = "99999999-9999-4999-8999-999999999999";
+const SETTLED_REVIEW = "88888888-8888-4888-8888-888888888888";
 
 function requestKey(command: Request) {
   return command.resumeMessageId === undefined
     ? `key-${command.key}`
-    : `inbound-email-route-resume/${command.resumeMessageId}/route-${RESUMED_BY_ROUTE}`;
+    : `inbound-email-route-resume/${command.resumeMessageId}/route-${RESUMED_BY_ROUTE}/review-${SETTLED_REVIEW}`;
 }
 
 function requestInput(command: Request): FixtureInput {

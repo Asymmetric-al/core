@@ -163,6 +163,12 @@ against these Inngest guidance areas:
 
 ### Support Hub Routing
 
+The route step first asks `support_take_inbound_mail` (`20270357366830`). It
+places mail of an organization's own signed receiving address by the exact
+address it reached, and keeps what has no certain inbox
+([Support mail that waits](../resend-integration.md#support-mail-that-waits)).
+It leaves all other mail to the rules below.
+
 1. Support Hub routing should be idempotent by inbound email identity and email
    threading headers.
 2. The workflow may create a window where an inbound email is stored before it

@@ -475,11 +475,13 @@ describe("Support Hub settings drafts", () => {
     expect(screen.getByRole("region", { name: "Inbox defaults" })).toBeTruthy();
   });
 
-  it("says plainly when no support inbox exists and that one with an address can't be created here", () => {
+  it("says plainly when no support inbox exists and who can set up an address", () => {
     hooks.inboxes = [];
     render(<InboxSettingsForm />);
     expect(screen.getByText(/No support inbox exists/)).toBeTruthy();
-    expect(screen.getByText(/ask a support admin/i)).toBeTruthy();
+    expect(
+      screen.getByText(/once an administrator has set up an address/),
+    ).toBeTruthy();
     expect(screen.queryByText(/integrations area/)).toBeNull();
   });
 

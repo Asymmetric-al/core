@@ -52,12 +52,30 @@ function endLeavingAfter(limitMs: number) {
 
 export const hasUnsavedForm = () => unsavedForms.size > 0;
 
+const formListeners = new Set<() => void>();
+
+export function subscribeUnsavedForms(listener: () => void) {
+  formListeners.add(listener);
+
+  return () => {
+    formListeners.delete(listener);
+  };
+}
+
+function notifyForms() {
+  for (const listener of formListeners) {
+    listener();
+  }
+}
+
 export function holdUnsavedForm(): () => void {
   const form = Symbol("unsaved form");
   unsavedForms.add(form);
+  notifyForms();
 
   return () => {
     unsavedForms.delete(form);
+    notifyForms();
 
     if (!hasUnsavedForm()) {
       endLeaving();

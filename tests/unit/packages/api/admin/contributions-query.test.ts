@@ -257,6 +257,20 @@ describe("api/admin/contributions/query", () => {
     });
   });
 
+  it.each(["snet", "sent,snet", "SENT"])(
+    "refuses the unknown receipt status %s instead of listing every gift",
+    (receiptStatus) => {
+      expect(() =>
+        parseAdminContributionsParams(new URLSearchParams({ receiptStatus })),
+      ).toThrow(
+        expect.objectContaining({
+          status: 400,
+          code: "INVALID_RECEIPT_STATUS",
+        }),
+      );
+    },
+  );
+
   it("falls back to the default sort when an unsupported field is requested", () => {
     const params = parseAdminContributionsParams(
       new URLSearchParams([

@@ -255,7 +255,9 @@ describe("Partners page partner link", () => {
 
       if (interrupted) {
         await act(async () =>
-          superseded.resolve(Response.json({ donors: [], hasMore: false })),
+          superseded.resolve(
+            Response.json({ donors: [], hasMore: false, nextOffset: null }),
+          ),
         );
       }
 

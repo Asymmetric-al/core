@@ -9,10 +9,14 @@ import {
   attachPayloadDbConsoleListener,
   waitForWebStudioShellOrSkip,
 } from "./cms-skip-if-no-payload";
+import { TENANTS } from "./helpers/tenant-address";
 import {
+  chooseNamedOrganization,
   fixturePerson,
   signInAs,
   switchOrganization,
+  takeFooterPlace,
+  webStudioScope,
 } from "./helpers/web-studio";
 
 import type { Page, TestInfo } from "@playwright/test";
@@ -20,7 +24,11 @@ import type { Page, TestInfo } from "@playwright/test";
 const confirm =
   "We couldn't confirm that this was created. Check your connection, then try again. You won't get a second one.";
 
-async function openForm(page: Page, kind: "page" | "menu") {
+async function openForm(
+  page: Page,
+  kind: "page" | "menu" | "form",
+  multiple = false,
+) {
   const failure = attachPayloadDbConsoleListener(page);
   const membership = fixturePerson("demoAdmin").memberships[0];
 
@@ -28,14 +36,21 @@ async function openForm(page: Page, kind: "page" | "menu") {
     throw new Error("Missing demo membership");
   }
 
-  await signInAs(page, "admin", "demoAdmin", adminBaseURL);
+  await signInAs(
+    page,
+    "admin",
+    multiple ? "twoTenants" : "demoAdmin",
+    adminBaseURL,
+  );
   await switchOrganization(
     page,
     adminBaseURL,
-    membership.tenantId,
-    kind === "page"
-      ? "/web-studio/pages/new-from-template"
-      : "/web-studio/collections/navigation/create",
+    multiple ? TENANTS.second : membership.tenantId,
+    {
+      page: "/web-studio/pages/new-from-template",
+      menu: "/web-studio/collections/navigation/create",
+      form: "/web-studio/collections/forms/create",
+    }[kind],
   );
   await waitForWebStudioShellOrSkip(page, failure);
 
@@ -57,7 +72,7 @@ function readId(ids: string[]) {
   return z.guid().parse(ids[0]);
 }
 
-async function retryDuplicate(page: Page, db: Client, original: string) {
+async function retryDuplicateForm(page: Page, db: Client, original: string) {
   const copies: string[] = [];
   const release = Promise.withResolvers<boolean>();
   const keys = new Set<string>();
@@ -73,7 +88,7 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
   };
 
   await page.route(
-    (url) => url.pathname.endsWith(`/navigation/${original}/duplicate`),
+    (url) => url.pathname.endsWith(`/forms/${original}/duplicate`),
     async (route) => {
       const reply = await route.fetch({ maxRetries: 2 });
       expect(reply.status(), await reply.text()).toBe(200);
@@ -94,7 +109,7 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
   );
 
   try {
-    const label = page.getByLabel(/^Label/).first();
+    const label = page.getByLabel(/Form title/);
     const before = await label.inputValue();
     await duplicate();
     await expect.poll(() => copies.length).toBe(1);
@@ -117,8 +132,10 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
     );
     drop = false;
     await duplicate();
-    await expect(page).toHaveURL(new RegExp(`/navigation/${readId(copies)}`));
+    await expect(page).toHaveURL(new RegExp(`/forms/${readId(copies)}`));
+    expect(copies.length).toBeGreaterThan(1);
     expect(new Set(copies).size).toBe(1);
+    expect(readId(copies)).not.toBe(original);
     expect(keys.size).toBe(1);
   } finally {
     release.resolve(true);
@@ -126,10 +143,39 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
       "delete from cms.save_receipts where document_id=any($1::uuid[])",
       [copies],
     );
-    await db.query("delete from cms.navigation where id=any($1::uuid[])", [
-      copies,
-    ]);
+    await db.query("delete from cms.forms where id=any($1::uuid[])", [copies]);
   }
+}
+
+async function checkMenuActions(page: Page, original: string) {
+  await page.getByRole("button", { name: /more options.*document/i }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Create New" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: "Duplicate", exact: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const refused = await page.evaluate(async (url) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+
+    return { status: response.status, text: await response.text() };
+  }, `${adminBaseURL}/web-studio/api/navigation/${original}/duplicate`);
+
+  expect(refused.status).toBe(400);
+  expect(refused.text).toContain(
+    "This website already has a footer menu. Open it to change it.",
+  );
+  await expect(page).toHaveURL(new RegExp(`/navigation/${original}`));
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 }
 
 async function stored(db: Client, id: string) {
@@ -303,6 +349,9 @@ async function exerciseEditor(
   await expect(title).toHaveValue(/^Receipt /);
   const status = page.locator("[data-web-studio-save-announcer] [role=status]");
   const restored = await stored(db, id);
+  await expect(
+    page.locator('[data-lexical-editor="true"]').first(),
+  ).toBeAttached();
   await page.clock.install();
   await page.context().setOffline(true);
 
@@ -364,14 +413,114 @@ async function exerciseEditor(
   }
 }
 
+type Recovery = "switch" | "sign-in";
+
+async function recoverMenu(
+  page: Page,
+  db: Client,
+  id: string,
+  label: string,
+  recovery: Recovery,
+) {
+  const first = await webStudioScope(page);
+  const site = z.guid().parse(first.website);
+
+  expect(first.tenant).toBe(TENANTS.second);
+  const other = await page.context().newPage();
+  const retry = page.getByRole("button", { name: "Try again", exact: true });
+
+  const checkSaved = async () => {
+    const result = await db.query(
+      "select id, tenant, site_id from cms.navigation where label=$1",
+      [label],
+    );
+
+    expect(result.rows).toEqual([{ id, tenant: first.tenant, site_id: site }]);
+    expect((await stored(db, id)).receipts).toBe(1);
+  };
+
+  const checkRefusal = async (reason: string, message: string) => {
+    const [refusal] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith(
+            "/web-studio/api/navigation",
+          ) &&
+          !response.request().headers()["x-payload-http-method-override"],
+      ),
+      retry.click(),
+    ]);
+
+    expect(refusal.status()).toBe(reason === "no_session" ? 401 : 409);
+    expect(refusal.headers()["x-asym-web-studio-refusal"]).toBe(reason);
+    expect(await refusal.text()).not.toContain(id);
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(message);
+    await expect(dialog).toContainText(
+      reason === "no_session"
+        ? "Check the list before you create it again."
+        : "You won't get a second one.",
+    );
+    await dialog.getByRole("button", { name: "Keep form open" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(retry).toBeFocused();
+    await expect(
+      page.getByRole("textbox", { name: /^Label/ }).first(),
+    ).toHaveValue(label);
+    await checkSaved();
+  };
+
+  try {
+    await checkSaved();
+
+    if (recovery === "switch") {
+      await other.goto(
+        `${adminBaseURL}/web-studio/organization?next=%2Fweb-studio&website=1`,
+      );
+      await chooseNamedOrganization(other, "Site 2");
+      const second = await webStudioScope(other);
+      expect(second.tenant).toBe(first.tenant);
+      expect(z.guid().parse(second.website)).not.toBe(site);
+      await checkRefusal(
+        "site_mismatch",
+        "Switch back to the original website",
+      );
+      await switchOrganization(other, adminBaseURL, TENANTS.demo);
+      const third = await webStudioScope(other);
+      expect(third.tenant).toBe(TENANTS.demo);
+      expect(
+        new Set([site, second.website, z.guid().parse(third.website)]).size,
+      ).toBe(3);
+      await checkRefusal(
+        "scope_mismatch",
+        "Switch back to the original organization",
+      );
+    } else {
+      await other.context().clearCookies();
+      await checkRefusal("no_session", "Sign in again as the same person");
+      await signInAs(other, "admin", "twoTenants", adminBaseURL);
+    }
+
+    await switchOrganization(other, adminBaseURL, TENANTS.second);
+    expect(await webStudioScope(other)).toEqual(first);
+    await retry.click();
+  } finally {
+    await other.close();
+  }
+}
+
 async function exerciseCreate(
   page: Page,
   info: TestInfo,
   kind: "page" | "menu",
   pause: boolean,
-  edit = false,
-  duplicate = false,
+  action?: "edit" | "duplicate" | Recovery,
 ) {
+  const edit = action === "edit";
+  const duplicate = action === "duplicate";
+  const recovery = action === "switch" || action === "sign-in" ? action : null;
+  const attempts: { body: Buffer; key: string; website: string }[] = [];
   const name = `Receipt ${randomUUID()}`;
   const changed = `Updated ${name}`;
   const isPage = kind === "page";
@@ -384,8 +533,12 @@ async function exerciseCreate(
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
 
+  if (!isPage) {
+    await takeFooterPlace(db);
+  }
+
   try {
-    await openForm(page, kind);
+    await openForm(page, kind, recovery !== null);
     let drop = true;
     let dropped = 0;
 
@@ -401,7 +554,28 @@ async function exerciseCreate(
           return;
         }
 
+        const request = route.request();
+        const headers = request.headers();
+        const body = request.postDataBuffer();
+
+        if (!body) {
+          throw new TypeError("Missing create command");
+        }
+
+        attempts.push({
+          body,
+          key: z.guid().parse(headers["x-asym-web-studio-save-key"]),
+          website: z.guid().parse(headers["x-asym-web-studio-site"]),
+        });
+
         const reply = await route.fetch({ maxRetries: 2 });
+
+        if (recovery && [401, 409].includes(reply.status())) {
+          await route.fulfill({ response: reply });
+
+          return;
+        }
+
         expect(reply.status(), await reply.text()).toBe(isPage ? 200 : 201);
         const { id } = answer.parse(await reply.json());
         ids.push(id);
@@ -424,7 +598,10 @@ async function exerciseCreate(
     await title.fill(name);
 
     if (!isPage) {
-      await page.getByRole("button", { name: /Add Item/i }).click();
+      await page.getByRole("button", { name: "Add link", exact: true }).click();
+      const row = page.getByRole("group", { name: /^Link 1/ });
+      await row.getByRole("combobox", { name: "Destination" }).click();
+      await page.getByRole("option", { name: "Web address" }).click();
       await page
         .getByRole("textbox", { name: /^Label/ })
         .nth(1)
@@ -432,9 +609,18 @@ async function exerciseCreate(
       await page
         .getByRole("textbox", { name: /Web address/ })
         .fill("https://example.org");
+      const purpose = page.getByRole("combobox", { name: "Menu", exact: true });
+      await purpose.fill("Footer menu");
+      await purpose.press("Enter");
+      await expect(
+        page.getByText("Footer menu", { exact: true }),
+      ).toBeVisible();
     }
 
     if (pause && !isPage && !edit) {
+      await expect(
+        page.getByRole("button", { name: "Save", exact: true }),
+      ).toBeEnabled();
       await title.focus();
       await title.press("ControlOrMeta+s");
     } else {
@@ -470,8 +656,12 @@ async function exerciseCreate(
         await page.setViewportSize({ width, height: 940 });
 
         if (!isPage && width === 390) {
+          await expect(retry).toBeFocused();
+          await expect(
+            page.locator(".doc-controls__controls").filter({ has: retry }),
+          ).toHaveCSS("overflow", "visible");
           await page
-            .getByRole("button", { name: /Add Item/i })
+            .getByRole("button", { name: "Add link", exact: true })
             .click({ trial: true });
         }
 
@@ -484,7 +674,9 @@ async function exerciseCreate(
 
       drop = false;
 
-      if (edit) {
+      if (recovery) {
+        await recoverMenu(page, db, readId(ids), name, recovery);
+      } else if (edit) {
         await title.fill(changed);
 
         await page.route(
@@ -516,6 +708,10 @@ async function exerciseCreate(
     );
     expect(ids).toHaveLength(dropped + 1);
 
+    for (const attempt of attempts) {
+      expect(attempt).toEqual(attempts[0]);
+    }
+
     for (const snapshot of created) {
       expect(snapshot).toEqual(created[0]);
     }
@@ -536,7 +732,7 @@ async function exerciseCreate(
     }
 
     if (duplicate) {
-      await retryDuplicate(page, db, readId(ids));
+      await checkMenuActions(page, readId(ids));
     }
 
     return ids;
@@ -562,161 +758,6 @@ async function exerciseCreate(
   }
 }
 
-test("@cms a menu item gets its fields when the answer to the name arrives after Add Item", async ({
-  page,
-}) => {
-  await openForm(page, "menu");
-  const name = "Main navigation";
-  const row = page.locator('[id$="-row-0"]').first();
-  const held = Promise.withResolvers<number>();
-  const added = Promise.withResolvers<boolean>();
-  const answered = Promise.withResolvers<boolean>();
-
-  await page.route(
-    (url) => url.pathname.endsWith("/web-studio/collections/navigation/create"),
-    async (route) => {
-      const request = route.request();
-      const body = request.postData() ?? "";
-
-      if (
-        request.method() !== "POST" ||
-        !body.includes('"form-state"') ||
-        !body.includes(name) ||
-        !body.includes('"rows":[]')
-      ) {
-        await route.continue();
-
-        return;
-      }
-
-      const response = await route.fetch();
-      held.resolve(response.status());
-      await added.promise;
-      await route.fulfill({ response });
-      answered.resolve(true);
-    },
-  );
-
-  await page.clock.install();
-  await page.getByRole("textbox", { name: /^Label/ }).fill(name);
-  expect(await held.promise).toBe(200);
-  await page.clock.pauseAt(Date.now() + 1000);
-  await page.getByRole("button", { name: /Add Item/i }).click();
-  await expect(row).toBeAttached();
-  added.resolve(true);
-  await answered.promise;
-  await page.clock.resume();
-  await expect(
-    page.getByRole("textbox", { name: /^Label/ }).nth(1),
-  ).toBeEditable({
-    timeout: 20_000,
-  });
-  await expect(
-    page.getByRole("textbox", { name: /Web address/ }),
-  ).toBeEditable();
-});
-
-test("@cms a menu item added before the menu name keeps its fields", async ({
-  page,
-}) => {
-  await openForm(page, "menu");
-  const labels = page.getByRole("textbox", { name: /^Label/ });
-  await page.getByRole("button", { name: /Add Item/i }).click();
-  await labels.nth(1).fill("Home");
-  await labels.first().fill("Main navigation");
-  await expect(labels.nth(1)).toHaveValue("Home");
-  await expect(
-    page.getByRole("textbox", { name: /Web address/ }),
-  ).toBeEditable();
-});
-
-async function changeLoadingItem(page: Page, command: string) {
-  await openForm(page, "menu");
-  const labels = page.getByRole("textbox", { name: /^Label/ });
-  const address = page.getByRole("textbox", { name: /Web address/ });
-  const opened = page.getByRole("checkbox", { name: /Open in a new tab/i });
-  const add = page.getByRole("button", { name: /Add Item/i });
-  await add.click();
-  await labels.first().fill("Main navigation");
-  await labels.nth(1).fill("Keep");
-  await address.first().fill("https://example.org");
-  await opened.check();
-  await expect(opened).toBeChecked();
-  const held = Promise.withResolvers<number>();
-  const release = Promise.withResolvers<boolean>();
-  let caught = false;
-  await page.route(
-    (url) => url.pathname.endsWith("/web-studio/collections/navigation/create"),
-    async (route) => {
-      const request = route.request();
-      const body = request.postData() ?? "";
-
-      if (
-        caught ||
-        request.method() !== "POST" ||
-        !body.includes('"form-state"') ||
-        !body.includes("items.1.id")
-      ) {
-        await route.continue();
-
-        return;
-      }
-
-      caught = true;
-      const response = await route.fetch();
-      held.resolve(response.status());
-      await release.promise;
-      await route.fulfill({ response });
-    },
-  );
-  await add.click();
-  expect(await held.promise).toBe(200);
-  await page.getByRole("button", { name: /More options: Item 02/i }).click();
-  await page.getByRole("menuitem", { name: new RegExp(command, "i") }).click();
-
-  return { labels, address, opened, release };
-}
-
-test("@cms removing a loading item keeps it out of the next menu check", async ({
-  page,
-}) => {
-  const { labels, address, release } = await changeLoadingItem(page, "Remove");
-  await expect(
-    page.getByRole("button", { name: /More options: Item 02/i }),
-  ).toHaveCount(0);
-  await expect(labels).toHaveCount(2);
-
-  const checked = page.waitForRequest((request) => {
-    const body = request.postData() ?? "";
-
-    return body.includes('"form-state"') && body.includes("items.0.id");
-  });
-
-  release.resolve(true);
-  const request = await checked;
-  expect(request.postData()).not.toContain("items.1.");
-  expect((await request.response())?.status()).toBe(200);
-  await expect(labels).toHaveCount(2);
-  await expect(address).toHaveCount(1);
-  await expect(labels.nth(1)).toHaveValue("Keep");
-});
-
-test("@cms moving a loading item keeps Open in a new tab on the original link", async ({
-  page,
-}) => {
-  const { labels, address, opened, release } = await changeLoadingItem(
-    page,
-    "Move Up",
-  );
-
-  await expect(opened).toBeChecked();
-  release.resolve(true);
-  await expect(labels).toHaveCount(3, { timeout: 10_000 });
-  await expect(labels.nth(2)).toHaveValue("Keep");
-  await expect(address.nth(1)).toHaveValue("https://example.org");
-  await expect(opened).toBeChecked();
-});
-
 for (const kind of ["page", "menu"] as const) {
   for (const pause of [false, true]) {
     test(`@cms one ${kind} opens after losing ${pause ? "every answer until Try again" : "the first answer"}`, async ({
@@ -733,14 +774,55 @@ test("@cms retry saves a changed menu on the original document even after a refu
   page,
 }, info) => {
   test.setTimeout(180_000);
-  const ids = await exerciseCreate(page, info, "menu", true, true);
+  const ids = await exerciseCreate(page, info, "menu", true, "edit");
   expect(new Set(ids).size).toBe(1);
 });
 
-test("@cms Duplicate retries the copy without relabeling Save on the original menu", async ({
+test("@cms a menu omits Duplicate and a refused copy keeps Save on the original menu", async ({
   page,
 }, info) => {
   test.setTimeout(180_000);
-  const ids = await exerciseCreate(page, info, "menu", false, false, true);
+  const ids = await exerciseCreate(page, info, "menu", false, "duplicate");
   expect(new Set(ids).size).toBe(1);
 });
+
+test("@cms Duplicate reuses a form copy after losing the reply and keeps Save on the original", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await openForm(page, "form");
+  const title = `Form ${randomUUID()}`;
+  await page.getByRole("textbox", { name: /Form title/ }).fill(title);
+
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/web-studio/api/forms"),
+  );
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const response = await created;
+  expect(response.status(), await response.text()).toBe(201);
+  const { id } = answer.parse(await response.json());
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+
+  try {
+    await expect(page).toHaveURL(new RegExp(`/forms/${id}`));
+    await retryDuplicateForm(page, db, id);
+  } finally {
+    await db.query("delete from cms.save_receipts where document_id=$1", [id]);
+    await db.query("delete from cms.forms where id=$1", [id]);
+    await db.end();
+  }
+});
+
+for (const recovery of ["switch", "sign-in"] as const) {
+  test(`@cms an unconfirmed menu reopens once on its original website after a ${recovery}`, async ({
+    page,
+  }, info) => {
+    test.setTimeout(240_000);
+    const ids = await exerciseCreate(page, info, "menu", true, recovery);
+    expect(new Set(ids).size).toBe(1);
+  });
+}

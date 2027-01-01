@@ -211,6 +211,47 @@ describe("freezing a finished message", () => {
     expect(() => freeze(sender(change))).toThrow("connected sender");
   });
 
+  it.each(["reply_mailbox_check", "reply_route_check"] as const)(
+    "marks a %s as automatic, beside the headers it has",
+    async (purpose) => {
+      const from = sender();
+      const headers = { References: "<first@example.test>" };
+
+      const { deliver, deps } = world(
+        claimed(freeze(from, { purpose, email: { ...email, headers } })),
+        from,
+      );
+
+      await deliver();
+
+      expect(deps.sendPreparedEmail.mock.calls).toStrictEqual([
+        [
+          API_KEY,
+          {
+            ...email,
+            headers: { ...headers, "Auto-Submitted": "auto-generated" },
+          },
+          KEY,
+        ],
+      ]);
+    },
+  );
+
+  it.each([
+    "newsletter",
+    "newsletter_test",
+    "newsletter_confirmation",
+    "newsletter_reply_check",
+    "support_reply",
+  ] as const)("refuses a %s that says it is automatic", (purpose) => {
+    expect(() =>
+      freeze(sender(), {
+        purpose,
+        email: { ...email, headers: { "Auto-Submitted": "auto-generated" } },
+      }),
+    ).toThrow("automatic");
+  });
+
   it("refuses a message the provider call could not carry", () => {
     expect(() =>
       freeze(sender(), { email: { ...email, subject: "Two\nlines" } }),

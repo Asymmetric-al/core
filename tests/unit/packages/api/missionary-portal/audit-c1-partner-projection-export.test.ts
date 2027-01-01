@@ -495,9 +495,9 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       initials: "AL",
       type: "Person",
       status: "Active",
-      total_given: 50_000,
+      total_given: null,
       last_gift_date: "2026-07-01T00:00:00.000Z",
-      last_gift_amount: 10_000,
+      last_gift_amount: null,
       frequency: "Monthly",
       email: "ada@example.test",
       phone: "+1-555-0100",
@@ -517,6 +517,9 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       activities: [],
       recurring_donations: [],
       has_active_pledge: true,
+      is_anonymous: false,
+      own_partner: true,
+      can_edit: true,
     };
 
     const csv = partnersToCsv([sampleDonor]);

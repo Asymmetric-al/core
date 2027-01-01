@@ -673,7 +673,13 @@ const access = {
     tables: ["tenant_email_settings"],
     commands: ["upsert_tenant_email_settings"],
   },
-  facts: { tables: [], commands: ["record_tenant_email_provider_facts"] },
+  facts: {
+    tables: [],
+    commands: [
+      "mail_receiving_key_known",
+      "record_tenant_email_provider_facts",
+    ],
+  },
   events: {
     tables: [...inbound.tables, ...authMail.tables],
     commands: [

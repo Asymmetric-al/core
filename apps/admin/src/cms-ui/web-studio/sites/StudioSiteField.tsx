@@ -1,6 +1,6 @@
 "use client";
 
-import { SelectInput, useField } from "@payloadcms/ui";
+import { SelectInput, useDocumentInfo, useField } from "@payloadcms/ui";
 
 import { isString } from "../../../../lib/value-guards";
 import { useStudioSites } from "./studio-sites";
@@ -17,6 +17,8 @@ export function StudioSiteField({
   >({ potentiallyStalePath: pathFromProps });
 
   const sites = useStudioSites();
+  const { collectionSlug, id: documentId } = useDocumentInfo();
+  const savedMenu = collectionSlug === "navigation" && isString(documentId);
 
   if (sites.isPending) {
     return null;
@@ -34,10 +36,10 @@ export function StudioSiteField({
   let description: string | undefined;
 
   if (sites.isError) {
-    description = "Sites didn't load. Reload the page to try again.";
+    description = "Websites didn't load. Reload the page to try again.";
   } else if (options.length === 0) {
     description =
-      "This organization has no Site in Web Studio yet, so this cannot be saved.";
+      "This organization has no website in Web Studio yet, so this cannot be saved.";
   }
 
   return (
@@ -46,7 +48,7 @@ export function StudioSiteField({
       name={field.name}
       label={field.label}
       required={field.required}
-      readOnly={readOnly || disabled || description !== undefined}
+      readOnly={savedMenu || readOnly || disabled || description !== undefined}
       showError={showError}
       isClearable={false}
       options={options}

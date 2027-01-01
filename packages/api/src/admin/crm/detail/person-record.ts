@@ -161,17 +161,23 @@ const personRecordSchema = z.object({
 });
 
 const recordWithGiftChoices = personRecordSchema.transform((record) => {
-  const anonymous = new Set(
-    record.gifts.flatMap((gift) =>
-      gift.donation_id !== null && gift.is_anonymous ? [gift.donation_id] : [],
-    ),
-  );
+  const choices = new Map<string, boolean | undefined>();
+
+  for (const gift of record.gifts) {
+    if (gift.donation_id !== null) {
+      if (choices.has(gift.donation_id)) {
+        throw new ApiHttpError(500, "Duplicate gift in person record.");
+      }
+
+      choices.set(gift.donation_id, gift.is_anonymous);
+    }
+  }
 
   return {
     ...record,
     donations: record.donations.map((donation) => ({
       ...donation,
-      askedForAnonymity: anonymous.has(donation.id),
+      askedForAnonymity: choices.get(donation.id),
     })),
   };
 });

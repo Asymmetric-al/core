@@ -72,7 +72,9 @@ const idFilter = z.object({
 
 type Standing = "shown" | "giving_off" | "not_shown" | "unchecked";
 
-const TENANT = "00000000-0000-4000-8000-0000000000aa";
+export const TENANT = "00000000-0000-4000-8000-0000000000aa";
+
+const WEBSITE = "00000000-0000-4000-8000-0000000000ab";
 
 const SERVER_ROWS = 1000;
 
@@ -94,6 +96,14 @@ export function coreSession(
   const client = createFakeSupabaseClient(async (input) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const status = searchParams.get("status");
+
+    if (
+      (pathname === "/rest/v1/site_release_heads" ||
+        pathname === "/rest/v1/rpc/site_pages_withdrawn_for_safety") &&
+      searchParams.get("site_id") !== `eq.${WEBSITE}`
+    ) {
+      return Response.json({ message: "wrong website" }, { status: 400 });
+    }
 
     if (
       live === "down" ||
@@ -159,7 +169,7 @@ export function coreSession(
         rows.map(({ kind = "page", id, at, safetyHoldLifted }) => ({
           doc_kind: kind,
           doc_id: id,
-          site_id: TENANT,
+          site_id: WEBSITE,
           locale: "en",
           withdrawn_at: at,
           safety_hold_lifted: safetyHoldLifted,
@@ -175,12 +185,14 @@ export function coreSession(
 
 export async function fakePayload({
   anonymous = false,
+  siteId = WEBSITE,
   failCountFor,
   failEditorsOnlyCount = false,
   failRecentFor = [],
   deleted = [],
 }: {
   anonymous?: boolean;
+  siteId?: string | null;
   failCountFor?: string;
   failEditorsOnlyCount?: boolean;
   failRecentFor?: string[] | "all";
@@ -194,9 +206,18 @@ export async function fakePayload({
     payload.collections[collection.slug] = { config: collection };
   }
 
+  const editor = {
+    id: "editor",
+    siteId,
+    collection: "principal-links",
+    tenantId: TENANT,
+    assignmentId: "assignment",
+    staffRole: "development",
+  };
+
   const req = await createPayloadRequest({
     payload,
-    user: anonymous ? null : { id: 1, collection: payload.config.admin.user },
+    user: anonymous ? null : editor,
   });
 
   const error = vi
@@ -213,7 +234,7 @@ export async function fakePayload({
       const total =
         collections.find(({ slug }) => collection === slug)?.total ?? 0;
 
-      if (where === undefined) {
+      if (!where?.and) {
         return { totalDocs: total };
       }
 
@@ -222,15 +243,16 @@ export async function fakePayload({
       }
 
       return {
-        totalDocs: total - (idFilter.parse(where).id.not_in?.length ?? 0),
+        totalDocs:
+          total - (idFilter.parse(where.and[0]).id.not_in?.length ?? 0),
       };
     });
 
   const find = vi
     .spyOn(payload, "find")
     .mockImplementation(async ({ collection, limit, where }) => {
-      if (where) {
-        const ids = (idFilter.parse(where).id.in ?? []).filter(
+      if (where?.and) {
+        const ids = (idFilter.parse(where.and[0]).id.in ?? []).filter(
           (id) => !deleted.includes(id),
         );
 

@@ -94,6 +94,7 @@ const NEW_CAPABILITIES = {
   "workspace_resources.manage": (s) => s.isTenantAdmin,
   "imports.commit": (s) => s.isTenantAdmin,
   "partners.add": (s) => s.role === "missionary",
+  "system_messages.reply.manage": (s) => s.isTenantAdmin,
   "accounting.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
   "accounting.manage_setup": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,

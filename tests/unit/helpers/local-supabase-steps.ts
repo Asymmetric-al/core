@@ -5,14 +5,21 @@ export const LOCAL_SUPABASE_WORKFLOW = ".github/workflows/local-supabase.yml";
 
 export const MAIL_GATE = "local-supabase-auth-mail-b";
 
-export const MAIL_GATE_NEEDS = [
+export const JOURNEY_JOB = "local-supabase-journey";
+
+export const JOURNEY_STEP = "Follow one gift through the four surfaces";
+
+const SPLIT_MAIL_JOBS = [
   "local-supabase-auth-mail-b-1",
   "local-supabase-auth-mail-b-2",
   "local-supabase-auth-mail-b-3",
   "local-supabase-auth-mail-b-4",
+  "local-supabase-auth-mail-b-5",
 ];
 
-export const MAIL_JOBS = ["local-supabase-auth-mail-a", ...MAIL_GATE_NEEDS];
+export const MAIL_GATE_NEEDS = [...SPLIT_MAIL_JOBS, JOURNEY_JOB];
+
+export const MAIL_JOBS = ["local-supabase-auth-mail-a", ...SPLIT_MAIL_JOBS];
 
 export const SETUP_READY = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`;
 
@@ -64,7 +71,7 @@ export function expectedCondition(step: WorkflowStep): string | undefined {
     return "failure()";
   }
 
-  if (BROWSER_JOURNEYS.includes(name)) {
+  if (name === JOURNEY_STEP || BROWSER_JOURNEYS.includes(name)) {
     return SETUP_AND_BROWSER_READY;
   }
 

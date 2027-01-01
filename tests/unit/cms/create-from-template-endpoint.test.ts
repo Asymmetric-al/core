@@ -12,6 +12,8 @@ import {
 } from "../../../apps/admin/lib/value-guards";
 import { saveRetryDelay } from "../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
+import type { JsonBodyObject } from "../../../apps/admin/lib/value-guards";
+
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SEED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
@@ -201,14 +203,18 @@ const actor = {
   isTenantAdmin: false,
 };
 
+type MockDoc = JsonBodyObject & { id: string };
+
 async function makeReq({
   body,
   sites = [SEED_SITE],
+  pages = [],
   user = actor,
   contentType = "application/json",
 }: {
   body: unknown;
   sites?: string[];
+  pages?: MockDoc[];
   user?:
     | (Omit<typeof actor, "staffRole"> & { staffRole: string | null })
     | null;
@@ -234,10 +240,13 @@ async function makeReq({
   const find = vi
     .spyOn(payload, "find")
     .mockImplementation(async ({ collection }) => {
-      const docs =
-        collection === "site-presentations"
-          ? sites.map((id) => ({ id, tenant: TENANT }))
-          : [];
+      let docs: MockDoc[] = [];
+
+      if (collection === "site-presentations") {
+        docs = sites.map((id) => ({ id, tenant: TENANT }));
+      } else if (collection === "pages") {
+        docs = pages;
+      }
 
       return {
         docs,
@@ -527,16 +536,17 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     });
 
     expect(status).toBe(409);
-    expect(body.error).toMatch(/no Site/);
+    expect(body.error).toMatch(/no website/);
     expect(create).not.toHaveBeenCalled();
   });
 
   it("refuses a Site that is not one of the organization's presentations", async () => {
-    const { status, create } = await respond({
+    const { status, body, create } = await respond({
       body: { starterKey: "standard", site: OTHER_SITE, title: "x", slug: "x" },
     });
 
     expect(status).toBe(403);
+    expect(body).toMatchObject({ code: "website_unavailable" });
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -654,6 +664,47 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     expect(empty.status).toBe(400);
     expect(empty.body.fieldErrors).toEqual({
       slug: ["Enter an address with at least one letter or number."],
+    });
+  });
+
+  it("carries over parentPage when copying a nested page", async () => {
+    const originalId = "31000000-0000-0000-0000-000000000001";
+    const updatedAt = "2026-12-01T07:00:00.000Z";
+
+    const { status, create } = await respond({
+      pages: [
+        {
+          id: originalId,
+          tenant: TENANT,
+          site: SEED_SITE,
+          family: "standard",
+          slug: "team",
+          parentPage: PARENT_PAGE,
+          title: "Team",
+          summary: "Our team",
+          seoDescription: "About our team",
+          layout: [],
+          content: null,
+          legacyContentFallback: true,
+          updatedAt,
+        },
+      ],
+      body: {
+        starterKey: "article",
+        family: "article",
+        site: SEED_SITE,
+        slug: "team-story",
+        articleDate: "2026-12-29",
+        source: { id: originalId, updatedAt },
+      },
+    });
+
+    expect(status).toBe(200);
+    expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0]?.[0]?.data).toMatchObject({
+      parentPage: PARENT_PAGE,
+      slug: "team-story",
+      family: "article",
     });
   });
 });

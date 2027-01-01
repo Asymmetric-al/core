@@ -11,6 +11,7 @@ import {
   isNumber,
   isString,
 } from "../../../../../../lib/value-guards";
+import { buildPageAddressMap } from "../../../../../cms/page-address";
 import { fetchStudioSites } from "../../../sites/studio-sites";
 
 import type { JsonBodyValue } from "../../../../../../lib/value-guards";
@@ -107,6 +108,12 @@ export async function loadRelationshipFilterOptions({
           [`select[${titleField}]`]: "true",
         });
 
+        if (relationTo === "pages") {
+          params.set("select[slug]", "true");
+          params.set("select[parentPage]", "true");
+          params.set("draft", "true");
+        }
+
         try {
           const url = `${apiURL}/${encodeURIComponent(relationTo)}?${params}`;
           const init: RequestInit = { credentials: "include", signal };
@@ -127,29 +134,47 @@ export async function loadRelationshipFilterOptions({
             return [name, []];
           }
 
-          const options: FilterOption[] = (parsed.data.docs ?? []).flatMap(
-            (rawDoc) => {
-              if (!isJsonBodyRecord(rawDoc)) {
-                return [];
-              }
+          const rawDocs = (parsed.data.docs ?? []).filter(isJsonBodyRecord);
 
-              const rawId = rawDoc.id;
+          const pageAddresses =
+            relationTo === "pages"
+              ? buildPageAddressMap(
+                  rawDocs.map((rawDoc) => ({
+                    id:
+                      isString(rawDoc.id) || isNumber(rawDoc.id)
+                        ? rawDoc.id
+                        : undefined,
+                    slug: isString(rawDoc.slug) ? rawDoc.slug : undefined,
+                    parentPage:
+                      isString(rawDoc.parentPage) || isNumber(rawDoc.parentPage)
+                        ? rawDoc.parentPage
+                        : null,
+                  })),
+                )
+              : null;
 
-              if (!isString(rawId) && !isNumber(rawId)) {
-                return [];
-              }
+          const options: FilterOption[] = rawDocs.flatMap((rawDoc) => {
+            const rawId = rawDoc.id;
 
-              const id = String(rawId);
-              const title = rawDoc[titleField];
+            if (!isString(rawId) && !isNumber(rawId)) {
+              return [];
+            }
 
-              return [
-                {
-                  label: isString(title) && title.trim() ? title : `#${id}`,
-                  value: id,
-                },
-              ];
-            },
-          );
+            const id = String(rawId);
+            const title = rawDoc[titleField];
+
+            const baseLabel =
+              isString(title) && title.trim() ? title : `#${id}`;
+
+            const address = pageAddresses?.get(id.toLowerCase());
+
+            return [
+              {
+                label: address ? `${baseLabel} (${address})` : baseLabel,
+                value: id,
+              },
+            ];
+          });
 
           return [name, options];
         } catch {

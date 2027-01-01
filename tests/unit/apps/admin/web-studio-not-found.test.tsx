@@ -72,7 +72,7 @@ test("renders one native Studio shell with both recovery exits", () => {
   );
 
   expect(route).toContain("<WebStudioNotFoundView />");
-  expect(route).toContain("generatePageMetadata");
+  expect(route).not.toContain("generatePageMetadata");
   expect(route).not.toContain("NotFoundPage(");
 });
 

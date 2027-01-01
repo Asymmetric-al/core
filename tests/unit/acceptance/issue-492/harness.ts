@@ -79,6 +79,8 @@ export const MISSIONARY_SUPPORT = ["field_accounts.view_own"];
 
 export const MISSIONARY = [...MISSIONARY_SUPPORT, ...MISSIONARY_PARTNERS];
 
+export const REPLY_ADDRESSES = ["system_messages.reply.manage"];
+
 export const DATA_TOOLS = words(`imports.view imports.prepare imports.run
   imports.replace_values imports.clear_values imports.reverse imports.switch`);
 
@@ -98,6 +100,7 @@ export const ALL = [
   ...PUBLICATION,
   ...EXPENSES,
   ...MISSIONARY,
+  ...REPLY_ADDRESSES,
   ...HELD_BY_NO_BUNDLE,
 ];
 
@@ -142,6 +145,7 @@ export const BUNDLES = {
     ...OPEN_CLOSED_PERIODS,
     ...WORKSPACE_GUIDE,
     ...WORKSPACE_RESOURCES,
+    ...REPLY_ADDRESSES,
     ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: [VIEW],

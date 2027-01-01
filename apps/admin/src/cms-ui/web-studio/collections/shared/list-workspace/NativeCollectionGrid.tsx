@@ -63,7 +63,9 @@ import {
   isPlainObject,
   isString,
 } from "../../../../../../lib/value-guards";
+import { pageAddressFromParts } from "../../../../../cms/page-address";
 import { CollectionImage } from "../collection-image";
+import { documentReferenceId } from "../document-workspace/use-document-release-head";
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
 import { GridBulkActions } from "./grid-bulk-actions";
 import type { GridBulkOptions } from "./grid-bulk-actions";
@@ -71,7 +73,11 @@ import { GridGroupByMenu } from "./grid-group-by-menu";
 import { GridSortMenu } from "./grid-sort-menu";
 import { GridViewMenu } from "./grid-view-menu";
 import { pageListQueryCorrection } from "./page-list-query";
-import { PagePublicationBadge } from "./page-publication";
+import { PageAddressContext, PageParentTitlesContext } from "./page-addresses";
+import {
+  PagePublicationBadge,
+  PagePublicationContext,
+} from "./page-publication";
 import {
   activeAccessors,
   columnFieldType,
@@ -263,8 +269,130 @@ function PayloadCell({
    */
   relationshipOptions?: RelationshipFilterOptions;
 }) {
+  const pageAddresses = useContext(PageAddressContext);
+  const pageParentTitles = useContext(PageParentTitlesContext);
+  const publication = useContext(PagePublicationContext);
   const value = row.doc[column.accessor];
   const type = columnFieldType(column.field);
+
+  if (column.accessor === "slug" && (pageAddresses || publication)) {
+    const rowId = row.id.toLowerCase();
+    const slug = isString(value) ? value.trim() : "";
+
+    const parentId =
+      documentReferenceId.parse(row.doc.parentPage)?.toLowerCase() ?? null;
+
+    const livePath = publication?.paths?.[rowId] ?? null;
+
+    const parentLivePath = parentId
+      ? (publication?.paths?.[parentId] ?? null)
+      : null;
+
+    const parentTitle = parentId
+      ? (pageParentTitles?.get(parentId) ?? null)
+      : null;
+
+    const parentLabel = parentTitle ? `“${parentTitle}”` : "parent page";
+
+    if (livePath) {
+      let planned: string | null = null;
+      let parentNeedsPublishing = false;
+
+      if (!parentId) {
+        planned = pageAddressFromParts(slug, null);
+      } else if (parentLivePath) {
+        planned = pageAddressFromParts(slug, parentLivePath);
+      } else if (publication?.status === "ready") {
+        const state = publication.states[rowId];
+
+        const hasNewerDraft =
+          state === "older_version_public" ||
+          state === "older_version_shared_by_link";
+
+        if (
+          hasNewerDraft ||
+          livePath.slice(livePath.lastIndexOf("/") + 1) !== slug
+        ) {
+          parentNeedsPublishing = true;
+        }
+      }
+
+      return (
+        <span className="flex max-w-60 flex-col gap-0.5 wrap-anywhere whitespace-normal">
+          <span title={livePath}>{livePath}</span>
+          {planned && planned !== livePath ? (
+            <span className="text-xs text-muted-foreground">
+              After publishing: {planned}
+            </span>
+          ) : null}
+          {parentNeedsPublishing ? (
+            <span className="text-xs text-muted-foreground">
+              Publish {parentLabel} first
+            </span>
+          ) : null}
+        </span>
+      );
+    }
+
+    if (publication && parentId) {
+      if (
+        publication.status === "loading" &&
+        !(parentId in publication.states)
+      ) {
+        return (
+          <span className="text-xs text-muted-foreground">
+            Checking address…
+          </span>
+        );
+      }
+
+      if (publication.status === "unavailable") {
+        return (
+          <span className="text-xs text-muted-foreground">
+            Address unavailable
+          </span>
+        );
+      }
+
+      if (parentLivePath) {
+        const resolved = pageAddressFromParts(slug, parentLivePath);
+
+        if (resolved) {
+          return (
+            <span
+              title={resolved}
+              className="block max-w-60 wrap-anywhere whitespace-normal"
+            >
+              {resolved}
+            </span>
+          );
+        }
+      }
+
+      if (publication.status === "ready") {
+        return (
+          <span className="block max-w-60 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
+            Publish {parentLabel} first
+          </span>
+        );
+      }
+    }
+
+    if (pageAddresses) {
+      const resolved = pageAddresses.get(rowId) ?? pageAddresses.get(row.id);
+
+      if (resolved) {
+        return (
+          <span
+            title={resolved}
+            className="block max-w-60 wrap-anywhere whitespace-normal"
+          >
+            {resolved}
+          </span>
+        );
+      }
+    }
+  }
 
   if (type === "date") {
     const iso = listDateValue(value);
@@ -390,6 +518,7 @@ const GridCells = createContext<{
 
 function GridHeading({ column }: GridHeadingProps) {
   const { labels } = useContext(GridCells);
+  const pageAddresses = useContext(PageAddressContext);
   const label = column.columnDef.meta?.headerTitle ?? column.id;
 
   // Payload sorts a named reference column by the stored ID, which
@@ -397,12 +526,20 @@ function GridHeading({ column }: GridHeadingProps) {
   const sortedById =
     column.getIsSorted() !== false && isNamedReferenceColumn(column.id, labels);
 
-  return (
-    <DataGridColumnHeader
-      column={column}
-      title={sortedById ? `${label} (by ID)` : label}
-    />
-  );
+  const sortedBySlugPart =
+    column.getIsSorted() !== false &&
+    column.id === "slug" &&
+    pageAddresses !== null;
+
+  let headingTitle = label;
+
+  if (sortedById) {
+    headingTitle = `${label} (by ID)`;
+  } else if (sortedBySlugPart) {
+    headingTitle = `${label} (by last part)`;
+  }
+
+  return <DataGridColumnHeader column={column} title={headingTitle} />;
 }
 
 function GridCell({ column, row }: GridCellProps) {

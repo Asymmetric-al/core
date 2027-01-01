@@ -2,6 +2,9 @@ import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { readPictureUses } from "../media/reads";
+import type { PictureUse } from "../media/picture-use";
+import { isAddressSource } from "./addresses";
 import { readReleaseStandings } from "./page-publication";
 import type { PageVisibility } from "./page-publication";
 
@@ -10,6 +13,7 @@ export type PublishReadClient = SupabaseClient<Database>;
 export type WithdrawalCause = "manual" | "worker_restriction";
 
 export type WebStudioReleaseHeadRead = {
+  canReplace?: boolean | undefined;
   head: {
     id: string;
     status: "live" | "withdrawn";
@@ -137,6 +141,7 @@ export async function readWebStudioReleaseHead(
     docKind: "page" | "navigation";
     docId: string;
     locale: string;
+    checkAddressSource?: boolean;
   },
 ): Promise<{ ok: true; value: WebStudioReleaseHeadRead } | { ok: false }> {
   const noLiveHost: SiteLiveHostRead = { ok: true, host: null };
@@ -168,10 +173,20 @@ export async function readWebStudioReleaseHead(
   const rawHead = headRes.data;
   const release = rawHead?.release;
 
-  const checks =
-    rawHead?.status === "live" && rawHead.release_id
-      ? await readLiveReleaseChecks(client, input, rawHead.release_id)
-      : { hasUnavailableFund: false };
+  const live = rawHead?.status === "live" ? rawHead.release_id : null;
+
+  const [checks, canReplace] = await Promise.all([
+    live
+      ? readLiveReleaseChecks(client, input, live)
+      : { hasUnavailableFund: false },
+    live &&
+    input.checkAddressSource &&
+    input.docKind === "page" &&
+    input.locale === "en" &&
+    rawHead?.path !== "/"
+      ? isAddressSource(client, input, live)
+      : false,
+  ]);
 
   const rawDefault = defaultRes.data;
 
@@ -184,6 +199,7 @@ export async function readWebStudioReleaseHead(
   return {
     ok: true,
     value: {
+      ...(input.checkAddressSource ? { canReplace } : undefined),
       orgDefaultReach,
       siteHost: siteHost.host,
       head: rawHead
@@ -247,7 +263,7 @@ export async function readSitePublishResult(
     tenantId: string;
     siteId: string;
     requestKey: string;
-    fingerprint?: string;
+    fingerprint?: string | undefined;
     withdrawal?: boolean;
   },
 ) {
@@ -263,6 +279,8 @@ export async function readSitePublishResult(
 const pageLinks = z.object({
   unchangedParent: z.boolean(),
   links: z.record(z.string(), z.string()),
+  redirects: z.record(z.string(), z.enum(["repair", "replacement"])).optional(),
+  returning: z.record(z.string(), z.enum(["page", "repair"])).optional(),
 });
 
 export async function readSitePageLinks(
@@ -277,6 +295,8 @@ export async function readSitePageLinks(
 ) {
   const paths = [...new Set(input.paths)];
   const links: Record<string, string> = {};
+  const redirects = new Map<string, "repair" | "replacement">();
+  const returning = new Map<string, "page" | "repair">();
   let unchangedParent = true;
 
   for (let start = 0; start < Math.max(1, paths.length); start += 500) {
@@ -296,9 +316,17 @@ export async function readSitePageLinks(
 
     unchangedParent &&= parsed.data.unchangedParent;
     Object.assign(links, parsed.data.links);
+
+    for (const [path, kind] of Object.entries(parsed.data.redirects ?? {})) {
+      redirects.set(path, kind);
+    }
+
+    for (const [path, kind] of Object.entries(parsed.data.returning ?? {})) {
+      returning.set(path, kind);
+    }
   }
 
-  return { links, unchangedParent };
+  return { links, redirects, returning, unchangedParent };
 }
 
 const branchReview = z.object({
@@ -315,6 +343,7 @@ const branchReview = z.object({
       oldPath: z.string(),
       newPath: z.string(),
       blocker: z.string().nullable(),
+      pictureBlocked: z.boolean().optional(),
     }),
   ),
 });
@@ -343,5 +372,125 @@ export async function readSitePageBranch(
     return { error };
   }
 
-  return { review: branchReview.parse(data) };
+  const parsed = branchReview.parse(data);
+  const pictures = new Map<string, string>();
+
+  const rows = parsed.rows.map(({ pictureBlocked, ...page }) => {
+    if (pictureBlocked) {
+      pictures.set(page.pageId, page.oldPath);
+    }
+
+    return page;
+  });
+
+  return { review: { ...parsed, rows }, pictures };
 }
+
+export async function readBlockedPagePictures(
+  client: PublishReadClient,
+  tenantId: string,
+  siteId: string,
+  pages: ReadonlyMap<string, string>,
+) {
+  const problems = new Map<string, PictureUse>();
+  const docIds = [...pages.keys()];
+
+  if (!docIds.length) {
+    return problems;
+  }
+
+  const heads = await client
+    .from("site_release_heads")
+    .select("doc_id, release_id, path")
+    .eq("tenant_id", tenantId)
+    .eq("site_id", siteId)
+    .eq("doc_kind", "page")
+    .eq("locale", "en")
+    .eq("status", "live")
+    .in("doc_id", docIds);
+
+  if (heads.error) {
+    return problems;
+  }
+
+  const releases = new Map<string, string>();
+
+  for (const head of heads.data) {
+    if (head.release_id && pages.get(head.doc_id) === head.path) {
+      releases.set(head.release_id, head.doc_id);
+    }
+  }
+
+  const standings = await readReleaseStandings(client, {
+    tenantId,
+    releaseIds: [...releases.keys()],
+  });
+
+  for (const releaseId of releases.keys()) {
+    const visibility = standings.get(releaseId)?.visibility;
+
+    if (visibility !== "shown" && visibility !== "giving_off") {
+      releases.delete(releaseId);
+    }
+  }
+
+  if (!releases.size) {
+    return problems;
+  }
+
+  const uses = await client
+    .from("media_uses")
+    .select("release_id, asset_id")
+    .eq("tenant_id", tenantId)
+    .in("release_id", [...releases.keys()])
+    .order("asset_id");
+
+  if (uses.error) {
+    return problems;
+  }
+
+  const answers = await readPictureUses(client, tenantId, siteId, [
+    ...new Set(uses.data.map((use) => use.asset_id)),
+  ]);
+
+  const blocked = new Map(
+    answers
+      .filter(
+        (answer) => answer.siteId === siteId && answer.state !== "allowed",
+      )
+      .map((answer) => [answer.assetId, answer]),
+  );
+
+  for (const use of uses.data) {
+    const pageId = use.release_id && releases.get(use.release_id);
+    const answer = blocked.get(use.asset_id);
+
+    if (pageId && answer && !problems.has(pageId)) {
+      problems.set(pageId, answer);
+    }
+  }
+
+  return problems;
+}
+
+export async function readLiveMenuPlacements(
+  client: PublishReadClient,
+  input: { tenantId: string; siteId: string; pageId: string },
+) {
+  const { data, error } = await client
+    .rpc("web_studio_menu_placements", {
+      p_tenant_id: input.tenantId,
+      p_site_id: input.siteId,
+      p_page_doc_id: input.pageId,
+    })
+    .setHeader("x-asym-live-fund-links", "1");
+
+  return error ? null : (z.array(z.guid()).safeParse(data).data ?? null);
+}
+
+export {
+  readOldAddresses,
+  repairAddress,
+  searchAddressTargets,
+  withdrawToPage,
+} from "./addresses";

@@ -122,27 +122,29 @@ export function missionGiftsKit(db: Client) {
     const handler = createGivingConfigHandler({
       enabled: () => true,
       publishableKey: () => "pk_test_695",
-      rpc: () => async (name, args) => {
-        if (name === "checkout_giving_config") {
-          const data = await configRead(db, host, [{ fund: w.water }]);
-          await afterAdmission();
+      rpc:
+        () =>
+        async (...[name, args]) => {
+          if (name === "checkout_giving_config") {
+            const data = await configRead(db, host, [{ fund: w.water }]);
+            await afterAdmission();
 
-          return { data, error: null };
-        }
+            return { data, error: null };
+          }
 
-        if (name !== "checkout_shown_terms") {
-          return { data: null, error: null };
-        }
+          if (name !== "checkout_shown_terms") {
+            return { data: null, error: null };
+          }
 
-        return {
-          data: await guestTerms(
-            args.p_host,
-            args.p_targets,
-            args.p_source_site,
-          ),
-          error: null,
-        };
-      },
+          return {
+            data: await guestTerms(
+              args.p_host,
+              args.p_targets,
+              args.p_source_site,
+            ),
+            error: null,
+          };
+        },
     });
 
     return await handler(

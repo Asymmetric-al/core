@@ -204,6 +204,11 @@ const postTo = (page: Page, path: string, body: Record<string, string>) =>
     [path, body] as const,
   );
 
+async function signOutWithNoPortalPageOpen(page: Page, at: Account) {
+  await page.goto(`${at.origin}/api/auth/session`);
+  expect(await postTo(page, "/api/auth/signout", {})).toBe(200);
+}
+
 const atPath = (at: Account, path: string) => (url: URL) =>
   url.origin === at.origin && url.pathname === path;
 
@@ -458,7 +463,7 @@ test("the mails and the checkout of the shared address lead to the organization'
   await donorIn(dbUrl, email, first);
   await signInByMail(page, first, email);
   await setFirstPassword(page, first, password);
-  expect(await postTo(page, "/api/auth/signout", {})).toBe(200);
+  await signOutWithNoPortalPageOpen(page, first);
   await context.clearCookies();
 
   await page.goto(`${bare}/login`);

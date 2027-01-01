@@ -651,7 +651,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       ).createSiteChrome(verifySiteChromeProofSpy);
 
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
-      const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      const footerHtml = renderToStaticMarkup(await chrome.siteFooterBrand());
 
       const proofCalls = verifySiteChromeProofSpy.mock.calls;
       expect(proofCalls.length > 0).toBe(reachesProofCheck);
@@ -676,7 +676,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       );
 
       const productionFooterHtml = renderToStaticMarkup(
-        await production.SiteFooterBrand(),
+        await production.siteFooterBrand(),
       );
 
       expect(readPublicSite).not.toHaveBeenCalled();
@@ -743,7 +743,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       );
 
       const productionFooterHtml = renderToStaticMarkup(
-        await production.SiteFooterBrand(),
+        await production.siteFooterBrand(),
       );
 
       expect(readPublicSite).not.toHaveBeenCalled();
@@ -951,10 +951,15 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     const list =
       await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
 
+    const trail =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/public-page-trail");
+
     return {
       WorkerFrame: frames.WorkerFrame,
       ProjectFrame: frames.ProjectFrame,
       SupportOurMinistry: list.SupportOurMinistry,
+      SupportOurMinistryLoading: list.SupportOurMinistryLoading,
+      PublicPageTrail: trail.PublicPageTrail,
     };
   }
 
@@ -1016,7 +1021,7 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     expect(boundaryOf(all, kinds.SupportOurMinistry)).toHaveLength(1);
   });
 
-  it("a link to /#support-our-ministry lands at once: the home page draws that anchor around the list's boundary, not inside it, with no placeholder, and no other page draws one", async () => {
+  it("a link to /#support-our-ministry lands at once: the home page draws that anchor around the list's boundary, not inside it, keeps room there while the list is on its way, and no other page draws one", async () => {
     const kinds = await parts();
     const home = await tree(undefined);
 
@@ -1033,7 +1038,9 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     expect(inside).toContain(boundaries[0]);
     const boundary = boundaries[0];
     assert.isDefined(boundary);
-    expect(boundary.props.fallback).toBeNull();
+    expect(boundary.props.fallback).toMatchObject({
+      type: kinds.SupportOurMinistryLoading,
+    });
     expect(
       (await tree(["about-us"])).some(
         (element) => element.props.id === "support-our-ministry",
@@ -1065,6 +1072,27 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     expect(
       directChildren(await page.default(propsFor(undefined))).at(-1)?.props.id,
     ).toBe("support-our-ministry");
+  });
+
+  it("reserves one breadcrumb line in the Suspense fallback for nested pages and none for top-level pages", async () => {
+    const kinds = await parts();
+    const topLevel = await tree(["about-us"]);
+    expect(boundaryOf(topLevel, kinds.PublicPageTrail)).toEqual([]);
+
+    const nested = await tree(["about-us", "team"]);
+    const trailBoundaries = boundaryOf(nested, kinds.PublicPageTrail);
+    expect(trailBoundaries).toHaveLength(1);
+    const fallback = trailBoundaries[0]?.props.fallback;
+
+    if (
+      !isValidElement<{ "aria-hidden"?: string; className?: string }>(fallback)
+    ) {
+      throw new Error("Expected a height-reserving Suspense fallback");
+    }
+
+    expect(fallback.props["aria-hidden"]).toBe("true");
+    expect(fallback.props.className).toContain("mb-4");
+    expect(fallback.props.className).toContain("h-5");
   });
 
   it("draws one heading of the first rank, the page's title: body h1 nodes are demoted and frames draw none of their own", async () => {
@@ -1174,14 +1202,14 @@ describe("footer credit slot obeys default-off on organization hosts and always-
   it("hides the credit by default on an organization host and when the Site cannot be read", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
 
-    const { SiteFooterCredit } =
+    const { siteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
 
     for (const site of [SITE, null]) {
       state.site = site;
 
       const html = renderToStaticMarkup(
-        <Footer credit={await SiteFooterCredit()} />,
+        <Footer credit={await siteFooterCredit()} />,
       );
 
       expect(html).not.toContain("https://asymmetric.al/");
@@ -1192,13 +1220,13 @@ describe("footer credit slot obeys default-off on organization hosts and always-
   it("shows the credit on an organization host only when that Site turns footerCredit on", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
 
-    const { SiteFooterCredit } =
+    const { siteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
 
     state.site = { ...SITE, footerCredit: true };
 
     const html = renderToStaticMarkup(
-      <Footer credit={await SiteFooterCredit()} />,
+      <Footer credit={await siteFooterCredit()} />,
     );
 
     expect(html).toContain("https://asymmetric.al/");
@@ -1208,7 +1236,7 @@ describe("footer credit slot obeys default-off on organization hosts and always-
   it("always shows the credit on Core's own host without calling readPublicSite", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
 
-    const { SiteFooterCredit } =
+    const { siteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
 
     state.headers = new Headers({
@@ -1217,7 +1245,7 @@ describe("footer credit slot obeys default-off on organization hosts and always-
     });
 
     const html = renderToStaticMarkup(
-      <Footer credit={await SiteFooterCredit()} />,
+      <Footer credit={await siteFooterCredit()} />,
     );
 
     expect(readPublicSite).not.toHaveBeenCalled();
@@ -1254,10 +1282,10 @@ describe("Y1: chrome belongs to the admitted Site and generation of the request"
       const page = await loadPage();
 
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
-      const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      const brandHtml = renderToStaticMarkup(await chrome.siteFooterBrand());
 
       const footerHtml = renderToStaticMarkup(
-        <Footer credit={await chrome.SiteFooterCredit()} />,
+        <Footer credit={await chrome.siteFooterCredit()} />,
       );
 
       const syncEl = await chrome.SiteChromeSync();

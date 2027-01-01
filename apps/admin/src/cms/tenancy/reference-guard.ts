@@ -1,3 +1,5 @@
+import { pictureRefusal } from "@asym/api/cms/media/picture-use";
+import { checkPagePictures } from "../picture-endpoint";
 import { z } from "zod";
 
 import {
@@ -5,13 +7,15 @@ import {
   isJsonBodyRecord,
   isString,
 } from "../../../lib/value-guards";
-import { isServicePortRequest, serviceFind } from "../ports/service-port";
+import { actorFind } from "../ports/actor-port";
+import { readReferenceTargets } from "../ports/service-port";
 import { unsupportedSection } from "../section-rules";
 import { idOf } from "./reference-id";
+import { withoutListBreaks } from "./refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { FieldRefusal } from "./refusal";
-import type { Field, PayloadRequest, Where } from "payload";
+import type { Field, PayloadRequest } from "payload";
 
 export { idOf } from "./reference-id";
 
@@ -195,7 +199,8 @@ function visitNode(
         ) {
           out.refusals.push({
             path,
-            message: "An internal link may point only at a page of this Site.",
+            message:
+              "An internal link may point only at a page of this website.",
           });
         } else {
           out.references.push({ path, relationTo: "pages", id });
@@ -458,9 +463,15 @@ export function collectReferences(
   };
 }
 
-type Target = { id: string; tenant: string | null; site: string | null };
+type Target = {
+  alt?: string;
+  id: string;
+  tenant: string | null;
+  site: string | null;
+};
 
 const targetDocSchema = z.object({
+  alt: z.string().nullish(),
   id: z.union([z.string(), z.number()]).transform(String),
   tenant: z.string().nullish(),
   site: z
@@ -476,7 +487,7 @@ async function readTargets(
   req: PayloadRequest,
   relationTo: FieldTarget,
   ids: string[],
-  asActor: boolean,
+  scope: { tenant: string; asActor: boolean },
 ): Promise<Map<string, Target>> {
   const found = new Map<string, Target>();
   const valid = [...new Set(ids)].filter((id) => CANONICAL_UUID.test(id));
@@ -485,34 +496,12 @@ async function readTargets(
     return found;
   }
 
-  const where: Where = { id: { in: valid } };
-  let docs: unknown[];
-
-  if (asActor) {
-    ({ docs } = await req.payload.find({
-      collection: relationTo,
-      depth: 0,
-      limit: 0,
-      overrideAccess: false,
-      pagination: false,
-      req,
-      user: req.user,
-      where,
-    }));
-  } else {
-    if (!isServicePortRequest(req)) {
-      throw new Error(
-        "The reference guard reads as the service only for a request the service port made.",
-      );
-    }
-
-    docs = await serviceFind(req.payload, {
-      collection: relationTo,
-      depth: 0,
-      req,
-      where,
-    });
-  }
+  const docs: unknown[] = scope.asActor
+    ? await actorFind(req, {
+        collection: relationTo,
+        where: { id: { in: valid } },
+      })
+    : await readReferenceTargets(req, scope.tenant, relationTo, valid);
 
   for (const rawDoc of docs) {
     const parsed = targetDocSchema.safeParse(rawDoc);
@@ -523,6 +512,7 @@ async function readTargets(
 
     found.set(parsed.data.id, {
       id: parsed.data.id,
+      alt: parsed.data.alt ?? undefined,
       tenant: parsed.data.tenant ?? null,
       site: idOf(parsed.data.site),
     });
@@ -572,14 +562,14 @@ export function refusalsAtTextFields(
 
 function textRefusalMessageFor(relationTo: FieldTarget): string {
   return relationTo === "pages"
-    ? "A linked page was deleted or is not on this Site. Change the link."
+    ? "A linked page was deleted or is not on this website. Change the link."
     : "Media was deleted or is not in this organization. Remove it.";
 }
 
 function refusalMessageFor(relationTo: string): string {
   switch (relationTo) {
     case "site-presentations": {
-      return "Choose a Site of this organization.";
+      return "Choose a website of this organization.";
     }
 
     case "media": {
@@ -591,7 +581,7 @@ function refusalMessageFor(relationTo: string): string {
     }
 
     case "pages": {
-      return "Choose a page of this organization's Site.";
+      return "Choose a page of this organization's website.";
     }
 
     default: {
@@ -600,10 +590,41 @@ function refusalMessageFor(relationTo: string): string {
   }
 }
 
+function addedPictures(
+  list: readonly Reference[],
+  previous: readonly Reference[],
+) {
+  const kept = new Map<string, number>();
+
+  for (const reference of previous) {
+    if (reference.relationTo === "media") {
+      kept.set(reference.id, (kept.get(reference.id) ?? 0) + 1);
+    }
+  }
+
+  return list.filter(({ id }) => {
+    const count = kept.get(id) ?? 0;
+
+    if (!count) {
+      return true;
+    }
+
+    kept.set(id, count - 1);
+
+    return false;
+  });
+}
+
 export async function checkReferences(
   req: PayloadRequest,
   references: readonly Reference[],
-  scope: { tenant: string; site: string | null; asActor: boolean },
+  scope: {
+    tenant: string;
+    site: string | null;
+    asActor: boolean;
+    previousPictures?: readonly Reference[];
+  },
+  check = checkPagePictures,
 ): Promise<FieldRefusal[]> {
   const refusals: FieldRefusal[] = [];
   const byCollection = new Map<FieldTarget, Reference[]>();
@@ -619,8 +640,44 @@ export async function checkReferences(
       req,
       relationTo,
       list.map((reference) => reference.id),
-      scope.asActor,
+      scope,
     );
+
+    if (
+      relationTo === "media" &&
+      scope.asActor &&
+      scope.site &&
+      scope.previousPictures
+    ) {
+      const added = addedPictures(list, scope.previousPictures).filter(
+        ({ id }) => targets.get(id)?.tenant === scope.tenant,
+      );
+
+      if (added.length) {
+        const answers = await check(req, scope.site, [
+          ...new Set(added.map(({ id }) => id)),
+        ]).catch(() => []);
+
+        const byId = new Map(answers.map((answer) => [answer.assetId, answer]));
+
+        for (const { id, path } of added) {
+          const answer = byId.get(id);
+
+          if (answer?.state !== "allowed") {
+            const message = pictureRefusal(
+              targets.get(id)?.alt,
+              answer?.reason,
+            );
+
+            refusals.push({
+              path,
+              message,
+              label: withoutListBreaks(message),
+            });
+          }
+        }
+      }
+    }
 
     for (const reference of list) {
       const target = targets.get(reference.id);
