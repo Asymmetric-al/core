@@ -38,7 +38,34 @@ const MIGRATION = migration("_al1416_capacity_profile");
 
 type SqlNumber = [BudgetName, string, RegExp, (number | "lookahead")?];
 
+const NOTE_CONSTRAINT = "funds_public_note_length_check";
+
 const NUMBERS_IN_SQL: SqlNumber[] = [
+  [
+    "public.projectNameCharacters",
+    "tenant_guard.create_organization_fund",
+    /char_length\(v_name\) NOT BETWEEN 1 AND (\d+)/,
+  ],
+  [
+    "public.projectNameCharacters",
+    "tenant_guard.update_organization_fund",
+    /char_length\(v_name\) NOT BETWEEN 1 AND (\d+)/,
+  ],
+  [
+    "public.projectNoteCharacters",
+    "tenant_guard.create_organization_fund",
+    /char_length\(v_public_note\) > (\d+)/,
+  ],
+  [
+    "public.projectNoteCharacters",
+    "tenant_guard.update_organization_fund",
+    /char_length\(v_public_note\) > (\d+)/,
+  ],
+  [
+    "public.projectNoteCharacters",
+    NOTE_CONSTRAINT,
+    /char_length\(public_note\) <= (\d+)/,
+  ],
   [
     "page.addressParts",
     "private.normalize_site_page_path",
@@ -370,7 +397,9 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
     "%s is the same number in %s",
     async (name, owner, pattern, factor = 1) => {
       const { rows } = await db.query(
-        "select prosrc from pg_proc where oid = $1::regproc",
+        owner === NOTE_CONSTRAINT
+          ? "select pg_get_constraintdef(oid) as prosrc from pg_constraint where conrelid = 'public.funds'::regclass and conname = $1"
+          : "select prosrc from pg_proc where oid = $1::regproc",
         [owner],
       );
 
