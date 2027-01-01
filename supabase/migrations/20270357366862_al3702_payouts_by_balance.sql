@@ -39,7 +39,9 @@
 --    whole in an earlier release goes with that payout and isn't named again, so years of such
 --    payouts cost nothing here. What a Fund has is therefore always what was counted, less what
 --    was paid out. A cost that changes, or a dispute that is
---    lost, after its movement was counted is counted by the next one.
+--    lost, after its movement was counted is counted by the next one. read_at marks when the
+--    processor account was last read for this payout. A movement first recorded later still
+--    belongs to the next payout, even when the processor dates it before this one.
 --    private.accounting_payout_sources stays what it was: what a payout with a list took whole.
 -- 6. The shares are frozen in the entry. A payout that fails, is cancelled or is reversed moves
 --    the same shares back (20270357366860).
@@ -54,8 +56,8 @@
 -- Not here: a payout that a person has to end, and money that nobody can explain.
 -- private.native_books_can_start still answers no, so no organization reaches this.
 --
--- Locks. As for every payout (20270357366860). The evidence of the processor is read without a
--- lock: its rows never change.
+-- Locks. As for every payout (20270357366860). The shared lock on the processor account lasts
+-- until the release has kept both the shares and the time of the reading.
 --
 -- Recovery. The whole file is one transaction, so a run that fails leaves nothing
 -- behind and can run again as it is. After a run that committed, a second run stops at
@@ -85,6 +87,7 @@ CREATE TABLE private.accounting_payout_balances (
   payout_intent_id UUID NOT NULL,
   settlement_account_id UUID NOT NULL,
   after_intent_id UUID,
+  read_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   PRIMARY KEY (tenant_id, payout_intent_id),
   CONSTRAINT accounting_payout_balances_account_key
     UNIQUE (tenant_id, settlement_account_id, payout_intent_id),
@@ -105,6 +108,9 @@ CREATE TABLE private.accounting_payout_balances (
 
 COMMENT ON TABLE private.accounting_payout_balances IS
   'The payouts that name no gifts and were shared by what each Fund had at the processor. after_intent_id is the one before it from the same account, NULL for the first: each has one follower at most (AL-3702).';
+
+COMMENT ON COLUMN private.accounting_payout_balances.read_at IS
+  'Up to when this payout had read the processor''s records. What is recorded from then on was told later, whatever day it is of, so the next payout counts it (AL-3702).';
 
 CREATE TABLE private.accounting_payout_counted (
   tenant_id UUID NOT NULL
@@ -601,7 +607,8 @@ AS $$
   ), newest AS MATERIALIZED (
     SELECT DISTINCT ON (c.component_id)
            c.component_id AS id, c.revision, c.type, c.reporting_category, c.currency, c.balance_type,
-           c.amount, c.fee, c.net, c.provider_created_at AS created_at, c.available_on
+           c.amount, c.fee, c.net, c.provider_created_at AS created_at, c.available_on,
+           c.recorded_at, c.revision > 1 AS revised
       FROM private.settlement_components AS c
      WHERE c.settlement_account_id = (p_debit).settlement_account_id
      ORDER BY c.component_id, (c.from_balance IS TRUE) DESC, c.revision DESC
@@ -609,14 +616,30 @@ AS $$
     SELECT k.type, k.reporting_category,
            private.settlement_component_class(k.type, k.reporting_category) AS class
       FROM (SELECT DISTINCT n.type, n.reporting_category FROM newest AS n) AS k
-  ), known AS MATERIALIZED (
+  ), read AS MATERIALIZED (
+    -- Up to when the payout before it had read the processor's records. No row while both are
+    -- booked at once: then they have read the same.
+    SELECT b.read_at
+      FROM private.processor_payouts AS q
+      JOIN private.accounting_posting_intents AS i
+        ON i.tenant_id = p_tenant_id
+       AND i.settlement_account_id = q.settlement_account_id
+       AND i.payout_id = q.payout_id
+       AND i.source_event = 'payout_left'
+      JOIN private.accounting_payout_balances AS b
+        ON b.tenant_id = i.tenant_id AND b.payout_intent_id = i.id
+     WHERE q.settlement_account_id = (p_debit).settlement_account_id
+       AND q.balance_transaction_id = (p_before).component_id
+     LIMIT 1
+  ), told AS MATERIALIZED (
     -- A payout is gone at once, and what the processor lent for one is there at once.
-    SELECT n.id, k.class, n.amount, n.fee, n.net,
+    SELECT n.id, k.class, n.amount, n.fee, n.net, n.created_at, n.recorded_at, n.revised,
            (n.created_at AT TIME ZONE (SELECT z.name FROM zone AS z))::DATE < p_opening_date
              AS early,
            p_everything OR k.class IN ('payout', 'advance')
              OR n.available_on <= (p_debit).provider_created_at AS available,
-           ((n.created_at, n.id COLLATE "C")
+           ((n.recorded_at >= (SELECT r.read_at FROM read AS r)) IS NOT TRUE
+            AND (n.created_at, n.id COLLATE "C")
               < ((p_before).provider_created_at, (p_before).component_id COLLATE "C")
             AND (p_before_everything OR k.class IN ('payout', 'advance')
               OR n.available_on <= (p_before).provider_created_at)) IS TRUE AS seen
@@ -626,6 +649,77 @@ AS $$
        AND n.balance_type = (p_debit).balance_type
        AND (n.created_at, n.id COLLATE "C")
              < ((p_debit).provider_created_at, (p_debit).component_id COLLATE "C")
+  ), missed AS MATERIALIZED (
+    -- What the newest record doesn't show as counted by the payout before it, though it or an
+    -- earlier one can have counted it, and since when the processor's records have it.
+    SELECT t.id, t.revised, CASE WHEN t.revised THEN (
+             SELECT c.recorded_at FROM private.settlement_components AS c
+              WHERE c.settlement_account_id = (p_debit).settlement_account_id
+                AND c.component_id = t.id
+              ORDER BY c.revision LIMIT 1) ELSE t.recorded_at END AS known_at
+      FROM told AS t
+     WHERE NOT t.seen
+       AND (p_before).component_id IS NOT NULL
+       AND (t.revised OR (t.created_at, t.id COLLATE "C")
+             < ((p_before).provider_created_at, (p_before).component_id COLLATE "C"))
+  ), earlier AS MATERIALIZED (
+    -- The payouts before it that went by the balance, too, the last one first. One that the same
+    -- release books has read what this one reads.
+    SELECT o.read_at, o.everything, c.created_at, c.id
+      FROM (
+        SELECT i.payout_id, b.read_at,
+               (private.accounting_payout_balance_text(i) ->> 'everything')::BOOLEAN AS everything
+          FROM private.accounting_payout_balances AS b
+          JOIN private.accounting_posting_intents AS i
+            ON i.tenant_id = b.tenant_id AND i.id = b.payout_intent_id
+         WHERE b.tenant_id = p_tenant_id
+           AND b.settlement_account_id = (p_debit).settlement_account_id
+           AND b.read_at > (SELECT pg_catalog.min(m.known_at) FROM missed AS m)
+        UNION ALL
+        SELECT a.payout_id, 'infinity', TRUE
+          FROM pg_catalog.jsonb_array_elements_text(p_booked -> 'took_all') AS a(payout_id)
+      ) AS o
+     CROSS JOIN LATERAL (
+       SELECT c.provider_created_at AS created_at, c.component_id AS id
+         FROM private.processor_payouts AS q
+         JOIN private.settlement_components AS c
+           ON c.settlement_account_id = q.settlement_account_id
+          AND c.component_id = q.balance_transaction_id
+        WHERE q.settlement_account_id = (p_debit).settlement_account_id
+          AND q.payout_id = o.payout_id
+          AND c.recorded_at < o.read_at
+        ORDER BY q.revision DESC, (c.from_balance IS TRUE) DESC, c.revision DESC
+        LIMIT 1
+     ) AS c
+     WHERE (c.created_at, c.id COLLATE "C")
+             <= ((p_before).provider_created_at, (p_before).component_id COLLATE "C")
+     ORDER BY o.read_at DESC
+  ), past AS MATERIALIZED (
+    -- What a payout has counted stays counted, whatever the processor says of it afterwards. Each
+    -- one went by the records of its time, and one that took more than was there took what was
+    -- to come.
+    SELECT m.id
+      FROM missed AS m
+     WHERE EXISTS (
+       SELECT 1
+         FROM earlier AS e
+        CROSS JOIN LATERAL (
+          SELECT c.provider_created_at AS created_at, c.available_on,
+                 private.settlement_component_class(c.type, c.reporting_category) AS class
+            FROM private.settlement_components AS c
+           WHERE c.settlement_account_id = (p_debit).settlement_account_id
+             AND c.component_id = m.id
+             AND c.recorded_at < e.read_at
+           ORDER BY (c.from_balance IS TRUE) DESC, c.revision DESC
+           LIMIT 1
+        ) AS c
+        WHERE (m.revised OR e.everything)
+          AND (c.created_at, m.id COLLATE "C") < (e.created_at, e.id COLLATE "C")
+          AND (e.everything OR c.class IN ('payout', 'advance') OR c.available_on <= e.created_at))
+  ), known AS MATERIALIZED (
+    SELECT t.id, t.class, t.amount, t.fee, t.net, t.revised, t.early, t.available,
+           t.seen OR (t.id IN (SELECT p.id FROM past AS p)) IS TRUE AS seen
+      FROM told AS t
   ), there AS MATERIALIZED (
     -- What the processor had counted, and let go of, when the payout left, with all that the
     -- payout before it took, available or not.
@@ -635,8 +729,8 @@ AS $$
   ), later AS MATERIALIZED (
     SELECT d.component_id AS id
       FROM (
-        SELECT pg_catalog.array_agg(t.id) AS ids FROM there AS t
-         WHERE NOT t.seen AND t.early AND t.class = 'charge'
+        SELECT pg_catalog.array_agg(t.id) AS ids FROM known AS t
+         WHERE t.early AND t.class = 'charge' AND (t.revised OR t.available AND NOT t.seen)
       ) AS e
      CROSS JOIN LATERAL private.accounting_payments_decided_later(
        p_tenant_id, p_legal_entity_id, p_opening_date, (SELECT z.name FROM zone AS z), e.ids) AS d
@@ -951,6 +1045,9 @@ BEGIN
        AND c.component_id = p.balance_transaction_id
      WHERE p.settlement_account_id = p_account_id
        AND p.payout_id = after_payout_id
+       AND (c.recorded_at >= (
+         SELECT b.read_at FROM private.accounting_payout_balances AS b
+          WHERE b.tenant_id = p_tenant_id AND b.payout_intent_id = (v_last).id)) IS NOT TRUE
      ORDER BY p.revision DESC, (c.from_balance IS TRUE) DESC, c.revision DESC
      LIMIT 1;
   END IF;
@@ -969,7 +1066,9 @@ BEGIN
     SELECT * INTO v_window
       FROM private.accounting_payout_window(
         p_tenant_id, p_legal_entity_id, p_opening_date, v_debit, everything, v_before,
-        v_before_everything, v_release, v_later, p_booked, COALESCE(p_last -> 'counted', '[]'::JSONB));
+        v_before_everything, v_release, v_later, p_booked || pg_catalog.jsonb_build_object(
+          'took_all', COALESCE(p_last -> 'took_all', '[]'::JSONB)),
+        COALESCE(p_last -> 'counted', '[]'::JSONB));
     waits := v_window.waits;
     held := private.accounting_shares_joined(v_before_held, v_window.held, 1);
     counted := v_window.counted;
@@ -1229,6 +1328,11 @@ $new$),
             'payout_id', v_step.payout_id,
             'everything', v_balance.everything,
             'held', v_held,
+            -- Those that took money that was still to come, so that none of it counts again.
+            'took_all', COALESCE(
+                v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'took_all'], '[]'::JSONB)
+              || CASE WHEN v_balance.everything THEN pg_catalog.to_jsonb(v_step.payout_id)
+                   ELSE '[]'::JSONB END,
             'counted', COALESCE(
                 v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'counted'], '[]'::JSONB)
               || COALESCE((

@@ -85,6 +85,11 @@ $old$),
             'payout_id', v_step.payout_id,
             'everything', v_balance.everything,
             'held', v_held,
+            -- Those that took money that was still to come, so that none of it counts again.
+            'took_all', COALESCE(
+                v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'took_all'], '[]'::JSONB)
+              || CASE WHEN v_balance.everything THEN pg_catalog.to_jsonb(v_step.payout_id)
+                   ELSE '[]'::JSONB END,
             'counted', COALESCE(
                 v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'counted'], '[]'::JSONB)
               || COALESCE((
