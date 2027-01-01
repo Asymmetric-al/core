@@ -303,7 +303,7 @@ const HANDED_OVER = new Map([
   ],
   [
     "gift_before_start",
-    "Asym put this gift on the list for review. Contact support if you need help finding it.",
+    "Asym put this gift on the list for review. For a practice start, review Earlier gifts in Set up Field Accounts. If you can’t find it there, contact support.",
   ],
 ]);
 

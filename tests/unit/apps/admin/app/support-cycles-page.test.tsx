@@ -779,7 +779,7 @@ describe("the open support cycle", () => {
     ).toBeTruthy();
     expect(
       card.getByText(
-        /Contact support if you can’t account for the difference/u,
+        /For a practice start, review Earlier gifts in Set up Field Accounts/u,
       ),
     ).toBeTruthy();
     expect(
