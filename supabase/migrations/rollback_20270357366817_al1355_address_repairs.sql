@@ -125,11 +125,17 @@ $new$),
       FROM private.site_page_addresses a
      WHERE a.tenant_id = p_release.tenant_id AND a.site_id = p_release.site_id AND a.locale = p_release.locale
        AND a.path_key = pg_catalog.sha256(pg_catalog.convert_to(destination, 'UTF8'));
+    -- An all-null result marks a reserved address without a page.
+    IF FOUND AND page_id IS NULL THEN foreign_host := NULL; END IF;
   END IF;
 $old$,
      $new$     ORDER BY r.published_at DESC, r.id DESC LIMIT 1;
   END IF;
 $new$),
+    ('private.public_menu_link(public.site_releases,jsonb)'::regprocedure,
+     $old$  IF target IS NULL THEN RETURN NULL; END IF;
+  IF target.page_id IS NULL THEN$old$,
+     $new$  IF target.page_id IS NULL THEN$new$),
     ('private.record_site_page_address()'::regprocedure,
      $old$  IF NOT FOUND THEN
     UPDATE private.site_page_addresses SET left_at = pg_catalog.now()

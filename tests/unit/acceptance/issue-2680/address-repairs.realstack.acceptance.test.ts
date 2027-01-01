@@ -718,6 +718,31 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     await expect(menu.placements(source)).resolves.toEqual([menu.doc]);
   });
 
+  it("hides a removed repair and its empty footer group but keeps explicit pages and unknown links", async () => {
+    const camp = await publish("/camp");
+    const guide = await publish("/guide");
+    const key = randomUUID();
+    await success(repair("/former", camp.release, null, key));
+    const menu = await footerWith("/former", guide);
+
+    const pinned = {
+      label: "Pinned",
+      href: `https://${id.hosts.a}/guide?from=menu#dates`,
+    };
+
+    await expect(menu.items()).resolves.toEqual([
+      menu.group("/camp"),
+      pinned,
+      menu.unknown,
+    ]);
+    await expect(menu.placements(camp)).resolves.toEqual([menu.doc]);
+
+    await success(repair("/former", null, key));
+    await expect(menu.items()).resolves.toEqual([pinned, menu.unknown]);
+    await expect(menu.placements(camp)).resolves.toEqual([]);
+    await expect(menu.placements(guide)).resolves.toEqual([menu.doc]);
+  });
+
   async function records(pageId: string) {
     const { rows } = await db.query(
       `select
