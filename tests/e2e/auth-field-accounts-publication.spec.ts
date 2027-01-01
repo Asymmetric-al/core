@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { warmUpRoutes } from "./helpers/auth-mail";
 import {
@@ -37,6 +37,7 @@ import {
   DEMO,
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
+import { test } from "./helpers/window-test";
 
 const runTag = randomUUID().slice(0, 6);
 const workerId = randomUUID();

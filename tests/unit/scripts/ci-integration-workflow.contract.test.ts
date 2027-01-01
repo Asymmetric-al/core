@@ -178,6 +178,8 @@ const DONOR_READY = `if: \${{ !cancelled() && steps.donor-ready.outcome == 'succ
 
 const BOTH_READY = `\${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}`;
 
+const RUNNERS_SHARE = `--workers=1 --fully-parallel --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`;
+
 const HOSTED_ONLY_E2E_ENV_KEYS = [
   "E2E_AUTH_SECRET",
   "E2E_AUTH_ALLOWED_SUPABASE_REFS",
@@ -208,7 +210,11 @@ describe("ci-integration workflow contract", () => {
   const browserJobs = ["test-e2e", "test-e2e-cms", "test-e2e-data-tools"];
 
   it.each([
-    ["test-e2e-cms", ["donor", "admin"], "test-e2e-cms-report"],
+    [
+      "test-e2e-cms",
+      ["donor", "admin"],
+      `test-e2e-cms-report-\${{ matrix.shard }}`,
+    ],
     [
       "test-e2e-data-tools",
       ["admin"],
@@ -484,6 +490,24 @@ describe("ci-integration workflow contract", () => {
     expect(jobBlock(workflow, "test-e2e")).not.toMatch(
       /data-tools|people-import/,
     );
+  });
+
+  it("splits each Web Studio browser step by test over four runners, each with one worker because the cases share their fixture people (AL-3618)", () => {
+    const job = browserJob("test-e2e-cms");
+
+    expect(job.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { shard: [1, 2, 3, 4] },
+    });
+
+    const browserSteps = W.allSteps(job).filter(({ run }) =>
+      run?.includes("test:e2e:"),
+    );
+
+    expect(browserSteps.map(({ run }) => run)).toEqual([
+      `bun run test:e2e:cms --project=chromium ${RUNNERS_SHARE}`,
+      `bun run test:e2e:web-studio-tenant ${RUNNERS_SHARE}`,
+    ]);
   });
 
   // Council round 1 on slice B, SB1 (record D-18): the request-scope specs
@@ -795,7 +819,7 @@ describe("ci-integration workflow contract", () => {
     expect(cms).toBeGreaterThanOrEqual(0);
     expect(steps[cms + 1]).toMatchObject({
       name: "Web Studio tenant (admin app)",
-      run: "bun run test:e2e:web-studio-tenant",
+      run: `bun run test:e2e:web-studio-tenant ${RUNNERS_SHARE}`,
     });
     const own = scripts["test:e2e:web-studio-tenant"];
     assert.isDefined(own);
@@ -997,7 +1021,8 @@ describe("ci-integration workflow contract", () => {
     const step1 = steps[index];
     assert.isDefined(step1);
     const label = `test-e2e-cms / step ${index + 1} (${step1.name})`;
-    const args = scriptArgs(step1, "test:e2e:cms");
+    const wholeStep = { ...step1, run: step1.run?.replace(RUNNERS_SHARE, "") };
+    const args = scriptArgs(wholeStep, "test:e2e:cms");
     assert.isNotNull(args, label);
     expect(
       [...args.join(" ").matchAll(/--project[= ](\S+)/g)].map((m) => m[1]),

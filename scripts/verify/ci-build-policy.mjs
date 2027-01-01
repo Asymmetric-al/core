@@ -122,6 +122,24 @@ export function readCompilationChanges({
   }
 }
 
+export function resolveAffectedBase({
+  base = "origin/develop",
+  head = "HEAD",
+  cwd = process.cwd(),
+} = {}) {
+  try {
+    return (
+      execFileSync("git", ["merge-base", base, head], {
+        cwd,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim() || base
+    );
+  } catch {
+    return base;
+  }
+}
+
 export function deferTestsToQueue({
   event,
   baseBranch,
