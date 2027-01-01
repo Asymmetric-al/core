@@ -404,6 +404,7 @@ describe("AL-3702: the review of the payouts", () => {
           waits: [
             { reason: "gift_not_released", count: 3, amount: 16_902 },
             { reason: "cost_not_released", count: 1, amount: -200 },
+            { reason: "cost_not_ready", count: 1, amount: -300 },
           ],
         }),
       ],
@@ -417,6 +418,7 @@ describe("AL-3702: the review of the payouts", () => {
     ).toStrictEqual([
       "3 gifts aren’t released yet, $169.02. Your team releases gifts under “Releases”.",
       "1 fee isn’t released yet, -$2.00. Your team releases fees under “Processing fees”.",
+      "1 transaction has a fee Asym can’t work out, -$3.00. “Processing fees” says what Asym is waiting for.",
     ]);
   });
 
