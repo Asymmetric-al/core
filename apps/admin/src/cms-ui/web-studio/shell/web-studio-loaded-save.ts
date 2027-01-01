@@ -77,7 +77,7 @@ function publish(key: string, next: LoadedSave | null) {
 export function resumeEditing(key: string) {
   const result = readSaveStatus(key)?.menuRestore;
 
-  if (result && result !== "restored" && result.reloadFrom) {
+  if (result !== "restored" && result?.reloadFrom) {
     showMenuRestore(key, { ...result, message: null, reloadFrom: undefined });
   }
 
@@ -274,7 +274,7 @@ export function takePageData(
 
   const restore = readSaveStatus(key)?.menuRestore;
 
-  if (restore) {
+  if (restore !== "restored" && restore?.reloadFrom) {
     showMenuRestore(key, restore, savedAt);
   }
 

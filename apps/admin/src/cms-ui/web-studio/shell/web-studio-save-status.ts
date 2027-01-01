@@ -149,7 +149,7 @@ export function showMenuRestore(
   }
 
   const menuRestore =
-    result &&
+    result !== null &&
     result !== "restored" &&
     result.reloadFrom &&
     loadedAt &&
