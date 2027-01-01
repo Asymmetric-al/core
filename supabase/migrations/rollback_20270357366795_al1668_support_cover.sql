@@ -15,10 +15,11 @@
 -- scanned but the new table. Each wait ends after five seconds (55P03) and changes nothing: run the
 -- file again.
 --
--- Undo 20270357366811 before anything else: this file drops its function too, and running
+-- Order. Undo the files of AL-1806 first where they are applied, newest first, from 20270357366827
+-- to 20270357366820. Then undo 20270357366811: this file drops its function too, and running
 -- 20270357366795 again would bring back the older text without it.
 --
--- Undo 20270357366802 and 20270357366801 (AL-2671) first where they are applied, then
+-- After those, undo 20270357366802 and 20270357366801 (AL-2671) where they are applied, then
 -- 20270357366798, then 20270357366796, then this file. 20270357366801 changes
 -- private.support_person_name and private.support_staff in place: without that order its own down
 -- file fails, and running 20270357366795 again can show a protected worker's name or address. If

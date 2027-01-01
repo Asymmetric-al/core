@@ -6,6 +6,9 @@
 -- It refuses (55000) while private.support_cover is not as 20270357366811 left it: a later migration
 -- changed it, and has to be undone first, or 20270357366795 is undone already.
 --
+-- Order. Undo the files of AL-1806 first where they are applied, newest first, from 20270357366827
+-- to 20270357366820. Then run this file, and undo 20270357366795 only after it.
+--
 -- Locks: none on a table. 20270357366811 can run again after this file.
 
 BEGIN;
