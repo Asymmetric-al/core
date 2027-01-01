@@ -1789,9 +1789,76 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       it("AL-1357: withdrawing a page hides it in both menus and restoring a private draft leaves the menus and releases alone", async () => {
         const site = await openWebsite();
         const { siteId } = site;
+
+        const worker = {
+          id: randomUUID(),
+          party: randomUUID(),
+          entity: randomUUID(),
+        };
+
+        onTestFinished(async () => {
+          for (const [table, id] of [
+            ["missionaries", worker.id],
+            ["parties", worker.party],
+            ["legal_entities", worker.entity],
+          ] as const) {
+            await s.admin.query(`delete from public.${table} where id=$1`, [
+              id,
+            ]);
+          }
+        });
+
+        await s.admin.query(
+          "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $2, 'Letters', 'US', 'usd', 'Letters')",
+          [worker.entity, A],
+        );
+        await s.admin.query(
+          "insert into public.parties (id, tenant_id, display_name, security_level, security_level_source) values ($1, $2, 'Letter Writer', 'standard', 'manual')",
+          [worker.party, A],
+        );
+        await s.admin.query(
+          "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $4)",
+          [worker.id, A, worker.party, worker.entity],
+        );
+
+        const setWorker = async (source: "manual" | "unreviewed_default") =>
+          await s.admin.query(
+            "update public.parties set security_level_source=$2 where id=$1",
+            [worker.party, source],
+          );
+
         await site.publishPage("Home");
-        const page = await site.publishPage("Letters");
+
+        const page = await site.publishPage("Letters", {
+          layout: [button("Our writer", `/workers/${worker.id}`)],
+        });
+
         const original = await pageSave(page.id);
+        const editor = { ...publisherA, selectedWebsite: siteId };
+
+        const saveMenu = async (
+          id: string,
+          updatedAt: string,
+          label: string,
+        ) => {
+          const answer = await s.restAs(
+            editor,
+            "PATCH",
+            `/web-studio/api/navigation/${id}?depth=0`,
+            { label },
+            {
+              extraCookie: "sb-test-user=pub-a",
+              headers: {
+                "x-asym-web-studio-loaded-at": updatedAt,
+                "x-asym-web-studio-save-key": randomUUID(),
+              },
+            },
+          );
+
+          expect(answer.status, JSON.stringify(answer.json)).toBe(200);
+
+          return readText(readColumn(answer.json, "doc", "updatedAt"));
+        };
 
         const publishMenu = async (
           purpose: "primary" | "footer",
@@ -1812,7 +1879,19 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           });
 
           s.created.push(["navigation", menu.id]);
-          const receipt = await site.publish(null, { menu });
+
+          const first = await saveMenu(
+            menu.id,
+            readText(menu.updatedAt),
+            `${purpose} first`,
+          );
+
+          const updatedAt = await saveMenu(menu.id, first, `${purpose} second`);
+
+          const receipt = await site.publish(null, {
+            menu: { ...menu, updatedAt },
+          });
+
           const { body } = await site.stored(receipt.navigationReleaseId);
           expect(body.items).toMatchObject([
             { label: "Home", href: "/" },
@@ -1824,8 +1903,6 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
         const primary = await publishMenu("primary", "Latest letters");
         const footer = await publishMenu("footer", "Read our news");
-
-        const editor = { ...publisherA, selectedWebsite: siteId };
 
         const caller = createRealPgSupabaseClient(ADMIN_URL, {
           role: "authenticated",
@@ -1844,7 +1921,18 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             [siteId],
           );
 
-          return { drafts, heads: heads.rows };
+          const history = await s.admin.query(
+            "select to_jsonb(entry) as entry from cms.menu_checkpoints as entry where site_id=$1 order by menu_id, saved_at, cause, id",
+            [siteId],
+          );
+
+          return {
+            drafts,
+            heads: heads.rows,
+            history: readRows(history.rows).map((row) =>
+              readRow(readColumn(row, "entry")),
+            ),
+          };
         };
 
         const preview = async (body: unknown) => {
@@ -1882,7 +1970,32 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         const saved = await menus();
         expect(saved.drafts).toHaveLength(2);
         expect(saved.heads).toHaveLength(2);
+
+        for (const { id, purpose } of readRows(saved.drafts)) {
+          expect(
+            saved.history.filter((entry) => entry.menu_id === id),
+          ).toMatchObject([
+            { actor: null, snapshot: { label: purpose } },
+            {
+              actor: publisherA.id,
+              snapshot: { label: `${readText(purpose)} first` },
+            },
+            {
+              actor: publisherA.id,
+              snapshot: { label: `${readText(purpose)} second` },
+            },
+          ]);
+        }
+
         const live = await releaseState(s.admin, A);
+        await checkMenus(true);
+
+        await setWorker("unreviewed_default");
+        await checkMenus(false);
+        await expect(menus()).resolves.toEqual(saved);
+        await expect(releaseState(s.admin, A)).resolves.toEqual(live);
+
+        await setWorker("manual");
         await checkMenus(true);
 
         await site.withdrawTo(page);
