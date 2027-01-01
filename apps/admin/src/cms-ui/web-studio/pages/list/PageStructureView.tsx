@@ -243,6 +243,7 @@ type StructureLevelProps = {
     page: PageTreeNode,
     direction: SiblingMove,
   ) => void;
+  focusPending?: () => boolean;
   registerActionTrigger?: (
     pageId: string,
     node: HTMLButtonElement | null,
@@ -265,6 +266,7 @@ function StructureLevel({
   onChangeLevelPage,
   onMovePage,
   onReorder,
+  focusPending,
   registerActionTrigger,
   renderLink,
 }: StructureLevelProps) {
@@ -275,7 +277,11 @@ function StructureLevel({
 
   const localLink = useRef<HTMLAnchorElement>(null);
   const firstLink = rootLink ?? localLink;
-  const pageTitle = useFocusHandoff(() => focusOn(firstLink.current));
+
+  const row = useFocusHandoff(
+    () => focusPending?.() || focusOn(firstLink.current),
+  );
+
   const publication = useContext(PagePublicationContext);
   const parentKey = parentId ?? "__root__";
   const currentPage = levelPages.get(parentKey) ?? 0;
@@ -306,12 +312,9 @@ function StructureLevel({
           const movable = canMoveNode(node);
 
           return (
-            <li key={node.id} className="min-w-0">
+            <li key={node.id} ref={row} className="min-w-0">
               <Item variant="outline" size="sm" render={<div />}>
-                <div
-                  ref={pageTitle}
-                  className="flex min-w-0 flex-1 items-center gap-2"
-                >
+                <div className="flex min-w-0 flex-1 items-center gap-2">
                   {hasChildren ? (
                     <Button
                       type="button"
@@ -561,6 +564,7 @@ function StructureLevel({
                   onChangeLevelPage={onChangeLevelPage}
                   onMovePage={onMovePage}
                   onReorder={onReorder}
+                  focusPending={focusPending}
                   registerActionTrigger={registerActionTrigger}
                   renderLink={renderLink}
                 />
@@ -655,6 +659,7 @@ export type PageStructureListProps = {
     page: PageTreeNode,
     direction: SiblingMove,
   ) => void;
+  focusPending?: () => boolean;
   registerActionTrigger?: (
     pageId: string,
     node: HTMLButtonElement | null,
@@ -676,6 +681,7 @@ export function PageStructureList({
   onChangeLevelPage,
   onMovePage,
   onReorder,
+  focusPending,
   registerActionTrigger,
   renderLink = defaultLinkRenderer,
   onVisibleChange,
@@ -894,6 +900,7 @@ export function PageStructureList({
         onChangeLevelPage={changeLevelPage}
         onMovePage={onMovePage}
         onReorder={onReorder}
+        focusPending={focusPending}
         registerActionTrigger={registerActionTrigger}
         renderLink={renderLink}
       />
@@ -974,6 +981,10 @@ export function PageStructureWorkspace() {
   const reorderErrorRef = useRef<HTMLDivElement>(null);
   const structureRef = useRef<HTMLDivElement>(null);
   const moveNoticeRef = useRef<HTMLDivElement>(null);
+
+  const loadedView = useFocusHandoff(() =>
+    focusOn(loadErrorRef.current ?? structureRef.current),
+  );
 
   const siteList = sites.data ?? [];
 
@@ -1136,6 +1147,16 @@ export function PageStructureWorkspace() {
       }
 
       lastChange.current = null;
+      const row = document.activeElement?.closest("li");
+
+      if (
+        row &&
+        structureRef.current?.contains(row) &&
+        !row.contains(actionTriggers.current.get(pageId) ?? null)
+      ) {
+        return;
+      }
+
       const reveal = !!roots && openBranch(roots, pageId);
 
       if (!change.searchChanged) {
@@ -1189,6 +1210,8 @@ export function PageStructureWorkspace() {
             "Couldn’t save the new order. Check your connection and try again.",
         });
 
+        finish();
+
         return;
       }
 
@@ -1206,8 +1229,9 @@ export function PageStructureWorkspace() {
 
         if (response.status === 409 && sameSite) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
-          finish();
         }
+
+        finish();
 
         return;
       }
@@ -1369,7 +1393,7 @@ export function PageStructureWorkspace() {
   }
 
   return renderStructure(
-    <>
+    <div className="contents" ref={loadedView}>
       {moveNotice ? (
         <Alert
           ref={moveNoticeRef}
@@ -1443,6 +1467,9 @@ export function PageStructureWorkspace() {
           onReorder={(parentId, siblingIds, page, direction) =>
             runDetached(handleReorder(parentId, siblingIds, page, direction))
           }
+          focusPending={() =>
+            pendingFocus !== null || lastChange.current?.searchChanged === false
+          }
           registerActionTrigger={(pageId, element) => {
             if (element) {
               actionTriggers.current.set(pageId, element);
@@ -1478,6 +1505,6 @@ export function PageStructureWorkspace() {
           }}
         />
       ) : null}
-    </>,
+    </div>,
   );
 }

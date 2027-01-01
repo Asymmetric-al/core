@@ -987,6 +987,13 @@ describe("PageStructureWorkspace", () => {
     await screen.findByRole("region", { name: "Move result" });
   }
 
+  function swappedReports() {
+    const order = reports.map(({ id }) => id);
+    order.splice(99, 2, "100", "99");
+
+    return order.map((page, position) => ({ id: page, page, position }));
+  }
+
   it.each(["move", "order"])(
     "keeps focus in the chosen search window when a late %s displaces its first row",
     async (kind) => {
@@ -1030,11 +1037,7 @@ describe("PageStructureWorkspace", () => {
       if (kind === "order") {
         post.resolve(Response.json({ positions: {} }));
         await pending.reading;
-        const order = reports.map(({ id }) => id);
-        order.splice(99, 2, "100", "99");
-        await pending.finish(
-          order.map((page, position) => ({ id: page, page, position })),
-        );
+        await pending.finish(swappedReports());
       } else {
         await pending.finish();
       }
@@ -1042,6 +1045,33 @@ describe("PageStructureWorkspace", () => {
       expect(screen.queryByText("Report 101")).toBeNull();
       expect(document.activeElement).toBe(
         screen.getByText(kind === "order" ? "Report 100" : "Report 102"),
+      );
+    },
+  );
+
+  it.each(["Report 099", "Actions for Report 101"])(
+    "keeps a place when a late order crosses a window while focused on %s",
+    async (title) => {
+      const post = Promise.withResolvers<Response>();
+      const pending = await renderWithPageReload(reports, post.promise);
+      const menu = await openActions("Report 100");
+      fireEvent.click(menu.getByRole("menuitem", { name: "Move down" }));
+      const otherWindow = title.startsWith("Actions");
+
+      if (otherWindow) {
+        fireEvent.click(screen.getByRole("button", { name: "Next 50 pages" }));
+      }
+
+      const target = screen.getByRole(otherWindow ? "button" : "link", {
+        name: title,
+      });
+
+      target.focus();
+      post.resolve(Response.json({ positions: {} }));
+      await pending.reading;
+      await pending.finish(swappedReports());
+      expect(document.activeElement).toBe(
+        otherWindow ? screen.getByText("Report 100") : target,
       );
     },
   );
@@ -1206,6 +1236,19 @@ describe("PageStructureWorkspace", () => {
       expect(document.activeElement).toBe(toggle);
     },
   );
+
+  it("hands the search box to the load error if an order read fails after typing", async () => {
+    const pending = await saveAndHoldRead("order");
+    const search = screen.getByRole("searchbox");
+    search.focus();
+    fireEvent.change(search, { target: { value: "Team" } });
+    pending.reload.resolve(Response.json({}, { status: 500 }));
+    await screen.findByText("Couldn’t load the page structure.");
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(
+      within(pending.container).getByRole("alert"),
+    );
+  });
 
   it.each(["dialog", "menu", "another row"])(
     "preserves focus during a refused order reload in %s",
