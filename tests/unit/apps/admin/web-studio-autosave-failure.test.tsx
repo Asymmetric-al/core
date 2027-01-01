@@ -366,6 +366,61 @@ describe("FR-88: what a screen reader hears", () => {
     },
   );
 
+  it.each([
+    [
+      "offline",
+      disconnected,
+      "We couldn’t confirm the save. Check your connection and save the menu again.",
+    ],
+    [
+      "locked",
+      failed(423),
+      `Your latest changes are not saved. Someone else is editing this. ${KEEP}`,
+    ],
+    [
+      "denied",
+      failed(403),
+      `Your latest changes are not saved. You don't have access to save this. ${KEEP}`,
+    ],
+  ] as const)(
+    "answers both explicit menu saves when %s",
+    async (_case, answer, message) => {
+      await openStudioEditor({ collection: "navigation" });
+      type("label", "Footer");
+      const save = screen.getByRole("button", { name: "Save" });
+      const heard = observeAnnouncements();
+      network.otherwise = answer;
+      fireEvent.click(save);
+      await pass(1500);
+      fireEvent.click(save);
+      await pass(1500);
+      heard.disconnect();
+      expect(network.saves).toHaveLength(2);
+      expect(heard.messages).toEqual([message, message]);
+
+      const advice = save
+        .closest(".doc-controls")
+        ?.querySelector("[data-web-studio-save-announcer]");
+
+      expect(advice?.textContent).toBe(message);
+      expect(advice?.closest(".sr-only")).toBeNull();
+      expect(toasts()).toEqual([]);
+    },
+  );
+
+  it("answers an explicit page save during retries without repeating the background advice", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503);
+    const heard = observeAnnouncements();
+    await typeAndWait("One");
+    await pass(10_000);
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+    await pass(30_000);
+    heard.disconnect();
+    expect(network.saves.length).toBeGreaterThan(3);
+    expect(heard.messages).toEqual([FAILING, FAILING]);
+  });
+
   it.each([200, 3000])(
     "speaks one menu failure and one recovery across a %i ms retry, including Payload",
     async (delay) => {

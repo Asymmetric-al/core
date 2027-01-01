@@ -39,7 +39,9 @@ export function observeAnnouncements() {
     for (const speaker of changed) {
       if (
         !speaker.isConnected ||
-        speaker.closest('[inert], [aria-hidden="true"], [hidden]') ||
+        speaker.closest(
+          '[inert], [aria-hidden="true"], [hidden], dialog:not([open])',
+        ) ||
         speaker.querySelector(selector)
       ) {
         continue;

@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useDocumentInfo, useFormModified } from "@payloadcms/ui";
 import { useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
 import {
   useWebStudioRefusalNotice,
@@ -80,6 +81,24 @@ function PausedSaveNotice({
   );
 }
 
+function SaveAdvice({
+  message,
+  urgent = false,
+}: {
+  message: string;
+  urgent?: boolean;
+}) {
+  return (
+    <Alert
+      variant="destructive"
+      role={urgent ? "alert" : "none"}
+      data-web-studio-save-announcer=""
+    >
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
+}
+
 function SaveFeedback({
   announce,
   message,
@@ -133,9 +152,11 @@ function failingMessage(status: SaveStatus, menu: boolean, paused: boolean) {
 }
 
 export function DocumentSaveAnnouncer({
+  adviceTarget,
   isPaused,
   status,
 }: {
+  adviceTarget: HTMLDivElement | null;
   isPaused: boolean;
   status: SaveStatus | null;
 }) {
@@ -156,6 +177,7 @@ export function DocumentSaveAnnouncer({
   if (outcome.kind === "paused" && documentId) {
     return (
       <PausedSaveNotice
+        key={status.lastExplicit}
         isTrying={status.inFlight.size > 0}
         onTryAgain={() => askForRetry(loadedSaveKey("pages", documentId))}
       />
@@ -163,12 +185,16 @@ export function DocumentSaveAnnouncer({
   }
 
   if (outcome.kind === "ended" || outcome.kind === "stopped") {
-    return outcome.noticed ? null : (
-      <p className="sr-only" role="alert" data-web-studio-save-announcer="">
-        Your latest changes are not saved.{" "}
-        {describeStoppedSave({ saveOutcome: outcome })}
-      </p>
-    );
+    return outcome.noticed || !adviceTarget
+      ? null
+      : createPortal(
+          <SaveAdvice
+            key={status.lastExplicit}
+            urgent
+            message={`Your latest changes are not saved. ${describeStoppedSave({ saveOutcome: outcome })}`}
+          />,
+          adviceTarget,
+        );
   }
 
   if (spoken === "nothing") {
@@ -177,15 +203,21 @@ export function DocumentSaveAnnouncer({
 
   const recovered = spoken === "recovered";
 
+  const message = recovered
+    ? "Your changes are saved."
+    : failingMessage(status, collectionSlug === "navigation", isPaused);
+
   return (
-    <SaveFeedback
-      announce={announce}
-      recovered={recovered}
-      message={
-        recovered
-          ? "Your changes are saved."
-          : failingMessage(status, collectionSlug === "navigation", isPaused)
-      }
-    />
+    <>
+      <SaveFeedback
+        key={status.lastExplicit}
+        announce={announce}
+        recovered={recovered}
+        message={message}
+      />
+      {adviceTarget && message && !recovered
+        ? createPortal(<SaveAdvice message={message} />, adviceTarget)
+        : null}
+    </>
   );
 }

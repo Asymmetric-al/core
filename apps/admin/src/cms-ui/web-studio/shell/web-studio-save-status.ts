@@ -37,7 +37,7 @@ export type SaveOutcome =
 
 export type SaveResult = {
   readonly acknowledged?: boolean;
-  readonly announceSuccess?: boolean;
+  readonly explicit?: boolean;
   readonly isUnknown: boolean;
   readonly outcome: SaveOutcome;
   readonly retryAfterMs: number;
@@ -54,6 +54,7 @@ export type SaveStatus = {
   readonly corrections: number;
   readonly decidedBy: number;
   readonly failures: number;
+  readonly lastExplicit: number;
   readonly hasUnconfirmedSave: boolean;
   readonly hasUnsentText: boolean;
   readonly inFlight: ReadonlyMap<number, string | null>;
@@ -76,6 +77,7 @@ const NEVER_SAVED: SaveStatus = {
   attempt: 0,
   corrections: 0,
   decidedBy: 0,
+  lastExplicit: 0,
   failures: 0,
   hasUnconfirmedSave: false,
   hasUnsentText: false,
@@ -302,7 +304,7 @@ function decide(
   attempt: number,
   {
     acknowledged,
-    announceSuccess,
+    explicit,
     isUnknown,
     outcome: answered,
     retryAfterMs,
@@ -327,6 +329,7 @@ function decide(
   return {
     ...current,
     decidedBy: attempt,
+    lastExplicit: explicit ? attempt : current.lastExplicit,
     failures,
     isOutcomeUnknown:
       answered.kind !== "saved" &&
@@ -336,7 +339,7 @@ function decide(
     outcome,
     retry,
     spoken:
-      announceSuccess && outcome.kind === "saved"
+      explicit && outcome.kind === "saved"
         ? "recovered"
         : spokenAfter(outcome, current.spoken),
   };

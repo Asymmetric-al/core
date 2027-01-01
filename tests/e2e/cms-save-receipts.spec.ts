@@ -284,6 +284,9 @@ async function exerciseEditor(
 
   if (isPage) {
     await expect(title).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Where visitors find this page" }),
+    ).toHaveAttribute("aria-busy", "false");
 
     const announcements = await page.evaluateHandle(observeAnnouncements);
 

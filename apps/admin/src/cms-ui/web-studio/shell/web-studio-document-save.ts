@@ -300,7 +300,13 @@ export function sendDocumentSave(
   const metSessionEnd = watchSessionEnd();
 
   const settle = (result: SaveResult) =>
-    settleSave(key, attempt, result, sentText, Boolean(requests?.unconfirmed));
+    settleSave(
+      key,
+      attempt,
+      announced && !autosave ? { ...result, explicit: true } : result,
+      sentText,
+      Boolean(requests?.unconfirmed),
+    );
 
   const isOpen = () => readLoadedSave(key)?.owner === owner;
 
@@ -434,9 +440,7 @@ export function sendDocumentSave(
         refuseLoadedSave(key, stale);
       }
 
-      settle(
-        announced && !autosave ? { ...result, announceSuccess: true } : result,
-      );
+      settle(result);
 
       if (!read) {
         return failedAnswer(

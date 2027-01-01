@@ -921,6 +921,7 @@ function NativeDocumentFormBridge({
   model,
   previewSupported,
   publishTarget,
+  adviceTarget,
   releaseHead,
   inspectorOpen,
   stateTarget,
@@ -933,6 +934,7 @@ function NativeDocumentFormBridge({
   model: NativeCollectionEditModel;
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
+  adviceTarget: HTMLDivElement | null;
   releaseHead: ReturnType<typeof useDocumentReleaseHead>;
   inspectorOpen: boolean;
   stateTarget: HTMLDivElement | null;
@@ -1134,6 +1136,7 @@ function NativeDocumentFormBridge({
       ) : null}
       {studioConfig.hasDrafts || saveCheckedSlug === "navigation" ? (
         <DocumentSaveAnnouncer
+          adviceTarget={adviceTarget}
           isPaused={needsFixes(saveState)}
           status={saveStatus}
         />
@@ -1246,6 +1249,8 @@ function NativeCollectionEditor({
 
   const [stripStateTarget, setStripStateTarget] =
     useState<HTMLDivElement | null>(null);
+
+  const [adviceTarget, setAdviceTarget] = useState<HTMLDivElement | null>(null);
 
   const [publishTarget, setPublishTarget] = useState<HTMLSpanElement | null>(
     null,
@@ -1508,8 +1513,15 @@ function NativeCollectionEditor({
                     props.SaveDraftButton
                   )
                 }
+                BeforeDocumentMeta={
+                  <>
+                    {props.BeforeDocumentMeta}
+                    <div className="contents" ref={setAdviceTarget} />
+                  </>
+                }
                 BeforeDocumentControls={
                   <NativeDocumentFormBridge
+                    adviceTarget={adviceTarget}
                     documentTextRef={documentTextRef}
                     model={model}
                     previewSupported={previewSupported}

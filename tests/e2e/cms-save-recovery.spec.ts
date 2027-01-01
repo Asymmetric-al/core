@@ -371,7 +371,7 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
     await page.route(
       matches,
       (route) => route.fulfill({ status: 503, json: { errors: [] } }),
-      { times: 1 },
+      { times: 2 },
     );
     await name.fill("Busy server");
     const busy = await page.evaluateHandle(observeAnnouncements);
@@ -381,9 +381,31 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
       "We couldn’t confirm the save. The server is busy. Save the menu again in a moment.";
 
     await expect(status).toHaveText(message);
+
+    const advice = page.locator(
+      ".doc-controls [data-web-studio-save-announcer]",
+    );
+
+    await expect(advice).toHaveText(message);
+    await expect(advice).toBeInViewport();
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 375, height: 740 });
+    await name.press("ControlOrMeta+s");
+
+    await expect
+      .poll(() => busy.evaluate(({ messages }) => messages))
+      .toEqual([message, message]);
+    await expect(advice).toBeInViewport();
+
+    if (size) {
+      await page.setViewportSize(size);
+    }
+
     await name.press("ControlOrMeta+s");
     await expect(status).toHaveText("Your changes are saved.");
+    await expect(advice).toHaveCount(0);
     expect(await busy.evaluate(({ messages }) => messages)).toEqual([
+      message,
       message,
       "Your changes are saved.",
     ]);
@@ -450,7 +472,15 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   await expect(field).toBeFocused();
   await stay(page, cdp, "close", field, value);
 
+  const failures =
+    kind === "menu"
+      ? [failureMessage(kind), failureMessage(kind)]
+      : [failureMessage(kind)];
+
   if (kind === "menu") {
+    await expect
+      .poll(() => heard.evaluate(({ messages }) => messages))
+      .toEqual(failures);
     await field.press("ControlOrMeta+s");
   }
 
@@ -463,7 +493,7 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   expect(counts).toEqual([before + 1, before + 1]);
   await expect
     .poll(() => heard.evaluate(({ messages }) => messages))
-    .toEqual([failureMessage(kind), "Your changes are saved."]);
+    .toEqual([...failures, "Your changes are saved."]);
 
   await heard.evaluate(({ disconnect }) => disconnect());
   await page.unroute(matches);
