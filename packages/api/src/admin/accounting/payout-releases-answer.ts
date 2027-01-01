@@ -18,6 +18,7 @@ export const MOVEMENT_WAITS = [
   "other_currency",
   "before_the_opening",
   "movement_not_ready",
+  "opening_gift_unknown",
   "payment_failed",
   "identity_differs",
   "repeated",
@@ -90,6 +91,7 @@ const reviewedPayoutSchema = z.object({
   waits: z.array(
     z.object({
       reason: z.enum(MOVEMENT_WAITS),
+      gift: z.string().optional(),
       count: z.number().int().positive(),
       amount: cents,
     }),

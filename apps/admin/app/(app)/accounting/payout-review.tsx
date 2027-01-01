@@ -53,7 +53,7 @@ function WhyItWaits({ payout }: { payout: ReviewedPayout }) {
             const { title, who } = movementInWords(wait);
 
             return (
-              <li key={wait.reason}>
+              <li key={`${wait.reason}-${wait.gift ?? ""}`}>
                 {title}. <span className="text-muted-foreground">{who}</span>
               </li>
             );
