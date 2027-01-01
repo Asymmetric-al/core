@@ -462,6 +462,19 @@ export function describeSameFile(
         { outcome: "added", left_out_fields: ["email"] },
         { outcome: "added", left_out_fields: ["email"] },
       ]);
+      await expect(
+        opened.s.queries.readOutcomes(opened.s.caller(), {
+          importId: opened.id,
+          outcome: "added",
+        }),
+      ).resolves.toMatchObject({
+        rows: [3, 4].map((row) => ({
+          row,
+          notes: [
+            "Added without the email address, which another row in your file also has.",
+          ],
+        })),
+      });
     });
 
     it("skips a chain of repeats without asking People again", async () => {
@@ -1082,7 +1095,7 @@ export function describeSameFile(
           {
             row: 3,
             notes: [
-              "Added without the email address, which another person has.",
+              "Added without the email address, which another row in your file also has.",
             ],
           },
           { row: 4 },

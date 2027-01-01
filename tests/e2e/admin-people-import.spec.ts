@@ -4423,7 +4423,7 @@ test("#2569 chooses a shared address by keyboard and sees another member change 
   await press(page, button(page, "Show each row"));
   await expect(
     page.getByText(
-      "Added without the email address, which another person has.",
+      "Added without the email address, which another row in your file also has.",
       { exact: true },
     ),
   ).toBeVisible();

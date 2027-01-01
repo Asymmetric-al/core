@@ -608,6 +608,20 @@ const clearsConfirmed = (stored: Stored) => {
   );
 };
 
+const clearsSince = (
+  { history, lastClearChange }: Stored,
+  clears: Readonly<Record<string, number>>,
+) => {
+  const checked = history.findLast(({ step }) => step === "plan_built");
+
+  return Object.fromEntries(
+    Object.keys(clears).map((field) => [
+      field,
+      Math.max(lastClearChange.get(field) ?? 0, checked?.revision ?? 0),
+    ]),
+  );
+};
+
 const savedPart = (stored: Stored) =>
   [...stored.outcomes.values()].some(
     ({ outcome, reason_code: reason }) =>
@@ -4406,6 +4420,10 @@ export function memoryWorld(
         needs: row.confirmed_at === null ? planNeeds : row.acting_needs,
         replaces: row.confirmed_at === null ? replaces : null,
         clears: row.confirmed_at === null ? clears : null,
+        clears_since:
+          row.confirmed_at === null && clears !== null
+            ? clearsSince(stored, clears)
+            : null,
         clears_confirmed:
           row.confirmed_at === null && clears !== null
             ? clearsConfirmed(stored)

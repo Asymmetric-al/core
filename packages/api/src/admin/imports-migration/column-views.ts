@@ -199,6 +199,7 @@ export interface ModesViewer {
   readonly replaces: Readonly<Record<string, number>> | undefined;
   readonly mayReplace: ValuesRight | undefined;
   readonly clears: Readonly<Record<string, number>> | undefined;
+  readonly clearsSince: Readonly<Record<string, number>> | undefined;
   readonly clearsConfirmed: FoundImport["clears_confirmed"];
   readonly mayClear: ValuesRight | undefined;
 }
@@ -207,6 +208,7 @@ export interface ColumnClearView {
   readonly isOn: boolean;
   readonly isConfirmed: boolean;
   readonly values: number | null;
+  readonly since: number | null;
   readonly words: string | null;
   readonly note: string | null;
   readonly may: readonly ClearAction[];
@@ -235,12 +237,13 @@ interface ClearShown {
 
 function clearView(
   { key, label, isOn, isEditable, isOffered, notCleared }: ClearShown,
-  { isChecked, clears, clearsConfirmed, mayClear }: ModesViewer,
+  { isChecked, clears, clearsSince, clearsConfirmed, mayClear }: ModesViewer,
 ): ColumnClearView | null {
   const nothing = {
     isOn,
     isConfirmed: false,
     values: null,
+    since: null,
     words: null,
     note: null,
     may: [],
@@ -301,6 +304,7 @@ function clearView(
     isOn,
     isConfirmed,
     values: values ?? null,
+    since: (isChecked ? clearsSince?.[key] : undefined) ?? null,
     words:
       values === undefined
         ? CLEAR_WORDS.nextCheck

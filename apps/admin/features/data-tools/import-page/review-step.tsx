@@ -166,7 +166,7 @@ export function ReviewStep({
   onMode,
   checkWaits,
   isHeld,
-  failed,
+  failure,
   decisions,
   correction,
   refresh,
@@ -190,7 +190,7 @@ export function ReviewStep({
   onMode: (column: ModeColumn, mode: ColumnMode) => void;
   checkWaits: boolean;
   isHeld: boolean;
-  failed: boolean;
+  failure: Error | null;
   decisions: Decisions;
   correction: CorrectionDraft;
   refresh: () => Promise<void>;
@@ -246,7 +246,7 @@ export function ReviewStep({
     planRevision: plan.revision,
     waits: waits || checkWaits,
     isHeld,
-    failed,
+    failure,
     sending,
     change,
   });

@@ -1353,7 +1353,7 @@ function OpenImport({
               isSaving || isUnseen || choices.review.finished.length > 0
             }
             isHeld={isHeld}
-            failed={change.isError}
+            failure={change.error}
             decisions={decisions}
             correction={correction}
             refresh={refresh}

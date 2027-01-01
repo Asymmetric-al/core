@@ -547,13 +547,25 @@ export const chooseMode = async (
 
 export const clearColumn = async (
   { importId, ...edit }: Edit,
-  choice: {
+  {
+    planRevision,
+    column,
+    action,
+    values,
+  }: {
     readonly planRevision: number;
     readonly column: number;
     readonly action: ClearAction;
-    readonly values?: number;
+    readonly values?: number | undefined;
   },
-) => await post(`${importRoute(importId)}/clear`, { ...edit, ...choice });
+) =>
+  await post(`${importRoute(importId)}/clear`, {
+    ...edit,
+    planRevision,
+    column,
+    action,
+    ...(values !== undefined && { values }),
+  });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });

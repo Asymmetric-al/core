@@ -18,6 +18,8 @@ import {
   AlertDialogTrigger,
 } from "@asym/ui/components/shadcn/alert-dialog";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import { useEffect } from "react";
 
 type Column = NonNullable<ImportAnswer["columnModes"]>[number];
 
@@ -25,7 +27,7 @@ export type Clear = NonNullable<Column["clear"]>;
 
 export interface ClearPress {
   readonly action: ClearAction;
-  readonly values?: number;
+  readonly seen?: Pick<Clear, "since" | "values">;
 }
 
 const FULL_WIDTH = "w-full sm:w-auto";
@@ -33,16 +35,28 @@ const FULL_WIDTH = "w-full sm:w-auto";
 export function ColumnClear({
   id,
   label,
-  clear: { isOn, may, note, values, words },
+  clear: { isOn, may, note: known, since, values, words },
+  lost,
   waits,
   onPress,
 }: {
   id: string;
   label: string;
   clear: Clear;
+  lost: string | undefined;
   waits: boolean;
   onPress: ((press: ClearPress) => void) | undefined;
 }) {
+  const announce = useStatusAnnouncer();
+  const note = lost ?? known;
+
+  useEffect(() => {
+    if (lost !== undefined) {
+      announce("");
+      announce(lost);
+    }
+  }, [announce, lost]);
+
   const describedBy =
     [
       ...(isOn ? [`${id}-cleared`] : []),
@@ -114,7 +128,7 @@ export function ColumnClear({
                 variant="destructive"
                 size="multiline"
                 onClick={() => {
-                  press({ action: "confirm", values });
+                  press({ action: "confirm", seen: { since, values } });
                 }}
               >
                 {clearValues(values)}

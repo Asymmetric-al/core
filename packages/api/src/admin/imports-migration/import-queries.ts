@@ -2164,6 +2164,7 @@ export function createImportQueries({
       confirmationMapping: mapping,
       replaces,
       clears,
+      clears_since: clearsSince,
       clears_confirmed: clearsConfirmed,
     }: FoundImport,
     prepares: boolean,
@@ -2188,6 +2189,7 @@ export function createImportQueries({
       replaces,
       mayReplace: await rightTo("imports.replace_values"),
       clears,
+      clearsSince,
       clearsConfirmed,
       mayClear: await rightTo("imports.clear_values"),
     };

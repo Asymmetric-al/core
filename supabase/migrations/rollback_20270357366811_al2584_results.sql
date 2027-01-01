@@ -1,8 +1,9 @@
 -- AL-2584. Takes the list of an import's people and the record of downloads away, only while nobody has
--- downloaded rows or results of an import: who did can't be worked out again.
--- LOCK TABLE takes the strongest lock of this file first, so no download is recorded meanwhile.
--- What changed_record_id held is lost: which people an import changed can't be worked out again after
--- its staged rows are deleted. The people themselves stay as they are.
+-- downloaded rows or results of an import and no import has changed a person who was in Asym before.
+-- Who downloaded can't be worked out again, and whom an import changed can't be either once its staged
+-- rows are deleted.
+-- LOCK TABLE takes the strongest lock of this file first, so neither is recorded meanwhile. The second
+-- check reads the row outcomes under it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -12,6 +13,9 @@ DO $$
 BEGIN
   IF EXISTS (SELECT FROM public.imports_migration_import_activity AS a WHERE a.activity <> 'renamed') THEN
     RAISE EXCEPTION 'imports: recorded downloads still in use' USING ERRCODE = '55000';
+  END IF;
+  IF EXISTS (SELECT FROM public.imports_migration_row_outcomes AS o WHERE o.changed_record_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'imports: the people an import changed are still listed' USING ERRCODE = '55000';
   END IF;
 END;
 $$;

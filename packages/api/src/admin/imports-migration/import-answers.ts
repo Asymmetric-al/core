@@ -296,6 +296,7 @@ export const importAnswer = z.object({
             isOn: z.boolean(),
             isConfirmed: z.boolean(),
             values: count.nullable(),
+            since: count.nullable(),
             words: z.string().nullable(),
             note: z.string().nullable(),
             may: z.array(z.enum(CLEAR_ACTIONS)),

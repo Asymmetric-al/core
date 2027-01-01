@@ -47,6 +47,7 @@ import { CLEAR } from "./clear-stage";
 import { REPLACE } from "./replace-stage";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
+const A_CHANGE: unknown = expect.any(Number);
 const base = "http://localhost/api/admin/data-tools/imports";
 
 describe("#2575 the route of a column's mode", () => {
@@ -259,6 +260,7 @@ describe("#2575 the route of a column's mode", () => {
       isOn: false,
       isConfirmed: false,
       values: null,
+      since: null,
       words: null,
       note: null,
       may: ["add"],
@@ -285,6 +287,7 @@ describe("#2575 the route of a column's mode", () => {
       isOn: true,
       isConfirmed: false,
       values: 1,
+      since: A_CHANGE,
       words: `${valuesWillBeCleared(1)}.`,
       note: null,
       may: ["confirm", "take_back"],

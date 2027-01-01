@@ -32,6 +32,7 @@ function ColumnChoice({
   id,
   column,
   mode,
+  clearLost,
   clearWaits,
   onChoose,
   onClear,
@@ -39,6 +40,7 @@ function ColumnChoice({
   id: string;
   column: ModeColumn;
   mode: ColumnMode;
+  clearLost: string | undefined;
   clearWaits: boolean;
   onChoose: ((mode: ColumnMode) => void) | undefined;
   onClear: ((press: ClearPress) => void) | undefined;
@@ -155,6 +157,7 @@ function ColumnChoice({
             id={id}
             label={column.label}
             clear={clear}
+            lost={clearLost}
             waits={clearWaits}
             onPress={onClear}
           />
@@ -209,6 +212,7 @@ export function ColumnModes({
             id={`${id}-${each.column}`}
             column={each}
             mode={modeShown(each)}
+            clearLost={clears.lost(each.column)}
             clearWaits={clears.wait(each.column)}
             onChoose={
               isOpen

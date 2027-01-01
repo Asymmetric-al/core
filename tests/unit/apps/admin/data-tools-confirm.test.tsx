@@ -918,6 +918,7 @@ describe("#2575 Confirm of an import that clears values", () => {
           isOn: true,
           isConfirmed: false,
           values: 2,
+          since: 7,
           words: "2 stored values will be cleared.",
           note: null,
           may: ["confirm", "take_back"],

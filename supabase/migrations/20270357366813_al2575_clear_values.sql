@@ -1172,6 +1172,11 @@ BEGIN
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END,
          'clears', CASE WHEN v_clears THEN v_people -> 'clears' END,
+         -- The change since which each of these numbers stands for the same people. A Clear that waits
+         -- on the page for another choice is only sent while this is still what the person saw.
+         'clears_since', CASE WHEN v_clears THEN (
+           SELECT pg_catalog.jsonb_object_agg(t.key, t.value -> 'revision')
+             FROM pg_catalog.jsonb_each(v_people -> 'clear_targets') AS t) END,
          'clears_confirmed', CASE WHEN v_clears THEN tenant_guard.import_clears_confirmed(v_import) END)
        ELSE '{}'::jsonb END
     || pg_catalog.jsonb_build_object(
@@ -2237,7 +2242,9 @@ BEGIN
          AND l.reason_code = 'right_ended'
          AND l.run_revision = v_run),
     -- Only the first batch after a resume can hold a person whom an earlier run had already
-    -- written without one of these fields, and whose answer it had lost.
+    -- written without one of these fields, and whose answer it had lost. Which run gave that batch
+    -- out isn't stored, so the losses of every earlier run count: a complete person can be called
+    -- unfinished then, but an unfinished one never complete.
     'lost_before', (
       SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'field', l.field_key, 'first_row', l.first_row) ORDER BY l.run_revision, l.field_key), '[]'::jsonb)

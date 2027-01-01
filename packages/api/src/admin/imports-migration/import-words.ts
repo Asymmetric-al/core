@@ -106,6 +106,7 @@ export const CLEAR_NOTES = {
     "The number changed after this Clear was confirmed. Confirm it again.",
   not_yours: "You can take this Clear back, but you can't confirm it.",
   unchecked: "We couldn't check if you may clear values.",
+  notSaved: "This choice wasn't saved. Choose it again.",
 } as const;
 
 export const CLEAR_WORDS = {
@@ -381,7 +382,8 @@ export const cameFromRow = (row: number) =>
   `This person came in from row ${row}.`;
 
 export const EMAIL_LEFT_OUT_WORDS = {
-  shared: "Added without the email address, which another person has.",
+  shared:
+    "Added without the email address, which another row in your file also has.",
   beforeChoice:
     "If you add this person as new, the email address stays with the person who has it now.",
   beforeGroupChoice:

@@ -683,6 +683,7 @@ describe("#2575 Clear, on the Review step", () => {
     isOn: false,
     isConfirmed: false,
     values: null,
+    since: null,
     words: null,
     note: null,
     may: ["add"],
@@ -763,9 +764,13 @@ describe("#2575 Clear, on the Review step", () => {
     };
   };
 
-  const clearButton = (words: string, more: { description?: string } = {}) =>
+  const clearButton = (
+    words: string,
+    more: { description?: string } = {},
+    name = COMPANY,
+  ) =>
     within(section()).getByRole("button", {
-      name: `${words} ${COMPANY}`,
+      name: `${words} ${name}`,
       ...more,
     });
 
@@ -785,6 +790,27 @@ describe("#2575 Clear, on the Review step", () => {
 
   const inDialog = (name: string) =>
     within(dialog()).getByRole("button", { name });
+
+  const confirmIn = async (name: string, values: number) => {
+    await pressFocused(clearButton(`Clear ${values} stored values`, {}, name));
+    await press(inDialog(`Clear ${values} stored values`));
+    await pass(1000);
+  };
+
+  const threeClears = (...clears: readonly [Clear, Clear, Clear]): Columns =>
+    clears.map((clear, index) =>
+      column(
+        index + 2,
+        ["Company", "Mobile", "City"][index] ?? null,
+        ["Employer", "Phone", "Town"][index] ?? "",
+        { modes: [], mayChoose: false, changes: null, clear },
+      ),
+    );
+
+  const CITY = "City Use as Town";
+
+  const waitsIn = (words: string, name: string) =>
+    clearButton(words, {}, name).getAttribute("aria-disabled") === "true";
 
   it("offers Clear beside the choices of a column, and says what it does", async () => {
     shows(company(OFFERED));
@@ -1088,6 +1114,133 @@ describe("#2575 Clear, on the Review step", () => {
     expect(server.askedFor("POST clear")).toEqual([]);
     expect(section().textContent).toContain(CLEAR_WORDS.nextCheck);
     expect(clearButton("Don't clear").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("sends every waiting Clear in turn, each with the newest revision", async () => {
+    const after = [
+      threeClears(CONFIRMED, counted(3), counted(4)),
+      threeClears(CONFIRMED, CONFIRMED, counted(4)),
+      threeClears(CONFIRMED, CONFIRMED, CONFIRMED),
+    ];
+
+    shows(threeClears(counted(2), counted(3), counted(4)), { confirm: null });
+
+    const finish = waitsForAnswer(() => {
+      const revision = 11 - after.length;
+      shows(after.shift() ?? [], { revision });
+
+      return answer(saved(revision));
+    });
+
+    await openReview(server);
+    await confirmIn(COMPANY, 2);
+    await confirmIn(MOBILE, 3);
+    await confirmIn(CITY, 4);
+
+    expect(server.askedFor("POST clear")).toHaveLength(1);
+    expect(waitsIn("Clear 3 stored values", MOBILE)).toBe(true);
+    expect(waitsIn("Clear 4 stored values", CITY)).toBe(true);
+
+    await finish();
+    expect(server.askedFor("POST clear")).toHaveLength(2);
+    expect(waitsIn("Clear 4 stored values", CITY)).toBe(true);
+    await finish();
+    await finish();
+
+    expect(server.askedFor("POST clear")).toMatchObject([
+      { sent: { column: 2, values: 2, expectedRevision: 7 } },
+      { sent: { column: 3, values: 3, expectedRevision: 8 } },
+      { sent: { column: 4, values: 4, expectedRevision: 9 } },
+    ]);
+    expect(buttonsIn()).toEqual(["Don't clear", "Don't clear", "Don't clear"]);
+    expect(button("Update 2 people")).toBeDefined();
+  });
+
+  it.each([
+    ["the people", counted(2, { since: 9 }), 2, CLEAR_NOTES.matchesChanged],
+    ["the number", counted(3, { since: 9 }), 3, CLEAR_NOTES.changed],
+  ])(
+    "asks again for a waiting Clear when %s behind it changed",
+    async (_what, later, values, words) => {
+      const first = counted(2, { since: 5 });
+
+      shows(threeClears(first, first, OFFERED), { confirm: null });
+
+      const finish = waitsForAnswer(() => {
+        shows(threeClears(CONFIRMED, later, OFFERED), {
+          confirm: null,
+          revision: 10,
+        });
+
+        return answer(saved(8));
+      });
+
+      await openReview(server);
+      await confirmIn(COMPANY, 2);
+      await confirmIn(MOBILE, 2);
+      await finish();
+      await pass(1500);
+
+      expect(server.askedFor("POST clear")).toHaveLength(1);
+      expect(section().textContent).toContain(words);
+      expect(server.spoken).toContain(words);
+      expect(waitsIn(`Clear ${values} stored values`, MOBILE)).toBe(false);
+
+      await confirmIn(MOBILE, values);
+      expect(server.askedFor("POST clear").slice(1)).toMatchObject([
+        { sent: { column: 3, values, expectedRevision: 10 } },
+      ]);
+      expect(section().textContent).not.toContain(words);
+    },
+  );
+
+  it("sends a waiting Clear when somebody changed only other people", async () => {
+    const first = counted(2, { since: 5 });
+
+    shows(threeClears(first, first, OFFERED), { confirm: null });
+
+    const finish = waitsForAnswer(() => {
+      shows(threeClears(CONFIRMED, first, OFFERED), {
+        confirm: null,
+        revision: 10,
+      });
+
+      return answer(saved(8));
+    });
+
+    await openReview(server);
+    await confirmIn(COMPANY, 2);
+    await confirmIn(MOBILE, 2);
+    await finish();
+
+    expect(server.askedFor("POST clear").slice(1)).toMatchObject([
+      { sent: { column: 3, values: 2, expectedRevision: 10 } },
+    ]);
+    expect(server.askedFor("POST clear")[1]?.sent).not.toHaveProperty("since");
+  });
+
+  it("says that the waiting ones aren't saved when the Clear before them is refused", async () => {
+    shows(threeClears(counted(2), counted(3), OFFERED), { confirm: null });
+
+    const finish = waitsForAnswer(() => refuse("changed_elsewhere"));
+
+    await openReview(server);
+    await confirmIn(COMPANY, 2);
+    await confirmIn(MOBILE, 3);
+    await pressFocused(clearButton("Clear", {}, CITY));
+    await finish();
+    await pass(1500);
+
+    expect(server.askedFor("POST clear")).toHaveLength(1);
+    expect(section().textContent?.split(CLEAR_NOTES.notSaved)).toHaveLength(3);
+    expect(server.spoken).toContain(CLEAR_NOTES.notSaved);
+    expect(waitsIn("Clear 3 stored values", MOBILE)).toBe(false);
+
+    await confirmIn(MOBILE, 3);
+    expect(server.askedFor("POST clear").slice(1)).toMatchObject([
+      { sent: { column: 3, values: 3, expectedRevision: 7 } },
+    ]);
+    expect(section().textContent?.split(CLEAR_NOTES.notSaved)).toHaveLength(2);
   });
 
   it.each([
