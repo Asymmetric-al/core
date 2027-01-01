@@ -1090,14 +1090,15 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         [withdraw, "withdrawn"],
       ] as const) {
         expect(response.status).toBe(503);
-        await expect(response.json()).resolves.toMatchObject({
-          code: rolledBack ? "busy" : "outcome_unknown",
-          error: expect.stringMatching(
-            rolledBack
-              ? `Nothing was ${action}\\.`
-              : /^Could not complete request/,
-          ),
-        });
+
+        const body = z
+          .object({ code: z.string(), error: z.string() })
+          .parse(await response.json());
+
+        expect(body.code).toBe(rolledBack ? "busy" : "outcome_unknown");
+        expect(body.error).toMatch(
+          rolledBack ? `Nothing was ${action}.` : /^Could not complete request/,
+        );
       }
 
       expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
