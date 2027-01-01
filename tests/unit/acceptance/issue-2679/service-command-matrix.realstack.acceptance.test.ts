@@ -765,6 +765,51 @@ async function history() {
   expect(kept).toContainEqual(before.find((row) => row.latest === true));
   await prune(scope);
   await expect(historyRows()).resolves.toEqual(kept);
+  const menuSite = randomUUID();
+  await s.site(tenant, menuSite);
+  const stored = await s.navigation(tenant, menuSite);
+  const menuScope = { tenantId: tenant, siteId: menuSite, menuId: stored.id };
+  await s.admin.query(
+    `insert into cms.menu_checkpoints(tenant,site_id,menu_id,saved_at,cause,snapshot)
+    select $1,$2,$3,date_trunc('millisecond',now())-i*interval '1 minute',
+      case when i=350 then 'taken_over' else 'saved' end,jsonb_build_object('label',i::text)
+    from generate_series(1,350) i`,
+    [tenant, menuSite, stored.id],
+  );
+  const read = () => s.service.readMenuHistory(s.payload, menuScope);
+  const initial = await read();
+  const published = initial?.at(-2)?.saved.toISOString();
+
+  if (!published) {
+    throw new Error("Expected a published menu revision");
+  }
+
+  const protect = new Set([published]);
+
+  const pruneMenu = () =>
+    s.service.pruneMenuVersions(s.payload, menuScope, protect);
+
+  await s.service.pruneMenuVersions(
+    s.payload,
+    { ...menuScope, siteId: away },
+    protect,
+  );
+  await expect(read()).resolves.toHaveLength(350);
+  await interrupt(
+    `delete on cms.menu_checkpoints for each row when (old.menu_id='${stored.id}')`,
+    async () => {
+      await expect(pruneMenu()).rejects.toThrow(Error);
+    },
+  );
+  await expect(read()).resolves.toHaveLength(350);
+  await pruneMenu();
+  await expect(read()).resolves.toHaveLength(150);
+  await pruneMenu();
+  const remaining = await read();
+  expect(remaining).toHaveLength(102);
+  expect(remaining?.slice(-2).map((row) => row.title)).toEqual(["349", "350"]);
+  await pruneMenu();
+  await expect(read()).resolves.toEqual(remaining);
 }
 
 async function folders() {
@@ -945,6 +990,7 @@ const matrix: Proof[] = [
       "transferEditorLease",
       "protectPageDraft",
       "recordPageCheckpoint",
+      "recordMenuCheckpoint",
     ],
     exercise: save,
     evidence: [
@@ -959,7 +1005,15 @@ const matrix: Proof[] = [
   {
     name: "A refused save preserves exactly one conflict",
     reads: [],
-    writes: ["markPageConflict"],
+    writes: ["markPageConflict", "markMenuConflict"],
+    evidence: [
+      {
+        file: "cms-page-history",
+        title:
+          "keeps menu versions private and appends a restored draft only once",
+        proves: "menu conflict, transfer and restore receipt replay",
+      },
+    ],
     exercise: conflict,
   },
   {
@@ -985,8 +1039,8 @@ const matrix: Proof[] = [
   },
   {
     name: "Each cleanup pass respects current protection and the deletion ceiling",
-    reads: ["pageNeedsPruning", "readPageHistory"],
-    writes: ["prunePageVersions"],
+    reads: ["pageNeedsPruning", "readPageHistory", "readMenuHistory"],
+    writes: ["prunePageVersions", "pruneMenuVersions"],
     exercise: history,
     evidence: [
       {

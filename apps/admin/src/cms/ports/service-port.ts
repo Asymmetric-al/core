@@ -35,6 +35,9 @@ import {
 import { idOf } from "../tenancy/reference-id";
 import {
   markConflict,
+  menuHistoryRows,
+  pruneMenuHistory,
+  saveMenuSnapshot,
   needsPruning,
   pageHistoryRows,
   protectDraft,
@@ -52,7 +55,7 @@ import type { CmsActor } from "../access/tenant-context";
 import type { EditorCall } from "../editor-calls";
 import type { SitePageSubject } from "../publish-serializer";
 import type { SaveCheckedCollection } from "../stale-document";
-import type { PageScope } from "./page-history-port";
+import type { MenuScope, PageScope } from "./page-history-port";
 import type { PayloadDocument } from "./payload-doc-schema";
 import type {
   BasePayload,
@@ -1681,6 +1684,8 @@ export async function transferEditorLease(
     if (sealed.rows.length !== 1) {
       throw new APIError("The draft changed. Reload before taking over.", 409);
     }
+  } else if (document.collection === "navigation") {
+    await saveMenuSnapshot({ db }, actor, document.id, "taken_over");
   }
 
   const lease = leaseSchema.parse({
@@ -1752,6 +1757,28 @@ export async function recordPageCheckpoint(
   );
 }
 
+export async function markMenuConflict(
+  payload: PublishPayloadStore,
+  actor: CmsActor,
+  menuId: string,
+  savedAt: string,
+) {
+  const pool = readPayloadPgPool(payload);
+
+  if (pool) {
+    await pool.query(
+      `with locked as (
+      select id,site_id from cms.navigation where id=$1 and tenant=$2 and ($5::uuid is null or site_id=$5) for no key update
+    )
+    insert into cms.menu_checkpoints(tenant,site_id,menu_id,saved_at,actor,cause,snapshot)
+    select c.tenant,c.site_id,c.menu_id,c.saved_at,$3,'conflict',c.snapshot from cms.menu_checkpoints c
+    join locked n on n.id=c.menu_id and n.site_id=c.site_id
+    where c.tenant=$2 and c.locale='en' and c.saved_at=$4 limit 1 on conflict do nothing`,
+      [menuId, actor.tenantId, actor.userId, savedAt, actor.siteId ?? null],
+    );
+  }
+}
+
 export async function markPageConflict(
   payload: PublishPayloadStore,
   actor: CmsActor,
@@ -1786,6 +1813,43 @@ export async function prunePageVersions(
 
   if (pool) {
     await prunePageHistory(pool, scope, protectedVersions);
+  }
+}
+
+export async function recordMenuCheckpoint(
+  req: PayloadRequest,
+  actor: CmsActor,
+  menuId: string,
+  cause: "saved" | "restored" | "original" | "before_restore",
+) {
+  return await saveMenuSnapshot(
+    await saveTransaction(req),
+    actor,
+    menuId,
+    cause,
+  );
+}
+
+export async function readMenuHistory(
+  payload: PublishPayloadStore,
+  scope: MenuScope,
+  version?: string,
+) {
+  const pool = readPayloadPgPool(payload);
+
+  return pool ? await menuHistoryRows(pool, scope, version) : null;
+}
+
+export async function pruneMenuVersions(
+  payload: PublishPayloadStore,
+  scope: MenuScope,
+  protectedSaves: ReadonlySet<string>,
+) {
+  protectionCount.parse(protectedSaves.size);
+  const pool = readPayloadPgPool(payload);
+
+  if (pool) {
+    await pruneMenuHistory(pool, scope, protectedSaves);
   }
 }
 

@@ -63,6 +63,7 @@ import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
 import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
+import { MenuHistory } from "../../../pages/document/PageHistory";
 import { OtherEditingTab } from "./other-editing-tab";
 import { OldAddresses } from "./old-addresses";
 import {
@@ -994,7 +995,7 @@ function NativeDocumentFormBridge({
 
   const documentId = documentIdFromData(documentData);
 
-  const { setDisabled } = useForm();
+  const { disabled: formDisabled, setDisabled } = useForm();
 
   useLayoutEffect(() => {
     if (isCreateForm(id) && documentId && !processing) {
@@ -1022,7 +1023,7 @@ function NativeDocumentFormBridge({
     saveCheckedSlug,
     documentId,
     documentUpdatedAt,
-    saveCheckedSlug === "pages" ? documentData : null,
+    isPublishableCollection ? documentData : null,
   );
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
@@ -1163,6 +1164,27 @@ function NativeDocumentFormBridge({
           status={saveStatus}
         />
       ) : null}
+      {publishTarget &&
+      documentId &&
+      studioConfig.slug === "navigation" &&
+      !isCreateForm(id)
+        ? createPortal(
+            <MenuHistory
+              key={documentId}
+              id={documentId}
+              disabled={
+                formDisabled ||
+                modified ||
+                processing ||
+                backgroundProcessing ||
+                isLockedByAnother ||
+                Boolean(loadedSave?.conflict) ||
+                (saveStatus?.inFlight.size ?? 0) > 0
+              }
+            />,
+            publishTarget,
+          )
+        : null}
       {publishTarget &&
       publishDocKind &&
       publishDocId &&

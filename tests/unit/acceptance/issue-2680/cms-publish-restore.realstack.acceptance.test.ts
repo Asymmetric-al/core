@@ -166,6 +166,16 @@ async function liveReleaseId(
   return res.rows[0]?.release_id ?? null;
 }
 
+function readRowsForMenu(result: unknown): unknown[] {
+  const entries: unknown = readColumn(result, "entries");
+
+  if (!Array.isArray(entries)) {
+    throw new TypeError("Expected menu history");
+  }
+
+  return entries;
+}
+
 describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS live-head delete refusal (real stack)", () => {
   it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
     expect(ADMIN_URL).not.toBe("");
@@ -961,6 +971,62 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           slug: readText(livePageB.slug),
         },
       });
+
+      const menuRelease = async () =>
+        await s.admin.query(
+          `select h.release_id,h.head_revision,to_jsonb(r) as release from public.site_release_heads h join public.site_releases r on h.release_id=r.id
+         where h.tenant_id=$1 and h.site_id=$2 and h.doc_kind='navigation' and h.doc_id=$3 and h.status='live'`,
+          [A, SITE_A, liveNavA.id],
+        );
+
+      const publicMenu = await menuRelease();
+      expect(publicMenu.rows).toHaveLength(1);
+
+      const privateMenu = async (data: Record<string, string>, time: string) =>
+        await s.restAs(
+          publisherA,
+          "PATCH",
+          `/web-studio/api/navigation/${liveNavA.id}?depth=0`,
+          data,
+          {
+            extraCookie: "sb-test-user=pub-a",
+            headers: {
+              "x-asym-web-studio-loaded-at": time,
+              "x-asym-web-studio-save-key": randomUUID(),
+            },
+          },
+        );
+
+      const draft = await privateMenu(
+        { label: "Private menu" },
+        readText(liveNavA.updatedAt),
+      );
+
+      expect(draft.status).toBe(200);
+
+      const history = await s.restAs(
+        publisherA,
+        "GET",
+        `/web-studio/api/web-studio/menu-history?menu=${liveNavA.id}`,
+        undefined,
+        { extraCookie: "sb-test-user=pub-a" },
+      );
+
+      expect(history.status).toBe(200);
+
+      const earlier = readText(
+        readColumn(readRowsForMenu(history.json)[1], "id"),
+      );
+
+      expect(readColumn(readRowsForMenu(history.json)[1], "live")).toBe(true);
+
+      const restoredMenu = await privateMenu(
+        { restoreVersion: earlier },
+        readText(readColumn(draft.json, "doc", "updatedAt")),
+      );
+
+      expect(restoredMenu.status).toBe(200);
+      expect((await menuRelease()).rows).toEqual(publicMenu.rows);
 
       const reqPubA = () =>
         s.reqFor(publisherA, new Headers({ cookie: "sb-test-user=pub-a" }));

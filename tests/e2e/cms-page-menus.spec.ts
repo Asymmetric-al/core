@@ -527,6 +527,18 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     const direct = await page.context().newPage();
 
     const addFromPage = async (menu: string, name: string) => {
+      const checked = direct.waitForResponse((response) => {
+        const url = new URL(response.url());
+
+        return (
+          url.pathname.endsWith("/payload-locked-documents") &&
+          url.searchParams.get("where[document.value][equals]") === menu &&
+          response.request().method() === "GET"
+        );
+      });
+
+      await direct.goto(menuAddress(menu));
+      await (await checked).finished();
       await page.goto(pageAddress(letters));
       await firstChange(page, menu, () =>
         action(page, `Add to a menu — ${name}`).press("Enter"),
@@ -535,7 +547,6 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     };
 
     const renameInMenu = async (menu: string, from: string, to: string) => {
-      await direct.goto(menuAddress(menu));
       await firstChange(direct, menu, () => label(row(direct, from)).fill(to));
       await expect(label(row(direct, to))).toBeVisible();
     };
@@ -560,6 +571,30 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
       await expect(
         second.getByText("Your changes are not being saved"),
       ).toBeVisible();
+      await button(second, "Compare changes").press("Enter");
+
+      const comparison = second.getByRole("dialog", {
+        name: "Compare changes",
+      });
+
+      for (const heading of [
+        "Started from",
+        "Current draft",
+        "Your unsaved work",
+      ]) {
+        await expect(
+          comparison.getByRole("heading", { name: heading }),
+        ).toBeVisible();
+      }
+
+      await second
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"]);
+      await button(comparison, "Copy Your unsaved work").press("Enter");
+      await expect
+        .poll(() => second.evaluate(() => navigator.clipboard.readText()))
+        .toContain(order === "page first" ? "Start" : title);
+      await second.keyboard.press("Escape");
       expect(await storedMenuItems(menu)).toEqual(winner);
       await expect(
         label(row(second, order === "page first" ? "Start" : title)),
@@ -604,6 +639,21 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     await expect(label(row(direct, "Our letters"))).toBeVisible();
     await expect(label(row(direct, "Begin"))).toHaveCount(0);
     expect(await storedMenuItems(footer)).toEqual(saved);
+    await button(direct, "Menu history").press("Enter");
+    const history = direct.getByRole("dialog", { name: "Menu history" });
+    await history
+      .getByRole("button", { name: /^Compare / })
+      .first()
+      .press("Enter");
+    const comparison = direct.getByRole("dialog", { name: "Compare versions" });
+    await expect(comparison).toContainText(title);
+    await expect(comparison).toContainText("Our letters");
+    await button(comparison, "Restore as a new draft").press("Enter");
+    const restored = direct.waitForResponse(isMenuSave(footer));
+    await button(direct, "Confirm").press("Enter");
+    expect((await restored).status()).toBe(200);
+    await expect(label(row(direct, title))).toBeVisible();
+    await expect(label(row(direct, "Our letters"))).toHaveCount(0);
     await direct.close();
   });
 });

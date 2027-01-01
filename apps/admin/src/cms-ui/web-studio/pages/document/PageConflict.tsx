@@ -27,9 +27,13 @@ import {
   ReferenceGuide,
 } from "./page-comparison";
 
-function ConflictColumns({ id }: { id: string }) {
+type Draft = { id: string; collection: "pages" | "navigation" };
+
+function ConflictColumns({ id, collection }: Draft) {
+  const menu = collection === "navigation";
+
   const [local] = useState(() => {
-    const key = loadedSaveKey("pages", id);
+    const key = loadedSaveKey(collection, id);
     const loaded = readLoadedSave(key);
     const saved = readSavedForm(key, { updatedAt: loaded?.loadedAt });
 
@@ -44,14 +48,14 @@ function ConflictColumns({ id }: { id: string }) {
   });
 
   const current = useQuery({
-    queryKey: ["web-studio", "page-conflict", id],
+    queryKey: ["web-studio", "page-conflict", menu, id],
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     queryFn: async ({ signal }) => {
       const response = await fetch(
-        `${WEB_STUDIO_API_PATH}/web-studio/page-history?page=${id}`,
+        `${WEB_STUDIO_API_PATH}/web-studio/${menu ? "menu-history?menu" : "page-history?page"}=${id}`,
         { signal, cache: "no-store" },
       );
 
@@ -67,7 +71,12 @@ function ConflictColumns({ id }: { id: string }) {
     },
   });
 
-  const text = usePageComparison(local.original, current.data, local.unsaved);
+  const text = usePageComparison(
+    local.original,
+    current.data,
+    local.unsaved,
+    menu,
+  );
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-3">
@@ -83,8 +92,8 @@ function ConflictColumns({ id }: { id: string }) {
   );
 }
 
-export function PageConflict({ id }: { id: string }) {
-  if (!readForm(loadedSaveKey("pages", id))) {
+export function PageConflict({ id, collection }: Draft) {
+  if (!readForm(loadedSaveKey(collection, id))) {
     return null;
   }
 
@@ -105,7 +114,7 @@ export function PageConflict({ id }: { id: string }) {
             be saved automatically.
           </DialogDescription>
         </DialogHeader>
-        <ConflictColumns id={id} />
+        <ConflictColumns id={id} collection={collection} />
       </DialogContent>
     </Dialog>
   );

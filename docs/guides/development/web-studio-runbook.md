@@ -584,6 +584,29 @@ its questions, choose another picture or remove the section again.
 | `verify:data-boundary` fails                              | Direct `@asym/database` import in `app/api`                                                                                                       |
 | Nested `<html>` / hydration warning                       | `(payload)/layout.tsx` must embed public `RootProviders` with `getRootLayoutData`; do not use Payload `RootLayout` under the admin root layout    |
 
+### Recover a page or menu
+
+Choose **Compare changes** after a conflicting save. Check **Started from**,
+**Current draft** and **Your unsaved work**. Copy what you want to keep before
+you reload. Only this tab has the unsaved text. **Take over editing** saves a
+checkpoint of the acknowledged draft and transfers editing in one transaction,
+including when you switch tabs.
+
+Open **Menu history** on a saved menu or the versions list on a page. Compare
+the earlier version with the current draft, then choose **Restore as a new
+draft**. Save local edits first. Restore repeats validation and keeps the
+previous draft in history. Visitors see the same live release until you publish.
+
+Apply the additive Payload migration `20270101_093732_menu_history` before
+deploying the menu editor. Existing menus acquire their first checkpoint when
+edited or taken over. Older servers do not record these checkpoints. Roll
+forward if any exist. The down migration refuses to discard them.
+
+After a save, cleanup can trim more than 120 ordinary versions back to 100
+in bounded batches. It keeps the current draft, live and recently published
+sources and recent conflict and takeover checkpoints. If membership or
+publication information is unavailable, cleanup waits for a later save.
+
 ### Did my page get saved?
 
 If Web Studio could not confirm a new page or menu, keep the same form open

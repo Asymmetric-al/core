@@ -164,14 +164,14 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
   });
 
-  it("include Core's nineteen custom endpoints (create from template, media register/remove/answers, publish/publish result/withdraw/heads/page branch/page order/page publication, old addresses, address targets, repairs, sites, menu placements, folders read/command and page history), and no upload, orderable or global endpoint", () => {
+  it("include Core's custom endpoints (create from template, media register/remove/answers, publish/publish result/withdraw/heads/page branch/page order/page publication, old addresses, address targets, repairs, sites, menu placements, folders read/command and page and menu history), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf-8",
     );
 
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*pictureEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioAddressesEndpoint,\s*webStudioAddressTargetsEndpoint,\s*webStudioRepairEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPrepareBranchEndpoint,\s*webStudioPageOrderEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*webStudioMenuPlacementsEndpoint,\s*webStudioFoldersReadEndpoint,\s*webStudioFoldersCommandEndpoint,\s*pageHistoryEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*pictureEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioAddressesEndpoint,\s*webStudioAddressTargetsEndpoint,\s*webStudioRepairEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPrepareBranchEndpoint,\s*webStudioPageOrderEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*webStudioMenuPlacementsEndpoint,\s*webStudioFoldersReadEndpoint,\s*webStudioFoldersCommandEndpoint,\s*pageHistoryEndpoint,\s*menuHistoryEndpoint,\s*\]/,
     );
 
     const media = readFileSync(
@@ -248,6 +248,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
 
     expect(history).toContain('path: "/web-studio/page-history"');
+    expect(history).toContain('path: "/web-studio/menu-history"');
     expect(config).not.toMatch(/\bglobals:/);
 
     const collections = readFileSync(

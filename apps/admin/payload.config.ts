@@ -33,7 +33,10 @@ import {
 } from "./src/cms/payload-database-config";
 import { resolvePayloadEmailAdapter } from "./src/cms/payload-runtime-integrations";
 import { keepOneConnectionForReads } from "./src/cms/payload-save-queue";
-import { pageHistoryEndpoint } from "./src/cms/page-history-endpoint";
+import {
+  pageHistoryEndpoint,
+  menuHistoryEndpoint,
+} from "./src/cms/page-history-endpoint";
 import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
 import { webStudioPageOrderEndpoint } from "./src/cms/page-order-endpoint";
@@ -172,6 +175,7 @@ export default buildConfig({
     webStudioFoldersReadEndpoint,
     webStudioFoldersCommandEndpoint,
     pageHistoryEndpoint,
+    menuHistoryEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered

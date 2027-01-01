@@ -1,5 +1,6 @@
 import {
   readPageReleases,
+  readMenuReleases,
   readHistoryStaff,
 } from "@asym/api/cms/publish/page-history";
 import { NotFound } from "payload";
@@ -7,11 +8,12 @@ import { z } from "zod";
 
 import {
   actorFindOne,
+  actorPreviewMenu,
   actorHistoryVersion,
   requireEditingActor,
 } from "./ports/actor-port";
 import { historyNameInSentence } from "./page-history-name";
-import { readPageHistory } from "./ports/service-port";
+import { readPageHistory, readMenuHistory } from "./ports/service-port";
 import { openCoreSession } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
@@ -19,7 +21,10 @@ import type { Endpoint } from "payload";
 
 type Row = NonNullable<Awaited<ReturnType<typeof readPageHistory>>>[number];
 
-function reason(row: Row, name: (id: string) => string) {
+function reason(
+  row: Pick<Row, "before_restore" | "takeover" | "conflict" | "restored">,
+  name: (id: string) => string,
+) {
   if (row.before_restore) {
     return "Before an older version was restored";
   }
@@ -126,6 +131,77 @@ export const pageHistoryEndpoint: Endpoint = {
       {
         headers: { "Cache-Control": "private, no-store" },
       },
+    );
+  },
+};
+
+const menuQuery = z.object({ menu: z.guid(), version: z.guid().optional() });
+
+export const menuHistoryEndpoint: Endpoint = {
+  path: "/web-studio/menu-history",
+  method: "get",
+  handler: async (req) => {
+    const actor = requireEditingActor(req);
+    const input = menuQuery.safeParse(req.query);
+
+    if (!input.success) {
+      throw new NotFound(req.t);
+    }
+
+    const { menu: menuId, version } = input.data;
+    const current = await actorPreviewMenu(req, menuId);
+    const siteId = idOf(current?.site);
+
+    if (!current || !siteId) {
+      throw new NotFound(req.t);
+    }
+
+    const scope = { tenantId: actor.tenantId, siteId, menuId };
+    const session = await openCoreSession(req);
+
+    const [rows, releases, staff] = await Promise.all([
+      readMenuHistory(req.payload, scope, version),
+      session && readMenuReleases(session.client, scope).catch(() => null),
+      session &&
+        readHistoryStaff(session.client, scope.tenantId).catch(() => null),
+    ]);
+
+    const selected = rows?.find((row) => row.id === version)?.selected ?? null;
+
+    if (!rows || (version && !selected)) {
+      throw new NotFound(req.t);
+    }
+
+    const name = (id: string) => {
+      if (id === actor.userId) {
+        return "You";
+      }
+
+      return staff ? (staff.get(id) ?? "A former colleague") : "A colleague";
+    };
+
+    const entries = rows.map((row) => {
+      const savedAt = row.saved.toISOString();
+
+      const labels = releases?.labelsFor(savedAt, row.saved) ?? {
+        published: false,
+        live: false,
+      };
+
+      return {
+        id: row.id,
+        title: row.title,
+        savedAt,
+        cause: reason(row, name),
+        by: row.author ? name(row.author) : null,
+        current: current.updatedAt === savedAt,
+        ...labels,
+      };
+    });
+
+    return Response.json(
+      { current, entries, selected, publicationKnown: releases !== null },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   },
 };

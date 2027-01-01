@@ -1,5 +1,6 @@
 "use client";
 
+import { MENU_NAMES, SITE_DESTINATIONS } from "@asym/lib/cms/public-menu";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
@@ -321,10 +322,85 @@ export function comparePages(
   };
 }
 
+function menuLink(item: JsonBodyObject, identify: Identify) {
+  const destination = SITE_DESTINATIONS.find(
+    (choice) => choice.value === item.sitePath,
+  );
+
+  return [
+    isString(item.label) && item.label,
+    item.kind === "group" && "Group",
+    idOf(item.page) !== null && identify("Page", item.page),
+    destination?.label ?? (isString(item.sitePath) && item.sitePath),
+    isString(item.href) && item.href,
+    item.openInNewTab === true && "Opens in a new tab",
+    item.prominent === true && "Button",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function compareMenus(
+  base: PageInput,
+  current: PageInput,
+  unsaved?: PageInput,
+) {
+  const references = new Map<string, Map<string, number>>();
+  const identify = identifyReferences(references);
+
+  function describeMenu(input: PageInput) {
+    const menu = pageValue.safeParse(input).data;
+
+    if (!menu) {
+      return null;
+    }
+
+    const items = isJsonBodyArray(menu.items)
+      ? menu.items.filter(isJsonBodyRecord)
+      : [];
+
+    const purpose =
+      menu.purpose === "primary" || menu.purpose === "footer"
+        ? MENU_NAMES[menu.purpose]
+        : null;
+
+    return [
+      isString(menu.label) && menu.label,
+      purpose,
+      ...items.map((item, index) => {
+        const links = isJsonBodyArray(item.links)
+          ? item.links.filter(isJsonBodyRecord)
+          : [];
+
+        return [
+          `${index + 1}. ${menuLink(item, identify)}`,
+          ...links.map(
+            (link, n) => `  ${index + 1}.${n + 1}. ${menuLink(link, identify)}`,
+          ),
+        ].join("\n");
+      }),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
+  const original = describeMenu(base);
+  const local = describeMenu(unsaved);
+  const remote = describeMenu(current);
+
+  return {
+    original,
+    local,
+    current: remote,
+    hasReferences: references.size > 0,
+  };
+}
+
 export function usePageComparison(
   base: PageInput,
   current: PageInput,
   unsaved?: PageInput,
+  menu = false,
 ) {
   const needsTitle = comparisonParents([base, current, unsaved]).some(
     ({ id, title }) => id !== undefined && !title,
@@ -333,7 +409,9 @@ export function usePageComparison(
   const site = documentReferenceId.parse(current?.site ?? base?.site);
   const pages = useSitePages(needsTitle ? site : null);
 
-  return comparePages(base, current, unsaved, pages.data);
+  return menu
+    ? compareMenus(base, current, unsaved)
+    : comparePages(base, current, unsaved, pages.data);
 }
 
 export function ReferenceGuide() {

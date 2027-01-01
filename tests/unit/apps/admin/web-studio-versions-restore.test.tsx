@@ -698,3 +698,101 @@ test("sends the reviewed draft and the tab's new generation only after takeover 
     session,
   );
 });
+
+function menuAnswers() {
+  network.session = (pathname) =>
+    pathname.endsWith("/menu-history")
+      ? Response.json({
+          entries: [
+            {
+              id: VERSION,
+              title: "Old menu",
+              cause: "Saved",
+              by: "You",
+              savedAt: OLDER,
+              published: true,
+              live: true,
+              current: false,
+            },
+          ],
+          current: {
+            label: "Menu today",
+            updatedAt: OPENED,
+            items: [{ label: "Home", sitePath: "/" }],
+          },
+          selected: {
+            label: "Old menu",
+            items: [
+              {
+                kind: "group",
+                label: "Learn",
+                links: [
+                  {
+                    label: "About",
+                    href: "https://harbor.example/about",
+                    openInNewTab: true,
+                  },
+                ],
+              },
+            ],
+          },
+          publicationKnown: true,
+        })
+      : null;
+}
+
+test("opens menu history, compares ordered links and restores through one checked save", async () => {
+  menuAnswers();
+  await openStudioEditor({ collection: "navigation" });
+  fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
+  await pass(100);
+  expect(
+    screen.getByText(/https:\/\/harbor.example\/about/).textContent,
+  ).toContain("Learn");
+  expect(screen.getByText(/Menu today/).textContent).toContain("Home");
+  network.answers.push(failed(409));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Restore as a new draft" }),
+  );
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await pass(300);
+  expect(network.saves).toHaveLength(1);
+  expect(sent("loaded-at")).toEqual([OPENED]);
+  expect(sent("save-key")[0]).toBeTruthy();
+  expect(network.saves[0]?.bytes).toBe(
+    JSON.stringify({ restoreVersion: VERSION }),
+  );
+  expect(screen.getByText(/The draft has changed/)).toBeTruthy();
+});
+
+test("keeps the three menu drafts separate for copying after a refused save", async () => {
+  menuAnswers();
+  await openStudioEditor({
+    collection: "navigation",
+    pageData: { values: { label: "Initial menu" } },
+  });
+  act(() =>
+    refuseLoadedSave(loadedSaveKey("navigation", DOC), {
+      ...stale,
+      collection: "navigation",
+    }),
+  );
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+  await pass(100);
+
+  for (const heading of [
+    "Started from",
+    "Current draft",
+    "Your unsaved work",
+  ]) {
+    expect(screen.getByText(heading)).toBeTruthy();
+  }
+
+  expect(screen.getByText(/Menu today/)).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /^Copy/ })).toHaveLength(3);
+  expect(network.saves).toHaveLength(0);
+});

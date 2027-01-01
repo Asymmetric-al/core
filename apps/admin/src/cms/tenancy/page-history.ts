@@ -6,6 +6,7 @@ import { readEditingActor } from "../access/tenant-context";
 import {
   isServicePortRequest,
   markPageConflict,
+  markMenuConflict,
   pageNeedsPruning,
   prunePageVersions,
   recordPageCheckpoint,
@@ -78,7 +79,7 @@ export const checkpointPage: CollectionAfterChangeHook<{
 const stalePage = z.object({
   data: z.object({
     code: z.literal("stale_document"),
-    collection: z.literal("pages"),
+    collection: z.enum(["pages", "navigation"]),
     id: z.guid(),
     savedAt: z.iso.datetime(),
     loadedAt: z.iso.datetime().nullable(),
@@ -98,7 +99,12 @@ export const checkpointConflict: CollectionAfterErrorHook = async ({
     if (actor) {
       const { id, savedAt } = parsed.data.data;
 
-      await markPageConflict(req.payload, actor, id, savedAt).catch(() => {
+      const mark =
+        parsed.data.data.collection === "navigation"
+          ? markMenuConflict
+          : markPageConflict;
+
+      await mark(req.payload, actor, id, savedAt).catch(() => {
         req.payload.logger.warn("Could not mark the draft for comparison.");
       });
     }

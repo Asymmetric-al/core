@@ -194,3 +194,111 @@ export async function pageHistoryRows(pool: PgQueryPool, scope: PageScope) {
 
   return historyRows.parse(rows);
 }
+
+export type MenuScope = { tenantId: string; siteId: string; menuId: string };
+
+export async function saveMenuSnapshot(
+  { db }: WriteSession,
+  actor: CmsActor,
+  menuId: string,
+  cause: "saved" | "restored" | "before_restore" | "taken_over" | "original",
+) {
+  const result = await db.execute(sql`
+    with current as (
+      select n.id,n.tenant,n.site_id,n.updated_at,n.label,n.purpose from cms.navigation n
+      where n.id=${menuId} and n.tenant=${actor.tenantId}
+    ), inserted as (
+      insert into cms.menu_checkpoints (tenant,site_id,menu_id,saved_at,actor,cause,snapshot)
+      select n.tenant,n.site_id,n.id,n.updated_at,${cause === "original" ? null : actor.userId},${cause === "original" ? "saved" : cause},
+        jsonb_build_object('label',n.label,'purpose',n.purpose,'items',coalesce((
+          select jsonb_agg(jsonb_build_object('id',i.id,'kind',i.kind,'label',i.label,'prominent',i.prominent,
+            'page',i.page_id,'sitePath',i.site_path,'href',i.href,'openInNewTab',i.open_in_new_tab,
+            'links',coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'label',l.label,'page',l.page_id,
+              'sitePath',l.site_path,'href',l.href,'openInNewTab',l.open_in_new_tab) order by l._order)
+              from cms.navigation_items_links l where l._parent_id=i.id),'[]'::jsonb)) order by i._order)
+          from cms.navigation_items i where i._parent_id=n.id),'[]'::jsonb))
+      from current n where not ${cause === "original"} or not exists (
+        select from cms.menu_checkpoints c where c.menu_id=n.id and c.saved_at=n.updated_at
+      )
+      on conflict do nothing
+    )
+    select site_id as site,exists(
+      select from cms.menu_checkpoints c where c.menu_id=current.id offset ${SERVICE_LIMITS.pruneThreshold}
+    ) as cleanup from current`);
+
+  return z
+    .tuple([z.object({ site: z.guid(), cleanup: z.boolean() })])
+    .parse(result.rows)[0];
+}
+
+const menuRows = z.array(
+  z.object({
+    id: z.guid(),
+    saved: z.date(),
+    title: z.string(),
+    author: z.guid().nullable(),
+    takeover: z.guid().nullable(),
+    before_restore: z.boolean(),
+    restored: z.boolean(),
+    conflict: z.boolean(),
+    selected: z
+      .object({
+        label: z.string(),
+        purpose: z.string(),
+        items: z.array(z.json()),
+      })
+      .nullable(),
+  }),
+);
+
+export async function menuHistoryRows(
+  pool: PgQueryPool,
+  scope: MenuScope,
+  version?: string,
+) {
+  const { rows } = await pool.query(
+    `select (array_agg(id order by cause in ('saved','restored') desc,created_at,id))[1] as id,
+      saved_at as saved,max(snapshot->>'label') as title,
+      max(actor::text) filter(where cause in ('saved','restored')) as author,
+      max(actor::text) filter(where cause='taken_over') as takeover,
+      bool_or(cause='before_restore') as before_restore,bool_or(cause='restored') as restored,
+      bool_or(cause='conflict') as conflict,
+      (jsonb_agg(snapshot) filter(where id=$4))[0] as selected
+    from cms.menu_checkpoints where menu_id=$1 and tenant=$2 and site_id=$3 and locale='en'
+    group by saved_at order by saved_at desc`,
+    [scope.menuId, scope.tenantId, scope.siteId, version ?? null],
+  );
+
+  return menuRows.parse(rows);
+}
+
+export async function pruneMenuHistory(
+  pool: PgQueryPool,
+  scope: MenuScope,
+  protectedSaves: ReadonlySet<string>,
+) {
+  await pool.query(
+    `with ordinary as (
+    select c.saved_at from cms.menu_checkpoints c
+    join cms.navigation n on n.id=c.menu_id and n.site_id=c.site_id and n.tenant=c.tenant
+    where c.menu_id=$1 and c.tenant=$2 and c.site_id=$3 and c.locale='en' and c.saved_at<n.updated_at
+      and not (c.saved_at = any(array(select jsonb_array_elements_text($4::jsonb)::timestamptz)))
+    group by c.saved_at having not bool_or(c.cause in ('taken_over','conflict') and c.created_at>=now()-make_interval(days=>$5))
+  ), discard as (
+    select saved_at from ordinary where exists(select from ordinary offset $6)
+    order by saved_at desc offset $7 limit $8
+  )
+  delete from cms.menu_checkpoints c using discard d where c.menu_id=$1 and c.tenant=$2 and c.site_id=$3
+    and c.locale='en' and c.saved_at=d.saved_at`,
+    [
+      scope.menuId,
+      scope.tenantId,
+      scope.siteId,
+      JSON.stringify([...protectedSaves]),
+      pruningLimit.parse(budgetLimit("history.checkpointDays")),
+      pruningLimit.parse(SERVICE_LIMITS.pruneThreshold),
+      pruningLimit.parse(SERVICE_LIMITS.keepVersions),
+      pruningLimit.parse(SERVICE_LIMITS.pruneVersions),
+    ],
+  );
+}

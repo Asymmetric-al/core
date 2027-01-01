@@ -1023,7 +1023,7 @@ async function runChecks(options) {
            AND relkind IN ('r', 'p')) AS tables,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
            AND relkind IN ('r', 'p')
-           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass, 'cms.library_folder_audit'::regclass, 'cms.page_checkpoints'::regclass, 'cms.publish_capacity_audit'::regclass)
+           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass, 'cms.library_folder_audit'::regclass, 'cms.page_checkpoints'::regclass, 'cms.menu_checkpoints'::regclass, 'cms.publish_capacity_audit'::regclass)
            AND has_table_privilege('cms_runtime', oid, 'SELECT')
            AND has_table_privilege('cms_runtime', oid, 'INSERT')
            AND has_table_privilege('cms_runtime', oid, 'UPDATE')
@@ -1039,7 +1039,11 @@ async function runChecks(options) {
         (has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'SELECT')
           AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'INSERT')
           AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'DELETE')
-          AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'UPDATE')) AS checkpoint_grants,
+          AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'UPDATE')
+          AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'SELECT')
+          AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'INSERT')
+          AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'UPDATE')) AS checkpoint_grants,
         (has_table_privilege('cms_runtime', 'cms.publish_capacity_audit', 'INSERT')
           AND NOT has_table_privilege('cms_runtime', 'cms.publish_capacity_audit', 'SELECT, UPDATE, DELETE')) AS publish_capacity_grants,
         has_table_privilege('cms_runtime', 'cms.payload_migrations', 'SELECT') AS ledger_select,

@@ -29,17 +29,19 @@ async function readCompletePages<T>(
 const releaseRows = z.array(
   z.object({
     id: z.guid(),
-    doc_version_id: z.guid(),
+    doc_version_id: z.guid().nullable(),
     doc_updated_at: z.iso.datetime({ offset: true }).nullable(),
     published_at: z.iso.datetime({ offset: true }),
   }),
 );
 
-export async function readPageReleases(
+async function readReleases(
   client: PublishReadClient,
-  scope: Scope,
+  scope: Scope | { tenantId: string; siteId: string; menuId: string },
 ) {
-  const { tenantId, siteId, pageId } = scope;
+  const { tenantId, siteId } = scope;
+  const kind = "menuId" in scope ? "navigation" : "page";
+  const idOfDocument = "menuId" in scope ? scope.menuId : scope.pageId;
 
   const [head, releases] = await Promise.all([
     client
@@ -47,8 +49,8 @@ export async function readPageReleases(
       .select("release_id")
       .eq("tenant_id", tenantId)
       .eq("site_id", siteId)
-      .eq("doc_kind", "page")
-      .eq("doc_id", pageId)
+      .eq("doc_kind", kind)
+      .eq("doc_id", idOfDocument)
       .eq("locale", "en")
       .eq("status", "live")
       .maybeSingle(),
@@ -58,8 +60,8 @@ export async function readPageReleases(
         .select("id, doc_version_id, doc_updated_at, published_at")
         .eq("tenant_id", tenantId)
         .eq("site_id", siteId)
-        .eq("doc_kind", "page")
-        .eq("doc_id", pageId)
+        .eq("doc_kind", kind)
+        .eq("doc_id", idOfDocument)
         .eq("locale", "en")
         .order("id")
         .range(from, to),
@@ -86,7 +88,15 @@ export async function readPageReleases(
   let live: { id: string; savedAt: number } | null = null;
 
   for (const row of parsed.data) {
-    const id = row.doc_version_id;
+    const id =
+      kind === "page"
+        ? row.doc_version_id
+        : row.doc_updated_at && new Date(row.doc_updated_at).toISOString();
+
+    if (!id) {
+      return null;
+    }
+
     const savedAt = Date.parse(row.doc_updated_at ?? row.published_at);
     const previous = publishedThrough.get(id);
 
@@ -115,6 +125,20 @@ export async function readPageReleases(
   }
 
   return { labelsFor, protectedVersions };
+}
+
+export async function readPageReleases(
+  client: PublishReadClient,
+  scope: Scope,
+) {
+  return await readReleases(client, scope);
+}
+
+export async function readMenuReleases(
+  client: PublishReadClient,
+  scope: { tenantId: string; siteId: string; menuId: string },
+) {
+  return await readReleases(client, scope);
 }
 
 const staffRows = z.array(

@@ -63,7 +63,7 @@ const entry = z.object({
 
 const historyAnswer = z.object({
   entries: z.array(entry),
-  current: z.looseObject({ updatedAt: z.iso.datetime(), title: z.string() }),
+  current: z.looseObject({ updatedAt: z.iso.datetime() }),
   selected: z.record(z.string(), z.unknown()).nullable(),
   publicationKnown: z.boolean(),
 });
@@ -112,6 +112,7 @@ const refusal = z.object({
 
 async function restoreProblem(
   response: Response,
+  menu: boolean,
   unconfirmed: boolean,
   busy: boolean,
 ) {
@@ -136,7 +137,9 @@ async function restoreProblem(
   }
 
   if (response.status === 423) {
-    return "Someone else is editing this page. Wait until they finish, then try again.";
+    return menu
+      ? "Someone else is editing this menu. Wait until they finish, then try again."
+      : "Someone else is editing this page. Wait until they finish, then try again.";
   }
 
   if (response.status === 409) {
@@ -162,7 +165,11 @@ function RestoreDraft({
   id,
   version,
   savedAt,
+  menu,
+  disabled,
 }: {
+  menu: boolean;
+  disabled: boolean;
   id: string;
   version: string;
   savedAt: string;
@@ -171,7 +178,7 @@ function RestoreDraft({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [changed, setChanged] = useState(false);
-  const key = loadedSaveKey("pages", id);
+  const key = loadedSaveKey(menu ? "navigation" : "pages", id);
   const openRefusal = useWebStudioRefusalNotice();
   const status = useSaveStatus(key);
 
@@ -193,10 +200,16 @@ function RestoreDraft({
     setError("");
 
     try {
-      const response = await fetch(
-        `${WEB_STUDIO_API_PATH}/pages/versions/${version}?draft=true`,
-        { method: "POST" },
-      );
+      const response = menu
+        ? await fetch(`${WEB_STUDIO_API_PATH}/navigation/${id}?depth=0`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ restoreVersion: version }),
+          })
+        : await fetch(
+            `${WEB_STUDIO_API_PATH}/pages/versions/${version}?draft=true`,
+            { method: "POST" },
+          );
 
       if (!response.ok) {
         const result = readSaveStatus(key);
@@ -211,6 +224,7 @@ function RestoreDraft({
           setError(
             await restoreProblem(
               response,
+              menu,
               Boolean(result?.hasUnconfirmedSave),
               result?.outcome.kind === "retrying",
             ),
@@ -220,7 +234,11 @@ function RestoreDraft({
         return;
       }
 
-      loadDocument(documentUrl(id), { replace: true });
+      if (menu) {
+        reloadWebStudioDocument();
+      } else {
+        loadDocument(documentUrl(id), { replace: true });
+      }
     } catch {
       setError(
         saveAdvice({
@@ -240,7 +258,11 @@ function RestoreDraft({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger
           render={
-            <Button disabled={saving} focusableWhenDisabled>
+            <Button
+              type="button"
+              disabled={saving || disabled}
+              focusableWhenDisabled
+            >
               {saving ? "Restoring…" : "Restore as a new draft"}
             </Button>
           }
@@ -249,8 +271,9 @@ function RestoreDraft({
           <DialogHeader>
             <DialogTitle>Restore as a new draft?</DialogTitle>
             <DialogDescription>
-              The page address stays the same. Your current draft stays in
-              history. Visitors won’t see a change until you publish.
+              {menu ? null : "The page address stays the same. "}Your current
+              draft stays in history. Visitors won’t see a change until you
+              publish.
             </DialogDescription>
           </DialogHeader>
           {changed ? (
@@ -268,7 +291,10 @@ function RestoreDraft({
                 Reload and compare
               </Button>
             ) : (
-              <Button onClick={() => runDetached(restore())} disabled={saving}>
+              <Button
+                onClick={() => runDetached(restore())}
+                disabled={saving || disabled}
+              >
                 Confirm
               </Button>
             )}
@@ -291,22 +317,35 @@ function RestoreDraft({
   );
 }
 
-function History({ id, version }: { id: string; version: string | undefined }) {
+function History({
+  id,
+  version,
+  select,
+  disabled = false,
+}: {
+  id: string;
+  version: string | undefined;
+  select?: (id?: string) => void;
+  disabled?: boolean;
+}) {
+  const menu = Boolean(select);
+  const endpoint = menu ? "menu-history" : "page-history";
+
   const query = useQuery({
-    queryKey: ["web-studio", "page-history", id, version],
+    queryKey: ["web-studio", endpoint, id, version, menu],
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ page: id });
+      const params = new URLSearchParams(menu ? { menu: id } : { page: id });
 
       if (version) {
         params.set("version", version);
       }
 
       const response = await fetch(
-        `${WEB_STUDIO_API_PATH}/web-studio/page-history?${params}`,
+        `${WEB_STUDIO_API_PATH}/web-studio/${endpoint}?${params}`,
         { signal, cache: "no-store" },
       );
 
@@ -321,16 +360,20 @@ function History({ id, version }: { id: string; version: string | undefined }) {
   const text = usePageComparison(
     query.data?.selected,
     version ? query.data?.current : null,
+    undefined,
+    menu,
   );
 
   if (query.isPending) {
-    return <p role="status">Loading page history…</p>;
+    return <p role="status">Loading {menu ? "menu" : "page"} history…</p>;
   }
 
   if (!query.data) {
     return (
       <div className="grid justify-items-start gap-3">
-        <p role="alert">We couldn’t open this page’s history.</p>
+        <p role="alert">
+          We couldn’t open this {menu ? "menu’s" : "page’s"} history.
+        </p>
         <Button variant="outline" onClick={() => runDetached(query.refetch())}>
           Try again
         </Button>
@@ -345,10 +388,26 @@ function History({ id, version }: { id: string; version: string | undefined }) {
   if (version && selected && chosen) {
     return (
       <>
-        <Link className="w-fit text-sm underline underline-offset-4" href={url}>
-          All versions
-        </Link>
-        <h1 className="text-2xl font-semibold">Compare versions</h1>
+        {select ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-fit"
+            onClick={() => select()}
+          >
+            All versions
+          </Button>
+        ) : (
+          <Link
+            className="w-fit text-sm underline underline-offset-4"
+            href={url}
+          >
+            All versions
+          </Link>
+        )}
+        {menu ? null : (
+          <h1 className="text-2xl font-semibold">Compare versions</h1>
+        )}
         <SavedEntry item={chosen} />
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           {text.hasReferences ? <ReferenceGuide /> : null}
@@ -357,6 +416,8 @@ function History({ id, version }: { id: string; version: string | undefined }) {
         </div>
         {chosen.current ? null : (
           <RestoreDraft
+            menu={menu}
+            disabled={disabled}
             key={version}
             id={id}
             version={version}
@@ -369,7 +430,7 @@ function History({ id, version }: { id: string; version: string | undefined }) {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Page history</h1>
+      {menu ? null : <h1 className="text-2xl font-semibold">Page history</h1>}
       {publicationKnown ? null : (
         <p className="text-sm text-muted-foreground">
           Publication details are unavailable right now.
@@ -383,16 +444,28 @@ function History({ id, version }: { id: string; version: string | undefined }) {
               <ItemContent>
                 <SavedEntry item={item} />
               </ItemContent>
-              <Link
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-                href={`${url}/${item.id}`}
-              >
-                {item.current ? "View" : "Compare"}{" "}
-                <span className="sr-only">
-                  {item.title}, {savedTime.format(new Date(item.savedAt))},
-                  entry {index + 1} of {entries.length}
-                </span>
-              </Link>
+              {select ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`${item.current ? "View" : "Compare"} ${item.title}, ${savedTime.format(new Date(item.savedAt))}, entry ${index + 1} of ${entries.length}`}
+                  onClick={() => select(item.id)}
+                >
+                  {item.current ? "View" : "Compare"}
+                </Button>
+              ) : (
+                <Link
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                  href={`${url}/${item.id}`}
+                >
+                  {item.current ? "View" : "Compare"}{" "}
+                  <span className="sr-only">
+                    {item.title}, {savedTime.format(new Date(item.savedAt))},
+                    entry {index + 1} of {entries.length}
+                  </span>
+                </Link>
+              )}
             </Item>
           </li>
         ))}
@@ -414,5 +487,51 @@ export function PageHistory() {
         <p role="alert">This page is unavailable.</p>
       )}
     </div>
+  );
+}
+
+export function MenuHistory({
+  id,
+  disabled,
+}: {
+  id: string;
+  disabled: boolean;
+}) {
+  const [version, setVersion] = useState<string>();
+
+  return (
+    <Dialog
+      onOpenChange={(open) => {
+        if (!open) {
+          setVersion(undefined);
+        }
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button type="button" size="sm" variant="outline">
+            Menu history
+          </Button>
+        }
+      />
+      <DialogContent scrollable className="sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>
+            {version ? "Compare versions" : "Menu history"}
+          </DialogTitle>
+          <DialogDescription>
+            {disabled
+              ? "Finish editing and save your changes before restoring a version."
+              : "Restoring a version creates a private draft. Visitors will still see the published menu."}
+          </DialogDescription>
+        </DialogHeader>
+        <History
+          id={id}
+          version={version}
+          select={setVersion}
+          disabled={disabled}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }

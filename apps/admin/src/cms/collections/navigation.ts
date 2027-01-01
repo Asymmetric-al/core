@@ -15,6 +15,12 @@ import {
   navigationItemsRule,
   uniqueMenuRule,
 } from "../tenancy/navigation-rules";
+import {
+  prepareMenuRestore,
+  protectMenu,
+  checkpointMenu,
+} from "../tenancy/menu-history";
+import { checkpointConflict } from "../tenancy/page-history";
 import { refuse } from "../tenancy/refusal";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
@@ -81,6 +87,12 @@ export const Navigation: CollectionConfig = tenantScoped(
     slug: "navigation",
     authorship: true,
     versions: false,
+    hooks: {
+      beforeOperation: [prepareMenuRestore],
+      beforeChange: [protectMenu],
+      afterChange: [checkpointMenu],
+      afterError: [checkpointConflict],
+    },
     admin: {
       defaultColumns: ["purpose", "label", "updatedAt"],
       useAsTitle: "label",

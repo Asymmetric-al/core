@@ -16,6 +16,16 @@ test.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
   expect(ADMIN_URL).not.toBe("");
 });
 
+function readRowsForMenu(result: unknown): unknown[] {
+  const entries: unknown = readColumn(result, "entries");
+
+  if (!Array.isArray(entries)) {
+    throw new TypeError("Expected menu history");
+  }
+
+  return entries;
+}
+
 describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
   let s: CmsStack;
   let ana: Person;
@@ -225,6 +235,136 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       }
     },
   );
+
+  it("keeps menu versions private and appends a restored draft only once", async () => {
+    const menu = await s.navigation(tenant, site, [
+      {
+        kind: "group",
+        label: "Find",
+        links: [{ label: "About", href: "https://harbor.example/about" }],
+      },
+    ]);
+
+    const path = `/web-studio/api/navigation/${menu.id}?depth=0`;
+    const history = `/web-studio/api/web-studio/menu-history?menu=${menu.id}`;
+    const original = readText(menu.updatedAt);
+
+    const edit = (
+      person: Person,
+      data:
+        | { label: string; items?: { label: string; sitePath: string }[] }
+        | { restoreVersion: string },
+      time: string,
+      key = randomUUID(),
+    ) =>
+      s.restAs(person, "PATCH", path, data, {
+        headers: { [loaded]: time, [saveKey]: key },
+      });
+
+    const saved = await edit(
+      ana,
+      { label: "Second", items: [{ label: "New", sitePath: "/" }] },
+      original,
+    );
+
+    expect(saved.status, JSON.stringify(saved.json)).toBe(200);
+    const stamp = readText(readColumn(saved.json, "doc", "updatedAt"));
+    await expect(
+      edit(ben, { label: "Third" }, original),
+    ).resolves.toMatchObject({ status: 409 });
+    const answer = await s.restAs(ben, "GET", history);
+    expect(answer.status, JSON.stringify(answer.json)).toBe(200);
+    expect(answer.json).toMatchObject({
+      current: { label: "Second" },
+      entries: [
+        { title: "Second", cause: "Saved during a conflict" },
+        { title: "Menu" },
+      ],
+    });
+    const first = readText(readColumn(readRowsForMenu(answer.json)[1], "id"));
+    const show = `${history}&version=${first}`;
+    await expect(
+      s.restAs({ ...ben, selectedWebsite: otherSite }, "GET", show),
+    ).resolves.toMatchObject({ status: 404 });
+    await expect(
+      s.restAs(await s.person(randomUUID()), "GET", show),
+    ).resolves.toMatchObject({ status: 404 });
+    const selected = await s.restAs(ben, "GET", show);
+    expect(selected.json).toMatchObject({
+      selected: {
+        label: "Menu",
+        items: [{ label: "Find", links: [{ label: "About" }] }],
+      },
+    });
+    await expect(
+      edit(ben, { restoreVersion: randomUUID() }, stamp),
+    ).resolves.toMatchObject({ status: 404 });
+    await expect(
+      edit(ben, { restoreVersion: first }, original),
+    ).resolves.toMatchObject({ status: 409 });
+    const key = randomUUID();
+    const restoreMenu = () => edit(ben, { restoreVersion: first }, stamp, key);
+    const restored = await restoreMenu();
+    expect(restored.status, JSON.stringify(restored.json)).toBe(200);
+    await expect(restoreMenu()).resolves.toEqual(restored);
+    const after = await s.restAs(ben, "GET", history);
+    expect(after.json).toMatchObject({
+      current: {
+        label: "Menu",
+        items: [{ label: "Find", links: [{ label: "About" }] }],
+      },
+      entries: [
+        { title: "Menu", by: "You", cause: "Restored as a draft" },
+        { title: "Second", cause: "Before an older version was restored" },
+        { id: first, title: "Menu" },
+      ],
+    });
+
+    const receipts = await s.admin.query(
+      "select operation from cms.save_receipts where save_key=$1",
+      [key],
+    );
+
+    expect(receipts.rows).toEqual([{ operation: "restore" }]);
+
+    const lockId = readRowId(
+      await s.payload.db.create({
+        collection: "payload-locked-documents",
+        data: {
+          document: { relationTo: "navigation", value: menu.id },
+          user: { relationTo: "principal-links", value: ben.id },
+        },
+        req: await s.reqFor(ben),
+      }),
+    );
+
+    try {
+      const transfer = await s.restAs(
+        ana,
+        "PATCH",
+        `/web-studio/api/payload-locked-documents/${lockId}`,
+        {},
+        {
+          headers: {
+            [loaded]: readText(readColumn(after.json, "current", "updatedAt")),
+            "x-asym-web-studio-editor-call": `${randomUUID()}:1`,
+            "x-asym-web-studio-lock-generation": "0",
+          },
+        },
+      );
+
+      expect(transfer.status).toBe(200);
+      const changed = await s.restAs(ana, "GET", history);
+      expect(readColumn(readRowsForMenu(changed.json)[0], "cause")).toBe(
+        "Before you took over",
+      );
+    } finally {
+      await s.admin.query(
+        "delete from cms.payload_locked_documents where id=$1",
+        [lockId],
+      );
+    }
+  });
 
   it("rolls one person's autosave and keeps their last words before another editor takes over", async () => {
     const { id } = await s.page(tenant, site);

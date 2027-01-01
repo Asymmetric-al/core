@@ -240,6 +240,12 @@ export const WEB_STUDIO_OPERATIONS = [
   ),
   operation(
     "GET",
+    "/web-studio/menu-history",
+    "navigation",
+    "Show and compare saved menus",
+  ),
+  operation(
+    "GET",
     "/web-studio/menu-placements",
     "navigation",
     "Show menus that link to a page",

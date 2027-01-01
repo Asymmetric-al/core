@@ -61,8 +61,13 @@ export function WebStudioStaleDocumentNotice() {
             ? `Your last change was saved. After that, somebody else saved this ${DOCUMENT_NAMES[stale.collection]}. Copy anything else you want to keep, then reload.`
             : message}
           <div className="mt-2 flex flex-wrap gap-2">
-            {stale.collection === "pages" ? (
-              <PageConflict key={stale.id} id={stale.id} />
+            {stale.collection === "pages" ||
+            stale.collection === "navigation" ? (
+              <PageConflict
+                collection={stale.collection}
+                key={stale.id}
+                id={stale.id}
+              />
             ) : null}
             <Button
               size="sm"
