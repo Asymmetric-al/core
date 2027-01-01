@@ -1,4 +1,4 @@
--- Rollback for 20270357366837_al1357_menu_restriction.sql.
+-- Rollback for 20270357366848_al1357_menu_restriction.sql.
 -- Restore the address check and the function comment from AL-2671.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
