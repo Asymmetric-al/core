@@ -397,8 +397,8 @@ code that sends it.
 - A message lives at most 23 hours. Its sealed text is cleared when its record
   ends; digests, versions and call counts stay.
 - A class of message can be stored only when the database has its function
-  `private.mail_source_<purpose>`. Today only `support_reply` has one, and its
-  switch is off.
+  `private.mail_source_<purpose>`. Today `support_reply`, `reply_mailbox_check`
+  and `reply_route_check` have one, and their two switches are off.
 
 ### Support replies by email
 

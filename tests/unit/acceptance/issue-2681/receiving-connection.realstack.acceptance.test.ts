@@ -48,6 +48,10 @@ import {
 } from "./receiving-harness";
 import type { Asked, Found, Ids, Person } from "./receiving-harness";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
+import {
+  RECEIVING_NEWEST_FIRST,
+  SAVED_ROUTES,
+} from "./support-address-migrations";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -59,9 +63,6 @@ const NAME = "20270357366822_al1806_receiving_connection";
 const MIGRATION = `supabase/migrations/${NAME}.sql`;
 
 const ROLLBACK = `supabase/migrations/rollback_${NAME}.sql`;
-
-const LATER_ROLLBACK =
-  "supabase/migrations/rollback_20270357366824_al1806_receiving_mail.sql";
 
 const TABLES = [
   "tenant_resend_accounts",
@@ -2668,7 +2669,14 @@ describe.skipIf(!ADMIN_URL)(
         const mine =
           /disconnect_tenant_email_after_review\(uuid,jsonb\)|tenant_guard\.disconnect_tenant_email_settings\(uuid,jsonb\)|mail_receiving|resend_(accounts|receiving|secret|evidence|moved|lookup)|(note|end)_receiving|receiving_(lookup|check|administrator)|asked_in_time|on_shared_path|note_moved_domains|mail_domain_claims|receiving_account_in_use|settings_tenant_id_id_key/;
 
-        await db.query(migrationBody(LATER_ROLLBACK));
+        for (const file of RECEIVING_NEWEST_FIRST) {
+          if (file !== SAVED_ROUTES) {
+            await db.query(
+              migrationBody(`supabase/migrations/rollback_${file}`),
+            );
+          }
+        }
+
         const after = await objects();
 
         const disconnect =
