@@ -1019,7 +1019,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       }
     });
 
-    it("AL-1356: a menu follows a page that becomes Home, and another page's text keeps the address that leads there again later", async () => {
+    it("AL-1356: a menu and the page's own text follow a page that becomes Home, and another page's text keeps the address that leads there again later", async () => {
       const siteId = randomUUID();
       const host = `${siteId}.example.org`;
 
@@ -1030,7 +1030,20 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       await s.admin.query(claimSql({ host, tenant: A, site: siteId }));
       await s.site(A, siteId);
 
-      const camp = await s.page(A, siteId, { title: "Camp", slug: "camp" });
+      const layoutWithLink = (buttonHref: string) => [
+        {
+          blockType: "call-to-action",
+          headline: "Camp",
+          buttonLabel: "Dates",
+          buttonHref,
+        },
+      ];
+
+      const camp = await s.page(A, siteId, {
+        title: "Camp",
+        slug: "camp",
+        layout: layoutWithLink("/camp?from=self#dates"),
+      });
 
       const menu = await s.navigation(A, siteId, [
         { label: "Camp", href: `https://${host}/camp?from=menu` },
@@ -1078,12 +1091,23 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         ).rows;
 
       await publishAt(camp, "camp");
+      await publishAt(camp, "winter");
       await publishAt(camp, "home", {
         navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
       });
       await expect(shown()).resolves.toEqual([
         { href: `https://${host}/?from=menu` },
       ]);
+
+      const own = await s.admin.query(
+        `select r.body #>> '{blocks,0,buttonHref}' as button
+           from public.site_release_heads as h
+           join public.site_releases as r on r.id = h.release_id
+          where h.site_id = $1 and h.doc_id = $2`,
+        [siteId, camp.id],
+      );
+
+      expect(own.rows).toEqual([{ button: "/?from=self#dates" }]);
 
       const alone = await callPublish({
         siteId,
@@ -1114,14 +1138,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       const visit = await s.page(A, siteId, {
         title: "Visit",
-        layout: [
-          {
-            blockType: "call-to-action",
-            headline: "Camp",
-            buttonLabel: "Dates",
-            buttonHref: "/camp?day=one#dates",
-          },
-        ],
+        layout: layoutWithLink("/camp?day=one#dates"),
       });
 
       await publishAt(visit, "visit", {
