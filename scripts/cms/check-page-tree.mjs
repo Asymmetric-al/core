@@ -38,6 +38,7 @@ const inventorySchema = z.object({
       path: z.string().nullable(),
       live: z.boolean(),
       archived: z.boolean().default(false),
+      superseded: z.boolean().default(false),
       cta: z
         .object({
           label: z.string().nullish(),
@@ -244,6 +245,10 @@ function referenceHref(row) {
 }
 
 function referenceDisposition(row, pages, targets) {
+  if (row.kind === "literal" && row.superseded) {
+    return retired("superseded stored link");
+  }
+
   if (!row.known || row.locale !== "en" || row.issue) {
     return quarantine(row.issue ?? "unknown site or locale");
   }

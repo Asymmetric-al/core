@@ -24,34 +24,35 @@ WITH drafts AS (
 ), documents AS (
   SELECT tenant, site_id AS site, 'en' AS locale, 'page:' || id AS source,
          jsonb_build_array(layout,content) AS body, false AS menu, false AS live, false AS archived,
-         jsonb_build_object('family', family, 'missionaryId', missionary_id, 'fundId', fund_id) AS subject
-    FROM cms.pages
+         jsonb_build_object('family', family, 'missionaryId', missionary_id, 'fundId', fund_id) AS subject,
+         EXISTS (SELECT FROM cms._pages_v v WHERE v.parent_id = p.id AND v.latest) AS superseded
+    FROM cms.pages p
   UNION ALL
   SELECT version_tenant, version_site_id, 'en', 'version:' || id,
          jsonb_build_array(version_layout,version_content), false, false, false,
-         jsonb_build_object('family', version_family, 'missionaryId', version_missionary_id, 'fundId', version_fund_id)
+         jsonb_build_object('family', version_family, 'missionaryId', version_missionary_id, 'fundId', version_fund_id), false
     FROM cms._pages_v WHERE latest
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'release:' || id, body, doc_kind = 'navigation', live, NOT live, NULL
+  SELECT tenant_id::text, site_id, locale, 'release:' || id, body, doc_kind = 'navigation', live, NOT live, NULL, false
     FROM releases
-), claims(tenant,site,locale,kind,source,page,path,live,issue,archived,cta) AS (
+), claims(tenant,site,locale,kind,source,page,path,live,issue,archived,cta,superseded) AS (
   SELECT tenant, site, 'en', 'draft', coalesce(version,page)::text, page::text,
-         CASE WHEN slug = 'home' THEN '/' ELSE '/' || slug END, false, issue, false, NULL::jsonb
+         CASE WHEN slug = 'home' THEN '/' ELSE '/' || slug END, false, issue, false, NULL::jsonb, false
     FROM drafts
   UNION ALL
   SELECT DISTINCT tenant, site, 'en', 'stored', page::text, page::text,
-         CASE WHEN stored = 'home' THEN '/' ELSE '/' || stored END, false, NULL, false, NULL::jsonb
+         CASE WHEN stored = 'home' THEN '/' ELSE '/' || stored END, false, NULL, false, NULL::jsonb, false
     FROM drafts WHERE stored IS NOT NULL AND stored IS DISTINCT FROM slug
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'release', id::text, doc_id::text, path, live, NULL, false, NULL
+  SELECT tenant_id::text, site_id, locale, 'release', id::text, doc_id::text, path, live, NULL, false, NULL, false
     FROM releases WHERE doc_kind = 'page'
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'head', id::text, doc_id::text, path, true, 'unmatched live head', false, NULL
+  SELECT tenant_id::text, site_id, locale, 'head', id::text, doc_id::text, path, true, 'unmatched live head', false, NULL, false
     FROM public.site_release_heads h WHERE status = 'live'
      AND NOT EXISTS (SELECT FROM releases r WHERE r.id = h.release_id AND r.live)
   UNION ALL
   SELECT n.tenant, n.site_id, 'en', 'menu', i.id, i.page_id::text, nullif(i.href,''), false,
-         CASE WHEN i.page_id IS NOT NULL AND nullif(i.href,'') IS NOT NULL THEN 'multiple menu targets' END, false, NULL
+         CASE WHEN i.page_id IS NOT NULL AND nullif(i.href,'') IS NOT NULL THEN 'multiple menu targets' END, false, NULL, false
     FROM cms.navigation_items i LEFT JOIN cms.navigation n ON n.id = i._parent_id
   UNION ALL
   SELECT d.tenant, d.site, d.locale, 'literal',
@@ -60,7 +61,7 @@ WITH drafts AS (
          CASE WHEN link.key IN ('primaryCtaHref', 'buttonHref') THEN
            d.subject || jsonb_build_object('label', obj.entry ->> CASE link.key
              WHEN 'primaryCtaHref' THEN 'primaryCtaLabel' ELSE 'buttonLabel' END)
-         END
+         END, d.superseded
     FROM documents d
     CROSS JOIN LATERAL jsonb_path_query(d.body, 'strict $.** ? (@.type() == "object")')
       WITH ORDINALITY AS obj(entry, ordinal)
@@ -69,7 +70,7 @@ WITH drafts AS (
      AND jsonb_typeof(link.value) = 'string'
   UNION ALL
   SELECT d.tenant, d.site, d.locale, 'menu', d.source || ':' || link.ordinal,
-         link.entry ->> 'pageId', link.entry ->> 'href', d.live, NULL, d.archived, NULL
+         link.entry ->> 'pageId', link.entry ->> 'href', d.live, NULL, d.archived, NULL, false
     FROM documents d
     CROSS JOIN LATERAL jsonb_path_query(d.body,
       'strict $.** ? (@.type() == "object") ? (exists (@.href) || exists (@.pageId))')

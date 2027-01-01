@@ -26,6 +26,7 @@ test.skipIf(!ADMIN_URL)(
     const one = randomUUID();
     const two = randomUUID();
     const third = randomUUID();
+    const repaired = randomUUID();
     const menu = randomUUID();
 
     await db.connect();
@@ -111,6 +112,16 @@ test.skipIf(!ADMIN_URL)(
           ],
         );
       }
+
+      await db.query(
+        "insert into cms.pages(id,tenant,site_id,title,slug,family,layout,_status) values($1,$2,$3,'Repaired','repaired','standard',$4,'draft')",
+        [repaired, tenant, site, JSON.stringify([{ buttonHref: "/gone" }])],
+      );
+
+      const corrected = await db.query<{ id: string }>(
+        "insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_slug,version_layout,latest) values ($1,$2,$3,'repaired',$4,true) returning id",
+        [repaired, tenant, site, JSON.stringify([{ buttonHref: "/visit" }])],
+      );
 
       for (const starter of STARTER_SEEDS.filter(
         ({ family }) => family === "project" || family === "missionary",
@@ -231,13 +242,40 @@ test.skipIf(!ADMIN_URL)(
           report.totals.screen,
       ).toBe(report.totals.total);
 
+      expect(report.claims).toContainEqual(
+        expect.objectContaining({
+          site,
+          source: `page:${repaired}:1`,
+          kind: "literal",
+          path: "/gone",
+          disposition: "retired",
+          reason: "superseded stored link",
+        }),
+      );
+      expect(report.blocking).not.toContainEqual(
+        expect.objectContaining({ site, path: "/gone" }),
+      );
+
+      expect(report.claims).toContainEqual(
+        expect.objectContaining({
+          site,
+          source: `version:${corrected.rows[0]?.id}:1`,
+          path: "/visit",
+          disposition: "mapped",
+          page: third,
+        }),
+      );
+
       const giving = claims.filter(
         (row) => row.kind === "literal" && row.path === "/give",
       );
 
       expect(giving.filter((row) => row.disposition === "screen")).toHaveLength(
-        8,
+        4,
       );
+      expect(
+        giving.filter((row) => row.reason === "superseded stored link"),
+      ).toHaveLength(4);
       expect(report.blocking).not.toContainEqual(
         expect.objectContaining({ site, path: "/give" }),
       );
