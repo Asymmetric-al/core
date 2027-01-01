@@ -2,15 +2,16 @@
 --
 -- platform.lock_login is an operator's command: it needs the operator list, a session
 -- with the second factor and a reason. It ends the login's sessions at once and owes a
--- ban at the auth server (20270357366832). A ban, not a deletion: the login, its
+-- ban at the auth server (20270357366835). A ban, not a deletion: the login, its
 -- profile, links and memberships all stay. Until the ban is through, the login can
 -- sign in again, so the server carries it out straight away and the obligation stays
 -- open until the database sees the ban.
 --
 -- An operator can't lock their own login, so a lock always leaves an operator.
 --
--- A new table and new functions only. The running release calls none of them, so apps
--- and database can ship in either order.
+-- The shared operator check now requires the current Auth session and an
+-- unlocked login. It keeps the operator list, second factor and grants.
+-- A ban pending at Auth must not leave an operator command available.
 --
 -- Locks: SHARE ROW EXCLUSIVE on auth.users, for the foreign key. Each wait is at most
 -- five seconds.
@@ -22,10 +23,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.lock_login(uuid,text)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366835.
+-- Version: 20270357366838.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-identity-lifecycle.md.
--- Down: rollback_20270357366835_al2683_lock_login.sql.
+-- Down: rollback_20270357366838_al2683_lock_login.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -43,6 +44,49 @@ ALTER TABLE private.login_locks OWNER TO postgres;
 ALTER TABLE private.login_locks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.login_locks FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.login_locks FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+DO $check$
+BEGIN
+  IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc AS p
+       WHERE p.oid = 'platform.require_operator()'::pg_catalog.regprocedure)
+       IS DISTINCT FROM 'f0535ef4b29f676f47f976f9cba47070' THEN
+    RAISE EXCEPTION 'Unexpected operator check. Review the active definition before migrating.';
+  END IF;
+END $check$;
+
+CREATE OR REPLACE FUNCTION platform.require_operator()
+RETURNS UUID
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor UUID := tenant_guard.caller_id();
+BEGIN
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'platform: a platform command needs a signed-in caller'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT COALESCE(platform.caller_on_operator_list(), false) THEN
+    RAISE EXCEPTION 'platform: the caller is not a platform operator'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF COALESCE(tenant_guard.request_claims() ->> 'aal', '') <> 'aal2' THEN
+    RAISE EXCEPTION 'platform: a platform command needs a session verified with a second factor'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM private.login_locks AS l WHERE l.user_id = v_actor)
+     OR NOT private.login_session_is_live(v_actor, private.staff_request_session_id()) THEN
+    RAISE EXCEPTION 'platform: a live operator session is required' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN v_actor;
+END;
+$$;
 
 -- False for a login that the auth server has deleted.
 CREATE FUNCTION private.login_exists(p_user_id uuid)

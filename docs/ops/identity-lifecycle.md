@@ -21,7 +21,9 @@ Move the last administrator's responsibilities first. A platform operator
 must leave the operator list before closing their account. Ending sessions
 prevents renewal. An issued access token can outlive the session, so the
 database also blocks writes to a closed profile and refuses to link or
-reactivate it.
+reactivate it. Every operator command also checks for a live session and
+a login lock. After a lock the operator remains on the list for audit
+purposes but cannot issue another command, even with a new session.
 
 ## Command boundary
 
@@ -40,8 +42,15 @@ attempts end it. Keep the code, digest and address out of workflow events,
 logs and operator messages.
 
 A successful database command records work that the external services still
-owe. Follow up immediately on the login obligation returned by the command.
+owe. Follow up immediately on each entry in `login_obligation_ids` for
+erasure or on `login_obligation_id` for a closure or lock. Retrying an
+erasure with the same key returns the same IDs.
 Do not report a completed provider action on the strength of that response.
+
+If a closure reports `account_changed` or erasure reports `donors_changed`,
+the database rolled back the entire operation. Review the current links,
+then retry the full command with the same request key or session while
+the proof remains valid. Never issue a partial stop from the old selection.
 
 ## Interrupted work
 
@@ -75,6 +84,11 @@ committed after the scan. The same email alone does not select a checkout.
 Expect an open `stop_gift` until the subscription can be stopped or the
 checkout is confirmed never to have started. A queued cancellation still
 needs the provider worker and its confirmation.
+
+Erasure also records pending monthly gifts started by the linked login
+using the checkout actor at this organization. A later invoice can attach
+the gift to a new giving record. Follow the saved gift ID through the stop.
+Never match stops by mailbox or change the shared login at other organizations.
 
 ## Pages after erasure
 

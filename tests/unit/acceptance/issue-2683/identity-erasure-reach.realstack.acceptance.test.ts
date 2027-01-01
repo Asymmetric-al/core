@@ -69,9 +69,19 @@ describe.skipIf(!ADMIN_URL)(
         await session(db, here.id);
         await session(db, there.id);
 
-        expect(answered(await erase(db, admin, party.party))).toMatchObject({
-          logins_ended: 1,
-        });
+        const key = randomUUID();
+        const outcome = answered(await erase(db, admin, party.party, { key }));
+        expect(outcome).toMatchObject({ logins_ended: 1 });
+
+        const {
+          login_obligation_ids: [obligation],
+        } = z
+          .object({ login_obligation_ids: z.array(z.guid()).length(1) })
+          .parse(outcome);
+
+        expect(answered(await erase(db, admin, party.party, { key }))).toEqual(
+          outcome,
+        );
         await expect(rowOf("public.profiles", here.id)).resolves.toMatchObject({
           email: null,
           first_name: null,
@@ -96,9 +106,18 @@ describe.skipIf(!ADMIN_URL)(
           count("auth.sessions WHERE user_id = $1", [there.id]),
         ).resolves.toBe(1);
 
-        const [work, ...rest] = await claim(db, "soft_delete_login");
+        const [work, ...rest] = await claim(
+          db,
+          "soft_delete_login",
+          obligation,
+        );
+
         expect(rest).toEqual([]);
-        expect(work).toMatchObject({ user_id: here.id, attempt: 1 });
+        expect(work).toMatchObject({
+          user_id: here.id,
+          attempt: 1,
+          obligation_id: obligation,
+        });
 
         if (!work) {
           throw new Error("nothing was owed");

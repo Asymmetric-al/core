@@ -37,10 +37,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.close_account(uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366834.
+-- Version: 20270357366837.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-identity-lifecycle.md.
--- Down: rollback_20270357366834_al2683_close_account.sql.
+-- Down: rollback_20270357366837_al2683_close_account.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -160,6 +160,7 @@ DECLARE
   v_outcome jsonb;
   v_code uuid;
   v_tenants uuid[];
+  v_links public.account_links[];
   v_tenant uuid;
   v_parties uuid[];
   v_memberships uuid[];
@@ -195,8 +196,10 @@ BEGIN
 
   -- The locks that an organization's own commands take, in their order. An organization
   -- that is suspended or closed doesn't keep its people.
+  v_links := ARRAY(SELECT a FROM public.account_links AS a
+                    WHERE a.user_id = v_user ORDER BY a.tenant_id, a.id);
   SELECT COALESCE(pg_catalog.array_agg(t.id ORDER BY t.id), '{}') INTO v_tenants
-    FROM (SELECT a.tenant_id FROM public.account_links AS a WHERE a.user_id = v_user
+    FROM (SELECT a.tenant_id FROM pg_catalog.unnest(v_links) AS a
           UNION
           SELECT m.tenant_id FROM authz.memberships AS m WHERE m.user_id = v_user AND m.is_active
           UNION
@@ -212,9 +215,9 @@ BEGIN
   FOREACH v_tenant IN ARRAY v_tenants LOOP
     v_stops := private.stop_persons_gifts(
       v_tenant,
-      ARRAY(SELECT d.id FROM public.account_links AS a
+      ARRAY(SELECT d.id FROM pg_catalog.unnest(v_links) AS a
               JOIN public.donors AS d ON d.tenant_id = a.tenant_id AND d.party_id = a.party_id
-             WHERE a.tenant_id = v_tenant AND a.user_id = v_user),
+             WHERE a.tenant_id = v_tenant),
       v_user, NULL, 'closure', v_user);
     v_stopping := v_stopping + (v_stops ->> 'gifts_stopping')::integer;
     v_owed := v_owed + (v_stops ->> 'gifts_to_stop')::integer;
@@ -222,7 +225,11 @@ BEGIN
 
   -- From here no other transaction can link this login or make it a member.
   PERFORM 1 FROM public.profiles AS p WHERE p.user_id = v_user FOR UPDATE;
-  IF EXISTS (SELECT 1 FROM public.account_links AS a WHERE a.user_id = v_user AND a.tenant_id <> ALL (v_tenants))
+  -- A new link may be in a tenant we already knew from a membership.
+  -- Verify the exact links used for gift selection and hold them through deletion.
+  IF v_links IS DISTINCT FROM ARRAY(
+       SELECT a FROM public.account_links AS a WHERE a.user_id = v_user
+        ORDER BY a.tenant_id, a.id FOR UPDATE)
      OR EXISTS (SELECT 1 FROM authz.memberships AS m
                  WHERE m.user_id = v_user AND m.is_active AND m.tenant_id <> ALL (v_tenants)) THEN
     RAISE EXCEPTION 'account_changed' USING ERRCODE = '40001';

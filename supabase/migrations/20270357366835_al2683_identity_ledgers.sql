@@ -41,10 +41,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regclass('private.identity_obligations') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366832.
+-- Version: 20270357366835.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-identity-lifecycle.md.
--- Down: rollback_20270357366832_al2683_identity_ledgers.sql.
+-- Down: rollback_20270357366835_al2683_identity_ledgers.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

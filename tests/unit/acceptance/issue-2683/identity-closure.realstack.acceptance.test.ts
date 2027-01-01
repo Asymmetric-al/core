@@ -169,6 +169,49 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe(1);
       }));
 
+    it("retries when a claim adds a link in a membership tenant during the gift scan", () =>
+      inTx(db, async () => {
+        const { A, B } = await setting(db);
+        const person = await login(db);
+        const here = await donor(db, A, { user: person.id });
+        const there = await donor(db, B);
+        await member(db, B, person.id, "donor");
+        await commitment(db, A, { donor: here.donor, status: "pending" });
+        const missed = await commitment(db, B, { donor: there.donor });
+        const own = await proved(person.id);
+
+        await db.query(`
+          CREATE FUNCTION pg_temp.claim_during_stop() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            INSERT INTO public.account_links(tenant_id, user_id, party_id, linked_via)
+            VALUES ('${B.tenant}', NEW.user_id, '${there.party}', 'account_claim');
+            RETURN NEW;
+          END $$;
+          CREATE TRIGGER late_claim AFTER INSERT ON private.identity_obligations
+          FOR EACH ROW WHEN (NEW.kind = 'stop_gift') EXECUTE FUNCTION pg_temp.claim_during_stop()
+        `);
+        expect(said(await closeAccount(db, person.id, own))).toMatch(
+          /account_changed/,
+        );
+        await expect(
+          count("private.account_closures WHERE user_id=$1", [person.id]),
+        ).resolves.toBe(0);
+        await db.query(
+          "DROP TRIGGER late_claim ON private.identity_obligations",
+        );
+        await db.query(
+          "INSERT INTO public.account_links(tenant_id, user_id, party_id, linked_via) VALUES ($1,$2,$3,'account_claim')",
+          [B.tenant, person.id, there.party],
+        );
+        expect(answered(await closeAccount(db, person.id, own))).toMatchObject({
+          gifts_stopping: 1,
+          gifts_to_stop: 1,
+        });
+        await expect(
+          rowOf("public.recurring_groups", missed.group),
+        ).resolves.toMatchObject({ commitment_status: "stop_pending" });
+      }));
+
     it("keeps the stop for a signed-in checkout without a donor until the first invoice arrives", () =>
       inTx(db, async () => {
         const { A, B } = await setting(db);
@@ -572,6 +615,59 @@ describe.skipIf(!ADMIN_URL)(
 
       return { ...person, session: await session(db, person.id) };
     }
+
+    it("requires the listed operator to have a live session and refuses a lock immediately", () =>
+      inTx(db, async () => {
+        const responder = await operator();
+        const retiring = await operator();
+
+        const caller = {
+          sub: retiring.id,
+          aal: "aal2",
+          session_id: retiring.session,
+        };
+
+        await db.query("delete from auth.sessions where id=$1", [
+          retiring.session,
+        ]);
+        expect(
+          said(
+            await asPerson(db, caller, LOCK, [retiring.id, "Confirm session"]),
+          ),
+        ).toMatch(/live operator session/);
+
+        const active = await session(db, retiring.id);
+
+        expect(
+          answered(
+            await asPerson(
+              db,
+              { sub: responder.id, aal: "aal2", session_id: responder.session },
+              LOCK,
+              [retiring.id, "Retire login"],
+            ),
+          ),
+        ).toMatchObject({ outcome: "lock_recorded" });
+        expect(
+          said(
+            await asPerson(db, { ...caller, session_id: active }, LOCK, [
+              retiring.id,
+              "Confirm session",
+            ]),
+          ),
+        ).toMatch(/live operator session/);
+
+        const replacement = await session(db, retiring.id);
+
+        expect(
+          said(
+            await asPerson(db, { ...caller, session_id: replacement }, LOCK, [
+              retiring.id,
+              "Confirm session",
+            ]),
+          ),
+        ).toMatch(/live operator session/);
+      }));
 
     it("locks a login for an operator with a second factor and a reason", () =>
       inTx(db, async () => {

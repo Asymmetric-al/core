@@ -259,6 +259,108 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe(1);
       }));
 
+    it("retries if a donor is added to this person after the gift scan", () =>
+      inTx(db, async () => {
+        const { A, admin } = await setting(db);
+        const giver = await donor(db, A);
+        const survivor = randomUUID();
+        const key = randomUUID();
+        await db.query(
+          "INSERT INTO public.parties(id,tenant_id,display_name,party_kind,party_kind_source) VALUES ($1,$2,'Robin Example','person','staff')",
+          [survivor, A.tenant],
+        );
+        await db.query(
+          "UPDATE public.parties SET merged_into_party_id = $2 WHERE id=$1",
+          [giver.party, survivor],
+        );
+        await commitment(db, A, { donor: giver.donor, status: "pending" });
+        await db.query(`
+          CREATE FUNCTION pg_temp.donor_during_stop() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            INSERT INTO public.donors(tenant_id,party_id,name) VALUES(NEW.tenant_id,'${survivor}','Robin Example');
+            RETURN NEW;
+          END $$;
+          CREATE TRIGGER late_donor AFTER INSERT ON private.identity_obligations
+          FOR EACH ROW WHEN (NEW.kind = 'stop_gift') EXECUTE FUNCTION pg_temp.donor_during_stop()
+        `);
+        expect(said(await erase(db, admin, survivor, { key }))).toMatch(
+          /donors_changed/,
+        );
+        await expect(rowOf("public.parties", survivor)).resolves.toMatchObject({
+          display_name: "Robin Example",
+        });
+        await db.query(
+          "DROP TRIGGER late_donor ON private.identity_obligations",
+        );
+        expect(
+          answered(await erase(db, admin, survivor, { key })),
+        ).toMatchObject({ outcome: "erased", gifts_to_stop: 1 });
+      }));
+
+    it("retains an unassigned monthly stop for a shared login only here, even after the first invoice finds another Party", () =>
+      inTx(db, async () => {
+        const { A, B, admin } = await setting(db);
+        const person = await login(db);
+        const unrelated = await login(db);
+        const here = await donor(db, A, { user: person.id });
+        await donor(db, B, { user: person.id });
+        const pending = await commitment(db, A, { status: "pending" });
+        const elsewhere = await commitment(db, B, { status: "pending" });
+        const other = await commitment(db, A, { status: "pending" });
+
+        await db.query(
+          `INSERT INTO public.recurring_intake_contacts(tenant_id,group_id,email,actor_user_id,email_confirmed)
+           VALUES ($1,$2,'same@example.test',$3,true),
+                  ($4,$5,'same@example.test',$3,true),
+                  ($1,$6,'same@example.test',$7,true)`,
+          [
+            A.tenant,
+            pending.group,
+            person.id,
+            B.tenant,
+            elsewhere.group,
+            other.group,
+            unrelated.id,
+          ],
+        );
+        const key = randomUUID();
+        const outcome = answered(await erase(db, admin, here.party, { key }));
+
+        expect(outcome).toMatchObject({ gifts_to_stop: 1, logins_ended: 0 });
+        expect(answered(await erase(db, admin, here.party, { key }))).toEqual(
+          outcome,
+        );
+        await expect(
+          value(
+            db,
+            "array_agg(gift_id) FROM private.identity_obligations WHERE kind='stop_gift' AND gift_id=ANY($1::uuid[])",
+            [[pending.group, elsewhere.group, other.group]],
+          ),
+        ).resolves.toEqual([pending.group]);
+
+        const later = await donor(db, A);
+        await db.query(
+          "UPDATE public.recurring_groups SET donor_id=$2,commitment_status='active' WHERE id=$1",
+          [pending.group, later.donor],
+        );
+
+        expect(
+          answered(
+            await asServer(db, "SELECT public.retry_identity_stops(10) AS r"),
+          ),
+        ).toMatchObject({ stopped: 1 });
+        await expect(
+          rowOf("public.recurring_groups", pending.group),
+        ).resolves.toMatchObject({
+          commitment_status: "stop_pending",
+          cancel_kind: "staff",
+          cancel_user_id: admin.user,
+        });
+        await expect(
+          rowOf("public.recurring_groups", elsewhere.group),
+        ).resolves.toMatchObject({ commitment_status: "pending" });
+      }));
+
     it("records a stop on each live monthly gift and keeps what the provider needs", () =>
       inTx(db, async () => {
         const { A, admin } = await setting(db);

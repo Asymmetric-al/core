@@ -5,7 +5,7 @@
 -- people.erase, a reason, a request key and the fresh password proof that the other
 -- commands on people need. In one transaction it:
 --   1. records a stop on each live monthly gift of the person. The provider's ids
---      stay, and a stop that can't be recorded yet is owed (20270357366832);
+--      stay, and a stop that can't be recorded yet is owed (20270357366835);
 --   2. withdraws a worker's pages, profile and updates, while the names that find
 --      them are still there;
 --   3. empties the Party and the changeable records about it;
@@ -37,10 +37,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.erase_person(uuid,uuid,uuid,text)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366833.
+-- Version: 20270357366836.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-identity-lifecycle.md.
--- Down: rollback_20270357366833_al2683_erase_person.sql.
+-- Down: rollback_20270357366836_al2683_erase_person.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -241,6 +241,8 @@ DECLARE
   v_workers uuid[];
   v_linked uuid[];
   v_own_logins uuid[];
+  v_login_obligations uuid[] := '{}';
+  v_pending integer;
   v_emails text[];
   v_memberships uuid[];
   v_households uuid[];
@@ -314,14 +316,33 @@ BEGIN
     ORDER BY p.id FOR UPDATE;
   PERFORM 1 FROM public.donors AS d WHERE d.tenant_id = p_tenant_id AND d.id = ANY (v_donors)
     ORDER BY d.id FOR NO KEY UPDATE;
+  -- Gift stops precede the Party locks. Retry from the start if a merge or
+  -- a donor claim changed the set that the stop command had to cover.
+  IF v_parties IS DISTINCT FROM ARRAY(
+    WITH RECURSIVE same(id) AS (
+      SELECT p.id FROM public.parties AS p
+       WHERE p.tenant_id = p_tenant_id AND p.id = p_party_id AND p.merged_into_party_id IS NULL
+      UNION
+      SELECT p.id FROM public.parties AS p JOIN same ON p.merged_into_party_id = same.id
+       WHERE p.tenant_id = p_tenant_id
+    )
+    SELECT same.id FROM same ORDER BY same.id
+  ) OR v_donors IS DISTINCT FROM ARRAY(
+    SELECT d.id FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id AND d.party_id = ANY (v_parties) ORDER BY d.id
+  ) THEN
+    RAISE EXCEPTION 'donors_changed' USING ERRCODE = '40001';
+  END IF;
   WITH held AS (
     SELECT m.id FROM public.missionaries AS m WHERE m.tenant_id = p_tenant_id AND m.party_id = ANY (v_parties)
      ORDER BY m.id FOR UPDATE
   )
   SELECT COALESCE(pg_catalog.array_agg(held.id), '{}') INTO v_workers FROM held;
 
-  SELECT COALESCE(pg_catalog.array_agg(a.user_id ORDER BY a.user_id), '{}') INTO v_linked
-    FROM public.account_links AS a WHERE a.tenant_id = p_tenant_id AND a.party_id = ANY (v_parties);
+  v_linked := ARRAY(
+    SELECT a.user_id FROM public.account_links AS a
+     WHERE a.tenant_id = p_tenant_id AND a.party_id = ANY (v_parties)
+     ORDER BY a.user_id FOR UPDATE);
   IF EXISTS (SELECT 1 FROM authz.memberships AS m WHERE m.tenant_id = p_tenant_id AND m.is_active
                 AND m.user_id = ANY (v_linked) AND private.is_platform_operator(m.user_id)) THEN
     RAISE EXCEPTION 'This person''s role cannot be changed here' USING ERRCODE = '42501';
@@ -406,6 +427,22 @@ BEGIN
   DELETE FROM public.account_links AS a WHERE a.tenant_id = p_tenant_id AND a.party_id = ANY (v_parties);
   v_memberships := private.end_memberships(p_tenant_id, v_linked || v_own_logins);
 
+  -- A signed-in checkout holds its donor membership FOR SHARE. Once those
+  -- memberships have ended, every such checkout is visible. It can still lack
+  -- a donor, and its first invoice may find a different Party after erasure.
+  -- Keep the gift ID, without retaining a second link to the shared login.
+  INSERT INTO private.identity_obligations (kind, cause, cause_id, tenant_id, user_id, gift_id)
+  SELECT 'stop_gift', 'erasure', v_id, p_tenant_id, p_actor_id, g.id
+    FROM public.recurring_intake_contacts AS c
+    JOIN public.recurring_groups AS g ON g.tenant_id = c.tenant_id AND g.id = c.group_id
+   WHERE c.tenant_id = p_tenant_id AND c.actor_user_id = ANY (v_linked || v_own_logins)
+     AND g.commitment_status = 'pending' AND g.donor_id IS NULL
+   ORDER BY g.id
+  ON CONFLICT (gift_id, kind) WHERE gift_id IS NOT NULL DO NOTHING;
+  GET DIAGNOSTICS v_pending = ROW_COUNT;
+  v_outcome := v_outcome || pg_catalog.jsonb_build_object(
+    'gifts_to_stop', (v_outcome ->> 'gifts_to_stop')::integer + v_pending);
+
   -- A restricted worker's Party must keep a public name of some kind.
   UPDATE public.parties AS p
      SET display_name = 'Erased person', tags = '{}', do_not_publish = true, updated_at = pg_catalog.now(),
@@ -427,7 +464,8 @@ BEGIN
     PERFORM 1 FROM public.profiles AS p WHERE p.user_id = v_user FOR UPDATE;
     PERFORM private.close_profile(v_user);
     PERFORM private.end_login_sessions(v_user);
-    PERFORM private.owe_login(v_user, 'soft_delete_login', 'erasure', v_id);
+    v_login_obligations := pg_catalog.array_append(
+      v_login_obligations, private.owe_login(v_user, 'soft_delete_login', 'erasure', v_id));
   END LOOP;
 
   v_outcome := v_outcome || pg_catalog.jsonb_build_object(
@@ -437,6 +475,7 @@ BEGIN
     'party_id', p_party_id,
     'memberships_ended', pg_catalog.cardinality(v_memberships),
     'logins_ended', pg_catalog.cardinality(v_own_logins),
+    'login_obligation_ids', v_login_obligations,
     'household_names_to_check', pg_catalog.to_jsonb(v_households));
   UPDATE private.person_erasures AS e SET outcome = v_outcome WHERE e.id = v_id;
   INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
