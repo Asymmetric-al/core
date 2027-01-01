@@ -39,7 +39,16 @@
 -- While the move waits, or has no answer yet because the closing has the earlier
 -- position, the script lets the closing wait too. If the move is held only
 -- because the access of the new login ended, the link and the gifts are still at the old
--- login, and the closing waits here.
+-- login, and the closing waits here. That is so only for a move that the replay itself
+-- brought (replayed). A move that the backup holds has taken its account away, and what
+-- the old login has now came later. A worker's Party never moves, so a link to one is
+-- no such account either.
+--
+-- Access that ended at a login waits in the script as well, while a donor account must
+-- still move away from that login or back to it. The move makes the membership live
+-- again, and a decision that was applied before it would not be applied again. Ended
+-- access of the login that an account moved to does not wait: it ends at the old login.
+-- A lock does not wait, because a move does not lift it.
 --
 -- private.outside_journal_proofs: how far this database last saw the store, and the
 -- digest of the chain of decisions there. A store that is behind it, or differs, is an
@@ -91,10 +100,14 @@ $$;
 
 CREATE FUNCTION private.outside_journal_has_donor_account(p_tenant_id uuid, p_user_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
-  SELECT EXISTS (SELECT 1 FROM public.account_links AS a
-                  WHERE a.tenant_id = p_tenant_id AND a.user_id = p_user_id)
-      OR EXISTS (SELECT 1 FROM authz.memberships AS m
-                  WHERE m.tenant_id = p_tenant_id AND m.user_id = p_user_id AND m.role = 'donor' AND m.is_active);
+  SELECT (EXISTS (SELECT 1 FROM public.account_links AS a
+                   WHERE a.tenant_id = p_tenant_id AND a.user_id = p_user_id)
+          OR EXISTS (SELECT 1 FROM authz.memberships AS m
+                      WHERE m.tenant_id = p_tenant_id AND m.user_id = p_user_id AND m.role = 'donor' AND m.is_active))
+     AND NOT EXISTS (
+       SELECT 1 FROM public.account_links AS a
+         JOIN public.missionaries AS w ON (w.tenant_id, w.party_id) = (a.tenant_id, a.party_id)
+        WHERE a.tenant_id = p_tenant_id AND a.user_id = p_user_id);
 $$;
 
 CREATE FUNCTION private.outside_journal_close_login(p_user_id uuid, p_closed_at timestamptz)
@@ -175,8 +188,8 @@ BEGIN
        WHERE record_id = v_record;
     ELSE
       INSERT INTO private.outside_journal_records
-        (kind, organization_id, subject_id, related_id, recorded_at, "position")
-      VALUES (p_kind, p_tenant_id, p_subject_id, p_related_id, p_recorded_at, p_position)
+        (kind, organization_id, subject_id, related_id, recorded_at, "position", replayed)
+      VALUES (p_kind, p_tenant_id, p_subject_id, p_related_id, p_recorded_at, p_position, true)
       RETURNING record_id INTO v_record;
     END IF;
 
@@ -229,6 +242,7 @@ BEGIN
             JOIN public.account_links AS a ON a.tenant_id = r.organization_id AND a.user_id = r.subject_id
             JOIN public.tenants AS t ON t.id = r.organization_id AND t.status <> 'closed'
            WHERE r.kind = 'account_moved' AND r.subject_id = p_subject_id AND r.related_id <> p_subject_id
+             AND r.replayed AND private.outside_journal_has_donor_account(r.organization_id, p_subject_id)
              AND NOT EXISTS (
                SELECT 1 FROM private.outside_journal_records AS l
                 WHERE l.kind IN ('account_moved', 'account_moved_back')

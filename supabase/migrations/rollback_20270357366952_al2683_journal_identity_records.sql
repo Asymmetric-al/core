@@ -33,6 +33,7 @@ ALTER TABLE private.outside_journal_records
   ADD CONSTRAINT outside_journal_records_kind_check
     CHECK (kind IN ('organization_closed', 'monthly_gift_stopped', 'support_transferred')),
   ALTER COLUMN organization_id SET NOT NULL,
+  DROP COLUMN replayed,
   DROP COLUMN related_id;
 ALTER TABLE private.outside_journal_kinds
   DROP CONSTRAINT outside_journal_kinds_kind_check,

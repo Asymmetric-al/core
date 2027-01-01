@@ -24,6 +24,10 @@
 -- told by what a move alone leaves: the login that loses its membership has no link any
 -- more, and the other one has the link, not to a worker, but no live donor membership yet.
 --
+-- replayed marks a decision that the replay (20270357366953) brought into a restored
+-- database. Every other row was written here or came with the backup, so its effects
+-- are in this database.
+--
 -- The journal is off by default, and then these triggers write nothing. Do not add the
 -- kinds to a running journal: the script refuses a database that holds only some.
 --
@@ -58,6 +62,7 @@ ALTER TABLE private.outside_journal_kinds
 
 ALTER TABLE private.outside_journal_records
   ADD COLUMN related_id uuid,
+  ADD COLUMN replayed boolean NOT NULL DEFAULT false,
   ALTER COLUMN organization_id DROP NOT NULL,
   DROP CONSTRAINT outside_journal_records_kind_check,
   ADD CONSTRAINT outside_journal_records_kind_check CHECK (kind IN (
@@ -74,6 +79,8 @@ ALTER TABLE private.outside_journal_records
     NOT left_out OR kind IN ('organization_closed', 'monthly_gift_stopped'));
 COMMENT ON COLUMN private.outside_journal_records.related_id IS
   'The second id a replay needs: the administrator of an erasure, the operator of a lock, the login of a membership, or the login a donor account moved to (AL-2683).';
+COMMENT ON COLUMN private.outside_journal_records.replayed IS
+  'True while this database is a restored copy that learned of the decision from the store, and false once it took over (AL-2683).';
 
 -- DEFINER, because these decisions run as tenant_guard, service_role, the auth server
 -- and the database owner, and none but the owner may touch the outbox. The argument is
@@ -149,7 +156,8 @@ BEGIN
         v_related := OLD.user_id;
       ELSIF OLD.moved_from IS NULL AND NEW.moved_from IS NOT NULL THEN
         v_subject := NEW.moved_from;
-        v_related := NEW.user_id;
+        -- A login that moves by changing its address is not in its row yet.
+        v_related := COALESCE(NEW.user_id, NEW.move_target);
       ELSIF OLD.moved_from IS NOT NULL AND NEW.moved_from IS NULL AND NOT NEW.move_applied THEN
         -- move_applied stays true when only the old login was deleted, and that is no
         -- move back.

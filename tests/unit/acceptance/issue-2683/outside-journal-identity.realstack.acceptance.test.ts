@@ -154,6 +154,41 @@ const endsAccess = (db: Client, side: Side, user: string) =>
     [side.tenant, user],
   );
 
+const grantsAccess = (db: Client, side: Side, user: string) =>
+  db.query(
+    `UPDATE authz.memberships SET is_active = true, revoked_at = NULL
+      WHERE tenant_id = $1 AND user_id = $2 AND role = 'donor'`,
+    [side.tenant, user],
+  );
+
+async function changesAddress(db: Client, side: Side, user: string) {
+  const [step] = movePlan.parse(
+    await rowsOf(
+      db,
+      "SELECT * FROM private.prepare_donor_move($1, $2, false, 'Operator', 'Migration')",
+      [side.tenant, user],
+    ),
+  );
+
+  expect(step).toMatchObject({ target_id: user, action: "change" });
+  await db.query("UPDATE auth.users SET email = $2 WHERE id = $1", [
+    user,
+    step.address,
+  ]);
+}
+
+const links = (db: Client, user: string) =>
+  rowsOf(
+    db,
+    "SELECT tenant_id, party_id FROM public.account_links WHERE user_id = $1",
+    [user],
+  );
+
+const locks = (db: Client, user: string) =>
+  rowsOf(db, "SELECT locked_at FROM private.login_locks WHERE user_id = $1", [
+    user,
+  ]);
+
 async function becomesWorker(db: Client, side: Side, user: string) {
   const { party } = await donor(db, side);
   await db.query(
@@ -873,7 +908,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectRun(
           [backup, "replay", "--apply"],
           1,
-          "Can't be applied yet: 2",
+          `Can't be applied yet: ${closesOld ? 3 : 2}`,
         );
 
         await inCopy(backup, async (db) => {
@@ -972,6 +1007,234 @@ describe.skipIf(!ADMIN_URL)(
         }
       },
     );
+
+    it.each(["a worker", "a new donor account"])(
+      "closes an old login that became %s after its moved account was closed and deleted, all before the backup",
+      async (became) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, user, donorId } = await givingDonor();
+        const own = await committed(bench.db, () => moves(bench.db, A, user));
+        await committed(bench.db, () => closesAccount(bench.db, own));
+        await committed(bench.db, () => authServerDeletes(bench.db, own));
+
+        const later = await committed(bench.db, async () => {
+          if (became === "a worker") {
+            await becomesWorker(bench.db, A, user);
+
+            return [];
+          }
+
+          const held = await donor(bench.db, A);
+          await bench.db.query(
+            "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+            [A.tenant, user, held.party],
+          );
+          await grantsAccess(bench.db, A, user);
+          await oldPledge(bench.db, A, held.donor);
+
+          return [held.donor];
+        });
+
+        await expectRun([url, "write"], 0);
+        const backup = await bench.copy();
+        await committed(bench.db, () => closesAccount(bench.db, user));
+        await expectRun([url, "write"], 0);
+        await expectRun([url, "expect-restore"], 0);
+
+        await replaysClosing(backup, user);
+        await inCopy(backup, async (db) => {
+          await expect(links(db, user)).resolves.toEqual([]);
+
+          for (const held of [donorId, ...later]) {
+            await expect(pledges(db, held)).resolves.toEqual(ended);
+          }
+        });
+        await expectRun([backup, "write", "--take-over"], 0);
+      },
+    );
+
+    it("does not wait for a move of the worker that the old login was in the backup", async () => {
+      const { url } = bench;
+      await expectRun([url, "start"], 0);
+
+      const { A, user } = await committed(bench.db, async () => {
+        const world = await setting(bench.db);
+        await donorLoginZone(bench.db);
+        const person = await login(bench.db);
+        await becomesWorker(bench.db, world.A, person.id);
+
+        return { A: world.A, user: person.id };
+      });
+
+      const backup = await bench.copy();
+      await committed(bench.db, async () => {
+        await endsAccess(bench.db, A, user);
+        await bench.db.query(
+          "DELETE FROM public.account_links WHERE user_id = $1",
+          [user],
+        );
+        await donor(bench.db, A, { user });
+        await moves(bench.db, A, user);
+      });
+      await committed(bench.db, () => closesAccount(bench.db, user));
+      await expectRun([url, "write"], 0);
+      await expectRun([url, "expect-restore"], 0);
+
+      await replaysClosing(backup, user);
+      await expect(inCopy(backup, (db) => links(db, user))).resolves.toEqual(
+        [],
+      );
+    });
+
+    it("closes the old login when the restored database took over and closed it there itself", async () => {
+      const { url } = bench;
+      await expectRun([url, "start"], 0);
+      const { A, user, donorId } = await givingDonor();
+      const backup = await bench.copy();
+
+      const own = await committed(bench.db, () => moves(bench.db, A, user));
+      await committed(bench.db, () => endsAccess(bench.db, A, own));
+      await expectRun([url, "write"], 0);
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun([backup, "replay", "--apply"], 0);
+      await expectRun([backup, "write", "--take-over"], 0);
+      await inCopy(backup, (db) => grantsAccess(db, A, user));
+      const next = await bench.copy(backup);
+
+      await inCopy(backup, (db) => closesAccount(db, user));
+      await expect(
+        inCopy(backup, (db) => pledges(db, donorId)),
+      ).resolves.toEqual(ended);
+      await expectRun([backup, "write"], 0);
+      await expectRun([backup, "expect-restore"], 0);
+
+      await expectRun(
+        [next, "replay", "--apply"],
+        1,
+        "the auth server still lets the login in",
+        "Can't be applied yet: 0",
+      );
+      await expect(inCopy(next, (db) => pledges(db, donorId))).resolves.toEqual(
+        ended,
+      );
+    });
+
+    const MOVES_FIRST = "or its ended access would come back with the move";
+
+    it.each([
+      { ending: "revoked", when: "after the move back" },
+      { ending: "revoked", when: "with an earlier time than the move back" },
+      { ending: "locked", when: "after the move back" },
+      { ending: "revoked at its new login", when: "before the move back" },
+    ])(
+      "leaves a donor account that moved back as it was when it was $ending $when",
+      async ({ ending, when }) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, user, donorId } = await givingDonor();
+        const own = await committed(bench.db, () => moves(bench.db, A, user));
+        const backup = await bench.copy();
+
+        if (ending === "revoked at its new login") {
+          await committed(bench.db, () => endsAccess(bench.db, A, own));
+          await committed(bench.db, () => grantsAccess(bench.db, A, own));
+        }
+
+        await committed(bench.db, async () => {
+          await movesBack(bench.db, A, own);
+
+          if (when.startsWith("with an earlier time")) {
+            await endsAccess(bench.db, A, user);
+          }
+        });
+
+        if (ending === "locked") {
+          await bench.db.query(
+            "INSERT INTO private.login_locks (user_id, operator_id, reason) VALUES ($1, $2, 'test')",
+            [user, await operator(bench.db)],
+          );
+        } else if (ending === "revoked" && when === "after the move back") {
+          await committed(bench.db, () => endsAccess(bench.db, A, user));
+        }
+
+        await expectRun([url, "write"], 0);
+        await expectRun([url, "expect-restore"], 0);
+
+        const first = await expectRun(
+          [backup, "replay", "--apply"],
+          1,
+          "Move this donor account back with the operator's script",
+        );
+
+        await inCopy(backup, async (db) => {
+          await movesBack(db, A, own);
+
+          if (ending === "locked") {
+            await authServerBans(db, user);
+          }
+        });
+        await expectRun(
+          [backup, "replay", "--apply"],
+          0,
+          "Complete for generation 2.",
+        );
+
+        await inCopy(backup, async (db) => {
+          for (const person of [user, own]) {
+            await expect(access(db, person)).resolves.toEqual(
+              await access(bench.db, person),
+            );
+          }
+
+          await expect(access(db, user)).resolves.toContainEqual(
+            seat(A, "donor", { is_active: ending !== "revoked" }),
+          );
+          await expect(locks(db, user)).resolves.toEqual(
+            await locks(bench.db, user),
+          );
+          await expect(pledges(db, donorId)).resolves.toEqual(going);
+        });
+        expect(first.output.includes(MOVES_FIRST)).toBe(ending !== "locked");
+      },
+    );
+
+    it("ends the access of a login that moved by a new address only after it has moved again", async () => {
+      const { url } = bench;
+      await expectRun([url, "start"], 0);
+
+      const { A, user } = await committed(bench.db, async () => {
+        const world = await setting(bench.db);
+        await donorLoginZone(bench.db);
+        const person = await login(bench.db);
+        await donor(bench.db, world.A, { user: person.id });
+
+        return { A: world.A, user: person.id };
+      });
+
+      const backup = await bench.copy();
+      await committed(bench.db, () => changesAddress(bench.db, A, user));
+      await committed(bench.db, () => endsAccess(bench.db, A, user));
+      await expectRun([url, "write"], 0);
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun(
+        [backup, "replay", "--apply"],
+        1,
+        "Can't be applied yet: 2",
+        MOVES_FIRST,
+      );
+
+      await inCopy(backup, (db) => changesAddress(db, A, user));
+      await expectRun(
+        [backup, "replay", "--apply"],
+        0,
+        "Applied again: 1",
+        "Complete for generation 2.",
+      );
+      await expect(inCopy(backup, (db) => access(db, user))).resolves.toEqual([
+        seat(A, "donor", { is_active: false }),
+      ]);
+    });
 
     it.each(["ended", "deleted"])(
       "records that the access of a moved donor account was %s while its old login is a worker",

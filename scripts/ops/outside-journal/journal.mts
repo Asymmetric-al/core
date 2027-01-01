@@ -270,9 +270,9 @@ export async function writeJournal(
     await writeHead(store, { ...next, checkpoint });
     await database.keepProof(generation.journal, receiptOf(next));
 
-    if (!takeOver) {
-      await database.confirmCheckpoint(checkpoint);
-    }
+    await (takeOver
+      ? database.ownDecisions()
+      : database.confirmCheckpoint(checkpoint));
   });
 
   const removed =
@@ -378,14 +378,25 @@ function readMoves(records: readonly JournalRecord[]) {
     lastArrival.set(move.related, move);
   }
 
-  const movesBeforeClosing = ({ kind, subject: login }: JournalRecord) =>
-    kind === "login_closed"
-      ? [...lastMove.values()].filter((move) =>
-          move.kind === "account_moved"
-            ? move.subject === login && move.related !== login
-            : move.subject === login || move.related === login,
-        )
-      : [];
+  const movesBefore = (record: JournalRecord) => {
+    const ends = record.kind === "access_revoked";
+
+    if (!ends && record.kind !== "login_closed") {
+      return [];
+    }
+
+    const login = ends ? record.related : record.subject;
+
+    return [...lastMove.values()].filter((move) => {
+      if (ends && move.organization !== record.organization) {
+        return false;
+      }
+
+      return move.kind === "account_moved"
+        ? move.subject === login && (ends || move.related !== login)
+        : move.subject === login || move.related === login;
+    });
+  };
 
   const contextOf = (record: JournalRecord) => {
     const login =
@@ -406,7 +417,7 @@ function readMoves(records: readonly JournalRecord[]) {
     };
   };
 
-  return { contextOf, movesBeforeClosing };
+  return { contextOf, movesBefore };
 }
 
 export async function replayJournal(
@@ -466,7 +477,7 @@ export async function replayJournal(
     receipt,
   });
 
-  const { contextOf, movesBeforeClosing } = readMoves(records);
+  const { contextOf, movesBefore } = readMoves(records);
 
   const unknown = leaveOut.find((position) =>
     records.every((record) => record.position !== position),
@@ -513,7 +524,7 @@ export async function replayJournal(
         );
 
       const moveWaits = (record: JournalRecord) =>
-        movesBeforeClosing(record).some(
+        movesBefore(record).some(
           (move) => (found.get(move)?.answer ?? "waiting") === "waiting",
         );
 
@@ -532,7 +543,9 @@ export async function replayJournal(
           return {
             answer: "waiting",
             reason:
-              "A donor account that this login held must move first, or its gifts would stop",
+              record.kind === "access_revoked"
+                ? "A donor account of this login must move first, or its ended access would come back with the move"
+                : "A donor account that this login held must move first, or its gifts would stop",
           };
         }
 

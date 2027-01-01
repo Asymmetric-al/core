@@ -449,6 +449,9 @@ backup allows:
   the account had lost its access at the new login, grant it again at the old login
   first, move the account, and end or lock its access at the new login once more.
   A closing also waits for an account that had moved back.
+- **Ended access of a login that a donor account must still leave or come back to**
+  waits until that account has moved, because the move makes the access live again.
+  Move the account, then run `replay --apply` again, and the access ends.
 
 None of these can be left out.
 

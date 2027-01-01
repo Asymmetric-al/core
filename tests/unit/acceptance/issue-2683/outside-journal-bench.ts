@@ -141,11 +141,11 @@ export async function openJournalBench() {
     url,
     store,
     db: await connected(url),
-    async copy() {
+    async copy(source = url) {
       await bench.db.end();
 
       try {
-        return await copyOf(url);
+        return await copyOf(source);
       } finally {
         bench.db = await connected(url);
       }

@@ -255,6 +255,11 @@ export async function connectJournalDatabase(databaseUrl: string) {
         [journal, position, digest],
       );
     },
+    async ownDecisions() {
+      await db.query(
+        "UPDATE private.outside_journal_records SET replayed = false WHERE replayed",
+      );
+    },
     lastPosition: () =>
       one(
         count,
