@@ -691,6 +691,7 @@ export function PageStructureWorkspace() {
   } | null>(null);
 
   const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
+  const structureRef = useRef<HTMLDivElement>(null);
   const moveNoticeRef = useRef<HTMLDivElement>(null);
   const returnFocusPageId = useRef<string | null>(null);
 
@@ -753,7 +754,7 @@ export function PageStructureWorkspace() {
     }
 
     requestAnimationFrame(() => {
-      actionTriggers.current.get(pageId)?.focus();
+      (actionTriggers.current.get(pageId) ?? structureRef.current)?.focus();
     });
   }
 
@@ -991,7 +992,13 @@ export function PageStructureWorkspace() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div
+      ref={structureRef}
+      role="group"
+      aria-label="Page structure"
+      tabIndex={-1}
+      className="flex flex-col gap-4"
+    >
       {siteList.length > 1 && activeSiteId ? (
         <div className="flex flex-wrap items-center gap-2">
           <label

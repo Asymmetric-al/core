@@ -724,6 +724,12 @@ describe("PageStructureWorkspace", () => {
     const notice = await screen.findByRole("region", { name: "Move result" });
 
     await waitFor(() => expect(document.activeElement).toBe(notice));
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("group", { name: "Page structure" }),
+      ),
+    );
   });
 
   it("turns to the right hundred after moving a page beyond the first 100 siblings", async () => {
