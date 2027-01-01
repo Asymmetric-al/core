@@ -156,6 +156,13 @@ export const SERVICE_COMMANDS = {
     "tenancy/save-receipt",
     "tenancy/stale-save",
   ),
+  lockNewestPageSave: command(
+    "Compare a page's saved address and place",
+    "pages",
+    "Document under collection access in this transaction",
+    "Read under the same lock",
+    "tenancy/stale-save",
+  ),
   readPublishDocuments: command(
     "Serialize the exact publication inputs",
     "pages, navigation, media",
