@@ -172,6 +172,7 @@ export function ImportName({
 
   const change = useImportChange({
     importId,
+    comesBack: true,
     onSaved: async () => {
       await readLatest();
       setDraft(undefined);
@@ -245,7 +246,8 @@ export function ImportName({
           }}
           onSave={(given) => {
             change.mutate({
-              same: `name/${draft.version}/${given}`,
+              same: `name/${draft.version}`,
+              content: () => given,
               carryOut: async (operationId) =>
                 await renameImport(importId, {
                   operationId: operationId(0),

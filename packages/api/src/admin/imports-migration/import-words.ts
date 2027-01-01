@@ -1012,6 +1012,7 @@ export const CORRECTION_WORDS = {
     "A colleague changed this import. You can copy your value and review the checked rows.",
   saveYours: "Save my value",
   dismissYours: "Dismiss my edit",
+  finishFirst: "Finish your unsaved edit first.",
   onlyThisGroup: "Only rows in this group.",
   everyDownloadGroup:
     "Includes rows that need fixing, were left out or are held for review.",

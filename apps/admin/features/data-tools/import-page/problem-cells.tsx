@@ -26,7 +26,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { UnsavedCorrection } from "./correction-draft";
@@ -40,6 +46,10 @@ import { changeProblem, useImportChange } from "./use-import-change";
 type Result = Awaited<ReturnType<typeof editRows>>;
 
 type Replace = Extract<RowEdit, { action: "replace" }>;
+
+const lostToAnother = (error: Error): boolean =>
+  changedAt(error) !== undefined ||
+  refusalOf(error)?.code === "changed_elsewhere";
 
 function savedWords(action: RowEdit["action"], count: number) {
   if (action === "fix" || action === "replace") {
@@ -91,7 +101,8 @@ export function useRowEdits({
     changed: number;
   }>();
 
-  const { draft, dismiss, keep } = correction;
+  const { draft, dismiss, giveUp, keep } = correction;
+  const [kept, setKept] = useState<Error>();
 
   const change = useImportChange<Result & { preview?: boolean }>({
     importId: view.id,
@@ -128,34 +139,32 @@ export function useRowEdits({
     setPreview(undefined);
     const expectedRevision = view.revision;
     change.mutate({
-      same: JSON.stringify([expectedRevision, planRevision, request]),
+      same: `edit/${expectedRevision}/${planRevision}`,
+      content: () => JSON.stringify(request),
       losesNothing: request.action === "replace" && request.preview,
+      keep: (error) => {
+        const isKept =
+          request.action === "fix" &&
+          ((lostToAnother(error) && keep(request)) || draft !== undefined);
+
+        if (isKept) {
+          setKept(error);
+        }
+
+        return isKept;
+      },
       carryOut: async (operationId) => {
         const id = operationId(0);
 
-        let result: Result;
-
-        try {
-          result = await editRows(
-            {
-              importId: view.id,
-              operationId: id,
-              expectedRevision,
-            },
-            planRevision,
-            request,
-          );
-        } catch (error) {
-          if (
-            request.action === "fix" &&
-            error instanceof Error &&
-            (changedAt(error) || refusalOf(error)?.code === "changed_elsewhere")
-          ) {
-            keep(request);
-          }
-
-          throw error;
-        }
+        const result = await editRows(
+          {
+            importId: view.id,
+            operationId: id,
+            expectedRevision,
+          },
+          planRevision,
+          request,
+        );
 
         if (request.action === "replace" && request.preview) {
           setPreview({
@@ -192,7 +201,9 @@ export function useRowEdits({
     });
   };
 
-  const isLate = changedAt(change.error) !== undefined;
+  const isGivenUp = draft === undefined && change.error === kept;
+  const error = isGivenUp ? null : change.error;
+  const isLate = changedAt(error) !== undefined;
 
   const winner =
     draft && current
@@ -203,12 +214,15 @@ export function useRowEdits({
 
   const withheld = winner?.value === null;
 
+  const onWithheld = useEffectEvent(() => {
+    giveUp();
+  });
+
   useLayoutEffect(() => {
     if (withheld) {
-      dismiss();
-      reset();
+      onWithheld();
     }
-  }, [dismiss, reset, withheld]);
+  }, [withheld]);
 
   const latest =
     draft &&
@@ -231,8 +245,8 @@ export function useRowEdits({
         </Notice>
       ) : null}
       <Problem
-        error={change.error}
-        otherwise={changeProblem(change.error)}
+        error={error}
+        otherwise={changeProblem(error)}
         nextStep={isLate ? CORRECTION_WORDS.checkLatest : undefined}
       >
         <TryAgain query={{ refetch: refresh }} />

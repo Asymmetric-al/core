@@ -677,6 +677,7 @@ function OpenImport({
   const change = useImportChange<StepAnswer>({
     importId: view.id,
     onRowAccess,
+    isPartly: startedCheck,
     onRunRefused: () => revalidate("confirm"),
     onSaved: async (answer, { same }) => {
       const [asked] = same.split("/", 1);
@@ -1083,8 +1084,11 @@ function OpenImport({
   const unsavedOnReview =
     isSaving || isWaiting ? COLUMN_WORDS.saving : waitsToShow;
 
+  const waitsForPerson = ownChanges.isLost ? PAGE_WORDS.maybeLost : undefined;
+
   const heldOnReview =
-    unsavedOnReview ?? (ownChanges.isLost ? PAGE_WORDS.maybeLost : undefined);
+    unsavedOnReview ??
+    (draft === undefined ? waitsForPerson : CORRECTION_WORDS.finishFirst);
 
   const newestSaved = Math.max(view.revision, saves.savedIn);
 
@@ -1173,7 +1177,11 @@ function OpenImport({
 
   const clears = useColumnClears({
     view,
-    waits: waits || ownChanges.isChanging || unsavedOnReview !== undefined,
+    waits:
+      waits ||
+      ownChanges.isChanging ||
+      unsavedOnReview !== undefined ||
+      draft !== undefined,
     told: shownError === null ? undefined : lastAsked,
     save: async (asked, onSuccess) => {
       forgetNews();
@@ -1507,8 +1515,6 @@ function clearImport(
   for (const mutation of mutations.findAll({ mutationKey: scope })) {
     if (mutation.state.status !== "pending") {
       mutations.remove(mutation);
-    } else if (action === "withdraw") {
-      mutation.state = { ...mutation.state, variables: { same: "" } };
     }
   }
 }
@@ -1581,6 +1587,7 @@ function CurrentImport({
 
   const saves = useChoiceSaves({
     importId,
+    isOpen: found.data?.view.confirmed === false,
     earlier,
     refresh: async () => {
       await found.refetch();
@@ -1602,7 +1609,12 @@ function CurrentImport({
 
   const shown = refused ? undefined : found.data?.view;
   const withdrawn = refused && found.data !== undefined;
-  const correction = useCorrectionDraft(found.data?.view, refused);
+
+  const correction = useCorrectionDraft({
+    importId,
+    view: found.data?.view,
+    clear: refused,
+  });
 
   useSayPhase(shown);
 

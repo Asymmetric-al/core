@@ -23,6 +23,7 @@ import type {
   ImportAnswer,
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { PAGE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
 import {
   answerSave,
@@ -180,10 +181,8 @@ const pass = async (ms = 50) => {
   });
 };
 
-const open = async (shown = view) => {
+const open = async (shown = view, client = new QueryClient()) => {
   view = shown;
-
-  const client = new QueryClient();
 
   const page = (mode: "hidden" | "visible", hidden: boolean) => (
     <Activity mode={mode}>
@@ -199,6 +198,7 @@ const open = async (shown = view) => {
   await pass();
 
   return {
+    client,
     turn: async (mode: "hidden" | "visible", hidden = shown.hidden) => {
       rerender(page(mode, hidden));
       await pass();
@@ -241,12 +241,12 @@ const lostWhile =
 const repeated = (reply: Reply, times: number) =>
   Array.from({ length: times }, () => reply);
 
-const slowly = (address: string) => {
+const slowly = (address: string, reply: Reply = (usual) => usual()) => {
   const { promise, resolve } = Promise.withResolvers<undefined>();
   answerNext(address, async (usual) => {
     await promise;
 
-    return usual();
+    return await reply(usual);
   });
 
   return async () => {
@@ -611,6 +611,23 @@ describe("#2566 a save after its answer was lost", () => {
     expect(status()).toContain(SAVED);
   });
 
+  it("is a new change when the person chose something else meanwhile", async () => {
+    await open();
+    answerNext("PATCH columns", ...repeated(lost, 4));
+    await choose("Mail", "Use as Email");
+    await pass(4000);
+    expect(alertText()).toContain(NOT_SAVED);
+
+    await leaveOut("Mail");
+    const operations = saves().map(({ operationId }) => operationId);
+
+    expect(sentIn()).toEqual(Array.from({ length: 5 }, () => [3, [2]]));
+    expect(new Set(operations.slice(0, 4)).size).toBe(1);
+    expect(operations.at(-1)).not.toBe(operations[0]);
+    expect(isChosen("Mail", "Leave out")).toBe(true);
+    expect(status()).toContain(SAVED);
+  });
+
   it("knows a choice that was recorded although its answer was lost", async () => {
     await open(CHECKED);
     await goTo("Columns");
@@ -776,6 +793,67 @@ describe("#2566 choices on two steps", () => {
   };
 
   const theirMail = () => view.prepared?.mapping?.columns[1];
+
+  describe("when the person gave up the refused one on another page", () => {
+    const givesUpRow = async (reply?: Reply) => {
+      const first = await open();
+      await goTo("File");
+      theirRow();
+      await pick("Row 2");
+      expect(alertText()).toContain(TOO_LATE);
+      await goTo("Columns");
+      const answer = slowly("PATCH columns", reply);
+      await choose("Mail", "Use as Email");
+      await first.turn("hidden");
+      const second = await open(view, first.client);
+      await press(PAGE_WORDS.goOn);
+
+      return {
+        answer,
+        goBack: async () => {
+          await second.turn("hidden");
+          await first.turn("visible");
+        },
+      };
+    };
+
+    it("the one on its way is still saved", async () => {
+      const { answer, goBack } = await givesUpRow();
+      await goBack();
+      expect(alertText()).toBe("");
+      expect(isChosen("Mail", "Use as Email")).toBe(true);
+
+      await answer();
+      expect(status()).toContain(SAVED);
+      expect(isChosen("Mail", "Use as Email")).toBe(true);
+      await goTo("File");
+      expect(isPicked("Row 1")).toBe(true);
+      expect(alertText()).toBe("");
+      expect(sentIn(PICKS)).toHaveLength(1);
+      expect(sentIn()).toEqual([[4, [2]]]);
+    });
+
+    it("the one on its way is told above if it isn't saved, and the other one no more", async () => {
+      const { answer, goBack } = await givesUpRow(() => {
+        leftOut(2);
+
+        return changedBy(TOO_LATE);
+      });
+
+      expect(alertText()).toBe("");
+      await answer();
+      await goBack();
+
+      expect(alertText().trim()).toBe(
+        `${PAGE_WORDS.maybeLost}${PAGE_WORDS.lookAgain}${PAGE_WORDS.goOn}`,
+      );
+      expect(isChosen("Mail", "Leave out")).toBe(true);
+      await goTo("File");
+      expect(isPicked("Row 1")).toBe(true);
+      expect(alertText()).not.toContain(TOO_LATE);
+      expect(button(SAVE_MINE)).toBeNull();
+    });
+  });
 
   it("the File step only says that choices on Columns wait, and leads there", async () => {
     await refusedMail();
@@ -1175,6 +1253,42 @@ describe("#2566 the page while choices are saved", () => {
   });
 });
 
+describe("#2566 what is remembered of a change on its way", () => {
+  const TYPED = "Order numbers of the shop";
+  const TYPED_LATER = "Order numbers of the second shop";
+
+  it("is nothing that the person typed", async () => {
+    const { client } = await open();
+    await choose("Given name", "Use as First name");
+    await choose("Mail", "Use as Email");
+
+    const names = () =>
+      JSON.stringify(
+        client
+          .getMutationCache()
+          .getAll()
+          .map(({ state }) => [state.status, state.variables]),
+      );
+
+    const answer = slowly("PATCH columns");
+    await write(TYPED);
+    fireEvent.blur(reasonField());
+    await pass();
+    expect(askedFor("PATCH columns").at(-1)?.body).toContain(TYPED);
+    expect(names()).toContain("pending");
+    expect(names()).not.toContain(TYPED);
+    await answer();
+
+    const check = slowly("POST columns");
+    await write(TYPED_LATER);
+    await press("Check the rows");
+    expect(askedFor("POST columns").at(-1)?.body).toContain(TYPED_LATER);
+    expect(names()).toContain("pending");
+    expect(names()).not.toContain(TYPED_LATER);
+    await check();
+  });
+});
+
 describe("#2566 a page that is left while it saves", () => {
   const chooseThree = async () => {
     await choose("Given name", "Use as First name");
@@ -1503,7 +1617,7 @@ describe("#2566 a draft while something happens in another tab", () => {
     expect(status()).toContain(SAVED);
   });
 
-  it("gives no alarm when the same person confirmed the import in another tab", async () => {
+  it("only says that a choice may not be saved when the same person confirmed the import in another tab", async () => {
     await open(CHECKED);
     await goTo("Columns");
     answerNext("PATCH columns", ...repeated(lost, 4));
@@ -1512,8 +1626,13 @@ describe("#2566 a draft while something happens in another tab", () => {
     await pass(4000);
 
     expect(screen.queryByRole("group", { name: "Mail" })).toBeNull();
-    expect(alertText()).toBe("");
+    expect(alertText().trim()).toBe(
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.lookAgain}${PAGE_WORDS.goOn}`,
+    );
     expect(asksToStay()).toBe(false);
+
+    await press(PAGE_WORDS.goOn);
+    expect(alertText()).toBe("");
   });
 
   it("needs no second save when the same person saved the same choice in another tab", async () => {

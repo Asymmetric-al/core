@@ -75,6 +75,38 @@ export const PREPARED: Prepared = {
   },
 };
 
+const SURNAME_FIELD = {
+  key: "last_name",
+  label: "Last name",
+  required: false,
+  address: false,
+  kind: "text" as const,
+  blankTokens: [],
+};
+
+export const SURNAMES = {
+  ...PREPARED,
+  fields: [SURNAME_FIELD],
+  mapping: {
+    sheet: null,
+    fileId: "source-one",
+    version: 2,
+    headerRow: 1,
+    separator: "," as const,
+    confirmed: true,
+    columns: [
+      {
+        column: 2,
+        header: "Last name",
+        examples: [],
+        empty: false,
+        proposed: "last_name",
+        field: "last_name",
+      },
+    ],
+  },
+};
+
 export const groupsOf = (
   counts: Partial<Record<ReviewGroup, number>>,
 ): ImportAnswer["groups"] =>
@@ -172,6 +204,18 @@ export const waitingRow = (row: number, changes: Partial<Row> = {}): Row =>
     choices: Object.values(CHOICES),
     notPossible: [],
     ...changes,
+  });
+
+export const surnameRow = (row: number, value: string | null): Row =>
+  plainRow(row, "needs_fixing", {
+    repairs: [{ column: 2, code: "missing_value", label: "Last name", value }],
+    problems: [
+      {
+        label: "Last name",
+        happened: "The surname is missing.",
+        nextStep: "Enter the person's last name.",
+      },
+    ],
   });
 
 export const pageOf = (
@@ -379,6 +423,24 @@ export const press = async (element: HTMLElement) => {
   fireEvent.click(element);
   await pass();
 };
+
+export const correctSurname = async (from: string, to: string) => {
+  fireEvent.keyDown(screen.getByRole("gridcell", { name: from }), {
+    key: "Enter",
+  });
+  const edit = screen.getByRole("textbox", { name: /^Last name, row/ });
+  fireEvent.change(edit, { target: { value: to } });
+  fireEvent.keyDown(edit, { key: "Enter" });
+  await pass();
+};
+
+export const namesOfChanges = () =>
+  JSON.stringify(
+    getQueryClient()
+      .getMutationCache()
+      .getAll()
+      .map(({ state }) => state.variables),
+  );
 
 export const rowNamed = (row: number): HTMLElement => {
   const item = screen

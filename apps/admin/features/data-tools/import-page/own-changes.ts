@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { importScope } from "./import-api";
 
@@ -59,64 +59,103 @@ const keepLost = (
   keep(client, importId, { lost: [...lost, change] });
 };
 
-const takeLost = (
+const takeBack = (
   client: QueryClient,
   importId: string,
-  { id }: LostChange,
+  ids: readonly string[],
 ): boolean => {
   const { lost } = known(client, importId);
-  const left = lost.filter((each) => each.id !== id);
+  const isOpen = ids.every((id) => lost.some((each) => each.id === id));
 
-  keep(client, importId, { lost: left });
+  if (isOpen) {
+    keep(client, importId, {
+      lost: lost.filter(({ id }) => !ids.includes(id)),
+    });
+  }
 
-  return left.length < lost.length;
+  return isOpen;
 };
 
 export const forgetLost = (client: QueryClient, importId: string) => {
   keep(client, importId, { lost: [] });
 };
 
-export function useLostChanges(importId: string | undefined) {
+interface Place {
+  readonly isThere?: boolean;
+  readonly comesBack?: boolean;
+  readonly access?: AbortSignal;
+  readonly hasUnsaved?: () => boolean;
+  readonly letGo: () => void;
+}
+
+export function useLostChanges(
+  importId: string | undefined,
+  { isThere = true, comesBack = true, access, hasUnsaved, letGo }: Place,
+) {
   const client = useQueryClient();
   const isLeft = useRef(false);
-  const untold = useRef<readonly (() => void)[]>([]);
+  const own = useRef<readonly string[]>([]);
 
-  useLayoutEffect(() => {
-    isLeft.current = false;
-
-    for (const tell of untold.current) {
-      tell();
+  const lose = (isConfirm = false) => {
+    if (importId === undefined || access?.aborted === true) {
+      return;
     }
 
-    untold.current = [];
+    const id = crypto.randomUUID();
+    keepLost(client, importId, { id, isConfirm });
+
+    if (isLeft.current) {
+      own.current = [...own.current, id];
+    }
+  };
+
+  const settle = (): boolean => {
+    const ids = own.current;
+    own.current = [];
+
+    return (
+      importId === undefined ||
+      ids.length === 0 ||
+      (comesBack && takeBack(client, importId, ids))
+    );
+  };
+
+  const comeBack = (): boolean => {
+    if (!isThere || !isLeft.current) {
+      return true;
+    }
+
+    isLeft.current = false;
+    const isOpen = settle();
+
+    if (!isOpen) {
+      letGo();
+    }
+
+    return isOpen;
+  };
+
+  const onBack = useEffectEvent(comeBack);
+
+  const onLeave = useEffectEvent(() => {
+    isLeft.current = true;
+
+    if (hasUnsaved?.() === true) {
+      lose();
+    }
+  });
+
+  useLayoutEffect(() => {
+    onBack();
 
     return () => {
-      isLeft.current = true;
-    };
-  }, []);
-
-  const lose = useCallback(
-    (isConfirm: boolean, say?: () => void) => {
-      if (importId === undefined) {
-        return;
+      if (isThere) {
+        onLeave();
       }
+    };
+  }, [isThere]);
 
-      const lost = { id: crypto.randomUUID(), isConfirm };
-      keepLost(client, importId, lost);
-
-      untold.current = [
-        ...untold.current,
-        () => {
-          if (takeLost(client, importId, lost)) {
-            say?.();
-          }
-        },
-      ];
-    },
-    [client, importId],
-  );
-
-  return { isLeft, lose };
+  return { isLeft, lose, settle, comeBack };
 }
 
 const changesOf = (importId: string) => ({

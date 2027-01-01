@@ -11,7 +11,7 @@ import {
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   readRows,
@@ -79,6 +79,15 @@ export function useDecisions({
   const announce = useStatusAnnouncer();
   const [move, setMove] = useState(FIRST_MOVE);
   const [last, setLast] = useState<Last>();
+  const shown = useRef<RowGroup>(null);
+
+  const show = useCallback((group: RowGroup) => {
+    shown.current = group;
+
+    return () => {
+      shown.current = null;
+    };
+  }, []);
 
   const planRevision = view.plan?.revision ?? 0;
   const shownNow = `${planRevision}/${view.hidden}`;
@@ -86,12 +95,30 @@ export function useDecisions({
   const [collisions, setCollisions] = useState({ at: shownNow, rows: NONE });
   const contested = collisions.at === shownNow ? collisions.rows : NONE;
 
+  const settle = (row: number) => {
+    setCollisions(({ at, rows }) => {
+      const left = new Map(rows);
+      left.delete(row);
+
+      return { at, rows: left };
+    });
+  };
+
   const change = useImportChange<DecidedAnswer>({
     onOutOfDate: countAgain,
     importId: view.id,
     onRowAccess,
     onFailed: () => {
       runDetached(countAgain());
+    },
+    isShown: () => shown.current === last?.group,
+    isPartly: ({ others, notPossible }) => others + notPossible > 0,
+    onLost: () => {
+      setLast(undefined);
+
+      if (last?.row !== undefined) {
+        settle(last.row);
+      }
     },
   });
 
@@ -117,15 +144,6 @@ export function useDecisions({
           })),
         },
     );
-  };
-
-  const settle = (row: number) => {
-    setCollisions(({ at, rows }) => {
-      const left = new Map(rows);
-      left.delete(row);
-
-      return { at, rows: left };
-    });
   };
 
   const decideRow = (
@@ -301,6 +319,7 @@ export function useDecisions({
   };
 
   return {
+    show,
     contested,
     move,
     last,

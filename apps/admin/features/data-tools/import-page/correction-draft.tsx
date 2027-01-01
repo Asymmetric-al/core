@@ -5,9 +5,10 @@ import {
   unsavedEdit,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { RowEdit } from "./import-api";
+import { useLostChanges } from "./own-changes";
 
 type Fix = Extract<RowEdit, { action: "fix" }>;
 
@@ -40,11 +41,40 @@ export function correctableColumns({
   );
 }
 
-export function useCorrectionDraft(
-  view: ImportAnswer | undefined,
-  clear: boolean,
-) {
+export function useCorrectionDraft({
+  importId,
+  view,
+  clear,
+}: {
+  importId: string;
+  view: ImportAnswer | undefined;
+  clear: boolean;
+}) {
   const [draft, setDraft] = useState<Draft>();
+  const [gone, setGone] = useState(0);
+  const told = useRef(0);
+
+  const { isLeft, lose, settle, comeBack } = useLostChanges(importId, {
+    hasUnsaved: () => draft !== undefined,
+    letGo: () => {
+      told.current = gone;
+      setDraft(undefined);
+    },
+  });
+
+  const onGone = useEffectEvent(() => {
+    if (gone > told.current) {
+      told.current = gone;
+      lose();
+    }
+  });
+
+  useLayoutEffect(() => {
+    if (gone > 0) {
+      onGone();
+    }
+  }, [gone]);
+
   const mapping = view?.prepared?.mapping;
   const fileId = mapping?.fileId;
   const mappingVersion = mapping?.version;
@@ -63,30 +93,51 @@ export function useCorrectionDraft(
     mappingVersion === draft.mappingVersion &&
     visible(draft.column);
 
-  if (draft && (clear || (view !== undefined && !fits))) {
+  if (draft && clear) {
     setDraft(undefined);
+  } else if (draft && view !== undefined && !fits) {
+    setDraft(undefined);
+    setGone(gone + 1);
   }
 
   return {
     draft: fits && !clear ? draft : undefined,
-    dismiss: () => setDraft(undefined),
-    keep: ({ row, column, value }: Fix) => {
-      if (
-        fileId &&
-        mappingVersion !== undefined &&
-        view?.plan &&
-        visible(column)
-      ) {
-        setDraft({
-          row,
-          column,
-          value,
-          fileId,
-          mappingVersion,
-          revision: view.revision,
-          planRevision: view.plan.revision,
-        });
+    dismiss: () => {
+      settle();
+      setDraft(undefined);
+    },
+    giveUp: () => {
+      if (comeBack()) {
+        lose();
       }
+
+      setDraft(undefined);
+    },
+    keep: ({ row, column, value }: Fix): boolean => {
+      if (
+        !fileId ||
+        mappingVersion === undefined ||
+        !view?.plan ||
+        !visible(column)
+      ) {
+        return false;
+      }
+
+      setDraft({
+        row,
+        column,
+        value,
+        fileId,
+        mappingVersion,
+        revision: view.revision,
+        planRevision: view.plan.revision,
+      });
+
+      if (isLeft.current) {
+        lose();
+      }
+
+      return true;
     },
   };
 }

@@ -8,6 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -15,6 +16,7 @@ import { ImportPage } from "../../../../apps/admin/features/data-tools/import-pa
 import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { PAGE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -23,6 +25,7 @@ import {
   button,
   ID,
   importWith,
+  namesOfChanges,
   pass,
   press,
   readAgain,
@@ -262,6 +265,44 @@ describe("#2580 the name of an import on its page", () => {
     expect(second?.operationId).not.toBe(first?.operationId);
     expect(title().textContent).toBe(NEW_NAME);
     expect(noForm()).toBeNull();
+  });
+
+  it("is kept out of what is remembered of a change on its way", async () => {
+    await open();
+    await press(button(RENAME));
+    const reply = Promise.withResolvers<Response>();
+    server.on("POST name", async () => await reply.promise);
+    await save(NEW_NAME);
+
+    expect(sentNames()).toMatchObject([{ name: NEW_NAME }]);
+    expect(namesOfChanges()).toContain("same");
+    expect(namesOfChanges()).not.toContain(NEW_NAME);
+    reply.resolve(answer(saved(7)));
+    await pass();
+  });
+
+  it("is another change when the person types another name after no answer came", async () => {
+    await open();
+    await press(button(RENAME));
+    server.on(
+      "POST name",
+      async () => await Promise.reject(new TypeError("offline")),
+    );
+    await save(NEW_NAME);
+    await pass(6000);
+    await save(THEIR_NAME);
+    await pass(6000);
+
+    const operations = (name: string) =>
+      new Set(
+        sentNames().flatMap((sent) =>
+          sent.name === name ? [sent.operationId] : [],
+        ),
+      );
+
+    expect(operations(NEW_NAME).size).toBe(1);
+    expect(operations(THEIR_NAME).size).toBe(1);
+    expect([...operations(NEW_NAME)]).not.toEqual([...operations(THEIR_NAME)]);
   });
 
   it("shows the newer name when an answer was lost and somebody else was next", async () => {
@@ -508,5 +549,57 @@ describe("#2566 the name of an import that can't be read any more", () => {
     rerender(page(false, THEIR_NAME));
     await pass();
     expect(title().textContent).toBe(THEIR_NAME);
+  });
+});
+
+describe("#2580 a new name that isn't saved after its page was left", () => {
+  const notice = () => screen.queryByRole("button", { name: PAGE_WORDS.goOn });
+
+  const alerts = () =>
+    screen.queryAllByRole("alert").map(({ textContent }) => textContent);
+
+  const shown = (mode: "hidden" | "visible") => (
+    <Activity mode={mode}>{page(false, OLD_NAME)}</Activity>
+  );
+
+  const losesName = async () => {
+    const reply = Promise.withResolvers<Response>();
+    server.on("POST name", async () => await reply.promise);
+    getQueryClient().clear();
+    const first = render(shown("visible"));
+    await pass();
+    await press(button(RENAME));
+    await save(NEW_NAME);
+    first.rerender(shown("hidden"));
+    const second = render(shown("visible"));
+    await pass();
+    expect(notice()).toBeNull();
+    reply.resolve(refuse("changed_elsewhere"));
+    await pass();
+    expect(notice()).not.toBeNull();
+
+    return async () => {
+      second.rerender(shown("hidden"));
+      first.rerender(shown("visible"));
+      await pass();
+    };
+  };
+
+  it("is told in its own form when the page comes back, and only there", async () => {
+    const comesBack = await losesName();
+    await comesBack();
+
+    expect(field().value).toBe(NEW_NAME);
+    expect(alerts().join(" ")).toContain(OUTCOMES.changed_elsewhere.reason);
+    expect(notice()).toBeNull();
+  });
+
+  it("is told no more once the person went on with what is saved on another page", async () => {
+    const comesBack = await losesName();
+    await press(button(PAGE_WORDS.goOn));
+    await comesBack();
+
+    expect(alerts().join(" ")).not.toContain(OUTCOMES.changed_elsewhere.reason);
+    expect(notice()).toBeNull();
   });
 });

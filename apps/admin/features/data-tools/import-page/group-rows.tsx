@@ -202,6 +202,9 @@ export function GroupRows({
   onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const section = useRef<HTMLElement>(null);
+  const { show } = decisions;
+
+  useLayoutEffect(() => show(group), [group, show]);
 
   const { typed, search, setTyped } = useValueSearch(
     address.jump === undefined ? "" : `#${address.jump}`,

@@ -30,8 +30,14 @@ const CHANGES_THE_PAGE: ReadonlySet<string | undefined> = new Set([
   "check_out_of_date",
 ]);
 
-export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
+interface Named {
   readonly same: string;
+  readonly content?: () => string;
+}
+
+export interface ImportChange<
+  Answer extends SavedAnswer = SavedAnswer,
+> extends Named {
   readonly resume?: boolean;
   readonly requestedRead?: {
     readonly fileId: string;
@@ -43,10 +49,19 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly isForColumn?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
   readonly onUnsaved?: (error: Error) => void;
+  readonly keep?: (error: Error) => boolean;
   readonly losesNothing?: boolean;
 }
 
-export const isConfirm = ({ same }: Pick<ImportChange, "same">): boolean =>
+interface Sent<Answer extends SavedAnswer> {
+  readonly request: ImportChange<Answer>;
+  readonly ids: string[];
+}
+
+const isRepeat = (asked: Named, before: Named): boolean =>
+  asked.same === before.same && asked.content?.() === before.content?.();
+
+export const isConfirm = ({ same }: Named): boolean =>
   same.startsWith("confirm/");
 
 export const changeProblem = (error: Error | null): string =>
@@ -59,6 +74,10 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onFailed,
   onRowAccess,
   onRunRefused,
+  comesBack = false,
+  isShown,
+  isPartly,
+  onLost,
 }: {
   importId?: string;
   onSaved?: (
@@ -69,15 +88,32 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onFailed?: () => void;
   onRowAccess?: (current: boolean, error?: Error | null) => void;
   onRunRefused?: () => void;
+  comesBack?: boolean;
+  isShown?: () => boolean;
+  isPartly?: (saved: Answer) => boolean;
+  onLost?: () => void;
 }) {
   const client = useQueryClient();
 
-  const known = useRef<{
-    readonly request: ImportChange<Answer>;
-    readonly ids: string[];
-  }>(null);
+  const known = useRef<Sent<Answer>>(null);
 
-  const { isLeft, lose } = useLostChanges(importId);
+  const { isLeft, lose } = useLostChanges(importId, {
+    comesBack,
+    letGo: () => {
+      change.reset();
+    },
+  });
+
+  const tellAbove = (asked: ImportChange<Answer>): boolean => {
+    if (!isLeft.current && isShown?.() !== false) {
+      return false;
+    }
+
+    lose(isConfirm(asked));
+    onLost?.();
+
+    return true;
+  };
 
   const answerTo = async (
     error: Error,
@@ -119,15 +155,19 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     }
   };
 
-  return useMutation({
+  const change = useMutation({
     ...(importId && { mutationKey: importScope(importId) }),
     gcTime: 0,
     mutationFn: async (asked: ImportChange<Answer>) => {
-      if (known.current?.request.same !== asked.same) {
-        known.current = { request: asked, ids: [] };
-      }
+      const before = known.current;
 
-      const { ids, request } = known.current;
+      const sent: Sent<Answer> =
+        before !== null && isRepeat(asked, before.request)
+          ? before
+          : { request: asked, ids: [] };
+
+      known.current = sent;
+      const { ids, request } = sent;
       const { carryOut } = asked.resume ? request : asked;
 
       return await carryOut((step) => (ids[step] ??= crypto.randomUUID()));
@@ -135,19 +175,22 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
     onError: async (error, asked) => {
-      const { onUnsaved } = asked;
-      const say = () => onUnsaved?.(error);
+      const isKept =
+        asked.losesNothing === true || asked.keep?.(error) === true;
+
       await answerTo(error, asked);
 
-      if (!isLeft.current) {
-        say();
-      } else if (asked.losesNothing !== true) {
-        lose(isConfirm(asked), say);
+      if (!isKept && !tellAbove(asked)) {
+        asked.onUnsaved?.(error);
       }
     },
     onSuccess: async (saved, asked) => {
       known.current = null;
       await onSaved?.(saved, asked);
+
+      if (isPartly?.(saved) === true) {
+        tellAbove(asked);
+      }
     },
     onSettled: (saved) => {
       if (importId !== undefined && saved !== undefined) {
@@ -155,4 +198,6 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
       }
     },
   });
+
+  return change;
 }

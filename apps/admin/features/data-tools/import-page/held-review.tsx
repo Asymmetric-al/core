@@ -442,6 +442,7 @@ export function HeldReview({
     importId: view.id,
     onRowAccess,
     onOutOfDate: refreshReview,
+    isPartly: ({ refused = [] }) => refused.length > 0,
     onSaved: async (saved, asked) => {
       setSelection([]);
 

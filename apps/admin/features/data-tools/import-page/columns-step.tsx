@@ -422,7 +422,18 @@ export function ColumnsStep({
     let recorded: Awaited<ReturnType<typeof confirmColumns>> | undefined;
 
     change({
-      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, originalSource, addressService, remembered])}`,
+      same: "columns",
+      content: () =>
+        JSON.stringify([
+          view.id,
+          mapping.fileId,
+          mapping.headerRow,
+          mapping.separator,
+          columns,
+          originalSource,
+          addressService,
+          remembered,
+        ]),
       resume: true,
       carryOut: async (operationId) => {
         const importId = view.id;
