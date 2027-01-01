@@ -119,6 +119,22 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
       "Web Studio reads the organization publication reach default on the caller's session; service_role has no privilege on publication_reach_defaults.",
   },
   {
+    file: "packages/api/src/cms/publish/page-history.ts",
+    table: "site_release_heads",
+    match: "release_id",
+    whole: true,
+    reason:
+      "The page history marks the live version on the editor's session. The service role cannot read release heads.",
+  },
+  {
+    file: "packages/api/src/cms/publish/page-history.ts",
+    table: "site_releases",
+    match: "id, doc_version_id, doc_updated_at, published_at",
+    whole: true,
+    reason:
+      "The page history marks the published versions on the editor's session. The service role has no privilege on site_releases.",
+  },
+  {
     file: "packages/api/src/cms/publish/page-publication.ts",
     table: "site_releases",
     match: "reach, doc_version_id, doc_updated_at, published_at",
