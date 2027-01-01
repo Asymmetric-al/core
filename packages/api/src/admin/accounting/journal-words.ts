@@ -1,5 +1,7 @@
 import { monthWords } from "./journal-reference";
 
+import type { MovedDays } from "./journal-draft";
+
 const dayWords = (date: string) =>
   `${Number(date.slice(8, 10))} ${monthWords(date.slice(0, 7))}`;
 
@@ -8,8 +10,8 @@ const listed = (words: readonly string[]) =>
     ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`
     : words.join("");
 
-export const happenedWords = (
-  days: readonly string[],
+export const movedWords = (
+  { days, isEveryRecord }: MovedDays,
   room: number,
 ): string | null => {
   const [first] = days;
@@ -19,9 +21,10 @@ export const happenedWords = (
     return null;
   }
 
-  const all = `Happened on ${listed(days.map((day) => dayWords(day)))}`;
+  const start = isEveryRecord ? "Happened on" : "Includes records of";
+  const all = `${start} ${listed(days.map((day) => dayWords(day)))}`;
 
   return all.length <= room
     ? all
-    : `Happened on ${days.length} days from ${dayWords(first)} to ${dayWords(last)}`;
+    : `${start} ${days.length} days from ${dayWords(first)} to ${dayWords(last)}`;
 };

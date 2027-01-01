@@ -1,7 +1,5 @@
-import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { stripeBalanceOn } from "../../../../../packages/api/src/admin/accounting/journal-stripe-balance";
 import { compileQuickBooksJournals } from "../../../../../packages/api/src/admin/accounting/quickbooks-journal";
 import { compileXeroJournals } from "../../../../../packages/api/src/admin/accounting/xero-journal";
 
@@ -14,8 +12,7 @@ import {
   compiled,
   credit,
   debit,
-  effect,
-  gift,
+  left,
   only,
   payout,
   quickBooks,
@@ -29,12 +26,6 @@ import type {
   JournalRelease,
   PayoutEffect,
 } from "../../../../../packages/api/src/admin/accounting/journal-input";
-
-const left = (amount = 1050, date = "2027-12-30", id = "po-1") =>
-  payout("payout_left", id, date, amount, [
-    debit("payout_in_transit", GENERAL, amount),
-    credit("processor_clearing", GENERAL, amount),
-  ]);
 
 const inBoth = (given: JournalRelease): JournalOutcome[] => [
   compileQuickBooksJournals(given, quickBooks()),
@@ -115,8 +106,8 @@ describe("payouts", () => {
 });
 
 describe("a payout that arrived and came back in one release", () => {
-  const both = (reachedBank?: "no" | "yes") =>
-    release([left(), arrived(), cameBack()], 12, reachedBank);
+  const both = (onBankStatement?: "no" | "yes") =>
+    release([left(), arrived(), cameBack()], 12, { onBankStatement });
 
   it("waits until somebody says whether it reached the bank", () => {
     for (const outcome of inBoth(both())) {
@@ -181,7 +172,7 @@ describe("a payout that arrived and came back in one release", () => {
         release(
           [arrived(1050, "2027-12-10"), cameBack(1050, "2027-12-12")],
           12,
-          "yes",
+          { onBankStatement: "yes" },
         ),
         quickBooks(),
       ),
@@ -202,7 +193,7 @@ describe("a payout that arrived and came back in one release", () => {
             { ...arrived(), factId: "b" },
           ],
           12,
-          "yes",
+          { onBankStatement: "yes" },
         ),
         quickBooks(),
       ),
@@ -212,14 +203,19 @@ describe("a payout that arrived and came back in one release", () => {
   });
 
   it("does not send an arrival that never reached the bank", () => {
-    for (const outcome of inBoth(release([arrived()], 12, "no"))) {
+    for (const outcome of inBoth(
+      release([arrived()], 12, { onBankStatement: "no" }),
+    )) {
       expect(reasons(outcome)).toEqual(["payout_return_missing"]);
     }
 
     expect(
       only(
         compileQuickBooksJournals(
-          release([cameBack()], 13, "no"),
+          release([cameBack()], 13, {
+            arrivalEntry: "sent_by_core",
+            onBankStatement: "no",
+          }),
           quickBooks(),
         ),
       ).date,
@@ -301,7 +297,17 @@ describe("what a payout is refused for", () => {
   ];
 
   it.each(cases)("%s", (_name, effects, reason) => {
-    for (const outcome of inBoth(release(effects))) {
+    const isReturn = effects[0]?.event === "payout_returned";
+
+    for (const outcome of inBoth(
+      release(
+        effects,
+        12,
+        isReturn
+          ? { arrivalEntry: "sent_by_core", onBankStatement: "yes" }
+          : {},
+      ),
+    )) {
       expect(reasons(outcome)).toEqual([reason]);
     }
   });
@@ -358,238 +364,5 @@ describe("what a payout is refused for", () => {
     expect(inQuickBooks(bankWith({ currency: "CAD" }))).toEqual([
       ["account_in_other_currency", "mapping", { accountId: "10" }],
     ]);
-  });
-});
-
-describe("the figure for the month's end", () => {
-  const figure = (
-    releases: Pick<JournalRelease, "effects" | "reachedBank">[],
-    lastDay = "2027-12-31",
-  ) => stripeBalanceOn(releases, { currency: "USD", lastDay });
-
-  const givenGift = { effects: [gift("gift-1", "2027-12-05", GENERAL)] };
-
-  const withPayout = (reachedBank?: "no" | "yes") => [
-    givenGift,
-    release([left(), arrived(), cameBack()], 12, reachedBank),
-  ];
-
-  it("leaves out an arrival that never was, until the return", () => {
-    expect(figure(withPayout("no"))).toEqual({
-      outcome: "counted",
-      atStripe: 0,
-      onItsWay: 1050,
-      inDisputes: 0,
-      total: 1050,
-    });
-    expect(figure(withPayout("no"), "2028-01-31")).toEqual({
-      outcome: "counted",
-      atStripe: 1050,
-      onItsWay: 0,
-      inDisputes: 0,
-      total: 1050,
-    });
-    expect(figure(withPayout("yes"))).toMatchObject({ total: 0 });
-    expect(figure(withPayout())).toMatchObject({
-      outcome: "waits",
-      waits: [{ reason: "payout_answer_missing" }],
-    });
-  });
-
-  it("refuses what the entries refuse, and a day that is none", () => {
-    const [one] = givenGift.effects;
-
-    if (one === undefined) {
-      throw new Error("the fixture has no gift");
-    }
-
-    const why = (effects: JournalRelease["effects"]) => {
-      const found = figure([givenGift, { effects }]);
-
-      return found.outcome === "waits"
-        ? found.waits.map(({ reason }) => reason)
-        : [];
-    };
-
-    expect(why([one])).toEqual(["effect_repeated"]);
-    expect(why([{ ...one, factId: "b", currency: "cad" }])).toEqual([
-      "foreign_currency",
-    ]);
-    expect(why([{ ...one, factId: "b", amountScale: 3 }])).toEqual([
-      "amount_scale_not_supported",
-    ]);
-    expect(
-      why([gift("b", "2027-12-05", GENERAL, 999_999_999_999_999)]),
-    ).toEqual(["amount_too_large"]);
-
-    for (const lastDay of ["2027-12", "", "31 December 2027", "2027-02-29"]) {
-      expect(() => figure([givenGift], lastDay)).toThrow(/date/iu);
-    }
-  });
-
-  const amount = fc.integer({ min: 1, max: 9_999_999 });
-  const day = fc.integer({ min: 0, max: 80 });
-
-  const dateAfter = (days: number) =>
-    new Date(Date.UTC(2027, 10, 20 + days)).toISOString().slice(0, 10);
-
-  const drawnPayout = fc.record({
-    amount: fc.tuple(amount, fc.boolean()),
-    leaves: day,
-    takes: fc.integer({ min: 0, max: 6 }),
-    fate: fc.constantFrom(
-      "arrived" as const,
-      "on its way" as const,
-      "back before" as const,
-      "back, no" as const,
-      "back, yes" as const,
-      "back, apart" as const,
-    ),
-    returns: fc.integer({ min: 0, max: 40 }),
-  });
-
-  type Drawn = typeof drawnPayout extends fc.Arbitrary<infer One> ? One : never;
-
-  const turned = (one: PayoutEffect, isTaken: boolean): PayoutEffect =>
-    isTaken
-      ? {
-          ...one,
-          payoutAmount: -one.payoutAmount,
-          lines: one.lines.map((line) => ({
-            ...line,
-            side: line.side === "debit" ? "credit" : "debit",
-          })),
-        }
-      : one;
-
-  const releasesOf = (drawn: Drawn, index: number, first: number) => {
-    const [cents, isTaken] = drawn.amount;
-    const id = `po-${index}`;
-    const arrivesOn = drawn.leaves + drawn.takes;
-    const start = turned(left(cents, dateAfter(drawn.leaves), id), isTaken);
-    const middle = turned(arrived(cents, dateAfter(arrivesOn), id), isTaken);
-
-    const end = turned(
-      cameBack(cents, dateAfter(arrivesOn + drawn.returns), id),
-      isTaken,
-    );
-
-    const failed = turned(
-      payout("payout_returned", id, dateAfter(arrivesOn), cents, [
-        debit("processor_clearing", GENERAL, cents),
-        credit("payout_in_transit", GENERAL, cents),
-      ]),
-      isTaken,
-    );
-
-    switch (drawn.fate) {
-      case "arrived": {
-        return [release([start, middle], first)];
-      }
-
-      case "on its way": {
-        return [release([start], first)];
-      }
-
-      case "back before": {
-        return [release([start, failed], first)];
-      }
-
-      case "back, no": {
-        return [release([start, middle, end], first, "no")];
-      }
-
-      case "back, yes": {
-        return [release([start, middle, end], first, "yes")];
-      }
-
-      case "back, apart": {
-        return [release([start, middle], first), release([end], first + 1)];
-      }
-
-      default: {
-        return drawn.fate satisfies never;
-      }
-    }
-  };
-
-  it("is the sum of the entries after every month, whatever happened", () => {
-    fc.assert(
-      fc.property(
-        fc.array(fc.tuple(amount, day), { minLength: 1, maxLength: 6 }),
-        fc.array(fc.tuple(amount, day), { maxLength: 4 }),
-        fc.array(drawnPayout, { maxLength: 6 }),
-        (gifts, disputes, payouts) => {
-          const effects = [
-            ...gifts.map(([cents, on], index) =>
-              gift(`gift-${index}`, dateAfter(on), WATER, cents),
-            ),
-            ...disputes.map(([cents, on], index) =>
-              effect("dispute_opened", `dispute-${index}`, dateAfter(on), [
-                debit("processor_dispute_receivable", WATER, cents),
-                credit("processor_clearing", WATER, cents),
-              ]),
-            ),
-          ];
-
-          const releases = [
-            ...effects.map((one, index) => release([one], index + 1)),
-            ...payouts.flatMap((one, index) =>
-              releasesOf(one, index, 100 + 2 * index),
-            ),
-          ];
-
-          const inQuickBooks = releases.flatMap(
-            (one) =>
-              compiled(compileQuickBooksJournals(one, quickBooks())).journals,
-          );
-
-          const inXero = releases.map((one) =>
-            compiled(compileXeroJournals(one, xero())),
-          );
-
-          const heldOn = (
-            journals: typeof inQuickBooks,
-            lastDay: string,
-          ): number =>
-            journals
-              .filter(({ date }) => date <= lastDay)
-              .flatMap(({ lines }) => lines)
-              .filter(({ role }) => role === "processor_clearing")
-              .reduce(
-                (sum, { cents, side }) =>
-                  sum + (side === "debit" ? cents : -cents),
-                0,
-              );
-
-          for (const lastDay of [
-            "2027-11-30",
-            "2027-12-31",
-            "2028-01-31",
-            "2028-02-29",
-            "2028-03-31",
-          ]) {
-            const counted = figure(releases, lastDay);
-
-            expect(counted).toMatchObject({
-              outcome: "counted",
-              total: heldOn(inQuickBooks, lastDay),
-            });
-            expect(counted).toMatchObject({
-              total:
-                heldOn(
-                  inXero.flatMap(({ journals }) => journals),
-                  lastDay,
-                ) -
-                inXero
-                  .flatMap(({ bankLines }) => bankLines)
-                  .filter(({ date }) => date <= lastDay)
-                  .reduce((sum, { cents }) => sum + cents, 0),
-            });
-          }
-        },
-      ),
-      { seed: 271, numRuns: 300 },
-    );
   });
 });

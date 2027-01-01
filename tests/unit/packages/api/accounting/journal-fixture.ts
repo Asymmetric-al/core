@@ -82,13 +82,13 @@ export const payout = (
 export const release = (
   effects: JournalEffect[],
   sequence = 12,
-  reachedBank?: JournalRelease["reachedBank"],
+  stated: Pick<JournalRelease, "arrivalEntry" | "onBankStatement"> = {},
 ): JournalRelease => ({
   legalEntityId: ENTITY,
   sequence,
   link: "https://admin.example.test/accounting/releases/12",
   effects,
-  ...(reachedBank !== undefined && { reachedBank }),
+  ...stated,
 });
 
 const account = (
@@ -284,14 +284,45 @@ export const payoutOverMonthEnd: JournalEffect[] = [
 ];
 
 export const monthOfReleases = [
-  { sequence: 11, effects: fees },
-  { sequence: 12, effects: gifts },
-  { sequence: 13, effects: refunds },
-  { sequence: 14, effects: instantPayout },
-  { sequence: 15, effects: failedPayout },
-  { sequence: 16, effects: failedPayoutBack },
-  { sequence: 17, effects: payoutOverMonthEnd },
+  release(fees, 11),
+  release(gifts, 12),
+  release(refunds, 13),
+  release(instantPayout, 14),
+  release(failedPayout, 15),
+  release(failedPayoutBack, 16, {
+    arrivalEntry: "sent_by_core",
+    onBankStatement: "yes",
+  }),
+  release(payoutOverMonthEnd, 17),
 ];
+
+export const left = (amount = 1050, date = "2027-12-30", id = "po-1") =>
+  payout("payout_left", id, date, amount, [
+    debit("payout_in_transit", GENERAL, amount),
+    credit("processor_clearing", GENERAL, amount),
+  ]);
+
+export const neverArrived = (amount = 1050, date = "2028-01-04", id = "po-1") =>
+  payout("payout_returned", id, date, amount, [
+    debit("processor_clearing", GENERAL, amount),
+    credit("payout_in_transit", GENERAL, amount),
+  ]);
+
+export const takenFromBank = (one: PayoutEffect): PayoutEffect => ({
+  ...one,
+  payoutAmount: -one.payoutAmount,
+  lines: one.lines.map((kept) => ({
+    ...kept,
+    side: kept.side === "debit" ? "credit" : "debit",
+  })),
+});
+
+export const NOTHING_AT_START = {
+  day: "2027-10-31",
+  atStripe: 0,
+  onItsWay: 0,
+  inDisputes: 0,
+};
 
 export const arrived = (amount = 1050, date = "2027-12-31", id = "po-1") =>
   payout("payout_arrived", id, date, amount, [

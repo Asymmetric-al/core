@@ -1,4 +1,5 @@
 import { decimalText } from "./journal-amounts";
+import { compareText } from "./journal-order";
 import { NO_TAX } from "./journal-reading";
 
 import type {
@@ -43,12 +44,12 @@ export type JournalDifference =
       readonly found: ObservedLine;
     };
 
-const sameDimensions = (expected: JournalLine, found: ObservedLine) =>
+const sameDimensions = (expected: ObservedLine, found: ObservedLine) =>
   expected.dimensions.length === found.dimensions.length &&
   expected.dimensions.every((key) => found.dimensions.includes(key));
 
 const changedParts = (
-  expected: JournalLine,
+  expected: ObservedLine,
   found: ObservedLine,
 ): LinePart[] => [
   ...(expected.side === found.side ? [] : ["side" as const]),
@@ -64,20 +65,20 @@ const CLOSEST_FIRST: readonly ((changed: readonly LinePart[]) => boolean)[] = [
   (changed) => changed.length === 2,
 ];
 
-interface Pair {
+interface Pair<Line> {
   readonly place: number;
-  readonly expected: JournalLine;
+  readonly expected: Line;
   readonly found: ObservedLine;
   readonly changed: readonly LinePart[];
 }
 
-const pairLines = (
-  expected: readonly JournalLine[],
+const pairLines = <Line extends ObservedLine>(
+  expected: readonly Line[],
   found: readonly ObservedLine[],
 ) => {
   const openExpected = new Set(expected);
   const openFound = new Set(found);
-  const changed: Pair[] = [];
+  const changed: Pair<Line>[] = [];
 
   for (const isClose of CLOSEST_FIRST) {
     for (const line of openExpected) {
@@ -139,7 +140,7 @@ const addedBy =
     accountId !== null && accountId === linesAddedByProvider;
 
 const hasLines = (
-  lines: readonly JournalLine[],
+  lines: readonly ObservedLine[],
   found: readonly ObservedLine[],
 ) => {
   const { added, changed, missing } = pairLines(lines, found);
@@ -147,23 +148,72 @@ const hasLines = (
   return added.length + changed.length + missing.length === 0;
 };
 
-export const isMirrorOf = (
-  expected: CompiledJournal,
-  found: ObservedJournal,
-): boolean => {
-  const isFromProvider = addedBy(expected);
-  const lines = found.lines.filter((line) => !isFromProvider(line));
+const withSidesSwapped = (lines: readonly ObservedLine[]): ObservedLine[] =>
+  lines.map((line) => ({
+    ...line,
+    side: line.side === "debit" ? "credit" : "debit",
+  }));
 
-  return (
-    !hasLines(expected.lines, lines) &&
-    hasLines(
-      expected.lines.map((line) => ({
-        ...line,
-        side: line.side === "debit" ? "credit" : "debit",
-      })),
-      lines,
-    )
-  );
+const sumsBy = (
+  lines: readonly ObservedLine[],
+  keyOf: (line: ObservedLine) => string,
+) => {
+  const sums = new Map<string, bigint>();
+
+  for (const line of lines) {
+    const key = keyOf(line);
+    const cents = BigInt(line.side === "debit" ? line.cents : -line.cents);
+
+    sums.set(key, (sums.get(key) ?? 0n) + cents);
+  }
+
+  return sums;
+};
+
+const LINE_KEYS: readonly ((line: ObservedLine) => string)[] = [
+  ({ accountId }) => accountId ?? "",
+  ({ accountId, dimensions }) =>
+    JSON.stringify([accountId, [...dimensions].sort(compareText)]),
+];
+
+const pullAgainst = (
+  lines: readonly ObservedLine[],
+  found: readonly ObservedLine[],
+): boolean => {
+  for (const keyOf of LINE_KEYS) {
+    const sums = sumsBy(lines, keyOf);
+
+    const together = [...sumsBy(found, keyOf)].reduce(
+      (sum, [key, cents]) => sum + cents * (sums.get(key) ?? 0n),
+      0n,
+    );
+
+    if (together !== 0n) {
+      return together < 0n;
+    }
+  }
+
+  return false;
+};
+
+export const directionOf = (
+  expected: CompiledJournal,
+  current: ObservedJournal | null,
+  found: ObservedJournal,
+): "mirror" | "against" | "along" => {
+  const isFromProvider = addedBy(expected);
+
+  const ownLines = ({ lines }: ObservedJournal) =>
+    lines.filter((line) => !isFromProvider(line));
+
+  const before = current === null ? expected.lines : ownLines(current);
+  const after = ownLines(found);
+
+  if (!hasLines(before, after) && hasLines(withSidesSwapped(before), after)) {
+    return "mirror";
+  }
+
+  return pullAgainst(before, after) ? "against" : "along";
 };
 
 export const compareJournal = (

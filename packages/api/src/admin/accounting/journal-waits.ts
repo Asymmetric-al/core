@@ -1,6 +1,14 @@
 import { compareText } from "./journal-order";
 
-export const JOURNAL_WAITS = {
+import type { JournalProvider } from "./journal-entry";
+
+interface WaitFacts {
+  readonly repair: "mapping" | "provider" | "source" | "setup";
+  readonly words: string;
+  readonly wordsInXero?: string;
+}
+
+const JOURNAL_WAITS = {
   account_missing: {
     repair: "mapping",
     words: "Choose the account for this.",
@@ -94,6 +102,11 @@ export const JOURNAL_WAITS = {
     repair: "source",
     words: "These amounts are larger than Asym can send exactly.",
   },
+  country_unknown: {
+    repair: "setup",
+    words: "QuickBooks did not say which country this company is in.",
+    wordsInXero: "Xero did not say which country this organization is in.",
+  },
   country_not_supported: {
     repair: "setup",
     words:
@@ -139,10 +152,60 @@ export const JOURNAL_WAITS = {
     words:
       "This payout came back. Say whether its money was ever in the bank account.",
   },
+  withdrawal_answer_missing: {
+    repair: "source",
+    words:
+      "Stripe couldn’t take this money. Say whether it ever left the bank account.",
+  },
   payout_return_missing: {
     repair: "source",
     words:
       "This payout never reached the bank, but the record of its return is missing.",
+  },
+  withdrawal_return_missing: {
+    repair: "source",
+    words:
+      "This money never left the bank account, but the record that Stripe couldn’t take it is missing.",
+  },
+  payout_arrival_missing: {
+    repair: "source",
+    words:
+      "If the bank had this money, its arrival must be in this release, and a return must come out of the bank.",
+  },
+  withdrawal_arrival_missing: {
+    repair: "source",
+    words:
+      "If this money left the bank account, that must be in this release, and a return must go back into the bank.",
+  },
+  payout_arrival_entry_missing: {
+    repair: "source",
+    words:
+      "This payout came back from the bank. Say who made the entry of its arrival.",
+  },
+  withdrawal_arrival_entry_missing: {
+    repair: "source",
+    words:
+      "This money went back to the bank. Say who made the entry for the day it left.",
+  },
+  payout_arrival_entry_repeated: {
+    repair: "source",
+    words:
+      "The entry of this payout was already made, so its arrival can’t be in this release again.",
+  },
+  withdrawal_arrival_entry_repeated: {
+    repair: "source",
+    words:
+      "The entry for this money was already made, so the day it left the bank can’t be in this release again.",
+  },
+  payout_days_out_of_order: {
+    repair: "source",
+    words:
+      "The days of this payout are out of order. It leaves first, then it arrives, then it can come back.",
+  },
+  before_the_start: {
+    repair: "setup",
+    words:
+      "This day is before the day for which the start amounts were confirmed.",
   },
   payout_without_destination: {
     repair: "source",
@@ -155,13 +218,13 @@ export const JOURNAL_WAITS = {
   },
   payout_amount_differs: {
     repair: "source",
-    words: "The entry of this payout isn’t the amount that reached the bank.",
+    words: "The amounts in the records of this payout don’t agree.",
   },
   release_number_too_long: {
     repair: "setup",
     words: "The number of this release is too long for a reference.",
   },
-} as const;
+} as const satisfies Record<string, WaitFacts>;
 
 export type JournalWaitReason = keyof typeof JOURNAL_WAITS;
 
@@ -175,7 +238,7 @@ export interface JournalSubject {
 
 export interface JournalWait {
   readonly reason: JournalWaitReason;
-  readonly repair: (typeof JOURNAL_WAITS)[JournalWaitReason]["repair"];
+  readonly repair: WaitFacts["repair"];
   readonly words: string;
   readonly subject: JournalSubject;
 }
@@ -195,11 +258,18 @@ const keyOf = ({ reason, subject }: JournalWait) =>
     subject.factId,
   ]);
 
-export const collectWaits = () => {
+export const collectWaits = (provider: JournalProvider) => {
   const found = new Map<string, JournalWait>();
 
   const report: ReportWait = (reason, subject = {}) => {
-    const wait = { reason, ...JOURNAL_WAITS[reason], subject };
+    const { repair, words, wordsInXero }: WaitFacts = JOURNAL_WAITS[reason];
+
+    const wait = {
+      reason,
+      repair,
+      words: provider === "xero" ? (wordsInXero ?? words) : words,
+      subject,
+    };
 
     found.set(keyOf(wait), wait);
   };

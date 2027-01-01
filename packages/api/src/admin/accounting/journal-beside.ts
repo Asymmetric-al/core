@@ -1,10 +1,20 @@
-import { compareJournal, isBooked, isMirrorOf } from "./journal-comparison";
+import { compareJournal, directionOf, isBooked } from "./journal-comparison";
 import { compareText } from "./journal-order";
 
 import type { JournalDifference } from "./journal-comparison";
-import type { CompiledJournal, ObservedJournal } from "./journal-entry";
+import type {
+  CompiledJournal,
+  ObservedJournal,
+  UnreadableJournal,
+} from "./journal-entry";
 
-export type JournalStanding = "same" | "reversal" | "draft" | "gone" | "other";
+export type JournalStanding =
+  | "same"
+  | "reversal"
+  | "changed_reversal"
+  | "draft"
+  | "gone"
+  | "other";
 
 export interface JournalBeside {
   readonly id: string;
@@ -20,19 +30,35 @@ export const isGone = ({ status }: ObservedJournal) => GONE.has(status);
 export const isArchived = ({ status }: ObservedJournal) =>
   status === "archived";
 
-const wordsIn = (text: string | null) => text?.split(/\s+/u) ?? [];
+const holds = (text: string, reference: string) =>
+  new RegExp(
+    String.raw`(?<![\p{L}\p{N}])${reference}(?![\p{L}\p{N}])`,
+    "iu",
+  ).test(text);
+
+const numberIn = (
+  { provider, reference }: CompiledJournal,
+  text: string | null,
+): "own" | "reversing" | null => {
+  if (text === null) {
+    return null;
+  }
+
+  if (provider === "quickbooks" && holds(text, `${reference}R`)) {
+    return "reversing";
+  }
+
+  return holds(text, reference) ? "own" : null;
+};
 
 const standingOf = (
   expected: CompiledJournal,
+  current: ObservedJournal | null,
   candidate: ObservedJournal,
 ): JournalStanding | null => {
-  const words = wordsIn(candidate.reference);
+  const number = numberIn(expected, candidate.reference);
 
-  const isReversingNumber =
-    expected.provider === "quickbooks" &&
-    words.includes(`${expected.reference}R`);
-
-  if (!isReversingNumber && !words.includes(expected.reference)) {
+  if (number === null) {
     return null;
   }
 
@@ -44,20 +70,27 @@ const standingOf = (
     return "draft";
   }
 
-  if (isMirrorOf(expected, candidate)) {
-    return "reversal";
+  if (candidate.id === current?.id) {
+    return "same";
   }
 
-  return isReversingNumber ? "other" : "same";
+  const direction = directionOf(expected, current, candidate);
+
+  if (direction === "along") {
+    return number === "own" ? "same" : "other";
+  }
+
+  return direction === "mirror" ? "reversal" : "changed_reversal";
 };
 
 export const journalsBeside = (
   expected: CompiledJournal,
+  current: ObservedJournal | null,
   candidates: readonly ObservedJournal[],
 ): JournalBeside[] =>
   candidates
     .flatMap((candidate): JournalBeside[] => {
-      const standing = standingOf(expected, candidate);
+      const standing = standingOf(expected, current, candidate);
 
       return standing === null
         ? []
@@ -71,3 +104,12 @@ export const journalsBeside = (
           ];
     })
     .sort((left, right) => compareText(left.id, right.id));
+
+export const perhapsOurs = (
+  expected: CompiledJournal,
+  unreadable: readonly UnreadableJournal[],
+): UnreadableJournal[] =>
+  unreadable.filter(
+    ({ reference }) =>
+      reference === null || numberIn(expected, reference) !== null,
+  );

@@ -2,14 +2,10 @@ import { activityKindOf } from "./journal-activity";
 import { monthOf } from "./journal-draft";
 import { isPayout } from "./journal-input";
 import { LARGEST_TOTAL } from "./journal-limits";
-import { referenceFits } from "./journal-reference";
+import { isSameCurrency } from "./journal-order";
 
 import type { JournalKind } from "./journal-entry";
-import type {
-  JournalEffect,
-  JournalRelease,
-  ReleasedEffects,
-} from "./journal-input";
+import type { JournalEffect } from "./journal-input";
 import type { ReportWait } from "./journal-waits";
 
 const kindOf = (effect: JournalEffect): JournalKind =>
@@ -32,7 +28,7 @@ export const checkMoney = (
 
     seen.add(factId);
 
-    if (effect.currency.toUpperCase() !== currency.toUpperCase()) {
+    if (!isSameCurrency(effect.currency, currency)) {
       report("foreign_currency", { factId });
     }
 
@@ -50,39 +46,8 @@ export const checkMoney = (
   }
 };
 
-const touchesBank = ({ lines }: JournalEffect) =>
-  lines.some(({ accountRole }) => accountRole === "bank");
-
-export const neverReachedBank = (
-  { effects, reachedBank }: ReleasedEffects,
-  report: ReportWait,
-): boolean => {
-  const atBank = effects.filter((one) => touchesBank(one));
-  const arrivals = atBank.filter(({ event }) => event === "payout_arrived");
-  const returns = atBank.filter(({ event }) => event === "payout_returned");
-  const [arrival] = arrivals;
-
-  if (arrivals.length > 1 || returns.length > 1) {
-    report("several_payouts");
-  }
-
-  if (arrival === undefined) {
-    return false;
-  }
-
-  if (returns.length > 0 && reachedBank === undefined) {
-    report("payout_answer_missing", { factId: arrival.factId });
-  }
-
-  if (returns.length === 0 && reachedBank === "no") {
-    report("payout_return_missing", { factId: arrival.factId });
-  }
-
-  return returns.length > 0 && reachedBank === "no";
-};
-
-export const checkRelease = (
-  { effects, legalEntityId, sequence }: JournalRelease,
+export const checkKind = (
+  effects: readonly JournalEffect[],
   report: ReportWait,
 ) => {
   const payouts = effects.filter((one) => isPayout(one));
@@ -96,9 +61,5 @@ export const checkRelease = (
     new Set(effects.map((one) => monthOf(one.accountingDate))).size > 1
   ) {
     report("several_months");
-  }
-
-  if (!referenceFits(legalEntityId, sequence)) {
-    report("release_number_too_long");
   }
 };

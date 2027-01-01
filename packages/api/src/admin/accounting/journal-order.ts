@@ -16,3 +16,6 @@ export const compareTexts = (
     ? left.length - right.length
     : compareText(left[place] ?? "", right[place] ?? "");
 };
+
+export const isSameCurrency = (left: string, right: string): boolean =>
+  left.toUpperCase() === right.toUpperCase();

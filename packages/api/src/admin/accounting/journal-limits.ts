@@ -25,7 +25,6 @@ export const QUICKBOOKS_LIMITS = {
     standing: "measure_in_the_sandbox",
   },
   lines: { max: 100, page: LIMITS_QBO, standing: "measure_in_the_sandbox" },
-  decimals: { max: 2, page: JOURNAL_QBO, standing: "measure_in_the_sandbox" },
 } as const satisfies Record<string, JournalLimit>;
 
 export const XERO_LIMITS = {
@@ -40,7 +39,6 @@ export const XERO_LIMITS = {
     standing: "measure_in_the_sandbox",
   },
   lines: { max: 200, page: JOURNAL_XERO, standing: "measure_in_the_sandbox" },
-  decimals: { max: 2, page: JOURNAL_XERO, standing: "measure_in_the_sandbox" },
   trackingPerLine: { max: 2, page: TRACKING_XERO, standing: "documented" },
 } as const satisfies Record<string, JournalLimit>;
 

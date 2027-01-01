@@ -3,12 +3,13 @@ import {
   inOrder,
   monthOf,
   placeOf,
-  trueDaysOf,
+  movedDaysOf,
   wordsOf,
 } from "./journal-draft";
+import { STRIPE_BALANCE } from "./journal-input";
 import { compareText, compareTexts } from "./journal-order";
 import { monthWords } from "./journal-reference";
-import { STRIPE_BALANCE, netOf } from "./journal-shares";
+import { netOf } from "./journal-shares";
 import { COST_EVENTS } from "./processor-costs";
 
 import type { FundPresentation, OpenBooks } from "./journal-books";
@@ -255,7 +256,7 @@ export const activityJournals = (
         parts: parts.length,
         title: `${KIND_WORDS[kind]}, ${monthWords(month)}${place}`,
         date,
-        trueDays: trueDaysOf(facts),
+        moved: movedDaysOf(facts),
         lines: linesOfPart(part, rules.stripeBalanceByFund),
         sources: facts.map(({ factId }) => factId).sort(compareText),
       },

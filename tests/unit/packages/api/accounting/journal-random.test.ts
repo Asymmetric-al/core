@@ -127,7 +127,9 @@ const byKind = (effects: readonly JournalEffect[]) =>
       ({ event }) =>
         event !== "gift_posted" && !event.startsWith("processor_cost"),
     ),
-  ].map((some, index) => release(some, index + 1));
+  ].flatMap((some, index) =>
+    some.length === 0 ? [] : [release(some, index + 1)],
+  );
 
 const given = (effects: readonly JournalEffect[], provider: 0 | 1) => {
   const all = new Map<string, bigint>();

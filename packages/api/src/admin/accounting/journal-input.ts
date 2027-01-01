@@ -14,22 +14,25 @@ const JOURNAL_ROLES = [...RELEASE_ROLES, "payout_in_transit", "bank"] as const;
 
 export type JournalRole = (typeof JOURNAL_ROLES)[number];
 
-export const INSIDE_STRIPE_BALANCE = [
-  "processor_clearing",
+export const STRIPE_BALANCE = "processor_clearing";
+
+const NEVER_OUTSIDE = [
   "payout_in_transit",
   "processor_dispute_receivable",
 ] as const satisfies readonly JournalRole[];
 
-export type OutsideRole = Exclude<
-  JournalRole,
-  "payout_in_transit" | "processor_dispute_receivable"
->;
+export const INSIDE_STRIPE_BALANCE = [
+  STRIPE_BALANCE,
+  ...NEVER_OUTSIDE,
+] as const satisfies readonly JournalRole[];
+
+export type OutsideRole = Exclude<JournalRole, (typeof NEVER_OUTSIDE)[number]>;
 
 export type BoundRole = Exclude<OutsideRole, "bank">;
 
 const boundRoleSchema = z
   .enum(JOURNAL_ROLES)
-  .exclude(["bank", "payout_in_transit", "processor_dispute_receivable"]);
+  .exclude(["bank", ...NEVER_OUTSIDE]);
 
 const id = z.string().min(1);
 
@@ -81,13 +84,15 @@ export const journalReleaseSchema = z.object({
   legalEntityId: id,
   sequence: z.number().int().positive(),
   link: z.url({ protocol: /^https$/u }).max(2000),
-  reachedBank: z.enum(["no", "yes"]).optional(),
-  effects: z.array(z.union([activityEffectSchema, payoutEffectSchema])),
+  onBankStatement: z.enum(["no", "yes"]).optional(),
+  arrivalEntry: z.enum(["sent_by_core", "booked_by_other_owner"]).optional(),
+  effects: z.array(z.union([activityEffectSchema, payoutEffectSchema])).min(1),
 });
 
 export const releasedEffectsSchema = journalReleaseSchema.pick({
+  arrivalEntry: true,
   effects: true,
-  reachedBank: true,
+  onBankStatement: true,
 });
 
 export type ReleasedEffects = z.infer<typeof releasedEffectsSchema>;
@@ -116,7 +121,7 @@ const dimensionSchema = z.object({
 });
 
 const mappingFacts = {
-  country: z.string(),
+  country: z.string().nullable(),
   currency: z.string().regex(/^[A-Za-z]{3}$/u),
   fundsAre: z.enum(["dimensions", "descriptions"]),
   accounts: z.array(

@@ -37,6 +37,7 @@ export interface ExpectedBankLine {
   readonly payoutId: string;
   readonly destinationId: string | null;
   readonly date: string;
+  readonly countedOn: string;
   readonly cents: number;
 }
 
@@ -77,7 +78,14 @@ export interface ObservedJournal {
   readonly lines: readonly ObservedLine[];
 }
 
+export interface UnreadableJournal {
+  readonly id: string | null;
+  readonly reference: string | null;
+  readonly revision: string | null;
+  readonly at: readonly string[];
+}
+
 export type JournalReading =
   | { readonly state: "read"; readonly journal: ObservedJournal }
   | { readonly state: "deleted"; readonly id: string }
-  | { readonly state: "unreadable"; readonly at: readonly string[] };
+  | ({ readonly state: "unreadable" } & UnreadableJournal);

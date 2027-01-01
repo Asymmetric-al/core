@@ -6,8 +6,8 @@ import { compileXeroJournals } from "../../../../../packages/api/src/admin/accou
 
 import {
   changedLine,
-  fromQuickBooks,
-  fromXero,
+  qboReading,
+  xeroReading,
   inXero,
   qboLine,
   sentToQuickBooks,
@@ -26,7 +26,7 @@ import {
 
 import type {
   CompiledJournal,
-  ObservedJournal,
+  JournalReading,
 } from "../../../../../packages/api/src/admin/accounting/journal-entry";
 
 const ID = "ffffffff-0000-4000-8000-000000000001";
@@ -56,21 +56,19 @@ const reversingInQuickBooks = {
 
 describe("a search after an answer that never came", () => {
   it("counts an entry only when day, lines and amounts agree", () => {
-    expect(findSentJournal(sentToXero, [fromXero()])).toMatchObject({
+    expect(findSentJournal(sentToXero, [xeroReading()])).toMatchObject({
       state: "found",
       id: inXero.ManualJournalID,
     });
     expect(
-      findSentJournal(sentToXero, [fromXero({ Date: "2027-12-30" })]),
+      findSentJournal(sentToXero, [xeroReading({ Date: "2027-12-30" })]),
     ).toMatchObject({
       state: "differs",
       found: [{ differences: [{ fact: "date", found: "2027-12-30" }] }],
     });
     expect(
       findSentJournal(sentToQuickBooks, [
-        fromQuickBooks(
-          changedLine(0, qboLine("2", "Credit", 177.49, "40", "502")),
-        ),
+        qboReading(changedLine(0, qboLine("2", "Credit", 177.49, "40", "502"))),
       ]),
     ).toMatchObject({
       state: "differs",
@@ -80,12 +78,12 @@ describe("a search after an answer that never came", () => {
 
   it("does not count a draft, and never picks one of two", () => {
     expect(
-      findSentJournal(sentToXero, [fromXero({ Status: "DRAFT" })]).state,
+      findSentJournal(sentToXero, [xeroReading({ Status: "DRAFT" })]).state,
     ).toBe("differs");
     expect(
       findSentJournal(sentToXero, [
-        fromXero(),
-        fromXero({ ManualJournalID: OTHER }),
+        xeroReading(),
+        xeroReading({ ManualJournalID: OTHER }),
       ]).state,
     ).toBe("there_twice");
   });
@@ -93,28 +91,28 @@ describe("a search after an answer that never came", () => {
   it("finds nothing under another reference", () => {
     expect(
       findSentJournal(sentToXero, [
-        fromXero({ Narration: "QNV6-12-2712G10 Gifts" }),
+        xeroReading({ Narration: "QNV6-12-2712G10 Gifts" }),
       ]).state,
     ).toBe("not_found");
   });
 
   it("leaves it to a person when somebody voided our entry already", () => {
     expect(
-      findSentJournal(sentToXero, [fromXero({ Status: "VOIDED" })]),
+      findSentJournal(sentToXero, [xeroReading({ Status: "VOIDED" })]),
     ).toMatchObject({
       state: "voided",
       found: [{ id: inXero.ManualJournalID, standing: "gone" }],
     });
     expect(
       findSentJournal(sentToXero, [
-        fromXero({ Status: "VOIDED" }),
-        fromXero({ ManualJournalID: OTHER }),
+        xeroReading({ Status: "VOIDED" }),
+        xeroReading({ ManualJournalID: OTHER }),
       ]),
     ).toMatchObject({ state: "found", id: OTHER });
     expect(
       findSentJournal(sentToXero, [
-        fromXero({ Status: "VOIDED" }),
-        fromXero({ ManualJournalID: OTHER, Status: "DRAFT" }),
+        xeroReading({ Status: "VOIDED" }),
+        xeroReading({ ManualJournalID: OTHER, Status: "DRAFT" }),
       ]).state,
     ).toBe("voided");
   });
@@ -122,8 +120,8 @@ describe("a search after an answer that never came", () => {
   it("mentions a draft beside the entry and does not count it", () => {
     expect(
       findSentJournal(sentToXero, [
-        fromXero(),
-        fromXero({ ManualJournalID: OTHER, Status: "DRAFT" }),
+        xeroReading(),
+        xeroReading({ ManualJournalID: OTHER, Status: "DRAFT" }),
       ]),
     ).toMatchObject({
       state: "found",
@@ -134,12 +132,13 @@ describe("a search after an answer that never came", () => {
 
   it("says when the entry was reversed", () => {
     expect(
-      findSentJournal(sentToXero, [fromXero(), fromXero(reversing)]).state,
+      findSentJournal(sentToXero, [xeroReading(), xeroReading(reversing)])
+        .state,
     ).toBe("reversed");
     expect(
       findSentJournal(sentToQuickBooks, [
-        fromQuickBooks(),
-        fromQuickBooks(reversingInQuickBooks),
+        qboReading(),
+        qboReading(reversingInQuickBooks),
       ]).state,
     ).toBe("reversed");
   });
@@ -147,14 +146,14 @@ describe("a search after an answer that never came", () => {
   it("never sends again when only a changed reversal is left", () => {
     expect(
       findSentJournal(sentToQuickBooks, [
-        fromQuickBooks({ DocNumber: "QNV6-12-2712G1R" }),
+        qboReading({ DocNumber: "QNV6-12-2712G1R" }),
       ]),
     ).toMatchObject({ state: "differs", found: [{ standing: "other" }] });
   });
 
   it("counts an archived entry as booked", () => {
     expect(
-      findSentJournal(sentToXero, [fromXero({ Status: "ARCHIVED" })]),
+      findSentJournal(sentToXero, [xeroReading({ Status: "ARCHIVED" })]),
     ).toMatchObject({ state: "found", archived: true });
   });
 });
@@ -162,8 +161,8 @@ describe("a search after an answer that never came", () => {
 describe("a change after posting", () => {
   const change = (
     expected: CompiledJournal,
-    current: ObservedJournal | null,
-    others: ObservedJournal[] = [],
+    current: JournalReading | null,
+    others: JournalReading[] = [],
   ) => describeJournalChange(expected, { id: ID, current, others });
 
   const edited = {
@@ -177,17 +176,18 @@ describe("a change after posting", () => {
   };
 
   it("finds none", () => {
-    expect(change(sentToXero, fromXero(), [fromXero()])).toEqual({
+    expect(change(sentToXero, xeroReading(), [xeroReading()])).toEqual({
       state: "unchanged",
       archived: false,
       differences: [],
       beside: [],
+      unreadable: [],
     });
   });
 
   it("shows an edit with the old and the new value of each line", () => {
     expect(
-      change(sentToXero, fromXero({ ...edited, ManualJournalID: ID })),
+      change(sentToXero, xeroReading({ ...edited, ManualJournalID: ID })),
     ).toMatchObject({
       state: "edited",
       differences: [
@@ -199,14 +199,16 @@ describe("a change after posting", () => {
 
   it("knows deleted and voided", () => {
     expect(change(sentToQuickBooks, null).state).toBe("deleted");
-    expect(change(sentToXero, fromXero({ Status: "VOIDED" })).state).toBe(
+    expect(change(sentToXero, xeroReading({ Status: "VOIDED" })).state).toBe(
       "voided",
     );
   });
 
   it("finds the new journal beside a voided one", () => {
     expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [fromXero(edited)]),
+      change(sentToXero, xeroReading({ Status: "VOIDED" }), [
+        xeroReading(edited),
+      ]),
     ).toMatchObject({
       state: "replaced",
       beside: [
@@ -223,8 +225,8 @@ describe("a change after posting", () => {
 
   it("finds the new journal when somebody added words to its text", () => {
     expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [
-        fromXero({
+      change(sentToXero, xeroReading({ Status: "VOIDED" }), [
+        xeroReading({
           ...edited,
           Narration: `Corrected: ${inXero.Narration}`,
         }),
@@ -234,31 +236,37 @@ describe("a change after posting", () => {
 
   it("does not take another part, or a voided copy, for the new journal", () => {
     expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [
-        fromXero({
+      change(sentToXero, xeroReading({ Status: "VOIDED" }), [
+        xeroReading({
           ...edited,
           Narration: "QNV6-12-2712G10 Gifts, December 2027. Asym release 12",
         }),
-        fromXero({ ...edited, Status: "VOIDED" }),
+        xeroReading({
+          ...edited,
+          ManualJournalID: "ffffffff-0000-4000-8000-000000000003",
+          Status: "VOIDED",
+        }),
       ]),
     ).toMatchObject({ state: "voided", beside: [] });
   });
 
   it("warns when the same entry stands there twice", () => {
     expect(
-      change(sentToXero, fromXero(), [fromXero({ ManualJournalID: OTHER })]),
+      change(sentToXero, xeroReading(), [
+        xeroReading({ ManualJournalID: OTHER }),
+      ]),
     ).toMatchObject({ state: "there_twice", beside: [{ id: OTHER }] });
   });
 
   it("does not count a draft as the entry or as its replacement", () => {
-    const draft = fromXero({ ManualJournalID: OTHER, Status: "DRAFT" });
+    const draft = xeroReading({ ManualJournalID: OTHER, Status: "DRAFT" });
 
-    expect(change(sentToXero, fromXero(), [draft])).toMatchObject({
+    expect(change(sentToXero, xeroReading(), [draft])).toMatchObject({
       state: "unchanged",
       beside: [{ id: OTHER, standing: "draft" }],
     });
     expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [draft]),
+      change(sentToXero, xeroReading({ Status: "VOIDED" }), [draft]),
     ).toMatchObject({
       state: "voided",
       beside: [{ id: OTHER, standing: "draft" }],
@@ -266,23 +274,25 @@ describe("a change after posting", () => {
   });
 
   it("knows the reversing entry of both providers", () => {
-    expect(change(sentToXero, fromXero(), [fromXero(reversing)])).toMatchObject(
-      {
-        state: "reversed",
-        differences: [],
-        beside: [{ id: OTHER, standing: "reversal" }],
-      },
-    );
     expect(
-      change(sentToQuickBooks, fromQuickBooks(), [
-        fromQuickBooks(reversingInQuickBooks),
+      change(sentToXero, xeroReading(), [xeroReading(reversing)]),
+    ).toMatchObject({
+      state: "reversed",
+      differences: [],
+      beside: [{ id: OTHER, standing: "reversal" }],
+    });
+    expect(
+      change(sentToQuickBooks, qboReading(), [
+        qboReading(reversingInQuickBooks),
       ]),
     ).toMatchObject({
       state: "reversed",
       beside: [{ id: "146", standing: "reversal" }],
     });
     expect(
-      change(sentToXero, fromXero({ Status: "VOIDED" }), [fromXero(reversing)]),
+      change(sentToXero, xeroReading({ Status: "VOIDED" }), [
+        xeroReading(reversing),
+      ]),
     ).toMatchObject({
       state: "voided",
       beside: [{ standing: "reversal" }],
@@ -318,21 +328,23 @@ describe("a change after posting", () => {
     };
 
     expect(
-      change(sent, fromXero(stored), [
-        fromXero({ ...stored, ManualJournalID: OTHER }),
+      change(sent, xeroReading(stored), [
+        xeroReading({ ...stored, ManualJournalID: OTHER }),
       ]).state,
     ).toBe("there_twice");
   });
 
   it("notes the archive and calls the entry unchanged", () => {
-    expect(change(sentToXero, fromXero({ Status: "ARCHIVED" }))).toMatchObject({
+    expect(
+      change(sentToXero, xeroReading({ Status: "ARCHIVED" })),
+    ).toMatchObject({
       state: "unchanged",
       archived: true,
       differences: [],
     });
     expect(
-      change(sentToXero, fromXero(), [
-        fromXero({ ManualJournalID: OTHER, Status: "ARCHIVED" }),
+      change(sentToXero, xeroReading(), [
+        xeroReading({ ManualJournalID: OTHER, Status: "ARCHIVED" }),
       ]).state,
     ).toBe("there_twice");
   });
@@ -341,8 +353,8 @@ describe("a change after posting", () => {
     expect(
       describeJournalChange(sentToXero, {
         id: ID.toUpperCase(),
-        current: fromXero(),
-        others: [fromXero()],
+        current: xeroReading(),
+        others: [xeroReading()],
       }).beside,
     ).toEqual([]);
   });

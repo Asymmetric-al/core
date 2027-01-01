@@ -113,11 +113,17 @@ export const read = (reading: JournalReading): ObservedJournal => {
   return reading.journal;
 };
 
+export const qboReading = (changes: JsonObject = {}) =>
+  readQuickBooksJournal({ ...inQuickBooks, ...changes });
+
+export const xeroReading = (changes: JsonObject = {}) =>
+  readXeroJournal({ ...inXero, ...changes }, { currency: "USD" });
+
 export const fromQuickBooks = (changes: JsonObject = {}) =>
-  read(readQuickBooksJournal({ ...inQuickBooks, ...changes }));
+  read(qboReading(changes));
 
 export const fromXero = (changes: JsonObject = {}) =>
-  read(readXeroJournal({ ...inXero, ...changes }, { currency: "USD" }));
+  read(xeroReading(changes));
 
 export const changedLine = (index: number, line: JsonObject) => ({
   Line: inQuickBooks.Line.map((kept, place) => (place === index ? line : kept)),

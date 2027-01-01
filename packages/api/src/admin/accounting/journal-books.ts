@@ -1,5 +1,5 @@
-import { compareTexts } from "./journal-order";
-import { STRIPE_BALANCE } from "./journal-shares";
+import { STRIPE_BALANCE } from "./journal-input";
+import { compareTexts, isSameCurrency } from "./journal-order";
 
 import type { ProviderRules } from "./journal-draft";
 import type {
@@ -21,9 +21,6 @@ type BookRules = Pick<
   ProviderRules,
   "accountProblems" | "bankAccounts" | "dimensionsPerLine" | "isNamed"
 >;
-
-const isSameCurrency = (left: string, right: string) =>
-  left.toUpperCase() === right.toUpperCase();
 
 export const checkAccount = (
   account: ProviderAccount,

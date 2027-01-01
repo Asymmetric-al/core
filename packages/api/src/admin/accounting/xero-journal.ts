@@ -2,11 +2,14 @@ import { z } from "zod";
 
 import { jsonAmount, jsonList, jsonRecord, jsonText } from "./journal-amounts";
 import { compileJournals } from "./journal-compiler";
-import { journalReleaseSchema, xeroMappingSchema } from "./journal-input";
+import {
+  STRIPE_BALANCE,
+  journalReleaseSchema,
+  xeroMappingSchema,
+} from "./journal-input";
 import { XERO_LIMITS } from "./journal-limits";
-import { centsSchema, readingOf } from "./journal-reading";
-import { STRIPE_BALANCE } from "./journal-shares";
-import { happenedWords } from "./journal-words";
+import { centsSchema, readingOf, textIn } from "./journal-reading";
+import { movedWords } from "./journal-words";
 
 import type { Json } from "@asym/database/types";
 import type { DraftJournal, DraftLine, ProviderRules } from "./journal-draft";
@@ -19,8 +22,6 @@ const NOT_IN_JOURNALS: ReadonlySet<string> = new Set([
   "RETAINEDEARNINGS",
   "TRACKINGTRANSFERS",
 ]);
-
-const AUSTRALIA: ReadonlySet<string> = new Set(["AU", "AUS"]);
 
 const accountProblems: ProviderRules["accountProblems"] = (
   { code, systemAccount, type },
@@ -76,16 +77,13 @@ const write = ({
   reference,
   sequence,
   title,
-  trueDays,
+  moved,
 }: DraftJournal) => {
   const text = `${reference} ${title}. Asym release ${sequence}`;
 
-  const happened = happenedWords(
-    trueDays,
-    XERO_LIMITS.narration.max - text.length - 2,
-  );
+  const words = movedWords(moved, XERO_LIMITS.narration.max - text.length - 2);
 
-  const narration = happened === null ? text : `${text}. ${happened}`;
+  const narration = words === null ? text : `${text}. ${words}`;
 
   return {
     lookup: narration,
@@ -121,11 +119,7 @@ const rulesFor = (mapping: XeroMapping): ProviderRules => ({
   isNamed: ({ categoryId, categoryName, name }) =>
     [categoryId, categoryName, name].every((text) => isGiven(text)),
   bankAccounts: [],
-  checkSetup: (report) => {
-    if (AUSTRALIA.has(mapping.country.trim().toUpperCase())) {
-      report("country_not_tried");
-    }
-  },
+  countryProblem: (country) => (country === "AU" ? "country_not_tried" : null),
   bankFor: null,
   dimensionKey: ({ categoryId, id }) => trackingKey(categoryId, id),
   write,
@@ -202,7 +196,10 @@ const journalRow = z
     Narration: z.string().nullish(),
     Date: daySchema,
     Status: z.string(),
-    JournalLines: z.array(lineRow),
+    JournalLines: z
+      .array(lineRow)
+      .nullish()
+      .transform((lines) => lines ?? []),
   })
   .refine(
     ({ JournalLines, Status }) =>
@@ -214,8 +211,10 @@ const journalRow = z
 export const readXeroJournal = (
   answer: Json,
   { currency }: { readonly currency: string },
-): JournalReading =>
-  readingOf(
+): JournalReading => {
+  const id = textIn(answer, "ManualJournalID");
+
+  return readingOf(
     journalRow
       .transform((row) => ({
         id: row.ManualJournalID.toLowerCase(),
@@ -236,4 +235,10 @@ export const readXeroJournal = (
         lines: row.JournalLines.map(({ line }) => line),
       }))
       .safeParse(answer),
+    {
+      id: id === null || NO_JOURNAL.test(id) ? null : id.toLowerCase(),
+      reference: textIn(answer, "Narration"),
+      revision: textIn(answer, "UpdatedDateUTC"),
+    },
   );
+};

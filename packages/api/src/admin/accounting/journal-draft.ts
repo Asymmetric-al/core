@@ -22,13 +22,18 @@ export interface DraftLine {
   readonly description: string;
 }
 
+export interface MovedDays {
+  readonly days: readonly string[];
+  readonly isEveryRecord: boolean;
+}
+
 export interface DraftJournal {
   readonly reference: string;
   readonly title: string;
   readonly date: string;
   readonly sequence: number;
   readonly link: string;
-  readonly trueDays: readonly string[];
+  readonly moved: MovedDays;
   readonly lines: readonly DraftLine[];
 }
 
@@ -49,7 +54,7 @@ export interface ProviderRules {
   readonly bankFor:
     | ((payout: PayoutEffect, report: ReportWait) => ProviderAccount | null)
     | null;
-  readonly checkSetup: (report: ReportWait) => void;
+  readonly countryProblem: (country: string) => JournalWaitReason | null;
   readonly dimensionKey: (dimension: FundDimension) => string;
   readonly write: (draft: DraftJournal) => {
     readonly lookup: string;
@@ -65,7 +70,7 @@ export interface WrittenJournal {
   readonly parts: number;
   readonly title: string;
   readonly date: string;
-  readonly trueDays: readonly string[];
+  readonly moved: MovedDays;
   readonly lines: readonly DraftLine[];
   readonly sources: readonly string[];
 }
@@ -98,16 +103,18 @@ export const KIND_WORDS: Record<JournalKind, string> = {
 
 export const monthOf = (date: string) => date.slice(0, 7);
 
-export const trueDaysOf = (effects: readonly JournalEffect[]): string[] =>
-  [
-    ...new Set(
-      effects.flatMap(({ accountingDate, happenedOn }) =>
-        happenedOn === undefined || happenedOn === accountingDate
-          ? []
-          : [happenedOn],
-      ),
-    ),
-  ].sort(compareText);
+export const movedDaysOf = (effects: readonly JournalEffect[]): MovedDays => {
+  const days = effects.flatMap(({ accountingDate, happenedOn }) =>
+    happenedOn === undefined || happenedOn === accountingDate
+      ? []
+      : [happenedOn],
+  );
+
+  return {
+    days: [...new Set(days)].sort(compareText),
+    isEveryRecord: days.length === effects.length,
+  };
+};
 
 export const inOrder = (lines: readonly DraftLine[]): DraftLine[] =>
   lines

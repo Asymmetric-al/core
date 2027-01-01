@@ -1,16 +1,22 @@
 import { z } from "zod";
 
-import { checkMoney, neverReachedBank } from "./journal-checks";
-import { releasedEffectsSchema } from "./journal-input";
-import { netOf } from "./journal-shares";
+import { checkKind, checkMoney } from "./journal-checks";
+import { isPayout, releasedEffectsSchema } from "./journal-input";
+import { LARGEST_TOTAL } from "./journal-limits";
+import { compareText } from "./journal-order";
+import { checkPayout, checkSteps, readPayout } from "./journal-payout-steps";
+import { bankMovement } from "./journal-payouts";
+import { linesByFund, netOf } from "./journal-shares";
 import { collectWaits } from "./journal-waits";
 
+import type { JournalProvider } from "./journal-entry";
 import type {
   INSIDE_STRIPE_BALANCE,
-  JournalEffect,
+  JournalSourceLine,
+  PayoutEffect,
   ReleasedEffects,
 } from "./journal-input";
-import type { JournalWait } from "./journal-waits";
+import type { JournalWait, ReportWait } from "./journal-waits";
 
 export type StripeBalance =
   | {
@@ -19,48 +25,164 @@ export type StripeBalance =
       readonly onItsWay: number;
       readonly inDisputes: number;
       readonly total: number;
+      readonly assumedNotOnStatement: readonly string[];
     }
   | { readonly outcome: "waits"; readonly waits: readonly JournalWait[] };
 
-const isCounted = (
-  { accountingDate, event }: JournalEffect,
-  { effects }: ReleasedEffects,
-  lastDay: string,
-) =>
-  event === "payout_left"
-    ? accountingDate <= lastDay
-    : effects.every(
-        (other) =>
-          other.event === "payout_left" || other.accountingDate <= lastDay,
-      );
+const amount = z.number().int().min(-LARGEST_TOTAL).max(LARGEST_TOTAL);
 
-export const stripeBalanceOn = (
+const askedSchema = z.object({
+  provider: z.enum(["quickbooks", "xero"]),
+  currency: z.string(),
+  lastDay: z.iso.date(),
+  start: z.object({
+    day: z.iso.date(),
+    atStripe: amount,
+    onItsWay: amount,
+    inDisputes: amount,
+  }),
+});
+
+export type StripeBalanceQuestion = z.infer<typeof askedSchema>;
+
+const groupsBy = <Value>(
+  values: readonly Value[],
+  keyOf: (value: Value) => string,
+) => {
+  const groups = new Map<string, Value[]>();
+
+  for (const value of values) {
+    const key = keyOf(value);
+
+    groups.set(key, [...(groups.get(key) ?? []), value]);
+  }
+
+  return groups;
+};
+
+interface PayoutPart {
+  readonly payoutId: string;
+  readonly place: number;
+  readonly release: ReleasedEffects;
+}
+
+const payoutParts = (releases: readonly ReleasedEffects[]): PayoutPart[] =>
+  releases.flatMap((release, place) =>
+    [
+      ...groupsBy(
+        release.effects.filter((effect) => isPayout(effect)),
+        ({ payoutId }) => payoutId,
+      ),
+    ].map(([payoutId, effects]) => ({
+      payoutId,
+      place,
+      release: { ...release, effects },
+    })),
+  );
+
+const stepsOf = (parts: readonly PayoutPart[]): PayoutEffect[] =>
+  parts.flatMap(({ release }) =>
+    release.effects.filter((effect) => isPayout(effect)),
+  );
+
+const checkReleases = (
   releases: readonly ReleasedEffects[],
-  asked: { readonly currency: string; readonly lastDay: string },
-): StripeBalance => {
-  const lastDay = z.iso.date().parse(asked.lastDay);
-  const known = z.array(releasedEffectsSchema).parse(releases);
-  const { list, report } = collectWaits();
-
+  parts: readonly PayoutPart[],
+  currency: string,
+  report: ReportWait,
+) => {
   checkMoney(
-    known.flatMap(({ effects }) => effects),
-    asked.currency,
+    releases.flatMap(({ effects }) => effects),
+    currency,
     report,
   );
 
-  const lines = known.flatMap((release) => {
-    const cameBack = neverReachedBank(release, report);
+  for (const release of releases) {
+    checkKind(release.effects, report);
+    checkPayout(release, report);
 
-    return release.effects.flatMap((effect) =>
-      (
-        cameBack
-          ? isCounted(effect, release, lastDay)
-          : effect.accountingDate <= lastDay
-      )
-        ? effect.lines
-        : [],
-    );
-  });
+    for (const effect of release.effects) {
+      if (isPayout(effect)) {
+        bankMovement(effect, report);
+      } else {
+        linesByFund(effect, report);
+      }
+    }
+  }
+
+  for (const [, same] of groupsBy(parts, ({ payoutId }) => payoutId)) {
+    checkSteps(stepsOf(same), report);
+  }
+};
+
+const countPayout = (
+  parts: readonly PayoutPart[],
+  provider: JournalProvider,
+  lastDay: string,
+  report: ReportWait,
+) => {
+  const steps = stepsOf(parts);
+
+  const payout = readPayout(
+    provider,
+    parts.map(({ release }) => release),
+  );
+
+  const isAssumed = payout.standing === "not_answered";
+
+  if (isAssumed && payout.isContradicted) {
+    report(payout.question, { factId: payout.factId });
+  }
+
+  const inTime = steps.filter(
+    ({ accountingDate }) => accountingDate <= lastDay,
+  );
+
+  const isStillOut =
+    payout.standing !== "as_booked" &&
+    inTime.some(({ event }) => event === "payout_arrived") &&
+    inTime.every(({ event }) => event !== "payout_returned");
+
+  return {
+    isAssumed: isAssumed && isStillOut,
+    lines: (isStillOut
+      ? inTime.filter(({ event }) => event === "payout_left")
+      : inTime
+    ).flatMap(({ lines }) => lines),
+  };
+};
+
+export const stripeBalanceOn = (
+  releases: readonly ReleasedEffects[],
+  asked: StripeBalanceQuestion,
+): StripeBalance => {
+  const { currency, lastDay, provider, start } = askedSchema.parse(asked);
+  const known = z.array(releasedEffectsSchema).parse(releases);
+  const { list, report } = collectWaits(provider);
+  const parts = payoutParts(known);
+
+  checkReleases(known, parts, currency, report);
+
+  if (lastDay < start.day) {
+    report("before_the_start");
+  }
+
+  const payouts = [
+    ...groupsBy(parts, ({ payoutId, place }) =>
+      JSON.stringify(provider === "xero" ? [payoutId] : [payoutId, place]),
+    ).values(),
+  ].map((same) => ({
+    payoutIds: same.map(({ payoutId }) => payoutId),
+    ...countPayout(same, provider, lastDay, report),
+  }));
+
+  const lines: JournalSourceLine[] = [
+    ...known
+      .flatMap(({ effects }) => effects)
+      .filter((effect) => !isPayout(effect) && effect.accountingDate <= lastDay)
+      .flatMap((effect) => effect.lines),
+    ...payouts.flatMap((payout) => payout.lines),
+  ];
 
   const waits = list();
 
@@ -71,9 +193,10 @@ export const stripeBalanceOn = (
   const heldIn = (role: (typeof INSIDE_STRIPE_BALANCE)[number]) =>
     netOf(lines.filter(({ accountRole }) => accountRole === role));
 
-  const atStripe = heldIn("processor_clearing");
-  const onItsWay = heldIn("payout_in_transit");
-  const inDisputes = heldIn("processor_dispute_receivable");
+  const atStripe = start.atStripe + heldIn("processor_clearing");
+  const onItsWay = start.onItsWay + heldIn("payout_in_transit");
+
+  const inDisputes = start.inDisputes + heldIn("processor_dispute_receivable");
 
   return {
     outcome: "counted",
@@ -81,5 +204,12 @@ export const stripeBalanceOn = (
     onItsWay,
     inDisputes,
     total: atStripe + onItsWay + inDisputes,
+    assumedNotOnStatement: [
+      ...new Set(
+        payouts.flatMap(({ isAssumed, payoutIds }) =>
+          isAssumed ? payoutIds : [],
+        ),
+      ),
+    ].sort(compareText),
   };
 };

@@ -2,11 +2,12 @@ import {
   KIND_WORDS,
   inOrder,
   monthOf,
-  trueDaysOf,
+  movedDaysOf,
   wordsOf,
 } from "./journal-draft";
+import { STRIPE_BALANCE } from "./journal-input";
 import { monthWords } from "./journal-reference";
-import { STRIPE_BALANCE, isInsideStripeBalance, netOf } from "./journal-shares";
+import { isInsideStripeBalance, netOf } from "./journal-shares";
 
 import type { OpenBooks } from "./journal-books";
 import type { ProviderRules, WrittenJournal } from "./journal-draft";
@@ -14,6 +15,25 @@ import type { PayoutEffect } from "./journal-input";
 import type { ReportWait } from "./journal-waits";
 
 const CAME_BACK = "Payout that came back";
+
+const STRIPE_FAILED = "Stripe withdrawal that failed";
+
+const wordsOfStep = ({ event, payoutAmount }: PayoutEffect) => {
+  const cameBack = event === "payout_returned";
+
+  if (payoutAmount < 0) {
+    return cameBack
+      ? { title: STRIPE_FAILED, line: STRIPE_FAILED }
+      : {
+          title: "Stripe withdrawal",
+          line: "Stripe withdrawal from the bank",
+        };
+  }
+
+  return cameBack
+    ? { title: CAME_BACK, line: CAME_BACK }
+    : { title: KIND_WORDS.payouts, line: wordsOf("bank") };
+};
 
 export const bankMovement = (
   { event, factId, lines, payoutAmount }: PayoutEffect,
@@ -61,7 +81,7 @@ export const payoutJournal = (
   const bank = bankFor(effect, report);
   const balance = accountOf(STRIPE_BALANCE, null);
   const month = monthOf(effect.accountingDate);
-  const cameBack = effect.event === "payout_returned";
+  const words = wordsOfStep(effect);
 
   if (bank === null || balance === null) {
     return [];
@@ -76,16 +96,16 @@ export const payoutJournal = (
       number,
       part: 1,
       parts: 1,
-      title: `${cameBack ? CAME_BACK : KIND_WORDS.payouts}, ${monthWords(month)}`,
+      title: `${words.title}, ${monthWords(month)}`,
       date: effect.accountingDate,
-      trueDays: trueDaysOf([effect]),
+      moved: movedDaysOf([effect]),
       lines: inOrder([
         {
           ...common,
           side: cents > 0 ? "debit" : "credit",
           role: "bank",
           account: bank,
-          description: cameBack ? CAME_BACK : wordsOf("bank"),
+          description: words.line,
         },
         {
           ...common,

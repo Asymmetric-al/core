@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { compareJournal } from "../../../../../packages/api/src/admin/accounting/journal-comparison";
 import { compileQuickBooksJournals } from "../../../../../packages/api/src/admin/accounting/quickbooks-journal";
 import { compileXeroJournals } from "../../../../../packages/api/src/admin/accounting/xero-journal";
 
+import { fromXero, inXero as storedInXero, xeroLine } from "./journal-answers";
 import {
   GENERAL,
   WATER,
@@ -268,7 +270,7 @@ describe("tracking in Xero", () => {
 
 describe("an organization in Australia", () => {
   it("waits in Xero until it was tried", () => {
-    for (const country of ["AU", "aus"]) {
+    for (const country of ["AU", "au"]) {
       expect(
         waitsOf(inXero(one, { country })).map(([reason, repair]) => [
           reason,
@@ -280,6 +282,67 @@ describe("an organization in Australia", () => {
     for (const country of ["US", "NZ", "GB"]) {
       expect(reasons(inXero(one, { country }))).toEqual([]);
     }
+  });
+});
+
+describe("a company whose country is not known", () => {
+  it("waits in both systems, in the words of each", () => {
+    for (const country of [null, "", " ", "Australia", "USA", "AUS", "U1"]) {
+      expect(inXero(one, { country })).toMatchObject({
+        outcome: "waits",
+        waits: [
+          {
+            reason: "country_unknown",
+            repair: "setup",
+            words: "Xero did not say which country this organization is in.",
+          },
+        ],
+      });
+      expect(inQuickBooks(one, { country })).toMatchObject({
+        outcome: "waits",
+        waits: [
+          {
+            reason: "country_unknown",
+            repair: "setup",
+            words: "QuickBooks did not say which country this company is in.",
+          },
+        ],
+      });
+    }
+  });
+});
+
+describe("account IDs in capitals", () => {
+  const inCapitals = xero();
+
+  const mapping = xero({
+    accounts: inCapitals.accounts.map((bound) => ({
+      ...bound,
+      account: { ...bound.account, id: bound.account.id.toUpperCase() },
+    })),
+    trackingTransfersAccountId:
+      inCapitals.trackingTransfersAccountId?.toUpperCase() ?? null,
+  });
+
+  it("are the same accounts when an entry is read back", () => {
+    const sent = only(compileXeroJournals(release(gifts), mapping));
+
+    expect(compareJournal(sent, fromXero())).toEqual([]);
+    expect(
+      compareJournal(
+        sent,
+        fromXero({
+          JournalLines: [
+            ...storedInXero.JournalLines,
+            xeroLine(177.5, "999", "502"),
+            xeroLine(-177.5, "999", "501"),
+          ],
+        }),
+      ),
+    ).toMatchObject([
+      { what: "line_added", by: "provider" },
+      { what: "line_added", by: "provider" },
+    ]);
   });
 });
 

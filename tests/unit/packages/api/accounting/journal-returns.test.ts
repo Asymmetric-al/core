@@ -193,7 +193,7 @@ describe("a fact that was moved to an open month", () => {
     ]);
 
     expect(inXero?.lookup).toMatch(
-      /Happened on 3 December 2027 and 30 December 2027$/u,
+      /Includes records of 3 December 2027 and 30 December 2027$/u,
     );
   });
 
@@ -216,6 +216,54 @@ describe("a fact that was moved to an open month", () => {
     expect(inQuickBooks?.body).toContain("17 December 2027, 18 December 2027");
   });
 
+  it("says that only some records were moved, in both providers", () => {
+    const [inQuickBooks, inXero] = inBoth([
+      taken("refund", "refund", 5025, "2028-01-20"),
+      moved(
+        taken("dispute_lost", "dispute", 10_050, "2028-01-02"),
+        "2027-12-28",
+      ),
+    ]);
+
+    expect(inQuickBooks?.body).toContain(
+      "Asym release 12. Includes records of 28 December 2027. https://",
+    );
+    expect(inXero?.lookup).toMatch(
+      /Asym release 12\. Includes records of 28 December 2027$/u,
+    );
+  });
+
+  it("names it only in the part that holds the moved record", () => {
+    const ids = Array.from(
+      { length: 150 },
+      (_, index) => `fund-${String(index).padStart(3, "0")}`,
+    );
+
+    const { journals } = compiled(
+      compileQuickBooksJournals(
+        release(
+          ids.map((id, index) => {
+            const one = gift(id, "2028-01-05", id, 100 + index);
+
+            return index === 149 ? moved(one, "2027-12-28") : one;
+          }),
+        ),
+        quickBooks({
+          funds: ids.map((id) => ({
+            fundId: id,
+            label: id,
+            dimensions: [classOf(id)],
+          })),
+        }),
+      ),
+    );
+
+    expect(journals.map(({ body }) => body.includes("28 December"))).toEqual([
+      false,
+      true,
+    ]);
+  });
+
   it("names it for a payout, each entry its own", () => {
     const { journals } = compiled(
       compileQuickBooksJournals(
@@ -225,7 +273,7 @@ describe("a fact that was moved to an open month", () => {
             cameBack(1050, "2028-01-04"),
           ],
           12,
-          "yes",
+          { onBankStatement: "yes" },
         ),
         quickBooks(),
       ),

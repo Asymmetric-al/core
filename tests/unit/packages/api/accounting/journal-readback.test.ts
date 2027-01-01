@@ -21,13 +21,7 @@ import {
   sentToXero,
   xeroLine,
 } from "./journal-answers";
-import {
-  compiled,
-  monthOfReleases,
-  only,
-  quickBooks,
-  release,
-} from "./journal-fixture";
+import { compiled, monthOfReleases, only, quickBooks } from "./journal-fixture";
 
 import type { JsonObject } from "@asym/database/types";
 
@@ -233,6 +227,11 @@ describe("an entry read back", () => {
     ]);
   });
 
+  it("keeps the version of the entry", () => {
+    expect(fromQuickBooks({ SyncToken: "3" }).revision).toBe("3");
+    expect(fromXero().revision).toBe(inXero.UpdatedDateUTC);
+  });
+
   it("counts two equal lines as two", () => {
     expect(
       compareJournal(
@@ -248,19 +247,16 @@ describe("an entry read back", () => {
         ...inQuickBooks,
         ...changedLine(0, qboLine("2", "Credit", 177.505, "40", "502")),
       }),
-    ).toEqual({ state: "unreadable", at: ["Line.0.Amount"] });
+    ).toMatchObject({ state: "unreadable", at: ["Line.0.Amount"] });
     expect(readQuickBooksJournal({ Fault: {} }).state).toBe("unreadable");
     expect(
       readXeroJournal({ ...inXero, Date: "soon" }, { currency: "USD" }),
-    ).toEqual({ state: "unreadable", at: ["Date"] });
+    ).toMatchObject({ state: "unreadable", at: ["Date"] });
   });
 
   it("reads every compiled entry of the month back as equal", () => {
     const journals = monthOfReleases.flatMap(
-      ({ effects, sequence }) =>
-        compiled(
-          compileQuickBooksJournals(release(effects, sequence), quickBooks()),
-        ).journals,
+      (one) => compiled(compileQuickBooksJournals(one, quickBooks())).journals,
     );
 
     for (const journal of journals) {
@@ -289,16 +285,16 @@ describe("an answer that is not a booked entry", () => {
     readXeroJournal({ ...inXero, ...changes }, { currency: "USD" });
 
   it("is never read as one when Xero says ERROR", () => {
-    expect(inXeroWith({ StatusAttributeString: "ERROR" })).toEqual({
+    expect(inXeroWith({ StatusAttributeString: "ERROR" })).toMatchObject({
       state: "unreadable",
       at: ["StatusAttributeString"],
     });
     expect(
       inXeroWith({ ValidationErrors: [{ Message: "the period is locked" }] }),
-    ).toEqual({ state: "unreadable", at: ["ValidationErrors"] });
+    ).toMatchObject({ state: "unreadable", at: ["ValidationErrors"] });
     expect(
       inXeroWith({ ManualJournalID: "00000000-0000-0000-0000-000000000000" }),
-    ).toEqual({ state: "unreadable", at: ["ManualJournalID"] });
+    ).toMatchObject({ state: "unreadable", at: ["ManualJournalID"] });
     expect(
       inXeroWith({ StatusAttributeString: "OK", ValidationErrors: [] }).state,
     ).toBe("read");
@@ -306,15 +302,52 @@ describe("an answer that is not a booked entry", () => {
 
   it("is unreadable when Xero left out the lines of a live journal", () => {
     for (const JournalLines of [[], inXero.JournalLines.slice(0, 1)]) {
-      expect(inXeroWith({ JournalLines })).toEqual({
+      expect(inXeroWith({ JournalLines })).toMatchObject({
         state: "unreadable",
         at: ["JournalLines"],
       });
     }
 
-    expect(fromXero({ JournalLines: [], Status: "VOIDED" }).status).toBe(
-      "voided",
-    );
+    for (const JournalLines of [undefined, null]) {
+      expect(inXeroWith({ JournalLines })).toMatchObject({
+        state: "unreadable",
+        at: ["JournalLines"],
+      });
+    }
+
+    for (const JournalLines of [[], null, undefined]) {
+      for (const Status of ["VOIDED", "DELETED"]) {
+        expect(fromXero({ JournalLines, Status })).toMatchObject({
+          status: Status.toLowerCase(),
+          lines: [],
+        });
+      }
+    }
+  });
+
+  it("still says which entry it is, where that can be read", () => {
+    expect(inXeroWith({ JournalLines: [] })).toEqual({
+      state: "unreadable",
+      id: inXero.ManualJournalID,
+      reference: inXero.Narration,
+      revision: inXero.UpdatedDateUTC,
+      at: ["JournalLines"],
+    });
+    expect(readQuickBooksJournal({ ...inQuickBooks, Line: [{}] })).toEqual({
+      state: "unreadable",
+      id: "145",
+      reference: "QNV6-12-2712G1",
+      revision: "0",
+      at: ["Line.0.DetailType"],
+    });
+    expect(readQuickBooksJournal({ Fault: {} })).toMatchObject({
+      id: null,
+      reference: null,
+      revision: null,
+    });
+    expect(
+      inXeroWith({ ManualJournalID: "00000000-0000-0000-0000-000000000000" }),
+    ).toMatchObject({ id: null, reference: inXero.Narration });
   });
 
   it.each([

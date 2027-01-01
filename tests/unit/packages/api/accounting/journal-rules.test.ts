@@ -176,31 +176,32 @@ describe("the same input in another order", () => {
     const mapping = quickBooks();
     const tracked = xero();
 
-    for (const { effects } of monthOfReleases) {
-      const turned = effects
-        .toReversed()
-        .map((one) => ({ ...one, lines: one.lines.toReversed() }));
+    for (const given of monthOfReleases) {
+      const turned = {
+        ...given,
+        effects: given.effects
+          .toReversed()
+          .map((one) => ({ ...one, lines: one.lines.toReversed() })),
+      };
 
       expect(
         JSON.stringify(
-          compileQuickBooksJournals(release(turned), {
+          compileQuickBooksJournals(turned, {
             ...mapping,
             accounts: mapping.accounts.toReversed(),
             funds: mapping.funds.toReversed(),
           }),
         ),
-      ).toBe(
-        JSON.stringify(compileQuickBooksJournals(release(effects), mapping)),
-      );
+      ).toBe(JSON.stringify(compileQuickBooksJournals(given, mapping)));
       expect(
         JSON.stringify(
-          compileXeroJournals(release(turned), {
+          compileXeroJournals(turned, {
             ...tracked,
             accounts: tracked.accounts.toReversed(),
             funds: tracked.funds.toReversed(),
           }),
         ),
-      ).toBe(JSON.stringify(compileXeroJournals(release(effects), tracked)));
+      ).toBe(JSON.stringify(compileXeroJournals(given, tracked)));
     }
   });
 });
@@ -698,7 +699,7 @@ describe("what waits, and what to repair", () => {
         repair,
       ]),
     ).toEqual([["country_not_supported", "setup"]]);
-    expect(waits(one, { country: "USA" })).toEqual([]);
+    expect(waits(one, { country: "us" })).toEqual([]);
   });
 
   it("refuses totals that a number can no longer hold exactly", () => {

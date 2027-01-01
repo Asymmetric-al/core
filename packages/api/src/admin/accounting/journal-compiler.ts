@@ -1,10 +1,11 @@
 import { activityJournals } from "./journal-activity";
 import { openBooks } from "./journal-books";
-import { checkMoney, checkRelease, neverReachedBank } from "./journal-checks";
+import { checkKind, checkMoney } from "./journal-checks";
 import { isPayout } from "./journal-input";
 import { compareText, compareTexts } from "./journal-order";
+import { checkPayout, checkSteps, readPayout } from "./journal-payout-steps";
 import { bankMovement, payoutJournal } from "./journal-payouts";
-import { referenceOf } from "./journal-reference";
+import { referenceFits, referenceOf } from "./journal-reference";
 import { linesByFund } from "./journal-shares";
 import { collectWaits } from "./journal-waits";
 
@@ -19,6 +20,7 @@ import type {
 } from "./journal-entry";
 import type { JournalMapping, JournalRelease } from "./journal-input";
 import type { BankMove } from "./journal-payouts";
+import type { ReportWait } from "./journal-waits";
 
 const HALF_A_CHARACTER = /[\uD800-\uDBFF]$/u;
 
@@ -28,7 +30,7 @@ const finished = (
   currency: string,
   rules: ProviderRules,
 ): CompiledJournal => {
-  const { date, kind, month, number, part, parts, sources, title, trueDays } =
+  const { date, kind, month, number, part, parts, sources, title, moved } =
     written;
 
   const reference = referenceOf({
@@ -52,7 +54,7 @@ const finished = (
     date,
     sequence,
     link,
-    trueDays,
+    moved,
     lines,
   });
 
@@ -94,16 +96,38 @@ const finished = (
   };
 };
 
+const TWO_LETTERS = /^[A-Z]{2}$/u;
+
+const checkCountry = (
+  { country }: JournalMapping,
+  { countryProblem }: ProviderRules,
+  report: ReportWait,
+) => {
+  const code = country?.toUpperCase() ?? "";
+
+  const problem = TWO_LETTERS.test(code)
+    ? countryProblem(code)
+    : "country_unknown";
+
+  if (problem !== null) {
+    report(problem);
+  }
+};
+
 export const compileJournals = (
   release: JournalRelease,
   mapping: JournalMapping,
   rules: ProviderRules,
 ): JournalOutcome => {
-  const { list, report } = collectWaits();
+  const { list, report } = collectWaits(rules.provider);
 
-  rules.checkSetup(report);
+  checkCountry(mapping, rules, report);
   checkMoney(release.effects, mapping.currency, report);
-  checkRelease(release, report);
+  checkKind(release.effects, report);
+
+  if (!referenceFits(release.legalEntityId, release.sequence)) {
+    report("release_number_too_long");
+  }
 
   const books = openBooks(mapping, rules, report);
 
@@ -124,7 +148,17 @@ export const compileJournals = (
 
   const { bankFor } = rules;
   const moved = moves.filter(({ cents }) => cents !== 0);
-  const cameBack = neverReachedBank(release, report);
+  const steps = moves.map(({ effect }) => effect);
+  const payout = readPayout(rules.provider, [release]);
+  const cameBack = payout.standing === "never_on_statement";
+
+  checkSteps(steps, report);
+  checkPayout(release, report);
+
+  if (payout.standing === "not_answered") {
+    report(payout.question, { factId: payout.factId });
+  }
+
   const atBank = cameBack ? [] : moved;
 
   const written = [
@@ -148,7 +182,8 @@ export const compileJournals = (
           factId: effect.factId,
           payoutId: effect.payoutId,
           destinationId: effect.destinationId,
-          date: effect.accountingDate,
+          date: effect.happenedOn ?? effect.accountingDate,
+          countedOn: effect.accountingDate,
           cents,
         }))
       : [];

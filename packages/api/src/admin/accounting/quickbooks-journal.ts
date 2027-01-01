@@ -3,11 +3,14 @@ import { z } from "zod";
 import { jsonAmount, jsonList, jsonRecord, jsonText } from "./journal-amounts";
 import { checkAccount } from "./journal-books";
 import { compileJournals } from "./journal-compiler";
-import { journalReleaseSchema, quickBooksMappingSchema } from "./journal-input";
+import {
+  STRIPE_BALANCE,
+  journalReleaseSchema,
+  quickBooksMappingSchema,
+} from "./journal-input";
 import { QUICKBOOKS_LIMITS } from "./journal-limits";
-import { NO_TAX, centsSchema, readingOf } from "./journal-reading";
-import { STRIPE_BALANCE } from "./journal-shares";
-import { happenedWords } from "./journal-words";
+import { NO_TAX, centsSchema, readingOf, textIn } from "./journal-reading";
+import { movedWords } from "./journal-words";
 
 import type { Json } from "@asym/database/types";
 import type { DraftJournal, DraftLine, ProviderRules } from "./journal-draft";
@@ -21,8 +24,6 @@ const NOT_IN_JOURNALS: ReadonlySet<string> = new Set([
   "Accounts Receivable",
   "Accounts Payable",
 ]);
-
-const UNITED_STATES: ReadonlySet<string> = new Set(["US", "USA"]);
 
 const accountProblems: ProviderRules["accountProblems"] = ({ type }, role) => {
   if (NOT_IN_JOURNALS.has(type)) {
@@ -59,19 +60,11 @@ const lineBody = ({
 
 const writerFor =
   ({ currency, multicurrency }: QuickBooksMapping) =>
-  ({
-    date,
-    lines,
-    link,
-    reference,
-    sequence,
-    title,
-    trueDays,
-  }: DraftJournal) => {
+  ({ date, lines, link, reference, sequence, title, moved }: DraftJournal) => {
     const note = `${title}. Asym release ${sequence}. `;
 
-    const happened = happenedWords(
-      trueDays,
+    const words = movedWords(
+      moved,
       QUICKBOOKS_LIMITS.note.max - note.length - link.length - 2,
     );
 
@@ -81,7 +74,7 @@ const writerFor =
         TxnDate: jsonText(date),
         DocNumber: jsonText(reference),
         PrivateNote: jsonText(
-          `${note}${happened === null ? "" : `${happened}. `}${link}`,
+          `${note}${words === null ? "" : `${words}. `}${link}`,
         ),
         CurrencyRef: multicurrency
           ? jsonReference(currency.toUpperCase())
@@ -102,11 +95,8 @@ const rulesFor = (mapping: QuickBooksMapping): ProviderRules => ({
   accountProblems,
   isNamed: () => true,
   bankAccounts: mapping.banks.map(({ account }) => account),
-  checkSetup: (report) => {
-    if (!UNITED_STATES.has(mapping.country.toUpperCase())) {
-      report("country_not_supported");
-    }
-  },
+  countryProblem: (country) =>
+    country === "US" ? null : "country_not_supported",
   bankFor: ({ destinationId, factId }, report) => {
     if (destinationId === null) {
       report("payout_without_destination", { factId });
@@ -221,5 +211,9 @@ export const readQuickBooksJournal = (answer: Json): JournalReading => {
 
   return deleted.success
     ? { state: "deleted", id: deleted.data.Id }
-    : readingOf(journalRow.safeParse(answer));
+    : readingOf(journalRow.safeParse(answer), {
+        id: textIn(answer, "Id"),
+        reference: textIn(answer, "DocNumber"),
+        revision: textIn(answer, "SyncToken"),
+      });
 };

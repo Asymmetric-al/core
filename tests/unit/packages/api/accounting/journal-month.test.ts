@@ -6,26 +6,22 @@ import { compileXeroJournals } from "../../../../../packages/api/src/admin/accou
 
 import {
   CHECKING,
+  NOTHING_AT_START,
   compiled,
   monthOfReleases,
   quickBooks,
-  release,
   xero,
 } from "./journal-fixture";
 
 const LINK = "https://admin.example.test/accounting/releases/12";
 
 const inQuickBooks = () =>
-  monthOfReleases.map(({ effects, sequence }) =>
-    compiled(
-      compileQuickBooksJournals(release(effects, sequence), quickBooks()),
-    ),
+  monthOfReleases.map((one) =>
+    compiled(compileQuickBooksJournals(one, quickBooks())),
   );
 
 const inXero = () =>
-  monthOfReleases.map(({ effects, sequence }) =>
-    compiled(compileXeroJournals(release(effects, sequence), xero())),
-  );
+  monthOfReleases.map((one) => compiled(compileXeroJournals(one, xero())));
 
 const bodies = (outcomes: ReturnType<typeof inQuickBooks>) =>
   outcomes.flatMap(({ journals }) => journals.map(({ body }) => body));
@@ -150,10 +146,12 @@ describe("one month in QuickBooks", () => {
 
   it("leaves in Stripe balance what Core's three accounts hold", () => {
     const figureOn = (lastDay: string) =>
-      stripeBalanceOn(
-        monthOfReleases.map(({ effects }) => ({ effects })),
-        { currency: "USD", lastDay },
-      );
+      stripeBalanceOn(monthOfReleases, {
+        provider: "quickbooks",
+        currency: "USD",
+        lastDay,
+        start: NOTHING_AT_START,
+      });
 
     const inBooksOn = (day: string) =>
       inQuickBooks()
@@ -172,6 +170,7 @@ describe("one month in QuickBooks", () => {
       onItsWay: 10_789,
       inDisputes: 0,
       total: 19_924,
+      assumedNotOnStatement: [],
     });
     expect(figureOn("2028-01-31")).toEqual({
       outcome: "counted",
@@ -179,6 +178,7 @@ describe("one month in QuickBooks", () => {
       onItsWay: 0,
       inDisputes: 0,
       total: 9135,
+      assumedNotOnStatement: [],
     });
     expect(figureOn("2027-12-15")).toEqual({
       outcome: "counted",
@@ -186,6 +186,7 @@ describe("one month in QuickBooks", () => {
       onItsWay: 0,
       inDisputes: 10_050,
       total: 33_254,
+      assumedNotOnStatement: [],
     });
     expect(inBooksOn("2027-12-31")).toBe(19_924);
     expect(inBooksOn("2028-01-31")).toBe(9135);
@@ -267,6 +268,7 @@ describe("one month in Xero", () => {
         payoutId: "po-instant",
         destinationId: CHECKING,
         date: "2027-12-16",
+        countedOn: "2027-12-16",
         cents: 6000,
       },
       {
@@ -274,6 +276,7 @@ describe("one month in Xero", () => {
         payoutId: "po-failed",
         destinationId: CHECKING,
         date: "2027-12-18",
+        countedOn: "2027-12-18",
         cents: 2005,
       },
       {
@@ -281,6 +284,7 @@ describe("one month in Xero", () => {
         payoutId: "po-failed",
         destinationId: CHECKING,
         date: "2027-12-21",
+        countedOn: "2027-12-21",
         cents: -2005,
       },
       {
@@ -288,6 +292,7 @@ describe("one month in Xero", () => {
         payoutId: "po-month-end",
         destinationId: CHECKING,
         date: "2028-01-03",
+        countedOn: "2028-01-03",
         cents: 10_789,
       },
     ]);

@@ -1,4 +1,4 @@
-import { INSIDE_STRIPE_BALANCE } from "./journal-input";
+import { INSIDE_STRIPE_BALANCE, STRIPE_BALANCE } from "./journal-input";
 
 import type {
   ActivityEffect,
@@ -7,8 +7,6 @@ import type {
   JournalSourceLine,
 } from "./journal-input";
 import type { ReportWait } from "./journal-waits";
-
-export const STRIPE_BALANCE = "processor_clearing";
 
 export interface FundLine {
   readonly side: "debit" | "credit";
