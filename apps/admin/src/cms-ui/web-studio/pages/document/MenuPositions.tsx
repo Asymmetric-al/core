@@ -1,11 +1,13 @@
 import { MENU_NAMES } from "@asym/lib/cms/public-menu";
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import { useLoadRetry } from "@asym/ui/hooks";
+import { useRef } from "react";
 
 import { Link } from "../../routing";
 import { useMenuPlacements } from "../../navigation/document/menu-placements";
@@ -89,18 +91,51 @@ export function PageMenus({
   siteId: string;
   pageId: string;
 }) {
+  const card = useRef<HTMLDivElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const query = useMenuPlacements(siteId, pageId);
 
+  const { failureView, ...readAgain } = useLoadRetry({
+    retryRef: retryButton,
+    error: query.error,
+    loading: query.isFetching,
+    onRetry: query.refetch,
+    landing: () => card.current,
+  });
+
   return (
-    <Card role="region" aria-label="Where visitors find this page">
+    <Card
+      ref={card}
+      role="region"
+      tabIndex={-1}
+      aria-label="Where visitors find this page"
+    >
       <CardHeader>
         <CardTitle>Where visitors find this page</CardTitle>
       </CardHeader>
       <CardContent>
-        {query.isError && (
-          <p>We couldn’t check the menus. Reload the page to try again.</p>
+        {readAgain.error && (
+          <div
+            ref={failureView}
+            className="grid justify-items-start gap-2 text-sm"
+          >
+            <p key={readAgain.failedRetries} role="alert">
+              We couldn’t check the menus.
+            </p>
+            <Button
+              ref={retryButton}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={readAgain.retrying}
+              focusableWhenDisabled
+              onClick={readAgain.retry}
+            >
+              {readAgain.retrying ? "Trying again…" : "Try again"}
+            </Button>
+          </div>
         )}
-        {!query.isError &&
+        {!readAgain.error &&
           (query.isFetching || !query.data ? (
             <p>Checking menus…</p>
           ) : (
