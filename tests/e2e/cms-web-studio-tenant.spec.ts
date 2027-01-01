@@ -3703,11 +3703,8 @@ test("@cms Switch website clears a copied block, selection and open confirmation
       async (route) => {
         const request = route.request();
 
-        if (request.method() === "GET") {
-          return;
-        }
-
         if (
+          request.method() === "GET" ||
           !isSave(new URL(request.url())) ||
           !request.postData()?.includes(privateText)
         ) {
