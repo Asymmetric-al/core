@@ -13,6 +13,7 @@ import {
   fixturePerson,
   signInAs,
   switchOrganization,
+  takeFooterPlace,
 } from "./helpers/web-studio";
 
 import type { Page, TestInfo } from "@playwright/test";
@@ -419,6 +420,10 @@ async function exerciseCreate(
   const created: Awaited<ReturnType<typeof stored>>[] = [];
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
+
+  if (!isPage) {
+    await takeFooterPlace(db);
+  }
 
   try {
     await openForm(page, kind);
