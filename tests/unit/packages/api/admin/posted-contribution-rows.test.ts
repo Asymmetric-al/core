@@ -184,7 +184,7 @@ describe("staff posted contribution rows", () => {
     expect([...result.postedDonationIds]).toEqual(["gift", "second"]);
   });
 
-  it("FR-144: adds up known corrections and preserves an unknown total on legacy replies", async () => {
+  it("FR-144: adds up known corrections and uses zero if the older reply rules out corrections", async () => {
     const { load } = page([
       second,
       {
@@ -199,7 +199,7 @@ describe("staff posted contribution rows", () => {
 
     const { correctionCentsByDonationId } = await load();
     expect([...correctionCentsByDonationId]).toEqual([
-      ["second", null],
+      ["second", 0],
       ["gift", -2200],
     ]);
   });
@@ -364,7 +364,11 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
 
   const NET_LINE: JsonObject = { amount: 6500 };
 
-  function makeSessionClient(money = NET_LINE) {
+  function makeSessionClient(
+    money = NET_LINE,
+    state = "applied",
+    refund = 3500,
+  ) {
     const tables = {
       donations: [
         {
@@ -392,7 +396,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
           error_message: null,
           stripe_charge_id: "ch_posted_1",
           refunded_at: null,
-          refund_amount: 3500,
+          refund_amount: refund,
           source: "online",
           intake_format: "line_based",
           created_at: "2026-10-01T12:00:00Z",
@@ -474,7 +478,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
           data: [
             {
               donation_id: donationId,
-              correction_state: "applied",
+              correction_state: state,
               line_count: 1,
               lines: [
                 {
@@ -533,6 +537,30 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       headers: staff.headers(),
     });
   }
+
+  it("keeps a full refund readable when an older sender proves there were no corrections", async () => {
+    makeSessionClient({ amount: 0 }, "none", 10_000);
+    selectFinance();
+
+    const response = await contributionsGET(listRequest());
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      rows: [
+        { shared: { refundState: "refunded", paymentStatus: "refunded" } },
+      ],
+    });
+  });
+
+  it.each(["applied", "pending"])(
+    "does not guess the size of a refunded gift with %s corrections",
+    async (state) => {
+      makeSessionClient({ amount: 0 }, state, 6000);
+      selectFinance();
+
+      expect((await contributionsGET(listRequest())).status).toBe(500);
+    },
+  );
 
   it("FR-144: lists a gift that was lowered and then refunded in full as refunded", async () => {
     makeSessionClient({ amount: 0, correction_cents: -6500 });

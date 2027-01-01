@@ -66,7 +66,7 @@ function changeMode(flags: { direct: boolean; execute: boolean }): ChangeMode {
 
 const change = changeCommand
   .refine(({ direct, execute }) => !(direct && execute), {
-    message: "Ask for the status of a change or carry it out, not both.",
+    error: "Choose either a status check or a change.",
   })
   .transform((body) => ({ ...body, mode: changeMode(body) }));
 

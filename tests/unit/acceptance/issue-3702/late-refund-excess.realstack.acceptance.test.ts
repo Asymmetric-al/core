@@ -531,15 +531,23 @@ describe.skipIf(!ADMIN_URL)(
               args,
             );
 
+            const disputeLock = await holder.query(
+              "select id from public.gift_disputes where tenant_id=$1 and donation_id=$2 for update",
+              args,
+            );
+
             expect(locked.rowCount).toBe(1);
+            expect(disputeLock.rowCount).toBe(1);
             await inTx(db, async () => {
               await db.query("set local statement_timeout = '3s'");
-              await expect(
-                db.query(release[transition], args),
-              ).rejects.toMatchObject({
-                code: "55P03",
-                where: expect.stringContaining("return_refused_messages"),
-              });
+
+              const attempt = db.query(release[transition], args);
+
+              await expect(attempt).rejects.toHaveProperty("code", "55P03");
+              await expect(attempt).rejects.toHaveProperty(
+                "where",
+                expect.stringContaining("return_refused_messages"),
+              );
             });
             await expect(kit.steps(f, dispute)).resolves.toMatchObject([
               { kind: "lost", gift: 6500 },

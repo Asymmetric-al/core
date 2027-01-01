@@ -298,10 +298,15 @@ function getAmountFormatter(currency: string) {
   return formatter;
 }
 
-function amountExponent(currencyCode: string): number {
-  return isSupportedCurrency(currencyCode)
+export function contributionMajorUnits(
+  amount: number,
+  currencyCode: string,
+): number {
+  const exponent = isSupportedCurrency(currencyCode)
     ? minorUnitExponent(currencyCode)
     : 2;
+
+  return amount / 10 ** exponent;
 }
 
 export function formatSharedContributionAmount(
@@ -309,7 +314,7 @@ export function formatSharedContributionAmount(
   currencyCode: string,
 ): string {
   return getAmountFormatter(currencyCode || "USD").format(
-    amountCents / 10 ** amountExponent(currencyCode),
+    contributionMajorUnits(amountCents, currencyCode),
   );
 }
 

@@ -263,13 +263,15 @@ export function parseStaffPostedContributionRows(
       );
     }
 
+    const legacyCorrection = correctionState === "none" ? 0 : null;
     lines.sort((left, right) => left.line_number - right.line_number);
     rowsByDonationId.set(donationId, {
       donationId,
       correctionState,
       lineCount,
       lines,
-      correctionCents: knownCorrections === 0 ? null : correctionCents,
+      correctionCents:
+        knownCorrections === 0 ? legacyCorrection : correctionCents,
     });
   }
 

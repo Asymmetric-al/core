@@ -18,7 +18,7 @@ export const onlinePaymentSchema = z.union([
     .refine(
       ({ paidCents, refundedCents, lostCents, maximumCents }) =>
         maximumCents === Math.max(0, paidCents - refundedCents - lostCents),
-      { message: "The limit does not match the payment." },
+      { error: "The limit does not match the payment." },
     ),
   z
     .object({
@@ -27,7 +27,7 @@ export const onlinePaymentSchema = z.union([
       lostCents: z.null(),
     })
     .refine(({ paidCents, maximumCents }) => maximumCents <= paidCents, {
-      message: "The limit is higher than the payment.",
+      error: "The limit is higher than the payment.",
     }),
 ]);
 
