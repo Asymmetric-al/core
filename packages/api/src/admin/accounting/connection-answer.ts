@@ -18,7 +18,9 @@ const signInSchema = z.object({
   environment: z.enum(["production", "sandbox"]),
 });
 
-const connectedCompanySchema = signInSchema.extend(companySchema.shape);
+const replacesSequence = z.int().positive().nullable().default(null);
+
+export const connectedCompanySchema = signInSchema.extend(companySchema.shape);
 
 export type ConnectedCompany = z.infer<typeof connectedCompanySchema>;
 
@@ -36,12 +38,17 @@ export const accountingConnectionSchema = z.object({
     })
     .nullable(),
   candidate: connectedCompanySchema
-    .extend({ attemptId: z.string(), expiresAt: z.string() })
+    .extend({
+      attemptId: z.string(),
+      expiresAt: z.string(),
+      replacesSequence,
+    })
     .nullable(),
   choice: signInSchema
     .extend({
       attemptId: z.string(),
       expiresAt: z.string(),
+      replacesSequence,
       companies: z.array(companySchema.extend({ candidateId: z.string() })),
     })
     .nullable(),
@@ -88,6 +95,14 @@ export const connectionRefusalSchema = z.enum([
   "wrong_scope",
   "books_exist",
   "books_in_preparation",
+  "books_changed",
+  "change_scheduled",
+  "native_books_current",
+  "same_company",
+  "company_used_before",
+  "first_day_not_offered",
+  "reason_missing",
+  "reason_too_long",
   "unknown_sign_in",
   "destination_conflict",
   "declined",
@@ -111,9 +126,23 @@ export const CONNECTION_REFUSED: Record<ConnectionRefusal, string> = {
   wrong_scope:
     "Your role or the accounting setup changed after you started. Start again.",
   books_exist:
-    "The books of this legal entity are already kept somewhere. Changing that isn’t available yet.",
+    "The books of this legal entity are already kept somewhere. Check “Where your books are kept” on this page.",
   books_in_preparation:
     "Books in Asym are being prepared for this legal entity. Abandon that preparation first.",
+  books_changed:
+    "The books of this legal entity changed after you started. Start again.",
+  change_scheduled:
+    "Another change of these books is already planned. The next one can be planned once its first day has come.",
+  native_books_current:
+    "These books are kept in Asym. Moving them to QuickBooks or Xero isn’t available yet.",
+  same_company:
+    "This QuickBooks company already keeps these books. Start again and choose another one.",
+  company_used_before:
+    "This QuickBooks company kept these books before. Going back to it isn’t available yet. Start again and choose another one.",
+  first_day_not_offered:
+    "Choose a first day after today and no more than 92 days ahead.",
+  reason_missing: "Say why the books move.",
+  reason_too_long: "Keep the reason to 500 characters.",
   unknown_sign_in:
     "This sign-in wasn’t started here, or it is over. Start again.",
   destination_conflict:
@@ -140,6 +169,10 @@ const XERO_REFUSED: Record<ConnectionRefusal, string> = {
     "This sign-in was already used. If the organization isn’t shown here, start again.",
   destination_conflict:
     "This Xero organization can’t be connected here. Choose another organization, or contact support.",
+  same_company:
+    "This Xero organization already keeps these books. Start again and choose another one.",
+  company_used_before:
+    "This Xero organization kept these books before. Going back to it isn’t available yet. Start again and choose another one.",
   declined: "Access wasn’t allowed in Xero. You can start again.",
   provider_error:
     "Xero didn’t complete the sign-in. Wait a moment, then start again.",

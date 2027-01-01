@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-3702 (20270357366844): the steps of a dispute go into books that Asym keeps, in the same review and release as refunds. The guard asks postgres-owned private functions for the fact ID of a step, what the provider still owes for a dispute by Fund, what the entry of a step put on the processor's clearing account, which lines a step moves, what all the parts that were taken come to and a win gives back, and the text of its entry. They run as their caller and write nothing. private.accounting_refund_turns was dropped and created again with one more argument, the account role that the rules name for a lost dispute."
+  ],
+  "entries": [
+    "private.accounting_dispute_clearing(uuid,uuid,integer) EXECUTE",
+    "private.accounting_dispute_content(jsonb,jsonb,jsonb) EXECUTE",
+    "private.accounting_dispute_fact_id(uuid,integer) EXECUTE",
+    "private.accounting_dispute_parts(uuid,uuid,jsonb,jsonb) EXECUTE",
+    "private.accounting_dispute_standing(uuid,uuid) EXECUTE",
+    "private.accounting_dispute_taken(uuid,uuid,integer,jsonb) EXECUTE",
+    "private.accounting_refund_turns(uuid,uuid,date,timestamp with time zone,uuid,text,jsonb,boolean,text) EXECUTE"
+  ]
+}

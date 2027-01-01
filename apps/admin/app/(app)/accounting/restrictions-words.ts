@@ -17,19 +17,54 @@ type Named = Pick<Restriction, "fundId" | "restrictionKey">;
 export const restrictionId = ({ fundId, restrictionKey }: Named) =>
   `${fundId}/${restrictionKey}`;
 
-export const wordsFor = (terms: DonorTerms | null, one: Named) =>
-  terms?.sets.find(
-    ({ fundId, termsKey }) =>
-      fundId === one.fundId && termsKey === one.restrictionKey,
-  )?.words ?? null;
+const MOVED = /^fund:([0-9a-f-]{36}):(.+)$/u;
+
+const firstOf = ({ fundId, restrictionKey }: Named): Named => {
+  const [, source, key] = MOVED.exec(restrictionKey) ?? [];
+
+  return source === undefined || key === undefined
+    ? { fundId, restrictionKey }
+    : { fundId: source, restrictionKey: key };
+};
+
+export const goesBack = (
+  { restrictionKey }: Pick<Named, "restrictionKey">,
+  toFundId: string,
+) => MOVED.exec(restrictionKey)?.[1] === toFundId;
+
+export function wordsFor(terms: DonorTerms | null, one: Named) {
+  const first = firstOf(one);
+
+  return (
+    terms?.sets.find(
+      ({ fundId, termsKey }) =>
+        fundId === first.fundId && termsKey === first.restrictionKey,
+    )?.words ?? null
+  );
+}
 
 const OPENING = /^opening:(\d+)$/u;
 
-export function kindWords(restrictionKey: string) {
+const NO_WORDS = "no words saved";
+
+export function kindWords(restrictionKey: string, terms: DonorTerms | null) {
   const [, line] = OPENING.exec(restrictionKey) ?? [];
 
   if (line !== undefined) {
     return `From your opening, line ${line}`;
+  }
+
+  const [, source] = MOVED.exec(restrictionKey) ?? [];
+
+  if (source !== undefined) {
+    const name = terms?.sets.find(({ fundId }) => fundId === source)?.fundName;
+
+    return [
+      `Gifts to ${name ?? "another fund"}, moved here`,
+      restrictionKey.endsWith("no_words_saved") ? NO_WORDS : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
   }
 
   const gifts = restrictionKey.startsWith("missionary:")
@@ -37,7 +72,7 @@ export function kindWords(restrictionKey: string) {
     : "Gifts to the fund";
 
   return restrictionKey.endsWith("no_words_saved")
-    ? `${gifts}, no words saved`
+    ? `${gifts}, ${NO_WORDS}`
     : gifts;
 }
 
@@ -55,10 +90,13 @@ export function shortened(words: string) {
 }
 
 export const restrictionLabel = (
-  one: Pick<Restriction, "restrictionKey" | "purpose">,
-  words: string | null,
+  one: Named & Pick<Restriction, "purpose">,
+  terms: DonorTerms | null,
 ) =>
-  [kindWords(one.restrictionKey), shortened(one.purpose ?? words ?? "")]
+  [
+    kindWords(one.restrictionKey, terms),
+    shortened(one.purpose ?? wordsFor(terms, one) ?? ""),
+  ]
     .filter(Boolean)
     .join(": ");
 
@@ -142,6 +180,36 @@ export const canRelease = (
   heldCents > 0 &&
   (endsBy === "date" || restsOnLines(endsBy)) &&
   (endsOn === null || endsOn < today);
+
+export const canMove = ({
+  fundName,
+  restricted,
+  endsBy,
+  heldCents,
+  restrictionKey,
+}: Restriction) =>
+  fundName !== null &&
+  restricted &&
+  heldCents > 0 &&
+  endsBy !== null &&
+  !restrictionKey.startsWith("missionary:");
+
+export const sameEnd = (
+  terms: DonorTerms | null,
+  fundId: string,
+  { endsBy, endsOn }: Pick<Restriction, "endsBy" | "endsOn">,
+) =>
+  terms?.sets.filter(({ decisions: [inForce], ...set }) => {
+    if (set.fundId !== fundId || set.towardMissionaries) {
+      return false;
+    }
+
+    return (
+      inForce?.donorRestriction === "with_donor_restrictions" &&
+      inForce.endsBy === endsBy &&
+      inForce.endsOn === endsOn
+    );
+  }) ?? [];
 
 export const fitsEnd = (
   { kind, otherSource }: EvidenceLine,

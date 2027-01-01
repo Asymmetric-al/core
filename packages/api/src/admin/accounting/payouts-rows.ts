@@ -188,12 +188,87 @@ const bankLineRow = z
     differenceMinor: row.difference_minor,
   }));
 
+const costEvidenceRow = z
+  .object({
+    cost_count: z.number(),
+    missing: z.number(),
+    differs: z.number(),
+    unclassified: z.number(),
+    total_minor: z.number().nullable(),
+  })
+  .transform((row) => ({
+    costCount: row.cost_count,
+    missing: row.missing,
+    differs: row.differs,
+    unclassified: row.unclassified,
+    totalMinor: row.total_minor,
+  }));
+
+const balanceGroupRow = z
+  .object({
+    class: z.string().nullable(),
+    count: z.number(),
+    amount_minor: z.number(),
+    fee_minor: z.number(),
+    net_minor: z.number(),
+    example: z
+      .object({ type: z.string(), reporting_category: z.string() })
+      .optional(),
+  })
+  .transform((row) => ({
+    class: row.class,
+    count: row.count,
+    amountMinor: row.amount_minor,
+    feeMinor: row.fee_minor,
+    netMinor: row.net_minor,
+    ...(row.example && {
+      example: {
+        type: row.example.type,
+        reportingCategory: row.example.reporting_category,
+      },
+    }),
+  }));
+
+const balanceWindowRow = z
+  .object({
+    mode: z.string(),
+    currency: z.string(),
+    balance_type: z.string(),
+    from_at: z.string(),
+    until_at: z.string(),
+    read_at: z.string(),
+    pages: z.number(),
+    movement_count: z.number(),
+    amount_minor: z.number(),
+    fee_minor: z.number(),
+    net_minor: z.number(),
+    unclassified: z.number(),
+    classifications: z.array(balanceGroupRow),
+  })
+  .transform((row) => ({
+    mode: row.mode,
+    currency: row.currency,
+    balanceType: row.balance_type,
+    fromAt: row.from_at,
+    untilAt: row.until_at,
+    readAt: row.read_at,
+    pages: row.pages,
+    movementCount: row.movement_count,
+    amountMinor: row.amount_minor,
+    feeMinor: row.fee_minor,
+    netMinor: row.net_minor,
+    unclassified: row.unclassified,
+    classifications: row.classifications,
+  }));
+
 export const payoutDetailRow = z
   .object({
     outcome: z.literal("found"),
     legal_entity_id: z.string(),
     payout: payoutRow,
     composition: compositionRow.nullable(),
+    cost_evidence: costEvidenceRow.nullish(),
+    balance_window: balanceWindowRow.nullish(),
     bank_account_count: z.number(),
     bank_lines: z.array(bankLineRow),
   })
@@ -201,6 +276,12 @@ export const payoutDetailRow = z
     legalEntityId: row.legal_entity_id,
     payout: row.payout,
     composition: row.composition,
+    ...(row.balance_window !== undefined && {
+      balanceWindow: row.balance_window,
+    }),
+    ...(row.cost_evidence !== undefined && {
+      costEvidence: row.cost_evidence,
+    }),
     bankAccountCount: row.bank_account_count,
     bankLines: row.bank_lines,
   }))

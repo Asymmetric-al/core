@@ -151,7 +151,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("a dispute above the gift", () => {
       it.each([true, false])(
-        "books the refund and its return alone while the dispute takes the returned money too, and stands as Giving does once the dispute is won (refund released before the loss: %s)",
+        "books the refund, its return and the loss that takes the returned money too, and stands as Giving does before and after the dispute is won (refund released before the loss: %s)",
         (releasedFirst) =>
           inTx(db, async () => {
             const { org, gift } = await settledBooks();
@@ -193,13 +193,13 @@ describe.skipIf(!ADMIN_URL)(
               },
             ]);
             await expect(standingOf(db, org, gift.gift)).resolves.toStrictEqual(
-              [["revenue", 10_000]],
+              [],
             );
             await expect(leftInGiving(gift.gift)).resolves.toStrictEqual({
               left: 0,
               lost: 10_000,
             });
-            await expect(giftsChanged(org)).resolves.toBe(1);
+            await expect(giftsChanged(org)).resolves.toBe(0);
             await expect(stateOf(db, org)).resolves.toStrictEqual([]);
 
             await givingKit(db).dispute(org, gift.stage, {
@@ -212,6 +212,8 @@ describe.skipIf(!ADMIN_URL)(
             await expect(leftInGiving(gift.gift)).resolves.toMatchObject({
               left: 10_000,
             });
+            await expect(giftsChanged(org)).resolves.toBe(1);
+            await releaseRefunds(db, org);
             await expect(giftsChanged(org)).resolves.toBe(0);
             await expect(standingOf(db, org, gift.gift)).resolves.toStrictEqual(
               [["revenue", 10_000]],
@@ -271,12 +273,15 @@ describe.skipIf(!ADMIN_URL)(
             left: 0,
             lost: 10_300,
           });
-          await expect(giftsChanged(org)).resolves.toBe(1);
+          await expect(giftsChanged(org)).resolves.toBe(0);
+          await expect(standingOf(db, org, gift.gift)).resolves.toStrictEqual(
+            [],
+          );
         }));
     });
 
     describe("a restriction", () => {
-      it("falls short by the refund alone while a lost dispute isn't in the books, and no longer when the refund fails", () =>
+      it("falls short by the refund and the loss together, and by the same when the refund fails and the dispute takes that money too", () =>
         inTx(db, async () => {
           const org = await refundBooks(db);
           const gift = await giftOn(db, org, dayIn(-1, 5));
@@ -310,20 +315,20 @@ describe.skipIf(!ADMIN_URL)(
           const id = await refunded(db, org, gift, 4000, dayIn(-1, 10));
           await lost(org, gift, 15_000, dayIn(-1, 12));
           await expect(refundReview(db, org)).resolves.toMatchObject({
-            shortfalls: [{ fund_id: org.fund, amount: 2000 }],
+            shortfalls: [{ fund_id: org.fund, amount: 8000 }],
           });
           await releaseRefunds(db, org);
           await expect(heldIn(db, org, wells)).resolves.toMatchObject({
-            held: -2000,
+            held: -8000,
           });
-          await expect(giftsChanged(org)).resolves.toBe(1);
+          await expect(giftsChanged(org)).resolves.toBe(0);
           await refundFailed(db, org, gift, 4000, dayIn(-1, 15), id);
           await expect(refundReview(db, org)).resolves.toMatchObject({
             shortfalls: [],
           });
           await releaseRefunds(db, org);
           await expect(heldIn(db, org, wells)).resolves.toMatchObject({
-            held: 2000,
+            held: -8000,
           });
           await expect(leftInGiving(gift.gift)).resolves.toStrictEqual({
             left: 0,

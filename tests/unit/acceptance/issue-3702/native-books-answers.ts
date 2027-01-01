@@ -172,6 +172,11 @@ export const CHART = [
     name: "Payment processing fees",
   },
   { account_role: "dispute_fee", number: "6010", name: "Dispute fees" },
+  {
+    account_role: "fund_transfer",
+    number: "4950",
+    name: "Moved between Funds",
+  },
 ];
 
 export const NATIVE = {

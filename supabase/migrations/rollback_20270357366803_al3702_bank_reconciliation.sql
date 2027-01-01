@@ -12,6 +12,10 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE private.bank_ledger_links, private.bank_reconciliations IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.database_identity()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al3702: roll back 20270357366840 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT 1 FROM private.bank_ledger_links)
      OR EXISTS (SELECT 1 FROM private.bank_reconciliations) THEN
     RAISE EXCEPTION 'a bank account is linked to the books; repair forward instead'

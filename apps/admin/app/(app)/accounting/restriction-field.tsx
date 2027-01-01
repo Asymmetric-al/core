@@ -4,7 +4,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 
 import { inDollars } from "./amounts";
 import { ChoiceField } from "./choice-field";
-import { restrictionLabel, wordsFor } from "./restrictions-words";
+import { restrictionLabel } from "./restrictions-words";
 import { LoadingChoice } from "./use-entries";
 import { useRestrictions, useTermsShown } from "./use-restrictions";
 
@@ -63,7 +63,7 @@ export function RestrictionField({
         choices={offered.map((one) => ({
           value: one.restrictionKey,
           label: [
-            restrictionLabel(one, wordsFor(terms, one)),
+            restrictionLabel(one, terms),
             one.restricted ? null : "no longer restricts",
             `holds ${inDollars(one.heldCents)}`,
           ]

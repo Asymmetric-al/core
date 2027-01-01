@@ -14,12 +14,14 @@ import {
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { costName } from "./cost-words";
 import { EntryLines } from "./entry-lines";
 import { Day, useDayName } from "./moment";
-import { REFUND_NAMES } from "./refund-words";
+import { HAPPENED_BRIEFLY, REFUND_NAMES } from "./refund-words";
 import { fundsOf, giftsInWords, inMoney, lineInWords } from "./release-words";
 import { ReadingStatus, useEntry } from "./use-entries";
 
+import type { ReleasedCost } from "@asym/api/admin/accounting/processor-costs";
 import type {
   RecordedLine,
   ReleasedRefund,
@@ -241,7 +243,11 @@ export function RefundEntries({
   const dayName = useDayName();
 
   return (
-    <Entries count={refunds.length} sequence={sequence} oneForEach="refund">
+    <Entries
+      count={refunds.length}
+      sequence={sequence}
+      oneForEach="refund or dispute"
+    >
       {refunds.map((refund) => {
         const { dates, event } = refund;
         const amount = inMoney(refund.amount, currency);
@@ -254,9 +260,45 @@ export function RefundEntries({
             label={`${dayName(dates.accountingDate)}, ${REFUND_NAMES[event].toLowerCase()} of ${amount}`}
           >
             {REFUND_NAMES[event]} of {amount}, from <GiftOf refund={refund} />:{" "}
-            {event === "refund" ? "went" : "came"} back{" "}
-            <Day on={dates.happenedOn} />, in the books{" "}
-            <Day on={dates.accountingDate} />
+            {HAPPENED_BRIEFLY[event]} <Day on={dates.happenedOn} />, in the
+            books <Day on={dates.accountingDate} />
+          </ReleaseEntry>
+        );
+      })}
+    </Entries>
+  );
+}
+
+export function CostEntries({
+  legalEntityId,
+  sequence,
+  costs,
+}: {
+  legalEntityId: string;
+  sequence: number;
+  costs: readonly ReleasedCost[];
+}) {
+  const dayName = useDayName();
+
+  return (
+    <Entries count={costs.length} sequence={sequence} oneForEach="fee">
+      {costs.map((cost) => {
+        const { dates, entryId } = cost;
+        const says = `${costName(cost)}: ${inMoney(cost.amount, "usd")}`;
+
+        return (
+          <ReleaseEntry
+            key={entryId}
+            legalEntityId={legalEntityId}
+            entryId={entryId}
+            label={`${dayName(dates.happenedOn)}, ${says}`}
+          >
+            {says}, <Day on={dates.happenedOn} />
+            {dates.accountingDate === dates.happenedOn ? null : (
+              <>
+                , in the books <Day on={dates.accountingDate} />
+              </>
+            )}
           </ReleaseEntry>
         );
       })}
@@ -273,11 +315,13 @@ function FundLines({
   gifts,
   currency,
   counted,
+  wordsOf,
 }: {
   fund: ReturnType<typeof fundsOf>[number];
   gifts: ReadonlyMap<string, ListedGift>;
   currency: string;
   counted?: (count: number) => string;
+  wordsOf: (line: RecordedLine) => string;
 }) {
   const headingId = useId();
 
@@ -300,7 +344,8 @@ function FundLines({
         </TableHeader>
         <TableBody>
           {fund.lines.map((line) => {
-            const says = lineInWords(line);
+            const says = wordsOf(line);
+            const listed = line.gifts.flatMap((id) => gifts.get(id) ?? []);
 
             return (
               <TableRow
@@ -314,11 +359,13 @@ function FundLines({
                         : "No account yet"}
                     </span>
                     <span className="text-muted-foreground">{says}</span>
-                    <GiftList
-                      label={`${says}, ${fund.name}`}
-                      counted={counted}
-                      gifts={line.gifts.flatMap((id) => gifts.get(id) ?? [])}
-                    />
+                    {listed.length > 0 ? (
+                      <GiftList
+                        label={`${says}, ${fund.name}`}
+                        counted={counted}
+                        gifts={listed}
+                      />
+                    ) : null}
                   </div>
                 </TableCell>
                 <TableCell>
@@ -362,11 +409,13 @@ export function RecordedLines({
   gifts,
   currency,
   counted,
+  wordsOf = lineInWords,
 }: {
   lines: readonly RecordedLine[];
   gifts: readonly ListedGift[];
   currency: string;
   counted?: (count: number) => string;
+  wordsOf?: (line: RecordedLine) => string;
 }) {
   const byId = new Map(gifts.map((gift) => [gift.postedGiftId, gift]));
 
@@ -379,6 +428,7 @@ export function RecordedLines({
           gifts={byId}
           currency={currency}
           counted={counted}
+          wordsOf={wordsOf}
         />
       ))}
     </div>

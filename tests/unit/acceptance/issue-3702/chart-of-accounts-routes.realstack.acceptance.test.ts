@@ -21,6 +21,7 @@ import {
   ACCOUNT_ROLES,
   CENTS_LIMIT,
   RATE_LIMIT,
+  nativeChoiceSchema,
   nativeChoicesSchema,
 } from "../../../../packages/api/src/admin/accounting/native-choices";
 import {
@@ -187,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("knows the same policy choices, answers and limits as the database", async () => {
       const choiceRow = z.object({
-        choice: nativeChoicesSchema.keyof(),
+        choice: nativeChoiceSchema,
         answers: z.array(z.string()),
         takes: z.enum(["rate", "amount"]).nullable(),
       });
@@ -199,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const kept = rows.map((row) => choiceRow.parse(row));
         expect(kept.map(({ choice }) => choice)).toEqual(
-          Object.keys(nativeChoicesSchema.shape),
+          nativeChoiceSchema.options,
         );
 
         for (const { choice, answers, takes } of kept) {
