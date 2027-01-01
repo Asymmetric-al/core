@@ -1,4 +1,4 @@
-import { filesFrom } from "./field-files";
+import { aroundDonorMoves, filesFrom } from "./field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -2603,12 +2603,16 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const financeRights = await rightsOf(org.finance.assignment);
+        const undo = aroundDonorMoves("20270357366785_al1144_live_balance.sql");
+
+        for (const later of undo.before) {
+          await db.query(insideOneTransaction(later));
+        }
+
         await db.query(donorMoves.back);
 
-        for (const later of filesFrom(
-          "20270357366785_al1144_live_balance.sql",
-        ).toReversed()) {
-          await db.query(insideOneTransaction(`rollback_${later}`));
+        for (const later of undo.after) {
+          await db.query(insideOneTransaction(later));
         }
 
         await db.query(insideOneTransaction(`rollback_${NEXT_MIGRATION}`));
@@ -2659,6 +2663,7 @@ describe.skipIf(!ADMIN_URL)(
           financeRights,
         );
         await expect(rightsOf(who.assignment)).resolves.toEqual([
+          "expenses.submit_own",
           "field_accounts.view_own",
           "partners.add",
         ]);

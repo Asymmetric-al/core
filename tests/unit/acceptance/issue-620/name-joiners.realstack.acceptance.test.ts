@@ -18,6 +18,7 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import { donorMoves } from "../issue-2674/harness";
 import { readStagedGift } from "../issue-2681/postgres-result";
 import {
@@ -1192,6 +1193,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("keeps normalize_safety_text unchanged, counts pre-release parties whose display_name lost a joiner, and replays the full search rollback order cleanly", async () => {
+      for (const file of undoing(
+        filesFrom("20270357366850_al1184_expense_claims.sql"),
+      )) {
+        await db.query(sqlBody(file));
+      }
+
       const world = await realWorld(db);
 
       await expect(

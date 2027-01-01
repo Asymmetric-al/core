@@ -8,6 +8,14 @@ const FILES = [
   "20270357366791_al1139_support_updates.sql",
   "20270357366792_al1161_publication_off.sql",
   "20270357366807_al3702_late_refund_excess.sql",
+  "20270357366850_al1184_expense_claims.sql",
+  "20270357366851_al1192_expense_decisions.sql",
+  "20270357366852_al1185_expense_corrections.sql",
+  "20270357366853_al1141_own_expense_command_scope.sql",
+  "20270357366854_al1212_claim_payment.sql",
+  "20270357366855_al1141_expense_staff_command_scope.sql",
+  "20270357366856_al1141_people_receipts_in_the_command_log.sql",
+  "20270357366857_al1195_expense_card_findings.sql",
 ] as const;
 
 export type FieldFile = (typeof FILES)[number];
@@ -17,6 +25,15 @@ export const filesFrom = (first: FieldFile): readonly string[] =>
 
 export const undoing = (files: readonly string[]) =>
   files.toReversed().map((name) => `rollback_${name}`);
+
+export const aroundDonorMoves = (first: FieldFile) => {
+  const claims = filesFrom("20270357366850_al1184_expense_claims.sql");
+
+  return {
+    before: undoing(claims),
+    after: undoing(filesFrom(first).filter((name) => !claims.includes(name))),
+  };
+};
 
 export const newestFirst = (...lists: readonly (readonly string[])[]) =>
   [...new Set(lists.flat())].toSorted().toReversed();

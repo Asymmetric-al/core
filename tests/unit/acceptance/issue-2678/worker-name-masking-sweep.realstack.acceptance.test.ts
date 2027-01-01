@@ -1002,6 +1002,12 @@ const NOT_CALLED = {
     "names the agent who has the conversation only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker with and without a public name",
   "tenant_guard.record_support_request(uuid,uuid,text,text,text,text,text,text,timestamp with time zone,date)":
     "names the agent who records the request as private.support_staff names staff; issue-2681/support-request.realstack covers a restricted worker",
+  "tenant_guard.read_submitted_expenses(uuid,uuid)":
+    "needs an expense a worker sent under a program; issue-1184/expense-claim.realstack covers a protected worker and another organization",
+  "tenant_guard.read_reimbursements(uuid,text,uuid,uuid)":
+    "needs an approved expense of a worker; issue-1212/claim-payment-routes.realstack covers a protected worker and another organization",
+  "tenant_guard.read_reimbursement_packages(uuid,uuid,uuid)":
+    "needs a package with an approved expense of a worker; issue-1212/claim-payment-routes.realstack covers a protected worker and another organization",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
@@ -1231,6 +1237,24 @@ const SERVES_NO_WORKER_NAME = {
     "legal entities' names and the login names of the finance staff who can review expenses; one who is also a protected worker shows by public alias, which issue-1184/expense-program-rights.realstack covers",
   "tenant_guard.save_expense_program(uuid,uuid,bigint,text,date,uuid,text,text,uuid,uuid)":
     "a state, a number and a day",
+  "tenant_guard.read_own_expenses(uuid,uuid,boolean)":
+    "the caller's own expenses, legal entities' names and the names finance staff gave support assignments; no name of anyone else",
+  "tenant_guard.save_expense_claim(uuid,uuid,bigint,uuid,date,text,text,text,bigint,boolean,uuid,uuid)":
+    "an id and a number",
+  "tenant_guard.submit_expense_claim(uuid,uuid,bigint,uuid,uuid)":
+    "ids and a number",
+  "tenant_guard.close_expense_draft(uuid,uuid,bigint,uuid,uuid)":
+    "an id and a number",
+  "tenant_guard.decide_expense_claim(uuid,uuid,text,text,uuid,uuid)":
+    "an id, a number and the decision",
+  "tenant_guard.record_expense_card_payment(uuid,uuid,uuid,bigint,text,bigint,uuid,uuid)":
+    "an id, a number and the decision",
+  "tenant_guard.prepare_reimbursement_package(uuid,uuid,uuid[],uuid,uuid)":
+    "an id",
+  "tenant_guard.release_reimbursement_package(uuid,uuid,text,text,date,text,uuid,uuid)":
+    "an id",
+  "tenant_guard.record_reimbursement_payment(uuid,text,uuid,jsonb,bigint,date,text,uuid,uuid)":
+    "an id and an amount",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.set_missionary_gift_statement(uuid,uuid,text,integer,text)":

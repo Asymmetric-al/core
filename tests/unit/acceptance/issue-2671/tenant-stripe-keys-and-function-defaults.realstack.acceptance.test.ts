@@ -9,6 +9,7 @@ import {
   laterWorkflowReaders,
   migrationBody,
 } from "../issue-2674/harness";
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import { pgError } from "../issue-2680/harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 
@@ -17,6 +18,10 @@ const FORWARD =
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs.sql";
+
+const LATER_AUDIT_ACTION_ROLLBACKS = undoing(
+  filesFrom("20270357366854_al1212_claim_payment.sql"),
+).map((file) => `supabase/migrations/${file}`);
 
 const KEY_COLUMNS = [
   "stripe_publishable_key",
@@ -183,6 +188,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the rollback restores three nullable text columns only the service role reads, Postgres's own function defaults and the export audit command, and applying again leads back here", () =>
       inTx(async () => {
+        for (const later of LATER_AUDIT_ACTION_ROLLBACKS) {
+          await db.query(migrationBody(later));
+        }
+
         const newest = await exportAudit();
         await db.query(laterWorkflowReaders.back);
 

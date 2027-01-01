@@ -57,8 +57,9 @@ than why.
    shape for Phase 12 (#671). Donors hold nothing by default; missionaries
    hold `missionary_partners` (`partners.add`, which no staff subject holds;
    AL-2678, D-16 ruling on Add Partner, 26 November 2026) and
-   `missionary_support` (`field_accounts.view_own`, which no staff subject holds
-   either; AL-1137, 25 December 2026).
+   `missionary_support` (`field_accounts.view_own`, AL-1137, 25 December 2026,
+   and `expenses.submit_own`, AL-1184, 27 December 2026; no staff subject holds
+   either).
    Each staff sub-role holds `staff_base` and its own bundle. The tenant
    administrator (`tenant_admin`) holds `staff_base`, `contribution_admin`,
    `permissions_proposer` and `tenant_administration`, so it can propose a

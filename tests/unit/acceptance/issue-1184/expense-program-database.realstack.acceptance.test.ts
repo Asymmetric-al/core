@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { oneEntityTenant } from "../issue-1041/accounting-doorway-harness";
 import { callFieldAccounts } from "../issue-1133/field-accounts-harness";
-import { filesFrom, undoing } from "../issue-1133/field-files";
+import {
+  aroundDonorMoves,
+  filesFrom,
+  undoing,
+} from "../issue-1133/field-files";
 import { catalogOf } from "../issue-1133/support-assignment-harness";
 import { donorMoves } from "../issue-2674/harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
@@ -217,9 +221,15 @@ describe.skipIf(!ADMIN_URL)(
           expect.arrayContaining(financeApprovals),
         );
 
+        const undo = aroundDonorMoves(PUBLICATION);
+
+        for (const later of undo.before) {
+          await db.query(insideOneTransaction(later));
+        }
+
         await db.query(donorMoves.back);
 
-        for (const later of undoing(filesFrom(PUBLICATION))) {
+        for (const later of undo.after) {
           await db.query(insideOneTransaction(later));
         }
 

@@ -189,6 +189,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.caller_member_care_tenant_ids()",
   "authz.caller_missionary_ids()",
   "authz.caller_partner_assignments()",
+  "authz.caller_support_assignment_ids()",
   "authz.caller_tenant_ids()",
   "authz.crm_note_author_names()",
   "authz.crm_search_ids(p_tenant_id uuid, p_term text, p_limit integer, p_recent_ids uuid[])",

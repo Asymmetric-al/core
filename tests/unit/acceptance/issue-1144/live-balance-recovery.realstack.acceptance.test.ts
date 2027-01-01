@@ -684,8 +684,10 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(inside(name));
         }
 
+        const undone = undoing(filesFrom(LATE_REFUND));
+
         const later = undoing(filesFrom(PUBLICATION)).filter(
-          (name) => !name.includes(LATE_REFUND),
+          (name) => !undone.includes(name),
         );
 
         for (const name of later) {

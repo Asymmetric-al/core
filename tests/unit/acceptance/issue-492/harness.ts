@@ -71,11 +71,16 @@ export const EXPENSES = [
   "expenses.assign_reviewer",
   "expenses.cancel_program",
   "expenses.review",
+  "expenses.reimburse",
 ];
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY_PARTNERS = ["partners.add"];
-export const MISSIONARY_SUPPORT = ["field_accounts.view_own"];
+
+export const MISSIONARY_SUPPORT = [
+  "field_accounts.view_own",
+  "expenses.submit_own",
+];
 
 export const MISSIONARY = [...MISSIONARY_SUPPORT, ...MISSIONARY_PARTNERS];
 

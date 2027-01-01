@@ -37,7 +37,11 @@ const MEMBER_ROWS_HOLD_EXACTLY: Record<
   string[]
 > = {
   donor: [],
-  missionary: ["field_accounts.view_own", "partners.add"],
+  missionary: [
+    "expenses.submit_own",
+    "field_accounts.view_own",
+    "partners.add",
+  ],
 };
 
 const memberRows = () =>
