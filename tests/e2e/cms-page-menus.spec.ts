@@ -641,8 +641,17 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
       direct.getByText("Document modified", { exact: true }),
     ).toBeVisible();
     await button(direct, "Reload document").press("Enter");
-    await button(direct, "Take over editing").press("Enter");
     await expect(label(row(direct, "Our letters"))).toBeVisible();
+
+    const takeover = direct.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        new URL(response.url()).pathname.includes("/payload-locked-documents/"),
+    );
+
+    await button(direct, "Take over editing").press("Enter");
+    expect((await takeover).status()).toBe(200);
+    await expect(label(row(direct, "Our letters"))).toBeEditable();
     await expect(label(row(direct, "Legal"))).toHaveCount(0);
     expect(await storedMenuItems(footer)).toEqual(saved);
     await expect(
@@ -673,11 +682,17 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     await expect(comparison).toContainText(title);
     await expect(comparison).toContainText("Our letters");
     await expect(comparison).toContainText(`${title} (/letters-${stamp})`);
+    const restoreDraft = button(comparison, "Restore as a new draft");
+    await expect(restoreDraft).toBeEnabled();
     await button(comparison, "All versions").press("Enter");
     const earlier = history.getByRole("button", { name: /^Compare / }).first();
     await expect(earlier).toBeFocused();
     await earlier.press("Enter");
-    await button(comparison, "Restore as a new draft").press("Enter");
+    await expect(restoreDraft).toBeEnabled();
+    await restoreDraft.press("Enter");
+    await expect(
+      direct.getByRole("dialog", { name: "Restore as a new draft?" }),
+    ).toBeVisible();
     const restored = direct.waitForResponse(isMenuSave(footer));
     await button(direct, "Confirm").press("Enter");
     expect((await restored).status()).toBe(200);
