@@ -20,6 +20,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
+import { observeAnnouncements } from "./helpers/web-studio-announcements";
 import { adminBaseURL } from "./base-urls";
 import {
   attachPayloadDbConsoleListener,
@@ -1421,11 +1422,16 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           dialog.getByRole("link", { name: "A letter" }).first(),
         ).toBeVisible();
         await expect(confirm).toBeDisabled();
+        const heard = await page.evaluateHandle(observeAnnouncements);
         await retry.click();
 
         await expect(
           dialog.getByText("All pages are ready to publish."),
         ).toBeVisible();
+
+        await expect
+          .poll(() => heard.evaluate(({ messages }) => messages))
+          .toContain("All pages are ready to publish.");
 
         expect(steps).toEqual([0, 0, 250]);
         await search.focus();
@@ -1447,6 +1453,16 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         await next.press("Enter");
         await saved;
         await expect(next).toBeFocused();
+
+        const ready = await heard.evaluate(({ messages, disconnect }) => {
+          disconnect();
+
+          return messages.filter(
+            (text) => text === "All pages are ready to publish.",
+          );
+        });
+
+        expect(ready).toHaveLength(1);
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
         await expect(trigger).toBeFocused();

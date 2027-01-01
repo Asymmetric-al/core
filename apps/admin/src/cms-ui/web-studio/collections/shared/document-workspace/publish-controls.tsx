@@ -389,6 +389,7 @@ function ScopedPublishControls({
     error: string | null;
   } | null>(null);
 
+  const announcedReady = useRef<string | null>(null);
   const [branchChange, setBranchChange] = useState<string | null>(null);
   const [branchShowAll, setBranchShowAll] = useState(false);
   const [branchSearch, setBranchSearch] = useState<string | null>(null);
@@ -414,6 +415,7 @@ function ScopedPublishControls({
 
   function restartBranchReview(message: string) {
     setBranchChange(message);
+    announcedReady.current = null;
     setBranchState(null);
     setBranchShowAll(false);
     setBranchSearch(null);
@@ -863,7 +865,7 @@ function ScopedPublishControls({
       const offset =
         branchSearch === null ? (outcome.review.offset ?? 0) : branchOffset;
 
-      let preparing = false;
+      let initial = true;
 
       while (
         outcome.ok &&
@@ -872,16 +874,27 @@ function ScopedPublishControls({
         !outcome.review.blockerCount &&
         !outcome.review.tooLarge
       ) {
-        const { prepared, count } = outcome.review;
+        const { prepared, count, digest } = outcome.review;
 
-        if (
-          (!preparing && branchSearch === null) ||
-          (preparing && prepared === count)
-        ) {
-          announce(preparationMessage(prepared, count), controller.signal);
+        if (prepared === count) {
+          if (announcedReady.current !== digest) {
+            announce(
+              preparationMessage(prepared, count),
+              controller.signal,
+              () => {
+                announcedReady.current = digest;
+              },
+            );
+          }
+        } else {
+          announcedReady.current = null;
+
+          if (initial && branchSearch === null) {
+            announce(preparationMessage(prepared, count), controller.signal);
+          }
         }
 
-        preparing = prepared < count;
+        initial = false;
 
         if (
           prepared === count &&
@@ -975,6 +988,7 @@ function ScopedPublishControls({
     setPairedNavId("none");
     setMenuLoading(false);
     setMenuRelease(undefined);
+    announcedReady.current = null;
     setBranchState(null);
     setBranchChange(null);
     setBranchShowAll(false);

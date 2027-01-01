@@ -24,6 +24,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import { runDetached } from "../../../../apps/admin/lib/detached";
 import SitesPage from "../../../../apps/admin/app/(app)/settings/sites/page-client";
@@ -4369,6 +4370,47 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expect(
         dialog.getByRole("button", { name: /Publish and change/ }),
       ).toHaveProperty("disabled", false);
+    });
+
+    it("announces readiness once when a search interrupts the final batch", async ({
+      onTestFinished,
+    }) => {
+      const pending = Promise.withResolvers<Response>();
+      const ready = { ...largeReview, prepared: 251 };
+      const message = "All pages are ready to publish.";
+      const heard = observeAnnouncements();
+      onTestFinished(heard.disconnect);
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }))
+        .mockResolvedValueOnce(Response.json({ ...ready, search: "new" }))
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      fireEvent.change(search, { target: { value: "new" } });
+      await dialog.findByText(message);
+      pending.resolve(Response.json({ prepared: 251 }));
+
+      await waitFor(() => expect(heard.messages).toContain(message), {
+        timeout: 4000,
+      });
+
+      fireEvent.change(search, { target: { value: "letter" } });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+      expect(heard.messages.filter((text) => text === message)).toEqual([
+        message,
+      ]);
     });
 
     it("announces a changed review and keeps the new list open after an interrupted batch", async () => {
