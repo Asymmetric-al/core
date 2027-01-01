@@ -140,8 +140,7 @@ export const PAYOUT_WAITS: Record<
     who: READS_AGAIN,
   },
   balance_differs: {
-    title:
-      "This payout isn’t what your books say your payment processor held for you",
+    title: "This payout doesn’t match the amount available",
     who: "Check the payout amount against the processor’s records. Asym can’t release it while the amounts differ. Contact support if the difference remains.",
   },
   opening_holds_less: {
@@ -205,7 +204,7 @@ const isWait = (
 
 const SHARED: Record<BalanceRule, (held: string) => string> = {
   shared: (held) =>
-    `Your payment processor doesn’t say which gifts are in this payout. It held ${held} for you in your books then, so each fund that had money there gives its part of it.`,
+    `Your books show ${held} at the payment processor. This payout takes part of that balance. Each fund with a positive balance contributes in proportion to its share.`,
   swept: () =>
     "This payout takes everything your payment processor held for you in your books then, so each fund gives exactly what it had there.",
 };
@@ -228,7 +227,7 @@ const ofABalance = (reason: PayoutWait, held: number | null) => {
 
   return reason === "balance_differs" && held !== null
     ? {
-        title: `${PAYOUT_WAITS.balance_differs.title}: ${inDollars(held)} then`,
+        title: `${PAYOUT_WAITS.balance_differs.title}. Your books show a total of ${inDollars(held)} at the payment processor.`,
         who: PAYOUT_WAITS.balance_differs.who,
       }
     : null;

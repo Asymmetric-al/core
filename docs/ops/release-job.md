@@ -4636,6 +4636,16 @@ does not fail for it. A list that was read to its end is kept in
 same rhythm. `in_another_payout` means that Stripe listed the same movement for two
 payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
+For Native books, from `20270357366896`, [Stripe’s advance and its repayment](https://docs.stripe.com/payouts/instant-payouts-with-advance-funding)
+can both name the instant payout. Neither means the payout came back. When an
+automatic payout goes by balance, compare it with the amount available at the
+time of the debit. For example, if an instant payout took $90 against $96.80
+due later, $6.80 is still unavailable. With $200 more available, a payout of
+$200 clears and one of $200.01 waits. The released payout records the $6.80
+as `unavailable` in cents. A list of new gifts alone still goes by its own
+movements. Undo 896 before 895. Once a payout has used the new rule, repair
+forward.
+
 From `20270357366724`, a verified balance pass or a separate retrieval of the named
 balance transaction can prove a payout's debit. The payout list may repeat
 it, even on another page. `debit_missing` means
