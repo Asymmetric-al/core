@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { waitForHydratedControl } from "./helpers/auth-mail";
+import { releaseOrigin } from "./helpers/public-release";
 import { localLogin } from "./helpers/cms-local-login";
 import { pairedMenuJourney } from "./helpers/cms-menu-release";
 import {
@@ -801,6 +802,101 @@ async function visitorPicture(
     await visitor.close();
     await withdrawPublishedPage(page, edit, true);
   }
+}
+
+const publicOrigin = releaseOrigin("give-hope-demo.localhost");
+
+const pageEditor = (id: string) =>
+  `${adminBaseURL}/web-studio/collections/pages/${id}`;
+
+const studioButton = (scope: Page | Locator, name: string) =>
+  scope.getByRole("button", { name, exact: true });
+
+async function publishDraft(page: Page) {
+  await studioButton(page, "Publish").press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Publish page" });
+  await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+
+  const published = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      r.url().endsWith("/web-studio/publish"),
+  );
+
+  await studioButton(dialog, "Publish now").press("Enter");
+  const response = await published;
+  expect(response.status(), await response.text()).toBe(200);
+  await expect(dialog).toBeHidden();
+  await expect(studioButton(page, "Withdraw")).toBeVisible();
+}
+
+async function livePage(page: Page, title: string) {
+  const id = await createDraftPage(page, adminBaseURL, title);
+  await page.goto(pageEditor(id));
+  await publishDraft(page);
+
+  return id;
+}
+
+async function addPublishedChildren(parent: string) {
+  const db = pictureDatabase();
+
+  try {
+    await db.connect();
+
+    const children = await db.query<{ doc_id: string }>(
+      `
+      with intents as (
+        insert into public.publish_intents
+          (tenant_id,site_id,requested_by,assignment_id,resolved_reach,locale,page_doc_id,page_version_id,page_path,
+           expected_page_head_revision,subject_kind,status,expires_at,fulfilled_at,fulfil_digest)
+        select r.tenant_id,r.site_id,r.published_by,r.published_by_assignment_id,'listed',r.locale,
+               gen_random_uuid(),gen_random_uuid(),h.path||'/page-'||n,0,'standard','fulfilled',
+               now()+interval '5 minutes',now(),repeat('a',64)
+        from public.site_release_heads h join public.site_releases r on r.id=h.release_id
+        cross join generate_series(1,251) n
+        where h.doc_id=$1 and h.doc_kind='page' and h.status='live' returning *
+      ), releases as (
+        insert into public.site_releases
+          (tenant_id,site_id,intent_id,doc_kind,doc_id,doc_version_id,doc_updated_at,locale,path,subject_kind,
+           referenced_worker_ids,referenced_fund_ids,reach,content_digest,body,published_by,published_by_assignment_id)
+        select tenant_id,site_id,id,'page',page_doc_id,page_version_id,now(),locale,page_path,subject_kind,
+               '{}','{}','listed',repeat('b',64),jsonb_build_object('title','Field letter '||split_part(page_path,'-',-1),
+               'family','standard','path',page_path,'slug',substr(page_path,2),'blocks','[]'::jsonb),
+               requested_by,assignment_id from intents returning *
+      )
+      insert into public.site_release_heads(tenant_id,site_id,doc_kind,doc_id,locale,path,release_id,status)
+        select tenant_id,site_id,doc_kind,doc_id,locale,path,id,'live' from releases returning doc_id`,
+      [parent],
+    );
+
+    expect(children.rows).toHaveLength(251);
+
+    return children.rows.map((row) => row.doc_id);
+  } finally {
+    await db.end();
+  }
+}
+
+async function checkMovedLetter(visitor: Page, before: string, after: string) {
+  const response = await visitor.goto(publicOrigin + before);
+  expect(response?.status()).toBe(200);
+  await expect(visitor).toHaveURL(publicOrigin + after);
+  const previous = response?.request().redirectedFrom();
+  expect(previous?.url()).toBe(publicOrigin + before);
+  expect(previous?.redirectedFrom()).toBeNull();
+  expect((await previous?.response())?.status()).toBe(308);
+
+  const letter = visitor.getByRole("heading", {
+    name: "Field letter 199",
+    level: 1,
+  });
+
+  await expect(letter).toBeVisible();
+  const direct = await visitor.goto(publicOrigin + after);
+  expect(direct?.status()).toBe(200);
+  expect(direct?.request().redirectedFrom()).toBeNull();
+  await expect(letter).toBeVisible();
 }
 
 test.use({ trace: "off" });
@@ -2870,6 +2966,110 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
       await clearDemonstration(page, headers, formId, picture);
       expect(restored).toBeUndefined();
+    }
+  });
+
+  test("a publisher resumes a large move after signing out and publishes all 252 addresses once", async ({
+    page,
+    browser,
+  }) => {
+    await signInToStudio(page);
+    const stamp = Date.now();
+    const before = `reports-${stamp}`;
+    const after = `letters-${stamp}`;
+    const id = await livePage(page, `Reports ${stamp}`);
+    const children = await addPublishedChildren(id);
+    const visitor = await browser.newPage();
+
+    try {
+      const saved = page.waitForResponse((r) => isSaveOf(r.request(), id));
+      await page.getByRole("textbox", { name: "Address part" }).fill(after);
+      await page.getByRole("button", { name: /^Save Draft$/i }).press("Enter");
+      expect((await saved).status()).toBe(200);
+      await expect(
+        page.getByRole("button", { name: /^Save Draft$/i }),
+      ).toBeDisabled();
+      const trigger = studioButton(page, "Publish");
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+
+      const search = dialog.getByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      await trigger.press("Enter");
+      await expect(
+        dialog.getByText("All pages are ready to publish."),
+      ).toBeVisible();
+      await search.fill("page-1");
+      await expect(
+        dialog.getByText("Showing 1–100 of 111 pages"),
+      ).toBeVisible();
+
+      const position = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/prepare-branch") &&
+          z.object({ offset: z.int() }).parse(r.request().postDataJSON())
+            .offset === 100,
+      );
+
+      await studioButton(dialog, "Next").press("Enter");
+      expect((await position).status()).toBe(200);
+      await expect(
+        dialog.getByText("Showing 101–111 of 111 pages"),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await page.getByRole("button", { name: /account menu/ }).press("Enter");
+      await page.getByRole("menuitem", { name: "Log out" }).press("Enter");
+      await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/);
+      await page.waitForLoadState("load");
+      await signInToStudio(page, `/web-studio/collections/pages/${id}`);
+      await trigger.press("Enter");
+      await expect(search).toHaveValue("page-1");
+      await expect(
+        dialog.getByText("Showing 101–111 of 111 pages"),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("link", { name: "Field letter 199", exact: true }),
+      ).toBeVisible();
+      await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+      const confirmations: number[] = [];
+
+      page.on("response", (r) => {
+        if (
+          r.request().method() === "POST" &&
+          r.url().endsWith("/web-studio/publish")
+        ) {
+          confirmations.push(r.status());
+        }
+      });
+
+      await studioButton(dialog, "Publish and change 252 addresses").press(
+        "Enter",
+      );
+      await expect(dialog).toBeHidden();
+      expect(confirmations).toEqual([200]);
+      await checkMovedLetter(
+        visitor,
+        `/${before}/page-199`,
+        `/${after}/page-199`,
+      );
+    } finally {
+      await visitor.close();
+      const db = pictureDatabase();
+
+      try {
+        await db.connect();
+        await db.query(
+          "delete from public.site_release_heads where doc_id=any($1::uuid[])",
+          [children],
+        );
+      } finally {
+        await db.end();
+      }
+
+      await withdrawPublishedPage(page, pageEditor(id), true);
+      await deleteDocument(page, adminBaseURL, "pages", id);
     }
   });
 });

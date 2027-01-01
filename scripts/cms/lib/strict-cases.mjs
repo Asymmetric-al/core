@@ -38,6 +38,7 @@ export const requiredCases = [
     "a publisher qualifies an uploaded picture",
     "an editor uploads an image",
     "moves a published page branch through the real review dialog",
+    "a publisher resumes a large move after signing out",
   ].map((name) => ({ name, file: happyFile })),
 ];
 
