@@ -24,6 +24,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
+import { useSubmittedExpenses } from "./expenses/submitted-expenses-api";
 import {
   DOORWAY_QUERY_KEY,
   FIELD_ACCOUNTS_QUERY_KEY,
@@ -31,6 +32,7 @@ import {
   loadFieldAccounts,
 } from "./field-accounts-api";
 import { MissionaryView } from "./publication/missionary-view";
+import { useReimbursements } from "./reimbursements/reimbursements-api";
 import { SupportAssignments } from "./support-assignments";
 
 import type {
@@ -239,16 +241,83 @@ function Doorway({
   );
 }
 
+function WayTo({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col items-start gap-2"
+    >
+      <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+        {title}
+      </h2>
+      <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
+      {children}
+    </section>
+  );
+}
+
+function SubmittedExpenses() {
+  const { data, isError } = useSubmittedExpenses();
+
+  return data && !isError ? (
+    <WayTo
+      title="Submitted expenses"
+      description="What people paid for their work and sent to be reviewed."
+    >
+      <ButtonLink
+        variant="outline"
+        size="sm"
+        render={<Link href="/field-accounts/expenses" />}
+      >
+        See submitted expenses
+      </ButtonLink>
+    </WayTo>
+  ) : null;
+}
+
+function Reimbursements() {
+  const { data, isError } = useReimbursements("ready");
+
+  return data && !isError ? (
+    <WayTo
+      title="Reimbursements"
+      description="What your organization owes people for approved expenses, and the payments finance recorded."
+    >
+      <ButtonLink
+        variant="outline"
+        size="sm"
+        render={<Link href="/field-accounts/reimbursements" />}
+      >
+        See reimbursements
+      </ButtonLink>
+    </WayTo>
+  ) : null;
+}
+
 function FieldAccountsContent({
   canViewAssignments,
   canManageAssignments,
   canManagePeople,
   canPublish,
+  canReviewExpenses,
+  canReimburse,
 }: {
   canViewAssignments: boolean;
   canManageAssignments: boolean;
   canManagePeople: boolean;
   canPublish: boolean;
+  canReviewExpenses: boolean;
+  canReimburse: boolean;
 }) {
   const queryClient = useQueryClient();
 
@@ -299,6 +368,8 @@ function FieldAccountsContent({
             <About />
           </>
         ) : null}
+        {canReviewExpenses ? <SubmittedExpenses /> : null}
+        {canReimburse ? <Reimbursements /> : null}
         {canPublish && data && !isError ? <MissionaryView /> : null}
       </div>
     </Shell>
@@ -318,6 +389,8 @@ export default function FieldAccountsPage() {
       )}
       canPublish={capabilities.includes("field_accounts.manage_publication")}
       canManagePeople={capabilities.includes("field_accounts.manage_people")}
+      canReviewExpenses={capabilities.includes("expenses.review")}
+      canReimburse={capabilities.includes("expenses.reimburse")}
     />
   ) : (
     <NoAccess />

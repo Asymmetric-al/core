@@ -28,6 +28,12 @@ const MISSIONARY_SUPPORT = [
   "apps/missionary/components/own-support-data.ts",
 ];
 
+const MISSIONARY_EXPENSES = "apps/missionary/app/expenses";
+
+const isOfExpenses = (file: string) =>
+  file === "apps/missionary/components/own-expenses-data.ts" ||
+  /^apps\/missionary\/app\/(?:api\/missionary\/)?expenses\//u.test(file);
+
 const ACCEPTED_WORDS = [
   '"Associated with this support balance"',
   '"Not associated with this support balance"',
@@ -255,11 +261,35 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
       "packages/database/types/supabase.generated.ts",
     ]);
     expect(
-      [...sourcesOf(expenses).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
-        ([, name]) => name,
+      filesNaming(
+        "read_own_expenses|read_submitted_expenses|(save|submit|decide)_expense_claim|close_expense_draft|record_expense_card_payment",
       ),
-    ).toStrictEqual(["read_expense_program", "save_expense_program"]);
-    expect(sourcesOf(expenses).match(/\.rpc\(/gu)).toHaveLength(2);
+    ).toStrictEqual([
+      `${expenses}/claim-operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [
+        ...new Set(
+          [
+            ...sourcesOf(expenses).matchAll(
+              /"((?:read|save|submit|close|decide|record)_[a-z_]+)"/gu,
+            ),
+          ].map(([, name]) => String(name)),
+        ),
+      ].toSorted(),
+    ).toStrictEqual([
+      "close_expense_draft",
+      "decide_expense_claim",
+      "read_expense_program",
+      "read_own_expenses",
+      "read_submitted_expenses",
+      "record_expense_card_payment",
+      "save_expense_claim",
+      "save_expense_program",
+      "submit_expense_claim",
+    ]);
+    expect(sourcesOf(expenses).match(/\.rpc\(/gu)).toHaveLength(8);
     expect(sourcesOf(expenses)).not.toContain(".from(");
     expect(
       read(
@@ -267,6 +297,66 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
       ).trim(),
     ).toBe(
       'export { GET, POST } from "@asym/api/field-accounts/expenses/program";',
+    );
+    expect(
+      read("apps/admin/app/api/admin/field-accounts/expenses/route.ts").trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/expenses/submitted";',
+    );
+    expect(
+      read("apps/missionary/app/api/missionary/expenses/route.ts").trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/expenses/own-expenses";',
+    );
+  });
+
+  it("names the database functions of AL-1212 in their own part of the service alone", () => {
+    const reimbursements = `${API}/reimbursements`;
+    const pages = "apps/admin/app/api/admin/field-accounts/reimbursements";
+
+    expect(
+      filesNaming(
+        "read_reimbursements|read_reimbursement_packages|(prepare|release)_reimbursement_package|record_reimbursement_payment",
+      ),
+    ).toStrictEqual([
+      `${reimbursements}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(sourcesOf(reimbursements).match(/\.rpc\(/gu)).toHaveLength(5);
+    expect(sourcesOf(reimbursements)).not.toContain(".from(");
+
+    for (const [route, words] of [
+      [
+        "route.ts",
+        'export { GET, POST } from "@asym/api/field-accounts/reimbursements";',
+      ],
+      [
+        "packages/route.ts",
+        'export { GET, POST } from "@asym/api/field-accounts/reimbursements/packages";',
+      ],
+      [
+        "packages/release/route.ts",
+        'export { POST } from "@asym/api/field-accounts/reimbursements/release";',
+      ],
+      [
+        "packages/download/route.ts",
+        'export { GET } from "@asym/api/field-accounts/reimbursements/download";',
+      ],
+    ] as const) {
+      expect(read(`${pages}/${route}`).trim()).toBe(words);
+    }
+  });
+
+  it("hands over and records reimbursements without touching a support balance, the books or a provider", () => {
+    const migration = read(
+      "supabase/migrations/20270357366854_al1212_claim_payment.sql",
+    ).replaceAll(/^\s*--.*$/gmu, "");
+
+    expect(migration).not.toMatch(
+      /private\.(?:field_account|accounting|settlement|native)_|posted_gift|donations?\b|stripe/iu,
+    );
+    expect(sourcesOf(`${API}/reimbursements`)).not.toMatch(
+      /stripe|transfer|payout|fetch\(|inngest|resend/iu,
     );
   });
 
@@ -310,13 +400,20 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     ]);
   });
 
-  it("leaves no word of expenses in the donor app or anywhere in the missionary app", () => {
+  it("leaves no word of expenses in the donor app, and keeps them to their own files in the missionary app", () => {
     expect(
       filesNaming("expense[ _-]?(program|claim|report)|expenses").filter(
         (file) =>
-          /^(?:apps\/(?:missionary|donor)|packages\/missionary)\//u.test(file),
+          /^(?:apps\/(?:missionary|donor)|packages\/missionary)\//u.test(
+            file,
+          ) && !isOfExpenses(file),
       ),
-    ).toStrictEqual([]);
+    ).toStrictEqual([
+      "apps/missionary/components/app-shell.tsx",
+      "apps/missionary/components/app-sidebar.tsx",
+      "apps/missionary/components/navigation-items.ts",
+      "apps/missionary/components/navigation-search.tsx",
+    ]);
   });
 
   it("rejects a balance amount even when it borrows an association label", () => {
@@ -491,6 +588,36 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
         "@asym/api/field-accounts/support-source-answer",
       ]),
     );
+    expect(
+      new Set(
+        (
+          sourcesOf(`${PAGE}/expenses`) +
+          sourcesOf(MISSIONARY_EXPENSES) +
+          read("apps/missionary/components/own-expenses-data.ts")
+        ).match(/@asym\/api\/[a-z/-]+/gu),
+      ),
+    ).toStrictEqual(
+      new Set([
+        "@asym/api/field-accounts/expenses/claim-answer",
+        "@asym/api/money",
+      ]),
+    );
+    expect(
+      new Set(
+        sourcesOf(`${PAGE}/reimbursements`).match(/@asym\/api\/[a-z/-]+/gu),
+      ),
+    ).toStrictEqual(
+      new Set([
+        "@asym/api/field-accounts/reimbursements/answer",
+        "@asym/api/money",
+      ]),
+    );
+  });
+
+  it("never offers to pay, or calls a payment settled, on the reimbursements page", () => {
+    expect(sourcesOf(`${PAGE}/reimbursements`)).not.toMatch(
+      /(?<!doesn’t )send money|retry payment|mark(?:ed)? (?:as )?paid|\bsync\b|\bsettled\b|\breconciled\b|>\s*pay\b|"pay\b/iu,
+    );
   });
 
   it("keeps portal, giving analytics and checkout projections out of Field Accounts (AL-1135)", () => {
@@ -542,10 +669,13 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     }
   });
 
-  it("leaves no trace in the donor app, and in the missionary app only its own support page", () => {
+  it("leaves no trace in the donor app, and in the missionary app only a person's own support and expenses", () => {
     expect(
-      filesNaming("field[ _-]?account").filter((file) =>
-        /^(?:apps\/(?:missionary|donor)|packages\/missionary)\//u.test(file),
+      filesNaming("field[ _-]?account").filter(
+        (file) =>
+          /^(?:apps\/(?:missionary|donor)|packages\/missionary)\//u.test(
+            file,
+          ) && !isOfExpenses(file),
       ),
     ).toStrictEqual(MISSIONARY_SUPPORT);
   });

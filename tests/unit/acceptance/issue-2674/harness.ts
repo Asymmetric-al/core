@@ -10,6 +10,7 @@
  */
 import { isObject } from "../../helpers/workflow-values";
 import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
+import { DONOR_MOVE_DEPENDENTS } from "../issue-1133/field-files";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -84,9 +85,42 @@ const undoAndRedo = (newestFirst: readonly string[]) => ({
     .join("\n"),
 });
 
+const swapImportRights = (from: string, to: string) => `
+  DO $swap$
+  BEGIN
+    IF pg_catalog.to_regprocedure('authz.${from}(uuid)') IS NOT NULL THEN
+      ALTER FUNCTION authz.assignment_capabilities(uuid) RENAME TO ${to};
+      ALTER FUNCTION authz.${from}(uuid) RENAME TO assignment_capabilities;
+    END IF;
+  END
+  $swap$;`;
+
+const beneathImportRights = (sql: string) =>
+  [
+    swapImportRights("before_import_test", "import_test_wrapper"),
+    sql,
+    swapImportRights("import_test_wrapper", "before_import_test"),
+  ].join("\n");
+
+const dependentSteps = undoAndRedo(DONOR_MOVE_DEPENDENTS.toReversed());
+
+export const afterDonorMoves = {
+  back: beneathImportRights(dependentSteps.back),
+  forward: beneathImportRights(dependentSteps.forward),
+};
+
+const withDonorMoveDependents = (newestFirst: readonly string[]) => {
+  const { back, forward } = undoAndRedo(newestFirst);
+
+  return {
+    back: [afterDonorMoves.back, back].join("\n"),
+    forward: [forward, afterDonorMoves.forward].join("\n"),
+  };
+};
+
 export const donorMoves = undoAndRedo(DONOR_MOVES_NEWEST_FIRST);
 
-export const laterWorkflowReaders = undoAndRedo(
+export const laterWorkflowReaders = withDonorMoveDependents(
   LATER_WORKFLOW_READERS_NEWEST_FIRST,
 );
 
@@ -97,7 +131,9 @@ export function stepsAfter(file: string) {
     throw new Error(`${file} is not in the order of the import steps`);
   }
 
-  return undoAndRedo(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place));
+  return withDonorMoveDependents(
+    LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place),
+  );
 }
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */

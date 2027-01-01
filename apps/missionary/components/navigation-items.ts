@@ -10,6 +10,7 @@ import {
   Newspaper,
   NotebookPen,
   NotebookTabs,
+  ReceiptText,
   Settings,
   UserRoundPen,
   Users,
@@ -99,6 +100,7 @@ export interface NavOffer {
   resources?: boolean;
   checkIn?: boolean;
   support?: boolean;
+  expenses?: boolean;
 }
 
 const resourcesNavItem: NavItem = {
@@ -113,18 +115,35 @@ const checkInNavItem: NavItem = {
   icon: NotebookPen,
 };
 
-const supportNavGroup: NavGroup = {
-  label: "Your support",
-  items: [{ title: "Support account", href: "/support", icon: NotebookTabs }],
+const supportNavItem: NavItem = {
+  title: "Support account",
+  href: "/support",
+  icon: NotebookTabs,
+};
+
+const expensesNavItem: NavItem = {
+  title: "Expenses",
+  href: "/expenses",
+  icon: ReceiptText,
 };
 
 export function getNavGroups(
   role: UserRole,
-  { resources = false, checkIn = false, support = false }: NavOffer = {},
+  {
+    resources = false,
+    checkIn = false,
+    support = false,
+    expenses = false,
+  }: NavOffer = {},
 ): NavGroup[] {
   if (role !== "missionary") {
     return [{ items: donorNavItems }];
   }
+
+  const own = [
+    ...(support ? [supportNavItem] : []),
+    ...(expenses ? [expensesNavItem] : []),
+  ];
 
   const help = [
     ...(resources ? [resourcesNavItem] : []),
@@ -133,7 +152,7 @@ export function getNavGroups(
 
   return [
     ...missionaryNavGroups,
-    ...(support ? [supportNavGroup] : []),
+    ...(own.length > 0 ? [{ label: "Your support", items: own }] : []),
     ...(help.length > 0 ? [{ label: "Help", items: help }] : []),
   ];
 }
