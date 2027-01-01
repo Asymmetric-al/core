@@ -22,6 +22,7 @@ export const MOVEMENT_WAITS = [
   "identity_differs",
   "repeated",
   "not_in_giving",
+  "cost_not_ready",
   "cost_not_released",
   "payout_not_released",
   "gift_not_posted",

@@ -32,7 +32,7 @@
 --    left, but the exact rest of every Fund can (private.accounting_payout_goes_by_balance).
 -- 4. The cost of an instant payout is a movement of its own, and goes out with the payout that
 --    follows it. A fee on a payout's own movement is not a cost that Core can explain
---    (transfer_conflict, #1099), so the payout waits for it (cost_not_released).
+--    (transfer_conflict, #1099), so the payout waits for it (cost_not_ready).
 -- 5. private.accounting_payout_balances names these payouts, each with the one before it. The
 --    chain can't fork: a payout has one follower. private.accounting_payout_counted remembers
 --    which booked facts each of them counted, every fact once. What a payout with a list took
@@ -600,7 +600,7 @@ AS $$
              p_tenant_id, p_legal_entity_id, p_opening_date) AS name
   ), newest AS MATERIALIZED (
     SELECT DISTINCT ON (c.component_id)
-           c.component_id AS id, c.type, c.reporting_category, c.currency, c.balance_type,
+           c.component_id AS id, c.revision, c.type, c.reporting_category, c.currency, c.balance_type,
            c.amount, c.fee, c.net, c.provider_created_at AS created_at, c.available_on
       FROM private.settlement_components AS c
      WHERE c.settlement_account_id = (p_debit).settlement_account_id
@@ -787,6 +787,28 @@ AS $$
      WHERE m.intent_id IS NULL
     UNION ALL
     SELECT u.fund_id, u.amount FROM used AS u
+  ), owed AS MATERIALIZED (
+    SELECT c.id, -c.fee - b.booked AS amount
+      FROM costed AS c
+     CROSS JOIN LATERAL (
+       SELECT COALESCE(pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)), 0) AS booked
+         FROM private.accounting_effect_lines AS l
+        WHERE l.tenant_id = p_tenant_id
+          AND l.posting_intent_id = ANY (c.intent_ids)
+          AND l.account_role = 'processor_clearing'
+     ) AS b
+     WHERE -c.fee <> b.booked
+  ), unready AS MATERIALIZED (
+    SELECT r.component_id AS id
+      FROM (
+        SELECT pg_catalog.array_agg(n.id ORDER BY n.id) AS ids,
+               pg_catalog.array_agg(n.revision ORDER BY n.id) AS revisions
+          FROM newest AS n
+          JOIN owed AS o ON o.id = n.id
+      ) AS e
+     CROSS JOIN LATERAL private.settlement_costs_at(
+       p_tenant_id, (p_debit).settlement_account_id, e.ids, e.revisions) AS r
+     WHERE e.ids IS NOT NULL AND r.state NOT IN ('cost', 'no_cost', 'transfer', 'not_read')
   ), missing AS (
     SELECT j.reason, j.net AS amount FROM judged AS j WHERE j.reason IS NOT NULL
     UNION ALL
@@ -803,17 +825,9 @@ AS $$
        CASE m.event WHEN 'payout_left' THEN -1 ELSE 1 END
          * private.accounting_shares_total(m.shares))
     UNION ALL
-    SELECT 'cost_not_released', -c.fee - b.booked
-      FROM costed AS c
-     CROSS JOIN LATERAL (
-       SELECT COALESCE((
-       SELECT pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount))
-         FROM private.accounting_effect_lines AS l
-        WHERE l.tenant_id = p_tenant_id
-          AND l.posting_intent_id = ANY (c.intent_ids)
-          AND l.account_role = 'processor_clearing'), 0) AS booked
-     ) AS b
-     WHERE -c.fee <> b.booked
+    SELECT CASE WHEN o.id IN (SELECT u.id FROM unready AS u) THEN 'cost_not_ready'
+                ELSE 'cost_not_released' END, o.amount
+      FROM owed AS o
   )
   SELECT (SELECT COALESCE(pg_catalog.jsonb_agg(
                    pg_catalog.jsonb_build_object(
