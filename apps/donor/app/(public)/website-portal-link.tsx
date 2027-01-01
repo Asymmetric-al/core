@@ -22,7 +22,7 @@ export async function portalHref(): Promise<string | null> {
   });
 }
 
-export async function FooterPortalSection() {
+export async function footerPortalSection() {
   const href = await portalHref();
 
   if (!href) {

@@ -41,13 +41,19 @@ const legalLinks = [
 const FOOTER_LINK_CLASS =
   "hover:text-invert-foreground transition-colors touch-target inline-flex items-center gap-2";
 
+export function FooterHeading({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="mb-3 text-sm font-semibold wrap-anywhere text-invert-foreground">
+      {children}
+    </h2>
+  );
+}
+
 export function FooterLinkSection({ title, links }: FooterSection) {
   return (
-    <div>
-      <h2 className="font-semibold text-xs uppercase tracking-widest mb-4 sm:mb-6 lg:mb-8 text-invert-foreground/75">
-        {title}
-      </h2>
-      <ul className="space-y-3 sm:space-y-4 text-sm font-medium text-invert-foreground/85">
+    <div className="min-w-0 lg:basis-1/5">
+      <FooterHeading>{title}</FooterHeading>
+      <ul className="text-sm font-medium text-invert-foreground/85">
         {links.map((link) => (
           <li key={link.href + link.label}>
             {link.href.startsWith("/") ? (
@@ -119,11 +125,22 @@ export function FooterCredit() {
 
 const DEFAULT_CREDIT = <FooterCredit />;
 
+export function CoreFooterIntroduction() {
+  return (
+    <p className="text-invert-foreground/75 text-sm leading-relaxed max-w-xs">
+      Explore missionary profiles, follow ministry updates and manage your
+      giving.
+    </p>
+  );
+}
+
 export function Footer({
+  menu,
   brand,
   giving,
   credit = DEFAULT_CREDIT,
 }: {
+  menu?: ReactNode;
   brand?: ReactNode;
   giving?: ReactNode;
   credit?: ReactNode;
@@ -131,16 +148,12 @@ export function Footer({
   return (
     <footer className="bg-invert text-invert-foreground py-12 sm:py-16 lg:py-24 border-t border-invert-foreground/5">
       <div className="container-responsive">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 sm:gap-10 lg:gap-12 mb-12 lg:mb-16">
-          <div className="min-w-0 sm:col-span-2 space-y-4 sm:space-y-6">
-            {brand}
-            <p className="text-invert-foreground/75 text-sm leading-relaxed max-w-xs">
-              Explore missionary profiles, follow ministry updates and manage
-              your giving.
-            </p>
+        <div className="mb-12 flex flex-col gap-8 lg:mb-16 lg:gap-10">
+          {brand}
+          <div className="flex flex-col gap-8 empty:hidden lg:flex-row lg:items-start lg:gap-12">
+            {menu}
+            {giving}
           </div>
-
-          {giving}
         </div>
 
         <div className="pt-8 sm:pt-12 border-t border-invert-foreground/5 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6">

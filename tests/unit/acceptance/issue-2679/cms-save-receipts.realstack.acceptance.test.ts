@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { z } from "zod";
 
@@ -13,6 +22,7 @@ import {
 } from "./cms-harness";
 import { createRequests } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { readColumn, readText } from "../../../fixtures/pg-results";
+import { signInWithPicture } from "./core-picture-session";
 
 import type { CmsStack, Person } from "./cms-harness";
 
@@ -20,7 +30,6 @@ const LOADED = "x-asym-web-studio-loaded-at";
 const KEY = "x-asym-web-studio-save-key";
 const ACKNOWLEDGED = "x-asym-web-studio-acknowledged-at";
 const tenant = randomUUID();
-const site = randomUUID();
 
 describe("AL-1347 Web Studio save receipts", () => {
   it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
@@ -29,6 +38,7 @@ describe("AL-1347 Web Studio save receipts", () => {
 
   describe.skipIf(!ADMIN_URL)("through Payload REST and Postgres", () => {
     let s: CmsStack;
+    let site: string;
     let ana: Person;
     let ben: Person;
 
@@ -36,8 +46,11 @@ describe("AL-1347 Web Studio save receipts", () => {
       s = await bootCmsStack();
       ana = await s.person(tenant);
       ben = await s.person(tenant);
-      await s.site(tenant, site);
     }, 120_000);
+
+    beforeEach(async () => {
+      site = (await s.site(tenant)).id;
+    });
 
     afterAll(async () => {
       await s?.admin.query("delete from cms.save_receipts where tenant=$1", [
@@ -210,7 +223,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           ana,
           "POST",
           `/web-studio/api/navigation/${id}/duplicate?depth=0`,
-          { label: "Copy" },
+          { label: "Copy", purpose: "footer" },
           { headers: { [KEY]: copyKey } },
         );
 
@@ -727,6 +740,14 @@ describe("AL-1347 Web Studio save receipts", () => {
       const picture = await s.media(tenant);
       const images = [{ media: picture.id }, { media: picture.id }];
 
+      const core = await signInWithPicture(s, ana, {
+        siteId: site,
+        pictureId: picture.id,
+      });
+
+      onTestFinished(core.remove);
+      const { extraCookie } = core;
+
       const source = await s.page(tenant, site, {
         title: "Field report",
         summary: "Winter",
@@ -753,7 +774,23 @@ describe("AL-1347 Web Studio save receipts", () => {
         source: { id: source.id, updatedAt: original.updatedAt },
       };
 
-      const send = () => s.restAs(ana, "POST", templatePath, body, { headers });
+      await expect(
+        s.restAs(ana, "POST", templatePath, body, { extraCookie }),
+      ).resolves.toMatchObject({
+        status: 400,
+        json: {
+          error:
+            "“Alt” can’t be used here. Answer the questions in the media library.",
+        },
+      });
+      await expect(core.confirm()).resolves.toMatchObject({
+        status: 200,
+        json: { assetId: picture.id, revision: 1, state: "allowed" },
+      });
+
+      const send = () =>
+        s.restAs(ana, "POST", templatePath, body, { headers, extraCookie });
+
       const first = await send();
       expect(first.status, JSON.stringify(first.json)).toBe(200);
       const id = readText(first.json?.id);
@@ -1756,9 +1793,11 @@ describe("AL-1347 Web Studio save receipts", () => {
           )
         ).rows;
 
+      data.site = (await s.site(tenant)).id;
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
       await expect(counts()).resolves.toEqual([{ n: 5 }]);
       await expect(receipts(key)).resolves.toHaveLength(0);
+      data.site = (await s.site(tenant)).id;
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
       await expect(counts()).resolves.toEqual([{ n: 2 }]);
       await expect(receipts(recent)).resolves.toHaveLength(1);

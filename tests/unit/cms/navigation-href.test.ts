@@ -39,15 +39,15 @@ beforeAll(async () => {
   req = await createPayloadRequest({ payload });
 });
 
-function refusalsOf(items: JsonBodyValue[]) {
+function refusalsOf(items: JsonBodyValue[], previous?: JsonBodyValue[]) {
   const merged = { items };
 
   const refusals = navigationItemsRule({
     req,
-    operation: "create",
+    operation: previous ? "update" : "create",
     data: merged,
     merged,
-    originalDoc: undefined,
+    originalDoc: previous ? { items: previous } : undefined,
     tenant: "00000000-0000-0000-0000-000000000001",
     asActor: false,
   });
@@ -130,7 +130,7 @@ async function save(form: FormState) {
 
   try {
     const stored = await overTheWire({ items: await storedItems(sent) });
-    const refusals = refusalsOf(stored);
+    const refusals = refusalsOf(stored, sent);
 
     if (refusals.length > 0) {
       refuse(req, "navigation", refusals);
@@ -433,8 +433,8 @@ describe("AL-3339 ISM-03a: a menu is refused on save when visitors would not see
     );
 
   it("keeps 12 links and refuses 13 at the list", () => {
-    expect(refusalsOf(links(12))).toEqual([]);
-    expect(refusalsOf(links(13))).toEqual([
+    expect(refusalsOf(links(12), links(12))).toEqual([]);
+    expect(refusalsOf(links(13), links(12))).toEqual([
       expect.objectContaining({
         path: "items",
         message: "A menu shows at most 12 links. Remove some.",
@@ -491,6 +491,26 @@ describe("AL-3339 ISM-03a: a menu is refused on save when visitors would not see
 
   it("keeps addresses that differ by query", () => {
     expect(paths([link("A", "a?b=1"), link("B", "a?b=2")])).toEqual([]);
+  });
+
+  it("keeps a misplaced button and child links visible until they are cleared", async () => {
+    const opened = await openMenu([
+      { label: "Group", kind: "group", prominent: true },
+      {
+        label: "Link",
+        kind: "link",
+        links: [{ label: "Child", href: "https://example.org" }],
+      },
+      { label: "Empty group", kind: "group", prominent: false },
+      { label: "Plain link", kind: "link", links: [] },
+    ]);
+
+    expect(opened["items.0.prominent"]?.value).toBe(true);
+    expect(opened["items.0.prominent"]?.passesCondition).not.toBe(false);
+    expect(opened["items.1.links.0.label"]?.value).toBe("Child");
+    expect(opened["items.1.links"]?.passesCondition).not.toBe(false);
+    expect(opened["items.2.prominent"]?.passesCondition).toBe(false);
+    expect(opened["items.3.links"]?.passesCondition).toBe(false);
   });
 
   it("shows both limits in the form before they are reached", () => {

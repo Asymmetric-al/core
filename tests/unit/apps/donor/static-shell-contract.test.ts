@@ -112,16 +112,13 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(source).not.toMatch(/key=\{pathname\}/);
   });
 
-  it("streams the served Site's header and footer name in the one public layout, each behind a fallback in the static shell", () => {
+  it("streams the served Site's header and footer in the one public layout, each behind a fallback in the static shell", () => {
     const layout = read("apps/donor/app/(public)/layout.tsx");
     expect(layout).toMatch(
       /<Suspense fallback=\{<SiteNavbar site=\{null\} \/>\}>\s*<SiteHeader \/>\s*<\/Suspense>/,
     );
     expect(layout).toMatch(
-      /<Suspense[^>]*>\s*<SiteFooterBrand \/>\s*<\/Suspense>/,
-    );
-    expect(layout).toMatch(
-      /<Suspense[^>]*>\s*<SiteFooterCredit \/>\s*<\/Suspense>/,
+      /<Suspense fallback=\{<Footer credit=\{null\} \/>\}>\s*<SiteFooter \/>\s*<\/Suspense>/,
     );
     expect(layout).not.toMatch(/headers\(\)|readPublicSite/);
     expect(

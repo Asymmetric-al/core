@@ -340,6 +340,26 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("leaves the main menu in place when the footer names a protected worker", async () => {
+        const answer = await aside(async () => {
+          await insertRelease(db, publisher, {
+            tenant: id.TA,
+            site: sites.a,
+            path: null,
+            kind: "navigation",
+            menuPurpose: "footer",
+            workers: [hidden.restricted],
+            body: { ...MENU_A2, purpose: "footer", schemaVersion: 2 },
+          });
+
+          return await site(hosts.a);
+        });
+
+        expect(answer).toEqual({
+          rows: [{ name: "Hope A", navigation: MENU_A }],
+        });
+      });
+
       it("reads the name as admission does, whatever its case or port", async () => {
         await expect(site(`${hosts.a.toUpperCase()}:443`)).resolves.toEqual({
           rows: [{ name: "Hope A", navigation: MENU_A }],
@@ -487,6 +507,18 @@ describe.skipIf(!ADMIN_URL)(
             randomUUID(),
           );
 
+          const group = {
+            label: "Support",
+            items: [{ label: "The fund", href: `/checkout?fund_id=${closed}` }],
+          };
+
+          const found = await db.query(
+            "select fund_ids from private.extract_core_links_from_body($1,$2::jsonb)",
+            [id.TA, JSON.stringify({ items: [group] })],
+          );
+
+          expect(found.rows).toEqual([{ fund_ids: [closed] }]);
+
           await insertRelease(db, publisher, {
             tenant: id.TA,
             site: siteId,
@@ -501,6 +533,7 @@ describe.skipIf(!ADMIN_URL)(
             body: {
               ...MENU_A,
               items: [
+                group,
                 ...MENU_A.items,
                 {
                   label: "Give to this fund",
