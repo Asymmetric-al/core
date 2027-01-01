@@ -328,7 +328,7 @@ describe("AL-3702: the review of the payouts", () => {
     });
     const [part, all, withAList] = wordsOf(await show());
     expect(part).toContain(
-      "Your payment processor doesn’t say which gifts are in this payout. It held $291.30 for you in your books then, so each fund that had money there gives its part of it.",
+      "Your books show $291.30 at the payment processor. This payout takes part of that balance. Each fund with a positive balance contributes in proportion to its share.",
     );
     expect(all).toContain(
       "This payout takes everything your payment processor held for you in your books then, so each fund gives exactly what it had there.",
@@ -351,7 +351,7 @@ describe("AL-3702: the review of the payouts", () => {
     });
     const [differs, before] = wordsOf(await show(), "Payouts that wait");
     expect(differs).toContain(
-      "This payout isn’t what your books say your payment processor held for you: $251.30 then.",
+      "This payout doesn’t match the amount available. Your books show a total of $251.30 at the payment processor.",
     );
     expect(differs).toContain(
       "Check the payout amount against the processor’s records.",

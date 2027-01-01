@@ -70,6 +70,7 @@
   "tests/unit/acceptance/issue-3702/missionary-gifts-races.realstack.acceptance.test.ts": 43,
   "tests/unit/acceptance/issue-3702/native-books-start.realstack.acceptance.test.ts": 33,
   "tests/unit/acceptance/issue-3702/payouts-by-balance-later.realstack.acceptance.test.ts": 51,
+  "tests/unit/acceptance/issue-3702/payouts-instant.realstack.acceptance.test.ts": 46,
   "tests/unit/acceptance/issue-3702/refund-totals-orders.realstack.acceptance.test.ts": 90,
   "tests/unit/acceptance/issue-3702/refund-totals.realstack.acceptance.test.ts": 36,
   "tests/unit/acceptance/issue-3702/restrictions-size.realstack.acceptance.test.ts": 37,

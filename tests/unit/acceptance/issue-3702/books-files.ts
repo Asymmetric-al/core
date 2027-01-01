@@ -23,6 +23,7 @@ const FILES = [
   "20270357366908_al3702_hard_close.sql",
   "20270357366909_al3702_year_end_close.sql",
   CLEARER_DOORWAY_MIGRATION,
+  "20270357366896_al3702_instant_payouts.sql",
 ] as const;
 
 export type BooksFile = (typeof FILES)[number];

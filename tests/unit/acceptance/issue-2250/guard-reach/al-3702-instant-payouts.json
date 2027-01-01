@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-3702: review and release use the same check of an automatic payout as the restore check. This overload of the private invoker function compares the amount with the balance less what is still unavailable. It reads no rows."
+  ],
+  "entries": [
+    "private.accounting_balance_shares(jsonb,bigint,boolean,bigint) EXECUTE"
+  ]
+}

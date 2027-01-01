@@ -36,6 +36,7 @@ const TRANSACTIONAL_FILES = [
   "20270357366893_al3702_payout_own_costs.sql",
   "20270357366908_al3702_hard_close.sql",
   "20270357366909_al3702_year_end_close.sql",
+  "20270357366896_al3702_instant_payouts.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =
