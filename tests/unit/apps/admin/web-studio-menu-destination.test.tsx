@@ -193,11 +193,14 @@ describe("choosing the page a menu link opens", () => {
     );
   });
 
-  it("shows a long list in parts", async () => {
-    server.docs = Array.from({ length: 150 }, (_, index) => ({
+  const longList = (length: number) =>
+    Array.from({ length }, (_, index) => ({
       ...doc(1, `Page ${String(index).padStart(3, "0")}`, `page-${index}`),
       id: crypto.randomUUID(),
     }));
+
+  it("shows a long list in parts", async () => {
+    server.docs = longList(150);
     openLink(createLink("row"));
     const dialog = await choose();
     await dialog.findByRole("button", { name: "Page 099 /page-99" });
@@ -205,6 +208,31 @@ describe("choosing the page a menu link opens", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Show more pages" }));
     expect(dialog.getByRole("button", { name: /^Page 149/ })).toBeTruthy();
   });
+
+  it.each([150, 250])(
+    "puts the keyboard on the first new page each time a list of %i pages shows more",
+    async (length) => {
+      server.docs = longList(length);
+      openLink(createLink("row"));
+      const dialog = await choose();
+
+      for (let first = 100; first < length; first += 100) {
+        const more = await dialog.findByRole("button", {
+          name: "Show more pages",
+        });
+
+        more.focus();
+        fireEvent.click(more);
+        expect(document.activeElement?.textContent).toBe(
+          `Page ${first} /page-${first}`,
+        );
+      }
+
+      expect(
+        dialog.queryByRole("button", { name: "Show more pages" }),
+      ).toBeNull();
+    },
+  );
 
   it.each([
     ["the label it first got from the page", "Team"],

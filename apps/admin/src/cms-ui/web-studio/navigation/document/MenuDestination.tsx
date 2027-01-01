@@ -25,7 +25,8 @@ import {
   InputGroupInput,
 } from "@asym/ui/components/shadcn/input-group";
 import { SearchIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { runDetached } from "../../../../../lib/detached";
 import { buildPageAddressMap } from "../../../../cms/page-address";
@@ -79,6 +80,7 @@ function PageChoices({
 }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE_LIMIT);
+  const list = useRef<HTMLDivElement>(null);
   const wanted = search.trim().toLowerCase();
 
   const found = (choices ?? []).filter(
@@ -92,6 +94,11 @@ function PageChoices({
   const empty = wanted
     ? "No pages match this search."
     : "This website has no pages yet.";
+
+  function showMore() {
+    flushSync(() => setLimit(limit + PAGE_LIMIT));
+    list.current?.querySelectorAll("button")[limit]?.focus();
+  }
 
   return (
     <>
@@ -118,7 +125,7 @@ function PageChoices({
       <p role="status" className="text-sm text-muted-foreground">
         {choices && (found.length > 0 ? count : empty)}
       </p>
-      <div className="grid gap-1 overflow-y-auto">
+      <div ref={list} className="grid gap-1 overflow-y-auto">
         {found.slice(0, limit).map((page) => (
           <Button
             type="button"
@@ -134,11 +141,7 @@ function PageChoices({
           </Button>
         ))}
         {found.length > limit && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setLimit(limit + PAGE_LIMIT)}
-          >
+          <Button type="button" variant="outline" onClick={showMore}>
             Show more pages
           </Button>
         )}
