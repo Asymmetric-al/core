@@ -2279,6 +2279,42 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     },
   );
 
+  it("keeps a top-level address when the list of live link targets cannot be read", async () => {
+    mocks.livePages.mockReturnValue(null);
+    await expect(heads()).resolves.toMatchObject({
+      plannedPath: "/about",
+      missingPagePaths: null,
+    });
+  });
+
+  it("keeps a nested planned address when checking website links fails", async () => {
+    mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/north" }]);
+    mocks.hosts.mockReturnValue(null);
+    await expect(
+      heads({
+        version: {
+          ...draft([button("/give")], "team"),
+          parentPage: OTHER_PAGE,
+        },
+      }),
+    ).resolves.toMatchObject({
+      plannedPath: "/north/team",
+      missingPagePaths: null,
+    });
+  });
+
+  it("distinguishes an unpublished parent from a failed address check", async () => {
+    const version = { ...draft([], "team"), parentPage: OTHER_PAGE };
+    mocks.actorFind.mockResolvedValue([{ id: OTHER_PAGE, title: "North" }]);
+    await expect(heads({ version })).resolves.toMatchObject({
+      parentBlockingMessage: "Publish “North” first.",
+    });
+    mocks.livePages.mockReturnValue(null);
+    const unknown = await heads({ version });
+    expect(unknown).not.toHaveProperty("parentBlockingMessage");
+    expect(unknown).not.toHaveProperty("plannedPath");
+  });
+
   it("lists each address once, sorted, and no longer once a page is live there", async () => {
     const version = draft([
       button("/give"),

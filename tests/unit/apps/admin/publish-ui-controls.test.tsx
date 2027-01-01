@@ -1600,6 +1600,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
+          plannedPath: "/about",
           head: {
             id: "66666666-6666-4666-8666-666666666666",
             status: "live",
@@ -2946,6 +2947,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
+          plannedPath: path,
           head: {
             id: "66666666-6666-4666-8666-666666666666",
             status: "live",
@@ -3201,6 +3203,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       canPublish: true,
       orgDefaultReach: "listed" as const,
       latestVersionId: VER_ID,
+      plannedPath: "/about",
       head: {
         id: "66666666-6666-4666-8666-666666666666",
         status: "live" as const,
@@ -3583,12 +3586,14 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     function livePageProps({
+      onChanged = vi.fn<() => void>(),
       plannedPath = "/who-we-are",
       orgDefaultReach = "listed",
       status = "live",
       addressChanging = true,
       oldLinksCanFollow = true,
     }: {
+      onChanged?: () => void;
       plannedPath?: string | null;
       orgDefaultReach?: "listed" | "link_only" | null;
       status?: "live" | "withdrawn";
@@ -3632,7 +3637,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             },
             siteNavigations: [],
           }}
-          onChanged={vi.fn<() => void>()}
+          onChanged={onChanged}
         />
       );
     }
@@ -3831,6 +3836,37 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
               ],
       });
     }
+
+    it.each(["live", "withdrawn"] as const)(
+      "checks the address again before publishing a %s page",
+      async (status) => {
+        const onChanged = vi.fn<() => void>();
+
+        const view = render(
+          livePageProps({ status, plannedPath: null, onChanged }),
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+        const dialog = within(await screen.findByRole("dialog"));
+        expect(
+          dialog.getByText("We couldn’t check this page’s web address."),
+        ).toBeTruthy();
+        expect(
+          dialog.getByRole("button", { name: "Publish now" }),
+        ).toHaveProperty("disabled", true);
+        fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+        expect(onChanged).toHaveBeenCalledOnce();
+        expect(fetchMock).not.toHaveBeenCalled();
+        fetchMock.mockResolvedValueOnce(
+          reviewAnswer({ title: "Recovered team", count: 1 }),
+        );
+        view.rerender(livePageProps({ status }));
+        await dialog.findByText("Recovered team");
+        expect(
+          dialog.getByRole("button", { name: /^Publish and change/ }),
+        ).toHaveProperty("disabled", false);
+      },
+    );
 
     async function openBranchList() {
       fetchMock.mockResolvedValueOnce(reviewAnswer());
@@ -4350,7 +4386,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
       render(
         livePageProps({
-          plannedPath: null,
+          plannedPath: "/about",
           addressChanging: false,
         }),
       );

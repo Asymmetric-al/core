@@ -18,7 +18,7 @@ export class ParentPageRequiredError extends Error {
   }
 }
 
-export async function publicationAddresses(input: {
+type AddressInput = {
   req: PayloadRequest;
   find: typeof actorFind;
   session: CoreSession;
@@ -26,62 +26,29 @@ export async function publicationAddresses(input: {
   livePages: ReadonlyMap<string, string>;
   pageId?: string;
   page?: JsonBodyObject | null;
-  navigation?: JsonBodyObject | null;
-  ownHosts?: ReadonlySet<string>;
-}) {
-  const {
-    req,
-    find,
-    session,
-    siteId,
-    livePages,
-    pageId,
-    page,
-    navigation,
-    ownHosts,
-  } = input;
+};
 
+export async function plannedPageAddress({
+  req,
+  find,
+  session,
+  siteId,
+  livePages,
+  pageId,
+  page,
+}: AddressInput) {
   const parentId = idOf(page?.parentPage)?.toLowerCase();
   let parentPath = parentId ? livePages.get(parentId) : undefined;
   const current = pageId ? livePages.get(pageId) : undefined;
-  const livePaths = new Set(livePages.values());
-
-  const menuAddresses = new Set(
-    readLinkAddresses(navigation).map((href) => href.trim()),
-  );
-
-  const addresses = ownHosts
-    ? [...readLinkAddresses(page), ...menuAddresses]
-    : [];
-
-  const paths = new Map<string, string>();
-  const ownLinks: string[] = [];
-
-  const linkedHosts = await readLinkedSiteHosts(
-    session,
-    siteId,
-    addresses,
-    ownHosts ?? new Set(),
-  );
-
-  for (const href of addresses) {
-    const path = readLinkedPageAddress(href, linkedHosts.siteHosts);
-
-    if (path && path === current) {
-      ownLinks.push(href);
-    } else if (path && !livePaths.has(path)) {
-      paths.set(href, path);
-    }
-  }
 
   const lookup =
-    paths.size > 0 || (parentId && !parentPath && current)
+    parentId && !parentPath && current
       ? await readSitePageLinks(session.client, {
           tenantId: session.tenantId,
           siteId,
           pageId,
           parentId,
-          paths: [...new Set(paths.values())],
+          paths: [],
         })
       : undefined;
 
@@ -113,6 +80,63 @@ export async function publicationAddresses(input: {
   }
 
   const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
+
+  return { path, parentPath };
+}
+
+export async function publicationAddresses(
+  input: AddressInput & {
+    navigation?: JsonBodyObject | null;
+    ownHosts?: ReadonlySet<string>;
+  },
+  plan?: Awaited<ReturnType<typeof plannedPageAddress>>,
+) {
+  const { session, siteId, livePages, pageId, page, navigation, ownHosts } =
+    input;
+
+  const { path, parentPath } = plan ?? (await plannedPageAddress(input));
+  const current = pageId ? livePages.get(pageId) : undefined;
+  const livePaths = new Set(livePages.values());
+
+  const menuAddresses = new Set(
+    readLinkAddresses(navigation).map((href) => href.trim()),
+  );
+
+  const addresses = ownHosts
+    ? [...readLinkAddresses(page), ...menuAddresses]
+    : [];
+
+  const paths = new Map<string, string>();
+  const ownLinks: string[] = [];
+
+  const linkedHosts = await readLinkedSiteHosts(
+    session,
+    siteId,
+    addresses,
+    ownHosts ?? new Set(),
+  );
+
+  for (const href of addresses) {
+    const linkedPath = readLinkedPageAddress(href, linkedHosts.siteHosts);
+
+    if (linkedPath && linkedPath === current) {
+      ownLinks.push(href);
+    } else if (linkedPath && !livePaths.has(linkedPath)) {
+      paths.set(href, linkedPath);
+    }
+  }
+
+  const lookup =
+    paths.size > 0
+      ? await readSitePageLinks(session.client, {
+          tenantId: session.tenantId,
+          siteId,
+          pageId,
+          parentId: idOf(page?.parentPage)?.toLowerCase(),
+          paths: [...new Set(paths.values())],
+        })
+      : undefined;
+
   const links = new Map<string, string>();
   const menuLinks = new Map<string, string>();
 

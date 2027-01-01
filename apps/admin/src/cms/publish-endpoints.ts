@@ -34,6 +34,7 @@ import {
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import {
   ParentPageRequiredError,
+  plannedPageAddress,
   publicationAddresses,
 } from "./publication-addresses";
 import { readPagePublication } from "./page-publication";
@@ -43,7 +44,6 @@ import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
-  normalizeSitePagePath,
   readLinkAddresses,
   serializeNavigationForPublish,
   serializePageForPublish,
@@ -1027,6 +1027,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 }
 
 type DraftLinkChecks = {
+  parentBlockingMessage?: string;
   plannedPath?: string;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
@@ -1072,7 +1073,7 @@ async function readHiddenPagePaths(
     : [];
 }
 
-async function checkDraftLinks(
+async function readDraftChecks(
   session: CoreSession,
   input: {
     siteId: string;
@@ -1084,34 +1085,63 @@ async function checkDraftLinks(
     find: typeof actorFind;
   },
 ): Promise<DraftLinkChecks> {
+  const [livePages, saved] = await Promise.all([
+    readLiveSitePages(session, input.siteId, input.locale).catch(() => null),
+    input.saved.catch(() => null),
+  ]);
+
+  const isPage = input.docKind === "page";
+
+  if (
+    !isJsonBodyRecord(saved) ||
+    (!livePages &&
+      (!isPage ||
+        (saved.parentPage !== null && saved.parentPage !== undefined)))
+  ) {
+    return { missingPagePaths: null };
+  }
+
+  const addressInput = {
+    req: input.req,
+    find: input.find,
+    session,
+    siteId: input.siteId,
+    livePages: livePages ?? new Map<string, string>(),
+    pageId: isPage ? input.docId : undefined,
+    page: isPage ? saved : null,
+  };
+
+  let plan: Awaited<ReturnType<typeof plannedPageAddress>>;
+
   try {
-    const [ownHosts, livePages, saved] = await Promise.all([
-      readPublishHosts(session),
-      readLiveSitePages(session, input.siteId, input.locale),
-      input.saved,
-    ]);
+    plan = await plannedPageAddress(addressInput);
+  } catch (error) {
+    return error instanceof ParentPageRequiredError
+      ? { parentBlockingMessage: error.message }
+      : { missingPagePaths: null };
+  }
 
-    if (!isJsonBodyRecord(saved)) {
-      return { missingPagePaths: null };
-    }
+  const plannedPath = plan.path;
 
-    const isPage = input.docKind === "page";
+  if (isPage && firstFormSection(saved) !== undefined) {
+    return { plannedPath };
+  }
 
-    const resolved = await publicationAddresses({
-      req: input.req,
-      find: input.find,
-      session,
-      siteId: input.siteId,
-      livePages,
-      pageId: isPage ? input.docId : undefined,
-      page: isPage ? saved : null,
-      navigation: isPage ? null : saved,
-      ownHosts,
-    });
+  if (!livePages) {
+    return { plannedPath, missingPagePaths: null };
+  }
 
-    if (isPage && firstFormSection(saved) !== undefined) {
-      return { plannedPath: resolved.path };
-    }
+  try {
+    const ownHosts = await readPublishHosts(session);
+
+    const resolved = await publicationAddresses(
+      {
+        ...addressInput,
+        navigation: isPage ? null : saved,
+        ownHosts,
+      },
+      plan,
+    );
 
     const pagePath = resolved.path ?? "/";
     const sitePagePaths = new Map(livePages);
@@ -1187,7 +1217,7 @@ async function checkDraftLinks(
     ]);
 
     return {
-      plannedPath: resolved.path,
+      plannedPath,
       hiddenPagePaths: hiddenPagePaths.sort(),
       missingPagePaths:
         hasUncheckedPage && missing.size === 0
@@ -1197,7 +1227,7 @@ async function checkDraftLinks(
         isGivingListEmpty && !linksToGivingList ? null : isGivingListEmpty,
     };
   } catch {
-    return { missingPagePaths: null };
+    return { plannedPath, missingPagePaths: null };
   }
 }
 
@@ -1206,36 +1236,19 @@ function addressChange(
   saved: JsonBodyObject | undefined,
   plannedPath?: string,
 ) {
-  const unchanged = { addressChanging: false, oldLinksCanFollow: false };
-
-  if (!livePath || !saved) {
-    return unchanged;
+  if (!livePath || !saved || !plannedPath || plannedPath === livePath) {
+    return { addressChanging: false, oldLinksCanFollow: false };
   }
 
-  try {
-    const slug =
-      saved.parentPage === undefined || saved.parentPage === null
-        ? saved.slug
-        : undefined;
+  const family = saved.family ?? "standard";
 
-    const next = plannedPath ?? normalizeSitePagePath(slug);
-
-    if (next === livePath) {
-      return unchanged;
-    }
-
-    const family = saved.family ?? "standard";
-
-    return {
-      addressChanging: true,
-      oldLinksCanFollow:
-        (family === "standard" || family === "article") &&
-        livePath !== "/" &&
-        next !== "/",
-    };
-  } catch {
-    return unchanged;
-  }
+  return {
+    addressChanging: true,
+    oldLinksCanFollow:
+      (family === "standard" || family === "article") &&
+      livePath !== "/" &&
+      plannedPath !== "/",
+  };
 }
 
 function headsHandler({
@@ -1320,7 +1333,7 @@ function headsHandler({
 
     const canPublish = canPublishWebStudio(actor);
 
-    const [headRead, navDocs, latestPageVersion, linkChecks] =
+    const [headRead, navDocs, latestPageVersion, draftChecks] =
       await Promise.all([
         readWebStudioReleaseHead(session.client, {
           tenantId: actor.tenantId,
@@ -1337,7 +1350,7 @@ function headsHandler({
           : Promise.resolve([]),
         latestVersion,
         canPublish
-          ? checkDraftLinks(session, {
+          ? readDraftChecks(session, {
               req,
               find,
               siteId,
@@ -1373,7 +1386,7 @@ function headsHandler({
                 ? headRead.value.head.path
                 : null,
               latestPageVersion?.version,
-              linkChecks?.plannedPath,
+              draftChecks?.plannedPath,
             ),
             confirmationScope: createHash("sha256")
               .update(
@@ -1386,7 +1399,7 @@ function headsHandler({
       formSection: firstFormSection(latestPageVersion?.version),
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
-      ...linkChecks,
+      ...draftChecks,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => {
@@ -1590,7 +1603,7 @@ function pageBranchHandler({
 
       const livePages = await readLiveSitePages(session, siteId, "en");
 
-      const { path } = await publicationAddresses({
+      const { path } = await plannedPageAddress({
         req,
         find,
         session,

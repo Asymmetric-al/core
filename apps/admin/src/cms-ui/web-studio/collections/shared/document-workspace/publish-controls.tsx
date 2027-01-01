@@ -603,8 +603,17 @@ function ScopedPublishControls({
 
   const parentBlocker =
     docKind === "page" && !hasPlannedAddress
-      ? (parentBlockingMessage ?? contextParentBlocker ?? null)
+      ? (headState.parentBlockingMessage ??
+        parentBlockingMessage ??
+        contextParentBlocker ??
+        null)
       : null;
+
+  const addressUnavailable =
+    docKind === "page" &&
+    headState.head !== null &&
+    !hasPlannedAddress &&
+    parentBlocker === null;
 
   const isAddressChangingLive =
     docKind === "page" &&
@@ -684,6 +693,7 @@ function ScopedPublishControls({
   const { formSection } = headState;
 
   const missingTarget =
+    addressUnavailable ||
     formSection !== undefined ||
     parentBlocker !== null ||
     (docKind === "page" && !latestVersionId) ||
@@ -1123,6 +1133,23 @@ function ScopedPublishControls({
                 }}
                 onRetry={() => setBranchRefreshKey((current) => current + 1)}
               />
+            ) : null}
+            {addressUnavailable ? (
+              <Alert variant="destructive">
+                <AlertTitle>
+                  We couldn’t check this page’s web address.
+                </AlertTitle>
+                <AlertDescription>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onChanged}
+                  >
+                    Try again
+                  </Button>
+                </AlertDescription>
+              </Alert>
             ) : null}
             {parentBlocker ? (
               <Alert variant="destructive">
