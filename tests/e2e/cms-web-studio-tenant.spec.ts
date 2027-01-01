@@ -3652,6 +3652,145 @@ test("@cms an editor's own lock never says another editor is active; a restore o
   }
 });
 
+test("@cms Switch website clears a copied block, selection and open confirmation even when a save reply arrives late", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, SECOND);
+  const first = await webStudioScope(page);
+  const title = `Same name ${Date.now()}`;
+  const privateText = `First website only ${title}`;
+  const list = `${base}/web-studio/collections/pages?search=${encodeURIComponent(title)}`;
+
+  const source = await createDraftPage(page, base, title, {
+    layout: [
+      { blockType: "cards", items: [{ title: "News", text: privateText }] },
+    ],
+  });
+
+  const editor = await page.context().newPage();
+  const releaseReply = Promise.withResolvers<undefined>();
+  let target: string | undefined;
+
+  try {
+    await chooseSecondWebsite(page, base);
+    target = await createDraftPage(page, base, title);
+    await chooseWebsite(page, base, /Site 1|harbor-light-mission\.localhost/);
+    await openStarted(page, list);
+    expect(await webStudioScope(page)).toEqual(first);
+    await openStarted(editor, `${base}/web-studio/collections/pages/${source}`);
+    await openLayoutClipboard(editor);
+    await editor.getByRole("menuitem", { name: "Copy Field" }).click();
+    await expect.poll(() => clipboardOf(page)).toContain(privateText);
+
+    const row = page.getByRole("checkbox", { name: `Select ${title}` });
+    const confirm = page.getByRole("button", { name: "Confirm", exact: true });
+
+    const bulk = page
+      .locator("[data-web-studio-bulk-delete]")
+      .getByRole("button", { name: "Delete" });
+
+    await row.check();
+    await expect(row).toBeChecked();
+    await bulk.click();
+    await expect(confirm).toBeVisible();
+
+    const isSave = autosaveOf("pages", source);
+    let savedStatus: number | undefined;
+
+    await editor.route(
+      (url) => url.pathname.startsWith("/web-studio/api/"),
+      async (route) => {
+        const request = route.request();
+
+        if (request.method() === "GET") {
+          return;
+        }
+
+        if (
+          !isSave(new URL(request.url())) ||
+          !request.postData()?.includes(privateText)
+        ) {
+          await route.continue();
+
+          return;
+        }
+
+        const response = await route.fetch({ maxRedirects: 0 });
+
+        try {
+          savedStatus = response.status();
+          await releaseReply.promise;
+          await route.fulfill({ response });
+        } finally {
+          await response.dispose();
+        }
+      },
+    );
+
+    await editor
+      .getByRole("textbox", { name: /^Summary/ })
+      .first()
+      .fill(privateText);
+    await expect.poll(() => savedStatus).toBe(200);
+    await expect(confirm).toBeVisible();
+    await expect.poll(() => clipboardOf(page)).toContain(privateText);
+    await chooseSecondWebsite(page, base);
+    await openStarted(page, list);
+    const second = await webStudioScope(page);
+    expect(second.tenant).toBe(first.tenant);
+    expect(second.assignment).toBe(first.assignment);
+    expect(z.guid().parse(second.website)).not.toBe(
+      z.guid().parse(first.website),
+    );
+
+    const expectCleanList = async () => {
+      await expect(
+        page.getByRole("link", { name: title, exact: true }).first(),
+      ).toHaveAttribute("href", new RegExp(`/pages/${target}$`));
+      await expect(row).not.toBeChecked();
+      await expect(confirm).toHaveCount(0);
+      await expect(bulk).toBeHidden();
+      await expect.poll(() => clipboardOf(page)).toBeNull();
+      await expect(page.getByText(privateText, { exact: true })).toHaveCount(0);
+    };
+
+    await expectCleanList();
+
+    const reply = editor.waitForResponse(
+      (response) =>
+        isSave(new URL(response.url())) &&
+        response.request().postData()?.includes(privateText) === true,
+    );
+
+    releaseReply.resolve(undefined);
+    const late = await reply;
+    expect(late.status()).toBe(200);
+    expect(late.request().headers()["x-asym-web-studio-site"]).toBe(
+      first.website,
+    );
+    await late.finished();
+    await expectCleanList();
+    await openStarted(page, `${base}/web-studio/collections/pages/${target}`);
+    await expect(
+      page.getByRole("textbox", { name: /^Title/ }).first(),
+    ).toHaveValue(title);
+    await expect(
+      page.getByRole("textbox", { name: /^Summary/ }).first(),
+    ).not.toHaveValue(privateText);
+    await openLayoutClipboard(page);
+    await expect(
+      page.getByRole("menuitem", { name: "Paste Field" }),
+    ).toBeDisabled();
+  } finally {
+    releaseReply.resolve(undefined);
+    await editor.unrouteAll({ behavior: "ignoreErrors" });
+    await closeLoaded(editor, "first website");
+    await cleanWebsiteDocument(page, "pages", source);
+    await cleanWebsiteDocument(page, "pages", target, true);
+  }
+});
+
 test("@cms Payload's copy-and-paste store is empty after a change of organization, after sign-out from Web Studio and from Mission Control, and on the sign-in page; inside one organization it still pastes (WP6 rest, pull request 2; #2817)", async ({
   page,
 }) => {
