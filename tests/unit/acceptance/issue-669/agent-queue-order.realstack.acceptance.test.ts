@@ -115,7 +115,7 @@ const ORGANIZATION_ALONE = {
   "public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)":
     "a backfill for the service key alone; no queue yet",
   "public.expire_support_mail(integer)":
-    "the mail schedule, for the service key alone; it reads whether the organization is active and locks only the message it empties",
+    "the job that ends kept mail, for the service key alone; it reads whether the organization is active and locks only the message",
   "public.mail_receiving_due(text,integer)":
     "the receiving job, for the service key alone; it reads whether the organization is active and locks only receiving rows and messages (FOR UPDATE OF)",
   "public.support_mail_due(integer,uuid[])":

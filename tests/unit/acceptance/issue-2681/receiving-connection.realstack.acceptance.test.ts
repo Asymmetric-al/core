@@ -2890,13 +2890,19 @@ describe.skipIf(!ADMIN_URL)(
 
       const receiveFirst = await save(db, "shared-1");
       await expect(receiveFirst()).resolves.toEqual({ outcome: "saved" });
-      const sendSecond = connectWith(other, "shared-1");
-      await blocked();
-      await db.query("commit");
-      await expect(sendSecond).rejects.toMatchObject({
-        code: "23505",
-        message: "key_saved_for_receiving",
-      });
+
+      const release = async () => {
+        await blocked();
+        await db.query("commit");
+      };
+
+      await Promise.all([
+        expect(connectWith(other, "shared-1")).rejects.toMatchObject({
+          code: "23505",
+          message: "key_saved_for_receiving",
+        }),
+        release(),
+      ]);
       await other.query("rollback");
 
       const receiveSecond = await save(other, "shared-2");
