@@ -161,6 +161,11 @@ const inBooks = (entries: readonly Drawn[]) => {
 const isEqual = ({ isReadable, mark, times }: Copy) =>
   isReadable && times === 1 && mark === "number";
 
+const takesTheSentAmountsOut = ({ first, last }: Drawn) =>
+  last.isReadable &&
+  last.times === 1 &&
+  (first === "number" || last.mark === "number");
+
 const isTrue = (state: string, entries: readonly Drawn[]): boolean => {
   const { isEmpty, isKnown, once, reversals } = inBooks(entries);
 
@@ -181,7 +186,7 @@ const isTrue = (state: string, entries: readonly Drawn[]): boolean => {
 
     case "voided":
     case "deleted": {
-      return isKnown && isEmpty;
+      return isKnown && isEmpty && !reversals.some(takesTheSentAmountsOut);
     }
 
     case "reversed": {

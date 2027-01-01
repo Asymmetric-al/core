@@ -196,15 +196,15 @@ export const hasSameLines = (
 
 export const isExactReversal = (
   expected: CompiledJournal,
-  own: ObservedJournal,
+  own: ObservedJournal | null,
   found: ObservedJournal,
 ): boolean =>
   isSameCurrency(
-    own.currency ?? expected.currency,
+    own?.currency ?? expected.currency,
     found.currency ?? expected.currency,
   ) &&
   hasLines(
-    withSidesSwapped(ownLines(expected, own)),
+    withSidesSwapped(own === null ? expected.lines : ownLines(expected, own)),
     ownLines(expected, found),
   );
 

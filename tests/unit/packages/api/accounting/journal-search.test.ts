@@ -458,9 +458,6 @@ describe("a reversal", () => {
       expect(search(xeroReading(), reversalOf(177.5, { Status })).state).toBe(
         "found",
       );
-      expect(search(xeroReading({ Status }), reversalOf(177.5)).state).toBe(
-        Status === "DRAFT" ? "differs" : "voided",
-      );
     }
 
     const inCanada = qboReading({ CurrencyRef: { value: "CAD" } });
@@ -468,6 +465,30 @@ describe("a reversal", () => {
     expect(searchInQuickBooks(inCanada, reversalInQuickBooks()).state).toBe(
       "differs",
     );
+  });
+
+  it("left without its entry is for a person, because it takes the money out again", () => {
+    for (const Status of ["DRAFT", "VOIDED"]) {
+      const without = xeroReading({ Status });
+      expect(search(without, reversalOf(177.5)).state).toBe("look");
+      expect(change(without, [reversalOf(177.5)]).state).toBe("look");
+    }
+
+    expect(
+      change(null, [reversalInQuickBooks()], sentToQuickBooks, "145"),
+    ).toMatchObject({
+      state: "look",
+      entries: [{ id: "145", status: "deleted" }, { id: "146" }],
+    });
+    expect(
+      search(
+        xeroReading({ Status: "VOIDED", JournalLines: [] }),
+        reversalOf(177.5),
+      ).state,
+    ).toBe("look");
+    expect(
+      change(voided, [reversalOf(177.5, { Status: "VOIDED" })]).state,
+    ).toBe("voided");
   });
 
   it("with a third journal that names ours is for a person", () => {

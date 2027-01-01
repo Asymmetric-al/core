@@ -171,16 +171,16 @@ export const judgeEntries = (
   const isLive = journal !== null && !isDeleted && isBooked(journal);
 
   const reversals = named.filter(
-    (one) =>
-      isLive &&
-      !isGone(one.entry) &&
-      one.entry.journal !== null &&
-      isBooked(one.entry.journal) &&
-      isExactReversal(expected, journal, one.entry.journal),
+    ({ entry: { isDeleted: gone, journal: now } }) =>
+      !gone &&
+      now !== null &&
+      isBooked(now) &&
+      (isExactReversal(expected, journal, now) ||
+        (!isLive && isExactReversal(expected, null, now))),
   );
 
   if (reversals.length > 0) {
-    return named.length === 1
+    return isLive && named.length === 1
       ? { state: "reversed", ...facts }
       : lookAt(claimed);
   }
