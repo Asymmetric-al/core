@@ -59,6 +59,7 @@ export type DocumentReleaseHeadPayload = {
   formSection?: number | undefined;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
+  replacedMenuPaths?: string[];
   linksToEmptyGivingList?: boolean | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
@@ -136,6 +137,7 @@ export const releaseHeadPayload = z.object({
     .optional()
     .catch(null),
   hiddenPagePaths: z.array(z.string()).optional().catch(undefined),
+  replacedMenuPaths: z.array(z.string()).optional().catch(undefined),
   linksToEmptyGivingList: z.boolean().nullable().optional().catch(null),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,

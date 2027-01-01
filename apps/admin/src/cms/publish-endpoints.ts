@@ -1066,6 +1066,7 @@ type DraftLinkChecks = {
   plannedPath?: string;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
+  replacedMenuPaths?: string[];
   linksToEmptyGivingList?: boolean | null;
 };
 
@@ -1221,11 +1222,18 @@ async function readDraftChecks(
       ...resolved.redirects,
     ]);
 
-    const missing = new Set(
-      links.flatMap(
-        (href) => readUnopenedPage(href, siteHosts, openPaths) ?? [],
-      ),
-    );
+    const missing = new Set<string>();
+    const replacedMenuPaths = new Set<string>();
+
+    for (const href of links) {
+      const path = readUnopenedPage(href, siteHosts, openPaths);
+
+      if (path && resolved.replacedMenuPaths.has(path)) {
+        replacedMenuPaths.add(path);
+      } else if (path) {
+        missing.add(path);
+      }
+    }
 
     const hasUncheckedPage = links.some(
       (href) =>
@@ -1265,6 +1273,7 @@ async function readDraftChecks(
     return {
       plannedPath,
       hiddenPagePaths: hiddenPagePaths.sort(),
+      replacedMenuPaths: [...replacedMenuPaths].sort(),
       missingPagePaths:
         hasUncheckedPage && missing.size === 0
           ? null

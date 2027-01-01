@@ -2290,10 +2290,12 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       {
         docKind = "page",
         hiddenPagePaths,
+        replacedMenuPaths,
         formSection,
       }: {
         docKind?: "page" | "navigation";
         hiddenPagePaths?: string[];
+        replacedMenuPaths?: string[];
         formSection?: number;
       } = {},
     ) => {
@@ -2318,6 +2320,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             missingPagePaths,
             formSection,
             hiddenPagePaths,
+            replacedMenuPaths,
             linksToEmptyGivingList,
             head: null,
             siteNavigations: [],
@@ -2476,6 +2479,28 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       },
     );
 
+    it.each([
+      [
+        ["/camp"],
+        "The link to /camp won’t show in this menu until that page is published again. Publish it or link to another page.",
+      ],
+      [
+        ["/camp", "/team"],
+        "The links to /camp and /team won’t show in this menu until those pages are published again. Publish them or link to other pages.",
+      ],
+    ] as const)(
+      "explains why a menu omits replaced pages %j",
+      async (paths, message) => {
+        const dialog = await openDialog([], false, {
+          docKind: "navigation",
+          replacedMenuPaths: [...paths],
+        });
+
+        expect(within(dialog).getByRole("alert").textContent).toBe(message);
+        await publishes(dialog);
+      },
+    );
+
     it("AL-2671 FR-181: calls a menu a menu", async () => {
       const dialog = await openDialog(["/give", "/help", null], true, {
         docKind: "navigation",
@@ -2529,6 +2554,12 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         head: null,
         siteNavigations: [],
       };
+
+      expect(
+        releaseHeadPayload.parse({ ...answer, replacedMenuPaths: ["/camp"] }),
+      ).toMatchObject({
+        replacedMenuPaths: ["/camp"],
+      });
 
       const read = (missingPagePaths: unknown) =>
         releaseHeadPayload.parse({ ...answer, missingPagePaths })

@@ -3249,12 +3249,15 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       ]);
       menu([
         { label: "Camp", href: "https://hope.example/camp" },
+        { label: "Dates", href: "https://hope.example/camp?day=one#map" },
+        { label: "Other", href: "https://hope.example/missing" },
         { label: "Map", href: "https://hope.example/cmap" },
         { label: "Start", href: "https://hope.example/hmoe" },
       ]);
 
       await expect(heads({ docKind: "navigation" })).resolves.toMatchObject({
-        missingPagePaths: ["/camp"],
+        missingPagePaths: ["/missing"],
+        replacedMenuPaths: ["/camp"],
       });
     });
 

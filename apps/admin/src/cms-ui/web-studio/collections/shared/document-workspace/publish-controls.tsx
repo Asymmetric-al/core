@@ -156,6 +156,14 @@ function describeUnpublished(
   return `This ${document} links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}${spelling}`;
 }
 
+function describeReplacedMenuLinks(paths: readonly string[]): string {
+  const names = nameLinkedPages(paths);
+
+  return paths.length === 1
+    ? `The link to ${names} won’t show in this menu until that page is published again. Publish it or link to another page.`
+    : `The links to ${names} won’t show in this menu until those pages are published again. Publish them or link to other pages.`;
+}
+
 function describeReserved(paths: readonly string[], opening: string): string {
   const [addresses, remedy] =
     paths.length === 1
@@ -1380,6 +1388,16 @@ function ScopedPublishControls({
                 missing={headState.missingPagePaths}
               />
             )}
+            {headState.replacedMenuPaths &&
+            headState.replacedMenuPaths.length > 0 ? (
+              <Alert variant="warning">
+                <AlertDescription>
+                  <span className="wrap-anywhere">
+                    {describeReplacedMenuLinks(headState.replacedMenuPaths)}
+                  </span>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <HiddenPagesNotice
               document={linkingDocument}
               hidden={headState.hiddenPagePaths ?? []}

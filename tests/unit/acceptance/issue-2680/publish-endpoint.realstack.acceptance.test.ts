@@ -1637,19 +1637,29 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         const camp = await site.publishPage("Camp");
         await site.withdrawTo(camp, guide);
 
-        const visit = await site.publish(
-          await s.page(A, site.siteId, {
-            title: "Visit",
-            slug: "visit",
-            layout: [button("Camp", "/camp?day=one#map")],
-          }),
-        );
+        const page = await s.page(A, site.siteId, {
+          title: "Visit",
+          slug: "visit",
+          layout: [button("Camp", "/camp?day=one#map")],
+        });
+
+        const visit = await site.publish(page);
 
         const menu = await s.navigation(A, site.siteId, [
           { label: "Camp", href: `https://${site.host}/camp` },
           { label: "Guide", href: `https://${site.host}/guide` },
         ]);
 
+        await expect(
+          site.checkDraft(menu, "navigation"),
+        ).resolves.toMatchObject({
+          missingPagePaths: [],
+          replacedMenuPaths: ["/camp"],
+        });
+        await expect(site.checkDraft(page)).resolves.toMatchObject({
+          missingPagePaths: [],
+          replacedMenuPaths: [],
+        });
         await site.publish(null, { menu });
         const { body } = await site.stored(visit.pageReleaseId);
 
@@ -1664,6 +1674,12 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         });
 
         await site.publish(camp);
+        await expect(
+          site.checkDraft(menu, "navigation"),
+        ).resolves.toMatchObject({
+          missingPagePaths: [],
+          replacedMenuPaths: [],
+        });
         await expect(opened()).resolves.toEqual({
           card: ["Camp at /camp?day=one#map"],
           menu: ["Camp at /camp", "Guide at /guide"],
