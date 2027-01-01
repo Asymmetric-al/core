@@ -951,7 +951,9 @@ describe("PageStructureWorkspace", () => {
       }
 
       if (url.includes("/web-studio/page-order")) {
-        return order ?? Response.json({ error: conflict }, { status: 409 });
+        return order
+          ? await order
+          : Response.json({ error: conflict }, { status: 409 });
       }
 
       if (init?.method === "PATCH") {

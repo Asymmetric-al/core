@@ -1085,7 +1085,7 @@ export function PageStructureWorkspace() {
 
   useEffect(() => {
     if (!pendingFocus) {
-      return;
+      return () => undefined;
     }
 
     const frame = requestAnimationFrame(() => {
