@@ -16,11 +16,12 @@ import {
   FieldDescription,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { useConfig, useFormModified } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import { formatAdminURL } from "payload/shared";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../lib/detached";
@@ -39,7 +40,7 @@ import { usePagePublication } from "../../collections/shared/list-workspace/page
 import { buildWebStudioCreateFromTemplateUrl } from "../../flows/web-studio-create-api";
 import { useRouter } from "../../routing";
 import { useTemplateRetry } from "../../shell/web-studio-document-create";
-import { useSitePages } from "../shared/use-site-pages";
+import { recheckParentAddress, useSitePages } from "../shared/use-site-pages";
 
 import type { SitePageSummary } from "../shared/page-tree-model";
 
@@ -244,6 +245,15 @@ export function CopyDialog({
     (sitePages.isError || parentPublication.status === "unavailable"),
   );
 
+  const addressInput = useRef<HTMLInputElement>(null);
+
+  const { failureView, ...addressCheck } = useLoadRetry({
+    error: addressUnavailable,
+    loading: sitePages.isFetching || parentPublication.status === "loading",
+    onRetry: () => recheckParentAddress(sitePages, parentPublication),
+    landing: () => addressInput.current,
+  });
+
   let copyAddressNote = "Choose a different address for this draft.";
 
   if (placement.fullAddress) {
@@ -385,6 +395,7 @@ export function CopyDialog({
           <Field>
             <FieldLabel htmlFor="copy-address">Web address</FieldLabel>
             <Input
+              ref={addressInput}
               id="copy-address"
               required
               autoComplete="off"
@@ -396,16 +407,19 @@ export function CopyDialog({
             <FieldDescription id="copy-path">
               <span className="wrap-anywhere">{copyAddressNote}</span>
             </FieldDescription>
-            {addressUnavailable ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="self-start"
-                onClick={() => runDetached(sitePages.refetch())}
-              >
-                Try again
-              </Button>
+            {addressCheck.error ? (
+              <div ref={failureView}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={addressCheck.retrying}
+                  focusableWhenDisabled
+                  onClick={addressCheck.retry}
+                >
+                  {addressCheck.retrying ? "Checking…" : "Try again"}
+                </Button>
+              </div>
             ) : null}
           </Field>
           {retry || error ? <p role="alert">{retry ?? error}</p> : null}

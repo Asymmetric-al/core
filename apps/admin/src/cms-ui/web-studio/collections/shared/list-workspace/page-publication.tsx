@@ -13,6 +13,7 @@ import type {
   PagePublicationState,
   PageVisibility,
 } from "@asym/api/cms/publish/page-publication";
+import type { UseQueryResult } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 
 export const PAGE_PUBLICATION_QUERY_KEY = [
@@ -28,6 +29,8 @@ const PAGE_ID =
 export type PagePublication = PagePublicationAnswer & {
   status: "loading" | "ready" | "unavailable";
 };
+
+type CheckedPagePublication = PagePublication & Pick<UseQueryResult, "refetch">;
 
 type KnownPublicationEntry = {
   revision: string | null;
@@ -117,7 +120,7 @@ function mergeKnownPublication(
 
 export function usePagePublication(
   rows: readonly { id: string; updatedAt: string | null }[],
-): PagePublication {
+): CheckedPagePublication {
   const {
     config: {
       routes: { api },
@@ -219,16 +222,18 @@ export function usePagePublication(
     },
   });
 
+  const { refetch } = query;
+
   if (query.isError) {
-    return { status: "unavailable", ...NOTHING_KNOWN };
+    return { status: "unavailable", ...NOTHING_KNOWN, refetch };
   }
 
   if (query.data && !query.isFetching) {
-    return { status: "ready", ...query.data };
+    return { status: "ready", ...query.data, refetch };
   }
 
   if (pageIds.length === 0) {
-    return { status: "ready", ...NOTHING_KNOWN };
+    return { status: "ready", ...NOTHING_KNOWN, refetch };
   }
 
   const states: Record<string, PagePublicationState> = {};
@@ -251,7 +256,7 @@ export function usePagePublication(
     }
   }
 
-  return { status: "loading", states, visibility, paths };
+  return { status: "loading", states, visibility, paths, refetch };
 }
 
 export function PagePublicationProvider({

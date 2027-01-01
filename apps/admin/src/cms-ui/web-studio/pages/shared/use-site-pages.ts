@@ -9,6 +9,7 @@ import { MAX_SITE_PAGES } from "../../../../cms/page-limits";
 import { buildPageAddressMap } from "../../../../cms/page-address";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
 
+import type { usePagePublication } from "../../collections/shared/list-workspace/page-publication";
 import type { SitePageSummary } from "./page-tree-model";
 
 export const SITE_PAGES_QUERY_KEY = ["web-studio", "site-pages"] as const;
@@ -195,6 +196,21 @@ export function useSitePages(siteId: string | null) {
       return fetchSitePages({ apiRoute: api, siteId, signal });
     },
   });
+}
+
+export function recheckParentAddress(
+  sitePages: Pick<ReturnType<typeof useSitePages>, "isError" | "refetch">,
+  parentPublication: Pick<
+    ReturnType<typeof usePagePublication>,
+    "refetch" | "status"
+  >,
+) {
+  return Promise.all([
+    ...(sitePages.isError ? [sitePages.refetch()] : []),
+    ...(parentPublication.status === "unavailable"
+      ? [parentPublication.refetch()]
+      : []),
+  ]);
 }
 
 export function useSitePageOrders(siteId: string | null) {
