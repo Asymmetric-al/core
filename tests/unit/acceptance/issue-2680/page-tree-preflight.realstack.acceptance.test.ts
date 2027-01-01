@@ -139,6 +139,58 @@ test.skipIf(!ADMIN_URL)(
         releasedPages.push([pageId, `${useSecond ? "new" : "old"}-${state}`]);
       }
 
+      const project = { kind: "project", fund: id.funds.open } as const;
+      const pageRelease = { tenant, site, kind: "page" } as const;
+
+      const firstReleases = [
+        await insertRelease(db, id, { ...pageRelease, path: "/changed-kind" }),
+        await insertRelease(db, id, {
+          ...pageRelease,
+          path: "/before-project",
+        }),
+      ];
+
+      const originals = await db.query<{ doc_id: string; path: string }>(
+        "select doc_id, path from public.site_releases where id = any($1::uuid[])",
+        [firstReleases],
+      );
+
+      await db.query(
+        "alter table public.site_releases alter column published_at set default (now() + interval '1 minute')",
+      );
+
+      for (const { doc_id: pageId, path } of originals.rows) {
+        const changed = path === "/changed-kind";
+
+        await insertRelease(db, id, {
+          ...pageRelease,
+          pageId,
+          path: changed ? "/became-project" : "/taken-by-project",
+          subject: changed ? project : { kind: "standard" },
+        });
+        await db.query(
+          "update public.site_release_heads set status='withdrawn', withdrawal_cause='manual', release_id=null, path=null where doc_id=$1",
+          [pageId],
+        );
+        releasedPages.push([pageId, path.slice(1)]);
+      }
+
+      const occupied = await insertRelease(db, id, {
+        ...pageRelease,
+        path: "/taken-by-project",
+        subject: project,
+      });
+
+      const incumbent = await db.query<{ doc_id: string }>(
+        "select doc_id from public.site_releases where id=$1",
+        [occupied],
+      );
+
+      releasedPages.push([
+        z.guid().parse(incumbent.rows[0]?.doc_id),
+        "taken-by-project",
+      ]);
+
       for (const [page, slug] of [
         [one, "common"],
         [two, "other"],
@@ -371,6 +423,19 @@ test.skipIf(!ADMIN_URL)(
         expect.objectContaining({ site, path: "/menu-live", kind: "menu" }),
       );
       expect(claims.map((row) => row.path)).not.toContain("/menu-withdrawn");
+
+      for (const path of [
+        "/changed-kind",
+        "/before-project",
+        "/taken-by-project",
+      ]) {
+        const claim = claims.find(
+          (row) => row.kind === "draft" && row.path === path,
+        );
+
+        expect(claim?.disposition, path).toBe("mapped");
+      }
+
       expect(
         claims.filter(
           (row) =>
