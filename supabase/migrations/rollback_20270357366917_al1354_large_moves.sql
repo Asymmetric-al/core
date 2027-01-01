@@ -26,10 +26,12 @@ BEGIN
   definition := pg_get_functiondef(target);
   FOR part IN SELECT * FROM (VALUES
     ('review_site_page_branch',
-     $old$'count')::integer>2000$old$,
-     $new$'count')::integer>1000$new$),
+     $old$'tooLarge',(v_branch->>'count')::integer>1000,'count',LEAST((v_branch->>'count')::integer,1001),
+    'withPreparation',pg_catalog.jsonb_build_object('count',v_branch->'count','matches',v_matches,
+      'tooLarge',(v_branch->>'count')::integer>2000)$old$,
+     $new$'tooLarge',(v_branch->>'count')::integer>1000$new$),
     ('review_site_page_branch',
-     $old$  RETURN (v_branch - 'picturesAllowed') || v_position || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,$old$,
+     $old$  RETURN (v_branch - 'picturesAllowed') || v_position || pg_catalog.jsonb_build_object('rows',v_rows,'matches',LEAST(v_matches,1001),$old$,
      $new$  RETURN v_branch || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,$new$),
     ('review_site_page_branch',
      $old$WHEN (v_branch->>'picturesAllowed')::boolean IS NOT TRUE AND item->>'blocker' IS NULL AND EXISTS ($old$,

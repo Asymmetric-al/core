@@ -503,10 +503,14 @@ BEGIN
      $new$WHEN (v_branch->>'picturesAllowed')::boolean IS NOT TRUE AND item->>'blocker' IS NULL AND EXISTS ($new$),
     ('review_site_page_branch',
      $old$  RETURN v_branch || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,$old$,
-     $new$  RETURN (v_branch - 'picturesAllowed') || v_position || pg_catalog.jsonb_build_object('rows',v_rows,'matches',v_matches,$new$),
+     $new$  RETURN (v_branch - 'picturesAllowed') || v_position || pg_catalog.jsonb_build_object('rows',v_rows,'matches',LEAST(v_matches,1001),$new$),
+    -- The release before this one can't prepare a move, so these answers keep its limit of 1,000
+    -- pages. An editor that prepares reads the same three under withPreparation.
     ('review_site_page_branch',
-     $old$'count')::integer>1000$old$,
-     $new$'count')::integer>2000$new$),
+     $old$'tooLarge',(v_branch->>'count')::integer>1000$old$,
+     $new$'tooLarge',(v_branch->>'count')::integer>1000,'count',LEAST((v_branch->>'count')::integer,1001),
+    'withPreparation',pg_catalog.jsonb_build_object('count',v_branch->'count','matches',v_matches,
+      'tooLarge',(v_branch->>'count')::integer>2000)$new$),
     ('request_site_publish',
      $old$    PERFORM private.check_site_page_parent(v_ctx.tenant_id,p_site_id,p_page_doc_id,v_path,p_subject_kind);$old$,
      $new$    PERFORM private.check_site_page_parent(v_ctx.tenant_id,p_site_id,p_page_doc_id,v_path,p_subject_kind);

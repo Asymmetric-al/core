@@ -261,7 +261,11 @@ describe.skipIf(!ADMIN_URL)(
         const root = await publishPage(admin, f, "about");
         await seedChildren(admin, f, count);
         const review = await reviewBranch(admin, f, root, "/work");
-        expect(review).toMatchObject({ tooLarge: true, count });
+        expect(review).toMatchObject({
+          count: 1001,
+          tooLarge: true,
+          withPreparation: { count, tooLarge: true },
+        });
 
         await expect(
           settle(
@@ -302,6 +306,7 @@ describe.skipIf(!ADMIN_URL)(
           matches: 101,
           blockerCount: 0,
           tooLarge: false,
+          withPreparation: { count: 101, matches: 101, tooLarge: false },
         });
         expect(readColumn(review, "rows")).toHaveLength(100);
         const next = await reviewBranch(admin, f, root, "/work", 100);

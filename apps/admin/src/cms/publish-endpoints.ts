@@ -1585,11 +1585,14 @@ function pagePublicationHandler({
   };
 }
 
+const switchedOn = z
+  .literal("1")
+  .optional()
+  .transform((value) => value === "1");
+
 const reviewQuery = z.object({
-  resume: z
-    .literal("1")
-    .optional()
-    .transform((value) => value === "1"),
+  prepares: switchedOn,
+  resume: switchedOn,
   siteId: uuid,
   docId: uuid,
   search: z
@@ -1604,7 +1607,7 @@ const reviewQuery = z.object({
     .default(0),
 });
 
-const prepareBody = reviewQuery.omit({ resume: true }).extend({
+const prepareBody = reviewQuery.omit({ prepares: true, resume: true }).extend({
   path: z.string().min(1).max(2048),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   prepared: z.int().min(0).max(budgetLimit("publish.branchPages")),

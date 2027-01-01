@@ -4401,6 +4401,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
       expect(again.searchParams.get("search")).toBe("new");
       expect(again.searchParams.get("offset")).toBe("0");
+      expect(again.searchParams.get("prepares")).toBe("1");
     });
 
     it("drops invalid progress and rows but keeps the typed search while checking a changed move again", async () => {
@@ -5008,6 +5009,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
         expect(retry.searchParams.get("offset")).toBe("0");
         expect(retry.searchParams.has("search")).toBe(false);
+        expect(retry.searchParams.get("prepares")).toBe("1");
         expect(dialog.queryByText("Unreviewed")).toBeNull();
         expect(
           dialog.queryByRole("textbox", { name: "Search affected pages" }),

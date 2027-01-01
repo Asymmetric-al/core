@@ -1645,6 +1645,45 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     },
   );
 
+  it.each([
+    ["", { count: 1001, matches: 1001, tooLarge: true }],
+    ["&prepares=1", { count: 1500, matches: 1400, tooLarge: false }],
+  ] as const)(
+    "keeps a tab that can't prepare a large move at its own limit (%s)",
+    async (query, size) => {
+      mocks.actorFind.mockResolvedValue([
+        { id: PAGE_DOC, slug: "about", family: "standard" },
+      ]);
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          count: 1001,
+          matches: 1001,
+          tooLarge: true,
+          withPreparation: { count: 1500, matches: 1400, tooLarge: false },
+          prepared: 0,
+          blockerCount: 0,
+          rootBlocker: null,
+          rows: [],
+          digest: "a".repeat(64),
+        },
+        error: null,
+      });
+
+      const reply = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}${query}`,
+          "GET",
+        ),
+      );
+
+      expect(reply.status).toBe(200);
+      const answer: unknown = await reply.json();
+      expect(answer).toMatchObject(size);
+      expect(answer).not.toHaveProperty("withPreparation");
+    },
+  );
+
   it("advances one private batch for the signed-in publisher without opening a confirmation", async () => {
     mocks.rpc.mockResolvedValueOnce({ data: { prepared: 500 }, error: null });
 

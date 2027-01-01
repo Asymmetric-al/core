@@ -340,14 +340,18 @@ export async function readSitePageLinks(
   return { links, redirects, returning, unchangedParent };
 }
 
-const branchReview = z.object({
+const branchSize = z.object({
+  count: z.number().int(),
+  matches: z.number().int(),
+  tooLarge: z.boolean(),
+});
+
+const branchReview = branchSize.extend({
+  withPreparation: branchSize.optional(),
   prepared: z.int().nonnegative().optional(),
   changed: z.boolean().optional(),
   search: z.string().optional(),
   offset: z.int().nonnegative().optional(),
-  count: z.number().int(),
-  matches: z.number().int(),
-  tooLarge: z.boolean(),
   blockerCount: z.number().int(),
   rootBlocker: z.string().nullable(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -399,6 +403,7 @@ export async function readSitePageBranch(
     siteId: string;
     docId: string;
     path: string;
+    prepares: boolean;
     resume: boolean;
     search: string;
     offset: number;
@@ -417,7 +422,8 @@ export async function readSitePageBranch(
     return { error };
   }
 
-  const parsed = branchReview.parse(data);
+  const { withPreparation, ...parsed } = branchReview.parse(data);
+  const size = input.prepares ? withPreparation : undefined;
   const pictures = new Map<string, string>();
 
   const rows = parsed.rows.map(({ pictureBlocked, ...page }) => {
@@ -428,7 +434,7 @@ export async function readSitePageBranch(
     return page;
   });
 
-  return { review: { ...parsed, rows }, pictures };
+  return { review: { ...parsed, ...size, rows }, pictures };
 }
 
 export async function readBlockedPagePictures(

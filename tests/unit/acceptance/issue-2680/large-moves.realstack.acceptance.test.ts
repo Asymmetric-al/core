@@ -352,10 +352,15 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
     await withFixture(async (f, [one, two, db]) => {
       const root = await publishPage(db, f, "about");
       await seedChildren(db, f, 1001);
+      const review = await reviewBranch(db, f, root, "/work");
 
-      const { digest } = progress.parse(
-        await reviewBranch(db, f, root, "/work"),
-      );
+      expect(review).toMatchObject({
+        count: 1001,
+        tooLarge: true,
+        withPreparation: { count: 1001, tooLarge: false },
+      });
+
+      const { digest } = progress.parse(review);
 
       const other = {
         ...f,
@@ -566,8 +571,10 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await seedChildren(db, f, 2000);
       const review = await reviewBranch(db, f, root, "/work");
       expect(review).toMatchObject({
-        count: 2000,
-        tooLarge: false,
+        count: 1001,
+        matches: 1001,
+        tooLarge: true,
+        withPreparation: { count: 2000, matches: 2000, tooLarge: false },
         prepared: 0,
       });
       const { digest } = progress.parse(review);

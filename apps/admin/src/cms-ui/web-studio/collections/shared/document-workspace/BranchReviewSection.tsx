@@ -82,6 +82,7 @@ export async function fetchPageBranchReview({
     siteId,
     docId,
     offset: String(offset),
+    prepares: "1",
   });
 
   if (search === null) {
