@@ -44,7 +44,7 @@
 -- Recovery. A second run stops at ADD COLUMN column_clears (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.set_data_import_column_clear(uuid, uuid, uuid, integer, integer, integer, text, integer)') IS NOT NULL;
--- Down: rollback_20270357366813_al2575_clear_values.sql, only before the first Clear.
+-- Down: rollback_20270357366814_al2575_clear_values.sql, only before the first Clear.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

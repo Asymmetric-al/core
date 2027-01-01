@@ -188,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps the list of changed people when the step is taken back", async () => {
       const down = readFileSync(
-        "supabase/migrations/rollback_20270357366811_al2584_results.sql",
+        "supabase/migrations/rollback_20270357366812_al2584_results.sql",
         "utf-8",
       );
 

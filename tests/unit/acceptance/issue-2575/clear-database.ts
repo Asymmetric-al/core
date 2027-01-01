@@ -929,7 +929,7 @@ export function describeStoredClear(
     const { r, id, clear, confirm } = await open();
 
     const rollback = migrationBody(
-      "supabase/migrations/rollback_20270357366813_al2575_clear_values.sql",
+      "supabase/migrations/rollback_20270357366814_al2575_clear_values.sql",
     );
 
     const check = rollback.slice(
