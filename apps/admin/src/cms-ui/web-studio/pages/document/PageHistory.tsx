@@ -20,6 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 
+import { PageConflict } from "./PageConflict";
 import { runDetached } from "../../../../../lib/detached";
 import {
   loadDocument,
@@ -496,13 +497,37 @@ export function PageHistory() {
   );
 }
 
-export function MenuHistory({
-  id,
-  disabled,
-}: {
+type MenuStatus = {
   id: string;
-  disabled: boolean;
-}) {
+  conflict: boolean;
+  locked: boolean;
+  modified: boolean;
+  saving: boolean;
+};
+
+function menuAdvice({ conflict, locked, saving, modified }: MenuStatus) {
+  if (conflict) {
+    return "Compare your changes before reloading.";
+  }
+
+  if (saving) {
+    return "Wait for the save to finish before restoring a version.";
+  }
+
+  if (locked) {
+    return "Another editor is working on this menu. Take over editing before restoring a version.";
+  }
+
+  if (modified) {
+    return "Save your unsaved changes before restoring a version.";
+  }
+
+  return "Restoring a version creates a private draft. Visitors will still see the published menu.";
+}
+
+export function MenuHistory(status: MenuStatus) {
+  const { id, conflict, locked, saving, modified } = status;
+  const disabled = locked || modified || saving || conflict;
   const [version, setVersion] = useState<string>();
 
   return (
@@ -525,12 +550,23 @@ export function MenuHistory({
           <DialogTitle>
             {version ? "Compare versions" : "Menu history"}
           </DialogTitle>
-          <DialogDescription>
-            {disabled
-              ? "Finish editing and save your changes before restoring a version."
-              : "Restoring a version creates a private draft. Visitors will still see the published menu."}
-          </DialogDescription>
+          <DialogDescription>{menuAdvice(status)}</DialogDescription>
         </DialogHeader>
+        {conflict ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2">
+            <p>
+              A newer version of this menu was saved. Reload before restoring.
+            </p>
+            <PageConflict id={id} collection="navigation" />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => reloadWebStudioDocument()}
+            >
+              Reload
+            </Button>
+          </div>
+        ) : null}
         <History
           id={id}
           version={version}

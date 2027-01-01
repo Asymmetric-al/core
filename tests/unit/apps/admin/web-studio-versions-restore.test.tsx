@@ -943,6 +943,65 @@ function menuAnswers() {
       : null;
 }
 
+async function openMenuVersion() {
+  menuAnswers();
+  await openStudioEditor({ collection: "navigation" });
+  fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
+  await pass(100);
+
+  return within(screen.getByRole("dialog", { name: "Compare versions" }));
+}
+
+async function restoreMenu() {
+  fireEvent.click(
+    screen.getByRole("button", { name: "Restore as a new draft" }),
+  );
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await pass(300);
+}
+
+test("explains a newer save and offers recovery inside the menu comparison", async () => {
+  const dialog = await openMenuVersion();
+  network.answers.push(
+    failed(409, {
+      errors: [
+        { message: "Newer", data: { ...stale, collection: "navigation" } },
+      ],
+    }),
+  );
+  await restoreMenu();
+  expect(dialog.getByRole("alert").textContent).toContain("newer version");
+  expect(dialog.getByRole("button", { name: "Reload" })).toBeTruthy();
+  expect(dialog.queryByText(/Finish editing/)).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Compare changes" }));
+  await pass(100);
+  expect(screen.getByRole("dialog", { name: "Compare changes" })).toBeTruthy();
+});
+
+test.each(["another editor", "unsaved changes"])(
+  "explains why menu restore waits for %s",
+  async (reason) => {
+    menuAnswers();
+    await openStudioEditor({
+      collection: "navigation",
+      lockedBy: reason === "another editor" ? VERSION : undefined,
+    });
+
+    if (reason === "unsaved changes") {
+      type("label", "My menu");
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+    await pass(100);
+    expect(screen.getByRole("dialog").textContent?.toLowerCase()).toContain(
+      reason,
+    );
+  },
+);
+
 test("opens menu history, compares ordered links and restores through one checked save", async () => {
   menuAnswers();
   await openStudioEditor({ collection: "navigation" });

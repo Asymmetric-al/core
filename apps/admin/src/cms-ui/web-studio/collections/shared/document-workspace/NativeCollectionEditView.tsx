@@ -1193,13 +1193,17 @@ function NativeDocumentFormBridge({
             <MenuHistory
               key={documentId}
               id={documentId}
-              disabled={
+              conflict={loadedSave?.conflict?.code === "stale_document"}
+              locked={
+                isLockedByAnother ||
+                loadedSave?.conflict?.code === "editing_moved" ||
                 formDisabled ||
-                modified ||
+                Boolean(loadedSave?.takeoverFailed)
+              }
+              modified={modified}
+              saving={
                 processing ||
                 backgroundProcessing ||
-                isLockedByAnother ||
-                Boolean(loadedSave?.conflict) ||
                 (saveStatus?.inFlight.size ?? 0) > 0
               }
             />,
