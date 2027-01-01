@@ -159,8 +159,9 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       const child = await s.page(tenant, siteId, { parentPage: parent.id });
 
       await s.owner.query(
-        `insert into cms._pages_v(id,parent_id,version_tenant,version_site_id,version_slug,updated_at,latest)
-         select $2,parent_id,version_tenant,version_site_id,version_slug,updated_at - $3 * interval '1 second',true
+        `insert into cms._pages_v(id,parent_id,version_tenant,version_site_id,version_slug,version_created_at,updated_at,latest)
+         select $2,parent_id,version_tenant,version_site_id,version_slug,version_created_at - interval '1 second',
+                updated_at - $3 * interval '1 second',true
            from cms._pages_v where parent_id=$1 and latest`,
         [child.id, `${prefix}-${child.id.slice(-12)}`, seconds],
       );
@@ -169,6 +170,13 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
         s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
           siteId,
           pages: pageOrder([peer.id, parent.id]),
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+      await expect(
+        s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
+          siteId,
+          parentPage: parent.id,
+          pages: pageOrder([child.id]),
         }),
       ).resolves.toMatchObject({ status: 200 });
     },

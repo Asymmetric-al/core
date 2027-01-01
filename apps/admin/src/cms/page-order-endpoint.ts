@@ -79,29 +79,21 @@ export function createPageOrderEndpoint({
       const pages = await find(req, {
         collection: "pages",
         draft: true,
-        select: { site: true, parentPage: true },
+        select: { site: true },
         limit: 0,
         where: {
           and: [{ site: { equals: siteId } }, { id: { in: orderedPageIds } }],
         },
       });
 
-      const byId = new Map(pages.map((page) => [page.id.toLowerCase(), page]));
+      const siteByPage = new Map(
+        pages.map((page) => [
+          page.id.toLowerCase(),
+          idOf(page.site)?.toLowerCase(),
+        ]),
+      );
 
-      const allMatch = orderedPageIds.every((pageId) => {
-        const page = byId.get(pageId);
-
-        if (!page) {
-          return false;
-        }
-
-        const pageSite = idOf(page.site)?.toLowerCase() ?? null;
-        const pageParent = idOf(page.parentPage)?.toLowerCase() ?? null;
-
-        return pageSite === siteId && pageParent === parentPage;
-      });
-
-      if (!allMatch) {
+      if (orderedPageIds.some((pageId) => siteByPage.get(pageId) !== siteId)) {
         return orderConflict();
       }
 

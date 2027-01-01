@@ -127,15 +127,15 @@ describe("createPageOrderEndpoint", () => {
     expect(find).toHaveBeenCalledOnce();
   });
 
-  it("refuses pages that do not share the requested parent", async () => {
+  it("leaves the check of the requested parent to the locked write", async () => {
     const find = vi.fn(async () => [
       { id: CHILD_A, site: SITE_ID, parentPage: PARENT_ID },
       { id: CHILD_B, site: SITE_ID, parentPage: null },
     ]);
 
     const writeOrders = vi.fn<typeof writeSitePageOrders>(async () => ({
-      ok: true,
-      positions: {},
+      ok: false,
+      reason: "level_mismatch",
     }));
 
     const endpoint = createPageOrderEndpoint({ find, writeOrders });
@@ -151,7 +151,7 @@ describe("createPageOrderEndpoint", () => {
 
     const response = await endpoint.handler(req);
     expect(response.status).toBe(409);
-    expect(writeOrders).not.toHaveBeenCalled();
+    expect(writeOrders).toHaveBeenCalledOnce();
   });
 
   it("refuses pages belonging to another website even when the parent matches", async () => {
@@ -182,7 +182,7 @@ describe("createPageOrderEndpoint", () => {
       req,
       expect.objectContaining({
         collection: "pages",
-        select: { site: true, parentPage: true },
+        select: { site: true },
         where: {
           and: [
             { site: { equals: SITE_ID } },
