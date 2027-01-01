@@ -497,7 +497,7 @@
     },
     {
       "id": "RUN-024",
-      "place": "Sign-in, invitation and address-change mail that Core sends itself.",
+      "place": "Sign-in, invitation, address-change and account closure mail that Core sends itself.",
       "owner": "Identity",
       "disposition": "target_live_candidate",
       "closure": "open",
@@ -552,6 +552,11 @@
         {
           "file": "packages/api/src/auth/link-request.ts",
           "symbol": "issueAndSend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/identity/account-closure/connection.ts",
+          "symbol": "deliverClosureMail",
           "kinds": ["gateway"]
         },
         {

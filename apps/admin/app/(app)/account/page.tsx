@@ -1,5 +1,6 @@
 import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
 import { ChangePasswordForm } from "@asym/ui/components/auth/change-password-form";
+import { CloseAccount } from "@asym/ui/components/auth/close-account";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { SettingsCard } from "@asym/ui/components/settings";
 
@@ -27,6 +28,7 @@ export default function AccountPage() {
         >
           <ChangePasswordForm />
         </SettingsCard>
+        <CloseAccount />
       </div>
     </PageShell>
   );

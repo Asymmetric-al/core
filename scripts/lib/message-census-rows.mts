@@ -652,8 +652,12 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
   {
     id: "RUN-024",
     place:
-      "Sign-in, invitation and address-change mail that Core sends itself.",
+      "Sign-in, invitation, address-change and account closure mail that Core sends itself.",
     anchors: [
+      {
+        file: "packages/api/src/identity/account-closure/connection.ts",
+        symbol: "deliverClosureMail",
+      },
       {
         file: "packages/api/src/identity/auth-mail-store.ts",
         symbol: "deliverAuthMail",

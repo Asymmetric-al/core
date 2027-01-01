@@ -12,6 +12,8 @@ import type {
 } from "@asym/database/types";
 import { z } from "zod";
 
+import { identityService } from "./obligation-store";
+import { runIdentityWork } from "./obligations";
 import { ApiHttpError } from "../shared/http-errors";
 
 export class ProtectedLinksUnavailableError extends Error {
@@ -1325,4 +1327,134 @@ export async function takeSignInMail(
       p_address: address,
     }),
   ).success;
+}
+
+export interface ClosureOwner {
+  userId: string;
+  sessionId: string;
+}
+
+const closureOwnerArgs = ({ userId, sessionId }: ClosureOwner) => ({
+  p_user_id: userId,
+  p_session_id: sessionId,
+});
+
+const closureCodeSchema = z.discriminatedUnion("issued", [
+  z.object({ issued: z.literal(true), mailbox: z.string().min(1) }),
+  z.object({
+    issued: z.literal(false),
+    reason: z.enum(["closed", "no_session", "too_many"]),
+  }),
+]);
+
+export async function issueClosureCode(
+  owner: ClosureOwner,
+  codeDigest: Buffer,
+): Promise<z.infer<typeof closureCodeSchema>> {
+  const answer = closureCodeSchema.safeParse(
+    await callLinks("issue_closure_code", {
+      ...closureOwnerArgs(owner),
+      p_code_digest: bytea(codeDigest),
+    }),
+  );
+
+  if (!answer.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return answer.data;
+}
+
+export async function proveClosureCode(
+  owner: ClosureOwner,
+  codeDigest: Buffer,
+): Promise<boolean> {
+  const proved = z.boolean().safeParse(
+    await callLinks("prove_closure_code", {
+      ...closureOwnerArgs(owner),
+      p_code_digest: bytea(codeDigest),
+    }),
+  );
+
+  if (!proved.success) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return proved.data;
+}
+
+const closedAccountSchema = z.object({
+  outcome: z.enum(["closed", "already_closed"]),
+  gifts_stopping: z.int().nonnegative(),
+  gifts_to_stop: z.int().nonnegative(),
+  login_obligation_id: z.guid(),
+});
+
+export type CloseOutcome =
+  | { state: "closed"; stopsMonthlyGifts: boolean; obligationId: string }
+  | {
+      state:
+        | "last_administrator"
+        | "operator"
+        | "proof_required"
+        | "signed_out"
+        | "not_closed"
+        | "uncertain";
+    };
+
+const CLOSE_TRIES = 3;
+const LOST_TO_ANOTHER = new Set(["40001", "40P01", "55P03"]);
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
+const CLOSE_REFUSALS = new Map<
+  string,
+  Exclude<CloseOutcome["state"], "closed">
+>([
+  ["last_administrator", "last_administrator"],
+  ["FRESH_PROOF_REQUIRED", "proof_required"],
+  ["SESSION_EXPIRED", "signed_out"],
+  ["platform_operator_cannot_close", "operator"],
+]);
+
+export async function closeOwnAccount(
+  owner: ClosureOwner,
+  tries = CLOSE_TRIES,
+): Promise<CloseOutcome> {
+  const { data, error } = await linksClient().rpc(
+    "close_account",
+    closureOwnerArgs(owner),
+  );
+
+  if (error) {
+    if (LOST_TO_ANOTHER.has(error.code) && tries > 1) {
+      return await closeOwnAccount(owner, tries - 1);
+    }
+
+    const refusal =
+      CLOSE_REFUSALS.get(error.hint) ?? CLOSE_REFUSALS.get(error.message);
+
+    return {
+      state:
+        refusal ?? (SQLSTATE.test(error.code) ? "not_closed" : "uncertain"),
+    };
+  }
+
+  const closed = closedAccountSchema.safeParse(data);
+
+  return closed.success
+    ? {
+        state: "closed",
+        stopsMonthlyGifts:
+          closed.data.gifts_stopping + closed.data.gifts_to_stop > 0,
+        obligationId: closed.data.login_obligation_id,
+      }
+    : { state: "uncertain" };
+}
+
+export async function finishAccountClosure(
+  obligationId: string,
+): Promise<void> {
+  await runIdentityWork(
+    identityService(linksClient(), z.guid().parse(obligationId)),
+  );
 }

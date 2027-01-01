@@ -709,6 +709,12 @@ describe.skipIf(!ADMIN_URL)(
           id: membership,
           tenant_id: a.tenant,
           kind: "membership",
+          purpose: "auth_account_closure",
+        },
+        {
+          id: membership,
+          tenant_id: a.tenant,
+          kind: "membership",
           purpose: "auth_address_change_current",
         },
         {
