@@ -79,7 +79,7 @@ export const SERVICE_COMMANDS = {
   }),
   lockEditorDeparture: command({
     purpose: "Order editor departures",
-    collection: "payload-kv",
+    collection: "payload-locked-documents, payload-kv",
     scope: "Signed-in editor and visible document",
     effect: "write",
     input: editorInput,

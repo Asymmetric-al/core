@@ -1466,6 +1466,14 @@ const leaseSchema = z.object({
   until: z.number(),
 });
 
+async function lockEditingRows(db: WriteSession["db"], document: LockedDraft) {
+  await db.execute(sql`
+    select l.id from cms.payload_locked_documents l
+    join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
+    where ${document.collection === "pages" ? sql`d.pages_id` : sql`d.navigation_id`}=${document.id}
+    order by l.id for update of l`);
+}
+
 export async function lockEditorDeparture(
   req: PayloadRequest,
   document: EditedDocument,
@@ -1506,7 +1514,9 @@ export async function lockEditorDeparture(
     (collection === "pages" || collection === "navigation")
   ) {
     const { db } = await saveTransaction(req);
-    const lease = leaseKey({ collection, id: String(id) });
+    const target = { collection, id: String(id) } as const;
+    await lockEditingRows(db, target);
+    const lease = leaseKey(target);
 
     const { rows } = await db.execute(
       sql`select data from cms.payload_kv where key=${lease} for update`,
@@ -1622,7 +1632,7 @@ async function activeLease(db: WriteSession["db"], document: LockedDraft) {
     left join cms.payload_kv k on k.key=${leaseKey(document)}
     where ${document.collection === "pages" ? sql`d.pages_id` : sql`d.navigation_id`}=${document.id}
       and l.updated_at > clock_timestamp()-make_interval(secs=>${budgetLimit("save.editLockSeconds")})
-    limit 2 for update of l`);
+    limit 2`);
 
   if (result.rows.length > 1) {
     throw new APIError("Editing changed. Reload before continuing.", 409);
@@ -1652,8 +1662,9 @@ export async function transferEditorLease(
 ) {
   const actor = readEditingActor(req);
   const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
-  const savedAt = await lockNewestSave(req, document.collection, document.id);
   const { db } = await saveTransaction(req);
+  await lockEditingRows(db, document);
+  const savedAt = await lockNewestSave(req, document.collection, document.id);
   const current = await activeLease(db, document);
 
   if (

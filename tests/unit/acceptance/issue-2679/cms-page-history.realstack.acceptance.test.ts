@@ -128,6 +128,98 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     });
   }
 
+  it("orders an autosave and a takeover when the save has already claimed the lock", async () => {
+    const { id } = await s.page(tenant, site);
+    const tab = randomUUID();
+    const { saved } = await latest(id);
+    await enterPage(ana, id, tab);
+
+    const lock = readRowId(
+      (
+        await s.admin.query(
+          "select parent_id as id from cms.payload_locked_documents_rels where pages_id=$1",
+          [id],
+        )
+      ).rows[0],
+    );
+
+    const trigger = `pause_${id.replaceAll("-", "")}`;
+
+    await s.admin
+      .query(`create function cms.${trigger}() returns trigger language plpgsql as $$
+      begin perform pg_advisory_xact_lock(hashtext('${id}')); return old; end; $$;
+      create trigger ${trigger} after delete on cms.payload_locked_documents for each row
+      when (old.id='${lock}') execute function cms.${trigger}()`);
+
+    const waitForBlock = async (depth: number) => {
+      const deadline = Date.now() + 5000;
+
+      while (Date.now() < deadline) {
+        const { rows } = await s.admin.query(
+          `with recursive waiting(pid,depth) as (
+          select pg_backend_pid(),0 union all
+          select a.pid,w.depth+1 from pg_stat_activity a join waiting w on w.pid=any(pg_blocking_pids(a.pid))
+          where w.depth<$1) select 1 from waiting where depth=$1`,
+          [depth],
+        );
+
+        if (rows.length) {
+          return;
+        }
+
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      }
+
+      throw new Error("The editor did not reach the lock");
+    };
+
+    await s.admin.query("select pg_advisory_lock(hashtext($1))", [id]);
+
+    try {
+      const writing = s.restAs(
+        ana,
+        "PATCH",
+        `/web-studio/api/pages/${id}?draft=true&autosave=true`,
+        { title: "From Ana" },
+        {
+          headers: {
+            [loaded]: saved.toISOString(),
+            [saveKey]: randomUUID(),
+            [editorCall]: `${tab}:2`,
+          },
+        },
+      );
+
+      await waitForBlock(1);
+
+      const taking = s.restAs(
+        ben,
+        "PATCH",
+        `/web-studio/api/payload-locked-documents/${lock}`,
+        {},
+        {
+          headers: {
+            [editorCall]: `${randomUUID()}:2`,
+            [loaded]: saved.toISOString(),
+            [generationHeader]: "0",
+          },
+        },
+      );
+
+      await waitForBlock(2);
+      await s.admin.query("select pg_advisory_unlock(hashtext($1))", [id]);
+      const answers = await Promise.all([writing, taking]);
+
+      expect(answers.map(({ status }) => status)).toEqual([200, 409]);
+      await expect(latest(id)).resolves.toMatchObject({ title: "From Ana" });
+    } finally {
+      await s.admin.query("select pg_advisory_unlock_all()");
+      await s.admin.query(`drop function cms.${trigger}() cascade`);
+    }
+  });
+
   it("shows a second tab who holds the page after a first autosave", async () => {
     const { id } = await s.page(tenant, site);
     const tab = randomUUID();
