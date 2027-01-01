@@ -597,6 +597,7 @@ export type PageStructureListProps = {
   pages: readonly SitePageSummary[];
   positions: ReadonlyMap<string, number>;
   revealPageId?: string;
+  onSearchChange?: () => void;
   reordering?: boolean;
   expandedOverride?: ReadonlySet<string>;
   onExpandedChange?: (next: Set<string>) => void;
@@ -621,6 +622,7 @@ export function PageStructureList({
   pages,
   positions,
   revealPageId,
+  onSearchChange,
   reordering = false,
   expandedOverride,
   onExpandedChange,
@@ -677,6 +679,7 @@ export function PageStructureList({
   }, [announce, searchStatus]);
 
   function changeQuery(value: string) {
+    onSearchChange?.();
     setQuery(value);
     setSearchExpanded(null);
     setSearchPages(new Map());
@@ -706,7 +709,7 @@ export function PageStructureList({
       setSearchPages(new Map([...searchPages, ...location.levelPageEntries]));
       setSearchExpanded(new Set([...expanded, ...location.ancestorIds]));
     } else {
-      changeQuery("");
+      setQuery("");
     }
   }
 
@@ -841,6 +844,7 @@ export function PageStructureWorkspace() {
     | null
   >(null);
 
+  const searchRevision = useRef(0);
   const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
   const loadErrorRef = useRef<HTMLDivElement>(null);
   const reorderErrorRef = useRef<HTMLDivElement>(null);
@@ -987,6 +991,32 @@ export function PageStructureWorkspace() {
     sitePages.isFetching,
   ]);
 
+  function cancelReveal() {
+    searchRevision.current += 1;
+    setPendingFocus(null);
+  }
+
+  function openBranch(roots: readonly PageTreeNode[], pageId: string) {
+    const located = locateNodeInTree(roots, pageId);
+
+    if (!located) {
+      return false;
+    }
+
+    setExpanded(
+      (current) =>
+        new Set([
+          ...(current ?? defaultExpandedIds(roots)),
+          ...located.ancestorIds,
+        ]),
+    );
+    setLevelPages(
+      (current) => new Map([...current, ...located.levelPageEntries]),
+    );
+
+    return true;
+  }
+
   async function handleReorder(
     parentId: string | null,
     siblingIds: readonly string[],
@@ -1003,6 +1033,7 @@ export function PageStructureWorkspace() {
       return;
     }
 
+    const revision = searchRevision.current;
     const refusedFrom = actionTriggers.current.get(page.id) ?? null;
     setReordering(true);
     setReorderError(null);
@@ -1047,6 +1078,11 @@ export function PageStructureWorkspace() {
 
         if (response.status === 409) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
+
+          if (revision !== searchRevision.current) {
+            return;
+          }
+
           setPendingFocus({
             pageId: page.id,
             siteId: activeSiteId,
@@ -1057,18 +1093,23 @@ export function PageStructureWorkspace() {
         return;
       }
 
-      await siteOrders.refetch();
-      setLevelPages((current) =>
-        new Map(current).set(
-          parentId ?? "__root__",
-          Math.floor(nextOrder.indexOf(page.id) / LEVEL_PAGE_SIZE),
-        ),
+      const refreshed = await siteOrders.refetch();
+
+      const roots = buildPageTree(
+        sitePages.data ?? EMPTY_PAGES,
+        refreshed.data ?? EMPTY_POSITIONS,
       );
+
       announceAction(
         direction === "up" || direction === "down"
           ? `“${page.title}” moved ${direction}.`
           : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`,
       );
+
+      if (!openBranch(roots, page.id) || revision !== searchRevision.current) {
+        return;
+      }
+
       setPendingFocus({
         pageId: page.id,
         expectedParent: page.parentPage?.trim().toLowerCase() ?? null,
@@ -1099,40 +1140,12 @@ export function PageStructureWorkspace() {
       siteOrders.data ?? EMPTY_POSITIONS,
     );
 
-    const located = locateNodeInTree(freshRoots, result.page.id);
-
-    if (!located) {
+    if (!openBranch(freshRoots, result.page.id)) {
       setPendingFocus(null);
       requestAnimationFrame(() => {
         moveNoticeRef.current?.focus();
       });
-
-      return;
     }
-
-    if (located.ancestorIds.length > 0) {
-      setExpanded((current) => {
-        const next = current
-          ? new Set(current)
-          : defaultExpandedIds(freshRoots);
-
-        for (const ancestorId of located.ancestorIds) {
-          next.add(ancestorId);
-        }
-
-        return next;
-      });
-    }
-
-    setLevelPages((current) => {
-      const next = new Map(current);
-
-      for (const [levelKey, pageIndex] of located.levelPageEntries) {
-        next.set(levelKey, pageIndex);
-      }
-
-      return next;
-    });
   }
 
   if (sites.isPending) {
@@ -1218,6 +1231,7 @@ export function PageStructureWorkspace() {
               value={activeSiteId}
               onValueChange={(value) => {
                 if (value) {
+                  cancelReveal();
                   setChosenSiteId(value);
                   setExpanded(null);
                   setLevelPages(new Map());
@@ -1282,6 +1296,7 @@ export function PageStructureWorkspace() {
           key={activeSiteId}
           pages={sitePages.data ?? EMPTY_PAGES}
           positions={siteOrders.data ?? EMPTY_POSITIONS}
+          onSearchChange={cancelReveal}
           revealPageId={
             pendingFocus && "expectedParent" in pendingFocus
               ? pendingFocus.pageId

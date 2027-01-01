@@ -594,6 +594,105 @@ describe("PageStructureWorkspace", () => {
     return within(await screen.findByRole("menu"));
   }
 
+  async function reorderUnderTeam() {
+    const post = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<boolean>();
+    let orderReads = 0;
+
+    const pages = [
+      ...PAGES,
+      ...["South", "North"].map((title) => ({
+        ...TEAM_PAGE,
+        id: title.toLowerCase(),
+        title,
+        slug: title.toLowerCase(),
+        parentPage: TEAM_PAGE.id,
+      })),
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({ sites: [{ id: "main", label: "Main" }] });
+      }
+
+      if (url.includes("/pages?")) {
+        return Response.json({ docs: pages, hasNextPage: false });
+      }
+
+      if (url.includes("/page-orders?")) {
+        orderReads += 1;
+
+        return Response.json({
+          docs: pages.map(({ id }, position) => ({
+            id,
+            page: id,
+            position: orderReads === 1 ? position : pages.length - position,
+          })),
+          hasNextPage: false,
+        });
+      }
+
+      if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+        started.resolve(true);
+
+        return await post.promise;
+      }
+
+      return Response.json({ states: {}, paths: {}, visibility: {} });
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    await renderWorkspace(client);
+    const search = await screen.findByRole("searchbox");
+
+    expect(screen.queryByText("North")).toBeNull();
+    fireEvent.change(search, { target: { value: "north" } });
+    const menu = await openActions("North");
+    fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    await started.promise;
+
+    return {
+      search,
+      finish: async () => {
+        post.resolve(Response.json({ positions: {} }));
+        await waitFor(() => {
+          expect(orderReads).toBe(2);
+          expect(client.isFetching()).toBe(0);
+        });
+      },
+    };
+  }
+
+  it("keeps search text and focus after clearing during a reorder under a collapsed parent", async () => {
+    const { search, finish } = await reorderUnderTeam();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await finish();
+
+    for (const value of ["d", "do", "donate"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByDisplayValue(value)).toBe(search);
+    }
+
+    expect(document.activeElement).toBe(search);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await expect(screen.findByText("North")).resolves.toBeTruthy();
+  });
+
+  it("keeps search text and focus when a new query is typed while saving an order", async () => {
+    const { search, finish } = await reorderUnderTeam();
+    search.focus();
+    fireEvent.change(search, { target: { value: "who" } });
+    await finish();
+    await expect(screen.findByText("Who we are")).resolves.toBeTruthy();
+    expect(screen.getByDisplayValue("who")).toBe(search);
+    expect(document.activeElement).toBe(search);
+  });
+
   async function renderWithPageReload() {
     const reload = Promise.withResolvers<Response>();
     let reads = 0;
