@@ -13,6 +13,7 @@ import {
   LOCKED_DOCUMENTS_SLUG,
   withOrganizationLocks,
 } from "../../../../apps/admin/src/cms/document-locks";
+import { editingAnswer } from "../../../../apps/admin/src/cms/editor-calls";
 import { SERVICE_COMMANDS } from "../../../../apps/admin/src/cms/ports/service-commands";
 import { serviceContext } from "../../../../apps/admin/src/cms/ports/service-context";
 import { ensureSitePresentation } from "../../../../apps/admin/src/cms/site-presentation-step";
@@ -584,6 +585,97 @@ async function save() {
   });
 }
 
+async function takeover() {
+  const { id } = await s.page(tenant, site);
+  const holder = await s.person(tenant);
+  const key = `studio-lease:pages:${id}`;
+  const address = "/web-studio/api/web-studio/editing";
+  const headers = { "x-asym-web-studio-editor-call": `${randomUUID()}:1` };
+
+  await s.payload.db.create({
+    collection: LOCKED_DOCUMENTS_SLUG,
+    data: {
+      document: { relationTo: "pages", value: id },
+      user: { relationTo: "principal-links", value: holder.id },
+    },
+    req: await s.reqFor(holder),
+  });
+
+  const ask = async (who: Person) =>
+    await s.restAs(
+      who,
+      "GET",
+      `${address}?collection=pages&id=${id}`,
+      undefined,
+      { headers },
+    );
+
+  const shown = editingAnswer.parse((await ask(editor)).json);
+  expect(shown).toMatchObject({ holder: holder.id, state: "another" });
+
+  const take = async (who: Person) =>
+    await s.restAs(
+      who,
+      "POST",
+      address,
+      {
+        collection: "pages",
+        id,
+        generation: shown.generation,
+        holder: shown.holder,
+        savedAt: shown.savedAt,
+      },
+      { headers },
+    );
+
+  const state = async () => ({
+    drafts: await rows(
+      "select id, autosave from cms._pages_v where parent_id=$1 order by id",
+      id,
+    ),
+    events: await rows(
+      "select cause from cms.page_checkpoints where page_id=$1 order by cause",
+      id,
+    ),
+    leases: await rows(
+      "select data->>'actor' as actor from cms.payload_kv where key=$1",
+      key,
+    ),
+    locks: await rows(
+      `select u.principal_links_id as holder from cms.payload_locked_documents_rels d
+       join cms.payload_locked_documents_rels u on u.parent_id=d.parent_id and u.path='user'
+       where d.pages_id=$1`,
+      id,
+    ),
+  });
+
+  const before = await state();
+  expect(before.locks).toEqual([{ holder: holder.id }]);
+
+  for (const person of [outsider, revoked]) {
+    expect(hidden).toContain((await ask(person)).status);
+    expect(hidden).toContain((await take(person)).status);
+  }
+
+  await interrupt(
+    `insert on cms.payload_kv for each row when (new.key='${key}')`,
+    async () => {
+      expect((await take(editor)).status).toBeGreaterThanOrEqual(500);
+    },
+  );
+  await expect(state()).resolves.toEqual(before);
+  await expect(take(editor)).resolves.toMatchObject({ status: 200 });
+  const after = await state();
+  expect(after).toMatchObject({
+    events: [{ cause: "taken_over" }],
+    leases: [{ actor: editor.id }],
+    locks: [{ holder: editor.id }],
+  });
+  await expect(take(editor)).resolves.toMatchObject({ status: 409 });
+  await expect(state()).resolves.toEqual(after);
+  await s.admin.query("delete from cms.payload_kv where key=$1", [key]);
+}
+
 async function conflict() {
   const { id, url, current } = await rollingDraft();
 
@@ -1047,6 +1139,19 @@ const matrix: Proof[] = [
         title:
           "hides a used key from another person, another command and revoked access, and scopes it to an organization",
         proves: "receipt scope and revoked access",
+      },
+    ],
+  },
+  {
+    name: "A takeover keeps the draft and moves the lock and the turn together",
+    reads: ["readEditing"],
+    writes: ["takeOverEditing"],
+    exercise: takeover,
+    evidence: [
+      {
+        file: "cms-editing",
+        title: "answers only for a document on the editor's website",
+        proves: "foreign website and organization",
       },
     ],
   },

@@ -21,6 +21,10 @@ import {
   webStudioFoldersReadEndpoint,
 } from "./src/cms/folders/endpoints";
 import { keepDocumentLocksInOrganization } from "./src/cms/document-locks";
+import {
+  webStudioEditingReadEndpoint,
+  webStudioTakeoverEndpoint,
+} from "./src/cms/editing-endpoint";
 import { keepActivityOnWebsite } from "./src/cms/website-preferences";
 import { keepListsWithinBudget } from "./src/cms/list-preferences";
 import {
@@ -176,6 +180,8 @@ export default buildConfig({
     webStudioFoldersCommandEndpoint,
     pageHistoryEndpoint,
     menuHistoryEndpoint,
+    webStudioEditingReadEndpoint,
+    webStudioTakeoverEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered

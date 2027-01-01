@@ -448,6 +448,32 @@ export const SERVICE_COMMANDS = {
     expiry: transaction,
     callers: ["document-locks"],
   }),
+  readEditing: command({
+    purpose: "Say who is editing a document",
+    collection:
+      "pages, navigation, media, forms, payload-locked-documents, payload-kv, principal-links",
+    scope: "One document the editing actor can read",
+    effect: "read",
+    input: "One document of four kinds.",
+    expectedState: "The editor can read the document.",
+    repeat: "Read only",
+    retry: retryRead,
+    expiry: request,
+    callers: ["editing-endpoint"],
+  }),
+  takeOverEditing: command({
+    purpose: "Keep the draft and hand editing to this tab",
+    collection:
+      "pages, navigation, media, forms, page_checkpoints, menu_checkpoints, payload-kv, payload-locked-documents",
+    scope: "Editing actor and one document on the selected Site",
+    effect: "write",
+    input: "One document and the editor, generation and saved time shown.",
+    expectedState: "The editor, generation and saved time still match.",
+    repeat: "A second request finds another generation and is refused.",
+    retry: "Read who is editing again, then decide.",
+    expiry: transaction,
+    callers: ["editing-endpoint"],
+  }),
   checkEditorLease: command({
     purpose: "Fence a displaced editor and keep the active editing lock",
     collection: "payload-kv, payload-locked-documents",

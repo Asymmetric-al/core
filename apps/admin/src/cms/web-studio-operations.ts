@@ -246,6 +246,18 @@ export const WEB_STUDIO_OPERATIONS = [
   ),
   operation(
     "GET",
+    "/web-studio/editing",
+    "payload-locked-documents",
+    "Show who is editing",
+  ),
+  operation(
+    "POST",
+    "/web-studio/editing",
+    "payload-locked-documents",
+    "Take over editing",
+  ),
+  operation(
+    "GET",
     "/web-studio/sites",
     "site-presentations",
     "List available Sites",
