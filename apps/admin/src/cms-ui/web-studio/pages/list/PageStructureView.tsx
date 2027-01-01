@@ -1081,7 +1081,7 @@ export function PageStructureWorkspace() {
             sitePages.refetch(),
             siteOrders.refetch(),
           ]),
-    landing: () => structureRef.current,
+    landing: () => null,
     resetKey: activeSiteId,
   });
 

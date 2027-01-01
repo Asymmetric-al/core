@@ -280,6 +280,35 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
+  function waitForFocusFrames() {
+    return new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => resolve());
+      });
+    });
+  }
+
+  it("leaves the keyboard alone after a person blurs the retry button", async () => {
+    const recovered = Promise.withResolvers<Response>();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockReturnValueOnce(recovered.promise);
+
+    await renderWorkspace(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    );
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    retry.blur();
+    recovered.resolve(Response.json({ sites: [] }));
+    await screen.findByText(
+      "This organization has no website in Web Studio yet.",
+    );
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("hands the website retry to the structure when the website list recovers", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json({}, { status: 503 }))
@@ -713,14 +742,6 @@ describe("PageStructureWorkspace", () => {
     expect(screen.getByText("24 remaining")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getAllByRole("link")[0]);
   });
-
-  function waitForFocusFrames() {
-    return new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => resolve());
-      });
-    });
-  }
 
   async function reorderUnderTeam(holdRead = false) {
     const reading = Promise.withResolvers<boolean>();
@@ -1559,12 +1580,14 @@ describe("PageStructureWorkspace", () => {
 
       target.focus();
 
-      if (kind === "position") {
-        void pending.client.refetchQueries({ queryKey: SITE_PAGES_QUERY_KEY });
-        await pending.reading;
-      }
+      const reading =
+        kind === "position"
+          ? pending.client.refetchQueries({ queryKey: SITE_PAGES_QUERY_KEY })
+          : Promise.resolve();
 
+      await pending.reading;
       pending.reload.resolve(Response.json({}, { status: 500 }));
+      await reading;
       await screen.findByText("Couldn’t load the page structure.");
       const error = within(pending.container).getByRole("alert");
       await waitForFocusFrames();
