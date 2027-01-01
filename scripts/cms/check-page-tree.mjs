@@ -128,7 +128,7 @@ function routeIndex(rows) {
 
     if (row.kind === "draft") {
       route.drafts.add(row.page);
-    } else if (reservesAddress(row)) {
+    } else if (row.path !== "/" && reservesAddress(row)) {
       route.history.add(row.page);
     }
 
@@ -217,6 +217,10 @@ function routeDisposition(row, routes, existingPages) {
 
   if (reservedPath(row.path)) {
     return invalid("reserved or source-owned route");
+  }
+
+  if (past && row.path === "/") {
+    return unassigned("past home pages do not reserve this address");
   }
 
   if (past && !reservesAddress(row)) {

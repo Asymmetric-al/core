@@ -477,3 +477,50 @@ test("blocks a draft at a disputed address unless it is the live owner", () => {
       .exitCode,
   ).toBe(0);
 });
+
+test("only current pages compete for home, even if several pages used to be home", () => {
+  const home = { ...draft, path: "/" };
+  const former = { ...home, kind: "release", page: rival, source: "former" };
+
+  const claims = [
+    home,
+    former,
+    { ...former, page: other, source: "deleted" },
+    { ...draft, page: rival, source: rival, path: "/welcome" },
+    { ...home, kind: "literal", source: "link", page: null },
+  ];
+
+  const report = reconcilePageTree(
+    { ...inventory, pages: 2, total: claims.length, claims },
+    [
+      {
+        tenant,
+        site,
+        locale: "en",
+        path: "/",
+        page,
+        retired: false,
+        source: "legacy",
+      },
+    ],
+  );
+
+  expect(report.exitCode).toBe(0);
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({ source: "link", disposition: "mapped", page }),
+  );
+  expect(report.unassigned).toContainEqual(
+    expect.objectContaining({ source: "former" }),
+  );
+
+  const competing = [home, { ...home, page: rival, source: rival }, former];
+
+  expect(
+    reconcilePageTree({
+      ...inventory,
+      pages: 2,
+      total: competing.length,
+      claims: competing,
+    }).blocking,
+  ).toHaveLength(2);
+});
