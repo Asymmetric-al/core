@@ -813,9 +813,14 @@ const studioButton = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
 
 async function publishDraft(page: Page) {
-  await studioButton(page, "Publish").press("Enter");
+  const trigger = studioButton(page, "Publish");
+  await expect(trigger).toBeEnabled();
+  await trigger.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Publish page" });
   await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+
+  const confirm = studioButton(dialog, "Publish now");
+  await expect(confirm).toBeEnabled();
 
   const published = page.waitForResponse(
     (r) =>
@@ -823,7 +828,7 @@ async function publishDraft(page: Page) {
       r.url().endsWith("/web-studio/publish"),
   );
 
-  await studioButton(dialog, "Publish now").press("Enter");
+  await confirm.press("Enter");
   const response = await published;
   expect(response.status(), await response.text()).toBe(200);
   await expect(dialog).toBeHidden();
@@ -3072,4 +3077,133 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await deleteDocument(page, adminBaseURL, "pages", id);
     }
   });
+
+  if (!process.env.CI) {
+    test("an editor recovers an acknowledged draft in another browser and restores a private version without changing the public page @manual", async ({
+      page,
+      browser,
+      playwright,
+      launchOptions,
+      channel,
+      headless,
+    }) => {
+      const stamp = Date.now();
+      const first = `Original ${stamp}`;
+      const live = `Published ${stamp}`;
+      const privateTitle = `Private ${stamp}`;
+      const offline = `Offline ${stamp}`;
+      const title = (tab: Page) => tab.getByRole("textbox", { name: /^Title/ });
+
+      const session = await playwright.chromium.launch({
+        ...launchOptions,
+        channel,
+        headless,
+      });
+
+      const save = async (tab: Page, id: string, value: string) => {
+        const reply = tab.waitForResponse((r) => isSaveOf(r.request(), id));
+        await title(tab).fill(value);
+        await expect(
+          tab.getByRole("button", { name: /^Save Draft$/i }),
+        ).toBeEnabled();
+        await title(tab).press("ControlOrMeta+s");
+        const response = await reply;
+        expect(response.status(), await response.text()).toBe(200);
+        await expect(
+          tab.getByRole("button", { name: /^Save Draft$/i }),
+        ).toBeDisabled();
+        await expect(title(tab)).toHaveValue(value);
+      };
+
+      const create = async () => {
+        try {
+          const editor = await session.newPage();
+          await signInToStudio(editor);
+          const id = await createDraftPage(editor, adminBaseURL, first);
+
+          const prepared = await editor.request.patch(
+            `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+            {
+              headers: {
+                ...(await writeHeaders(editor, adminBaseURL)),
+                ...NO_IDLE_CONNECTION,
+              },
+              data: { title: live },
+            },
+          );
+
+          expect(prepared.status(), await prepared.text()).toBe(200);
+          await editor.goto(pageEditor(id));
+          await expect(title(editor)).toHaveValue(live);
+          await publishDraft(editor);
+          await save(editor, id, privateTitle);
+
+          return id;
+        } finally {
+          await session.close();
+        }
+      };
+
+      const id = await create();
+      const visitor = await browser.newPage();
+
+      const checkLive = async () => {
+        const answer = await visitor.goto(`${publicOrigin}/original-${stamp}`);
+        expect(answer?.status()).toBe(200);
+        await expect(visitor.getByRole("heading", { level: 1 })).toHaveText(
+          live,
+        );
+      };
+
+      try {
+        await checkLive();
+        await signInToStudio(page, `/web-studio/collections/pages/${id}`);
+        await expect(title(page)).toHaveValue(privateTitle);
+        await page.goto(`${pageEditor(id)}/versions`);
+        await page
+          .getByRole("link", { name: new RegExp(`^Compare ${first},`) })
+          .press("Enter");
+
+        const version = (heading: string) =>
+          page
+            .locator("section")
+            .filter({
+              has: page.getByRole("heading", { name: heading, exact: true }),
+            })
+            .last();
+
+        await expect(version("Selected version")).toContainText(first);
+        await expect(version("Current draft")).toContainText(privateTitle);
+        await studioButton(page, "Restore as a new draft").press("Enter");
+        await studioButton(page.getByRole("dialog"), "Confirm").press("Enter");
+        await expect(page).toHaveURL(pageEditor(id));
+        await expect(title(page)).toHaveValue(first);
+        await checkLive();
+        await expect(
+          page.locator('[data-lexical-editor="true"]').first(),
+        ).toBeVisible();
+        await page.context().setOffline(true);
+
+        try {
+          await title(page).fill(offline);
+          await title(page).press("ControlOrMeta+s");
+          await expect(editorBadge(page)).toHaveText("Save unconfirmed");
+          await expect(title(page)).toHaveValue(offline);
+        } finally {
+          await page.context().setOffline(false);
+        }
+
+        await expect(page.locator('[data-ui-sdk-announcer=""]')).toHaveText(
+          "Your changes are saved.",
+        );
+        await page.reload();
+        await expect(title(page)).toHaveValue(offline);
+        await checkLive();
+      } finally {
+        await visitor.close();
+        await withdrawPublishedPage(page, pageEditor(id), true);
+        await deleteDocument(page, adminBaseURL, "pages", id);
+      }
+    });
+  }
 });
