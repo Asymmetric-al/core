@@ -367,6 +367,50 @@ Route files under `apps/admin/app/api/**/*.ts` must be **thin re-exports** to `@
 
 ## 11. Common failures
 
+### Why can’t I publish this picture?
+
+Open the picture in **Media** and check **Where this picture may be shown** for the
+page’s website. You can also open the questions while choosing a picture.
+
+- **Needs review**. Check the source and who or what someone could recognise. A
+  publisher must confirm the answers for this website. If the answers changed
+  while you were working, cancel and review the latest answers.
+- **Blocked**. Choose another picture if permission ended, the file is unavailable
+  or someone needs protection. The last day includes the whole day in UTC.
+  Web Studio cannot check consent yet. Keep identifying details and consent
+  documents out of the library.
+- **Allowed**. The same answer covers every placement on this website. After a
+  break in permission, publish each affected page again. A page that moves with
+  the page above it counts as published again.
+
+An old live page can keep an unanswered picture until the next publish. Staff
+can still edit its text. When somebody saves answers without confirming them, the
+page leaves the picture out until a publisher confirms. It then comes back
+without a new publish only if nothing but that confirmation was ever missing. If
+an answer was ever uncertain or needed consent, the last day passed or permission
+was withdrawn, publish the page again.
+
+Withdrawing permission stops new picture requests on this website, including
+checks for a saved copy. It leaves the file and the other websites alone. Use
+**Contain image** for an urgent restriction across websites. A copy someone
+already downloaded cannot be recalled. If Web Studio says that it couldn’t
+confirm the withdrawal, the picture may still be public: try again until the
+picture says **Blocked**.
+
+The picture’s description and caption stay on every page that uses it. If they
+name somebody, change them and publish the page again, or withdraw the page.
+
+A draft can keep a picture it already has. A picture that comes back into a draft
+counts as new, so it has to be allowed first:
+
+- **Undo removal** of a section pauses automatic saving and marks the picture.
+  Answer its questions, choose another picture or remove the section again.
+- Restoring an older version says only that there was a problem. Open that
+  version, answer the questions for its pictures in **Media** and restore it
+  again.
+
+### Other failures
+
 | Symptom                                                   | Likely cause                                                                                                                                      |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PAYLOAD_SECRET must be configured`                       | Set secret or `NODE_ENV=test` for importmap                                                                                                       |
@@ -385,8 +429,10 @@ in the same organization. Before retrying a menu creation, **check Menus
 first** if the original attempt was at least 30 days ago or if the app
 rolled back to a release from 28 December 2026 or earlier. Those releases
 have no save receipts. Without the original receipt or support for checking it,
-retrying can create a second menu. If you find the menu, open it instead
-of submitting the form again.
+a retry can’t bring back the first answer. A release that knows main and footer
+menus refuses a second one of the same kind, so open the menu that is there
+instead of submitting the form again. An older release can save a second menu,
+so there the check in Menus is the only protection.
 
 For a recent save on a version that supports receipts, check the connection
 and choose **Try again**. Web Studio checks the original request first.
@@ -416,6 +462,31 @@ receipts is still undecided.
 **28 December 2026 · #1347.** Receipt keys include the language (English,
 `en`, only). The general page kind called `general_page` in the issue is
 stored as `standard`. The page address is its slug.
+
+### Where does my menu appear?
+
+Each website has a Main menu at the top and a Footer menu at the bottom.
+Existing menus are main menus. Open the existing menu to change it. Publish
+each menu separately, or choose one to publish with a page. Publishing one
+leaves the other in place. A group holds up to eight links. One link at the
+top of the main menu can appear as a button. The footer shows its columns in
+the saved order: each group is a column, and links next to each other share one.
+
+On a saved page, **Where visitors find this page** compares the menus that
+visitors see with the drafts on this website. **Show in the menu** takes you
+to an existing link. **Add to a menu** opens the menu with a new link. Save
+the menu to keep the change. Renaming the page leaves the menu label alone.
+Choose **Use the page’s title** to copy the latest title.
+
+Use the arrows to move an item, or move a link into or out of a group. When
+removing a group, choose whether to keep its links. **Undo removal** brings
+the group back. Save before publishing.
+
+When you take down a page or change it to Shared by link, visitors stop
+seeing links to it in either menu. A group disappears when it has no links
+left. Publishing the page as Listed brings the links back. Choose a page
+directly so its link follows the page when its address changes. If the page
+was deleted, choose a new destination or remove that link before publishing.
 
 ### Did my page get published?
 

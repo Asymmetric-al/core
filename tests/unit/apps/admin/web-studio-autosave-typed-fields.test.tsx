@@ -443,6 +443,19 @@ describe("FR-143: sections and rows changed while a save was on its way", () => 
     });
   }
 
+  it("focuses Undo for each consecutive section removal without replacing the live region", async () => {
+    await openWithUndo();
+    const status = screen.getByRole("status", { name: "Section changes" });
+
+    for (const rowIndex of [1, 0]) {
+      changeRows((form) => form.removeFieldRow({ path: "layout", rowIndex }));
+      const undo = screen.getByRole("button", { name: "Undo removal" });
+      expect(document.activeElement).toBe(undo);
+      expect(status.isConnected).toBe(true);
+      undo.blur();
+    }
+  });
+
   it("ends the undo offer after a reorder", async () => {
     await openWithUndo();
     changeRows((form) => form.removeFieldRow({ path: "layout", rowIndex: 1 }));

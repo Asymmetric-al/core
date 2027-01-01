@@ -100,6 +100,7 @@ import { usePublishedPageURL } from "./use-published-page-url";
 import { isSaveCheckedCollection } from "../../../../../cms/stale-document";
 import { buildWebStudioAuthenticatedPreviewPath } from "../../../adapters/preview-url";
 import { mediaAddress } from "../../../media/media-upload";
+import { MENU_PLACEMENTS_QUERY_KEY } from "../../../navigation/document/menu-placements";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
 import { useOpenCreate } from "../../../shell/web-studio-document-create";
@@ -142,7 +143,9 @@ function warnPreferenceDev(context: string, cause: unknown) {
 }
 
 export type NativeCollectionEditViewProps = DocumentViewClientProps & {
+  documentPanel?: ReactNode;
   documentActions?: ReactNode;
+  documentSummary?: ReactNode;
   hideMediaPreview?: boolean;
   studioCollection: WebStudioCollectionSlug;
 };
@@ -1037,7 +1040,7 @@ function NativeDocumentFormBridge({
     currentUpdatedAt: updatedAt,
     currentVersionId: openVersionId,
     documentId,
-    documentIsLocked: isLockedByAnother,
+    documentIsLocked: documentId !== null && isLockedByAnother,
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),
@@ -1123,6 +1126,11 @@ function NativeDocumentFormBridge({
                       queryKey: PAGE_PUBLICATION_QUERY_KEY,
                     }),
                   );
+                  runDetached(
+                    queryClient.invalidateQueries({
+                      queryKey: MENU_PLACEMENTS_QUERY_KEY,
+                    }),
+                  );
                 }
 
                 runDetached(releaseHead.refetch());
@@ -1170,7 +1178,9 @@ function NativeDocumentFormBridge({
 }
 
 function NativeCollectionEditor({
+  documentPanel,
   documentActions,
+  documentSummary,
   hideMediaPreview,
   studioCollection,
   ...props
@@ -1386,6 +1396,7 @@ function NativeCollectionEditor({
             </Alert>
           ) : null}
 
+          {documentSummary}
           <NativeDocumentWorkspaceSettingsDialog
             open={settingsOpen}
             onOpenChange={handleSettingsOpenChange}
@@ -1448,6 +1459,7 @@ function NativeCollectionEditor({
                 UnpublishButton={<NoPayloadPublishButton />}
               />
               <DocumentPageData textRef={documentTextRef} />
+              {documentPanel}
             </div>
             {workspace.inspectorOpen ? (
               <NativeCollectionInspector

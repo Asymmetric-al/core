@@ -11024,6 +11024,17 @@
         "public": "---",
         "export": "---"
       },
+      "menu_purpose": {
+        "type": "text",
+        "nullable": false,
+        "default": "'primary'::text",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "path": {
         "type": "text",
         "nullable": true,

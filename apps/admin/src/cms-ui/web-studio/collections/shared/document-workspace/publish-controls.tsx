@@ -459,6 +459,10 @@ function ScopedPublishControls({
     };
   }, [publishNotice, scope]);
 
+  const focusPublishError = useCallback((node: HTMLDivElement | null) => {
+    node?.focus();
+  }, []);
+
   const focusRetry = useCallback(
     (button: HTMLButtonElement | null) => {
       if (uncertain && !busy) {
@@ -1054,7 +1058,11 @@ function ScopedPublishControls({
             </p>
             {retryNotice}
             {error ? (
-              <Alert variant="destructive">
+              <Alert
+                variant="destructive"
+                tabIndex={-1}
+                ref={focusPublishError}
+              >
                 <AlertTitle>Publishing could not finish</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>

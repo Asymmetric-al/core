@@ -21,6 +21,7 @@ const OTHER_SITE = "7b2e4d3f-1e5c-4d9b-8f80-2c3d4e5f6071";
 const form = vi.hoisted(() => ({
   setValue: vi.fn<(value: unknown) => void>(),
   value: "" as string | undefined,
+  document: { collectionSlug: "pages", id: "page" },
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2671: The Site field reads one value from Payload's document form. Mounting that form would need Payload's server functions and a live document.
@@ -30,6 +31,7 @@ vi.mock(
     ...(await importOriginal<
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
+    useDocumentInfo: () => form.document,
     useConfig: () => ({
       config: { routes: { api: "/web-studio/api" }, serverURL: "" },
     }),
@@ -44,6 +46,7 @@ vi.mock(
 );
 
 afterEach(() => {
+  form.document = { collectionSlug: "pages", id: "page" };
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -91,6 +94,21 @@ const sites =
     Response.json({ sites: list });
 
 describe("the Site of a page or menu in its document form", () => {
+  it("shows the saved website of a menu without offering to move it to a different website", async () => {
+    form.document = { collectionSlug: "navigation", id: "menu" };
+
+    const { view } = renderField(
+      SITE,
+      sites({ id: SITE, label: "Site 1" }, { id: OTHER_SITE, label: "Site 2" }),
+    );
+
+    await waitFor(() => {
+      expect(view.container.textContent).toContain("Site 1");
+    });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(form.setValue).not.toHaveBeenCalled();
+  });
+
   it("shows nothing when the organization has one Site, and leaves the stored Site alone", async () => {
     const { view, fetchMock, settled } = renderField(
       SITE,

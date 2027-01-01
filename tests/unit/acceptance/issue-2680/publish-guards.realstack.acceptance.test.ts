@@ -1,3 +1,4 @@
+import { confirmPicture } from "./picture-fixture";
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -446,6 +447,16 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, $2, $3, $4)`,
           [id.TA, asset, owner.ministry, owner.user],
         );
+      }
+
+      if (!owner && !carePurpose) {
+        const confirmed = await attempt(
+          "authenticated",
+          confirmPicture(id.TA, site, asset),
+          publisher,
+        );
+
+        expect(confirmed.ok, confirmed.message).toBe(true);
       }
 
       return asset;

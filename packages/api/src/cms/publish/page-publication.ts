@@ -111,13 +111,15 @@ export async function readReleaseStandings(
       { length: Math.ceil(ids.length / RELEASES_PER_READ) },
       async (_, index) => {
         const answer = standingAnswer.safeParse(
-          await client.rpc("web_studio_release_standing", {
-            p_tenant_id: input.tenantId,
-            p_release_ids: ids.slice(
-              index * RELEASES_PER_READ,
-              (index + 1) * RELEASES_PER_READ,
-            ),
-          }),
+          await client
+            .rpc("web_studio_release_standing", {
+              p_tenant_id: input.tenantId,
+              p_release_ids: ids.slice(
+                index * RELEASES_PER_READ,
+                (index + 1) * RELEASES_PER_READ,
+              ),
+            })
+            .setHeader("x-asym-live-fund-links", "1"),
         );
 
         for (const row of answer.success ? answer.data.data : []) {

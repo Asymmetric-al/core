@@ -24,12 +24,14 @@ import {
 import type { CmsStack } from "../issue-2679/cms-harness";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
+import { claimSql } from "../issue-2676/site-fixture";
 import {
   readColumn,
   readOptionalColumn,
   readRequiredRow,
   readRow,
   readRowId,
+  readRows,
   readText,
 } from "../../../fixtures/pg-results";
 
@@ -80,16 +82,49 @@ vi.mock("@supabase/ssr", () => ({
 
       return {
         ...client,
-        rpc: async (...args: Parameters<typeof rpc>) => {
-          const answer = await rpc(...args);
+        auth: {
+          ...client.auth,
+          getUser: async () => ({ data: { user: null } }),
+        },
+        rpc: (name: string, params?: unknown) => {
+          if (name === "admit_public_request_v2") {
+            return {
+              setHeader: (key: string, value: string) => ({
+                abortSignal: async () => {
+                  const { data, error } = await rpc(name, params, {
+                    [key.toLowerCase()]: value,
+                  });
 
-          if (args[0] === "request_site_publish" && afterIntent) {
-            const hook = afterIntent;
-            afterIntent = null;
-            await hook();
+                  return {
+                    error,
+                    data: Array.isArray(data)
+                      ? readRows(data).map((row) => ({
+                          ...row,
+                          generation: Number(row.generation),
+                        }))
+                      : null,
+                  };
+                },
+              }),
+            };
           }
 
-          return answer;
+          if (name === "web_studio_release_standing") {
+            return {
+              setHeader: (key: string, value: string) =>
+                rpc(name, params, { [key.toLowerCase()]: value }),
+            };
+          }
+
+          return rpc(name, params).then(async (answer) => {
+            if (name === "request_site_publish" && afterIntent) {
+              const hook = afterIntent;
+              afterIntent = null;
+              await hook();
+            }
+
+            return answer;
+          });
         },
       };
     },
@@ -848,6 +883,304 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       });
     });
 
+    it("AL-1356: a page that moves together with its menu takes the links to its own addresses along each time, and links to Home stay", async () => {
+      const siteId = randomUUID();
+      const host = `${siteId}.example.org`;
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Moving Site', false, 'active')",
+        [siteId, A],
+      );
+      await s.admin.query(claimSql({ host, tenant: A, site: siteId }));
+      await s.site(A, siteId);
+
+      const publish = async (
+        page: { id: string },
+        choice: JsonBodyObject = {},
+      ) => {
+        const { rows } = await s.admin.query<{ id: string; saved: Date }>(
+          "select id, version_updated_at as saved from cms._pages_v where parent_id = $1 and latest",
+          [page.id],
+        );
+
+        const { id, saved } = readRequiredRow(rows[0]);
+
+        const response = await callPublish({
+          siteId,
+          page: {
+            docId: page.id,
+            versionId: id,
+            versionUpdatedAt: saved.toISOString(),
+          },
+          reach: "listed",
+          ...choice,
+        });
+
+        expect(response.status).toBe(200);
+
+        return readRow(await response.json());
+      };
+
+      const publishPage = async (title: string, data: JsonBodyObject = {}) => {
+        const page = await s.page(A, siteId, {
+          title,
+          slug: title.toLowerCase(),
+          ...data,
+        });
+
+        const receipt = await publish(page);
+
+        return { id: page.id, releaseId: readText(receipt.pageReleaseId) };
+      };
+
+      await publishPage("Home");
+      const camp = await publishPage("Camp");
+      const team = await publishPage("Team", { parentPage: camp.id });
+
+      const menu = await s.navigation(A, siteId, [
+        { label: "Home", href: `https://${host}/` },
+        { label: "Camp", href: `https://${host}/camp?from=menu#dates` },
+        { label: "Team", href: `https://${host}/camp/team` },
+      ]);
+
+      const { webStudioPageBranchEndpoint } =
+        await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+      const layout = [
+        {
+          blockType: "call-to-action",
+          headline: "Map",
+          buttonLabel: "Open",
+          buttonHref: "/camp#map",
+        },
+      ];
+
+      let live: JsonBodyObject = {
+        pageReleaseId: camp.releaseId,
+        navigationReleaseId: null,
+      };
+
+      for (const slug of ["summer", "winter"]) {
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id: camp.id,
+          data: { slug, layout },
+        });
+
+        const review = await webStudioPageBranchEndpoint.handler(
+          await publishRequest(
+            new Request(
+              `https://admin.example.org/web-studio/api/web-studio/page-branch?siteId=${siteId}&docId=${camp.id}`,
+              { headers: { cookie: "sb-test-user=pub-a" } },
+            ),
+          ),
+        );
+
+        const moved = await publish(camp, {
+          requestKey: randomUUID(),
+          expected: live,
+          navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+          branchDigest: readText(readColumn(await review.json(), "digest")),
+        });
+
+        live = {
+          pageReleaseId: readText(moved.pageReleaseId),
+          navigationReleaseId: readText(moved.navigationReleaseId),
+        };
+
+        const stored = await s.admin.query(
+          `select page.body#>>'{blocks,0,buttonHref}' as button,
+                  (select jsonb_agg(jsonb_build_array(link->>'href', link->>'pageId') order by place)
+                     from jsonb_array_elements(menu.body->'items') with ordinality as items(link, place)) as links,
+                  (select jsonb_agg(link->>'href' order by place)
+                     from public.read_public_site($3) as site
+                    cross join lateral jsonb_array_elements(site.navigation->'items') with ordinality as items(link, place)) as shown
+             from public.site_releases as page, public.site_releases as menu
+            where page.id = $1 and menu.id = $2`,
+          [live.pageReleaseId, live.navigationReleaseId, host],
+        );
+
+        expect(stored.rows).toEqual([
+          {
+            button: `/${slug}#map`,
+            links: [
+              [`https://${host}/`, null],
+              [`https://${host}/${slug}?from=menu#dates`, camp.id],
+              [expect.stringMatching(/\/team$/), team.id],
+            ],
+            shown: [
+              `https://${host}/`,
+              `https://${host}/${slug}?from=menu#dates`,
+              `https://${host}/${slug}/team`,
+            ],
+          },
+        ]);
+      }
+    });
+
+    it("AL-1356: a menu and the page's own text follow a page that becomes Home, and another page's text keeps the address that leads there again later", async () => {
+      const siteId = randomUUID();
+      const host = `${siteId}.example.org`;
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Home Site', false, 'active')",
+        [siteId, A],
+      );
+      await s.admin.query(claimSql({ host, tenant: A, site: siteId }));
+      await s.site(A, siteId);
+
+      const layoutWithLink = (buttonHref: string) => [
+        {
+          blockType: "call-to-action",
+          headline: "Camp",
+          buttonLabel: "Dates",
+          buttonHref,
+        },
+      ];
+
+      const camp = await s.page(A, siteId, {
+        title: "Camp",
+        slug: "camp",
+        layout: layoutWithLink("/camp?from=self#dates"),
+      });
+
+      const menu = await s.navigation(A, siteId, [
+        { label: "Camp", href: `https://${host}/camp?from=menu` },
+      ]);
+
+      const publishAt = async (
+        page: { id: string },
+        slug: string,
+        choice: JsonBodyObject = {},
+      ) => {
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id: page.id,
+          data: { slug },
+        });
+
+        const { rows } = await s.admin.query<{ id: string; saved: Date }>(
+          "select id, version_updated_at as saved from cms._pages_v where parent_id = $1 and latest",
+          [page.id],
+        );
+
+        const { id, saved } = readRequiredRow(rows[0]);
+
+        const response = await callPublish({
+          siteId,
+          page: {
+            docId: page.id,
+            versionId: id,
+            versionUpdatedAt: saved.toISOString(),
+          },
+          reach: "listed",
+          ...choice,
+        });
+
+        expect(response.status, await response.clone().text()).toBe(200);
+      };
+
+      const shown = async () =>
+        (
+          await s.admin.query<{ href: string }>(
+            "select navigation #>> '{items,0,href}' as href from public.read_public_site($1)",
+            [host],
+          )
+        ).rows;
+
+      await publishAt(camp, "camp");
+      await publishAt(camp, "winter");
+      await publishAt(camp, "home", {
+        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+      });
+      await expect(shown()).resolves.toEqual([
+        { href: `https://${host}/?from=menu` },
+      ]);
+
+      const own = await s.admin.query(
+        `select r.body #>> '{blocks,0,buttonHref}' as button
+           from public.site_release_heads as h
+           join public.site_releases as r on r.id = h.release_id
+          where h.site_id = $1 and h.doc_id = $2`,
+        [siteId, camp.id],
+      );
+
+      expect(own.rows).toEqual([{ button: "/?from=self#dates" }]);
+
+      const alone = await callPublish({
+        siteId,
+        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+        reach: "listed",
+      });
+
+      expect(alone.status, await alone.clone().text()).toBe(200);
+      await expect(shown()).resolves.toEqual([
+        { href: `https://${host}/?from=menu` },
+      ]);
+
+      const { webStudioHeadsEndpoint } =
+        await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+      const checked = await webStudioHeadsEndpoint.handler(
+        await publishRequest(
+          new Request(
+            `https://admin.example.org/web-studio/api/web-studio/heads?docKind=navigation&docId=${menu.id}&siteId=${siteId}`,
+            { headers: { cookie: "sb-test-user=pub-a" } },
+          ),
+        ),
+      );
+
+      await expect(checked.json()).resolves.toMatchObject({
+        missingPagePaths: [],
+      });
+
+      const visit = await s.page(A, siteId, {
+        title: "Visit",
+        layout: layoutWithLink("/camp?day=one#dates"),
+      });
+
+      await publishAt(visit, "visit", {
+        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+      });
+
+      const { rows: stored } = await s.admin.query(
+        `select r.body #> '{items,0}' as link, r.body #>> '{blocks,0,buttonHref}' as button
+           from public.site_release_heads as h
+           join public.site_releases as r on r.id = h.release_id
+          where h.site_id = $1 and h.doc_id = any($2::uuid[])
+          order by h.doc_kind`,
+        [siteId, [menu.id, visit.id]],
+      );
+
+      expect(stored).toEqual([
+        {
+          link: {
+            label: "Camp",
+            href: `https://${host}/?from=menu`,
+            openInNewTab: false,
+            pageId: camp.id,
+          },
+          button: null,
+        },
+        { link: null, button: "/camp?day=one#dates" },
+      ]);
+
+      await publishAt(camp, "summer");
+      await publishAt(await s.page(A, siteId, { title: "Welcome" }), "home");
+      await expect(shown()).resolves.toEqual([
+        { href: `https://${host}/summer?from=menu` },
+      ]);
+
+      const redirect = await s.admin.query(
+        "select path from public.read_public_old_address($1, '/camp')",
+        [host],
+      );
+
+      expect(redirect.rows).toEqual([{ path: "/summer" }]);
+    });
+
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
       const siteId = randomUUID();
       await s.admin.query(
@@ -979,16 +1312,24 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
 
       expect(readColumn(navRelease.rows[0], "body")).toMatchObject({
-        items: [{ label: "About Us", href: `/${aboutSlug}` }],
+        items: [
+          { label: "About Us", href: `/${aboutSlug}`, pageId: aboutPage.id },
+        ],
       });
 
-      const navDraftTarget = await s.navigation(A, siteB1, [
-        {
-          label: "Unpublished Item",
-          page: draftOnlyPage.id,
-          openInNewTab: false,
+      const navDraftTarget = await s.service.serviceUpdate(s.payload, {
+        collection: "navigation",
+        id: navLiveTarget.id,
+        data: {
+          items: [
+            {
+              label: "Unpublished Item",
+              page: draftOnlyPage.id,
+              openInNewTab: false,
+            },
+          ],
         },
-      ]);
+      });
 
       const pubNavDraft = await callPublish({
         siteId: siteB1,
