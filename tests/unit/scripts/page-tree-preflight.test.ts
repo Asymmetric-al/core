@@ -347,3 +347,87 @@ test.each([false, true])(
     );
   },
 );
+
+test("resolves giving buttons and existing nested screens without accepting unknown destinations", () => {
+  const link = { ...draft, kind: "literal", page: null, path: "/give" };
+  const project = { family: "project", label: "Give", fundId: rival };
+
+  const claims = [
+    draft,
+    { ...link, source: "project", cta: project },
+    {
+      ...link,
+      source: "worker",
+      path: "/give/",
+      cta: { family: "missionary", label: "Give", missionaryId: other },
+    },
+    { ...link, source: "account", path: "/donor-dashboard/history?from=page" },
+    { ...link, source: "password", path: "/forgot-password/reset" },
+  ];
+
+  const report = reconcilePageTree({
+    ...inventory,
+    claims,
+    total: claims.length,
+  });
+
+  expect(report.exitCode).toBe(0);
+  expect(report.totals.screen).toBe(4);
+  expect(JSON.stringify(report)).not.toContain(rival);
+
+  const broken = [
+    { ...link, source: "plain" },
+    { ...link, source: "other label", cta: { ...project, label: "Visit" } },
+    { ...link, source: "no fund", cta: { ...project, fundId: null } },
+    { ...link, source: "unknown", path: "/donor-dashboard/nowhere" },
+    { ...link, source: "missing", path: "/nowhere" },
+  ];
+
+  const blocked = reconcilePageTree({
+    ...inventory,
+    claims: [...claims, ...broken],
+    total: claims.length + broken.length,
+  });
+
+  expect(blocked.exitCode).toBe(1);
+  expect(blocked.blocking).toHaveLength(broken.length);
+});
+
+test("lists a home fragment without a home page and maps it once the home page exists", () => {
+  const link = {
+    ...draft,
+    kind: "literal",
+    page: null,
+    path: "/#support-our-ministry",
+    source: "starter",
+  };
+
+  const report = reconcilePageTree({
+    ...inventory,
+    claims: [draft, link],
+    total: 2,
+  });
+
+  expect(report.exitCode).toBe(0);
+  expect(report.unassigned).toEqual([
+    expect.objectContaining({
+      source: "starter",
+      reason: "visitors get a not-found page because there is no home page",
+    }),
+  ]);
+
+  const home = { ...draft, path: "/" };
+
+  expect(
+    reconcilePageTree({ ...inventory, claims: [home, link], total: 2 }).claims,
+  ).toContainEqual(
+    expect.objectContaining({ source: "starter", disposition: "mapped", page }),
+  );
+  expect(
+    reconcilePageTree({
+      ...inventory,
+      claims: [draft, { ...link, path: "/" }],
+      total: 2,
+    }).exitCode,
+  ).toBe(1);
+});

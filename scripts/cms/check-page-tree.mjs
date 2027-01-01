@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 
+import { DONOR_CODE_ROUTE_PATHS } from "../../apps/donor/lib/code-route-paths.ts";
 import { budgetLimit } from "../../packages/lib/cms/capacity-profile.ts";
 import {
   DONOR_ROOT_STATIC_FILES,
@@ -8,6 +9,7 @@ import {
   hasReservedPagePrefix,
   isPublicSiteScreen,
   isReservedPublicPageSlug,
+  resolvePublicCmsCtaHref,
   sanitizePublicCmsHref,
 } from "../../packages/lib/cms/public-page.ts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
@@ -36,6 +38,14 @@ const inventorySchema = z.object({
       path: z.string().nullable(),
       live: z.boolean(),
       archived: z.boolean().default(false),
+      cta: z
+        .object({
+          label: z.string().nullish(),
+          family: z.string().nullish(),
+          missionaryId: z.string().trim().pipe(z.guid()).nullish().catch(null),
+          fundId: z.string().trim().pipe(z.guid()).nullish().catch(null),
+        })
+        .nullish(),
       known: z.boolean(),
       issue: z.string().nullable(),
     }),
@@ -213,6 +223,26 @@ function routeDisposition(row, routes, existingPages) {
   return classifyRoute(row, routes.get(key(row, row.path)));
 }
 
+function referenceHref(row) {
+  if (row.kind === "legacy") {
+    return row.path;
+  }
+
+  if (!row.cta) {
+    return sanitizePublicCmsHref(row.path);
+  }
+
+  const { family, label, missionaryId, fundId } = row.cta;
+
+  return resolvePublicCmsCtaHref({
+    rawHref: row.path,
+    pageType: family === "missionary" ? "missionary_giving" : family,
+    label,
+    missionaryId,
+    fundId,
+  });
+}
+
 function referenceDisposition(row, pages, targets) {
   if (!row.known || row.locale !== "en" || row.issue) {
     return quarantine(row.issue ?? "unknown site or locale");
@@ -220,8 +250,7 @@ function referenceDisposition(row, pages, targets) {
 
   const unresolved = row.archived && !row.live ? unassigned : quarantine;
 
-  const href =
-    row.kind === "legacy" ? row.path : sanitizePublicCmsHref(row.path);
+  const href = referenceHref(row);
 
   const path = row.kind === "legacy" ? href : href?.split(/[?#]/u)[0];
 
@@ -267,12 +296,22 @@ function referenceDisposition(row, pages, targets) {
       return { disposition: "external", reason: "external website" };
     }
 
-    if (reserved.includes(path) || isPublicSiteScreen(path)) {
+    if (
+      reserved.includes(path) ||
+      isPublicSiteScreen(path) ||
+      DONOR_CODE_ROUTE_PATHS.includes(path.replace(/\/$/u, ""))
+    ) {
       return { disposition: "screen", reason: "site destination" };
     }
   }
 
   const owner = targets.get(key(row, path));
+
+  if (!owner && !row.page && row.kind !== "legacy" && href?.startsWith("/#")) {
+    return unassigned(
+      "visitors get a not-found page because there is no home page",
+    );
+  }
 
   if (!owner || row.retired || (row.page && row.page !== owner)) {
     return unresolved("unresolved or conflicting destination");

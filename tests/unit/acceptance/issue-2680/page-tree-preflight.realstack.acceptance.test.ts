@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { expect, test } from "vitest";
 import { z } from "zod";
 
+import { STARTER_SEEDS } from "../../../../apps/admin/src/cms/starters/catalog";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
   admissionIds,
@@ -111,6 +112,37 @@ test.skipIf(!ADMIN_URL)(
         );
       }
 
+      for (const starter of STARTER_SEEDS.filter(
+        ({ family }) => family === "project" || family === "missionary",
+      )) {
+        const page = randomUUID();
+        const layout = JSON.stringify(starter.layout());
+
+        const missionary =
+          starter.family === "missionary" ? randomUUID() : null;
+
+        const fund = starter.family === "project" ? randomUUID() : null;
+
+        const values = [
+          page,
+          tenant,
+          site,
+          starter.family,
+          layout,
+          missionary,
+          fund,
+        ];
+
+        await db.query(
+          "insert into cms.pages(id,tenant,site_id,title,slug,family,layout,missionary_id,fund_id,_status) values($1,$2,$3,'Page',$4::text,$4::text::cms.enum_pages_family,$5,$6,$7,'draft')",
+          values,
+        );
+        await db.query(
+          "insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_slug,version_family,version_layout,version_missionary_id,version_fund_id,latest) values ($1,$2,$3,$4::text,$4::text::cms.enum__pages_v_version_family,$5,$6,$7,true)",
+          values,
+        );
+      }
+
       await db.query(
         "insert into cms.navigation(id,tenant,site_id,label) values ($1,$2,$3,'Main')",
         [menu, tenant, site],
@@ -198,6 +230,17 @@ test.skipIf(!ADMIN_URL)(
           report.totals.fragment +
           report.totals.screen,
       ).toBe(report.totals.total);
+
+      const giving = claims.filter(
+        (row) => row.kind === "literal" && row.path === "/give",
+      );
+
+      expect(giving.filter((row) => row.disposition === "screen")).toHaveLength(
+        8,
+      );
+      expect(report.blocking).not.toContainEqual(
+        expect.objectContaining({ site, path: "/give" }),
+      );
 
       const drafts = claims.filter(
         (row) => row.kind === "draft" && row.path === "/common",

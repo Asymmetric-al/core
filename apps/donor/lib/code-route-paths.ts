@@ -1,0 +1,26 @@
+export const ACCOUNT_ADDRESS_PATH = "/forgot-password/address";
+
+export const DONOR_CODE_ROUTE_PATHS = [
+  "/auth/claim",
+  "/auth/monthly-gifts",
+  "/checkout",
+  "/cookies",
+  "/donor-dashboard",
+  "/donor-dashboard/feed",
+  "/donor-dashboard/history",
+  "/donor-dashboard/pledges",
+  "/donor-dashboard/settings",
+  "/donor-dashboard/wallet",
+  "/forgot-password",
+  ACCOUNT_ADDRESS_PATH,
+  "/forgot-password/callback",
+  "/forgot-password/reset",
+  "/help/about",
+  "/help/not-found",
+  "/help/site-not-found",
+  "/login",
+  "/no-access",
+  "/privacy",
+  "/register",
+  "/terms",
+] as const;
