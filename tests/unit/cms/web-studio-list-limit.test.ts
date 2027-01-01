@@ -103,6 +103,21 @@ describe("a Web Studio list", () => {
     expect(asked).toBe(0);
   });
 
+  it.each([
+    "limit=0&where[or][1][and][0][id][in]=7,8",
+    "limit=0&where[and][0][or][2][id][in][]=7",
+    "pagination=false&where[or][0][id][in]=7&where[or][1][title][exists]=true",
+  ])("refuses an unbounded alternative before reading %s", async (query) => {
+    for (const { asked, response } of [
+      await get(`pages?${query}`),
+      await post("pages", query, OVERRIDE),
+    ]) {
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual(REFUSAL);
+      expect(asked).toBe(0);
+    }
+  });
+
   it("answers Payload's own lookup of names, which asks for 250 rows by ID, and changes only that number", async () => {
     const ids = Array.from({ length: 250 }, () => randomUUID());
 
@@ -140,8 +155,7 @@ describe("a Web Studio list", () => {
     `limit=${MOST + 1}&where[id][in]=7,8`,
     "limit=0&where[id][in][0]=7&where[id][in][1]=8",
     "pagination=false&where[and][0][id][in][0]=7",
-    "limit=0&where[or][1][and][0][id][in]=7,8",
-    "limit=0&where[and][0][or][2][id][in][]=7",
+    "limit=0&where[and][1][and][0][id][in][]=7,8",
   ])(
     "answers a read by ID that asks for too many rows with as many as one list may show, also when sent as a POST: %s",
     async (query) => {

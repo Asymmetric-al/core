@@ -231,7 +231,7 @@ function isBoundedList(address: string): boolean {
   );
 }
 
-const ID_FILTER = /^where(?:\[(?:and|or)\]\[\d+\])*\[id\]\[in\](?:\[\d*\])?$/;
+const ID_FILTER = /^where(?:\[and\]\[\d+\])*\[id\]\[in\](?:\[\d*\])?$/;
 
 function lowerReadById(address: string): string | null {
   const url = new URL(address);
