@@ -18,6 +18,8 @@ import { z } from "zod";
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { waitForHydratedControl } from "./helpers/auth-mail";
 import { releaseOrigin } from "./helpers/public-release";
+import type { JsonBodyObject } from "../../apps/admin/lib/value-guards";
+import { budgetLimit } from "../../packages/lib/cms/capacity-profile";
 import { localLogin } from "./helpers/cms-local-login";
 import { pairedMenuJourney } from "./helpers/cms-menu-release";
 import {
@@ -3206,4 +3208,107 @@ test.describe("@cms-local strict local CMS happy path", () => {
       }
     });
   }
+
+  test("a publisher repairs a refused page in the editor and a visitor reads the corrected text", async ({
+    page,
+    browser,
+  }) => {
+    await signInToStudio(page);
+    const stamp = Date.now();
+    const words = `Supplies for the school ${stamp}`;
+    const id = await createDraftPage(page, adminBaseURL, `Supplies ${stamp}`);
+    const visitor = await browser.newPage();
+    const base = { direction: "ltr", format: "", indent: 0, version: 1 };
+
+    let node: JsonBodyObject = {
+      type: "text",
+      text: words,
+      detail: 0,
+      format: 0,
+      mode: "normal",
+      style: "",
+      version: 1,
+    };
+
+    const levels = Math.floor(budgetLimit("page.textDepth") / 2);
+
+    for (let level = 0; level < levels; level += 1) {
+      const item = { ...base, type: "listitem", value: 1, children: [node] };
+      node = {
+        ...base,
+        type: "list",
+        listType: "bullet",
+        tag: "ul",
+        start: 1,
+        children: [item],
+      };
+    }
+
+    let published = false;
+
+    try {
+      const draft = await page.request.patch(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+        {
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: {
+            content: { root: { ...base, type: "root", children: [node] } },
+            legacyContentFallback: true,
+          },
+        },
+      );
+
+      expect(draft.status(), await draft.text()).toBe(200);
+      await page.goto(pageEditor(id));
+      await studioButton(page, "Publish").press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+
+      const failed = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().endsWith("/web-studio/publish"),
+      );
+
+      await studioButton(dialog, "Publish now").press("Enter");
+      expect((await failed).status()).toBe(400);
+      await expect(
+        page
+          .getByText(
+            "The body text has too many lists inside each other to publish. Move some of them out a level.",
+            { exact: true },
+          )
+          .first(),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      const address = `${publicOrigin}/supplies-${stamp}`;
+      expect((await visitor.goto(address))?.status()).toBe(404);
+      const editor = page.getByRole("textbox", { name: "Body text" });
+      await expect(editor.getByRole("list")).toHaveCount(levels);
+      await editor.focus();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.press("Control+Shift+Home");
+      await expect
+        .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+        .toBe(words);
+      await page.keyboard.press("ArrowLeft");
+      const saved = page.waitForResponse((r) => isSaveOf(r.request(), id));
+      await page.keyboard.press("Backspace");
+      await expect(editor.getByRole("list")).toHaveCount(levels - 1);
+      expect((await saved).status()).toBe(200);
+      await expect(editorBadge(page)).toHaveText("Autosaved draft");
+      await publishDraft(page);
+      published = true;
+      expect((await visitor.goto(address))?.status()).toBe(200);
+      await expect(visitor.getByRole("article")).toContainText(words);
+    } finally {
+      await visitor.close();
+      await withdrawPublishedPage(page, pageEditor(id), published);
+      await deleteDocument(page, adminBaseURL, "pages", id);
+    }
+  });
 });
