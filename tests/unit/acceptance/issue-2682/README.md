@@ -42,3 +42,44 @@ TENANT_GUARD_IT_ADMIN_DATABASE_URL=postgresql://… bunx vitest run tests/unit/a
 ```
 
 In CI the job `migrate-program-6` runs every file of this folder.
+
+## One gift through every surface
+
+The stories above use the database. One journey uses the product itself: it
+follows the same gift through the public website, the donor portal, Mission
+Control and the missionary workspace. It builds and starts the apps and answers
+for Stripe, Turnstile, Resend and DocRaptor on this machine. A request to any
+other outside address is refused.
+
+- The journey: [one-gift.journey.ts](../../../e2e/one-gift.journey.ts). Each
+  step goes on with the gift of the step before it, so they run in order.
+- The page holds one block of every type in the public block registry, and the
+  journey checks what each block shows. A type without a block fails the
+  `one-gift-page` unit test.
+- The second organization has a gift, a receipt, a missionary and a giver of its
+  own. Its people see their own gift in Mission Control, the workspace and the
+  portal, and none of ours. Its website does not hold our page. Its giver's
+  portal account is put in the database; only our giver claims one by mail.
+- An anonymous giver is not in the missionary's list of partners. The gift is on
+  the missionary's home page without a name.
+- After the refund, the portal and Mission Control both download the second
+  receipt, and it says $70.00. The first file is still stored with its own
+  bytes. DocRaptor is simulated: the file holds the print job, not a real PDF.
+- The revoked person is staff only. The journey shows that Mission Control, its
+  API and the data API refuse them. It does not show the end of a missionary's
+  or a giver's access.
+- The missionary is restricted by the security level alone, without "do not
+  publish".
+- Run it against a local Supabase stack that you can throw away. It leaves its
+  organizations there, because a posted gift cannot be deleted:
+  `node scripts/e2e/run-one-gift.mjs`.
+- `ONE_GIFT_REUSE_BUILDS=1` keeps the apps you built before.
+- The mail worker is killed after the provider took the message. The product
+  tries such a message again after ten minutes, so the journey moves
+  `claimed_at` back. That is the only clock it moves.
+- The worker leaves a new refund to its first sender for two minutes. The
+  database lets nobody move that clock, so the journey waits.
+- Use `ONE_GIFT_CHROME=1` to run headless with installed Chrome. CI uses
+  Playwright’s Chromium.
+- A skipped, filtered, repeated or missing case fails the run. In CI the job `local-supabase-journey` runs it,
+  and the required check `local-supabase-auth-mail-b` fails without it.
