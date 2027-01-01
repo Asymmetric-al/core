@@ -43,7 +43,7 @@ type Form = {
   pending: Command | null;
   created: (DocumentTime & { by: Command }) | null;
   running: Promise<Response> | null;
-  copied: boolean;
+  completedId: string | null;
   closed: AbortController;
 };
 
@@ -75,6 +75,7 @@ async function siteRefusedAfterLookup(path: string, response: Response) {
 
 function isUnconfirmed(form: Form) {
   return (
+    form.completedId === null &&
     form.created === null &&
     (form.running !== null || (form.pending !== null && form.message !== null))
   );
@@ -207,13 +208,13 @@ export function createRequests() {
       }
 
       if (!doc || command.text === text) {
-        if (doc && path.endsWith("/duplicate")) {
-          form.copied = true;
-        } else {
-          if (doc) {
+        if (doc) {
+          form.completedId = doc.id;
+
+          if (!path.endsWith("/duplicate")) {
             rememberEditorFocus(doc.id);
           }
-
+        } else {
           forms.delete(path);
         }
 
@@ -241,9 +242,13 @@ export function createRequests() {
       pending: null,
       created: null,
       running: null,
-      copied: false,
+      completedId: null,
       closed: new AbortController(),
     };
+
+    if (form.completedId && !path.endsWith("/duplicate")) {
+      return Promise.resolve(Response.json({ errors: [] }, { status: 409 }));
+    }
 
     forms.set(path, form);
 
@@ -267,7 +272,8 @@ export function createRequests() {
       const form = forms.get(path);
 
       return (
-        path.endsWith("/duplicate") && Boolean(form?.running ?? form?.copied)
+        path.endsWith("/duplicate") &&
+        Boolean(form?.running ?? form?.completedId)
       );
     },
     paused: (path: string) => forms.get(path)?.message ?? null,

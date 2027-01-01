@@ -88,6 +88,31 @@ describe("Web Studio create requests", () => {
     vi.useRealTimers();
   });
 
+  it.each(["pages", "navigation", "forms"])(
+    "rejects another create of %s until the form closes",
+    async (collection) => {
+      const { creates, submit, answer, calls } = editor();
+      answer.mockImplementation(async () => success());
+      const destination = url.replace("navigation", collection);
+      await submit("One", "church", false, destination);
+
+      const repeated = await submit(
+        "Two",
+        "church",
+        true,
+        `${destination}?draft=true`,
+      );
+
+      expect(repeated.ok).toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(creates.hasUnconfirmedCreate()).toBe(false);
+      creates.close(`/${collection}`);
+      await submit("New", "church", false, destination);
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.body).toBe('{"label":"New"}');
+    },
+  );
+
   it("tracks only the copying editor through success until it closes", async () => {
     const { creates, submit, answer } = editor();
     const action = `/navigation/${id}/duplicate`;
@@ -269,6 +294,7 @@ describe("Web Studio create requests", () => {
       await vi.advanceTimersByTimeAsync(30_000);
       expect((await first).status).toBe(201);
       expect(deliver).toHaveBeenCalledOnce();
+      creates.close("/navigation");
       deliver.mockResolvedValueOnce(new Response(null, { status: 401 }));
       await submit();
       const retry = submit();

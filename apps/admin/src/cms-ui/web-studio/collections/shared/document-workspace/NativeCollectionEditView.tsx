@@ -27,6 +27,7 @@ import {
   useAuth,
   useDocumentInfo,
   useDocumentTitle,
+  useForm,
   useFormBackgroundProcessing,
   useFormFields,
   useFormInitializing,
@@ -105,7 +106,10 @@ import { mediaAddress } from "../../../media/media-upload";
 import { MENU_PLACEMENTS_QUERY_KEY } from "../../../navigation/document/menu-placements";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
-import { useOpenCreate } from "../../../shell/web-studio-document-create";
+import {
+  isCreateForm,
+  useOpenCreate,
+} from "../../../shell/web-studio-document-create";
 import {
   loadedSaveKey,
   useLoadedSave,
@@ -941,6 +945,7 @@ function NativeDocumentFormBridge({
     data,
     documentIsLocked,
     hasPublishedDoc,
+    id,
     isInitializing: documentIsInitializing,
     isTrashed,
     mostRecentVersionIsAutosaved,
@@ -983,6 +988,18 @@ function NativeDocumentFormBridge({
     : null;
 
   const documentId = documentIdFromData(documentData);
+
+  const { setDisabled } = useForm();
+
+  useLayoutEffect(() => {
+    if (isCreateForm(id) && documentId && !processing) {
+      setDisabled(true);
+
+      return () => setDisabled(false);
+    }
+
+    return () => undefined;
+  }, [documentId, id, processing, setDisabled]);
 
   const saveCheckedSlug = isSaveCheckedCollection(studioConfig.slug)
     ? studioConfig.slug

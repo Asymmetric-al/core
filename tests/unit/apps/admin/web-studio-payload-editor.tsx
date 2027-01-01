@@ -627,9 +627,17 @@ const EDIT_VIEWS = {
   pages: PagesNativeEditView,
 } as const;
 
-export function PageLink({ id, name }: { id?: string; name: string }) {
+export function PageLink({
+  id,
+  name,
+  collection = "pages",
+}: {
+  id?: string;
+  name: string;
+  collection?: StudioCollection;
+}) {
   const [DocumentDrawer, , { openDrawer }] = useDocumentDrawer({
-    collectionSlug: "pages",
+    collectionSlug: collection,
     id,
   });
 
@@ -764,15 +772,17 @@ function Editor({
 }
 
 const documentRequestSchema = z.object({
+  collectionSlug: z.enum(["forms", "navigation", "pages", "media"]),
   docID: z.string().optional(),
   drawerSlug: z.string(),
 });
 
 const renderDocument = withOwnEditor(
-  async ({ docID }: z.infer<typeof documentRequestSchema>) => ({
+  async ({ collectionSlug, docID }: z.infer<typeof documentRequestSchema>) => ({
     data: {},
     Document: (
       <Editor
+        collection={collectionSlug}
         fields={formStateServer.drawerFields}
         id={docID}
         isNew={docID === undefined}

@@ -537,6 +537,32 @@ describe("closing a drawer", () => {
   );
 });
 
+async function saveAgain(button: HTMLElement) {
+  for (const mac of [false, true]) {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      mac ? "Mac OS X" : "Linux",
+    );
+
+    const modifier = mac
+      ? { key: "Meta", code: "MetaLeft" }
+      : { key: "Control", code: "ControlLeft" };
+
+    const key = { key: "s", code: "KeyS", ctrlKey: !mac, metaKey: mac };
+    fireEvent.keyDown(document, modifier);
+    expect(fireEvent.keyDown(document, key)).toBe(false);
+    fireEvent.keyUp(document, key);
+    fireEvent.keyUp(document, modifier);
+    await pass(500);
+  }
+
+  fireEvent.click(button);
+  await pass(500);
+  await act(async () => {
+    await payloadForm().submit();
+  });
+  await pass(500);
+}
+
 describe("opening the first save", () => {
   it.each([
     ["pages", "title", "Save Draft"],
@@ -554,31 +580,48 @@ describe("opening the first save", () => {
         name: field === "title" ? /^Title/ : /^Label/,
       });
 
-      fireEvent.click(screen.getByRole("button", { name: button }));
+      const save = screen.getByRole("button", { name: button });
+      fireEvent.click(save);
       await pass(1500);
       expect(network.saves).toHaveLength(1);
       expect(name.closest("[inert]")).not.toBeNull();
+      await saveAgain(save);
+      expect(network.saves).toHaveLength(1);
     },
   );
 
-  it("holds a new drawer only until its saved page opens", async () => {
-    await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
-    fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
-    await pass(500);
-    const drawer = within(screen.getByRole("dialog"));
-    const before = title(drawer);
-    fireEvent.change(before, { target: { value: "Keep these words" } });
-    await pass(500);
-    formStatePace.ms = 2000;
-    network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
-    fireEvent.click(drawer.getByRole("button", { name: "Save Draft" }));
-    await pass(500);
-    expect(network.saves).toHaveLength(1);
-    expect(before.closest("[inert]")).not.toBeNull();
-    await pass(2500);
-    expect(title(drawer).closest("[inert]")).toBeNull();
-    expect(document.activeElement).toBe(title(drawer));
-  });
+  it.each([
+    ["pages", /^Title/, "Save Draft"],
+    ["navigation", /^Label/, "Save"],
+    ["forms", /^Title/, "Save"],
+  ] as const)(
+    "holds a new %s drawer until its saved editor opens",
+    async (collection, field, action) => {
+      await openStudioEditor({
+        summaryField: <PageLink name="Add a page" collection={collection} />,
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+      await pass(500);
+      const drawer = within(screen.getByRole("dialog"));
+      const before = drawer.getByRole("textbox", { name: field });
+      fireEvent.change(before, { target: { value: "Keep these words" } });
+      await pass(500);
+      formStatePace.ms = 4000;
+      network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
+      const save = drawer.getByRole("button", { name: action });
+      fireEvent.click(save);
+      await pass(500);
+      expect(network.saves).toHaveLength(1);
+      expect(before.closest("[inert]")).not.toBeNull();
+      await saveAgain(save);
+      expect(before.isConnected).toBe(true);
+      expect(network.saves).toHaveLength(1);
+      await pass(2500);
+      const opened = drawer.getByRole("textbox", { name: field });
+      expect(opened.closest("[inert]")).toBeNull();
+      expect(document.activeElement).toBe(opened);
+    },
+  );
 
   it("opens a saved drawer again without repeating the create after a failed read", async () => {
     await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
