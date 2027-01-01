@@ -39,7 +39,11 @@ import {
   saveStopReason,
   useSaveStatus,
 } from "../../shell/web-studio-save-status";
-import { sameInstant } from "../../../../cms/stale-document";
+import {
+  PAGE_OPEN_IN_ANOTHER_TAB,
+  sameInstant,
+  staleDocumentAnswer,
+} from "../../../../cms/stale-document";
 import { Link, usePathname } from "../../routing";
 import { versionsDocumentId } from "../../shell/web-studio-document-save";
 import {
@@ -196,6 +200,14 @@ async function restoreProblem(
   }
 
   if (response.status === 409) {
+    const conflict = staleDocumentAnswer.parse(
+      (await readJsonBody(response)).body,
+    );
+
+    if (!menu && conflict?.code === "editing_moved") {
+      return PAGE_OPEN_IN_ANOTHER_TAB;
+    }
+
     return "The draft has changed. Reload and compare again before restoring.";
   }
 

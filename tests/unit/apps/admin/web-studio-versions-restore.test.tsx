@@ -224,6 +224,34 @@ describe("Restore from the page comparison", () => {
     },
   );
 
+  it("repeats the other-tab advice beside the page restore action on every attempt", async () => {
+    const trigger = await compare();
+
+    const moved = failed(409, {
+      errors: [
+        {
+          message: "Moved",
+          data: { ...stale, code: "editing_moved", savedAt: OPENED },
+        },
+      ],
+    });
+
+    network.answers.push(moved, moved);
+
+    for (const count of [1, 2]) {
+      await confirmRestore(trigger);
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Save and close it there, then try again.",
+      );
+      expect(
+        screen.queryByText(
+          /changes are not being saved|unsaved changes|draft has changed/i,
+        ),
+      ).toBeNull();
+      expect(network.saves).toHaveLength(count);
+    }
+  });
+
   it("explains the first refused restore in the dialog and the next one on the page", async () => {
     const trigger = await compare();
     const refuse = () => webStudioRefusalResponse("site_mismatch");

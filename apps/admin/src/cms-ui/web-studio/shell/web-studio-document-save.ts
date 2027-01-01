@@ -513,6 +513,17 @@ export function sendDocumentSave(
         continue;
       }
 
+      if (
+        command.request.method === "POST" &&
+        stale?.code === "editing_moved" &&
+        stale.collection === "pages" &&
+        read
+      ) {
+        dismissRestoreRefusal(key, attempt);
+
+        return read.response;
+      }
+
       if (stale && loaded?.owner) {
         refuseLoadedSave(key, stale);
       }
