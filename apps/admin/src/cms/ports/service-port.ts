@@ -29,6 +29,7 @@ import {
   DOCUMENT_NAMES,
   EDITING_MOVED_CODE,
   openSomewhereElse,
+  PAGES_BUSY,
   pageVersionSave,
   sameInstant,
 } from "../stale-document";
@@ -1360,12 +1361,7 @@ export async function lockPageTree(
       timeout.safeParse(error).success ||
       timeout.safeParse(error instanceof Error ? error.cause : null).success
     ) {
-      throw new APIError(
-        "Somebody else is changing the page structure. Your text is still here. Try again.",
-        503,
-        undefined,
-        true,
-      );
+      throw new APIError(PAGES_BUSY, 503, undefined, true);
     }
 
     throw error;

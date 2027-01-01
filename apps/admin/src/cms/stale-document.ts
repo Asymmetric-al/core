@@ -7,6 +7,9 @@ export const EDITING_MOVED_CODE = "editing_moved";
 export const PAGE_HELD_BY_ANOTHER =
   "Someone else is editing this page. Wait until they finish, then try again.";
 
+export const PAGES_BUSY =
+  "Somebody else is changing the page structure. Your text is still here. Try again.";
+
 export const STALE_DOCUMENT_CODE = "stale_document";
 
 export const STALE_DOCUMENT_MESSAGE =

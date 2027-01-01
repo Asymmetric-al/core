@@ -4,6 +4,7 @@ import {
   isReservedPublicPageSlug,
 } from "@asym/lib/cms/public-page";
 import { APIError } from "payload";
+import { z } from "zod";
 
 import { isString, isJsonBodyRecord } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
@@ -13,10 +14,12 @@ import {
   lockPageTree,
   readPagesToPlace,
 } from "../ports/service-port";
+import { PAGES_BUSY } from "../stale-document";
 import { CANONICAL_UUID, idOf } from "./reference-guard";
 
 import type { DocumentRule } from "./tenant-scoped";
 import type {
+  CollectionAfterErrorHook,
   CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
   PayloadRequest,
@@ -347,5 +350,13 @@ export const keepPageChildren: CollectionBeforeDeleteHook = async ({
       `Move or delete the ${count === 1 ? "page" : `${count} pages`} below it first.`,
       409,
     );
+  }
+};
+
+const deadlock = z.object({ cause: z.object({ code: z.literal("40P01") }) });
+
+export const answerPagesBusy: CollectionAfterErrorHook = ({ error }) => {
+  if (deadlock.safeParse(error).success) {
+    return { status: 503, response: { errors: [{ message: PAGES_BUSY }] } };
   }
 };

@@ -28,6 +28,7 @@ import { pageProseRule } from "../page-prose";
 import { validateStartingTemplate } from "../starters";
 import { sectionRule } from "../section-rules";
 import {
+  answerPagesBusy,
   pageTreeRule,
   keepPageChildren,
   onePagePlacement,
@@ -43,7 +44,7 @@ export const Pages: CollectionConfig = tenantScoped(
     authorship: true,
     hooks: {
       afterChange: [checkpointPage],
-      afterError: [checkpointConflict],
+      afterError: [checkpointConflict, answerPagesBusy],
       beforeOperation: [
         refuseRestoreUnderLock,
         recordPageWriteMode,
