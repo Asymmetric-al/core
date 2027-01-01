@@ -6,7 +6,7 @@
 
 ## 1. Verdicts
 
-**Admission and withdrawal: pass, locally.** A page published through Mission Control's own endpoints answered 200 to an anonymous visitor, and so did its 24 pictures. After the real withdrawal command answered, every later request got 404 for the page and 404 with no bytes for the pictures, while the page body was still cached. That held in two full runs and a smaller rehearsal, with visitors asking throughout. The fallback, a blocking public route, is not needed on this evidence.
+**Admission and withdrawal: pass, locally.** A page published through Mission Control's own endpoints answered 200 to an anonymous visitor, and so did its 24 pictures. After the real withdrawal command answered, every later document request got 404 for the page and 404 with no bytes for the pictures, while the page body was still cached (client-side navigation and prefetch requests answer 200 carrying the not-found page with none of the withdrawn content; see section 5). That held in two full runs and a smaller rehearsal, with visitors asking throughout. The fallback, a blocking public route, is not needed on this evidence.
 
 **The 200-visitor burst: fails, on one local server process.** With 200 visitors, 13% to 19% of page requests timed out, and the p95 time to first byte was 13 to 14 seconds against a budget of 400 ms. The donor process was the first limit, not the database: a page cost it about 40 to 55 ms of CPU, so one process answered about 19 pages a second. The admission function averaged 5 ms. Two hundred callers sent straight to the database API got no errors.
 
@@ -129,9 +129,9 @@ The repository's own harness gives the harness rows. Point it at a local stack a
 bun --no-env-file tests/perf/public-release-load.ts --origin http://<site host>:3968 --visitors 200 --duration-seconds 60
 ```
 
-It reads the admission counts through `PUBLIC_RELEASE_E2E_DB_URL`. `tests/perf/local.spec.ts` seeds such a page with fixture SQL. The publish driver and the script behind the other rows were throwaway and are not committed. Sections 3 to 5 name every request they made.
+It reads the admission counts through `PUBLIC_RELEASE_E2E_DB_URL`. To leave `/tp3-directory` published for a standalone run, seed it by calling `seedDirectory(db)` from `tests/perf/seed-directory.ts` (or publish it through Mission Control as in section 3). Do not rely on `tests/perf/local.spec.ts` to leave the page live: when that spec passes, it invokes `tests/perf/local-proof.ts`, which withdraws `/tp3-directory` at the end. The publish driver and the script behind the other rows were throwaway and are not committed. Sections 3 to 5 name every request they made.
 
-Run Bun with `--no-env-file` and set `PAYLOAD_DATABASE_URI` yourself. Otherwise `.env.local` chooses the database, which is how the mistake in section 2 happened.
+Run Bun with `--no-env-file`, export `PAYLOAD_DATABASE_URI` pointing to the disposable stack, and export `PAYLOAD_MIGRATION_DATABASE_URI=""` (empty, not unset). `scripts/cms/run-payload-command.mjs` still loads `.env.local` through `@next/env`, where any non-empty `PAYLOAD_MIGRATION_DATABASE_URI` takes precedence over `PAYLOAD_DATABASE_URI` for `migrate`; exporting it empty forces the fallback to `PAYLOAD_DATABASE_URI` instead of the database in `.env.local`, which is how the mistake in section 2 happened.
 
 ## 9. Clean-up
 
