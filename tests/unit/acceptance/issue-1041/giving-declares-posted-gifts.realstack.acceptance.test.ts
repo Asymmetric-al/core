@@ -874,6 +874,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("when the check is due", () => {
       const START = "2026-01-05T00:17:00Z";
+      const SUMMER = "2026-07-06T00:17:00Z";
 
       const numbered = (tenant: string, count: number) =>
         tableRows(
@@ -885,15 +886,16 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, count],
         );
 
-      it.each<[string | null, number]>([
-        ["America/New_York", 5],
-        ["Asia/Kolkata", 19],
-        ["Pacific/Kiritimati", 10],
-        ["UTC", 0],
-        [null, 0],
+      it.each<[string | null, number, string]>([
+        ["America/New_York", 5, START],
+        ["America/New_York", 4, SUMMER],
+        ["Asia/Kolkata", 19, START],
+        ["Pacific/Kiritimati", 10, START],
+        ["UTC", 0, START],
+        [null, 0, START],
       ])(
-        "looks at a sound entity of the zone %s once a night, in one hour between 1 and 5",
-        (zone, utcAtMidnight) =>
+        "looks at a sound entity of the zone %s, with midnight at %i:00 UTC, once a night, in one hour between 1 and 5",
+        (zone, utcAtMidnight, start) =>
           inTxAlone(db, async () => {
             const org = await oneEntityTenant(db);
             await numbered(org.tenant, 40);
@@ -910,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const seen = new Map<string, number[]>();
 
-            for (const at of hoursAfter(START, 24)) {
+            for (const at of hoursAfter(start, 24)) {
               for (const entity of await dueAt(db, at)) {
                 const hour = new Date(at).getUTCHours();
                 seen.set(entity, [...(seen.get(entity) ?? []), hour]);
