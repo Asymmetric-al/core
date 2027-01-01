@@ -1,5 +1,6 @@
 "use client";
 
+import { identityAnswerSchema } from "@asym/api/admin/worker-clearance/contract";
 import { membershipInvitationListSchema } from "@asym/api/admin/members/invitation-answer";
 import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";
 import {
@@ -11,7 +12,6 @@ import {
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
   restrictPreviewEnvelopeSchema,
-  revealEnvelopeSchema,
   withdrawnPagesEnvelopeSchema,
   workerEnvelopeSchema,
   workerListEnvelopeSchema,
@@ -385,14 +385,20 @@ export function useInviteWorker(assignmentId: string) {
 }
 
 export async function revealWorkerIdentity(
-  assignmentId: string,
+  partyId: string,
   reason: string,
 ): Promise<RevealedIdentity> {
-  return await postJson(
-    `/api/admin/workers/${encodeURIComponent(assignmentId)}/reveal`,
+  const identity = await postJson(
+    `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal`,
     { reason },
-    revealEnvelopeSchema,
+    identityAnswerSchema.refine((answer) => answer.party_id === partyId),
   );
+
+  return {
+    legalName: identity.legal_name,
+    realCountry: identity.real_country,
+    preciseLocation: identity.precise_location,
+  };
 }
 
 export function isUnreviewed(worker: Pick<Worker, "securityLevelSource">) {

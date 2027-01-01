@@ -1518,6 +1518,27 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       target_id: rows.get("public.donors")?.id,
       donor_id: rows.get("public.donors")?.id,
     }),
+    "authz.security_clearance_roles": () => ({
+      role_key: "staff:finance",
+      holds: true,
+    }),
+    "authz.identity_access_grants": ({ finance, marker }) => ({
+      membership_id: finance.assignment,
+      user_id: finance.user,
+      grant_type: "requested",
+      state: "requested",
+      reason: `${marker} plans a visit`,
+      requested_days: 7,
+    }),
+    "private.sensitive_read_audit": ({ finance, marker }) => ({
+      sensitivity_category: "security",
+      actor_user_id: finance.user,
+      membership_id: finance.assignment,
+      action: "view",
+      access_basis: "clearance",
+      reason: `${marker} checked a visa`,
+      origin: "reveal_worker_identity",
+    }),
     "private.sealed_care_cases": ({ staff: lead, marker }) => ({
       purpose: `${marker} sealed case`,
       created_by: lead.user,
@@ -2284,6 +2305,26 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       row_sha256: hexDigest(),
       row_place: 1,
     }),
+  ],
+  [
+    "finance identity emergency",
+    "authz.identity_access_grants",
+    ({ finance, marker }) => {
+      const granted = minutesFromNow(-2 * 24 * 60);
+
+      return {
+        membership_id: finance.assignment,
+        user_id: finance.user,
+        grant_type: "break_glass",
+        state: "granted",
+        reason: `${marker} was detained`,
+        requested_at: granted,
+        decided_at: granted,
+        decided_by: finance.user,
+        granted_at: granted,
+        expires_at: new Date(granted.getTime() + 24 * 60 * 60_000),
+      };
+    },
   ],
   [
     "own care emergency",

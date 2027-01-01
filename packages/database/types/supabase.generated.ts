@@ -22720,6 +22720,15 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      decide_identity_access: {
+        Args: {
+          p_allow: boolean | null;
+          p_days: number | null;
+          p_grant_id: string | null;
+          p_until_revoked: boolean | null;
+        };
+        Returns: Json;
+      };
       decide_import_review_rows: {
         Args: {
           p_actor_user_id: string | null;
@@ -23193,6 +23202,10 @@ export type Database = {
           p_tenant_id: string;
           p_wish: string | null;
         };
+        Returns: Json;
+      };
+      end_identity_access: {
+        Args: { p_grant_id: string | null };
         Returns: Json;
       };
       end_program_connections: {
@@ -26639,6 +26652,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_identity_access: {
+        Args: { p_party_id?: string | null };
+        Returns: Json;
+      };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
@@ -26921,6 +26938,18 @@ export type Database = {
           p_fund_id: string | null;
           p_legal_entity_id: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_security_clearance: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      read_sensitive_reads: {
+        Args: {
+          p_before_at: string | null;
+          p_before_id: string | null;
+          p_category: string | null;
         };
         Returns: Json;
       };
@@ -27740,6 +27769,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      request_identity_access: {
+        Args: {
+          p_days: number | null;
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
+        };
+        Returns: Json;
+      };
       request_import_sweeps: {
         Args: { p_limit: number | null };
         Returns: {
@@ -28083,6 +28121,10 @@ export type Database = {
           p_reviewer_role: string | null;
           p_summary: string | null;
         };
+        Returns: Json;
+      };
+      review_identity_emergency: {
+        Args: { p_grant_id: string | null; p_note: string | null };
         Returns: Json;
       };
       review_profile_revision: {
@@ -28889,6 +28931,14 @@ export type Database = {
       };
       set_sealed_care_receiver: {
         Args: { p_receives: boolean | null; p_user_id: string | null };
+        Returns: Json;
+      };
+      set_security_clearance_role: {
+        Args: {
+          p_holds: boolean | null;
+          p_reason: string | null;
+          p_role: string | null;
+        };
         Returns: Json;
       };
       set_site_identity: {
@@ -29752,6 +29802,14 @@ export type Database = {
           p_site_id: string | null;
           p_surfaces: string[] | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      start_identity_emergency: {
+        Args: {
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
         };
         Returns: Json;
       };

@@ -411,6 +411,22 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ["public.missionary_removed_update_readers(uuid[])"],
   ],
   [
+    "Answers only the staff roles that hold Security Clearance and how many people that is, which are the same in both organizations",
+    [
+      "public.read_security_clearance()",
+      "tenant_guard.read_security_clearance(uuid)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's worker: the caller holds Security Clearance, so there is nothing to ask for",
+    [
+      "public.request_identity_access(uuid, uuid, text, integer)",
+      "public.start_identity_emergency(uuid, uuid, text)",
+      "tenant_guard.request_identity_access(uuid, uuid, uuid, text, integer)",
+      "tenant_guard.start_identity_emergency(uuid, uuid, uuid, text)",
+    ],
+  ],
+  [
     "Refused after finding the caller's domain: it is already active",
     [
       "public.activate_domain(uuid, text)",

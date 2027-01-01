@@ -70,6 +70,7 @@ beforeEach(() => {
     }
 
     const reads = [
+      "/api/admin/worker-clearance",
       "/api/admin/users?limit=100&offset=0&directory=teams",
       "/api/admin/users?limit=100&offset=100&directory=teams",
       "/api/admin/members/invitations",
@@ -92,6 +93,8 @@ beforeEach(() => {
 
     if (
       (method === "GET" && reads.map(withAppBasePath).includes(url)) ||
+      (method === "PUT" &&
+        url === withAppBasePath("/api/admin/worker-clearance/roles")) ||
       (method === "POST" && writes.map(withAppBasePath).includes(url))
     ) {
       return await fetchMock(url, init);
@@ -3254,5 +3257,173 @@ describe("AL-3339 Unit 5: Members screen keeps loaded data on a failed read", ()
     await waitFor(() => expect(inviteReads).toBe(2));
     expect(section.queryByText("Checking invitations…")).toBeNull();
     expect(section.getByText("No pending invitations.")).toBeTruthy();
+  });
+});
+
+describe("Security clearance in Members", () => {
+  const url = "/api/admin/worker-clearance";
+
+  const roles = [
+    "tenant_admin",
+    "staff:finance",
+    "staff:hr",
+    "staff:mobilizer",
+    "staff:development",
+    "staff:member_care",
+  ];
+
+  function status(granted: boolean) {
+    return {
+      people: granted ? 3 : 1,
+      roles: roles.map((role) => ({
+        role,
+        members: role === "staff:finance" ? 2 : 1,
+        holds: role === "tenant_admin" || (granted && role === "staff:finance"),
+        changed_at: null,
+      })),
+    };
+  }
+
+  function serve(load: () => Response, write: () => Response) {
+    const save = vi.fn(write);
+    const read = vi.fn(load);
+    fetchMock.mockImplementation(async (path, init) => {
+      if (path === withAppBasePath(url)) {
+        return read();
+      }
+
+      if (path === withAppBasePath(`${url}/roles`) && init?.method === "PUT") {
+        return save();
+      }
+
+      return Response.json(
+        path.includes("invitations") ? { invitations: [] } : { users: [] },
+      );
+    });
+
+    return { save, read };
+  }
+
+  it("only shows clearance management to people who can manage members", async () => {
+    workspace.role = "finance";
+    workspace.canManageMembers = false;
+    const page = show();
+
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+    expect(
+      page.queryByRole("button", { name: "Review security clearance" }),
+    ).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([path]) => path.includes("worker-clearance")),
+    ).toBe(false);
+  });
+
+  it("names the role and affected members and requires a reason before changing clearance", async () => {
+    let granted = false;
+
+    const { read, save } = serve(
+      () => Response.json(status(granted)),
+      () => {
+        granted = true;
+
+        return Response.json({
+          role: "staff:finance",
+          holds: true,
+          changed: true,
+          people: 3,
+        });
+      },
+    );
+
+    const page = show();
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(
+      await page.findByRole("button", { name: "Review security clearance" }),
+    );
+    fireEvent.click(
+      await page.findByRole("button", { name: "Give clearance to Finance" }),
+    );
+
+    const form = within(
+      await page.findByRole("dialog", { name: "Give clearance to Finance" }),
+    );
+
+    expect(form.getByText(/2 members/)).toBeTruthy();
+    const apply = form.getByRole("button", { name: "Give clearance" });
+    const reason = form.getByLabelText("Reason for this change");
+    fireEvent.change(reason, { target: { value: "    " } });
+    expect(unavailable(apply)).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: "Annual access review" } });
+    fireEvent.click(apply);
+
+    await expect(
+      page.findByRole("button", {
+        name: "Remove clearance from Finance",
+      }),
+    ).resolves.toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledOnce();
+
+    const write = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "PUT",
+    );
+
+    expect(JSON.parse(z.string().parse(write?.[1]?.body))).toEqual({
+      role: "staff:finance",
+      holds: true,
+      reason: "Annual access review",
+    });
+  });
+
+  it("hides the old controls after an uncertain result, then reads the roles before another change", async () => {
+    let failed = false;
+
+    const { save } = serve(
+      () =>
+        failed ? Response.json({ roles: [] }) : Response.json(status(true)),
+      () => {
+        failed = true;
+
+        return Response.json({
+          role: "staff:hr",
+          holds: false,
+          changed: true,
+          people: 2,
+        });
+      },
+    );
+
+    const page = show();
+    fireEvent.click(
+      await page.findByRole("button", { name: "Review security clearance" }),
+    );
+    fireEvent.click(
+      await page.findByRole("button", {
+        name: "Remove clearance from Finance",
+      }),
+    );
+    const form = within(await page.findByRole("dialog"));
+    fireEvent.change(form.getByLabelText("Reason for this change"), {
+      target: { value: "Duties changed" },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Remove clearance" }));
+
+    const retry = await page.findByRole("button", {
+      name: "Reload security clearance",
+    });
+
+    expect(
+      page.queryByRole("button", { name: "Remove clearance from Finance" }),
+    ).toBeNull();
+    expect(save).toHaveBeenCalledOnce();
+    failed = false;
+    fireEvent.click(retry);
+    await expect(
+      page.findByRole("button", {
+        name: "Remove clearance from Finance",
+      }),
+    ).resolves.toBeTruthy();
+    expect(save).toHaveBeenCalledOnce();
   });
 });

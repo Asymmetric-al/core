@@ -9,6 +9,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronLeft } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 
+import { WorkerIdentityAccess } from "./identity-access";
 import { WithdrawnPages } from "./restriction-pages";
 import { UpdateReaders } from "./update-readers";
 import { UPDATES_CAPABILITY } from "./update-readers-api";
@@ -294,6 +295,13 @@ export function WorkerRecord() {
         read={query}
         securityHeld={securityHeld}
       />
+      {query.isError || securityHeld ? null : (
+        <WorkerIdentityAccess
+          key={worker.partyId}
+          worker={worker}
+          showReveal={!canChange || worker.hasLegalIdentity !== true}
+        />
+      )}
     </PageShell>
   );
 }
