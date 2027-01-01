@@ -21,6 +21,10 @@ const headSchema = z.object({
   startedAt: z.string(),
 });
 
+const generationSchema = z.object({ journal: z.string() });
+
+const RECEIPT = /^Receipt: (\S+)$/m;
+
 export type Command = [url: string, command: string, ...options: string[]];
 
 const databaseOn = (name: string) => {
@@ -93,6 +97,8 @@ export async function stateOf(db: Client, gift: Gift) {
 
 export async function openJournalBench() {
   const names: string[] = [];
+  const receipts = new Map<string, string>();
+  let newest: string | undefined;
   const store = await startS3StoreServer(BUCKET);
 
   async function onServer(sql: string) {
@@ -104,6 +110,22 @@ export async function openJournalBench() {
       await server.end();
     }
   }
+
+  const journalId = () =>
+    generationSchema.safeParse(
+      JSON.parse(store.held.get("generation.json") ?? "null"),
+    ).data?.journal ?? "";
+
+  const withReceipt = (command: string, options: string[]) => {
+    const receipt = receipts.get(journalId()) ?? newest;
+
+    return command === "replay" &&
+      options.includes("--apply") &&
+      !options.includes("--receipt") &&
+      receipt !== undefined
+      ? [...options, "--receipt", receipt]
+      : options;
+  };
 
   async function copyOf(url: string) {
     const name = `al2683_journal_${randomBytes(6).toString("hex")}`;
@@ -154,7 +176,7 @@ export async function openJournalBench() {
           "JOURNAL_IT_KEY_ID",
           "--store-key-env",
           "JOURNAL_IT_KEY",
-          ...options,
+          ...withReceipt(command, options),
         ],
         {
           env,
@@ -168,7 +190,15 @@ export async function openJournalBench() {
         return "refused" as const;
       });
 
-      return { status, output: lines.join("\n") };
+      const output = lines.join("\n");
+      const [, receipt] = RECEIPT.exec(output) ?? [];
+
+      if (receipt !== undefined) {
+        receipts.set(journalId(), receipt);
+        newest = receipt;
+      }
+
+      return { status, output, receipt: receipt ?? "" };
     },
     async close() {
       store.close();

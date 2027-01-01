@@ -105,6 +105,7 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
 export const READER_FUNCTIONS = {
   close_account: true,
   erase_person: true,
+  outside_journal_apply_identity: false,
   owe_images: false,
   retry_identity_stops: true,
   tenant_member_directory: true,

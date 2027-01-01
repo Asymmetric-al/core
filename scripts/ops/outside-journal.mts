@@ -3,8 +3,8 @@ import { parseArgs } from "node:util";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { connectJournalDatabase } from "./outside-journal/database.mts";
 import type { Answer } from "./outside-journal/database.mts";
-import { HANDOVER } from "./outside-journal/files.mts";
-import type { JournalRecord } from "./outside-journal/files.mts";
+import { HANDOVER, readReceipt } from "./outside-journal/files.mts";
+import type { JournalRecord, Receipt } from "./outside-journal/files.mts";
 import {
   expectRestore,
   replayJournal,
@@ -24,14 +24,17 @@ start           --database-url-env NAME, --store-*
 write           --database-url-env NAME, --store-*, [--keep-days N] [--take-over]
 expect-restore  --store-*
 resume-original --database-url-env NAME, --store-* (cancelled restore, original database only)
-replay          --database-url-env NAME, --store-*, [--apply] [--older-backup]
-                [--leave-out POSITIONS]
+replay          --database-url-env NAME, --store-*, --receipt RECEIPT, [--apply]
+                [--older-backup] [--leave-out POSITIONS]
 
 The store is an S3 endpoint on this machine:
   --store-endpoint URL    --store-region NAME (us-east-1)   --store-bucket NAME
   --store-key-id-env NAME --store-key-env NAME
 Options that end in -env name a variable that holds the value.
 Without --apply, replay changes nothing and says what it would do.
+--receipt       the newest receipt that start or write printed. Take it from the log of
+                that run, never from the store: it proves that the store is not an old
+                copy. Only a run without --apply may go without it
 --take-over     this database is the live one now, in place of the one that wrote before
 --older-backup  this backup was made before the journal started
 --leave-out     decisions not to apply, such as 7 or 7,12: they were the damage itself`;
@@ -71,6 +74,7 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
         apply: flag,
         "older-backup": flag,
         "leave-out": text,
+        receipt: text,
       }),
     },
   });
@@ -131,6 +135,24 @@ function readPositions(value: string) {
   return positions.map(Number);
 }
 
+const receiptLine = ({ position, digest }: Receipt) =>
+  `Receipt: ${position}:${digest}\nKeep it outside the store and the database. A replay needs the newest one.`;
+
+const SUBJECTS: Record<JournalRecord["kind"], string | null> = {
+  organization_closed: null,
+  support_transferred: null,
+  monthly_gift_stopped: "monthly gift",
+  person_erased: "person",
+  login_closed: "login",
+  login_locked: "login",
+  access_revoked: "membership",
+  admin_ended: "membership",
+  invitation_revoked: "invitation",
+  operator_removed: "login",
+  account_moved: "donor account of login",
+  account_moved_back: "donor account of login",
+};
+
 const subjectOf = ({
   position,
   kind,
@@ -141,8 +163,9 @@ const subjectOf = ({
   kind === HANDOVER
     ? `- ${position}: restricted decision`
     : [
-        `- ${position}: ${kind} of ${recordedAt}, organization ${organization}`,
-        ...(subject === organization ? [] : [`monthly gift ${subject}`]),
+        `- ${position}: ${kind} of ${recordedAt}`,
+        ...(organization === null ? [] : [`organization ${organization}`]),
+        ...(SUBJECTS[kind] === null ? [] : [`${SUBJECTS[kind]} ${subject}`]),
       ].join(", ");
 
 function replayReport(
@@ -158,16 +181,24 @@ function replayReport(
 ) {
   const records = (answer: Answer) =>
     [...outcomes].flatMap(([record, found]) =>
-      found === answer ? [record] : [],
+      found.answer === answer ? [{ record, reason: found.reason }] : [],
     );
 
   const listed = (title: string, answer: Answer) => {
     const found = records(answer);
 
-    return [`${title}: ${found.length}`, ...found.map(subjectOf)];
+    return [
+      `${title}: ${found.length}`,
+      ...found.map(({ record, reason }) =>
+        reason === undefined
+          ? subjectOf(record)
+          : `${subjectOf(record)}. ${reason}`,
+      ),
+    ];
   };
 
-  const complete = verified && records("waiting").length === 0;
+  const complete =
+    verified && records("waiting").length === 0 && records("owed").length === 0;
 
   const lines = [
     "# Replay of the outside journal",
@@ -175,6 +206,10 @@ function replayReport(
     "For authorized content checks, use a separate isolated copy of the same backup. Keep readers off the recovery target.",
     `Already held: ${records("held").length}`,
     ...listed(apply ? "Applied again" : "Would apply again", "applied"),
+    ...listed(
+      "Ended here, but the auth server still lets the login in",
+      "owed",
+    ),
     ...listed(
       "The provider has not ended the subscription, because its account is disconnected or the request failed",
       "unsent",
@@ -196,7 +231,7 @@ function replayReport(
 
   if (!complete) {
     lines.push(
-      "Not complete. Settle what can't be applied yet, then run it again.",
+      "Not complete. Settle what can't be applied yet and end the logins that the auth server still lets in, then run it again.",
     );
   } else if (apply) {
     lines.push(`Complete for generation ${generation}.`);
@@ -223,6 +258,16 @@ export async function runCli(
   const leaveOut = given.has("leave-out")
     ? readPositions(required("leave-out"))
     : [];
+
+  const receipt = given.has("receipt")
+    ? readReceipt(required("receipt"))
+    : undefined;
+
+  if (command === "replay" && given.has("apply") && receipt === undefined) {
+    throw new Error(
+      `--receipt is missing. Without the newest receipt an old copy of the store can't be told from the current one. Keep the target offline until you have it.\n\n${USAGE}`,
+    );
+  }
 
   assertNoOutsideProxy(env);
 
@@ -251,8 +296,10 @@ export async function runCli(
 
   try {
     if (command === "start") {
-      const { startedAt } = await startJournal(database, store);
-      log(`The outside journal is on since ${startedAt}.`);
+      const started = await startJournal(database, store);
+      log(
+        `The outside journal is on since ${started.startedAt}.\n${receiptLine(started.receipt)}`,
+      );
 
       return 0;
     }
@@ -278,6 +325,7 @@ export async function runCli(
             ? []
             : [`Removed after ${keepDays} days: ${outcome.removed}`]),
           `Holds positions ${outcome.first} to ${outcome.last}, complete to ${outcome.completeTo}`,
+          receiptLine(outcome.receipt),
         ].join("\n"),
       );
 
@@ -291,6 +339,7 @@ export async function runCli(
         apply,
         olderBackup: given.has("older-backup"),
         leaveOut,
+        receipt,
       }),
       apply,
     );

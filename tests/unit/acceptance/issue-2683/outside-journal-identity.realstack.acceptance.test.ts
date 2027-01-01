@@ -1,0 +1,705 @@
+import type { Client } from "pg";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+import { z } from "zod";
+
+import { migrationBody } from "../issue-2674/harness";
+import { readRowId } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  staff,
+} from "../issue-2681/wp8a-rest1-harness";
+import type { Side } from "../issue-2681/wp8a-rest1-harness";
+import { rowsOf } from "../issue-2685/al813-skip-harness";
+import {
+  answered,
+  asPerson,
+  authServerBans,
+  authServerDeletes,
+  closeAccount,
+  donor,
+  donorLoginZone,
+  erase,
+  issueCode,
+  login,
+  member,
+  proveCode,
+  session,
+  setting,
+} from "./identity-harness";
+import {
+  committed,
+  connected,
+  openJournalBench,
+} from "./outside-journal-bench";
+import type { Command, JournalBench } from "./outside-journal-bench";
+
+const LONG = 240_000;
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const movePlan = z.tuple([
+  z.object({ target_id: z.string(), address: z.string(), action: z.string() }),
+]);
+
+const decision = z.object({
+  kind: z.string(),
+  organization: z.string().nullable(),
+  subject: z.string(),
+  related: z.string().optional(),
+});
+
+async function operator(db: Client) {
+  const person = await login(db);
+  await db.query(
+    "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'test', 'test')",
+    [person.id],
+  );
+
+  return person.id;
+}
+
+async function invitation(db: Client, side: Side) {
+  const { rows } = await db.query(
+    `INSERT INTO public.membership_invitations
+       (tenant_id, email, role, staff_role, purpose, delivery_mode, selector, reason, expires_at, verifier_digest)
+     VALUES ($1, 'invited@example.test', 'staff', 'finance', 'member_invite', 'email',
+             replace(gen_random_uuid()::text, '-', ''), 'Invite', now() + interval '1 day', sha256('invite'::bytea))
+     RETURNING id`,
+    [side.tenant],
+  );
+
+  return readRowId(rows[0]);
+}
+
+async function closesAccount(db: Client, user: string) {
+  const own = await session(db, user);
+  await issueCode(db, user, own, "123456");
+  await proveCode(db, user, own, "123456");
+  answered(await closeAccount(db, user, own));
+}
+
+async function moves(db: Client, side: Side, from: string) {
+  const [step] = movePlan.parse(
+    await rowsOf(
+      db,
+      "SELECT * FROM private.prepare_donor_move($1, $2, false, 'Operator', 'Migration')",
+      [side.tenant, from],
+    ),
+  );
+
+  if (step.action === "create") {
+    await db.query(
+      "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+      [step.target_id, step.address],
+    );
+  }
+
+  await db.query(
+    "SELECT private.move_donor_account($1, $2, $3, 'Operator', 'Migration')",
+    [side.tenant, from, step.target_id],
+  );
+
+  return step.target_id;
+}
+
+async function movesBack(db: Client, side: Side, from: string) {
+  await db.query(
+    "SELECT * FROM private.prepare_donor_move($1, $2, true, 'Operator', 'Migration')",
+    [side.tenant, from],
+  );
+  await db.query(
+    "SELECT private.move_donor_account_back($1, $2, 'Operator', 'Migration')",
+    [side.tenant, from],
+  );
+}
+
+const access = (db: Client, user: string) =>
+  rowsOf(
+    db,
+    `SELECT tenant_id, role::text, is_active, is_tenant_admin
+       FROM authz.memberships WHERE user_id = $1 ORDER BY tenant_id`,
+    [user],
+  );
+
+const seat = (
+  side: Side,
+  role: string,
+  more: { is_active?: boolean } = {},
+) => ({
+  tenant_id: side.tenant,
+  role,
+  is_active: true,
+  is_tenant_admin: false,
+  ...more,
+});
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2683: a restore keeps the identity and access decisions of the outside journal",
+  { timeout: LONG },
+  () => {
+    let bench: JournalBench;
+
+    beforeEach(async () => {
+      bench = await openJournalBench();
+    }, LONG);
+    afterEach(() => bench?.close(), LONG);
+
+    async function expectRun(
+      command: Command,
+      status: number | "refused",
+      ...lines: string[]
+    ) {
+      const run = await bench.run(command);
+      expect(run.status, run.output).toBe(status);
+
+      for (const line of lines) {
+        expect(run.output).toContain(line);
+      }
+
+      return run;
+    }
+
+    const stored = () =>
+      [...bench.store.held]
+        .filter(([key]) => key.startsWith("records/"))
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([, text]) => decision.parse(JSON.parse(text)));
+
+    async function inCopy<T>(url: string, work: (db: Client) => Promise<T>) {
+      const db = await connected(url);
+
+      try {
+        return await committed(db, () => work(db));
+      } finally {
+        await db.end();
+      }
+    }
+
+    it("applies every ended login and every ended access again, and nothing else", async () => {
+      const { url } = bench;
+      await expectRun([url, "start"], 0, "Receipt: 0:");
+
+      const world = await committed(bench.db, async () => {
+        const { A, B, admin } = await setting(bench.db);
+
+        const people = {
+          erased: await login(bench.db),
+          closed: await login(bench.db),
+          locked: await login(bench.db),
+          neighbour: await login(bench.db),
+        };
+
+        return {
+          A,
+          B,
+          admin,
+          people,
+          party: await donor(bench.db, A, { user: people.erased.id }),
+          closed: await donor(bench.db, A, { user: people.closed.id }),
+          locked: await donor(bench.db, A, { user: people.locked.id }),
+          neighbour: await donor(bench.db, B, { user: people.neighbour.id }),
+          revoked: await staff(bench.db, A, "finance"),
+          demoted: await staff(bench.db, A, "admin"),
+          invitation: await invitation(bench.db, A),
+          former: await operator(bench.db),
+          operator: await operator(bench.db),
+        };
+      });
+
+      const { A, B, people } = world;
+      const backup = await bench.copy();
+
+      await committed(bench.db, async () => {
+        answered(await erase(bench.db, world.admin, world.party.party));
+        await closesAccount(bench.db, people.closed.id);
+        answered(
+          await asPerson(
+            bench.db,
+            {
+              sub: world.operator,
+              session_id: await session(bench.db, world.operator),
+              aal: "aal2",
+            },
+            "SELECT public.lock_login($1, 'Stolen password') AS r",
+            [people.locked.id],
+          ),
+        );
+        await bench.db.query(
+          "UPDATE authz.memberships SET is_active = false, revoked_at = now() WHERE id = $1",
+          [world.revoked.assignment],
+        );
+        await bench.db.query(
+          "UPDATE authz.memberships SET is_tenant_admin = false WHERE id = $1",
+          [world.demoted.assignment],
+        );
+        await bench.db.query(
+          "UPDATE public.membership_invitations SET status = 'revoked', revoked_at = now() WHERE id = $1",
+          [world.invitation],
+        );
+        await bench.db.query(
+          "DELETE FROM authz.platform_operators WHERE user_id = $1",
+          [world.former],
+        );
+      });
+      await expectRun([url, "write"], 0);
+
+      expect(new Set(stored().map(({ kind }) => kind))).toEqual(
+        new Set([
+          "person_erased",
+          "login_closed",
+          "login_locked",
+          "access_revoked",
+          "admin_ended",
+          "invitation_revoked",
+          "operator_removed",
+        ]),
+      );
+      expect(stored()).toContainEqual(
+        expect.objectContaining({
+          kind: "person_erased",
+          organization: A.tenant,
+          subject: world.party.party,
+          related: world.admin.user,
+        }),
+      );
+      expect([...bench.store.held.values()].join("\n")).not.toMatch(
+        /Robin|example\.test|Stolen|asked us/,
+      );
+
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun([backup, "replay"], 1);
+      await expect(
+        inCopy(backup, (db) => access(db, world.revoked.user)),
+      ).resolves.toEqual([seat(A, "staff")]);
+
+      await expectRun(
+        [backup, "replay", "--apply"],
+        1,
+        "the auth server still lets the login in",
+        `login ${people.closed.id}`,
+        `login ${people.locked.id}`,
+        "Not complete.",
+      );
+      await expectRun([backup, "write", "--take-over"], "refused");
+
+      await inCopy(backup, async (db) => {
+        await expect(
+          rowsOf(
+            db,
+            `SELECT private.party_is_erased($1, $2) AS erased,
+                    (SELECT coalesce(name, '') LIKE '%Robin%' FROM public.donors WHERE party_id = $2) AS named,
+                    (SELECT closed_at IS NOT NULL FROM public.profiles WHERE user_id = $3) AS closed,
+                    (SELECT count(*)::int FROM private.login_locks WHERE user_id = $4) AS locks,
+                    (SELECT status FROM public.membership_invitations WHERE id = $5) AS invitation,
+                    ARRAY(SELECT user_id FROM authz.platform_operators WHERE user_id IN ($6, $7)) AS operators`,
+            [
+              A.tenant,
+              world.party.party,
+              people.closed.id,
+              people.locked.id,
+              world.invitation,
+              world.former,
+              world.operator,
+            ],
+          ),
+        ).resolves.toEqual([
+          {
+            erased: true,
+            named: false,
+            closed: true,
+            locks: 1,
+            invitation: "revoked",
+            operators: [world.operator],
+          },
+        ]);
+        await expect(access(db, world.revoked.user)).resolves.toEqual([
+          seat(A, "staff", { is_active: false }),
+        ]);
+        await expect(access(db, world.demoted.user)).resolves.toEqual([
+          seat(A, "staff"),
+        ]);
+        await expect(access(db, people.neighbour.id)).resolves.toEqual([
+          seat(B, "donor"),
+        ]);
+        await expect(
+          rowsOf(
+            db,
+            "SELECT count(*)::int AS left FROM public.account_links WHERE user_id = $1",
+            [people.closed.id],
+          ),
+        ).resolves.toEqual([{ left: 0 }]);
+
+        for (const { subject } of stored().filter(
+          ({ kind }) => kind === "login_closed",
+        )) {
+          await authServerDeletes(db, subject);
+        }
+
+        await authServerBans(db, people.locked.id);
+      });
+
+      await expectRun(
+        [backup, "replay", "--apply"],
+        0,
+        "Applied again: 0",
+        "Complete for generation 2.",
+      );
+      await expectRun([backup, "write", "--take-over"], 0, "Written: 0");
+
+      await inCopy(backup, (db) =>
+        db.query(
+          "UPDATE authz.memberships SET is_active = true, revoked_at = NULL WHERE id = $1",
+          [world.revoked.assignment],
+        ),
+      );
+      await expectRun([backup, "expect-restore"], 0);
+      await expectRun([backup, "replay", "--apply"], 0, "Applied again: 0");
+      await expect(
+        inCopy(backup, (db) => access(db, world.revoked.user)),
+      ).resolves.toEqual([seat(A, "staff")]);
+      await expectRun([backup, "write"], 0, `Written: 0`);
+    });
+
+    it("keeps an organization open until an administrator has erased a person again", async () => {
+      const { url } = bench;
+      await expectRun([url, "start"], 0);
+
+      const { A, admin, party } = await committed(bench.db, async () => {
+        const world = await setting(bench.db);
+
+        return { ...world, party: (await donor(bench.db, world.A)).party };
+      });
+
+      const backup = await bench.copy();
+      await committed(bench.db, async () => {
+        const newcomer = await staff(bench.db, A, "admin");
+        answered(await erase(bench.db, newcomer, party));
+        await bench.db.query(
+          "UPDATE public.tenants SET status = 'closed' WHERE id = $1",
+          [A.tenant],
+        );
+      });
+      await expectRun([url, "write"], 0, "Written: 2");
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun(
+        [backup, "replay", "--apply", "--leave-out", "1"],
+        "refused",
+        "Position 1 can't be left out.",
+      );
+
+      const status = () =>
+        inCopy(backup, (db) =>
+          rowsOf(db, "SELECT status FROM public.tenants WHERE id = $1", [
+            A.tenant,
+          ]),
+        );
+
+      await expectRun(
+        [backup, "replay", "--apply"],
+        1,
+        "Can't be applied yet: 2",
+        "An administrator who can erase people must erase this person again",
+        "An erasure from before this closing is not settled",
+      );
+      await expect(status()).resolves.toEqual([{ status: "active" }]);
+
+      await inCopy(backup, async (db) => {
+        answered(await erase(db, admin, party));
+      });
+      await expectRun(
+        [backup, "replay", "--apply"],
+        0,
+        "Already held: 1",
+        "Applied again: 1",
+      );
+      await expect(status()).resolves.toEqual([{ status: "closed" }]);
+      await expectRun([backup, "write", "--take-over"], 0, "Written: 0");
+    });
+
+    it.each([
+      { closing: "after the move", apart: true },
+      { closing: "with an earlier time than the move", apart: false },
+    ])(
+      "waits for a donor account move, and ends the account whose new login was closed $closing",
+      async ({ apart }) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+
+        const world = await committed(bench.db, async () => {
+          const { A, B } = await setting(bench.db);
+          await donorLoginZone(bench.db);
+
+          const people = {
+            moved: await login(bench.db),
+            returned: await login(bench.db),
+            closed: await login(bench.db),
+          };
+
+          for (const { id } of Object.values(people)) {
+            await donor(bench.db, A, { user: id });
+            await member(bench.db, B, id, "donor");
+          }
+
+          return { A, B, people };
+        });
+
+        const { A, B, people } = world;
+        const backup = await bench.copy();
+
+        const target = await committed(bench.db, async () => {
+          await moves(bench.db, A, people.moved.id);
+          await movesBack(
+            bench.db,
+            A,
+            await moves(bench.db, A, people.returned.id),
+          );
+          const own = await moves(bench.db, A, people.closed.id);
+
+          if (!apart) {
+            await closesAccount(bench.db, own);
+          }
+
+          return own;
+        });
+
+        if (apart) {
+          await committed(bench.db, () => closesAccount(bench.db, target));
+        }
+
+        await expectRun([url, "write"], 0);
+        const kinds = stored().map(({ kind }) => kind);
+        expect(
+          kinds.indexOf("login_closed") > kinds.lastIndexOf("account_moved"),
+        ).toBe(apart);
+        expect(kinds.filter((kind) => kind === "account_moved")).toHaveLength(
+          3,
+        );
+        expect(
+          kinds.filter((kind) => kind === "account_moved_back"),
+        ).toHaveLength(1);
+        expect(
+          stored().filter(
+            ({ kind, related }) =>
+              kind === "access_revoked" && related !== target,
+          ),
+        ).toEqual([]);
+
+        await expectRun([url, "expect-restore"], 0);
+
+        const first = await expectRun(
+          [backup, "replay", "--apply"],
+          1,
+          "Applied again: 1",
+          "Can't be applied yet: 1",
+          `donor account of login ${people.moved.id}. Move this donor account again with the operator's script`,
+        );
+
+        expect(first.output).not.toContain("still lets the login in: 1");
+
+        const both = [seat(A, "donor"), seat(B, "donor")].sort((a, b) =>
+          a.tenant_id.localeCompare(b.tenant_id),
+        );
+
+        await inCopy(backup, async (db) => {
+          await expect(access(db, people.returned.id)).resolves.toEqual(both);
+          await expect(access(db, people.closed.id)).resolves.toEqual(
+            both.map((held) => ({
+              ...held,
+              is_active: held.tenant_id === B.tenant,
+            })),
+          );
+          await moves(db, A, people.moved.id);
+        });
+        await expectRun(
+          [backup, "replay", "--apply"],
+          0,
+          "Complete for generation 2.",
+        );
+        await expectRun([backup, "write", "--take-over"], 0);
+      },
+    );
+
+    it("refuses a changed decision, an old copy of the store and a receipt of another chain", async () => {
+      const { url, store } = bench;
+      await expectRun([url, "start"], 0);
+
+      const { A, revoked } = await committed(bench.db, async () => {
+        const world = await setting(bench.db);
+
+        return {
+          A: world.A,
+          revoked: [
+            await staff(bench.db, world.A, "finance"),
+            await staff(bench.db, world.A, "finance"),
+          ],
+        };
+      });
+
+      const backup = await bench.copy();
+
+      const revoke = async (index: number) => {
+        await bench.db.query(
+          "UPDATE authz.memberships SET is_active = false WHERE id = $1",
+          [revoked[index]?.assignment],
+        );
+
+        return await expectRun([url, "write"], 0, "Written: 1");
+      };
+
+      const older = await revoke(0);
+      const oldStore = new Map(store.held);
+      const newest = await revoke(1);
+      await expectRun([url, "expect-restore"], 0);
+      const current = new Map(store.held);
+
+      const use = (files: Map<string, string>) => {
+        store.held.clear();
+
+        for (const [key, text] of files) {
+          store.held.set(key, text);
+        }
+      };
+
+      const replay = (receipt: string, ...more: string[]) =>
+        [backup, "replay", ...more, "--receipt", receipt] satisfies Command;
+
+      use(oldStore);
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun(
+        replay(newest.receipt, "--apply"),
+        "refused",
+        "It is an old copy.",
+      );
+      await expectRun([url, "replay"], "refused", "It is an old copy.");
+
+      use(current);
+      const second = "records/000000000002.json";
+      store.held.set(
+        second,
+        (current.get(second) ?? "").replace(
+          revoked[1]?.assignment ?? "",
+          revoked[0]?.assignment ?? "",
+        ),
+      );
+      await expectRun(
+        [backup, "replay"],
+        "refused",
+        "is not the one that was written",
+      );
+
+      use(current);
+      await expectRun(
+        replay(`2:${older.receipt.slice(2)}`),
+        "refused",
+        "are not the ones of the receipt",
+      );
+      await expectRun([backup, "replay"], 0, "Would apply again: 2");
+      await expectRun(replay(older.receipt, "--apply"), 0, "Applied again: 2");
+
+      for (const { user } of revoked) {
+        await expect(inCopy(backup, (db) => access(db, user))).resolves.toEqual(
+          [seat(A, "staff", { is_active: false })],
+        );
+      }
+    });
+
+    it("lets nothing expire from a damaged store", async () => {
+      const { url, store } = bench;
+      await expectRun([url, "start"], 0);
+
+      const members = await committed(bench.db, async () => {
+        const { A } = await setting(bench.db);
+
+        return [
+          await staff(bench.db, A, "finance"),
+          await staff(bench.db, A, "finance"),
+        ];
+      });
+
+      await bench.db.query(
+        "UPDATE authz.memberships SET is_active = false, revoked_at = now() - interval '40 days' WHERE id = $1",
+        [members[0]?.assignment],
+      );
+      await bench.db.query(
+        "UPDATE authz.memberships SET is_active = false WHERE id = $1",
+        [members[1]?.assignment],
+      );
+      await expectRun([url, "write"], 0, "Written: 2");
+      const key = "records/000000000001.json";
+      const intact = store.held.get(key) ?? "";
+      store.held.set(key, intact.replace("access_revoked", "admin_ended"));
+      await expectRun(
+        [url, "write", "--keep-days", "30"],
+        "refused",
+        "is not the one that was written",
+      );
+      expect(store.held.has(key)).toBe(true);
+      await expectRun([url, "write"], 0);
+
+      store.held.set(key, intact);
+      await expectRun(
+        [url, "write", "--keep-days", "30"],
+        0,
+        "Holds positions 2 to 2",
+      );
+      expect(store.held.has(key)).toBe(false);
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun([url, "replay", "--apply"], 0, "Already held: 1");
+    });
+
+    it("rolls back an unused installation and refuses to discard decisions", async () => {
+      const { url, db } = bench;
+
+      const files = [
+        "20270357366953_al2683_journal_identity_replay.sql",
+        "20270357366952_al2683_journal_identity_records.sql",
+      ];
+
+      const down = (file: string | undefined) =>
+        migrationBody(`supabase/migrations/rollback_${file}`);
+
+      const installed = () =>
+        rowsOf(
+          db,
+          `SELECT to_regclass('private.outside_journal_proofs') IS NOT NULL AS proofs,
+                  to_regprocedure('private.outside_journal_record_identity()') IS NOT NULL AS records`,
+        );
+
+      await db.query("BEGIN");
+
+      try {
+        for (const file of files) {
+          await db.query(down(file));
+        }
+
+        await expect(installed()).resolves.toEqual([
+          { proofs: false, records: false },
+        ]);
+
+        for (const file of files.toReversed()) {
+          await db.query(migrationBody(`supabase/migrations/${file}`));
+        }
+
+        await expect(installed()).resolves.toEqual([
+          { proofs: true, records: true },
+        ]);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+
+      await expectRun([url, "start"], 0);
+
+      for (const file of files) {
+        await db.query("BEGIN");
+        await expect(db.query(down(file))).rejects.toMatchObject({
+          code: "55000",
+        });
+        await db.query("ROLLBACK");
+      }
+    });
+  },
+);

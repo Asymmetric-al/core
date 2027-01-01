@@ -2,8 +2,8 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
-import { HANDOVER, KINDS } from "./files.mts";
-import type { Head, JournalRecord } from "./files.mts";
+import { HANDOVER, KINDS, isIdentity } from "./files.mts";
+import type { Head, JournalRecord, Receipt } from "./files.mts";
 
 const LOCK_ID = 26_830_003;
 
@@ -13,6 +13,7 @@ const time = z.date().transform((value) => value.toISOString());
 const answers = [
   "held",
   "applied",
+  "owed",
   "unsent",
   "missing",
   "waiting",
@@ -20,6 +21,22 @@ const answers = [
 ] as const;
 
 export type Answer = (typeof answers)[number];
+
+export interface Outcome {
+  answer: Answer;
+  reason?: string;
+}
+
+export interface Context {
+  leaveOut: boolean;
+  superseded: boolean;
+  source?: { login: string; organization: string | null };
+}
+
+const outcome = z.object({
+  answer: z.enum(answers),
+  reason: z.string().optional(),
+});
 
 export async function connectJournalDatabase(databaseUrl: string) {
   if (!isLoopbackDatabaseUrl(databaseUrl)) {
@@ -219,6 +236,25 @@ export async function connectJournalDatabase(databaseUrl: string) {
         [kinds, generation, HANDOVER, target],
       );
     },
+    async proof(journal: string): Promise<Receipt[]> {
+      const { rows } = await db.query(
+        `SELECT "position", digest FROM private.outside_journal_proofs WHERE journal_id = $1`,
+        [journal],
+      );
+
+      return z
+        .array(z.object({ position: count, digest: z.string() }))
+        .parse(rows);
+    },
+    async keepProof(journal: string, { position, digest }: Receipt) {
+      await db.query(
+        `INSERT INTO private.outside_journal_proofs (journal_id, "position", digest)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (journal_id) DO UPDATE
+           SET "position" = excluded."position", digest = excluded.digest`,
+        [journal, position, digest],
+      );
+    },
     lastPosition: () =>
       one(
         count,
@@ -263,6 +299,7 @@ export async function connectJournalDatabase(databaseUrl: string) {
     async recordsAfter(position: number): Promise<JournalRecord[]> {
       const { rows } = await db.query(
         `SELECT "position", kind, organization_id AS organization, subject_id AS subject,
+                related_id AS related,
                 to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "recordedAt"
            FROM private.outside_journal_records
           WHERE "position" > $1 ORDER BY "position"`,
@@ -274,12 +311,16 @@ export async function connectJournalDatabase(databaseUrl: string) {
           z.object({
             position: count,
             kind: z.enum(KINDS),
-            organization: z.string(),
+            organization: z.string().nullable(),
             subject: z.string(),
+            related: z.string().nullable(),
             recordedAt: z.iso.datetime(),
           }),
         )
-        .parse(rows);
+        .parse(rows)
+        .map(({ related, ...record }) =>
+          related === null ? record : { ...record, related },
+        );
     },
     firstWithin: (days: number, last: number) =>
       one(
@@ -290,8 +331,29 @@ export async function connectJournalDatabase(databaseUrl: string) {
             AND recorded_at >= clock_timestamp() - make_interval(days => $1)`,
         [days, last],
       ),
-    apply: (record: JournalRecord, leaveOut: boolean) =>
-      one(
+    async apply(
+      record: JournalRecord,
+      { leaveOut, superseded, source }: Context,
+    ): Promise<Outcome> {
+      if (isIdentity(record.kind)) {
+        return await one(
+          outcome,
+          "SELECT private.outside_journal_apply_identity($1, $2, $3, $4, $5, $6, $7, $8, $9) AS value",
+          [
+            record.position,
+            record.kind,
+            record.organization,
+            record.subject,
+            record.related,
+            record.recordedAt,
+            superseded,
+            source?.login,
+            source?.organization,
+          ],
+        );
+      }
+
+      const answer = await one(
         z.enum(answers),
         "SELECT private.outside_journal_apply($1, $2, $3, $4, $5, $6) AS value",
         [
@@ -302,7 +364,10 @@ export async function connectJournalDatabase(databaseUrl: string) {
           record.recordedAt,
           leaveOut,
         ],
-      ),
+      );
+
+      return { answer };
+    },
     close: () => db.end(),
   };
 

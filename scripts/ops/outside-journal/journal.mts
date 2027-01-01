@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import type { FileStore } from "../stored-file-copy/store.mts";
-import type { Answer, JournalDatabase } from "./database.mts";
+import type { JournalDatabase, Outcome } from "./database.mts";
 import {
   HANDOVER,
   KINDS,
   addRecord,
   findRecord,
+  firstLink,
+  isIdentity,
+  isMove,
+  linkOver,
   matchesRecordRange,
   readGeneration,
   readHead,
@@ -17,7 +21,7 @@ import {
   writeGeneration,
   writeHead,
 } from "./files.mts";
-import type { Generation, Head, JournalRecord } from "./files.mts";
+import type { Generation, Head, JournalRecord, Receipt } from "./files.mts";
 
 const LACKS_DECISIONS =
   "The store holds decisions that this database lacks. Either this database was restored from a backup, or another database wrote to the store. Find out which before you run anything else: the runbook has the steps for both.";
@@ -44,6 +48,31 @@ async function readKinds(database: JournalDatabase, { journal }: Generation) {
   }
 
   return kinds;
+}
+
+const receiptOf = ({ last, digest }: Head): Receipt => ({
+  position: last,
+  digest,
+});
+
+async function readKnownRecords(
+  database: JournalDatabase,
+  store: FileStore,
+  {
+    head,
+    journal,
+    receipt,
+  }: { head: Head; journal: string; receipt?: Receipt },
+) {
+  const seen = (await database.proof(journal)).filter(
+    ({ position }) => position >= head.first - 1,
+  );
+
+  return await readRecords(
+    store,
+    head,
+    receipt === undefined ? seen : [receipt, ...seen],
+  );
 }
 
 async function requireUnchanged(
@@ -84,20 +113,28 @@ export async function startJournal(
       );
     }
 
+    await database.keepProof(id, { position: 0, digest: firstLink(id) });
+
     return { journal: id, startedAt: await database.now() };
   });
 
-  await writeGeneration(store, { journal, generation: 1 });
-  await writeHead(store, {
+  const link = firstLink(journal);
+
+  const head: Head = {
     writer: await database.identity(),
     checkpoint: null,
     first: 1,
     last: 0,
+    base: link,
+    digest: link,
     completeTo: startedAt,
     startedAt,
-  });
+  };
 
-  return { startedAt };
+  await writeGeneration(store, { journal, generation: 1 });
+  await writeHead(store, head);
+
+  return { startedAt, receipt: receiptOf(head) };
 }
 
 export async function writeJournal(
@@ -144,9 +181,12 @@ export async function writeJournal(
   }
 
   async function requireVerifiedCopy() {
-    if (
-      !(await database.verified(head, await readRecords(store, head), writer))
-    ) {
+    const records = await readKnownRecords(database, store, {
+      head,
+      journal: generation.journal,
+    });
+
+    if (!(await database.verified(head, records, writer))) {
       throw new Error(
         "The restored copy does not match the last verified checkpoint. Keep it offline.",
       );
@@ -186,6 +226,31 @@ export async function writeJournal(
       ? head.first
       : Math.max(head.first, await database.firstWithin(keepDays, last));
 
+  const digest = linkOver(
+    head.digest,
+    records.filter(({ position }) => position > head.last),
+  );
+
+  const expired =
+    first > head.first
+      ? (await readRecords(store, head)).filter(
+          ({ position }) => position < first,
+        )
+      : [];
+
+  const base = linkOver(head.base, expired);
+
+  const next: Head = {
+    writer,
+    checkpoint: head.checkpoint,
+    first,
+    last,
+    base,
+    digest,
+    completeTo,
+    startedAt: head.startedAt,
+  };
+
   const checkpoint = takeOver
     ? head.checkpoint
     : await database.inTransaction(async () => {
@@ -202,14 +267,8 @@ export async function writeJournal(
     }
 
     await requireUnchanged(store, { head, generation }, "Run write again.");
-    await writeHead(store, {
-      writer,
-      checkpoint,
-      first,
-      last,
-      completeTo,
-      startedAt: head.startedAt,
-    });
+    await writeHead(store, { ...next, checkpoint });
+    await database.keepProof(generation.journal, receiptOf(next));
 
     if (!takeOver) {
       await database.confirmCheckpoint(checkpoint);
@@ -219,7 +278,14 @@ export async function writeJournal(
   const removed =
     keepDays === undefined ? 0 : await removeRecordsBefore(store, first);
 
-  return { written: last - head.last, removed, first, last, completeTo };
+  return {
+    written: last - head.last,
+    removed,
+    first,
+    last,
+    completeTo,
+    receipt: receiptOf(next),
+  };
 }
 
 export async function expectRestore(store: FileStore) {
@@ -255,7 +321,11 @@ export async function resumeOriginal(
     );
   }
 
-  const records = await readRecords(store, head);
+  const records = await readKnownRecords(database, store, {
+    head,
+    journal: generation.journal,
+  });
+
   const next = { ...generation, generation: generation.generation + 1 };
 
   await database.inTransaction(async () => {
@@ -296,6 +366,38 @@ export async function resumeOriginal(
   });
 }
 
+function readMoves(records: readonly JournalRecord[]) {
+  const lastMove = new Map<string, JournalRecord>();
+  const lastArrival = new Map<string | undefined, JournalRecord>();
+
+  const accountOf = (move: JournalRecord) =>
+    `${move.organization}/${move.subject}`;
+
+  for (const move of records.filter(({ kind }) => isMove(kind))) {
+    lastMove.set(accountOf(move), move);
+    lastArrival.set(move.related, move);
+  }
+
+  return (record: JournalRecord) => {
+    const login =
+      record.kind === "access_revoked" ? record.related : record.subject;
+
+    const arrival = lastArrival.get(login);
+
+    return {
+      superseded:
+        isMove(record.kind) && lastMove.get(accountOf(record)) !== record,
+      ...(arrival?.kind === "account_moved" &&
+        arrival.subject !== login && {
+          source: {
+            login: arrival.subject,
+            organization: arrival.organization,
+          },
+        }),
+    };
+  };
+}
+
 export async function replayJournal(
   database: JournalDatabase,
   store: FileStore,
@@ -303,7 +405,13 @@ export async function replayJournal(
     apply,
     olderBackup,
     leaveOut,
-  }: { apply: boolean; olderBackup: boolean; leaveOut: readonly number[] },
+    receipt,
+  }: {
+    apply: boolean;
+    olderBackup: boolean;
+    leaveOut: readonly number[];
+    receipt?: Receipt;
+  },
 ) {
   const expected = await readGeneration(store);
   const { journal, generation } = expected;
@@ -341,7 +449,13 @@ export async function replayJournal(
     );
   }
 
-  const records = await readRecords(store, head);
+  const records = await readKnownRecords(database, store, {
+    head,
+    journal,
+    receipt,
+  });
+
+  const contextOf = readMoves(records);
 
   const unknown = leaveOut.find((position) =>
     records.every((record) => record.position !== position),
@@ -375,33 +489,63 @@ export async function replayJournal(
       }
 
       await database.takePositionsBack(head.first);
-      const found = new Map<JournalRecord, Answer>();
+      const found = new Map<JournalRecord, Outcome>();
+
+      const erasureWaits = ({ kind, organization, position }: JournalRecord) =>
+        kind === "organization_closed" &&
+        [...found].some(
+          ([earlier, { answer }]) =>
+            answer === "waiting" &&
+            earlier.kind === "person_erased" &&
+            earlier.organization === organization &&
+            earlier.position < position,
+        );
+
+      const decide = async (
+        record: JournalRecord,
+        named: boolean,
+      ): Promise<Outcome> =>
+        erasureWaits(record) && !named
+          ? {
+              answer: "waiting",
+              reason: "An erasure from before this closing is not settled",
+            }
+          : await database.apply(record, {
+              leaveOut: named,
+              ...contextOf(record),
+            });
 
       for (const record of records) {
         const named = leaveOut.includes(record.position);
 
-        if (record.kind === HANDOVER) {
-          if (named) {
-            throw new Error(`Position ${record.position} can't be left out.`);
-          }
+        if (named && (record.kind === HANDOVER || isIdentity(record.kind))) {
+          throw new Error(`Position ${record.position} can't be left out.`);
+        }
 
+        if (record.kind === HANDOVER) {
           continue;
         }
 
-        const answer = await database.apply(record, named);
+        const outcome = await decide(record, named);
 
-        if (named && answer !== "left_out") {
+        if (named && outcome.answer !== "left_out") {
           throw new Error(
             `Position ${record.position} can't be left out: this backup already holds the decision, or lacks what it was about.`,
           );
         }
 
-        found.set(record, answer);
+        found.set(record, outcome);
       }
 
-      for (const [record, answer] of found) {
-        if (answer === "waiting") {
-          found.set(record, await database.apply(record, false));
+      for (let settled = true; settled;) {
+        settled = false;
+
+        for (const [record, { answer }] of found) {
+          if (answer === "waiting") {
+            const outcome = await decide(record, false);
+            found.set(record, outcome);
+            settled ||= outcome.answer !== "waiting";
+          }
         }
       }
 
@@ -423,7 +567,7 @@ export async function replayJournal(
 
       for (const record of records) {
         if (record.kind === HANDOVER) {
-          found.set(record, confirmed ? "held" : "waiting");
+          found.set(record, { answer: confirmed ? "held" : "waiting" });
         }
       }
 
@@ -431,11 +575,14 @@ export async function replayJournal(
         (kind) =>
           (kind !== HANDOVER || confirmed) &&
           ![...found].some(
-            ([record, answer]) => record.kind === kind && answer === "waiting",
+            ([record, { answer }]) =>
+              record.kind === kind &&
+              (answer === "waiting" || answer === "owed"),
           ),
       );
 
       await database.complete(settled, generation, await database.identity());
+      await database.keepProof(journal, receiptOf(head));
       await requireUnchanged(
         store,
         { head, generation: expected },
