@@ -209,7 +209,6 @@ export async function preparation(
     p_expected_preparation: last ? readInteger(last.preparation) : 0,
     p_answers: {
       ...ANSWERS,
-      opening_date: `${readText(books.today).slice(0, 4)}-01-01`,
       ...answers,
     },
     p_attested: true,

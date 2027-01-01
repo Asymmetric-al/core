@@ -28,7 +28,7 @@ import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import type { Org } from "../issue-1041/accounting-policy-harness";
 import { ADMIN_URL, inTx, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
-import { CHART, OPENING } from "./native-books-answers";
+import { CHART, OPENING, OPENING_MONTH } from "./native-books-answers";
 import {
   NOTHING,
   bookEffects,
@@ -44,7 +44,7 @@ const ANSWERS = {
   currency: "usd",
   foreignItems: "none",
   fieldOffices: "none",
-  fiscalYearFirstMonth: 1,
+  fiscalYearFirstMonth: OPENING_MONTH,
   openingDate: OPENING,
   chart: CHART.map(({ account_role: accountRole, ...words }) => ({
     accountRole,

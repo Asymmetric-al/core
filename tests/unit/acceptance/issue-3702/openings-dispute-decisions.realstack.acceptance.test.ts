@@ -7,20 +7,20 @@ import {
   inTx,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { OPENING, dayAfter } from "./native-books-answers";
 import {
   CHANGED,
   GIVEN,
   LAST_MOMENT_BEFORE,
   LATER,
-  OPENING,
   disputed,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import { secondsAt } from "./openings-harness";
 import {
   BEGAN,
-  JANUARY_2,
-  JANUARY_3,
-  LAST_YEAR,
+  SECOND_DAY,
+  THIRD_DAY,
   PREVENTED,
   providerDaysKit,
 } from "./openings-provider-days-harness";
@@ -56,7 +56,7 @@ describe.skipIf(!ADMIN_URL)(
           await inTx(db, async () => {
             const { org, stage } = await withGift(false);
             const gift = { A: org, pi: stage.pi };
-            const created = `${LAST_YEAR}-12-05T12:00:00Z`;
+            const created = noonFromOpening(-27);
 
             const hold = {
               id: reference("dp"),
@@ -80,18 +80,18 @@ describe.skipIf(!ADMIN_URL)(
                     { amount: -4000, created: secondsAt(BEGAN) },
                   ],
                 },
-                secondsAt(`${LAST_YEAR}-12-21T12:00:00Z`),
+                secondsAt(noonFromOpening(-11)),
               );
 
             const tell = (status: string, at: string) =>
               reports.dispute(gift, { ...hold, status }, secondsAt(at));
 
             const early = late ? undefined : await withdrawal();
-            const loss = await tell("lost", `${LAST_YEAR}-12-12T12:00:00Z`);
-            const win = await tell("won", `${LAST_YEAR}-12-24T12:00:00Z`);
+            const loss = await tell("lost", noonFromOpening(-20));
+            const win = await tell("won", noonFromOpening(-8));
             const updated = early ?? (await withdrawal());
-            const debit = await tell("lost", JANUARY_2);
-            const credit = await tell("won", JANUARY_3);
+            const debit = await tell("lost", SECOND_DAY);
+            const credit = await tell("won", THIRD_DAY);
             const changes = await changesSince(org, OPENING);
 
             const { rows } = await db.query(
@@ -112,21 +112,21 @@ describe.skipIf(!ADMIN_URL)(
                 kind: "lost",
                 event_id: debit.id,
                 applied_event_id: loss.id,
-                happened_at: new Date(JANUARY_2),
+                happened_at: new Date(SECOND_DAY),
               },
               {
                 kind: "won_after_loss",
                 event_id: credit.id,
                 applied_event_id: win.id,
-                happened_at: new Date(JANUARY_3),
+                happened_at: new Date(THIRD_DAY),
               },
             ]);
-            const after = `${LAST_YEAR + 1}-01-04`;
+            const after = dayAfter(OPENING, 3);
             await expect(
               stagedAt(org, stage.donation, OPENING),
             ).resolves.toEqual([{ amount: 10_000 }]);
             await expect(
-              stagedAt(org, stage.donation, JANUARY_3.slice(0, 10)),
+              stagedAt(org, stage.donation, THIRD_DAY.slice(0, 10)),
             ).resolves.toEqual([{ amount: 6000 }]);
             await expect(stagedAt(org, stage.donation, after)).resolves.toEqual(
               [{ amount: 10_000 }],
@@ -150,19 +150,19 @@ describe.skipIf(!ADMIN_URL)(
         async (_when, reopened) => {
           await inTx(db, async () => {
             const { tell, giftsBefore } = await heldGift(
-              reopened ? BEGAN : JANUARY_2,
+              reopened ? BEGAN : SECOND_DAY,
             );
 
             if (reopened) {
               await tell("prevented", PREVENTED);
-              await tell("needs_response", JANUARY_2);
+              await tell("needs_response", SECOND_DAY);
             }
 
-            await tell("lost", JANUARY_3);
+            await tell("lost", THIRD_DAY);
             await tell("won", LATER);
             await tell("lost", LAST_MOMENT_BEFORE);
             await expect(giftsBefore()).resolves.toEqual([10_000]);
-            await tell("won", JANUARY_2);
+            await tell("won", SECOND_DAY);
             await expect(giftsBefore()).resolves.toEqual([10_000]);
           });
         },
@@ -173,16 +173,16 @@ describe.skipIf(!ADMIN_URL)(
         async (olderFirst) => {
           await inTx(db, async () => {
             const { org, tell, giftsBefore } = await heldGift();
-            const loss = await tell("lost", JANUARY_2);
+            const loss = await tell("lost", SECOND_DAY);
 
             const first = await tell(
               "won",
-              olderFirst ? LAST_MOMENT_BEFORE : JANUARY_3,
+              olderFirst ? LAST_MOMENT_BEFORE : THIRD_DAY,
             );
 
             const second = await tell(
               "won",
-              olderFirst ? JANUARY_3 : LAST_MOMENT_BEFORE,
+              olderFirst ? THIRD_DAY : LAST_MOMENT_BEFORE,
             );
 
             await expect(giftsBefore()).resolves.toEqual([10_000]);
@@ -200,13 +200,13 @@ describe.skipIf(!ADMIN_URL)(
                 kind: "lost",
                 event_id: loss.event,
                 applied_event_id: loss.event,
-                happened_at: new Date(JANUARY_2),
+                happened_at: new Date(SECOND_DAY),
               },
               {
                 kind: "won_after_loss",
                 event_id: olderFirst ? second.event : first.event,
                 applied_event_id: first.event,
-                happened_at: new Date(JANUARY_3),
+                happened_at: new Date(THIRD_DAY),
               },
             ]);
           });
@@ -217,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
         await inTx(db, async () => {
           const { tell, giftsBefore } = await heldGift();
           await tell("lost", GIVEN);
-          await tell("won", JANUARY_2);
+          await tell("won", SECOND_DAY);
           await expect(giftsBefore()).resolves.toEqual([]);
         });
       });
@@ -231,13 +231,13 @@ describe.skipIf(!ADMIN_URL)(
             ...lost,
             id,
             status: "under_review",
-            at: JANUARY_2,
+            at: SECOND_DAY,
           });
           await giving.dispute(org, stage, {
             ...lost,
             id,
             status: "won",
-            at: JANUARY_3,
+            at: THIRD_DAY,
           });
           await expect(giftsBefore()).resolves.toEqual([]);
         });

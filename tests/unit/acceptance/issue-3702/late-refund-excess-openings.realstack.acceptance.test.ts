@@ -16,12 +16,12 @@ import {
   standing,
 } from "./accounting-periods-harness";
 import { addFund } from "./chart-of-accounts-harness";
+import { OPENING } from "./native-books-answers";
 import {
   FIRST_MOMENT,
   GIVEN,
   LAST_MOMENT_BEFORE,
   LATER,
-  OPENING,
   disputed,
   disputesKit,
 } from "./openings-disputes-harness";

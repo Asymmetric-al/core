@@ -170,7 +170,7 @@ Current workflow semantics:
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `api-contract.yml` runs on all PR bases with no path filter and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
-- `local-supabase.yml` runs on all PR bases with no path filter and on `merge_group`. `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` are required checks on `develop`. The first two run their own tests. `local-supabase-auth-mail-b` gates four parallel jobs, `local-supabase-auth-mail-b-1` through `local-supabase-auth-mail-b-4`. See [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
+- `local-supabase.yml` runs on all PR bases with no path filter and on `merge_group`. `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` are required checks on `develop`. The first two run their own tests. `local-supabase-auth-mail-b` gates five parallel jobs, `local-supabase-auth-mail-b-1` through `local-supabase-auth-mail-b-5`. See [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all eight database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all ten succeeded. `integration-gate` summarizes `migrate`,
@@ -263,6 +263,32 @@ The local preflight has two profiles in one script
 | `bun run ci:preflight`                      | full                            | The Samson workflow's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                           |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                         |
+
+### Review the installed SQL after a migration replay
+
+A later migration can replace part of a function defined in an earlier one.
+To see the result, point `DATABASE_URL` at an empty local database prepared
+as for the migration job. Give each successful replay its own new directory
+outside the checkout. Its parent must already exist.
+
+```sh
+MIGRATION_ROUTINE_REPORT_DIR="$HOME/core-routines-before" node scripts/verify/supabase-migrations.mjs --hosted-defaults
+```
+
+Repeat on the candidate revision with another empty local database, the same
+PostgreSQL version and options, and `$HOME/core-routines-after`. Compare the
+two directories with `git diff --no-index -- "$HOME/core-routines-before" "$HOME/core-routines-after"`.
+An exit code of 1 means the files differ. Review changes in the definitions,
+owners and grants. Each filename includes a digest of the schema-qualified
+name and argument types, so overloads stay separate even when the database
+assigns different object IDs. The report covers functions and procedures in
+the schemas used by the release fingerprint and excludes extension members.
+It reads the catalog after the replay checks and before the demo seed and
+Payload migrations. Discard a report if the verifier exits unsuccessfully.
+
+Keep the files private. They contain the installed SQL for review only.
+Make changes through migrations. The report neither replaces the release
+fingerprint nor establishes which versions are in use on a hosted project.
 
 ### Measure the verification workflow
 
@@ -1232,9 +1258,9 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 The workflow runs on every pull request, every merge group and manual dispatch, with no path filter (AL-2671), so its three required checks, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change (see [Branch protection](#branch-protection)). On a same-repository pull request they report `skipped` and run in the merge queue instead. A newer push to a pull request cancels its older run; a manual run or one in a merge group is never cancelled.
 
-Six jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Five jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` runs both `cms-local-happy-path.spec.ts` and `cms-scope.local.spec.ts` once in `auth-mail-admin` with `CMS_LOCAL_STRICT=1` and the disposable seed login. The latter uses the public-release donor server on that same stack. Before a browser opens, verification checks the services, sign-ins, migration ledgers and A1/A2/B1 fixtures. The runner fails if a required CMS case is missing, skipped or filtered out. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-4` share the remaining specs. Each failed job records its own artifacts.
+Seven jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Six jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` runs both `cms-local-happy-path.spec.ts` and `cms-scope.local.spec.ts` once in `auth-mail-admin` with `CMS_LOCAL_STRICT=1` and the disposable seed login. The latter uses the public-release donor server on that same stack. Before a browser opens, verification checks the services, sign-ins, migration ledgers and A1/A2/B1 fixtures. The runner fails if a required CMS case is missing, skipped or filtered out. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-5` share the remaining specs. Each failed job records its own artifacts.
 
-`local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` through `-b-4` (AL-3450). It fails unless all four succeeded. Its log lists every result and names the first failed, cancelled or skipped job on a `Root cause:` line. Use "Re-run failed jobs" to retry the failed mail job and then the gate.
+`local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` through `-b-5` (AL-3450). It fails unless all five succeeded. Its log lists every result and names the first failed, cancelled or skipped job on a `Root cause:` line. Use "Re-run failed jobs" to retry the failed mail job and then the gate.
 
 The mail specs are divided by measured minutes, not by count. Give a new spec to the mail job with the shortest recent runs. `tests/unit/workflows/local-supabase-every-failure.test.ts` fails unless each spec in the config belongs to exactly one mail job. The minutes behind the current division are in `openspec/changes/rebalance-ci-test-scope/design.md` §11.
 
