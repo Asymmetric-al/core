@@ -102,9 +102,9 @@ export function NotAvailableYet() {
       <AlertTitle>Not available yet</AlertTitle>
       <AlertDescription>
         <p>
-          Expenses can be turned on once a reviewer can approve or decline them
-          in Asym. You can read below how it will work. Nothing you choose here
-          is kept.
+          Expenses can be turned on once an approved expense also lowers the
+          support balance. You can read below how it will work. Nothing you
+          choose here is kept.
         </p>
       </AlertDescription>
     </Alert>

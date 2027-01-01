@@ -12,6 +12,7 @@ import { AppHeader } from "./app-header";
 import { AppSidebar, isActivePath } from "./app-sidebar";
 import { getNavItems } from "./navigation-items";
 import type { UserRole } from "./navigation-items";
+import { useExpensesOffered } from "./own-expenses-data";
 import { useSupportOffered } from "./own-support-data";
 
 interface AppShellProps {
@@ -33,12 +34,15 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
 
-  const support = useSupportOffered({ enabled: role === "missionary" });
+  const isMissionary = role === "missionary";
+  const support = useSupportOffered({ enabled: isMissionary });
+  const expenses = useExpensesOffered({ enabled: isMissionary });
 
   const sectionLabel = getNavItems(role, {
     resources: true,
     checkIn: true,
     support,
+    expenses,
   }).find((item) => isActivePath(pathname, item.href))?.title;
 
   return (

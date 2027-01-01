@@ -216,6 +216,26 @@ const NAMED_ROW = new Map<string, string | null>(
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "save_expense_program.reviewer_id": "colleague membership",
+    "close_expense_draft.claim_id": "private.expense_claims",
+    "decide_expense_claim.submission_id": "private.expense_submissions",
+    "record_expense_card_payment.claim_id": "private.expense_claims",
+    "record_expense_card_payment.submission_id": "private.expense_submissions",
+    "prepare_reimbursement_package.obligation_ids":
+      "private.reimbursement_obligations",
+    "read_reimbursement_packages.before":
+      "later private.reimbursement_packages",
+    "read_reimbursement_packages.package_id": "private.reimbursement_packages",
+    "read_reimbursements.before": "private.reimbursement_obligations",
+    "read_reimbursements.with_amount_id": "private.reimbursement_obligations",
+    "record_reimbursement_payment.record_id":
+      "private.external_payment_occurrences",
+    "release_reimbursement_package.package_id":
+      "later private.reimbursement_packages",
+    "read_own_expenses.before": "private.expense_claims",
+    "read_submitted_expenses.before": "private.expense_submissions",
+    "save_expense_claim.claim_id": "private.expense_claims",
+    "save_expense_claim.support_id": "private.field_support_assignments",
+    "submit_expense_claim.claim_id": "private.expense_claims",
     "search_support_tickets.after_id": "first ticket",
     "search_support_tickets.queue_id": null,
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -573,6 +593,20 @@ const NEW_ROW_ID = new Map(
     "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
     "save_expense_program.command_id":
       "private.expense_program_versions:command_id",
+    "close_expense_draft.command_id":
+      "private.expense_draft_closures:command_id",
+    "decide_expense_claim.command_id": "private.expense_decisions:command_id",
+    "record_expense_card_payment.command_id":
+      "private.expense_decisions:command_id",
+    "prepare_reimbursement_package.command_id":
+      "private.reimbursement_packages:command_id",
+    "record_reimbursement_payment.command_id":
+      "private.external_payment_occurrences:command_id",
+    "release_reimbursement_package.command_id":
+      "private.reimbursement_execution_claims:command_id",
+    "save_expense_claim.command_id":
+      "private.expense_claim_versions:command_id",
+    "submit_expense_claim.command_id": "private.expense_submissions:command_id",
     "save_field_account_publication.command_id":
       "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
@@ -1051,6 +1085,26 @@ const VALUES = new Map<string, Json>(
     "save_contribution_approval_policy.mode": "separation_of_duties",
     "save_expense_program.expected_currency": "usd",
     "save_expense_program.expected_time_zone": "UTC",
+    "close_expense_draft.expected_version": 1,
+    "read_reimbursements.section": null,
+    "record_reimbursement_payment.happened_on": "2026-03-15",
+    "record_reimbursement_payment.kind": "return",
+    "record_reimbursement_payment.overpaid_minor": null,
+    "record_reimbursement_payment.reference": "Check 1042",
+    "release_reimbursement_package.handed_on": "2026-01-15",
+    "release_reimbursement_package.handed_to": "Payroll office",
+    "release_reimbursement_package.method": "sent_file",
+    "decide_expense_claim.disposition": "rejected",
+    "decide_expense_claim.note": "Not an expense of the organization",
+    "record_expense_card_payment.amount_minor": 1,
+    "record_expense_card_payment.currency": "usd",
+    "record_expense_card_payment.version": 1,
+    "save_expense_claim.amount_minor": 13_742,
+    "save_expense_claim.currency": "usd",
+    "save_expense_claim.expected_version": 1,
+    "save_expense_claim.incurred_on": "2026-01-15",
+    "save_expense_claim.paid_by_claimant": true,
+    "submit_expense_claim.expected_version": 1,
     "save_expense_program.expected_version": 1,
     "save_expense_program.state": "on",
     "save_field_account_publication.expected_version": 0,

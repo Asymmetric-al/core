@@ -26,7 +26,7 @@ story.
 | 6. A sealed conversation                              | For everyone else a sealed case looks like a case that never existed                                                                                                                                                                                                                                                                                      | [sealed-care](../issue-2677/sealed-care.postgrest.acceptance.test.ts)                                                                                                         | The handover from Support to care, and exports: #2899                                                                                                                                                                         |
 | 7. Two messages ask for one correction                | Both messages leave the gifts unchanged. Only Ruth’s gift has a successor. Both original receipts remain. The mail worker sends the exact corrected PDF to Ruth alone through a test transport                                                                                                                                                            | [two-messages](./two-messages.realstack.acceptance.test.ts)                                                                                                                   | A reply to the person who wrote (#1743) and a correction linked to the conversation (#1656)                                                                                                                                   |
 | 8. One report, three uses                             | An update appears only after its checks or its review. A person can leave one list and stay on another                                                                                                                                                                                                                                                    | [review](../issue-2680/review.realstack.acceptance.test.ts), [list-opt-out-scope](../issue-2681/list-opt-out-scope.realstack.acceptance.test.ts)                              | The newsletter: #2112 to #2117                                                                                                                                                                                                |
-| 9. An expense                                         | Nothing                                                                                                                                                                                                                                                                                                                                                   | None                                                                                                                                                                          | The claim, its approval and its payment: #1184 to #1214                                                                                                                                                                       |
+| 9. An expense                                         | The claimant sends 137.42, and before that nobody else sees it. Nobody approves their own claim, also not with a second login. One amount owed, one payment. When a reviewer records that the organization’s card paid 36.01, only the other 101.41 is ever owed                                                                                          | [an-expense](./an-expense.realstack.acceptance.test.ts), [expense-card-findings](../issue-1195/expense-card-findings.realstack.acceptance.test.ts)                            | A stored receipt and a reading of it: #1185 to #1188. The card issuer’s own evidence: #1193 to #1195. The support balance: #1198                                                                                              |
 | 10. Two payouts and a month end                       | Only the evidence is kept: Stripe's payouts and the bank's statements                                                                                                                                                                                                                                                                                     | [settlement-evidence](../issue-1080/settlement-evidence.realstack.acceptance.test.ts), [bank-evidence](../issue-1086/bank-evidence.realstack.acceptance.test.ts)              | Each fund's share ties to the bank, and 0.01 stops the close: #1080, #1086, #3702                                                                                                                                             |
 | 11. Two requests for the same restricted money        | Nothing                                                                                                                                                                                                                                                                                                                                                   | None                                                                                                                                                                          | Releases and transfers of restricted money: #3702                                                                                                                                                                             |
 | 12. An organization changes its books                 | Nothing                                                                                                                                                                                                                                                                                                                                                   | None                                                                                                                                                                          | #1051, #1094                                                                                                                                                                                                                  |
@@ -42,3 +42,44 @@ TENANT_GUARD_IT_ADMIN_DATABASE_URL=postgresql://… bunx vitest run tests/unit/a
 ```
 
 In CI the job `migrate-program-6` runs every file of this folder.
+
+## One gift through every surface
+
+The stories above use the database. One journey uses the product itself: it
+follows the same gift through the public website, the donor portal, Mission
+Control and the missionary workspace. It builds and starts the apps and answers
+for Stripe, Turnstile, Resend and DocRaptor on this machine. A request to any
+other outside address is refused.
+
+- The journey: [one-gift.journey.ts](../../../e2e/one-gift.journey.ts). Each
+  step goes on with the gift of the step before it, so they run in order.
+- The page holds one block of every type in the public block registry, and the
+  journey checks what each block shows. A type without a block fails the
+  `one-gift-page` unit test.
+- The second organization has a gift, a receipt, a missionary and a giver of its
+  own. Its people see their own gift in Mission Control, the workspace and the
+  portal, and none of ours. Its website does not hold our page. Its giver's
+  portal account is put in the database; only our giver claims one by mail.
+- An anonymous giver is not in the missionary's list of partners. The gift is on
+  the missionary's home page without a name.
+- After the refund, the portal and Mission Control both download the second
+  receipt, and it says $70.00. The first file is still stored with its own
+  bytes. DocRaptor is simulated: the file holds the print job, not a real PDF.
+- The revoked person is staff only. The journey shows that Mission Control, its
+  API and the data API refuse them. It does not show the end of a missionary's
+  or a giver's access.
+- The missionary is restricted by the security level alone, without "do not
+  publish".
+- Run it against a local Supabase stack that you can throw away. It leaves its
+  organizations there, because a posted gift cannot be deleted:
+  `node scripts/e2e/run-one-gift.mjs`.
+- `ONE_GIFT_REUSE_BUILDS=1` keeps the apps you built before.
+- The mail worker is killed after the provider took the message. The product
+  tries such a message again after ten minutes, so the journey moves
+  `claimed_at` back. That is the only clock it moves.
+- The worker leaves a new refund to its first sender for two minutes. The
+  database lets nobody move that clock, so the journey waits.
+- Use `ONE_GIFT_CHROME=1` to run headless with installed Chrome. CI uses
+  Playwright’s Chromium.
+- A skipped, filtered, repeated or missing case fails the run. In CI the job `local-supabase-journey` runs it,
+  and the required check `local-supabase-auth-mail-b` fails without it.
