@@ -70,7 +70,7 @@ export function unsavedChoices(
   }
 
   const closed = closedSteps(view);
-  const { row, columns, apart, resetsEdits } = kept;
+  const { row, columns, apart, keepsApart, resetsEdits } = kept;
   const needsTick = columns?.mapping.hasEdits === true && !resetsEdits;
 
   const choicesOf = (
@@ -107,7 +107,7 @@ export function unsavedChoices(
       ),
       isApart: row?.apart !== undefined,
       closeApart: row?.apart && row.closeApart,
-      hasWork: row?.unsaved !== undefined || row?.apart !== undefined,
+      hasWork: row?.unsaved !== undefined || row?.keepsApart === true,
     },
     columns: {
       ...choicesOf(
@@ -120,7 +120,7 @@ export function unsavedChoices(
       closeApart: apart && kept.closeApart,
       hasWork:
         columns?.waiting !== undefined ||
-        apart !== undefined ||
+        keepsApart ||
         decided.some(({ typed }) => typed.trim() !== ""),
     },
     values: picked("values", valueSaves(picks), false),

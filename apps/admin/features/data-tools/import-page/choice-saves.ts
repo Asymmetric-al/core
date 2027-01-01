@@ -507,6 +507,7 @@ export function useChoiceSaves({
         error,
         left && {
           ...left,
+          isUnsaved: left.isUnsaved || sending.current !== null,
           mayComeBack,
           onTaken: () => {
             isTaken.current = true;

@@ -223,7 +223,7 @@ export function ImportName({
     />
   );
 
-  const problem = view === undefined ? null : refusal;
+  const problem = view === undefined || isHidden ? null : refusal;
 
   return (
     <div

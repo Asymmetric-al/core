@@ -1122,24 +1122,42 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
     });
   });
 
-  describe("when the values are hidden meanwhile", () => {
+  describe.each([
+    { where: "somewhere else", isHere: false },
+    { where: "on this page", isHere: true },
+  ])("when the values are hidden $where meanwhile", ({ isHere }) => {
+    let rerender: Awaited<ReturnType<typeof open>>;
+
+    const shows = async (hidden: boolean) => {
+      server.shows(
+        hidden
+          ? named(OLD_NAME, null, { hidden, name: null })
+          : named(OLD_NAME, 0),
+      );
+
+      if (isHere) {
+        rerender(page(hidden, hidden ? null : OLD_NAME));
+        await pass();
+      } else {
+        await readAgain();
+      }
+    };
+
     const hides = async () => {
-      server.shows(named(OLD_NAME, null, { hidden: true, name: null }));
-      await readAgain();
+      await shows(true);
       expect(title().textContent).toBe(HIDDEN_NAME);
       expect(noForm()).toBeNull();
     };
 
     const showsAgain = async () => {
-      server.shows(named(OLD_NAME, 0));
-      await readAgain();
+      await shows(false);
       expect(title().textContent).toBe(OLD_NAME);
     };
 
     const savesLater = async () => {
       const reply = Promise.withResolvers<Response>();
       server.on("POST name", async () => await reply.promise);
-      await open();
+      rerender = await open();
       await press(button(RENAME));
       await save(NEW_NAME);
 
@@ -1202,7 +1220,7 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
     });
 
     it("keeps a name that somebody only typed", async () => {
-      await open();
+      rerender = await open();
       await press(button(RENAME));
       await write(NEW_NAME);
       await hides();

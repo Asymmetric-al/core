@@ -26,6 +26,7 @@ import type {
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import {
   COLUMN_WORDS,
+  FILE_WORDS,
   PAGE_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
@@ -423,32 +424,39 @@ const withOtherRow = (shown: ImportAnswer): ImportAnswer => ({
   },
 });
 
+const COLUMN_CHOICE = {
+  what: "a column",
+  listed: "Mail",
+  address: "PATCH columns",
+  shown: DRAFT,
+  make: async () => {
+    await leaveOut("Mail");
+  },
+  readAgain: withOtherRow(DRAFT),
+};
+
+const ROW_CHOICE = {
+  what: "a picked row",
+  listed: "Row 2",
+  address: PICKS,
+  shown: NO_COLUMNS,
+  make: async () => {
+    await pick("Row 2");
+  },
+  readAgain: draftAt(9, {
+    ...preparedWith(),
+    mapping: null,
+    file: readFile({ readRevision: 2 }),
+    picked: { headerRow: 1, separator: "," },
+  }),
+};
+
 const CHOICES = [
-  {
-    what: "a column",
-    address: "PATCH columns",
-    shown: DRAFT,
-    make: async () => {
-      await leaveOut("Mail");
-    },
-    readAgain: withOtherRow(DRAFT),
-  },
-  {
-    what: "a picked row",
-    address: PICKS,
-    shown: NO_COLUMNS,
-    make: async () => {
-      await pick("Row 2");
-    },
-    readAgain: draftAt(9, {
-      ...preparedWith(),
-      mapping: null,
-      file: readFile({ readRevision: 2 }),
-      picked: { headerRow: 1, separator: "," },
-    }),
-  },
+  COLUMN_CHOICE,
+  ROW_CHOICE,
   {
     what: "the system of the IDs",
+    listed: "Old donor list",
     address: "PATCH columns",
     shown: WITH_IDS,
     make: async () => {
@@ -458,6 +466,7 @@ const CHOICES = [
   },
   {
     what: "the addresses",
+    listed: COLUMN_WORDS.addressSource,
     address: "PATCH columns",
     shown: WITH_ADDRESSES,
     make: async () => {
@@ -467,8 +476,106 @@ const CHOICES = [
   },
 ];
 
+const OLD_SYSTEM = "0a3c6f5e-4d61-4a0b-8b1c-5e2f7d9c1a01";
+const NEW_SYSTEM = "0a3c6f5e-4d61-4a0b-8b1c-5e2f7d9c1a02";
+const SHOP = "0a3c6f5e-4d61-4a0b-8b1c-5e2f7d9c1a03";
+
+const SYSTEMS = [
+  { id: OLD_SYSTEM, label: "Old system" },
+  { id: NEW_SYSTEM, label: "New system" },
+  { id: SHOP, label: "Shop" },
+];
+
+const WITH_SYSTEMS = withAnswerFor(
+  { kind: "source_id" },
+  { sources: { fields: ["other"], known: SYSTEMS, chosen: OLD_SYSTEM } },
+);
+
+const ANSWERED = withPlan(
+  draftAt(6, {
+    ...preparedWith({
+      columns: [
+        column(1, "Street", "street", {
+          field: "street",
+          fromAddressService: false,
+        }),
+        column(2, "Old ID", "external_id", { field: "external_id" }),
+      ],
+    }),
+    fields: [
+      { ...field("street", "Street"), address: true },
+      field("external_id", "ID in another system"),
+    ],
+    sources: { fields: ["external_id"], known: SYSTEMS, chosen: OLD_SYSTEM },
+  }),
+);
+
+const TAKEN_BACK = [
+  {
+    what: "a column",
+    shown: CHECKED,
+    step: "Columns",
+    address: "PATCH columns",
+    make: async () => {
+      await leaveOut("Mail");
+    },
+    takeBack: async () => {
+      await choose("Mail", "Use as Email");
+    },
+    isBack: () => view.prepared?.mapping?.columns[1]?.field === "email",
+  },
+  {
+    what: "a row",
+    shown: CHECKED,
+    step: "File",
+    address: PICKS,
+    make: async () => {
+      await pick("Row 2");
+    },
+    takeBack: async () => {
+      await pick("Row 1");
+    },
+    isBack: () => view.prepared?.picked?.headerRow === 1,
+  },
+  {
+    what: "the answer about addresses",
+    shown: ANSWERED,
+    step: "Columns",
+    address: "PATCH columns",
+    make: async () => {
+      await pick("Yes");
+    },
+    takeBack: async () => {
+      await pick("No");
+    },
+    isBack: () =>
+      view.prepared?.mapping?.columns[0]?.fromAddressService === false,
+  },
+  {
+    what: "the system of the IDs",
+    shown: ANSWERED,
+    step: "Columns",
+    address: "PATCH columns",
+    make: async () => {
+      await pick("New system");
+    },
+    takeBack: async () => {
+      await pick("Old system");
+    },
+    isBack: () => view.prepared?.sources?.chosen === OLD_SYSTEM,
+  },
+] as const;
+
 const askedFor = (address: string) =>
   asked.filter((each) => each.address === address);
+
+const listed = () =>
+  screen
+    .queryAllByRole("region", {
+      name: /^Your (?:earlier file choice|choices)$/,
+    })
+    .map(({ textContent }) => textContent)
+    .join(" ");
 
 const asksToStay = () => {
   const event = new Event("beforeunload", { cancelable: true });
@@ -733,6 +840,32 @@ describe("#2566 a save after its answer was lost", () => {
     expect(isChosen("Mail", "Leave out")).toBe(true);
     expect(status()).toContain(SAVED);
   });
+
+  it.each(TAKEN_BACK)(
+    "asks when a choice about $what that the person took back is saved late",
+    async ({ shown, step, address, make, takeBack, isBack }) => {
+      const { client } = await open(shown);
+      await goTo(step);
+      answerNext(address, ...repeated(lost, 4));
+      await make();
+      await pass(4000);
+      expect(alertText()).toContain(NOT_SAVED);
+      await takeBack();
+      expect(alertText()).toBe("");
+      const late = saves(address).slice(0, 1);
+      const [after = view] = late.map((save) => saved(view, save));
+      await readsAgain(client, after);
+
+      expect(alertText()).toContain(COLUMN_WORDS.changedMeanwhile);
+      expect(alertText()).toContain(NOT_SAVED);
+      expect(saves(address)).toHaveLength(4);
+      expect(isBack()).toBe(false);
+
+      await press(SAVE_MINE);
+      expect(isBack()).toBe(true);
+      expect(alertText()).toBe("");
+    },
+  );
 
   it("knows a choice that was recorded although its answer was lost", async () => {
     await open(CHECKED);
@@ -1743,6 +1876,215 @@ describe("#2566 a page that is left while it saves", () => {
         expect(asksToStay()).toBe(false);
       },
     );
+
+    it.each(CHOICES)(
+      "goes on listing a refused choice about $what after the same person signed in again",
+      async (choice) => {
+        await openUploadScope();
+        const { client, finish } = await sends(choice, isRefused);
+        await readsAgain(client, choice.readAgain);
+        always.set("GET", () => refuse("sign_in_needed"));
+        await readsAgain(client, view);
+        await finish();
+        expect(asksToStay()).toBe(true);
+        always.clear();
+        await press("Try again");
+        await pass(1000);
+
+        expect(listed()).toContain(choice.listed);
+        expect(alertText()).not.toContain(PAGE_WORDS.maybeLost);
+      },
+    );
+
+    const OF_COLUMNS = CHOICES.filter(
+      ({ address }) => address === "PATCH columns",
+    );
+
+    it.each(OF_COLUMNS)(
+      "lists a refused choice about $what although the person closed the others meanwhile",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isRefused);
+        await leaveOut("Given name");
+        await readsAgain(client, choice.readAgain);
+        expect(listed()).toContain("Given name");
+        expect(listed()).not.toContain(choice.listed);
+        await press(COLUMN_WORDS.closeKept);
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(true);
+        await finish();
+
+        expect(listed()).toContain(choice.listed);
+        expect(listed()).not.toContain("Given name");
+        expect(asksToStay()).toBe(true);
+      },
+    );
+
+    it.each(OF_COLUMNS)(
+      "says nothing of a choice about $what that was saved after the person closed the others",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isSaved);
+        await leaveOut("Given name");
+        await readsAgain(client, choice.readAgain);
+        await press(COLUMN_WORDS.closeKept);
+        await finish();
+
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(false);
+      },
+    );
+
+    it.each(OF_COLUMNS)(
+      "lists a refused choice about $what after the person used the others again",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isRefused);
+        await leaveOut("Given name");
+        await readsAgain(client, choice.readAgain);
+        await press(COLUMN_WORDS.takeBack);
+        expect(isChosen("Given name", "Leave out")).toBe(true);
+        expect(listed()).toBe("");
+        await finish();
+
+        expect(listed()).toContain(choice.listed);
+        expect(listed()).not.toContain("Given name");
+      },
+    );
+
+    it.each(OF_COLUMNS)(
+      "lists a choice about $what only if it's refused, whatever the person chooses in the new file",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isRefused);
+        await readsAgain(client, choice.readAgain);
+        await leaveOut("Given name");
+        expect(alertText()).toBe("");
+        await finish();
+
+        expect(listed()).toContain(choice.listed);
+        expect(listed()).not.toContain("Given name");
+      },
+    );
+
+    it.each(OF_COLUMNS)(
+      "sends what the person chose in the new file once the choice about $what is saved",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isSaved);
+        await readsAgain(client, choice.readAgain);
+        await leaveOut("Given name");
+        await finish();
+        await pass(1000);
+
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(false);
+        expect(saves().map((each) => each.expectedRevision)).toEqual([3, 9]);
+      },
+    );
+
+    it("lists half-written text beside a column that was left out only after the answer", async () => {
+      const { client } = await open();
+      await choose("Mail", "Use as Email");
+      await press("Treat as blank");
+      fireEvent.change(screen.getByRole("textbox", { name: "Other text" }), {
+        target: { value: "none" },
+      });
+
+      const finish = slowly("PATCH columns", () =>
+        Response.json({ importId: ID, revision: 5 }),
+      );
+
+      await leaveOut("Mail");
+      expect(sentIn()).toEqual([
+        [3, [2]],
+        [4, [2]],
+      ]);
+      await readsAgain(client, withOtherRow(DRAFT));
+      expect(listed()).toBe("");
+      await finish();
+
+      expect(listed()).toContain("Treat as blank: none");
+    });
+
+    it("doesn't take a choice for the old file as somebody else's change in the new one", async () => {
+      const { client, finish } = await sends(COLUMN_CHOICE, isSaved);
+      await readsAgain(client, COLUMN_CHOICE.readAgain);
+      await choose("Mail", "Use as Email");
+      await finish();
+      await pass(1000);
+
+      expect(alertText()).toBe("");
+      expect(sentIn()).toEqual([
+        [3, [2]],
+        [9, [2]],
+      ]);
+    });
+
+    it("lists a refused choice after the person gave up what they chose in the new file", async () => {
+      const { client, finish } = await sends(COLUMN_CHOICE, isRefused);
+      await readsAgain(client, COLUMN_CHOICE.readAgain);
+      await leaveOut("Given name");
+      leftOut(1, "not_sure");
+      await readsAgain(client, view);
+      await press(SHOW_SAVED);
+      expect(alertText()).toBe("");
+      await finish();
+
+      expect(listed()).toContain(COLUMN_CHOICE.listed);
+      expect(listed()).not.toContain("Given name");
+    });
+
+    describe("with a picked row", () => {
+      const withReading = (revision: number, readRevision: number) =>
+        draftAt(revision, {
+          ...preparedWith(),
+          mapping: null,
+          file: readFile({ readRevision }),
+          picked: { headerRow: 1, separator: "," },
+        });
+
+      it("lists it once it's refused, whatever the person picks in the new file", async () => {
+        const { client, finish } = await sends(ROW_CHOICE, isRefused);
+        await readsAgain(client, ROW_CHOICE.readAgain);
+        await pick("Semicolon");
+        expect(alertText()).toBe("");
+        expect(listed()).toBe("");
+        await finish();
+
+        expect(listed()).toContain("Row 2");
+        expect(isPicked("Semicolon")).toBe(true);
+      });
+
+      it("sends what the person picked in the new file once it's saved", async () => {
+        const { client, finish } = await sends(ROW_CHOICE, isSaved);
+        await readsAgain(client, ROW_CHOICE.readAgain);
+        await pick("Semicolon");
+        await finish();
+        await pass(1000);
+
+        expect(listed()).toBe("");
+        expect(alertText()).toBe("");
+        expect(sentIn(PICKS)).toEqual([
+          [3, { headerRow: 2, separator: "," }],
+          [9, { separator: ";" }],
+        ]);
+      });
+
+      it("lists it once it's refused although the person closed an older one meanwhile", async () => {
+        const client = new QueryClient();
+        await open(NO_COLUMNS, client);
+        view = withReading(4, 2);
+        await pick("Semicolon");
+        expect(listed()).toContain("Semicolon");
+        const finish = slowly(PICKS, isRefused);
+        await pick("Row 2");
+        await readsAgain(client, withReading(9, 3));
+        expect(listed()).toContain("Semicolon");
+        expect(listed()).not.toContain("Row 2");
+        await press(FILE_WORDS.closeChoice);
+        expect(listed()).toBe("");
+        await finish();
+
+        expect(listed()).toContain("Row 2");
+        expect(listed()).not.toContain("Semicolon");
+      });
+    });
   });
 
   describe("while choices are kept apart", () => {
@@ -1899,111 +2241,42 @@ describe("#2566 a page that is left while it saves", () => {
 });
 
 describe("#2566 a choice that is taken back while it is being saved", () => {
-  const takeBackMail = async () => {
-    await open(CHECKED);
-    await goTo("Columns");
-    const answer = slowly("PATCH columns");
-    await leaveOut("Mail");
-    await choose("Mail", "Use as Email");
-    expect(sentIn()).toEqual([[6, [2]]]);
+  const takesBack = async ({
+    shown,
+    step,
+    address,
+    make,
+    takeBack,
+  }: (typeof TAKEN_BACK)[number]) => {
+    await open(shown);
+    await goTo(step);
+    const answer = slowly(address);
+    await make();
+    await takeBack();
+    expect(saves(address)).toHaveLength(1);
 
     return answer;
   };
 
-  const takeBackRow = async () => {
-    await open(CHECKED);
-    await goTo("File");
-    const answer = slowly(PICKS);
-    await pick("Row 2");
-    await pick("Row 1");
-    expect(sentIn(PICKS)).toHaveLength(1);
+  it.each(TAKEN_BACK)("is saved after the answer: $what", async (choice) => {
+    const answer = await takesBack(choice);
+    await answer();
+    await pass();
 
-    return answer;
-  };
+    expect(choice.isBack()).toBe(true);
+    expect(view.revision).toBe(8);
+    expect(status()).toContain(SAVED);
+  });
 
-  const OLD_SYSTEM = "0a3c6f5e-4d61-4a0b-8b1c-5e2f7d9c1a01";
-  const NEW_SYSTEM = "0a3c6f5e-4d61-4a0b-8b1c-5e2f7d9c1a02";
-
-  const takeBackAnswer = async (other: string, stored: string) => {
-    const prepared = preparedWith({
-      columns: [
-        column(1, "Street", "street", {
-          field: "street",
-          fromAddressService: false,
-        }),
-        column(2, "Old ID", "external_id", { field: "external_id" }),
-      ],
-    });
-
-    await open(
-      withPlan(
-        draftAt(6, {
-          ...prepared,
-          fields: [
-            { ...field("street", "Street"), address: true },
-            field("external_id", "ID in another system"),
-          ],
-          sources: {
-            fields: ["external_id"],
-            known: [
-              { id: OLD_SYSTEM, label: "Old system" },
-              { id: NEW_SYSTEM, label: "New system" },
-            ],
-            chosen: OLD_SYSTEM,
-          },
-        }),
-      ),
-    );
-    await goTo("Columns");
-    const answer = slowly("PATCH columns");
-    await pick(other);
-    await pick(stored);
-    expect(saves()).toHaveLength(1);
-
-    return answer;
-  };
-
-  const cases = [
-    [
-      "a column",
-      takeBackMail,
-      () => view.prepared?.mapping?.columns[1]?.field === "email",
-    ],
-    ["a row", takeBackRow, () => view.prepared?.picked?.headerRow === 1],
-    [
-      "the answer about addresses",
-      async () => await takeBackAnswer("Yes", "No"),
-      () => view.prepared?.mapping?.columns[0]?.fromAddressService === false,
-    ],
-    [
-      "the system of the IDs",
-      async () => await takeBackAnswer("New system", "Old system"),
-      () => view.prepared?.sources?.chosen === OLD_SYSTEM,
-    ],
-  ] as const;
-
-  it.each(cases)(
-    "is saved after the answer: %s",
-    async (_, takeBack, isBack) => {
-      const answer = await takeBack();
-      await answer();
-      await pass();
-
-      expect(isBack()).toBe(true);
-      expect(view.revision).toBe(8);
-      expect(status()).toContain(SAVED);
-    },
-  );
-
-  it.each(cases)(
-    "is saved after the answer when the page was left: %s",
-    async (_, takeBack, isBack) => {
-      const answer = await takeBack();
+  it.each(TAKEN_BACK)(
+    "is saved after the answer when the page was left: $what",
+    async (choice) => {
+      const answer = await takesBack(choice);
       expect(asksToStay()).toBe(true);
       cleanup();
       await answer();
 
-      expect(isBack()).toBe(true);
+      expect(choice.isBack()).toBe(true);
       expect(view.revision).toBe(8);
     },
   );
@@ -2150,6 +2423,86 @@ describe("#2566 a draft while something happens in another tab", () => {
       expect(asksToStay()).toBe(false);
     },
   );
+
+  it("stays on the File step when a colleague picked the same row", async () => {
+    const { client } = await open(CHECKED);
+    await goTo("File");
+    const before = heading();
+    answerNext(PICKS, ...repeated(lost, 4));
+    await pick("Row 2");
+    await pass(4000);
+    const own = saves(PICKS).slice(0, 1);
+    const [theirs = view] = own.map((save) => saved(view, save));
+    await readsAgain(client, theirs);
+
+    expect(heading()).toBe(before);
+    expect(isPicked("Row 2")).toBe(true);
+    expect(alertText()).toBe("");
+  });
+
+  it.each([
+    {
+      what: "the system of the IDs",
+      shown: WITH_SYSTEMS,
+      own: "New system",
+      theirs: { source: { id: SHOP } },
+    },
+    {
+      what: "the addresses",
+      shown: WITH_ADDRESSES,
+      own: COLUMN_WORDS.fromService,
+      theirs: { addressService: false },
+    },
+  ])(
+    "keeps a choice about $what that isn't saved when a colleague made another one",
+    async ({ shown, own, theirs }) => {
+      const { client } = await open(shown);
+      answerNext("PATCH columns", ...repeated(lost, 4));
+      await pick(own);
+      await pass(4000);
+
+      const [after = view] = saves()
+        .slice(0, 1)
+        .map((save) =>
+          saved(view, {
+            ...save,
+            choices: save.choices && { ...save.choices, ...theirs },
+          }),
+        );
+
+      await readsAgain(client, after);
+
+      expect(isPicked(own)).toBe(true);
+      expect(alertText()).toContain(NOT_SAVED);
+      expect(asksToStay()).toBe(true);
+      expect(saves()).toHaveLength(4);
+    },
+  );
+
+  it("doesn't send a system again that waited for another one when a colleague picked it too and took it back", async () => {
+    const { client } = await open(WITH_SYSTEMS);
+    const answer = slowly("PATCH columns");
+    answerNext("PATCH columns", () => changedBy(TOO_LATE));
+    await pick("New system");
+    await pick("Shop");
+    await answer();
+    expect(saves().map(({ choices }) => choices?.source)).toEqual([
+      { id: NEW_SYSTEM },
+      { id: SHOP },
+    ]);
+    expect(alertText()).toContain(NOT_SAVED);
+    const mine = view;
+    const second = saves().slice(1);
+    const [theirs = view] = second.map((save) => saved(mine, save));
+    await readsAgain(client, theirs);
+    expect(alertText()).toBe("");
+    await readsAgain(client, { ...mine, revision: theirs.revision + 1 });
+    await pass(5000);
+
+    expect(saves()).toHaveLength(2);
+    expect(isPicked("New system")).toBe(true);
+    expect(alertText()).toBe("");
+  });
 
   it.each(CHOICES)(
     "saves the same choice about $what as soon as the person makes it again",
