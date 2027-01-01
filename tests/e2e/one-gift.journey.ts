@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
 import { pressCoreLink } from "./helpers/auth-mail-core";
 import { journeySteps } from "./helpers/one-gift/journey-steps";
+import { PAGE_BLOCKS } from "./helpers/one-gift/page-blocks";
 import { startProviders } from "./helpers/one-gift/providers";
 import type { Providers } from "./helpers/one-gift/providers";
-import { digestOf, matchesReceipt } from "./helpers/one-gift/receipt";
+import {
+  digestOf,
+  matchesReceipt,
+  printedReceipt,
+} from "./helpers/one-gift/receipt";
 import { requiredSetting } from "./helpers/one-gift/settings";
 import {
   giveAsGuest,
@@ -16,6 +22,7 @@ import {
   openSession,
   openVisitor,
   seeReceived,
+  signInToPortal,
   surface,
 } from "./helpers/one-gift/surfaces";
 import type { Session } from "./helpers/one-gift/surfaces";
@@ -23,10 +30,12 @@ import { runWorker, startWorker } from "./helpers/one-gift/workers";
 import {
   addPicture,
   createOneGiftWorld,
+  openNeighbourPortalAccount,
   PAGE_PATH,
   publishWorkerPage,
   SENDER,
   serverApi,
+  storedFile,
   useCoreDonorName,
 } from "./helpers/one-gift/world";
 import type { OneGiftWorld } from "./helpers/one-gift/world";
@@ -40,7 +49,7 @@ const gift = {
   donation: "",
   posted: "",
   payment: "",
-  receipt: { url: "", facts: "", sha256: "" },
+  receipt: { file: "", key: "", facts: "", sha256: "" },
 };
 
 let db: Client;
@@ -79,7 +88,54 @@ const count = async (sql: string, values: unknown[]) =>
     )
   ).n;
 
-const donationOf = async (payment: string) =>
+const listSchema = z.object({
+  rows: z.array(z.object({ id: z.string(), donorName: z.string() })),
+});
+
+const partnersSchema = z.object({
+  donors: z.array(
+    z.object({
+      name: z.string(),
+      email: z.string(),
+      is_anonymous: z.boolean(),
+    }),
+  ),
+  hasMore: z.literal(false),
+});
+
+const searchFor = (words: string) =>
+  `/api/admin/contributions?q=${encodeURIComponent(words)}`;
+
+const receiptOf = async (facts: string) =>
+  await row(
+    z.object({ id: z.string(), key: z.string(), sha256: z.string() }),
+    "SELECT id, storage_key AS key, sha256 FROM public.gift_receipt_files WHERE tenant_id = $1 AND facts_id = $2",
+    [world.tenant, facts],
+  );
+
+function expectNone(text: string, words: readonly string[], where: string) {
+  for (const word of words) {
+    expect(text, `${where} does not hold "${word}"`).not.toContain(word);
+  }
+}
+
+async function expectHidden(
+  page: Page,
+  words: readonly string[],
+  where: string,
+) {
+  expectNone(await page.content(), words, where);
+}
+
+async function seeNoAccess(page: Page) {
+  await expect(page).toHaveURL((url) => url.pathname === "/no-access");
+  await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
+  await expectHidden(page, ourWords(), "the refusal page");
+}
+
+const ourWords = () => [world.giver.last, world.giver.email, world.worker.name];
+
+const donationOf = async (payment: string, tenant = world.tenant) =>
   await row(
     z.object({
       id: z.string(),
@@ -98,30 +154,34 @@ const donationOf = async (payment: string) =>
                 AND NOT line.is_fee_cover) AS missionary_id,
             is_anonymous, round(amount)::int AS cents, status
        FROM public.donations AS gift WHERE tenant_id = $1 AND stripe_payment_intent_id = $2`,
-    [world.tenant, payment],
+    [tenant, payment],
   );
 
-const stagedOf = async (donation: string) =>
+const stagedOf = async (donation: string, tenant = world.tenant) =>
   await row(
     z.object({ id: z.string(), status: z.string(), updated_at: z.string() }),
     `SELECT id, status, to_json(updated_at) #>> '{}' AS updated_at
        FROM public.staged_gifts WHERE tenant_id = $1 AND donation_id = $2`,
-    [world.tenant, donation],
+    [tenant, donation],
   );
 
-const postedOf = async (donation: string) =>
+const postedOf = async (donation: string, tenant = world.tenant) =>
   (
     await row(
       z.object({ id: z.string() }),
       "SELECT id FROM public.posted_gifts WHERE tenant_id = $1 AND donation_id = $2",
-      [world.tenant, donation],
+      [tenant, donation],
     )
   ).id;
 
-async function approve(donation: string) {
-  const staged = await stagedOf(donation);
+async function approve(
+  donation: string,
+  staff = finance,
+  tenant = world.tenant,
+) {
+  const staged = await stagedOf(donation, tenant);
 
-  const approved = await finance.ask("/api/admin/contributions/approve", {
+  const approved = await staff.ask("/api/admin/contributions/approve", {
     stagedGiftId: staged.id,
     expectedUpdatedAt: staged.updated_at,
     idempotencyKey: randomUUID(),
@@ -130,7 +190,7 @@ async function approve(donation: string) {
 
   expect(approved.status(), await approved.text()).toBe(200);
 
-  return await postedOf(donation);
+  return await postedOf(donation, tenant);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -167,18 +227,23 @@ test.beforeAll(async ({ browser }) => {
     world.otherStaff,
   );
 
-  await administrator.prove();
+  for (const [staff, tenant, entity] of [
+    [administrator, world.tenant, world.entity],
+    [other, world.other, world.neighbour.entity],
+  ] as const) {
+    await staff.prove();
 
-  const zoned = await (
-    await administrator.data()
-  ).command("set_legal_entity_tax_time_zone", {
-    p_tenant_id: world.tenant,
-    p_legal_entity_id: world.entity,
-    p_time_zone: "America/Chicago",
-    p_reason: "The office is there",
-  });
+    const zoned = await (
+      await staff.data()
+    ).command("set_legal_entity_tax_time_zone", {
+      p_tenant_id: tenant,
+      p_legal_entity_id: entity,
+      p_time_zone: "America/Chicago",
+      p_reason: "The office is there",
+    });
 
-  expect(zoned.status, JSON.stringify(zoned.body)).toBe(200);
+    expect(zoned.status, JSON.stringify(zoned.body)).toBe(200);
+  }
 
   picture = await addPicture(db, world);
   await publishWorkerPage(world, await administrator.data(), picture);
@@ -197,28 +262,28 @@ test(journeySteps.guest, async ({ browser }) => {
   const answer = await page.goto(pageUrl());
   expect(answer?.status()).toBe(200);
 
-  for (const words of [
-    WORDS.aboutHero,
-    WORDS.richHeading,
-    `${world.worker.name} writes about the year's work.`,
-    WORDS.featureTitle,
-    WORDS.ctaHeadline,
-    WORDS.faqQuestion,
-    WORDS.statLabel,
-    WORDS.quote,
-  ]) {
-    await expect(page.getByText(words).first()).toBeVisible();
-  }
+  for (const [type, { shows, pictures = [] }] of Object.entries(PAGE_BLOCKS)) {
+    const parts = shows(page, { workerName: world.worker.name });
+    expect(parts.length + pictures.length, type).toBeGreaterThan(0);
 
-  const image = page.getByRole("img", { name: "Workers in the field" });
-  await image.scrollIntoViewIfNeeded();
-  await expect
-    .poll(() =>
-      image.evaluate((node) =>
-        node instanceof HTMLImageElement ? node.naturalWidth : 0,
-      ),
-    )
-    .toBeGreaterThan(0);
+    for (const part of parts) {
+      await expect(part, `the ${type} block`).toBeVisible();
+    }
+
+    for (const name of pictures) {
+      const image = page.getByRole("img", { name, exact: true });
+      await image.scrollIntoViewIfNeeded();
+      await expect
+        .poll(
+          () =>
+            image.evaluate((node) =>
+              node instanceof HTMLImageElement ? node.naturalWidth : 0,
+            ),
+          { message: `the picture "${name}" of the ${type} block loads` },
+        )
+        .toBeGreaterThan(0);
+    }
+  }
 
   for (const host of [world.secondSite.host, world.otherSite.host]) {
     const elsewhere = await fetch(`${surface.website(host)}${PAGE_PATH}`);
@@ -363,14 +428,11 @@ test(journeySteps.approval, async () => {
     z.object({
       id: z.string(),
       total: z.coerce.number(),
-      sha256: z.string(),
       n: z.number(),
     }),
-    `SELECT facts.id, facts.total_amount_cents AS total, file.sha256,
+    `SELECT facts.id, facts.total_amount_cents AS total,
             (count(*) OVER ())::int AS n
        FROM public.gift_receipt_facts AS facts
-       JOIN public.gift_receipt_files AS file
-         ON file.tenant_id = facts.tenant_id AND file.facts_id = facts.id
       WHERE facts.tenant_id = $1 AND facts.posted_gift_id = $2`,
     [world.tenant, gift.posted],
   );
@@ -378,8 +440,15 @@ test(journeySteps.approval, async () => {
   expect(facts).toMatchObject({ total: GIFT_CENTS, n: 1 });
   const original = requireValue(mails[0], "the original receipt email");
 
-  expect(matchesReceipt(original.attachments, facts.sha256)).toBe(true);
-  gift.receipt = { url: "", facts: facts.id, sha256: facts.sha256 };
+  const file = await receiptOf(facts.id);
+
+  expect(matchesReceipt(original.attachments, file.sha256)).toBe(true);
+  gift.receipt = {
+    file: file.id,
+    key: file.key,
+    facts: facts.id,
+    sha256: file.sha256,
+  };
 });
 
 test(journeySteps.claim, async ({ browser }) => {
@@ -390,11 +459,7 @@ test(journeySteps.claim, async ({ browser }) => {
     `${surface.portal}/auth/hand-off?site=${world.site.id}&to=portal`,
   );
   await expect(page).toHaveURL((url) => url.pathname === "/login");
-  await page.goto(`${surface.portal}/login?next=%2Fauth%2Fclaim`);
-  await page.getByLabel("Email").fill(world.giver.email);
-  await page.getByLabel("Password", { exact: true }).fill(world.giver.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL((url) => url.pathname === "/auth/claim");
+  await signInToPortal(page, world.giver, "/auth/claim");
 
   const before = providers.mail.to(world.giver.email).length;
   await page.getByRole("button", { name: "Email me a link" }).click();
@@ -505,42 +570,102 @@ test(journeySteps.monthly, async ({ browser }) => {
   await expect(
     page.getByRole("listitem").filter({ hasText: "$25" }),
   ).toHaveCount(2);
-  await expect(page.locator("body")).not.toContainText(monthly.last);
+
+  const hidden = [monthly.first, monthly.last, monthly.email];
+  await expectHidden(page, hidden, "the home page");
+
+  const answer = await missionary.ask("/api/missionary/donors");
+  const body = await answer.text();
+  expect(answer.status(), body).toBe(200);
+
+  const { donors } = partnersSchema.parse(JSON.parse(body));
+  expect(donors, "only the giver who gave openly is a partner").toEqual([
+    {
+      name: `${world.giver.first} ${world.giver.last}`,
+      email: world.giver.email,
+      is_anonymous: false,
+    },
+  ]);
+  expectNone(body, hidden, "the partners API");
+
   await page.goto(`/${world.tenant}/donors`);
   await expect(page.getByText(world.giver.last).first()).toBeVisible();
-  await expect(page.locator("body")).not.toContainText(monthly.last);
-
-  const seen = await (
-    await missionary.data()
-  ).rows(
-    "donors",
-    `select=name,email&email=eq.${encodeURIComponent(monthly.email)}`,
-  );
-
-  expect(JSON.stringify(seen.body)).not.toContain(monthly.last);
+  await expectHidden(page, hidden, "the partners page");
 });
 
-test(journeySteps.isolation, async () => {
-  const paths = [
-    `/api/admin/contributions?search=${encodeURIComponent(world.giver.last)}`,
-    `/api/admin/contribution-operations/posted-changes?giftId=${gift.posted}`,
-    `/api/admin/contributions/${gift.donation}/receipt-file`,
-    `/api/admin/contributions/${gift.donation}/receipt-file/pdf`,
+async function giveNextDoor(browser: Browser) {
+  const { neighbour } = world;
+  const guest = await openVisitor(browser, providers);
+  await guest.page.goto(
+    `${surface.website(world.otherSite.host)}/checkout?missionary_id=${neighbour.worker.id}&amount=40&coverFees=0`,
+  );
+  await giveAsGuest(guest.page, neighbour.giver);
+  await guest.context.close();
+
+  const payment = requireValue(
+    [...providers.stripe.payments.values()].find(
+      ({ account }) => account === neighbour.account,
+    ),
+    "the neighbour's payment",
+  );
+
+  const told = await notify(
+    neighbour.account,
+    "payment_intent.succeeded",
+    providers.stripe.paymentObject(payment),
+  );
+
+  expect(told.status, told.text).toBe(200);
+
+  const donation = (await donationOf(payment.id, world.other)).id;
+  const posted = await approve(donation, other, world.other);
+  await runWorker("receipts");
+  await runWorker("mail");
+  await openNeighbourPortalAccount(db, world);
+
+  return { donation, posted };
+}
+
+test(journeySteps.isolation, async ({ browser }) => {
+  const { neighbour } = world;
+  const theirGift = await giveNextDoor(browser);
+
+  for (const [staff, name, donation, foreign] of [
+    [finance, world.giver.last, gift.donation, neighbour.giver.last],
+    [other, neighbour.giver.last, theirGift.donation, world.giver.last],
+  ] as const) {
+    const own = await staff.ask(searchFor(name));
+    expect(own.status()).toBe(200);
+    expect(
+      listSchema.parse(await own.json()).rows.map(({ id }) => id),
+      "a search finds the gift of the searcher's own organization",
+    ).toEqual([donation]);
+
+    const across = await staff.ask(searchFor(foreign));
+    expect(across.status()).toBe(200);
+    expect(
+      listSchema.parse(await across.json()).rows,
+      "the same search for the other organization's giver finds nothing",
+    ).toEqual([]);
+  }
+
+  const pathsOf = ({ donation, posted }: typeof theirGift) => [
+    `/api/admin/contribution-operations/posted-changes?giftId=${posted}`,
+    `/api/admin/contributions/${donation}/receipt-file`,
+    `/api/admin/contributions/${donation}/receipt-file/pdf`,
   ];
 
-  for (const path of paths) {
-    const ours = await finance.ask(path);
-    expect(ours.status(), `our finance person reads ${path}`).toBe(200);
+  for (const path of pathsOf(theirGift)) {
+    expect((await other.ask(path)).status(), `they read ${path}`).toBe(200);
+  }
 
-    const theirs = await other.ask(path);
-    const text = await theirs.text();
-    expect(text, path).not.toContain(world.giver.last);
-    expect(text, path).not.toContain(world.giver.email);
-    expect(text, path).not.toContain("%PDF-");
+  for (const path of pathsOf(gift)) {
+    expect((await finance.ask(path)).status(), `we read ${path}`).toBe(200);
 
-    if (path !== paths[0]) {
-      expect(theirs.status(), path).toBe(404);
-    }
+    const refused = await other.ask(path);
+    const text = await refused.text();
+    expect(refused.status(), path).toBe(404);
+    expectNone(text, [...ourWords(), "%PDF-"], path);
   }
 
   const ours = await finance.data();
@@ -556,40 +681,125 @@ test(journeySteps.isolation, async () => {
     "parties",
     "email_send_logs",
   ]) {
-    const filter = `select=tenant_id&tenant_id=eq.${world.tenant}`;
-    const held = await server.rows(table, filter);
-    expect(held.status, `${table} holds rows of ours`).toBe(200);
-    expect(z.array(z.unknown()).parse(held.body).length).toBeGreaterThan(0);
+    const filter = (tenant: string) =>
+      `select=tenant_id&tenant_id=eq.${tenant}`;
 
-    const own = await ours.rows(table, filter);
-    const read = await theirs.rows(table, filter);
+    for (const tenant of [world.tenant, world.other]) {
+      const held = await server.rows(table, filter(tenant));
+      expect(held.status, `${table} holds rows of both`).toBe(200);
+      expect(
+        z.array(z.unknown()).parse(held.body).length,
+        `${table} holds rows of both`,
+      ).toBeGreaterThan(0);
+    }
 
-    if (own.status === 200) {
-      expect(read, `${table} shows the other organization nothing`).toEqual({
+    const ourOwn = await ours.rows(table, filter(world.tenant));
+    const theirOwn = await theirs.rows(table, filter(world.other));
+    const read = await theirs.rows(table, filter(world.tenant));
+
+    if (ourOwn.status === 200) {
+      expect(theirOwn.status, `${table} answers them`).toBe(200);
+      expect(
+        z.array(z.unknown()).parse(theirOwn.body).length,
+        `${table} shows them their own rows`,
+      ).toBeGreaterThan(0);
+      expect(read, `${table} shows them none of ours`).toEqual({
         status: 200,
         body: [],
       });
     } else {
-      expect(own.status, `${table} is closed to every person`).toBe(403);
-      expect(read.status, `${table} is closed to every person`).toBe(403);
+      expect(
+        [ourOwn.status, theirOwn.status, read.status],
+        `${table} is closed to every person`,
+      ).toEqual([403, 403, 403]);
     }
   }
 
-  expect(
-    await ours.rows("donations", `select=id&id=eq.${gift.donation}`),
-  ).toEqual({ status: 200, body: [{ id: gift.donation }] });
+  const crossed = await other.ask(searchFor(world.giver.last), undefined, {
+    "x-asym-tenant": world.tenant,
+  });
 
-  const crossed = await other.context.request.get(
-    `/api/admin/contributions?search=${encodeURIComponent(world.giver.last)}`,
-    { headers: { "x-asym-tenant": world.tenant } },
+  expect(crossed.status(), "their session with our tenant in the header").toBe(
+    401,
+  );
+  expectNone(await crossed.text(), ourWords(), "the refusal");
+
+  const { page } = other;
+  await page.goto(`/${world.other}/contributions`);
+  await expect(page.getByText(neighbour.giver.last).first()).toBeVisible();
+  await expectHidden(page, ourWords(), "their list of gifts");
+  await page.goto(`/${world.other}/contributions/${theirGift.donation}`);
+  await expect(
+    page.getByRole("dialog").getByText(neighbour.giver.last).first(),
+  ).toBeVisible();
+  await page.goto(`/${world.other}/contributions/${gift.donation}`);
+  await expect(
+    page.getByRole("dialog").getByText("Couldn't load this contribution"),
+  ).toBeVisible({ timeout: 60_000 });
+  await expectHidden(
+    page,
+    ourWords(),
+    "our gift's id in their Mission Control",
+  );
+  await page.goto(`/${world.tenant}/contributions/${gift.donation}`);
+  await seeNoAccess(page);
+
+  const theirWorkspace = await openSession(
+    browser,
+    world,
+    surface.workspace,
+    neighbour.missionary,
   );
 
-  expect([401, 403, 404, 409]).toContain(crossed.status());
+  await theirWorkspace.page.goto(`/${world.other}`);
+  await expect(
+    theirWorkspace.page
+      .getByRole("listitem")
+      .filter({ hasText: neighbour.giver.last })
+      .first(),
+  ).toContainText("$40");
+  await expectHidden(
+    theirWorkspace.page,
+    ourWords(),
+    "their missionary's home page",
+  );
 
-  await other.page.goto(`/${world.tenant}/contributions/${gift.donation}`);
-  await expect(other.page.locator("body")).not.toContainText(world.giver.last);
-  await other.page.goto(`/${world.other}/contributions`);
-  await expect(other.page.locator("body")).not.toContainText(world.giver.last);
+  const partners = await theirWorkspace.ask("/api/missionary/donors");
+  expect(partners.status(), await partners.text()).toBe(200);
+  expect(
+    partnersSchema
+      .parse(await partners.json())
+      .donors.map(({ email }) => email),
+  ).toEqual([neighbour.giver.email]);
+  await theirWorkspace.context.close();
+
+  const theirPortal = await openVisitor(browser, providers);
+  await signInToPortal(
+    theirPortal.page,
+    neighbour.giver,
+    "/donor-dashboard/history",
+  );
+
+  const theirRow = theirPortal.page
+    .getByRole("row")
+    .filter({ hasText: neighbour.worker.name });
+
+  await expect(theirRow).toHaveCount(1);
+  await expect(theirRow).toContainText("$40.00");
+  await expectHidden(theirPortal.page, ourWords(), "their giver's history");
+
+  for (const [posted, status] of [
+    [theirGift.posted, 200],
+    [gift.posted, 404],
+  ] as const) {
+    const file = await theirPortal.page.request.get(
+      `${surface.portal}/api/donor/receipt-files/${posted}`,
+    );
+
+    expect(file.status(), `receipt file of ${posted}`).toBe(status);
+  }
+
+  await theirPortal.context.close();
 });
 
 test(journeySteps.refund, async () => {
@@ -700,6 +910,52 @@ test(journeySteps.refund, async () => {
   expect(matchesReceipt(correction.attachments, successor)).toBe(true);
 
   const portal = requireValue(donor, "the signed-in giver").page;
+
+  const portalFile = await portal.request.get(
+    `${surface.portal}/api/donor/receipt-files/${gift.posted}`,
+  );
+
+  expect(portalFile.status(), await portalFile.text()).toBe(200);
+  const corrected = await portalFile.body();
+  expect(digestOf(corrected), "the portal gives the successor").toBe(successor);
+
+  const staffPath = `/api/admin/contributions/${gift.donation}/receipt-file`;
+  const state = await finance.ask(staffPath);
+  expect(state.status(), await state.text()).toBe(200);
+  expect(await state.json()).toMatchObject({ state: "ready", factsVersion: 2 });
+
+  const staffFile = await finance.ask(`${staffPath}/pdf`);
+  expect(staffFile.status(), await staffFile.text()).toBe(200);
+  expect(
+    digestOf(await staffFile.body()),
+    "Mission Control gives the successor",
+  ).toBe(successor);
+
+  const name = `${world.giver.first} ${world.giver.last}`;
+
+  const replacement = await receiptOf(
+    requireValue(rows[1], "the replacement receipt").id,
+  );
+
+  expect(replacement.id).not.toBe(gift.receipt.file);
+  expect(printedReceipt(corrected)).toEqual({
+    fileId: replacement.id,
+    donor: name,
+    gift: "$70.00",
+    lines: ["$70.00"],
+  });
+
+  const retained = await storedFile(world, "gift-files", gift.receipt.key);
+  expect(digestOf(retained), "the original file is still stored").toBe(
+    gift.receipt.sha256,
+  );
+  expect(printedReceipt(retained)).toEqual({
+    fileId: gift.receipt.file,
+    donor: name,
+    gift: "$100.00",
+    lines: ["$100.00"],
+  });
+
   await portal.goto(`${surface.portal}/donor-dashboard/history`);
   const shown = portal.getByRole("row").filter({ hasText: world.worker.name });
   await expect(shown).toHaveCount(1);
@@ -719,8 +975,30 @@ test(journeySteps.refund, async () => {
 
 test(journeySteps.revocation, async () => {
   const stillHeld = await finance.data();
-  const warm = `/api/admin/contributions?search=${encodeURIComponent(world.giver.last)}`;
-  expect((await finance.ask(warm)).status()).toBe(200);
+  const ownGift = `select=id&id=eq.${gift.donation}`;
+  const warm = searchFor(world.giver.last);
+  const screen = `/${world.tenant}/contributions/${gift.donation}`;
+
+  const found = async (staff: Session) => {
+    const answer = await staff.ask(warm);
+    expect(answer.status(), await answer.text()).toBe(200);
+
+    return listSchema.parse(await answer.json()).rows.map(({ id }) => id);
+  };
+
+  expect(await found(finance)).toEqual([gift.donation]);
+  expect(await stillHeld.rows("donations", ownGift)).toEqual({
+    status: 200,
+    body: [{ id: gift.donation }],
+  });
+
+  const { page } = finance;
+  await page.goto(screen);
+  await expect(
+    page.getByRole("dialog").getByText(world.giver.last).first(),
+  ).toBeVisible();
+
+  await page.goto("about:blank");
 
   await administrator.prove();
 
@@ -735,31 +1013,19 @@ test(journeySteps.revocation, async () => {
   expect(revoked.status(), await revoked.text()).toBe(200);
 
   const refused = await finance.ask(warm);
-  expect([401, 403]).toContain(refused.status());
-  expect(await refused.text()).not.toContain(world.giver.last);
+  const text = await refused.text();
+  expect(refused.status(), text).toBe(401);
+  expectNone(text, ourWords(), "the refusal");
 
   expect(
-    (await stillHeld.rows("donations", `select=id&id=eq.${gift.donation}`))
-      .body,
+    await stillHeld.rows("donations", ownGift),
     "the token they still hold reads nothing",
-  ).toEqual([]);
+  ).toEqual({ status: 200, body: [] });
 
-  await finance.page.goto(`/${world.tenant}/contributions/${gift.donation}`);
-  await expect(finance.page.locator("body")).not.toContainText(
-    world.giver.last,
-  );
+  await page.goto(screen);
+  await seeNoAccess(page);
 
-  for (const address of [
-    `${surface.workspace}/${world.tenant}`,
-    `${surface.portal}/donor-dashboard/history`,
-  ]) {
-    await finance.page.goto(address);
-    await expect(finance.page.locator("body")).not.toContainText(
-      world.giver.last,
-    );
-  }
-
-  expect((await administrator.ask(warm)).status()).toBe(200);
+  expect(await found(administrator)).toEqual([gift.donation]);
 });
 
 test(journeySteps.withdrawal, async () => {
@@ -777,12 +1043,19 @@ test(journeySteps.withdrawal, async () => {
     {
       level: "restricted",
       alias: "Field Team East",
-      doNotPublish: true,
       reason: "The place is no longer safe",
     },
   );
 
   expect(restricted.status(), await restricted.text()).toBe(200);
+  expect(
+    await row(
+      z.object({ level: z.string(), do_not_publish: z.boolean() }),
+      "SELECT security_level AS level, do_not_publish FROM public.parties WHERE tenant_id = $1 AND id = $2",
+      [world.tenant, world.worker.party],
+    ),
+    "the level alone does it",
+  ).toEqual({ level: "restricted", do_not_publish: false });
 
   const page = await fetch(pageUrl());
   expect(page.status).toBe(404);

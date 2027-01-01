@@ -10,11 +10,12 @@ export const journeySteps = {
   workspace: "6. the missionary sees the gift and who gave it",
   monthly:
     "monthly and anonymous: a second giver starts a monthly gift on the other Site, and the next month renews it",
-  isolation: "7. the other organization's staff see none of it by any path",
+  isolation:
+    "7. the other organization's staff, missionary and giver see their own gift and none of ours",
   refund:
     "8. a partial refund corrects every view and gives a second receipt beside the first",
   revocation:
-    "9. finance's membership is revoked and their next request is refused on every surface",
+    "9. finance's membership is revoked and Mission Control, its API and the data API refuse their next request",
   withdrawal:
     "10. the missionary is restricted and the page and the picture, both warm, are refused at the next request",
   providers: "no surface called a provider in a way the fakes do not know",

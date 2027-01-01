@@ -9,12 +9,14 @@ import {
   CORE_DONOR_HOST,
   createDonorLogin,
   createGivingWorld,
+  joinAsDonor,
   journeyAccounts,
 } from "../guest-giving";
 import { sealSenderKey } from "../n2-on-mail";
-import { aboutBody, pageBody, seedWorker } from "../public-release";
+import { pageBody, seedWorker } from "../public-release";
 import { createPerson } from "../request-scope-reads";
 import { requireValue } from "../require-value";
+import { workerPageBlocks } from "./page-blocks";
 import { ONE_GIFT_PORTS, requiredSetting } from "./settings";
 
 export const SENDER = "Lakeside Sending <gifts@lakeside-sending.test>";
@@ -32,6 +34,50 @@ export function stackSettings(): AuthMailEnv & { dbUrl: string } {
   };
 }
 
+async function entityOf(db: Client, fund: string) {
+  const { rows } = await db.query<{ legal_entity_id: string }>(
+    "SELECT legal_entity_id FROM public.funds WHERE id = $1",
+    [fund],
+  );
+
+  return requireValue(rows[0], "the fund's legal entity").legal_entity_id;
+}
+
+async function seedMissionary(
+  db: Client,
+  stack: AuthMailEnv,
+  input: { tenant: string; entity: string; name: string; label: string },
+) {
+  const { tenant, entity, name, label } = input;
+  const { party, worker } = await seedWorker(db, tenant, entity, name);
+
+  const person = await createPerson(stack, label, [
+    { role: "missionary", tenantId: tenant },
+  ]);
+
+  await db.query(
+    "UPDATE public.missionaries SET profile_id = $2 WHERE id = $1",
+    [worker, person.userId],
+  );
+  await db.query(
+    "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
+    [tenant, person.userId, party],
+  );
+
+  return { worker: { id: worker, party, name }, person };
+}
+
+async function createGiver(
+  db: Client,
+  input: { email: string; first: string; last: string },
+) {
+  const password = `Giver-${randomBytes(8).toString("hex")}!`;
+  const id = await createDonorLogin(input.email, password);
+  await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [id]);
+
+  return { ...input, password, id };
+}
+
 export async function createOneGiftWorld(db: Client) {
   const stack = stackSettings();
   const giving = await createGivingWorld(db, journeyAccounts());
@@ -45,36 +91,27 @@ export async function createOneGiftWorld(db: Client) {
     organization,
   ]);
 
-  const entity = requireValue(
-    (
-      await db.query<{ legal_entity_id: string }>(
-        "SELECT legal_entity_id FROM public.funds WHERE id = $1",
-        [giving.funds.A1],
-      )
-    ).rows[0],
-    "our legal entity",
-  ).legal_entity_id;
+  const entity = await entityOf(db, giving.funds.A1);
+  const otherEntity = await entityOf(db, giving.funds.B1);
 
-  await db.query("UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1", [
+  await db.query(
+    "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = ANY($1::uuid[])",
+    [[entity, otherEntity]],
+  );
+
+  const { worker, person: missionary } = await seedMissionary(db, stack, {
+    tenant,
     entity,
-    "99-0011223",
-  ]);
+    name: `Wren Fielding ${tag}`,
+    label: `og-worker-${tag}`,
+  });
 
-  const workerName = `Wren Fielding ${tag}`;
-  const { party, worker } = await seedWorker(db, tenant, entity, workerName);
-
-  const missionary = await createPerson(stack, `og-worker-${tag}`, [
-    { role: "missionary", tenantId: tenant },
-  ]);
-
-  await db.query(
-    "UPDATE public.missionaries SET profile_id = $2 WHERE id = $1",
-    [worker, missionary.userId],
-  );
-  await db.query(
-    "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
-    [tenant, missionary.userId, party],
-  );
+  const neighbour = await seedMissionary(db, stack, {
+    tenant: other,
+    entity: otherEntity,
+    name: `Rowan Hale ${tag}`,
+    label: `og-neighbour-${tag}`,
+  });
 
   const finance = await createPerson(stack, `og-finance-${tag}`, [
     { role: "staff", tenantId: tenant, staffRole: "finance", admin: false },
@@ -88,34 +125,37 @@ export async function createOneGiftWorld(db: Client) {
     { role: "staff", tenantId: other, staffRole: "finance", admin: true },
   ]);
 
-  const giver = {
+  const giver = await createGiver(db, {
     email: `giver-${tag}@example.test`,
-    password: `Giver-${randomBytes(8).toString("hex")}!`,
     first: "Ada",
     last: `Givens ${tag}`,
-  };
+  });
 
-  const giverLogin = await createDonorLogin(giver.email, giver.password);
-  await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
-    giverLogin,
-  ]);
+  const otherGiver = await createGiver(db, {
+    email: `neighbour-${tag}@example.test`,
+    first: "Bram",
+    last: `Nextdoor ${tag}`,
+  });
 
   const sealingKey = requiredSetting("ONE_GIFT_SEALING_KEY");
 
   const [, senderName = "", senderEmail = ""] =
     /^(.*) <(.*)>$/.exec(SENDER) ?? [];
 
-  await db.query(
-    `INSERT INTO public.tenant_email_settings
-       (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted)
-     VALUES ($1, true, true, $2, $3, $4)`,
-    [
-      tenant,
-      senderEmail,
-      senderName,
-      sealSenderKey(`re_${randomBytes(12).toString("hex")}`, sealingKey),
-    ],
-  );
+  for (const organizationId of [tenant, other]) {
+    await db.query(
+      `INSERT INTO public.tenant_email_settings
+         (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted)
+       VALUES ($1, true, true, $2, $3, $4)`,
+      [
+        organizationId,
+        senderEmail,
+        senderName,
+        sealSenderKey(`re_${randomBytes(12).toString("hex")}`, sealingKey),
+      ],
+    );
+  }
+
   await db.query(
     "INSERT INTO private.staff_refund_activation (tenant_id) VALUES ($1) ON CONFLICT DO NOTHING",
     [tenant],
@@ -132,16 +172,41 @@ export async function createOneGiftWorld(db: Client) {
     secondSite: { id: giving.sites.homeA, host: giving.hosts.homeA },
     otherSite: { id: giving.sites.siteB, host: giving.hosts.siteB },
     account: giving.accounts.A1,
-    worker: { id: worker, party, name: workerName },
+    worker,
     missionary,
     finance,
     administrator,
     otherStaff,
-    giver: { ...giver, id: giverLogin },
+    giver,
+    neighbour: {
+      entity: otherEntity,
+      account: giving.accounts.B1,
+      worker: neighbour.worker,
+      missionary: neighbour.person,
+      giver: otherGiver,
+    },
   };
 }
 
 export type OneGiftWorld = Awaited<ReturnType<typeof createOneGiftWorld>>;
+
+export async function openNeighbourPortalAccount(
+  db: Client,
+  { other, neighbour }: OneGiftWorld,
+) {
+  const { rows } = await db.query<{ party_id: string }>(
+    "SELECT party_id FROM public.donors WHERE tenant_id = $1 AND email = $2",
+    [other, neighbour.giver.email],
+  );
+
+  const party = requireValue(rows[0], "the neighbour's donor").party_id;
+
+  await joinAsDonor(db, neighbour.giver.id, other);
+  await db.query(
+    "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+    [other, neighbour.giver.id, party],
+  );
+}
 
 export async function useCoreDonorName(db: Client) {
   const { rows } = await db.query<{ host: string }>(
@@ -231,64 +296,20 @@ export async function addPicture(db: Client, world: OneGiftWorld) {
   return asset;
 }
 
-const KNOWN_BLOCKS = new Set([
-  "hero",
-  "rich-text",
-  "media-feature",
-  "call-to-action",
-  "faq",
-  "impact-stats",
-  "testimonial",
-]);
-
 export function workerPage(world: OneGiftWorld, picture: string) {
-  const blocks = z
-    .array(z.looseObject({ blockType: z.string() }))
-    .parse(aboutBody(picture).blocks)
-    .filter(({ blockType }) => KNOWN_BLOCKS.has(blockType))
-    .map((block) => {
-      if (block.blockType === "call-to-action") {
-        return {
-          ...block,
-          buttonHref: `/checkout?missionary_id=${world.worker.id}&amount=100&coverFees=0`,
-        };
-      }
-
-      return block.blockType === "rich-text"
-        ? { ...block, body: story(world.worker.name) }
-        : block;
-    });
-
   return pageBody({
     title: world.worker.name,
     path: PAGE_PATH,
     family: "missionary",
     missionaryId: world.worker.id,
     summary: `${world.worker.name} serves in the field.`,
-    blocks,
+    blocks: workerPageBlocks({
+      picture,
+      workerId: world.worker.id,
+      workerName: world.worker.name,
+    }),
   });
 }
-
-const story = (name: string) => ({
-  root: {
-    type: "root",
-    version: 1,
-    children: [
-      {
-        type: "paragraph",
-        version: 1,
-        children: [
-          {
-            type: "text",
-            version: 1,
-            format: 0,
-            text: `${name} writes about the year's work.`,
-          },
-        ],
-      },
-    ],
-  },
-});
 
 export type JsonValue =
   | string
@@ -300,8 +321,6 @@ export type JsonValue =
   | JsonObject;
 
 export type JsonObject = { [key: string]: JsonValue };
-
-export const PAGE_BLOCKS = KNOWN_BLOCKS.size;
 
 export function dataApi(
   { stack }: Pick<OneGiftWorld, "stack">,
@@ -345,6 +364,28 @@ export const serverApi = ({ stack }: OneGiftWorld) =>
     { stack: { ...stack, anonKey: stack.serviceRoleKey } },
     stack.serviceRoleKey,
   );
+
+export async function storedFile(
+  { stack }: OneGiftWorld,
+  bucket: string,
+  key: string,
+) {
+  const response = await fetch(
+    `${stack.supabaseUrl}/storage/v1/object/${bucket}/${key}`,
+    {
+      headers: {
+        apikey: stack.serviceRoleKey,
+        Authorization: `Bearer ${stack.serviceRoleKey}`,
+      },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Reading ${bucket}/${key} answered ${response.status}.`);
+  }
+
+  return Buffer.from(await response.arrayBuffer());
+}
 
 const intentSchema = z.object({ intent_id: z.string() });
 

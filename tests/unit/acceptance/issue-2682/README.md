@@ -53,6 +53,23 @@ other outside address is refused.
 
 - The journey: [one-gift.journey.ts](../../../e2e/one-gift.journey.ts). Each
   step goes on with the gift of the step before it, so they run in order.
+- The page holds one block of every type in the public block registry, and the
+  journey checks what each block shows. A type without a block fails the
+  `one-gift-page` unit test.
+- The second organization has a gift, a receipt, a missionary and a giver of its
+  own. Its people see their own gift in Mission Control, the workspace and the
+  portal, and none of ours. Its website does not hold our page. Its giver's
+  portal account is put in the database; only our giver claims one by mail.
+- An anonymous giver is not in the missionary's list of partners. The gift is on
+  the missionary's home page without a name.
+- After the refund, the portal and Mission Control both download the second
+  receipt, and it says $70.00. The first file is still stored with its own
+  bytes. DocRaptor is simulated: the file holds the print job, not a real PDF.
+- The revoked person is staff only. The journey shows that Mission Control, its
+  API and the data API refuse them. It does not show the end of a missionary's
+  or a giver's access.
+- The missionary is restricted by the security level alone, without "do not
+  publish".
 - Run it against a local Supabase stack that you can throw away. It leaves its
   organizations there, because a posted gift cannot be deleted:
   `node scripts/e2e/run-one-gift.mjs`.

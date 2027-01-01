@@ -138,6 +138,18 @@ export async function giveAsGuest(page: Page, giver: Given) {
   await expect(page.getByText(RECEIVED)).toHaveCount(0);
 }
 
+export async function signInToPortal(
+  page: Page,
+  giver: { email: string; password: string },
+  next: string,
+) {
+  await page.goto(`${surface.portal}/login?next=${encodeURIComponent(next)}`);
+  await page.getByLabel("Email").fill(giver.email);
+  await page.getByLabel("Password", { exact: true }).fill(giver.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === next);
+}
+
 export async function seeReceived(page: Page) {
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByText(RECEIVED)).toBeVisible();
@@ -188,7 +200,11 @@ export type Session = {
   context: BrowserContext;
   page: Page;
   data: () => Promise<ReturnType<typeof dataApi>>;
-  ask: (path: string, data?: JsonObject) => Promise<APIResponse>;
+  ask: (
+    path: string,
+    data?: JsonObject,
+    changed?: Record<string, string>,
+  ) => Promise<APIResponse>;
   prove: () => Promise<void>;
 };
 
@@ -205,7 +221,7 @@ export async function openSession(
 
   const scope = {
     ...(await documentScopeHeaders(page)),
-    "x-asym-role-class": person === world.missionary ? "missionary" : "staff",
+    "x-asym-role-class": baseURL === surface.workspace ? "missionary" : "staff",
   };
 
   const headers = { ...scope, Origin: baseURL };
@@ -215,10 +231,13 @@ export async function openSession(
     page,
     data: async () =>
       dataApi(world, sessionAccessToken(await context.cookies()), scope),
-    ask: async (path, data) =>
-      await (data
-        ? context.request.post(path, { headers, data })
-        : context.request.get(path, { headers })),
+    ask: async (path, data, changed = {}) => {
+      const sent = { ...headers, ...changed };
+
+      return await (data
+        ? context.request.post(path, { headers: sent, data })
+        : context.request.get(path, { headers: sent }));
+    },
     prove: async () => {
       await proveStaffPassword(page, person.password);
     },
