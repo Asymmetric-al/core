@@ -641,6 +641,7 @@ export type PageStructureListProps = {
   pages: readonly SitePageSummary[];
   positions: ReadonlyMap<string, number>;
   revealPageId?: string;
+  onNavigate?: () => void;
   onSearchChange?: () => void;
   reordering?: boolean;
   expandedOverride?: ReadonlySet<string>;
@@ -666,6 +667,7 @@ export function PageStructureList({
   pages,
   positions,
   revealPageId,
+  onNavigate,
   onSearchChange,
   reordering = false,
   expandedOverride,
@@ -701,7 +703,7 @@ export function PageStructureList({
   const [levelStatus, setLevelStatus] = useState("");
 
   function changeSearchPage(next: number) {
-    onSearchChange?.();
+    onNavigate?.();
     turnPage(firstResult, () => setSearchPage(next));
   }
 
@@ -806,6 +808,7 @@ export function PageStructureList({
   }, [onVisibleChange, visible]);
 
   function toggleExpand(pageId: string) {
+    onNavigate?.();
     const next = new Set(expanded);
 
     if (next.has(pageId)) {
@@ -824,6 +827,7 @@ export function PageStructureList({
   }
 
   function changeLevelPage(parentKey: string, nextPage: number, total: number) {
+    onNavigate?.();
     const start = nextPage * LEVEL_PAGE_SIZE;
     setLevelStatus(
       pageRange(start + 1, Math.min(start + LEVEL_PAGE_SIZE, total), total),
@@ -961,7 +965,7 @@ export function PageStructureWorkspace() {
     fallback: "move" | "order" | "structure";
   } | null>(null);
 
-  const focusRevision = useRef(0);
+  const lastChange = useRef<{ searchChanged: boolean } | null>(null);
   const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
   const loadErrorRef = useRef<HTMLDivElement>(null);
   const reorderErrorRef = useRef<HTMLDivElement>(null);
@@ -1075,7 +1079,7 @@ export function PageStructureWorkspace() {
   }
 
   function cancelReveal() {
-    focusRevision.current += 1;
+    lastChange.current = null;
     setPendingFocus(null);
   }
 
@@ -1100,6 +1104,25 @@ export function PageStructureWorkspace() {
     return true;
   }
 
+  function beginChange(pageId: string, fallback: "move" | "order") {
+    const change = { searchChanged: false };
+    lastChange.current = change;
+    setPendingFocus(null);
+
+    return (roots?: readonly PageTreeNode[]) => {
+      if (lastChange.current !== change) {
+        return;
+      }
+
+      lastChange.current = null;
+      const reveal = !!roots && openBranch(roots, pageId);
+
+      if (!change.searchChanged) {
+        setPendingFocus({ pageId, reveal, fallback });
+      }
+    };
+  }
+
   async function handleReorder(
     parentId: string | null,
     siblingIds: readonly string[],
@@ -1116,8 +1139,7 @@ export function PageStructureWorkspace() {
       return;
     }
 
-    cancelReveal();
-    const revision = focusRevision.current;
+    const finish = beginChange(page.id, "order");
     setReordering(true);
     setReorderError(null);
 
@@ -1166,15 +1188,7 @@ export function PageStructureWorkspace() {
         if (response.status === 409) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
 
-          if (revision !== focusRevision.current) {
-            return;
-          }
-
-          setPendingFocus({
-            pageId: page.id,
-            reveal: false,
-            fallback: "order",
-          });
+          finish();
         }
 
         return;
@@ -1197,11 +1211,7 @@ export function PageStructureWorkspace() {
           : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`,
       );
 
-      const reveal = !refreshed.isError && openBranch(roots, page.id);
-
-      if (revision === focusRevision.current) {
-        setPendingFocus({ pageId: page.id, reveal, fallback: "order" });
-      }
+      finish(refreshed.isError ? undefined : roots);
     } finally {
       setReordering(false);
     }
@@ -1213,7 +1223,7 @@ export function PageStructureWorkspace() {
     setMoveNotice(result);
     announceAction(result.message);
 
-    const revision = focusRevision.current;
+    const finish = beginChange(result.page.id, "move");
 
     const [refreshedPages] = await Promise.all([
       sitePages.refetch(),
@@ -1229,12 +1239,7 @@ export function PageStructureWorkspace() {
       siteOrders.data ?? EMPTY_POSITIONS,
     );
 
-    const reveal =
-      !refreshedPages.isError && openBranch(freshRoots, result.page.id);
-
-    if (revision === focusRevision.current) {
-      setPendingFocus({ pageId: result.page.id, reveal, fallback: "move" });
-    }
+    finish(refreshedPages.isError ? undefined : freshRoots);
   }
 
   if (sites.isPending) {
@@ -1385,7 +1390,14 @@ export function PageStructureWorkspace() {
           key={activeSiteId}
           pages={sitePages.data ?? EMPTY_PAGES}
           positions={siteOrders.data ?? EMPTY_POSITIONS}
-          onSearchChange={cancelReveal}
+          onNavigate={cancelReveal}
+          onSearchChange={() => {
+            if (lastChange.current) {
+              lastChange.current.searchChanged = true;
+            }
+
+            setPendingFocus(null);
+          }}
           revealPageId={pendingFocus?.reveal ? pendingFocus.pageId : undefined}
           reordering={reordering || !orderReady}
           expandedOverride={expanded ?? undefined}

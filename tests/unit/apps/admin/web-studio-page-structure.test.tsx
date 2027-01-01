@@ -1017,6 +1017,79 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
+  it("keeps the newer level window and focused row when an order arrives", async () => {
+    const post = Promise.withResolvers<Response>();
+    const pending = await renderWithPageReload(reports, post.promise);
+    const menu = await openActions("Report 003");
+    fireEvent.click(menu.getByRole("menuitem", { name: "Move up" }));
+    const next = screen.getByRole("button", { name: "Next 50 pages" });
+    next.focus();
+    fireEvent.click(next);
+    const row = screen.getByText("Report 110");
+    row.focus();
+    post.resolve(Response.json({ positions: {} }));
+    await pending.reading;
+    await pending.finish([]);
+    expect(row.isConnected).toBe(true);
+    expect(document.activeElement).toBe(row);
+  });
+
+  it.each(["tree", "search"])(
+    "respects a branch closed in the %s while an order is saving",
+    async (place) => {
+      const post = Promise.withResolvers<Response>();
+      const pending = await renderWithPageReload(PAGES, post.promise);
+
+      if (place === "search") {
+        fireEvent.change(await screen.findByRole("searchbox"), {
+          target: { value: "/about" },
+        });
+        await screen.findByText("3 pages found");
+      }
+
+      const menu = await openActions("Team");
+      fireEvent.click(menu.getByRole("menuitem", { name: "Move down" }));
+
+      const toggle = screen.getByRole("button", {
+        name: "Collapse pages below About",
+      });
+
+      toggle.focus();
+      fireEvent.click(toggle);
+      post.resolve(Response.json({ positions: {} }));
+      await pending.reading;
+      await pending.finish([]);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByText("Team")).toBeNull();
+      expect(document.activeElement).toBe(toggle);
+    },
+  );
+
+  it("leaves the destination closed when the person closes it during the move read", async () => {
+    const pending = await renderWithPageReload([
+      ...PAGES,
+      {
+        ...TEAM_PAGE,
+        id: "p-news",
+        title: "News",
+        slug: "news",
+        parentPage: "p-who",
+      },
+    ]);
+
+    await moveTeam();
+
+    const toggle = screen.getByRole("button", {
+      name: "Collapse pages below Who we are",
+    });
+
+    toggle.focus();
+    fireEvent.click(toggle);
+    await pending.finish();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+  });
+
   const withoutTeam = PAGES.filter(({ id }) => id !== TEAM_PAGE.id);
 
   it.each([true, false])(
