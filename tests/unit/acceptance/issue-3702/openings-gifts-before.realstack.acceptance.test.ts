@@ -12,9 +12,9 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
+import { month, opensIn } from "./accounting-periods-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { OPENING } from "./native-books-answers";
 import { EARLY, GIFT_DATE } from "./openings-disputes-harness";
 import {
   changeOfGift,
@@ -26,7 +26,11 @@ import {
   saved,
 } from "./openings-harness";
 
-const AFTER_OPENING = `${OPENING.slice(0, 4)}-01-20T12:00:00Z`;
+const OPENS = opensIn(month(-6, "UTC"));
+
+const OPENING = OPENS.opening_date;
+
+const AFTER_OPENING = `${OPENING.slice(0, 8)}20T12:00:00Z`;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -131,7 +135,12 @@ describe.skipIf(!ADMIN_URL)(
     it("counts each gift once in a Fund, with what was left of it when that day began", async () => {
       await inTx(db, async () => {
         const { org, expected } = await manyKindsOfGifts();
-        const shown = await packageAt(db, org, await saved(db, org, []));
+
+        const shown = await packageAt(
+          db,
+          org,
+          await saved(db, org, [], { answers: OPENS }),
+        );
 
         expect(
           rowsIn(shown.gifts_before)

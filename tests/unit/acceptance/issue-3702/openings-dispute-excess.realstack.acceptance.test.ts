@@ -11,14 +11,13 @@ import {
   paymentIntent,
   recordReference,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { month, opensIn } from "./accounting-periods-harness";
 import { addFund } from "./chart-of-accounts-harness";
-import { dateIn } from "./native-books-answers";
 import {
   FIRST_MOMENT,
   GIVEN,
   LAST_MOMENT_BEFORE,
   LATER,
-  NEXT_OPENING,
   OPENING,
   disputed,
   disputesKit,
@@ -36,6 +35,10 @@ const REFUND = {
   cents: 4000,
   status: "succeeded",
 };
+
+const AHEAD = opensIn(month(6));
+
+const AFTER_AHEAD = `${AHEAD.opening_date}T12:00:00Z`;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -97,7 +100,7 @@ describe.skipIf(!ADMIN_URL)(
           const lines = holding(org.fund, cents, { gift_id: gift });
 
           const version = await saved(db, org, lines, {
-            answers: { opening_date: NEXT_OPENING },
+            answers: AHEAD,
           });
 
           return await packageAt(db, org, version);
@@ -121,7 +124,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           giving.dispute(org, stage, {
             ...disputed(13_000, "lost"),
-            at: `${NEXT_OPENING}T05:00:00Z`,
+            at: AFTER_AHEAD,
             id,
           }),
         ).resolves.toMatchObject({ outcome: "applied" });
@@ -158,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
             ...holding(org.fund, 6667, { gift_id: gift }),
             ...holding(second, 3333, { gift_id: gift }),
           ],
-          { answers: { opening_date: NEXT_OPENING } },
+          { answers: AHEAD },
         );
 
         await expect(packageAt(db, org, version)).resolves.toMatchObject({
@@ -167,7 +170,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await giving.dispute(org, stage, {
           ...disputed(13_000, "lost"),
-          at: `${NEXT_OPENING}T05:00:00Z`,
+          at: AFTER_AHEAD,
           id,
         });
         await expect(reversed(gift)).resolves.toEqual(
@@ -339,11 +342,6 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ amount: 10_000, fund: org.fund }],
         });
 
-        await giving.rows(
-          "UPDATE public.donations SET gift_date = $2 WHERE id = $1 RETURNING id",
-          [intake.donationId, dateIn()],
-        );
-
         const pi = paymentIntent();
         await recordReference(db, intake.donationId, pi);
 
@@ -363,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([]);
 
         const version = await saved(db, org, [], {
-          answers: { opening_date: NEXT_OPENING },
+          answers: AHEAD,
         });
 
         const review = await packageAt(db, org, version);
@@ -383,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
           { pi },
           {
             ...disputed(15_000, "lost"),
-            at: `${NEXT_OPENING}T05:00:00Z`,
+            at: AFTER_AHEAD,
             id,
           },
         );
