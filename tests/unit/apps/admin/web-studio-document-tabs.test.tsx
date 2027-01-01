@@ -321,10 +321,18 @@ describe("AL-2671: restoring from the Versions view", () => {
         .mockRejectedValueOnce(new Error("Disconnected"))
         .mockResolvedValueOnce(Response.json({ errors: [] }, { status }))
         .mockResolvedValueOnce(
-          Response.json(
-            { errors: [] },
-            { status, headers: { "x-asym-web-studio-receipt-checked": "1" } },
-          ),
+          status === 410
+            ? Response.json(
+                { errors: [{ data: { code: "saved_document_gone" } }] },
+                { status },
+              )
+            : Response.json(
+                { errors: [] },
+                {
+                  status,
+                  headers: { "x-asym-web-studio-receipt-checked": "1" },
+                },
+              ),
         );
 
       await restore();

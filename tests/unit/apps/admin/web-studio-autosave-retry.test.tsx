@@ -759,10 +759,7 @@ describe("FR-88: when a retry is sent", () => {
         errors: [{ message: "Gone", data: { code: "saved_document_gone" } }],
       }),
     ],
-    [
-      "a 413 after lookup",
-      failed(413, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
-    ],
+    ["a size refusal", failed(413)],
     [
       "a 423 after lookup",
       failed(423, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
@@ -950,9 +947,19 @@ describe("FR-88: when a retry is sent", () => {
       await openStudioEditor();
       network.answers.push(
         disconnected,
-        failed(status, {
-          errors: [{ message: "Refused", data: { code: "save_key_used" } }],
-        }),
+        status === 403
+          ? failed(403, undefined, { "x-asym-web-studio-receipt-checked": "1" })
+          : failed(status, {
+              errors: [
+                {
+                  message: "Refused",
+                  data: {
+                    code:
+                      status === 410 ? "saved_document_gone" : "save_key_used",
+                  },
+                },
+              ],
+            }),
       );
       await typeAndWait("One");
       type("title", "Two");

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 import {
   LOST_ANSWER_MESSAGE,
@@ -84,6 +85,13 @@ const newerElsewhere = failed(409, {
     },
   ],
 });
+
+function expiredSave() {
+  endSession();
+  nameTheEnd("expired");
+
+  return webStudioRefusalResponse("no_session");
+}
 
 const expired = () => {
   nameTheEnd("expired");
@@ -233,11 +241,7 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
   it("holds preview, versions and publishing after signing back in until a repeat interrupted by a 401 is confirmed", async () => {
     network.canPublish = true;
     await open();
-    network.answers.push(disconnected, () => {
-      endSession();
-
-      return expired();
-    });
+    network.answers.push(disconnected, expiredSave);
     await typeUntilSaved(network, "One");
     type("title", "Two");
     await pass(9000);
@@ -293,11 +297,7 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
 
   it("keeps text whose save met the end of the session", async () => {
     await open();
-    network.answers.push(() => {
-      endSession();
-
-      return expired();
-    });
+    network.answers.push(expiredSave);
     await typeUntilSaved(network, "Met the end");
     await pass(4000);
     expect(titles()).toEqual(["Met the end"]);
@@ -413,11 +413,7 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     "leaves the session warning to the cover when the session ends during %s",
     async (_name, isAsked) => {
       await open();
-      network.answers.push(() => {
-        endSession();
-
-        return expired();
-      });
+      network.answers.push(expiredSave);
 
       if (isAsked) {
         type("title", "Met the end");
