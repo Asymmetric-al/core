@@ -85,6 +85,7 @@ $old$),
             'payout_id', v_step.payout_id,
             'everything', v_balance.everything,
             'held', v_held,
+            'deferred', v_balance.deferred,
             -- Those that took money that was still to come, so that none of it counts again.
             'took_all', COALESCE(
                 v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'took_all'], '[]'::JSONB)
@@ -148,7 +149,8 @@ $old$),
         'held', v_held,
         'opening', CASE WHEN v_opening_amount IS NOT NULL THEN v_part END,
         'everything', v_balance.everything,
-        'rule', v_split.rule);
+        'rule', v_split.rule) || CASE WHEN v_balance.deferred <> '[]'::JSONB
+          THEN pg_catalog.jsonb_build_object('deferred', v_balance.deferred) ELSE '{}'::JSONB END;
     END IF;
 $new$,
        $old$        v_shares := private.accounting_shares_joined(v_shares, v_part, 1);
@@ -259,7 +261,8 @@ $old$),
       'held', v_shares,
       'opening', CASE WHEN v_opening_amount IS NOT NULL THEN v_part END,
       'everything', v_balance.everything,
-      'rule', v_split.rule);
+      'rule', v_split.rule) || CASE WHEN v_balance.deferred <> '[]'::JSONB
+          THEN pg_catalog.jsonb_build_object('deferred', v_balance.deferred) ELSE '{}'::JSONB END;
     v_shares := COALESCE(v_split.shares, '[]'::JSONB);
   END IF;
 $new$,
