@@ -912,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const now = new Date();
         const since = new Date(now);
-        since.setMonth(since.getMonth() - 25);
+        since.setUTCMonth(since.getUTCMonth() - 25);
         const firstDay = since.toISOString().slice(0, 10);
 
         const ago = Number(
