@@ -1957,6 +1957,7 @@ describe("New page from an open folder", () => {
     title: z.string(),
     site: z.string(),
     folderId: z.string().optional(),
+    expectedGeneration: z.guid().optional(),
   });
 
   async function openFromFolder() {
@@ -2092,12 +2093,144 @@ describe("New page from an open folder", () => {
     ).toEqual({ title: "Spring Gala", site: YOUTH });
   });
 
+  const changedFolder = () =>
+    Response.json(
+      { code: "folder_generation_changed", error: "Check the folder again." },
+      { status: 409 },
+    );
+
+  async function changeList(
+    library: LibraryServer,
+    change: "rename" | "move" | "other",
+  ) {
+    const archive = "aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
+
+    library.folders.push({
+      id: archive,
+      site: SITE,
+      name: "Archive",
+      parentId: null,
+      revision: 1,
+    });
+
+    const response = await library.respond(
+      new URL("http://localhost/folders"),
+      {
+        body: JSON.stringify({
+          siteId: SITE,
+          requestKey: crypto.randomUUID(),
+          folderId: change === "other" ? archive : CAMPAIGN,
+          expectedGeneration: library.generation(),
+          expectedRevision: 1,
+          ...(change === "move"
+            ? { action: "moveFolder", targetParentId: archive }
+            : { action: "rename", name: "Winter" }),
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+  }
+
+  it("retries a changed folder list once with the new generation for an unchanged path", async () => {
+    const { create, library, sent, submit } = await openFromFolder();
+    const before = library.generation();
+    await changeList(library, "other");
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(changedFolder())
+      .mockResolvedValueOnce(
+        Response.json({ id: SITE, collectionSlug: "pages" }),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(sent().map((body) => body.expectedGeneration)).toEqual([
+      before,
+      library.generation(),
+    ]);
+    expect(sent()[1]).toEqual({
+      ...sent()[0],
+      expectedGeneration: library.generation(),
+    });
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops after a second folder conflict, keeping the typed title", async () => {
+    const { create, library, sent, submit } = await openFromFolder();
+    await changeList(library, "other");
+
+    create
+      .mockResolvedValueOnce(changedFolder())
+      .mockResolvedValueOnce(changedFolder());
+    await submit();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(fixture.push).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("Spring Gala")).toBeTruthy();
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(sent()).toHaveLength(3);
+  });
+
+  it.each([
+    { change: "move", path: "Archive / Campaign" },
+    { change: "rename", path: "Winter" },
+  ] as const)(
+    "shows the changed folder path before creating the draft after a $change",
+    async ({ change, path }) => {
+      const { create, library, sent, submit } = await openFromFolder();
+      const before = library.generation();
+      await changeList(library, change);
+      create.mockResolvedValueOnce(changedFolder());
+      await submit();
+      await screen.findByText(`This page will be in “${path}”.`);
+      expect(fixture.push).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]?.expectedGeneration).toBe(before);
+      expect(screen.getByDisplayValue("Spring Gala")).toBeTruthy();
+      await submit();
+      await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+      expect(sent()[1]).toEqual({
+        title: "Spring Gala",
+        site: SITE,
+        folderId: CAMPAIGN,
+        expectedGeneration: library.generation(),
+      });
+    },
+  );
+
+  it("never submits an unversioned folder when the fresh list is unavailable", async () => {
+    const { create, library, sent, submit } = await openFromFolder();
+    library.control.intercept = () => Response.json({}, { status: 503 });
+    create.mockResolvedValueOnce(changedFolder());
+    await submit();
+    await screen.findByText(
+      "Couldn’t check the folder. Try again or create this page without it.",
+    );
+    const button = screen.getByRole("button", { name: "Create draft" });
+    fireEvent.click(button);
+    expect(sent()).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Don’t use the folder" }),
+    );
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(sent()[1]).toEqual({ title: "Spring Gala", site: SITE });
+  });
+
   it("names the folder in one line and puts the page there", async () => {
-    const { sent, submit } = await openFromFolder();
+    const { sent, submit, library } = await openFromFolder();
 
     await submit();
     expect(sent()).toEqual([
-      { title: "Spring Gala", site: SITE, folderId: CAMPAIGN },
+      {
+        title: "Spring Gala",
+        site: SITE,
+        folderId: CAMPAIGN,
+        expectedGeneration: library.generation(),
+      },
     ]);
   });
 

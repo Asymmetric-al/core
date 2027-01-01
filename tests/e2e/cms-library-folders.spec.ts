@@ -307,8 +307,17 @@ test.describe("@cms Content Library folders in the browser", () => {
     await willBeFiled.scrollIntoViewIfNeeded();
     await saveShot(page, "06-new-article-in-folder-1280.png");
 
-    await page.getByRole("textbox", { name: /^Title/u }).fill(title);
-    await page.getByRole("button", { name: "Create draft" }).click();
+    const updated = `Reports ${library.tag}`;
+    const titleField = page.getByRole("textbox", { name: /^Title/u });
+    const create = page.getByRole("button", { name: "Create draft" });
+    await titleField.fill(title);
+    await library.renameAsColleague(above, updated);
+    await create.click();
+    await expect(
+      page.getByText(`This article will be in “${updated}”.`),
+    ).toBeVisible();
+    await expect(titleField).toHaveValue(title);
+    await create.click();
     await expect(page).toHaveURL(/\/collections\/pages\/[a-f0-9-]+$/u);
 
     const inspector = page.getByRole("complementary", { name: "Inspector" });
@@ -320,7 +329,7 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(card).toHaveCount(1);
     await expect(card).toContainText("Staff organization only");
     await expect(card.getByRole("status")).toBeEmpty();
-    await expect(card).toContainText(above.name);
+    await expect(card).toContainText(updated);
     await card.scrollIntoViewIfNeeded();
     await saveShot(page, "07-page-folder-beside-text-1280.png");
 
@@ -331,7 +340,7 @@ test.describe("@cms Content Library folders in the browser", () => {
     await picker.getByRole("radio", { name: below.name }).click();
     await picker.getByRole("button", { name: "Move", exact: true }).click();
     await expect(picker).toHaveCount(0);
-    await expect(card).toContainText(`${above.name} / ${below.name}`);
+    await expect(card).toContainText(`${updated} / ${below.name}`);
     await expect(card.getByRole("status")).toHaveText(
       `Moved to “${below.name}”.`,
     );
@@ -342,7 +351,7 @@ test.describe("@cms Content Library folders in the browser", () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(inspector).toBeHidden();
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText(`${above.name} / ${below.name}`);
+    await expect(card).toContainText(`${updated} / ${below.name}`);
     await card.scrollIntoViewIfNeeded();
     await saveShot(page, "08-page-folder-below-text-1024.png");
 

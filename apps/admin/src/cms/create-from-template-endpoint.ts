@@ -15,6 +15,7 @@ import {
   webStudioUnavailableResponse,
 } from "./auth/web-studio-refusal";
 import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
+import { FolderWriteConflictError } from "./folders/command-outcome";
 import { placeCreatedPageInFolder } from "./folders/service";
 import { PAGE_FAMILIES, omittedSections } from "./page-family";
 import type { PageFamily } from "./page-family";
@@ -62,6 +63,7 @@ const bodySchema = z.object({
     .optional(),
   parentPage: z.string().regex(CANONICAL_UUID).nullish(),
   folderId: z.string().regex(CANONICAL_UUID).nullish(),
+  expectedGeneration: z.guid().optional(),
   site: z.string().regex(CANONICAL_UUID).optional(),
   title: z.string().min(1).optional(),
   slug: z.string().min(1).optional(),
@@ -352,7 +354,11 @@ function refusalResponse(cause: unknown): Response | null {
 async function saveDraft(
   req: PayloadRequest,
   data: JsonBodyObject,
-  folderPlacement?: { siteId: string; folderId: string },
+  folderPlacement?: {
+    siteId: string;
+    folderId: string;
+    expectedGeneration?: string;
+  },
 ) {
   if (!folderPlacement) {
     try {
@@ -384,9 +390,8 @@ async function saveDraft(
     });
 
     await placeCreatedPageInFolder(req, {
-      siteId: folderPlacement.siteId,
+      ...folderPlacement,
       pageId: doc.id,
-      folderId: folderPlacement.folderId,
       commandKey: req.headers?.get(WEB_STUDIO_SAVE_KEY_HEADER),
     });
 
@@ -404,6 +409,10 @@ async function saveDraft(
 
     if (response) {
       return response;
+    }
+
+    if (error instanceof FolderWriteConflictError) {
+      return jsonResponse(error.response.body, error.response.status);
     }
 
     if (error instanceof APIError && error.status === 404) {
@@ -575,7 +584,11 @@ async function createFromTemplate(
   const folderPlacement =
     parsed.folderId &&
     (starter.family === "standard" || starter.family === "article")
-      ? { siteId: site.site, folderId: parsed.folderId }
+      ? {
+          siteId: site.site,
+          folderId: parsed.folderId,
+          expectedGeneration: parsed.expectedGeneration,
+        }
       : undefined;
 
   startingTemplateByRequest.set(req, starter);

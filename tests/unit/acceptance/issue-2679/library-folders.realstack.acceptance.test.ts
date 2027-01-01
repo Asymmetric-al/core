@@ -73,6 +73,71 @@ describe("AL-1376 Content Library folders (real database proofs)", () => {
       } = folderCommands(() => s);
 
       describe("proof-01: cycles, collisions, scope, depth, stale state and raw API denial", () => {
+        it("rejects a stale folder on creation but replays an accepted draft before checking the folder again", async () => {
+          const site = await s.site(tenantA);
+          const folder = await createFolder(ana, site.id, "Spring");
+          const key = randomUUID();
+          const slug = `spring-${randomUUID().slice(0, 8)}`;
+
+          const generation = async () =>
+            foldersStateSchema.parse(
+              (await getFolders(ana, `siteId=${site.id}`)).json,
+            ).generation;
+
+          const create = (expectedGeneration: string) =>
+            s.restAs(
+              { ...ana, selectedWebsite: site.id },
+              "POST",
+              "/web-studio/api/web-studio/create-from-template",
+              {
+                starterKey: "standard",
+                family: "standard",
+                site: site.id,
+                title: "Spring Gala",
+                slug,
+                folderId: folder.id,
+                expectedGeneration,
+              },
+              { headers: { "x-asym-web-studio-save-key": key } },
+            );
+
+          const before = await generation();
+          await createFolder(ben, site.id, "Summer");
+          const current = await generation();
+          expect(current).not.toBe(before);
+          const stale = await create(before);
+
+          expect(stale.status).toBe(409);
+          expect(stale.json).toMatchObject({
+            code: "folder_generation_changed",
+          });
+
+          const writes = () =>
+            s.admin.query(
+              `select
+                (select count(*)::int from cms.pages where site_id=$1 and slug=$2) as pages,
+                (select count(*)::int from cms._pages_v where version_site_id=$1 and version_slug=$2) as versions,
+                (select count(*)::int from cms.library_placements where site_id=$1) as placements,
+                (select count(*)::int from cms.save_receipts where save_key=$3) as receipts`,
+              [site.id, slug, key],
+            );
+
+          expect((await writes()).rows).toEqual([
+            { pages: 0, versions: 0, placements: 0, receipts: 0 },
+          ]);
+          const accepted = await create(current);
+          expect(accepted.status, JSON.stringify(accepted.json)).toBe(200);
+          const id = readText(readColumn(accepted.json, "id"));
+          s.created.push(["pages", id]);
+          await expect(generation()).resolves.not.toBe(current);
+          const replay = await create(current);
+          expect(replay.status).toBe(200);
+          expect(replay.json).toEqual(accepted.json);
+          expect((await writes()).rows).toEqual([
+            { pages: 1, versions: 1, placements: 1, receipts: 1 },
+          ]);
+        });
+
         it("rejects self-cycles, indirect cycles and concurrent inverse moves with exactly one winner", async () => {
           const site = await s.site(tenantA);
           const a = await createFolder(ana, site.id, "Alpha");

@@ -276,6 +276,7 @@ const draftResponseSchema = z.object({
 });
 
 const draftRefusalSchema = z.object({
+  code: z.string().optional().catch(undefined),
   error: z.string().optional().catch(undefined),
   errors: z
     .array(z.object({ message: z.string() }))
@@ -307,7 +308,6 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
   const retryMessage = useTemplateRetry();
   const retry = Boolean(retryMessage);
   const submitButton = useRef<HTMLButtonElement>(null);
-  const submission = useRef("");
 
   const [submittedReference, setSubmittedReference] = useState<{
     value: string;
@@ -528,7 +528,6 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
           family: "article" | "standard";
           articleDate?: string | null;
           parentPage?: string;
-          folderId?: string;
         }
       | { missionaryId: string }
       | { fundId: string };
@@ -540,7 +539,6 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
         family,
         articleDate: article ? value.articleDate || null : undefined,
         ...(activeParent ? { parentPage: activeParent } : undefined),
-        ...(folder?.idToSend ? { folderId: folder.idToSend } : undefined),
       };
     } else if (family === "missionary") {
       targetPayload = { missionaryId: activeReference };
@@ -548,12 +546,71 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
       targetPayload = { fundId: activeReference };
     }
 
-    return JSON.stringify({
-      starterKey: template.templateKey,
-      site: siteId,
-      ...targetPayload,
-    });
+    return {
+      data: {
+        starterKey: template.templateKey,
+        site: siteId,
+        ...targetPayload,
+      },
+      destination: folder?.destination,
+    };
   };
+
+  type Submission = NonNullable<ReturnType<typeof newSubmission>>;
+
+  const submission = useRef<Submission | null>(null);
+
+  async function createDraft(first: Submission) {
+    let sent = first;
+    let retried = false;
+
+    for (;;) {
+      submission.current = sent;
+      const { data, destination } = sent;
+
+      const response = await fetch(createUrl, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...data,
+          folderId: destination?.folderId,
+          expectedGeneration: destination?.expectedGeneration,
+        }),
+      }).catch(() => null);
+
+      if (!response) {
+        return null;
+      }
+
+      const answer = await readJsonBody(response);
+
+      if (
+        !destination ||
+        !folder ||
+        answer.status !== 409 ||
+        draftRefusalSchema.safeParse(answer.body).data?.code !==
+          "folder_generation_changed"
+      ) {
+        return answer;
+      }
+
+      const refreshed = await folder.checkAgain();
+
+      if (
+        retried ||
+        !refreshed ||
+        refreshed.folderId !== destination.folderId ||
+        refreshed.path !== destination.path ||
+        refreshed.expectedGeneration === destination.expectedGeneration
+      ) {
+        return answer;
+      }
+
+      retried = true;
+      sent = { data, destination: refreshed };
+    }
+  }
 
   const form = useForm({
     defaultValues: {
@@ -573,16 +630,9 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
         setSubmittedReference(currentReference ?? null);
       }
 
-      submission.current = sent;
+      const result = await createDraft(sent);
 
-      const res = await fetch(createUrl, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: sent,
-      }).catch(() => null);
-
-      if (!res) {
+      if (!result) {
         setSubmitError(
           "Unable to create draft. Check your connection and try again.",
         );
@@ -590,10 +640,10 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
         return;
       }
 
-      const { ok, status, body } = await readJsonBody(res);
+      const { ok, status, body } = result;
 
       if (!ok) {
-        if (status === 404 && folder?.idToSend) {
+        if (status === 404 && folder?.destination) {
           await folder.checkAgain();
         }
 
@@ -708,6 +758,7 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
         retry ||
         (Boolean(template) &&
           !noSite &&
+          !folder?.blocked &&
           !sites.isPending &&
           sitesData !== undefined &&
           referenceReady)
@@ -718,7 +769,7 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
         if (
           isCreated ||
           form.state.isSubmitting ||
-          (!retry && !referenceReady)
+          (!retry && (!referenceReady || folder?.blocked))
         ) {
           return;
         }

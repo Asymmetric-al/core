@@ -1222,6 +1222,7 @@ export async function placeCreatedPageInFolder(
     siteId: string;
     pageId: string;
     folderId: string;
+    expectedGeneration?: string;
     commandKey?: string | null;
   },
 ): Promise<void> {
@@ -1231,7 +1232,19 @@ export async function placeCreatedPageInFolder(
   const folderId = input.folderId.toLowerCase();
   const pageId = input.pageId.toLowerCase();
 
-  await lockFolderTree(req, { tenant, site: siteId });
+  const generation = await lockFolderTree(req, { tenant, site: siteId });
+
+  if (
+    input.expectedGeneration !== undefined &&
+    input.expectedGeneration !== generation
+  ) {
+    throw new FolderWriteConflictError(
+      refuseCommand(409, {
+        code: "folder_generation_changed",
+        error: "Folders changed. Check where this draft will go and try again.",
+      }),
+    );
+  }
 
   await withFolderCommandContext(req, actor, async () => {
     const folder = await actorFindOne(req, {
