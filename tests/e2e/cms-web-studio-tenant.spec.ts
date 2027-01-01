@@ -2731,6 +2731,60 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
   }
 });
 
+test("@cms a lock check that a closing tab still sends takes no edit lock (FR-183)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock late ${Date.now()}`;
+  const { id, locks, remove } = await createMenu(page, name);
+
+  try {
+    await page.goto(`${base}/web-studio/collections/navigation/${id}`);
+
+    const checked = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        (request.postData() ?? "").includes('"returnLockStatus":true'),
+    );
+
+    await typeUnsaved(page, name, locks);
+    const check = await checked;
+
+    const released = page.waitForResponse(
+      (response) =>
+        response.request().method() === "DELETE" &&
+        new URL(response.url()).pathname.endsWith("/payload-locked-documents"),
+    );
+
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new PageTransitionEvent("pagehide", { persisted: false }),
+      ),
+    );
+    expect((await released).status()).toBe(200);
+    await expect(locks()).resolves.toBe(0);
+
+    const answer = await page.evaluate(
+      async ({ body, headers }) => {
+        const response = await fetch(window.location.href, {
+          method: "POST",
+          body,
+          headers,
+        });
+
+        return response.status;
+      },
+      { body: check.postData(), headers: check.headers() },
+    );
+
+    expect(answer).toBe(200);
+    await expect(locks()).resolves.toBe(0);
+  } finally {
+    await remove();
+  }
+});
+
 test('@cms the overview\'s "Your documents" card lists what the person viewed, in the organization selected only', async ({
   page,
 }) => {
