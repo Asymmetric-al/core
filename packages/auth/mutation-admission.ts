@@ -16,6 +16,7 @@ const signedRoutes = new Set([
   "/api/webhooks/stripe-connect",
   "/api/webhooks/stripe-payment-events",
   "/api/email/webhooks/resend",
+  "/api/email/webhooks/resend/connection",
   "/api/inngest",
 ]);
 

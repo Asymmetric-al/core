@@ -930,10 +930,15 @@ async function getConversationOrThrow(
   return conversation;
 }
 
+type InboundAttachments = Pick<
+  SupportMessage,
+  "inboundAttachmentStatus" | "inboundAttachmentCount"
+>;
+
 function toMessage(
   row: Tables<"support_messages">,
   attachments: SupportMessageAttachment[],
-  inboundAttachmentStatus: SupportMessage["inboundAttachmentStatus"] = null,
+  inbound?: InboundAttachments,
 ): SupportMessage {
   const parsedBody = messageBodySchema.safeParse(row.body);
 
@@ -958,7 +963,8 @@ function toMessage(
         : supportMessageSchema.shape.emailHeaders.parse(row.email_headers),
     outboundSendLogId: row.outbound_send_log_id,
     inboundEmailId: row.inbound_email_id,
-    inboundAttachmentStatus,
+    inboundAttachmentStatus: inbound?.inboundAttachmentStatus ?? null,
+    inboundAttachmentCount: inbound?.inboundAttachmentCount ?? null,
     postedAt: iso(row.posted_at),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
@@ -1558,16 +1564,13 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       const inboundEmailIds = [...inboundEmailIdSet];
 
-      const attachmentStatusByInboundId = new Map<
-        string,
-        SupportMessage["inboundAttachmentStatus"]
-      >();
+      const attachmentsByInboundId = new Map<string, InboundAttachments>();
 
       for (let i = 0; i < inboundEmailIds.length; i += 100) {
         const inboundRows = await readList(
           client()
             .from("email_inbound_messages")
-            .select("id, attachment_retrieval_status")
+            .select("id, attachment_retrieval_status, attachment_count")
             .eq("tenant_id", tenantId())
             .in("id", inboundEmailIds.slice(i, i + 100)),
           "email_inbound_messages.attachment_status",
@@ -1578,10 +1581,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             inboundRow.attachment_retrieval_status ?? null,
           );
 
-          attachmentStatusByInboundId.set(
-            inboundRow.id,
-            parsedStatus.success ? parsedStatus.data : null,
-          );
+          attachmentsByInboundId.set(inboundRow.id, {
+            inboundAttachmentStatus: parsedStatus.success
+              ? parsedStatus.data
+              : null,
+            inboundAttachmentCount: inboundRow.attachment_count,
+          });
         }
       }
 
@@ -1590,8 +1595,8 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           row,
           attachmentsByMessage.get(row.id) ?? [],
           row.inbound_email_id
-            ? (attachmentStatusByInboundId.get(row.inbound_email_id) ?? null)
-            : null,
+            ? attachmentsByInboundId.get(row.inbound_email_id)
+            : undefined,
         ),
       );
     },

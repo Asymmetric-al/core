@@ -117,9 +117,8 @@ export function InboxSettingsForm() {
                 : "No support inbox exists for your organization yet."}
             </p>
             <p className="text-xs text-muted-foreground">
-              {inboxes.length > 0
-                ? "These settings are for email. They appear once an inbox has an address."
-                : "These settings appear once a support inbox has been set up. Inboxes with an email address can’t be created here yet, so ask a support admin to set one up."}
+              These settings are for email. They appear once an administrator
+              has set up an address for an inbox.
             </p>
           </div>
         </SettingsListState>

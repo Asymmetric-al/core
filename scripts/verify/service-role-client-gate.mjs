@@ -976,7 +976,11 @@ export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
 
 export const CALLER_MAIL_HUB_ALLOWED_EXPORTS = Object.freeze([
   "deliverAuthorizedTestSend",
+  "deliverReplyCheck",
+  "openReplyCheckLetters",
+  "receivingMail",
   "recordVerifiedProviderFacts",
+  "tryReplyMailboxCode",
 ]);
 
 export const CALLER_PRIVILEGED_ALLOWED_EXPORTS = Object.freeze({

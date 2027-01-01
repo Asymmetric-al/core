@@ -76,7 +76,10 @@ export function summaryReadFetch(
   return (input, init) => {
     const url = postgrestRequestUrl(input);
 
-    if (url.pathname === "/rest/v1/rpc/admin_inbound_processing_issues") {
+    if (
+      url.pathname === "/rest/v1/rpc/admin_inbound_processing_issues" ||
+      url.pathname === "/rest/v1/rpc/read_support_mail_status"
+    ) {
       return Promise.resolve(Response.json([]));
     }
 

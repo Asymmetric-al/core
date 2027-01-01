@@ -51,9 +51,11 @@ export type WorkflowRunState =
   | "action_required"
   | "needs_attention"
   | "stopped"
+  | "on_hold"
   | "handed_off"
   | "completed"
   | "not_needed"
+  | "expired"
   | "failed"
   | "dead_letter"
   | "unconfirmed";
@@ -72,9 +74,11 @@ const STATE_TONES: Record<WorkflowRunState, StateTone> = {
   needs_attention: { variant: "warning", label: "Needs attention" },
   stopped: { variant: "secondary", label: "Stopped" },
   action_required: { variant: "warning", label: "Held for routing" },
+  on_hold: { variant: "warning", label: "On hold" },
   handed_off: { variant: "secondary", label: "Handed off" },
   completed: { variant: "success", label: "Completed" },
   not_needed: { variant: "secondary", label: "Not needed" },
+  expired: { variant: "secondary", label: "Expired" },
   failed: { variant: "destructive", label: "Failed" },
   dead_letter: { variant: "destructive", label: "Stopped" },
   unconfirmed: { variant: "secondary", label: "Unconfirmed" },
@@ -83,10 +87,10 @@ const STATE_TONES: Record<WorkflowRunState, StateTone> = {
 /** Every run falls in exactly one bucket, so the counts add up. */
 const STATE_BUCKETS = {
   inProgress: ["dispatching", "processing", "retrying"],
-  waitingOnStaff: ["action_required"],
+  waitingOnStaff: ["action_required", "on_hold"],
   handedOff: ["handed_off"],
   completed: ["completed", "not_needed"],
-  failedOrStopped: ["failed", "dead_letter", "stopped"],
+  failedOrStopped: ["failed", "dead_letter", "stopped", "expired"],
   needsAttention: ["needs_attention"],
   notConfirmed: ["unconfirmed"],
 } as const satisfies Record<string, readonly WorkflowRunState[]>;
@@ -132,7 +136,7 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   all: "All runs",
   urgent: "Urgent",
   inProgress: "In progress",
-  waitingOnStaff: "Held for routing review",
+  waitingOnStaff: "Waiting for an administrator",
   handedOff: "Handed off",
   completed: "Completed",
   failedOrStopped: "Failed or stopped",
@@ -250,14 +254,23 @@ function RecordName({ run }: { run: WorkflowSummaryRow }) {
   );
 }
 
-function heldRunNextStep(run: RunStatus): string | null {
+function heldRunNextStep(
+  run: RunStatus & Pick<WorkflowSummaryRow, "notification">,
+): string | null {
+  if (run.state === "on_hold") {
+    return run.notification.reason;
+  }
+
   return workStatus(run) === "action_required"
     ? "An active Support agent can save a route through the Support Hub API."
     : null;
 }
 
 /** The Attention label for a held run: who it waits on, not urgency. */
-const HELD_RUN_ATTENTION = "Waiting for Support";
+const heldRunAttention = (run: RunStatus) =>
+  run.state === "on_hold"
+    ? "Waiting for an administrator"
+    : "Waiting for Support";
 
 /**
  * Status sort order: what most needs staff first (failed, stopped, held,
@@ -270,16 +283,18 @@ const STATE_RANK: Record<WorkflowRunState, number> = {
   stopped: 1,
   needs_attention: 2,
   action_required: 2,
-  retrying: 3,
-  processing: 4,
-  dispatching: 5,
-  handed_off: 6,
-  completed: 7,
-  not_needed: 8,
-  unconfirmed: 9,
+  on_hold: 3,
+  retrying: 4,
+  processing: 5,
+  dispatching: 6,
+  handed_off: 7,
+  completed: 8,
+  not_needed: 9,
+  expired: 10,
+  unconfirmed: 11,
 };
 
-const STATES_WITH_A_REASON = new Set(["not_needed", "unconfirmed"]);
+const STATES_WITH_A_REASON = new Set(["not_needed", "expired", "unconfirmed"]);
 
 function isWorkflowRunState(state: string): state is WorkflowRunState {
   return Object.hasOwn(STATE_RANK, state);
@@ -554,7 +569,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
       if (nextStep) {
         return (
           <span className="flex min-w-0 flex-col items-start gap-1">
-            <Badge variant="outline">{HELD_RUN_ATTENTION}</Badge>
+            <Badge variant="outline">{heldRunAttention(row.original)}</Badge>
             <span className="text-xs whitespace-normal text-muted-foreground">
               {nextStep}
             </span>
@@ -611,7 +626,7 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
         ) : null}
         {nextStep ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{HELD_RUN_ATTENTION}</Badge>
+            <Badge variant="outline">{heldRunAttention(run)}</Badge>
             <span className="text-xs text-muted-foreground">{nextStep}</span>
           </div>
         ) : null}

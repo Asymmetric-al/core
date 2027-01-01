@@ -74,6 +74,7 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
       "/api/webhooks/stripe-connect",
       "/api/webhooks/stripe-payment-events",
       "/api/email/webhooks/resend",
+      "/api/email/webhooks/resend/connection",
       "/api/inngest",
     ]);
     expect(EXPECTED_SOURCES.missionary).toEqual([]);

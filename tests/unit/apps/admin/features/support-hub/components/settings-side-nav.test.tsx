@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import ReportsLoading from "../../../../../../../apps/admin/app/(app)/support/reports/loading";
 import {
+  supportPageLabel,
   SupportSettingsSideNav,
   SupportSubNav,
 } from "../../../../../../../apps/admin/features/support-hub/components/workspace/SupportSubNav";
@@ -114,6 +115,39 @@ describe("Support settings navigation", () => {
       renderNav(<SupportSubNav section={section} />);
       const picker = screen.getByRole("combobox", { name });
       expect(within(picker).getByText("Labels")).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["", "Set up your Support email"],
+    ["/00000000-0000-4000-8000-00000000a001", "Set up your Support email"],
+    ["/00000000-0000-4000-8000-00000000a001/settings", "Email settings"],
+  ])(
+    "titles the address page%s and keeps Inbox identity marked",
+    (part, title) => {
+      route.pathname = `/support/settings/inbox/address${part}`;
+      expect(supportPageLabel(route.pathname)).toBe(title);
+
+      renderNav(<SupportSettingsSideNav />);
+      expect(
+        screen
+          .getByRole("link", { name: "Inbox identity" })
+          .getAttribute("aria-current"),
+      ).toBe("true");
+      expect(
+        screen
+          .getAllByRole("link")
+          .filter((link) => link.hasAttribute("aria-current")),
+      ).toHaveLength(1);
+
+      cleanup();
+      renderNav(<SupportSubNav section="settings" />);
+
+      const picker = screen.getByRole("combobox", {
+        name: "Support settings page",
+      });
+
+      expect(within(picker).getByText("Inbox identity")).toBeTruthy();
     },
   );
 

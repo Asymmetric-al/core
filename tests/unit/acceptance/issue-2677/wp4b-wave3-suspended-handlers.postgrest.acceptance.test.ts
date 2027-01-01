@@ -84,6 +84,7 @@ import {
   pdfTemplatesAnswerSchema,
 } from "../../../../packages/api/src/pdf-templates/answers";
 import { readRowId } from "../../../fixtures/pg-results";
+import { proveOnlyProviderSession } from "../shared/provider-session";
 
 vi.hoisted(() => {
   vi.stubEnv(
@@ -610,13 +611,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       ).toMatchObject({ connected: true, defaultFromEmail: FROM });
+
+      const reviewed = () =>
+        disconnect(
+          call(o.admin, "DELETE", "/api/email/connect", {
+            revision: 0,
+            movedDomains: [],
+            waitingMessages: 0,
+            lookupSince: null,
+          }),
+        );
+
+      await expect(
+        ok("DELETE without a fresh password", reviewed(), 403),
+      ).resolves.toMatchObject({ code: "FRESH_PROOF_REQUIRED" });
+      await proveOnlyProviderSession(db, o.admin.user, o.tenant);
       expect(
-        resendDisconnectAnswerSchema.parse(
-          await ok(
-            "DELETE",
-            disconnect(call(o.admin, "DELETE", "/api/email/connect")),
-          ),
-        ),
+        resendDisconnectAnswerSchema.parse(await ok("DELETE", reviewed())),
       ).toMatchObject({ success: true, connected: false, persisted: true });
       expect(
         resendConnectionStateAnswerSchema.parse(
@@ -646,10 +657,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         ),
       );
-      await refused(
-        "DELETE",
-        disconnect(call(o.admin, "DELETE", "/api/email/connect")),
-      );
+      await refused("DELETE", reviewed());
       expect(resendCalls).toHaveLength(asked);
       await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });

@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
-import { preparedEmailSchema } from "@asym/email";
+import {
+  automaticMail,
+  isAutomaticMail,
+  preparedEmailSchema,
+} from "@asym/email";
 import type {
   PreparedEmail,
   PreparedSendAnswer,
@@ -25,7 +29,9 @@ export type FrozenMailPurpose =
   | "newsletter_test"
   | "newsletter_confirmation"
   | "newsletter_reply_check"
-  | "support_reply";
+  | "support_reply"
+  | "reply_mailbox_check"
+  | "reply_route_check";
 
 const PURPOSES = [
   "newsletter",
@@ -33,7 +39,20 @@ const PURPOSES = [
   "newsletter_confirmation",
   "newsletter_reply_check",
   "support_reply",
+  "reply_mailbox_check",
+  "reply_route_check",
 ] as const satisfies readonly FrozenMailPurpose[];
+
+const AUTOMATIC_PURPOSES: ReadonlySet<FrozenMailPurpose> = new Set([
+  "reply_mailbox_check",
+  "reply_route_check",
+]);
+
+const finishedEmail = (purpose: FrozenMailPurpose) =>
+  preparedEmailSchema.refine(
+    (email) => isAutomaticMail(email) === AUTOMATIC_PURPOSES.has(purpose),
+    "Only the check mails say that they are automatic.",
+  );
 
 const ENVELOPE_VERSION = "sealed_request@1";
 const SEALED_LIMIT = 600_000;
@@ -167,7 +186,13 @@ export function freezeMail(input: FreezeMailInput): FrozenMail {
     throw new Error("A message leaves only from its sender's own address.");
   }
 
-  const plain = JSON.stringify(preparedEmailSchema.parse(marked(input.email)));
+  const email = AUTOMATIC_PURPOSES.has(input.purpose)
+    ? automaticMail(input.email)
+    : input.email;
+
+  const plain = JSON.stringify(
+    finishedEmail(input.purpose).parse(marked(email)),
+  );
 
   const binding: Binding = {
     id: randomUUID(),
@@ -342,7 +367,7 @@ function openClaimed(tenantId: string, claim: Claimed): PreparedEmail | null {
     return null;
   }
 
-  const parsed = preparedEmailSchema.safeParse(JSON.parse(plain));
+  const parsed = finishedEmail(claim.purpose).safeParse(JSON.parse(plain));
 
   return parsed.success ? parsed.data : null;
 }

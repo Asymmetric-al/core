@@ -802,7 +802,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("confirms domain defaults, redirects an active route on conflict, and keeps route audit history after delete", () =>
+    it("confirms domain defaults, never moves an address that has a route, and keeps route audit history after delete", () =>
       inTx(async () => {
         const auditFor = (verb: string) =>
           db.query(
@@ -913,16 +913,17 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        const redirected = await asKeep(
+        const otherInbox = await asKeep(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
           `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A2}', 'recipient', 'HELP-A@example.org', false) as res`,
         );
 
-        expect(redirected.code, redirected.message).toBeNull();
-        expect(redirected.rows[0]?.res).toMatchObject({
-          status: "saved",
-          route_id: allIds.routeA1,
+        expect(otherInbox.code, otherInbox.message).toBeNull();
+        expect(otherInbox.rows[0]?.res).toMatchObject({
+          status: "conflict",
+          route_id: null,
+          resumed_pending_reviews: 0,
         });
 
         const activeHelpRoutes = await db.query(
@@ -931,30 +932,30 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(activeHelpRoutes.rows).toEqual([
-          { id: allIds.routeA1, inbox_id: INBOX_A2 },
+          { id: allIds.routeA1, inbox_id: INBOX_A1 },
         ]);
 
         const deleted = await asKeep(
           "authenticated",
           { sub: "UADM", headers: scope("TA", "mAdm") },
-          `select public.support_delete_inbound_route('${allIds.TA}'::uuid, '${allIds.routeA1}'::uuid) as res`,
+          `select public.support_delete_inbound_route('${allIds.TA}'::uuid, '${domainRouteId}'::uuid) as res`,
         );
 
         expect(deleted.code, deleted.message).toBeNull();
 
         const remainingRoute = await db.query(
           `select id from public.support_inbound_routes where id = $1`,
-          [allIds.routeA1],
+          [domainRouteId],
         );
 
         expect(remainingRoute.rows).toEqual([]);
         expect(
-          (await auditFor("inbound_route_saved")).rows
-            .map((row) => readText(readColumn(row, "metadata", "routeId")))
-            .toSorted(),
-        ).toEqual([domainRouteId, readText(allIds.routeA1)].toSorted());
+          (await auditFor("inbound_route_saved")).rows.map((row) =>
+            readText(readColumn(row, "metadata", "routeId")),
+          ),
+        ).toEqual([domainRouteId]);
         expect((await auditFor("inbound_route_deleted")).rows).toEqual([
-          { metadata: { routeId: allIds.routeA1 } },
+          { metadata: { routeId: domainRouteId } },
         ]);
       }));
 
@@ -1478,7 +1479,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const matchReviewStatus = await db.query(
-          `select status from public.support_inbound_routing_reviews where tenant_id = $1 and inbound_email_id = $2`,
+          `select id, status from public.support_inbound_routing_reviews where tenant_id = $1 and inbound_email_id = $2`,
           [allIds.TA, matchingInbound],
         );
 

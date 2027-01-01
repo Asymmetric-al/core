@@ -200,10 +200,16 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     expect(exported).toEqual([
       "deliverAuthorizedTestSend",
       "deliverFrozenMailNow",
+      "deliverReplyCheck",
       "frozenMailDependencies",
+      "openReplyCheckLetters",
       "readSystemTenantSender",
+      "receivingIngress",
+      "receivingMail",
       "recordVerifiedProviderFacts",
+      "storedReceivingSecrets",
       "storedTenantEmailKeys",
+      "tryReplyMailboxCode",
     ]);
     expect(source.match(/\bgetAdminClient\(/g)).toHaveLength(1);
     expect([...CALLER_PRIVILEGED_IMPORT_EXCEPTIONS].sort()).toEqual([
@@ -212,7 +218,11 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     ]);
     expect([...CALLER_MAIL_HUB_ALLOWED_EXPORTS]).toEqual([
       "deliverAuthorizedTestSend",
+      "deliverReplyCheck",
+      "openReplyCheckLetters",
+      "receivingMail",
       "recordVerifiedProviderFacts",
+      "tryReplyMailboxCode",
     ]);
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).toContain("uploadEmailAsset");
   });
