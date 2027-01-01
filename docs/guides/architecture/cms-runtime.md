@@ -139,7 +139,8 @@ The publish endpoint and `fulfilSitePublish` use `PUBLISH_CODES` in `packages/ap
 - `published` returns the receipt. `replay` returns the original release IDs, even if a later publication has replaced them.
 - For `stale`, reload the draft. For `live_release_changed`, review what went live in the meantime. For `intent_expired`, review and confirm again.
 - `revoked` means publishing access ended or the website was deactivated. Check both. `not_found` deliberately gives the same answer for a missing ID and a document outside the organization or website so callers cannot discover another organization's records.
-- `busy` means this attempt published nothing. Try again. For `outcome_unknown`, check the receipt or repeat the same confirmation with the same key. A timeout while checking a receipt leaves the outcome unknown.
+- A `busy` answer (409 or 503) covers only that attempt. If any reply was lost or returned `outcome_unknown`, retry with the same key and choices, then check the receipt. Only show the busy message when every attempt was answered.
+- A receipt check can time out or find no record while a request is still waiting for the website lock. Keep the question and key while the outcome is unknown. Treat a missing record as inconclusive for the five-minute confirmation window from the most recent submission.
 
 ### What the override gate cannot see
 

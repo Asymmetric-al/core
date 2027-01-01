@@ -239,7 +239,12 @@ export async function checkConfirmation(
 
   const read = publishResult.safeParse(result.data);
 
-  if (!read.success || read.data.status === "pending") {
+  if (
+    !read.success ||
+    read.data.status === "pending" ||
+    (read.data.status === "not_published" &&
+      Date.now() - saved.time < budgetLimit("publish.confirmationTime"))
+  ) {
     return unknownOutcome;
   }
 
@@ -338,6 +343,7 @@ export async function submitConfirmation(
     performance.now() + budgetLimit("publish.confirmationRetryTime");
 
   let waitMessage: string | undefined;
+  let unanswered = options.retry ?? false;
 
   for (const delay of [0, 500, 1500, 3000]) {
     if (performance.now() + delay > deadline) {
@@ -367,12 +373,19 @@ export async function submitConfirmation(
     );
 
     if (!response) {
-      waitMessage = undefined;
+      unanswered = true;
       continue;
     }
 
-    if (response.status === 503) {
-      const detail = refusal.safeParse(response.data).data;
+    const detail = response.ok
+      ? undefined
+      : refusal.safeParse(response.data).data;
+
+    if (
+      response.status === 503 ||
+      (response.status === 409 && detail?.code === "busy")
+    ) {
+      unanswered ||= detail?.code !== "busy";
       waitMessage =
         detail?.error?.trim() ||
         detail?.errors?.[0]?.message?.trim() ||
@@ -421,7 +434,7 @@ export async function submitConfirmation(
 
   const result = await checkConfirmation(target, saved, signal);
 
-  return result.kind === "unknown" && waitMessage
+  return result.kind === "unknown" && !unanswered && waitMessage
     ? { ...result, message: waitMessage }
     : result;
 }

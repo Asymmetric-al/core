@@ -568,12 +568,17 @@ function ScopedPublishControls({
     [uncertain, busy],
   );
 
-  const submit = async (command: Confirmation) => {
+  const submit = async (request: Confirmation) => {
     const signal = lifetime.current?.signal;
 
     if (!signal || submitting.current || signal.aborted) {
       return;
     }
+
+    const command = {
+      ...request,
+      saved: { ...request.saved, time: Date.now() },
+    };
 
     submitting.current = true;
     attempt.current = command;

@@ -863,12 +863,113 @@ describe("Web Studio publish recovery", () => {
     },
   );
 
+  const busyMessage =
+    "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
+
+  const busyReply = (status: number) =>
+    Response.json({ code: "busy", error: busyMessage }, { status });
+
+  it.each([
+    [409, "unreachable"],
+    [503, "unreachable"],
+    [409, "published"],
+    [503, "published"],
+  ] as const)(
+    "checks the receipt after a missing reply and three busy %i answers when the result is %s",
+    async (status, result) => {
+      const { button } = await start();
+      fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+
+      fetchMock.mockImplementation(async (url) => {
+        if (z.string().parse(url).endsWith("/publish-result")) {
+          if (result === "published") {
+            return Response.json(published);
+          }
+
+          throw new TypeError("offline");
+        }
+
+        return busyReply(status);
+      });
+
+      fireEvent.click(button);
+      await tick(5500);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+      expect(fetchMock.mock.calls[4]?.[0]).toMatch(/publish-result$/);
+      const posts = fetchMock.mock.calls.slice(0, 4);
+      expect(new Set(posts.map(([, init]) => init?.body)).size).toBe(1);
+      expect(screen.queryByText(busyMessage)).toBeNull();
+      expect(spoken).not.toContain(busyMessage);
+
+      const message = result === "published" ? "Published" : noAnswer.publish;
+      expect(screen.getAllByText(message).length).toBeGreaterThan(0);
+      expect(window.sessionStorage).toHaveLength(
+        result === "published" ? 0 : 1,
+      );
+    },
+  );
+
+  it("keeps an earlier lost answer when Try again gets only busy replies", async () => {
+    const { button } = await start();
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+
+    fetchMock.mockImplementation(async (url) => {
+      if (z.string().parse(url).endsWith("/publish-result")) {
+        throw new TypeError("offline");
+      }
+
+      return busyReply(503);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tick(5500);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(
+      fetchMock.mock.calls.slice(5, 9).every(([, init]) => init?.body === body),
+    ).toBe(true);
+    expect(screen.getByText(noAnswer.publish)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(1);
+    expect(spoken).not.toContain(busyMessage);
+  });
+
+  it("allows time for a publication waiting for its first lock even after a later Try again", async () => {
+    const { button, unmount } = await start();
+
+    fetchMock.mockImplementation(async (url) => {
+      if (z.string().parse(url).endsWith("/publish-result")) {
+        return Response.json({ status: "not_published" });
+      }
+
+      throw new TypeError("offline");
+    });
+
+    fireEvent.click(button);
+    await tick(5500);
+    expect(screen.getByText(noAnswer.publish)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(1);
+    await tick(300_000);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tick(5500);
+    expect(screen.getByText(noAnswer.publish)).toBeTruthy();
+    unmount();
+    const reread = render(editor());
+    await tick(1);
+    expect(window.sessionStorage).toHaveLength(1);
+    expect(screen.queryByText(/no completed publication/i)).toBeNull();
+    reread.unmount();
+    await tick(300_000);
+    render(editor());
+    await tick(1);
+    expect(screen.getByText(/no completed publication/i)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
   it.each(["pending", "unreachable"])(
     "shows the publishing wait and reuses the confirmation while the result is %s",
     async (state) => {
-      const message =
-        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
-
       const { button } = await start();
       fetchMock.mockImplementation(async (url) => {
         if (z.string().parse(url).endsWith("/publish-result")) {
@@ -879,12 +980,12 @@ describe("Web Studio publish recovery", () => {
           return Response.json({ status: "pending" });
         }
 
-        return Response.json({ error: message }, { status: 503 });
+        return busyReply(503);
       });
 
       fireEvent.click(button);
       await tick(5500);
-      expect(screen.getByText(message)).toBeTruthy();
+      expect(screen.getByText(busyMessage)).toBeTruthy();
       expect(screen.queryByText(/check your connection/i)).toBeNull();
       const first = fetchMock.mock.calls[0]?.[1]?.body;
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -902,9 +1003,6 @@ describe("Web Studio publish recovery", () => {
   it.each(["succeeded", "lost"])(
     "does not keep an earlier 503 wait message when a later retry %s and result lookup fails",
     async (retryOutcome) => {
-      const waitMessage =
-        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
-
       const { button } = await start();
       let publishCalls = 0;
 
@@ -916,7 +1014,7 @@ describe("Web Studio publish recovery", () => {
         publishCalls += 1;
 
         if (publishCalls === 1) {
-          return Response.json({ error: waitMessage }, { status: 503 });
+          return busyReply(503);
         }
 
         if (retryOutcome === "succeeded") {
@@ -932,7 +1030,7 @@ describe("Web Studio publish recovery", () => {
       expect(
         screen.getByText(/couldn't confirm whether this was published/i),
       ).toBeTruthy();
-      expect(screen.queryByText(waitMessage)).toBeNull();
+      expect(screen.queryByText(busyMessage)).toBeNull();
     },
   );
 
