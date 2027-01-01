@@ -364,6 +364,29 @@ describe("AL-3702: the review of the payouts", () => {
     );
   });
 
+  it("names the gift whose Fund is missing at the opening", async () => {
+    answers.review = reviewed({
+      ...NOTHING_IN,
+      payouts: [
+        waiting(1, "movements_waiting", {
+          waits: [
+            {
+              reason: "opening_gift_unknown",
+              gift: "txn_opening",
+              count: 1,
+              amount: 6000,
+            },
+          ],
+        }),
+      ],
+    });
+    const [item] = wordsOf(await show(), "Payouts that wait");
+    expect(item).toContain("txn_opening");
+    expect(item).toContain(
+      "Check the gift in Giving against your opening balances.",
+    );
+  });
+
   it("has true words for every reason a payout waits by itself", async () => {
     answers.review = reviewed({
       ...NOTHING_IN,

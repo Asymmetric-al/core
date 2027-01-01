@@ -320,6 +320,13 @@ const MOVEMENTS: Record<
     title: some((what) => `${what} only partly in your opening balances`),
     who: NOT_RECORDED_YET,
   },
+  opening_gift_unknown: {
+    title: (count) =>
+      count === 1
+        ? "1 gift has no matching fund at the opening"
+        : `${count.toLocaleString("en-US")} gifts have no matching fund at the opening`,
+    who: "Check the gift in Giving against your opening balances.",
+  },
   movement_not_ready: {
     title: some((what) => `${what} of a kind Asym can’t record yet`),
     who: "Nothing for your team to do.",
@@ -344,10 +351,13 @@ export function movementInWords({
   reason,
   count,
   amount,
+  gift,
 }: ReviewedPayout["waits"][number]): LeftOutWords {
   const { title, who } = MOVEMENTS[reason];
 
-  return { title: `${title(count)}, ${inDollars(amount)}`, who };
+  const reference = gift ? ` (${gift})` : "";
+
+  return { title: `${title(count)}${reference}, ${inDollars(amount)}`, who };
 }
 
 export const payoutsIn = ({ payouts }: Pick<PayoutReview, "payouts">) =>

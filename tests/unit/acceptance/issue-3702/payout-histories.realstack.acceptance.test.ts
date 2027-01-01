@@ -15,10 +15,12 @@ import { month } from "./accounting-periods-harness";
 import { disputeTold } from "./dispute-books-harness";
 import { closedForGood, picker } from "./hard-close-harness";
 import { loanOrders, sameSecond, NO_LIST } from "./instant-payouts-harness";
+import { rowsIn } from "./openings-harness";
 import { checkHistory, processorModel } from "./payout-history-harness";
 import {
   atTheEndOf,
   bookedMovements,
+  booksOpenedWith,
   chargeOf,
   disputeMoved,
   givenBack,
@@ -281,6 +283,143 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       return await faultsIn(db, org);
     }
+
+    async function acrossOpening(seed: number, shift = 0) {
+      const pick = picker(seed);
+      const earlier = (day: number) => dayIn(-4, day);
+      const inBooks = (day: number) => dayIn(-3, day);
+      const due = inBooks(10 + pick(2));
+      const last = inBooks(14 + pick(3));
+      const amount = 10_000 + pick(8000);
+      const debit = 2000 + pick(2000);
+      const refund = 500 + pick(1800);
+      const second = 7000 + pick(6000);
+      const dispute = 300 + pick(2500);
+      const fresh = 1500 + pick(9000);
+      const held = amount - refund - debit;
+      const later = second - dispute;
+      await db.query(
+        seed % 2 === 0
+          ? "SET LOCAL TIME ZONE 'America/New_York'"
+          : "SET LOCAL TIME ZONE 'Asia/Bangkok'",
+      );
+
+      const { paid, loan, funding } = sameSecond(
+        earlier(20),
+        debit,
+        debit,
+        secondsOn(due),
+        loanOrders[pick(loanOrders.length)] ?? "LFD",
+      );
+
+      const books = await booksOpenedWith(db, {
+        processor: { water: held + shift, meals: later - shift },
+        async meanwhile({ org, water, meals }) {
+          const processor = processorFor(db, org);
+
+          const one = await giftOn(db, org, earlier(18), [
+            { amount, fund: water },
+          ]);
+
+          const two = await giftOn(db, org, earlier(21), [
+            { amount: second, fund: meals },
+          ]);
+
+          const back = await givenBack(db, org, one, refund, earlier(22));
+
+          const id = await disputeTold(db, org, two, {
+            on: earlier(23),
+            cents: dispute,
+            status: "needs_response",
+          });
+
+          await disputeTold(db, org, two, {
+            on: earlier(25),
+            id,
+            cents: dispute,
+            status: "lost",
+          });
+          await processor.counts(
+            {
+              ...chargeOf(one, earlier(18), amount, 0),
+              available_on: secondsOn(due),
+            },
+            loan,
+            funding,
+            {
+              ...chargeOf(two, earlier(21), second, 0),
+              available_on: secondsOn(last),
+            },
+            { ...back, available_on: secondsOn(due) },
+            {
+              ...disputeMoved(two, id, earlier(23), dispute),
+              available_on: secondsOn(last),
+            },
+          );
+          await processor.pays(paid, []);
+        },
+      });
+
+      const { org, water, meals, teachers } = books;
+      const model = processorModel(books);
+      model.move(due, water, amount);
+      model.borrow(earlier(20), due, debit);
+      model.pay(paid.id, earlier(20), debit);
+      model.sent.clear();
+      model.move(last, meals, second);
+      model.move(due, water, -refund);
+      model.move(last, meals, -dispute);
+      const processor = processorFor(db, org);
+
+      const gift = await giftOn(db, org, inBooks(5), [
+        { amount: fresh, fund: teachers },
+      ]);
+
+      await processor.counts(chargeOf(gift, inBooks(5), fresh, 0));
+      model.move(inBooks(5), teachers, fresh);
+
+      for (const [date, cents] of [
+        [inBooks(6), fresh],
+        [inBooks(12), held],
+        [inBooks(18), later],
+      ] as const) {
+        expect(model.available(date)).toBe(cents);
+        const sent = paidOn(date, date, cents, unlisted);
+        await processor.pays(sent, []);
+        model.pay(sent.id, date);
+        await releaseAll(db, org);
+
+        if (shift) {
+          return rowsIn((await payoutReview(db, org)).payouts).flatMap((row) =>
+            rowsIn(row.waits),
+          );
+        }
+
+        expect(stepsIn(await payoutReview(db, org))).toStrictEqual([]);
+        await checkHistory(db, books, model, date === inBooks(18));
+      }
+
+      expect(model.funds.size).toBe(0);
+      await closedForGood(db, org, month(-3));
+
+      return await faultsIn(db, org, 2);
+    }
+
+    it(
+      "does not use one Fund’s loan to explain another Fund’s short opening",
+      () =>
+        expect(inTx(db, () => acrossOpening(42, 1))).resolves.toContainEqual(
+          expect.objectContaining({ reason: "opening_gift_unknown" }),
+        ),
+      60_000,
+    );
+
+    it.each([263, 42, 270, 4391, 2250])(
+      "opens with a loan, refund and dispute still due, seed %i",
+      (seed) =>
+        expect(inTx(db, () => acrossOpening(seed))).resolves.toStrictEqual([]),
+      60_000,
+    );
 
     it.each([263, 42, 270])(
       "carries forward both gifts through a later exact list, seed %i",

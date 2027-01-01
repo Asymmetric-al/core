@@ -100,16 +100,23 @@ AS $$
          AND m.snapshot_revision = p_snapshot_revision
          AND (p_in_release @> pg_catalog.jsonb_build_array(
                 pg_catalog.jsonb_build_object('component_id', m.component_id))
-           OR m.component_id IN (
-           SELECT k.component_id
+           OR EXISTS (
+           SELECT 1
              FROM private.accounting_payout_balances AS b
-             JOIN private.accounting_payout_counted AS k
-               ON k.tenant_id = b.tenant_id AND k.payout_intent_id = b.payout_intent_id
+             JOIN private.accounting_posting_intents AS j
+               ON j.tenant_id = b.tenant_id AND j.id = b.payout_intent_id
              JOIN private.accounting_release_gifts AS g
                ON g.tenant_id = b.tenant_id AND g.posting_intent_id = b.payout_intent_id
              JOIN private.accounting_releases AS r
                ON r.tenant_id = g.tenant_id AND r.id = g.release_id
             WHERE b.settlement_account_id = p_account_id
+              AND ((private.accounting_payout_balance_text(j) -> 'opening_movements')
+                     @> pg_catalog.jsonb_build_array(
+                       pg_catalog.jsonb_build_object('component_id', m.component_id))
+                OR EXISTS (
+                  SELECT 1 FROM private.accounting_payout_counted AS k
+                   WHERE k.tenant_id = b.tenant_id AND k.payout_intent_id = b.payout_intent_id
+                     AND k.component_id = m.component_id))
               -- At commit and after a restore, stop before this payout. A later
               -- correction can name a component that this list took whole.
               AND NOT EXISTS (
@@ -159,7 +166,7 @@ BEGIN
       ]),
       ('private.accounting_payout_window(uuid,uuid,date,private.settlement_components,boolean,private.settlement_components,boolean,uuid[],uuid[],jsonb,jsonb)', TRUE, ARRAY[
         [$old$OUT later_change bigint)$old$,
-         $new$OUT later_change bigint, OUT unavailable bigint, OUT pending jsonb)$new$],
+         $new$OUT later_change bigint, OUT unavailable bigint, OUT pending jsonb, OUT opening_movements jsonb, OUT unknown_gifts jsonb)$new$],
         [$old$n.net, n.created_at, n.recorded_at, n.revised,$old$,
          $new$n.net, n.created_at, n.recorded_at, n.revised, n.available_on,$new$],
         [$old$t.net, t.revised, t.early, t.available,$old$,
@@ -182,7 +189,9 @@ BEGIN
          $new$  ), pending AS MATERIALIZED (
     -- Use the fee at the debit just as held does, including on the retry with later costs.
     -- Exclude future gifts that have not entered the balance at all.
-    SELECT n.id, (n.available_on AT TIME ZONE 'UTC')::DATE AS due,
+    SELECT n.id, n.class, n.early AND NOT EXISTS (
+             SELECT 1 FROM later AS l WHERE l.id = n.id) AS before,
+           (n.available_on AT TIME ZONE 'UTC')::DATE AS due,
            n.net + COALESCE(r.latest - r.fee, 0) AS net
       FROM known AS n
       LEFT JOIN revised AS r ON r.id = n.id AND (p_booked ->> 'latest') IS NULL
@@ -194,6 +203,43 @@ BEGIN
             AND q.method = 'instant'
             AND q.balance_transaction_id IN (
               SELECT k.id FROM known AS k WHERE k.class = 'payout'))
+  ), opening AS MATERIALIZED (
+    -- The approved processor account is by Fund. A single Fund is conclusive.
+    -- With several Funds the aggregate alone cannot identify individual gifts.
+    SELECT o.*, pg_catalog.count(*) OVER () AS funds
+      FROM private.accounting_books_state(p_tenant_id, p_legal_entity_id) AS b
+     CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(private.accounting_opening_shares(
+       p_tenant_id, p_legal_entity_id, b.native_preparation, 'processor_clearing'))
+       AS o(fund_id UUID, amount BIGINT)
+     WHERE EXISTS (SELECT 1 FROM pending AS p WHERE p.before)
+  ), carried AS MATERIALIZED (
+    -- Use Giving's account-bound identity and signed lines, including any
+    -- refund or dispute. Do not infer a gift's Fund from a matching amount.
+    SELECT p.id, p.due, p.net, t.contribution_id, t.parts
+      FROM pending AS p
+      LEFT JOIN (
+        SELECT m.*
+          FROM (
+            SELECT pg_catalog.array_agg(k.id) AS ids FROM pending AS k
+             WHERE k.before AND k.class <> 'advance'
+               AND NOT EXISTS (SELECT 1 FROM opening AS o WHERE o.funds = 1)
+          ) AS e
+         CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(private.settlement_payout_composition(
+           p_tenant_id, (p_debit).settlement_account_id, NULL, NULL, NULL, 1000000, e.ids)
+           -> 'transactions') AS m(transaction_id TEXT, contribution_id UUID, parts JSONB)
+         WHERE e.ids IS NOT NULL
+      ) AS t ON t.transaction_id = p.id
+     WHERE p.before AND p.class <> 'advance'
+  ), original AS MATERIALIZED (
+    SELECT g.id, g.due, o.fund_id, g.net AS amount
+      FROM carried AS g CROSS JOIN opening AS o WHERE o.funds = 1
+    UNION ALL
+    SELECT g.id, g.due, p.fund_id, p.amount_minor
+      FROM carried AS g
+     CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(g.parts) AS p(fund_id UUID, amount_minor BIGINT)
+     WHERE p.fund_id IS NOT NULL
+       AND (SELECT pg_catalog.sum(x.amount_minor) FROM pg_catalog.jsonb_to_recordset(g.parts)
+              AS x(fund_id UUID, amount_minor BIGINT) WHERE x.fund_id IS NOT NULL) = g.net
   ), awaiting AS MATERIALIZED (
     -- Reuse the same posted lines that made up held, whether they were counted in
     -- an earlier release, earlier in this one, or for the first time here.
@@ -219,38 +265,74 @@ BEGIN
        AND l.account_role = 'processor_clearing'
     UNION ALL
     SELECT p.due, t.fund_id, t.amount FROM pending AS p JOIN together AS t ON t.id = p.id
-  ), by_day AS (
-    SELECT d.due, d.net, COALESCE(pg_catalog.jsonb_agg(
-             pg_catalog.jsonb_build_object('fund_id', a.fund_id, 'amount', a.amount)
-             ORDER BY a.fund_id) FILTER (WHERE a.amount <> 0), '[]'::JSONB) AS funds
-      FROM (SELECT p.due, pg_catalog.sum(p.net)::BIGINT AS net FROM pending AS p GROUP BY p.due) AS d
-      LEFT JOIN (
-        SELECT a.due, a.fund_id, pg_catalog.sum(a.amount)::BIGINT AS amount
-          FROM awaiting AS a GROUP BY a.due, a.fund_id
-      ) AS a ON a.due = d.due
-     GROUP BY d.due, d.net
-  ), remaining AS (
-    -- Repayment has no Fund. Share it over the positive amounts due on the same
-    -- day. Keep the cost in the Fund that paid it, including a negative balance.
-    SELECT (s.part ->> 'fund_id')::UUID AS fund_id,
-           pg_catalog.sum((s.part ->> 'amount')::BIGINT)::BIGINT AS amount
-      FROM by_day AS d
-     CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
-       private.accounting_shares_joined(d.funds,
-         private.accounting_opening_part(d.funds, d.funds,
-           private.accounting_shares_total(d.funds) - d.net), -1)) AS s(part)
-     GROUP BY (s.part ->> 'fund_id')::UUID
+    UNION ALL
+    SELECT o.due, o.fund_id, o.amount FROM original AS o
+  ), daily AS MATERIALIZED (
+    -- Work out the signed remainder twice when needed. Only a loan from
+    -- before the opening can reduce the amounts checked against it.
+    SELECT a.carried, a.due, a.fund_id, pg_catalog.sum(a.amount)::BIGINT AS amount
+      FROM (
+        SELECT FALSE AS carried, d.due, d.fund_id, d.amount FROM awaiting AS d
+        UNION ALL
+        SELECT TRUE, o.due, o.fund_id, o.amount FROM original AS o
+      ) AS a GROUP BY a.carried, a.due, a.fund_id
+  ), weights AS MATERIALIZED (
+    SELECT d.carried, d.due, pg_catalog.array_agg(d.fund_id ORDER BY d.fund_id) AS funds,
+           pg_catalog.array_agg(d.amount ORDER BY d.fund_id) AS amounts
+      FROM daily AS d WHERE d.amount > 0 GROUP BY d.carried, d.due
+  ), loans AS (
+    -- Keep a short day signed. The deficit stays in its Funds until later
+    -- receipts cover it. With no receipts, use the next positive day or the
+    -- last positive day if all receipts came earlier.
+    SELECT w.carried, w.due, pg_catalog.sum(p.net)::BIGINT AS net
+      FROM pending AS p
+     CROSS JOIN LATERAL (
+       SELECT DISTINCT ON (k.carried) k.carried, k.due FROM weights AS k
+        WHERE NOT k.carried OR p.before
+        ORDER BY k.carried, (k.due < p.due), CASE WHEN k.due >= p.due THEN k.due END, k.due DESC
+     ) AS w
+     WHERE p.class = 'advance'
+     GROUP BY w.carried, w.due
+  ), remaining AS MATERIALIZED (
+    SELECT a.carried, a.fund_id, pg_catalog.sum(a.amount)::BIGINT AS amount
+      FROM (
+        SELECT d.carried, d.fund_id, d.amount FROM daily AS d
+        UNION ALL
+        SELECT w.carried, w.funds[s.n], pg_catalog.sign(l.net)::BIGINT * s.part
+          FROM loans AS l JOIN weights AS w ON w.due = l.due AND w.carried = l.carried
+         CROSS JOIN LATERAL pg_catalog.unnest(private.split_by_weight(
+           pg_catalog.abs(l.net), w.amounts)) WITH ORDINALITY AS s(part, n)
+      ) AS a GROUP BY a.carried, a.fund_id
+  ), excess AS (
+    SELECT r.fund_id FROM remaining AS r LEFT JOIN opening AS o ON o.fund_id = r.fund_id
+     WHERE r.carried AND (o.amount IS NULL OR r.amount > GREATEST(o.amount, 0))
+  ), unknown AS (
+    SELECT COALESCE(g.contribution_id::TEXT, g.id) AS gift, pg_catalog.sum(g.net) AS amount
+      FROM carried AS g
+     WHERE NOT EXISTS (SELECT 1 FROM original AS o WHERE o.id = g.id)
+        OR EXISTS (SELECT 1 FROM excess AS x JOIN original AS o ON o.fund_id = x.fund_id
+                    WHERE o.id = g.id)
+     GROUP BY 1
   ), unready AS MATERIALIZED ($new$],
         [$old$FROM revised AS r LEFT JOIN owed AS o ON o.id = r.id);$old$,
          $new$FROM revised AS r LEFT JOIN owed AS o ON o.id = r.id),
          (SELECT NULLIF(pg_catalog.sum(p.net), 0)::BIGINT FROM pending AS p),
          (SELECT pg_catalog.jsonb_agg(
                    pg_catalog.jsonb_build_object('fund_id', r.fund_id, 'amount', r.amount)
-                   ORDER BY r.fund_id) FROM remaining AS r WHERE r.amount <> 0);$new$]
+                   ORDER BY r.fund_id) FROM remaining AS r WHERE NOT r.carried AND r.amount <> 0),
+         (SELECT pg_catalog.jsonb_agg(
+                   pg_catalog.jsonb_build_object('component_id', f.id) ORDER BY f.id COLLATE "C")
+            FROM fresh AS f
+           WHERE f.before AND f.class IN ('charge', 'refund', 'dispute', 'dispute_reversal', 'refund_failure')
+             AND NOT EXISTS (SELECT 1 FROM taken AS t WHERE t.id = f.id)),
+         (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                   'reason', 'opening_gift_unknown', 'gift', g.gift, 'count', 1,
+                   'amount', g.amount) ORDER BY g.gift COLLATE "C")
+            FROM unknown AS g);$new$]
       ]),
       ('private.accounting_payout_balance(uuid,uuid,uuid,text,date,uuid,jsonb,jsonb)', TRUE, ARRAY[
         [$old$OUT deferred jsonb)$old$,
-         $new$OUT deferred jsonb, OUT unavailable bigint, OUT pending jsonb)$new$],
+         $new$OUT deferred jsonb, OUT unavailable bigint, OUT pending jsonb, OUT opening_movements jsonb)$new$],
         [$old$'took_all', COALESCE(p_last -> 'took_all', '[]'::JSONB),$old$,
          $new$'took_all', COALESCE(p_last -> 'took_all', '[]'::JSONB),
             'earlier', COALESCE(p_last -> 'earlier', '[]'::JSONB),$new$],
@@ -266,7 +348,11 @@ BEGIN
     unavailable := CASE WHEN v_automatic
       AND v_amount <> private.accounting_shares_total(held) + COALESCE(opening, 0)
       THEN v_window.unavailable END;
-    pending := CASE WHEN unavailable IS NOT NULL THEN v_window.pending END;$new$]
+    pending := CASE WHEN unavailable IS NOT NULL THEN v_window.pending END;
+    opening_movements := v_window.opening_movements;
+    IF unavailable IS NOT NULL AND v_window.unknown_gifts IS NOT NULL THEN
+      waits := waits || v_window.unknown_gifts;
+    END IF;$new$]
       ]),
       ('private.accounting_payout_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text)', FALSE, ARRAY[
         [$old$v_held, v_step.amount, v_step.automatic AND v_step.method = 'standard');$old$,
@@ -274,6 +360,9 @@ BEGIN
           v_balance.unavailable, v_balance.pending);$new$],
         [$old$'rule', v_split.rule) || CASE WHEN v_balance.deferred$old$,
          $new$'rule', v_split.rule) ||
+          CASE WHEN v_balance.opening_movements IS NOT NULL
+            THEN pg_catalog.jsonb_build_object('opening_movements', v_balance.opening_movements)
+            ELSE '{}'::JSONB END ||
           CASE WHEN v_balance.unavailable IS NOT NULL
             THEN pg_catalog.jsonb_build_object('unavailable', v_balance.unavailable,
                  'pending', v_balance.pending)
@@ -284,7 +373,7 @@ BEGIN
         [$old$'counted', COALESCE($old$,
          $new$'earlier', COALESCE(
                 v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'earlier'], '[]'::JSONB)
-              || v_counted,
+              || v_counted || COALESCE(v_balance.opening_movements, '[]'::JSONB),
             'counted', COALESCE($new$]
       ]),
       ('private.accounting_payout_complete(private.accounting_posting_intents)', FALSE, ARRAY[
@@ -293,6 +382,9 @@ BEGIN
         v_balance.unavailable, v_balance.pending);$new$],
         [$old$'rule', v_split.rule) || CASE WHEN v_balance.deferred$old$,
          $new$'rule', v_split.rule) ||
+        CASE WHEN v_balance.opening_movements IS NOT NULL
+          THEN pg_catalog.jsonb_build_object('opening_movements', v_balance.opening_movements)
+          ELSE '{}'::JSONB END ||
         CASE WHEN v_balance.unavailable IS NOT NULL
             THEN pg_catalog.jsonb_build_object('unavailable', v_balance.unavailable,
                  'pending', v_balance.pending)
