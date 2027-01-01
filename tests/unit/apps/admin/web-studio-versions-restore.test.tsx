@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { comparePages } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/page-comparison";
 import { PageHistory } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PageHistory";
@@ -632,6 +633,100 @@ test("matches the same reference across all three drafts even while the current 
   expect(complete.current?.match(/Picture 2/g)).toHaveLength(2);
   expect(JSON.stringify(complete)).not.toContain(DOC);
   expect(JSON.stringify(complete)).not.toContain(VERSION);
+});
+
+test("checks for the other editing tab again when a newer menu is loaded in place", async () => {
+  let heldElsewhere = false;
+
+  const lock = {
+    id: VERSION,
+    document: { relationTo: "navigation", value: DOC },
+    editorGeneration: 1,
+    anotherTab: true,
+  };
+
+  network.session = (pathname) =>
+    pathname.endsWith("/payload-locked-documents")
+      ? Response.json({ docs: heldElsewhere ? [lock] : [] })
+      : null;
+
+  const { pageDataArrives } = await openStudioEditor({
+    collection: "navigation",
+  });
+
+  expect(field("label").matches(":disabled")).toBe(false);
+  heldElsewhere = true;
+  await pageDataArrives({ updatedAt: NEWER, values: { label: "New menu" } });
+  await pass(200);
+  expect(field("label").value).toBe("New menu");
+  expect(
+    screen.getByRole("button", { name: "Take over editing" }),
+  ).toBeTruthy();
+  expect(field("label").matches(":disabled")).toBe(true);
+});
+
+test("records takeover announcements and only open alert dialogs", async () => {
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("role", "alertdialog");
+  const status = document.createElement("div");
+  status.setAttribute("role", "status");
+  document.body.append(dialog, status);
+  const heard = observeAnnouncements();
+
+  try {
+    dialog.textContent = "Hidden confirmation";
+    status.textContent = "You can edit this draft now.";
+    await Promise.resolve();
+    dialog.open = true;
+    dialog.textContent = "Visible confirmation";
+    await Promise.resolve();
+    expect(heard.messages).toEqual([
+      "You can edit this draft now.",
+      "Visible confirmation",
+    ]);
+  } finally {
+    heard.disconnect();
+    dialog.remove();
+    status.remove();
+  }
+});
+
+test("keeps keyboard focus while taking over and announces the first editable field", async () => {
+  const path = "/web-studio/api/payload-locked-documents";
+
+  const lock = {
+    id: VERSION,
+    document: { relationTo: "pages", value: DOC },
+    editorGeneration: 1,
+    anotherTab: true,
+  };
+
+  const reply = Promise.withResolvers<Response>();
+
+  network.session = (pathname) => {
+    if (pathname === path) {
+      return Response.json({ docs: [lock] });
+    }
+
+    return pathname === `${path}/${VERSION}` ? reply.promise : null;
+  };
+
+  await openStudioEditor();
+  await pass(100);
+  const button = screen.getByRole("button", { name: "Take over editing" });
+  button.focus();
+  fireEvent.click(button);
+  await pass(100);
+  expect(button.matches(":disabled")).toBe(false);
+  expect(document.activeElement).toBe(button);
+  reply.resolve(
+    Response.json({ doc: { ...lock, editorGeneration: 2, anotherTab: false } }),
+  );
+  await pass(1400);
+  expect(document.activeElement).toBe(field("title"));
+  expect(
+    document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
+  ).toContain("You can edit this draft now.");
 });
 
 test("keeps displaced words read-only for comparison and a deliberate return", async () => {

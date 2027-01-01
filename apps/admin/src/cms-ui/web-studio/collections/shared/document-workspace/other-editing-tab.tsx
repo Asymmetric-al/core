@@ -1,5 +1,6 @@
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useForm } from "@payloadcms/ui";
@@ -19,24 +20,34 @@ const locks = z.object({
 export function OtherEditingTab({
   collection,
   displaced,
+  openedAt,
   failed,
   setReadOnly,
   id,
 }: {
   collection: string;
   displaced: boolean;
+  openedAt: string | null;
   failed?: boolean;
   setReadOnly: (value: boolean) => void;
   id: string;
 }) {
-  const { setDisabled } = useForm();
+  const { formRef, setDisabled } = useForm();
+  const announce = useStatusAnnouncer();
 
   const [state, setState] = useState<"open" | "saving" | "failed" | "taken">(
     "open",
   );
 
   const query = useQuery({
-    queryKey: ["web-studio", "editing-tab", collection, id, displaced],
+    queryKey: [
+      "web-studio",
+      "editing-tab",
+      collection,
+      id,
+      openedAt,
+      displaced,
+    ],
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -77,6 +88,25 @@ export function OtherEditingTab({
     return () => undefined;
   }, [blocked, setDisabled, setReadOnly]);
 
+  useEffect(() => {
+    if (state !== "taken" || blocked) {
+      return () => undefined;
+    }
+
+    announce("You can edit this draft now.");
+
+    const frame = requestAnimationFrame(() => {
+      const first = formRef.current?.querySelector<HTMLElement>(
+        'input[name="title"]:enabled, input[name="label"]:enabled, [contenteditable="true"]',
+      );
+
+      const heading = document.querySelector<HTMLElement>("h1");
+      (first ?? heading)?.focus();
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [announce, blocked, formRef, state]);
+
   if (!blocked || (displaced && !lock && !failed)) {
     return null;
   }
@@ -112,6 +142,8 @@ export function OtherEditingTab({
             You’re editing in another tab. Taking over will stop saves there.{" "}
             <Button
               type="button"
+              focusableWhenDisabled
+              aria-busy={state === "saving"}
               disabled={state === "saving"}
               onClick={() => runDetached(transfer())}
             >

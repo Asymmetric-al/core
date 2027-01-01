@@ -453,7 +453,10 @@ function NativeCollectionEditHeader({
     <header className="flex flex-col gap-3 md:gap-4 xl:flex-row xl:items-end xl:justify-between">
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-balance wrap-break-word">
+          <h1
+            tabIndex={-1}
+            className="min-w-0 text-2xl font-semibold tracking-tight text-balance wrap-break-word"
+          >
             {heading}
           </h1>
           <span ref={setStatusTarget} className="flex items-center" />
@@ -956,6 +959,7 @@ function NativeDocumentFormBridge({
     documentIsLocked,
     hasPublishedDoc,
     id,
+    initialData,
     isInitializing: documentIsInitializing,
     isTrashed,
     mostRecentVersionIsAutosaved,
@@ -998,6 +1002,11 @@ function NativeDocumentFormBridge({
     : null;
 
   const documentId = documentIdFromData(documentData);
+
+  const openedAt =
+    isJsonBodyRecord(initialData) && isString(initialData.updatedAt)
+      ? initialData.updatedAt
+      : null;
 
   const { disabled: formDisabled, setDisabled } = useForm();
 
@@ -1137,7 +1146,8 @@ function NativeDocumentFormBridge({
               setReadOnly={setReadOnly}
               failed={loadedSave?.takeoverFailed}
               displaced={loadedSave?.conflict?.code === "editing_moved"}
-              key={documentId}
+              key={`${documentId}/${openedAt ?? ""}`}
+              openedAt={openedAt}
               id={documentId}
               collection={studioConfig.slug}
             />,

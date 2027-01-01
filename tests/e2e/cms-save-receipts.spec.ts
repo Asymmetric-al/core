@@ -866,6 +866,62 @@ for (const recovery of ["switch", "sign-in"] as const) {
   });
 }
 
+test("@cms a second tab takes over a saved page by keyboard", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await openForm(page, "page");
+
+  const id = await createDraftPage(
+    page,
+    adminBaseURL,
+    `First draft ${randomUUID()}`,
+  );
+
+  const address = `${adminBaseURL}/web-studio/collections/pages/${id}`;
+  const second = await page.context().newPage();
+
+  try {
+    await page.goto(address);
+    const title = page.getByRole("textbox", { name: /^Title/ }).first();
+
+    const written = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        new URL(response.url()).pathname.endsWith(`/pages/${id}`) &&
+        response.url().includes("autosave=true"),
+    );
+
+    await title.fill("A saved title");
+    expect((await written).status()).toBe(200);
+    await second.goto(address);
+    const take = second.getByRole("button", { name: "Take over editing" });
+    await expect(take).toBeVisible();
+    const next = second.locator('input[name="title"]').first();
+    await expect(next).toBeDisabled();
+    await take.press("Enter");
+    await expect(next).toBeFocused();
+    await expect(next).toHaveValue("A saved title");
+    await expect(second.locator('[data-ui-sdk-announcer=""]')).toHaveText(
+      "You can edit this draft now.",
+    );
+  } finally {
+    await second.close();
+    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+
+    try {
+      await db.query("delete from cms.save_receipts where document_id=$1", [
+        id,
+      ]);
+      await db.query("delete from cms._pages_v where parent_id=$1", [id]);
+      await db.query("delete from cms.pages where id=$1", [id]);
+    } finally {
+      await db.end();
+    }
+  }
+});
+
 test("@cms compares a stale draft with the original and unsaved text without writing", async ({
   page,
 }, info) => {
