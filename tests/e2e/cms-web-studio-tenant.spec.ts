@@ -2216,10 +2216,17 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
       .getByRole("button", { name: "Stay on this page" })
       .press("Enter");
     await expect(question).toHaveCount(0);
+    await expect(
+      page.getByRole("menuitem", { name: "Switch website" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /account menu/ }),
+    ).toBeFocused();
     await expect(label).toHaveValue(`Unsaved ${name}`);
     expect(await sameDocument(page)).toBe(true);
     expect(await siteOf(page, base)).toBe(first);
-    await expect(question).toBeHidden();
     await requestWebsiteSwitch(page);
     await question.getByRole("button", { name: "Leave anyway" }).press("Enter");
     await expect(
