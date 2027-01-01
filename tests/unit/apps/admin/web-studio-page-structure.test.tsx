@@ -1724,26 +1724,52 @@ describe("PageStructureWorkspace", () => {
     );
   });
 
-  it("returns to the nearest sibling after the position dialog loses its page", async () => {
-    const pending = await renderWithPageReload();
-    await chooseAction("Team", "Move before…");
-    const dialog = within(await screen.findByRole("dialog"));
-    const search = dialog.getByRole("searchbox");
-    search.focus();
+  it.each([
+    ["Move before…", "stay"],
+    ["Move before…", "focus Close"],
+    ["Move page…", "focus Close"],
+    ["Move page…", "switch tabs"],
+  ])(
+    "returns to the nearest sibling when the page disappears during %s (%s)",
+    async (action, next) => {
+      const pending = await renderWithPageReload();
+      await chooseAction("Team", action);
+      const dialog = within(await screen.findByRole("dialog"));
 
-    const reading = pending.client.refetchQueries({
-      queryKey: SITE_PAGES_QUERY_KEY,
-    });
+      const initial =
+        action === "Move before…"
+          ? dialog.getByRole("searchbox")
+          : dialog.getByRole("button", { name: "Cancel" });
 
-    await pending.reading;
-    await pending.finish(PAGES.filter(({ id }) => id !== TEAM_PAGE.id));
-    await reading;
-    expect(document.activeElement).toBe(search);
-    fireEvent.keyDown(search, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitForFocusFrames();
-    expect(document.activeElement).toBe(screen.getByText("Board"));
-  });
+      initial.focus();
+
+      const reading = pending.client.refetchQueries({
+        queryKey: SITE_PAGES_QUERY_KEY,
+      });
+
+      await pending.reading;
+      await pending.finish(PAGES.filter(({ id }) => id !== TEAM_PAGE.id));
+      await reading;
+      expect(document.activeElement).toBe(initial);
+
+      const target =
+        next === "focus Close"
+          ? dialog.getByRole("button", { name: "Close" })
+          : initial;
+
+      if (next === "switch tabs") {
+        fireEvent.focusOut(initial);
+        fireEvent.focusIn(initial);
+      }
+
+      target.focus();
+      expect(document.activeElement).toBe(target);
+      fireEvent.keyDown(target, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(screen.getByText("Board"));
+    },
+  );
 
   it("leaves focus alone if the person leaves the workspace while saving", async () => {
     const pending = await saveAndHoldRead("move");

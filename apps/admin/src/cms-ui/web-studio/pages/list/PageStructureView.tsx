@@ -1324,6 +1324,10 @@ export function PageStructureWorkspace() {
             cancelReveal();
           }
 
+          if (place.current?.dialog?.contains(event.target)) {
+            return;
+          }
+
           place.current = keyboardPlace(
             event.target,
             event.currentTarget.contains(event.target)
@@ -1332,11 +1336,17 @@ export function PageStructureWorkspace() {
           );
         }}
         onBlurCapture={(event) => {
-          if (document.activeElement === event.target) {
+          const dialog = place.current?.dialog;
+
+          if (
+            document.activeElement === event.target ||
+            (event.relatedTarget instanceof Node &&
+              dialog?.contains(event.relatedTarget))
+          ) {
             return;
           }
 
-          if (!event.relatedTarget && place.current?.dialog) {
+          if (!event.relatedTarget && dialog) {
             checkFocus();
           } else {
             place.current = null;
