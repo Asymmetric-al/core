@@ -58,7 +58,14 @@ beforeAll(async () => {
     await import("../../../apps/admin/payload.config")
   ).default;
   payload.logger = getLogger();
-  Reflect.set(payload, "db", { pool: { query } });
+  Reflect.set(payload, "db", {
+    pool: { query },
+    beginTransaction: () => Promise.resolve("read"),
+    rollbackTransaction: () => Promise.resolve(),
+    sessions: {
+      read: { db: { execute: () => Promise.resolve({ rows: [] }) } },
+    },
+  });
 });
 
 beforeEach(() => {
@@ -176,6 +183,7 @@ describe("opening the folders", () => {
 
     await expect(reply.json()).resolves.toEqual({
       siteId: null,
+      generation: null,
       folders: [],
       placements: {},
     });
@@ -197,6 +205,7 @@ describe("opening the folders", () => {
 describe("changing the folders", () => {
   const command = {
     action: "create",
+    expectedGeneration: randomUUID(),
     requestKey: randomUUID(),
     name: "Campaigns",
     parentId: null,

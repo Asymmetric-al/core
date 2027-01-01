@@ -1,6 +1,9 @@
 export const FOLDER_HELPER_TEXT =
   "For staff organization only. Your website won’t change.";
 
+export const FOLDERS_CHANGED =
+  "Folders changed while the dialog was open. Review the updated summary before removing this folder.";
+
 const NOTHING_IS_LOST =
   "Nothing will be deleted, unpublished or moved on the website.";
 

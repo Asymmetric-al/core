@@ -48,6 +48,7 @@ export function CreateFolderDialog({
       action: "create",
       siteId,
       requestKey,
+      expectedGeneration: library.generation,
       name: check.displayName,
       parentId: target,
     }));

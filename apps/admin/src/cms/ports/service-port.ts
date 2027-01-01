@@ -1015,12 +1015,23 @@ export async function insertFolderReceipt(
 export async function lockFolderTree(
   req: PayloadRequest,
   scope: { tenant: string; site: string },
+  mode: "read" | "write" = "write",
 ) {
   const { db } = await saveTransaction(req);
+  const key = sql`hashtextextended('library_folders:' || ${scope.tenant}::text || ':' || ${scope.site}::text, 0)`;
 
   await db.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended('library_folders:' || ${scope.tenant}::text || ':' || ${scope.site}::text, 0))`,
+    mode === "read"
+      ? sql`select pg_advisory_xact_lock_shared(${key})`
+      : sql`select pg_advisory_xact_lock(${key})`,
   );
+
+  const { rows } = await db.execute(sql`
+    select id from cms.library_folder_audit
+    where tenant = ${scope.tenant} and site_id = ${scope.site} and locale = 'en' and position is not null
+    order by position desc limit 1`);
+
+  return rows.length ? z.guid().parse(rows[0]?.id) : scope.site;
 }
 
 export type FolderAuditEntry = {

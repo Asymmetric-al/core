@@ -10,6 +10,7 @@ import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import {
   clearLibrary,
   folderCommands,
+  foldersStateSchema,
   holdFolderTree,
   placesOf,
   seedPages,
@@ -66,12 +67,17 @@ describe.skipIf(!ADMIN_URL)(
       const ids = await seed(2, null);
       const requestKey = randomUUID();
 
+      const expectedGeneration = foldersStateSchema.parse(
+        (await folders.read(editor, `siteId=${site.id}`)).json,
+      ).generation;
+
       const fileInFirst = async () =>
         await folders.move(editor, site.id, {
           ids,
           from: null,
           to: first.id,
           requestKey,
+          expectedGeneration,
         });
 
       const moved = await fileInFirst();
@@ -82,6 +88,23 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({ status: 200 });
 
       await expect(fileInFirst()).resolves.toEqual(moved);
+
+      const latest = foldersStateSchema.parse(
+        (await folders.read(editor, `siteId=${site.id}`)).json,
+      );
+
+      await expect(
+        folders.move(editor, site.id, {
+          ids,
+          from: null,
+          to: first.id,
+          requestKey,
+          expectedGeneration: latest.generation,
+        }),
+      ).resolves.toMatchObject({
+        status: 409,
+        json: { code: "save_key_used" },
+      });
       await expect(placesOf(cms, ids)).resolves.toEqual([
         { folder: second.id, n: 2 },
       ]);

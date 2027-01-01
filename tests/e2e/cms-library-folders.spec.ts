@@ -344,6 +344,41 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(tick(page, title)).toBeVisible();
   });
 
+  test("asks again before moving items to a renamed parent", async ({
+    page,
+    library,
+  }) => {
+    const parent = await library.addFolder(`Year ${library.tag}`);
+    const child = await library.addFolder(`Letters ${library.tag}`, parent.id);
+    const updated = `Archive ${library.tag}`;
+
+    await library.addPage(`Letter ${library.tag}`, { folderId: child.id });
+    await library.open(`?folder=${child.id}`);
+
+    const column = folderColumn(page);
+
+    await chooseFromMenu(page, actionsFor(column, child.name), "Remove folder");
+
+    const dialog = page.getByRole("alertdialog", {
+      name: `Remove “${child.name}”?`,
+    });
+
+    const remove = dialog.getByRole("button", { name: "Remove folder" });
+
+    await expect(dialog).toContainText(`1 item will stay in “${parent.name}”`);
+    await library.renameAsColleague(parent, updated);
+    await remove.press("Enter");
+    await expect(dialog.getByRole("status")).toContainText(
+      "Review the updated summary",
+    );
+    await expect(dialog).toContainText(`1 item will stay in “${updated}”`);
+    await remove.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(resultLine(page)).toHaveText(
+      `Removed folder “${child.name}”.`,
+    );
+  });
+
   test("works on after somebody else renamed or removed a folder", async ({
     page,
     library,

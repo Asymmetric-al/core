@@ -25,6 +25,7 @@ export const folderSiteSchema = z.object({
 export type FolderSite = z.infer<typeof folderSiteSchema>;
 
 export const foldersStateResponseSchema = z.object({
+  generation: z.guid().nullable(),
   siteId: z.string().nullable(),
   sites: z.array(folderSiteSchema).default([]),
   folders: z.array(libraryFolderSchema).default([]),
@@ -44,6 +45,7 @@ export type RemoveCollision = z.infer<typeof removeCollisionSchema>;
 
 export const removePreviewResponseSchema = z.object({
   action: z.literal("previewRemove"),
+  generation: z.guid(),
   siteId: z.string(),
   folder: libraryFolderSchema,
   destination: z.object({
@@ -95,6 +97,7 @@ export type FolderCommandPayload =
       action: "create";
       siteId: string;
       requestKey: string;
+      expectedGeneration: string | null;
       name: string;
       parentId: string | null;
     }
@@ -102,6 +105,7 @@ export type FolderCommandPayload =
       action: "rename";
       siteId: string;
       requestKey: string;
+      expectedGeneration: string | null;
       folderId: string;
       name: string;
       expectedRevision: number;
@@ -110,6 +114,7 @@ export type FolderCommandPayload =
       action: "moveFolder";
       siteId: string;
       requestKey: string;
+      expectedGeneration: string | null;
       folderId: string;
       targetParentId: string | null;
       expectedRevision: number;
@@ -118,6 +123,7 @@ export type FolderCommandPayload =
       action: "moveItems";
       siteId: string;
       requestKey: string;
+      expectedGeneration: string | null;
       targetFolderId: string | null;
       items: { pageId: string; expectedFolderId: string | null }[];
     }
@@ -130,6 +136,7 @@ export type FolderCommandPayload =
       action: "remove";
       siteId: string;
       requestKey: string;
+      expectedGeneration: string | null;
       folderId: string;
       expectedRevision: number;
       expectedConsequenceDigest: string;
@@ -459,6 +466,21 @@ export async function fetchFoldersState({
 
   if (failure || !first) {
     return failure ?? failed({ ...unavailable, status: 500 });
+  }
+
+  if (
+    states.some(
+      (state) =>
+        state.siteId !== first.siteId || state.generation !== first.generation,
+    )
+  ) {
+    return failed({
+      code: "stale_state",
+      status: 409,
+      stale: true,
+      error:
+        "Folders changed while the list was loading. Refresh and check your choices.",
+    });
   }
 
   return {

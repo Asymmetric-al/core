@@ -19,6 +19,7 @@ import { ensureSitePresentation } from "../../../../apps/admin/src/cms/site-pres
 import {
   clearLibrary,
   folderCommands,
+  foldersStateSchema,
   placesOf,
 } from "./library-folders-harness";
 
@@ -346,7 +347,7 @@ async function queries() {
     ).resolves.toBeUndefined();
     await expect(
       s.service.lockFolderTree(request, { tenant, site }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(site);
   });
 
   const { id: second } = await s.site(tenant);
@@ -405,7 +406,7 @@ async function queries() {
     ).resolves.toBeUndefined();
     await expect(
       s.service.lockFolderTree(request, { tenant: elsewhere, site: away }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(away);
     await expect(
       s.service.lockPageTree(request, { tenant: elsewhere, page: id }),
     ).resolves.toEqual([]);
@@ -774,12 +775,17 @@ async function folders() {
   const moveKey = randomUUID();
   const removeKey = randomUUID();
 
+  const expectedGeneration = foldersStateSchema.parse(
+    (await commands.read(editor, `siteId=${site}`)).json,
+  ).generation;
+
   const move = (who: Person) =>
     commands.move(who, site, {
       ids: [id],
       from: null,
       to: from.id,
       requestKey: moveKey,
+      expectedGeneration,
     });
 
   const snapshot = async () => ({

@@ -374,6 +374,7 @@ test("folder names, tree depth and moves follow the profile", async () => {
   const move = (count: number) =>
     folderCommandSchema.safeParse({
       action: "moveItems",
+      expectedGeneration: randomUUID(),
       siteId: randomUUID(),
       requestKey: randomUUID(),
       targetFolderId: null,
@@ -403,16 +404,18 @@ test("folder lookups split at the number of page IDs the service accepts", async
       new URL(url, "https://admin.local").searchParams.get("pageIds"),
     );
 
-    return Response.json({ siteId });
+    return Response.json({ siteId, generation: randomUUID() });
   });
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  await fetchFoldersState({
-    apiRoute: "/api",
-    siteId,
-    pageIds: ["a", "b", "c"],
-  });
+  await expect(
+    fetchFoldersState({
+      apiRoute: "/api",
+      siteId,
+      pageIds: ["a", "b", "c"],
+    }),
+  ).resolves.toMatchObject({ ok: false, code: "stale_state" });
   expect(batches).toEqual(["a,b", "c"]);
 });
 

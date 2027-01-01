@@ -345,7 +345,7 @@ describe("removing a folder", () => {
     press("Remove folder");
     await dialog.findByText(/^2 items will become Unfiled/);
     expect(dialog.getByRole("status").textContent).toContain(
-      "This folder changed while the dialog was open.",
+      "Folders changed while the dialog was open.",
     );
     expect(server.folders).toHaveLength(2);
     press("Remove folder");

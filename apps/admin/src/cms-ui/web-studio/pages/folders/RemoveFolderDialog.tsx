@@ -18,6 +18,7 @@ import { useState } from "react";
 
 import { runDetached } from "../../../../../lib/detached";
 import {
+  FOLDERS_CHANGED,
   formatRemovalCollision,
   formatRemovalSummary,
 } from "../../../../cms/folders/copy";
@@ -27,9 +28,6 @@ import { FolderCommandMessages } from "./folder-dialog-parts";
 import type { FolderDialogProps } from "./folder-dialog-parts";
 import { useFolderCommand } from "./use-folder-command";
 import { useFolderNow } from "./use-folder-now";
-
-const CHANGED =
-  "This folder changed while the dialog was open. Review the updated summary before removing.";
 
 function useRemovalPreview(siteId: string, folderId: string) {
   const {
@@ -105,7 +103,9 @@ export function RemoveFolderDialog({
   const isBlocked = isGone || plan?.canRemove === false;
 
   const changes =
-    hasChanged && !isGone ? [CHANGED, ...folder.changes] : folder.changes;
+    hasChanged && !isGone
+      ? [FOLDERS_CHANGED, ...folder.changes]
+      : folder.changes;
 
   async function remove() {
     if (!plan) {
@@ -118,6 +118,7 @@ export function RemoveFolderDialog({
       action: "remove",
       siteId,
       requestKey,
+      expectedGeneration: plan.generation,
       folderId,
       expectedRevision: plan.folder.revision,
       expectedConsequenceDigest: plan.consequenceDigest,

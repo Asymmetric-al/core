@@ -159,6 +159,7 @@ export function FolderPickerDialog({
       action: "moveItems",
       siteId,
       requestKey,
+      expectedGeneration: library.generation,
       targetFolderId: target?.id ?? null,
       items: placed.map(({ pageId, place }) => ({
         pageId,

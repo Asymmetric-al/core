@@ -364,7 +364,7 @@ cache, share, refresh, or removal result is guaranteed by this local proof.
 
 Ordinary **Pages** (`standard`) and **Articles** (`article`) can be organized
 into optional staff-only folders plus derived **Unfiled**. The [capacity
-profile](../operations/website-capacity.md) sets `folder.depth`,
+profile](../operations/website-capacity.md) sets `folder.treeRows`, `folder.depth`,
 `folder.nameCharacters` and `folder.moveItems`. Folders are private to Web
 Studio. They never change `parentPage`, `slug`, navigation, publication status,
 page versions, `updated_at`, releases, release heads, or public output.
@@ -381,6 +381,16 @@ Missionary and project pages stay outside folders.
   one serialized PostgreSQL transaction (`pg_advisory_xact_lock` per tenant and site) using
   `overrideAccess: false` and `overrideLock: false`. Direct REST or Local API
   writes against `library-folders` or `library-placements` are refused.
+- **Concurrent changes.** A list or removal preview reads the latest audit ID
+  under a shared lock. Before the first recorded change it uses the website ID.
+  The caller sends this value as `expectedGeneration`. The writer checks it
+  under the exclusive lock, after checking for a matching receipt. A change to
+  any folder or placement on the same website requires a fresh selection or a
+  new removal preview. A retry after a lost reply keeps its original key and
+  generation. Apply `20270101_000100_folder_generation` before starting the
+  new build. The audit position orders concurrent requests by their writes,
+  even if they began in the opposite order. After the first ordered write,
+  keep the migration and correct forward.
 - **Selected website:** Folders show and change the website chosen in Web
   Studio. A command for another website answers `409` with `site_mismatch`
   before anything is read. A folder address of another website answers like one

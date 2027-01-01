@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { readRowId, readRows } from "../../../fixtures/pg-results";
 
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import type { PoolClient } from "pg";
 
 import type { CmsStack, Person } from "./cms-harness";
@@ -23,6 +24,7 @@ export const folderResponseSchema = z.object({
 
 export const previewResponseSchema = z.object({
   action: z.literal("previewRemove"),
+  generation: z.guid(),
   siteId: z.string(),
   folder: z.object({
     id: z.string(),
@@ -49,6 +51,7 @@ export const previewResponseSchema = z.object({
 });
 
 export const foldersStateSchema = z.object({
+  generation: z.guid(),
   siteId: z.string().nullable(),
   folders: z.array(
     z.object({
@@ -63,7 +66,7 @@ export const foldersStateSchema = z.object({
 
 export type RemovalPreview = Pick<
   z.infer<typeof previewResponseSchema>,
-  "consequenceDigest" | "folder" | "siteId"
+  "generation" | "consequenceDigest" | "folder" | "siteId"
 >;
 
 const commandSiteSchema = z.object({ siteId: z.string() });
@@ -74,20 +77,32 @@ const onWebsite = (user: Person, siteId: string | null): Person =>
     : user;
 
 export function folderCommands(stack: () => CmsStack) {
-  const send = async (user: Person, body: unknown) =>
-    await stack().restAs(
-      onWebsite(user, commandSiteSchema.parse(body).siteId),
-      "POST",
-      FOLDERS_ENDPOINT,
-      body,
-    );
-
   const read = async (user: Person, query = "") =>
     await stack().restAs(
       onWebsite(user, new URLSearchParams(query).get("siteId")),
       "GET",
       query ? `${FOLDERS_ENDPOINT}?${query}` : FOLDERS_ENDPOINT,
     );
+
+  const send = async (user: Person, body: JsonBodyObject) => {
+    const { siteId } = commandSiteSchema.parse(body);
+    const actor = onWebsite(user, siteId);
+    let data = body;
+
+    if (body.action !== "previewRemove" && !("expectedGeneration" in body)) {
+      const state = await read(actor, `siteId=${siteId}`);
+
+      data = {
+        ...body,
+        expectedGeneration:
+          state.status === 200
+            ? foldersStateSchema.parse(state.json).generation
+            : randomUUID(),
+      };
+    }
+
+    return await stack().restAs(actor, "POST", FOLDERS_ENDPOINT, data);
+  };
 
   const create = async (
     user: Person,
@@ -117,11 +132,15 @@ export function folderCommands(stack: () => CmsStack) {
       from: string | null;
       to: string | null;
       requestKey?: string;
+      expectedGeneration?: string;
     },
   ) =>
     await send(user, {
       action: "moveItems",
       siteId,
+      ...(pages.expectedGeneration && {
+        expectedGeneration: pages.expectedGeneration,
+      }),
       requestKey: pages.requestKey ?? randomUUID(),
       targetFolderId: pages.to,
       items: pages.ids.map((pageId) => ({
@@ -145,6 +164,7 @@ export function folderCommands(stack: () => CmsStack) {
       siteId: seen.siteId,
       requestKey,
       folderId: seen.folder.id,
+      expectedGeneration: seen.generation,
       expectedRevision: seen.folder.revision,
       expectedConsequenceDigest: seen.consequenceDigest,
     });

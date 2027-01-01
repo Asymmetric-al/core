@@ -187,7 +187,8 @@ generation compiler and head in 2.5 and 2.6 are the later target.
         append-only privacy-safe `cms.library_folder_audit`, serialized
         `/web-studio/api/web-studio/folders` commands (create, rename,
         moveFolder, bounded 1–100 all-or-none moveItems, previewRemove,
-        non-cascading remove), server `Pages.admin.baseFilter`, atomic
+        non-cascading remove) with an expected generation for every change,
+        server `Pages.admin.baseFilter`, atomic
         create-in-folder placement, and Web Studio folder navigation, shared
         picker, dialogs and the folder card of the page editor. Export/import
         of the folder tree and P23 operational health numbers are not built

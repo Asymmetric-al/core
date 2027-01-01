@@ -42,6 +42,7 @@ export function MoveFolderDialog({
       action: "moveFolder",
       siteId,
       requestKey,
+      expectedGeneration: library.generation,
       folderId,
       targetParentId: target,
       expectedRevision: now.revision,

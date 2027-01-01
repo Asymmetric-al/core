@@ -54,6 +54,7 @@ const TARGET_TABLES = [
 const TARGET_SEQUENCES = [
   "_pages_v_rels_id_seq",
   "forms_rels_id_seq",
+  "library_folder_position",
   "media_rels_id_seq",
   "navigation_rels_id_seq",
   "page_orders_rels_id_seq",

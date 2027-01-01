@@ -332,12 +332,13 @@ export const SERVICE_COMMANDS = {
     callers: ["folders/command-record", "folders/service"],
   }),
   lockFolderTree: command({
-    purpose: "Change one folder tree at a time",
-    collection: "library_folders",
+    purpose: "Lock one folder tree and read its latest change",
+    collection: "library_folders, library_folder_audit",
     scope: "Organization and Site of the editing actor",
     effect: "read",
     input: "One website ID.",
-    expectedState: "The editor can change folders on this website.",
+    expectedState:
+      "The editor can organize this website. Readers share the lock and writers hold it exclusively.",
     repeat: "Read under the same lock",
     retry: retryFolder,
     expiry: transaction,

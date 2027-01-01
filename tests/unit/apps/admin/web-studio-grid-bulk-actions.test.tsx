@@ -240,6 +240,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
         if (url.split("?")[0] === "/api/web-studio/folders") {
           return Response.json({
             siteId: "11111111-1111-4111-8111-111111111111",
+            generation: crypto.randomUUID(),
             folders: [
               {
                 id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",

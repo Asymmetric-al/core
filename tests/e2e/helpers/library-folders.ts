@@ -32,11 +32,13 @@ const folderSchema = z.object({
 });
 
 const libraryStateSchema = z.object({
+  generation: z.guid(),
   siteId: z.string(),
   folders: z.array(folderSchema),
 });
 
 const previewSchema = z.object({
+  generation: z.guid(),
   consequenceDigest: z.string(),
   folder: z.object({ revision: z.number() }),
 });
@@ -144,7 +146,14 @@ export const test = base.extend<{ library: FolderLibrary }>({
     const send = async (data: FolderCommandBody, status = 200) => {
       const response = await page.request.post(`${api}/folders`, {
         headers,
-        data: { siteId, ...data },
+        data: {
+          siteId,
+          expectedGeneration:
+            data.action === "create" || data.action === "rename"
+              ? (await state()).generation
+              : undefined,
+          ...data,
+        },
       });
 
       expect(response.status(), await response.text()).toBe(status);
@@ -215,6 +224,7 @@ export const test = base.extend<{ library: FolderLibrary }>({
             action: "remove",
             requestKey: randomUUID(),
             folderId,
+            expectedGeneration: seen.generation,
             expectedRevision: seen.folder.revision,
             expectedConsequenceDigest: seen.consequenceDigest,
           });

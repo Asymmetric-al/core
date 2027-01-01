@@ -29,6 +29,7 @@ export type FolderCommandOutcome =
   | { commit: true; response: FolderCommandResult; log: FolderActionLog };
 
 export type FolderCommandScope = {
+  generation: string;
   tenant: string;
   siteId: string;
   actorId: string;

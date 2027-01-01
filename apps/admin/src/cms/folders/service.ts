@@ -85,6 +85,7 @@ export const folderCommandSchema = z.discriminatedUnion("action", [
       action: z.literal("create"),
       siteId: uuid,
       requestKey: uuid,
+      expectedGeneration: uuid,
       name: z.string(),
       parentId: uuid.nullable(),
     })
@@ -94,6 +95,7 @@ export const folderCommandSchema = z.discriminatedUnion("action", [
       action: z.literal("rename"),
       siteId: uuid,
       requestKey: uuid,
+      expectedGeneration: uuid,
       folderId: uuid,
       name: z.string(),
       expectedRevision: positiveInteger,
@@ -104,6 +106,7 @@ export const folderCommandSchema = z.discriminatedUnion("action", [
       action: z.literal("moveFolder"),
       siteId: uuid,
       requestKey: uuid,
+      expectedGeneration: uuid,
       folderId: uuid,
       targetParentId: uuid.nullable(),
       expectedRevision: positiveInteger,
@@ -114,6 +117,7 @@ export const folderCommandSchema = z.discriminatedUnion("action", [
       action: z.literal("moveItems"),
       siteId: uuid,
       requestKey: uuid,
+      expectedGeneration: uuid,
       targetFolderId: uuid.nullable(),
       items: z.array(moveItemInputSchema).min(1).max(MAX_BULK_MOVE_ITEMS),
     })
@@ -130,6 +134,7 @@ export const folderCommandSchema = z.discriminatedUnion("action", [
       action: z.literal("remove"),
       siteId: uuid,
       requestKey: uuid,
+      expectedGeneration: uuid,
       folderId: uuid,
       expectedRevision: positiveInteger,
       expectedConsequenceDigest: z.string().regex(/^[0-9a-f]{64}$/),
@@ -206,6 +211,7 @@ function commandDigest(command: FolderCommandInput): string {
       return sha256(
         JSON.stringify({
           action: command.action,
+          expectedGeneration: command.expectedGeneration,
           siteId: command.siteId,
           parentId: command.parentId,
           name: checked.ok ? checked.displayName : command.name,
@@ -219,6 +225,7 @@ function commandDigest(command: FolderCommandInput): string {
       return sha256(
         JSON.stringify({
           action: command.action,
+          expectedGeneration: command.expectedGeneration,
           siteId: command.siteId,
           folderId: command.folderId,
           expectedRevision: command.expectedRevision,
@@ -231,6 +238,7 @@ function commandDigest(command: FolderCommandInput): string {
       return sha256(
         JSON.stringify({
           action: command.action,
+          expectedGeneration: command.expectedGeneration,
           siteId: command.siteId,
           folderId: command.folderId,
           targetParentId: command.targetParentId,
@@ -243,6 +251,7 @@ function commandDigest(command: FolderCommandInput): string {
       return sha256(
         JSON.stringify({
           action: command.action,
+          expectedGeneration: command.expectedGeneration,
           siteId: command.siteId,
           targetFolderId: command.targetFolderId,
           items: command.items,
@@ -254,6 +263,7 @@ function commandDigest(command: FolderCommandInput): string {
       return sha256(
         JSON.stringify({
           action: command.action,
+          expectedGeneration: command.expectedGeneration,
           siteId: command.siteId,
           folderId: command.folderId,
           expectedRevision: command.expectedRevision,
@@ -479,6 +489,7 @@ export async function readFoldersState(
       status: 200,
       body: {
         siteId: null,
+        generation: null,
         folders: [],
         placements: {},
       },
@@ -487,37 +498,58 @@ export async function readFoldersState(
 
   const normalizedPageIds = [...pageIds];
 
-  return await withFolderCommandContext(req, actor, async () => {
-    const folders = await readSiteFolders(req, siteId);
+  const ownsTx = await initTransaction(req);
 
-    if (!folders) {
-      return treeTooLarge.response;
-    }
+  try {
+    const generation = await lockFolderTree(
+      req,
+      { tenant: actor.tenantId.toLowerCase(), site: siteId },
+      "read",
+    );
 
-    const pages = await readSitePages(req, siteId, normalizedPageIds);
-    const folderByPage = await readPageFolders(req, siteId, normalizedPageIds);
-    const placements: Record<string, string | null> = {};
+    return await withFolderCommandContext(req, actor, async () => {
+      const folders = await readSiteFolders(req, siteId);
 
-    for (const [pageId, { ordinary }] of pages) {
-      if (ordinary) {
-        placements[pageId] = folderByPage.get(pageId) ?? null;
+      if (!folders) {
+        return treeTooLarge.response;
       }
-    }
 
-    return {
-      status: 200,
-      body: {
+      const pages = await readSitePages(req, siteId, normalizedPageIds);
+
+      const folderByPage = await readPageFolders(
+        req,
         siteId,
-        folders: folders.map((folder) => ({
-          id: folder.id,
-          name: folder.name,
-          parentId: folder.parentId,
-          revision: folder.revision,
-        })),
-        placements,
-      },
-    };
-  });
+        normalizedPageIds,
+      );
+
+      const placements: Record<string, string | null> = {};
+
+      for (const [pageId, { ordinary }] of pages) {
+        if (ordinary) {
+          placements[pageId] = folderByPage.get(pageId) ?? null;
+        }
+      }
+
+      return {
+        status: 200,
+        body: {
+          siteId,
+          generation,
+          folders: folders.map((folder) => ({
+            id: folder.id,
+            name: folder.name,
+            parentId: folder.parentId,
+            revision: folder.revision,
+          })),
+          placements,
+        },
+      };
+    });
+  } finally {
+    if (ownsTx) {
+      await killTransaction(req);
+    }
+  }
 }
 
 async function runFolderCommand(
@@ -548,7 +580,11 @@ async function runFolderCommand(
     }
 
     if (command.action === "previewRemove") {
-      await lockFolderTree(req, { tenant, site: siteId });
+      const generation = await lockFolderTree(
+        req,
+        { tenant, site: siteId },
+        "read",
+      );
 
       const folders = await withFolderCommandContext(req, actor, () =>
         readSiteFolders(req, siteId),
@@ -573,7 +609,7 @@ async function runFolderCommand(
         status: 200,
         body: {
           action: "previewRemove",
-          ...serializePreview(preview),
+          ...serializePreview(preview, generation),
         },
       });
     }
@@ -624,7 +660,21 @@ async function runFolderCommand(
       return await abort(replayed);
     }
 
-    await lockFolderTree(req, { tenant, site: siteId });
+    const generation = await lockFolderTree(req, { tenant, site: siteId });
+
+    if (
+      command.action !== "remove" &&
+      command.expectedGeneration !== generation
+    ) {
+      return await abort({
+        status: 409,
+        body: {
+          code: "stale_state",
+          error:
+            "Folders changed since you opened this list. Refresh and check your choices.",
+        },
+      });
+    }
 
     const outcome = await withFolderCommandContext(
       req,
@@ -639,6 +689,7 @@ async function runFolderCommand(
         const now = new Date().toISOString();
 
         const scope: FolderCommandScope = {
+          generation,
           tenant,
           siteId,
           actorId: actor.userId,
