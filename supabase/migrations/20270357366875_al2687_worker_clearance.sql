@@ -1390,6 +1390,10 @@ BEGIN
   PERFORM tenant_guard.lock_live_staff(v_ctx);
 
   IF authz.assignment_has_security_clearance(v_ctx.assignment_id) THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+      pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+    );
+    PERFORM tenant_guard.require_security_clearance(v_ctx);
     v_basis := 'clearance';
   ELSE
     v_grant_id := tenant_guard.live_identity_grant(v_ctx.tenant_id, v_ctx.assignment_id, p_party_id);

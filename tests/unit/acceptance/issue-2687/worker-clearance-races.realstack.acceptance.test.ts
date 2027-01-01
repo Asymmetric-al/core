@@ -13,6 +13,7 @@ import {
   IN_MIGRATE_JOB,
   backendPid,
   waitsOn,
+  waitsOrSettles,
 } from "../issue-2678/harness";
 import { copyOfDatabase } from "../shared/database-copy";
 
@@ -195,6 +196,108 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(reads.rowCount).toBe(0);
+    });
+
+    const switchHr = async (holds: boolean) => {
+      const calls = clearanceCalls(first, id);
+      await first.query("begin");
+      await calls.must(calls.people.admin, calls.setRole("staff:hr", holds));
+      await first.query("commit");
+    };
+
+    it("finishes a reveal by clearance before the role can lose clearance", async () => {
+      const one = clearanceCalls(first, id);
+      const two = clearanceCalls(second, id);
+      const reader = await backendPid(first);
+      await first.query("begin");
+      await observer.query("begin");
+      await observer.query(
+        "lock table private.party_restricted in access exclusive mode",
+      );
+      const opening = one.reveal(one.people.hr, id.pK);
+
+      const takeClearance = async () => {
+        await second.query("begin");
+        await two.must(two.people.admin, two.setRole("staff:hr", false));
+        await second.query("commit");
+      };
+
+      const whileReading = async () => {
+        try {
+          await waitsOn(observer, reader, await backendPid(observer));
+          const taking = takeClearance();
+
+          return {
+            taking,
+            switched: await waitsOrSettles(observer, taking, waiter, reader),
+          };
+        } finally {
+          await observer.query("commit");
+        }
+      };
+
+      const { taking, switched } = await whileReading();
+      const opened = await opening;
+      await first.query("commit");
+      await taking;
+
+      const reads = await observer.query(
+        `select a.access_basis, a.read_at < r.changed_at as before_switch
+           from private.sensitive_read_audit a
+           join authz.security_clearance_roles r
+             on r.tenant_id = a.tenant_id and r.role_key = 'staff:hr'
+          where a.membership_id = $1`,
+        [id.mH],
+      );
+
+      await switchHr(true);
+
+      expect(opened.code).toBeNull();
+      expect(switched).toBe("waiting");
+      expect(reads.rows).toEqual([
+        { access_basis: "clearance", before_switch: true },
+      ]);
+    });
+
+    it("refuses a reveal by clearance that waited while the role lost clearance", async () => {
+      const one = clearanceCalls(first, id);
+      const two = clearanceCalls(second, id);
+
+      const readsOfVale = async () =>
+        (
+          await observer.query(
+            "select 1 from private.sensitive_read_audit where membership_id = $1 and record_ref = $2",
+            [id.mH, id.pV],
+          )
+        ).rowCount;
+
+      await first.query("begin");
+      await one.must(one.people.admin, one.setRole("staff:hr", false));
+      await second.query("begin");
+      const revealing = two.reveal(two.people.hr, id.pV);
+
+      const revealed = await waitsOrSettles(
+        observer,
+        revealing,
+        waiter,
+        await backendPid(first),
+      );
+
+      await first.query("commit");
+      const late = await revealing;
+      await second.query("commit");
+      const readsWithout = await readsOfVale();
+
+      await switchHr(true);
+      await second.query("begin");
+      const again = await two.reveal(two.people.hr, id.pV);
+      await second.query("commit");
+
+      expect(revealed).toBe("waiting");
+      expect(late.code).toBe("42501");
+      expect(readsWithout).toBe(0);
+      expect(again.code).toBeNull();
+      await expect(readsOfVale()).resolves.toBe(1);
     });
 
     it("one of two simultaneous decisions wins and the other is told the request is no longer open", async () => {
