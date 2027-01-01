@@ -1593,6 +1593,43 @@ describe("Web Studio publish recovery", () => {
     return screen.getByRole("button", { name: "Withdraw now" });
   };
 
+  it.each([undefined, NAV_ID])(
+    "keeps a missing withdrawal open for five minutes, including after a move to %s",
+    async (movedToReleaseId) => {
+      const button = await startWithdrawal();
+      fetchMock.mockRejectedValue(new TypeError("offline"));
+      fireEvent.click(button);
+      await tick(5500);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await tick(54_500);
+
+      fetchMock
+        .mockReset()
+        .mockImplementation(async () =>
+          Response.json({ status: "not_withdrawn", movedToReleaseId }),
+        );
+
+      const check = () =>
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      check();
+      await tick(1);
+      expect(
+        screen.queryByText(/we found no withdrawal/i, { selector: "span" }),
+      ).toBeNull();
+      expect(window.sessionStorage).toHaveLength(1);
+      await tick(240_000);
+
+      check();
+      await tick(1);
+      expect(
+        screen.getByText(/we found no withdrawal/i, { selector: "span" }),
+      ).toBeTruthy();
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it.each(["publish", "withdraw"] as const)(
     "only checks a closed %s dialog from the toolbar and announces the answer once",
     async (action) => {
@@ -1609,7 +1646,10 @@ describe("Web Studio publish recovery", () => {
       await tick(500);
       fetchMock.mockReset();
 
-      const answer = withdrawal ? { status: "not_withdrawn" } : published;
+      const answer = withdrawal
+        ? { status: "withdrawn", withdrawnReleaseId: ASSET_ID, replaced: false }
+        : published;
+
       fetchMock.mockImplementationOnce(delayed(1000, Response.json(answer)));
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       await tick(1);
@@ -1624,9 +1664,7 @@ describe("Web Studio publish recovery", () => {
       ).toBe(true);
       await tick(999);
 
-      const notice = withdrawal
-        ? "We found no withdrawal for this version. Review the published version before trying again."
-        : "Published";
+      const notice = withdrawal ? "Withdrawn" : "Published";
 
       expect(screen.getByText(notice)).toBeTruthy();
       await tick(3000);

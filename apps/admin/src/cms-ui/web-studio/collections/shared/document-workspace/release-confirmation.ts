@@ -170,6 +170,10 @@ function accessRefusal(
   };
 }
 
+export function withinConfirmationWindow(saved: Question) {
+  return Date.now() - saved.time < budgetLimit("publish.confirmationTime");
+}
+
 export async function checkConfirmation(
   target: Target,
   saved: Question,
@@ -217,6 +221,10 @@ export async function checkConfirmation(
     }
 
     if (read.data.status === "not_withdrawn") {
+      if (withinConfirmationWindow(saved)) {
+        return unknownOutcome;
+      }
+
       return {
         kind: "refused",
         message:
@@ -242,8 +250,7 @@ export async function checkConfirmation(
   if (
     !read.success ||
     read.data.status === "pending" ||
-    (read.data.status === "not_published" &&
-      Date.now() - saved.time < budgetLimit("publish.confirmationTime"))
+    (read.data.status === "not_published" && withinConfirmationWindow(saved))
   ) {
     return unknownOutcome;
   }
