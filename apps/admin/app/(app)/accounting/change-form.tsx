@@ -26,6 +26,7 @@ export function ChangeForm<Change>({
   submitLabel,
   pendingLabel = "Saving…",
   destructive = false,
+  held = false,
   sending: { pending, send, stored, onStored },
   problems: given,
   reasonKept,
@@ -43,6 +44,7 @@ export function ChangeForm<Change>({
   submitLabel: string;
   pendingLabel?: string;
   destructive?: boolean;
+  held?: boolean;
   sending: Sending<Change>;
   problems: readonly MaybeProblem[];
   reasonKept?: readonly [string, (reason: string) => void];
@@ -85,7 +87,7 @@ export function ChangeForm<Change>({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (pending) {
+    if (pending || held) {
       return;
     }
 
@@ -128,6 +130,7 @@ export function ChangeForm<Change>({
       {renderFields?.(problemOf)}
       <TextField
         id={reasonId}
+        required
         label={reasonLabel}
         description={reasonDescription}
         value={reason}
@@ -139,15 +142,17 @@ export function ChangeForm<Change>({
       {furtherQuestion}
       {missing ? null : children}
       <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
-        <Button
-          ref={submitButton}
-          type="submit"
-          variant={destructive ? "destructive" : "default"}
-          disabled={pending}
-          focusableWhenDisabled
-        >
-          {pending ? pendingLabel : submitLabel}
-        </Button>
+        {held ? null : (
+          <Button
+            ref={submitButton}
+            type="submit"
+            variant={destructive ? "destructive" : "default"}
+            disabled={pending}
+            focusableWhenDisabled
+          >
+            {pending ? pendingLabel : submitLabel}
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"

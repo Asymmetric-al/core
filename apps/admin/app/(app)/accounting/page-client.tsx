@@ -64,6 +64,7 @@ import { DonorTermsSection } from "./donor-terms";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
+import { reconciliationHref } from "./reconciliation/reconciliation-address";
 import { reportHref } from "./reports/report-address";
 import { payoutsHref } from "./settlements/payout-address";
 import { usePayoutsStatus } from "./settlements/use-payouts";
@@ -336,6 +337,32 @@ function SourceList({ sources }: { sources: readonly AccountingSource[] }) {
   );
 }
 
+function ReconciliationLink() {
+  const headingId = useId();
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+          Bank reconciliation
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Show that your books and a bank statement say the same, to the cent.
+        </p>
+      </div>
+      <ButtonLink
+        variant="outline"
+        render={<Link href={reconciliationHref()} />}
+      >
+        Open reconciliations
+      </ButtonLink>
+    </section>
+  );
+}
+
 function ReportsLink({ legalEntityId }: { legalEntityId: string }) {
   const headingId = useId();
 
@@ -551,6 +578,7 @@ function Doorway({
       {inAsym === "books_exist" ? (
         <>
           <ReportsLink legalEntityId={legalEntity.id} />
+          <ReconciliationLink />
           <StartedBooks canManage={canManage} />
         </>
       ) : null}

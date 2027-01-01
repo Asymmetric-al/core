@@ -20,6 +20,7 @@ export function TextField({
   description,
   multiline = false,
   autoFocus = false,
+  required = false,
   ...input
 }: {
   id: string;
@@ -31,6 +32,7 @@ export function TextField({
   description?: string;
   multiline?: boolean;
   autoFocus?: boolean;
+  required?: boolean;
 } & Pick<ComponentProps<typeof Input>, "inputMode" | "type">) {
   const describedBy = [
     description ? `${id}-description` : null,
@@ -46,6 +48,7 @@ export function TextField({
     id,
     value,
     autoFocus,
+    required,
     "aria-invalid": wrong,
     "aria-describedby": describedBy || undefined,
   };

@@ -1,0 +1,22 @@
+{
+  "reasons": [
+    "AL-3702: reconciling a bank account of the books with its statement reads the rows of the bank statement and the lines of the books that belong to it, works out both sums, the open items, the proposals, each Fund's share and what changed in the bank evidence since, answers whether a posting or a month is held by a finished reconciliation, and takes apart matches that no longer fit an unfinished one, all through postgres-owned private invokers. They run with the guard's own rights, so each reads and writes the entered organization only."
+  ],
+  "entries": [
+    "private.account_reconciled_through_month(uuid,uuid,uuid,date) EXECUTE",
+    "private.bank_account_of_ledger(uuid,uuid) EXECUTE",
+    "private.bank_evidence_changes(uuid,uuid) EXECUTE",
+    "private.bank_fund_shares(uuid,uuid,jsonb) EXECUTE",
+    "private.bank_reconciliation_content(uuid,uuid) EXECUTE",
+    "private.bank_reconciliation_figures(uuid,uuid) EXECUTE",
+    "private.bank_reconciliation_lines(uuid,uuid) EXECUTE",
+    "private.bank_reconciliation_proposals(uuid,uuid) EXECUTE",
+    "private.bank_reconciliation_rows(uuid,uuid) EXECUTE",
+    "private.bank_reconciliation_rows_page(uuid,uuid,boolean,bigint,date,date,integer,integer) EXECUTE",
+    "private.bank_reconciliation_scope(uuid,uuid) EXECUTE",
+    "private.bank_reconciliation_start(uuid,uuid) EXECUTE",
+    "private.changed_bank_reconciliations(uuid,uuid) EXECUTE",
+    "private.reconciled_balance_problem(uuid,date,jsonb) EXECUTE",
+    "private.undo_misfit_bank_matches(uuid,uuid) EXECUTE"
+  ]
+}

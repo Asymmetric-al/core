@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { readRequiredRow } from "../../../fixtures/pg-results";
 import { addFund } from "../issue-1055/fund-mapping-harness";
+import { filesFrom, undoing } from "../issue-1133/field-files";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRow } from "../issue-2681/postgres-result";
 import {
@@ -29,6 +30,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
     expect(ADMIN_URL).not.toBe("");
   },
 );
+
+const PUBLICATION = "20270357366789_al1153_support_publication.sql";
+
+const LATE_REFUND = "20270357366807_al3702_late_refund_excess.sql";
 
 describe.skipIf(!ADMIN_URL)(
   "AL-1144 live support from Giving — recovery and guards",
@@ -661,9 +666,44 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("refuses its down file while a later migration still needs it", () =>
+      inTx(db, async () => {
+        const refused = async (first: string) => {
+          await db.query("SAVEPOINT early");
+          await expect(
+            db.query(inside(`rollback_${migration}`)),
+          ).rejects.toMatchObject({
+            code: "55000",
+            message: `al1144: roll back ${first} first`,
+          });
+          await db.query("ROLLBACK TO SAVEPOINT early");
+        };
+
+        for (const name of undoing(filesFrom(LATE_REFUND))) {
+          await refused("20270357366807");
+          await db.query(inside(name));
+        }
+
+        const later = undoing(filesFrom(PUBLICATION)).filter(
+          (name) => !name.includes(LATE_REFUND),
+        );
+
+        for (const name of later) {
+          await refused("20270357366789");
+          await db.query(inside(name));
+        }
+
+        await db.query(inside(`rollback_${migration}`));
+      }));
+
     it("runs its down file on an unused installation and can reapply it", () =>
       inTx(db, async () => {
-        await db.query(inside(`rollback_${migration}`));
+        const files = filesFrom(migration);
+
+        for (const name of undoing(files)) {
+          await db.query(inside(name));
+        }
+
         expect(
           (
             await db.query(
@@ -671,7 +711,11 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ t: null }]);
-        await db.query(inside(migration));
+
+        for (const name of files) {
+          await db.query(inside(name));
+        }
+
         await role(db, "authenticated");
         expect(
           (

@@ -32,6 +32,9 @@ export const LINES = "private.accounting_entry_lines";
 export const SETTLE =
   "SET CONSTRAINTS private.accounting_entries_complete IMMEDIATE";
 
+export const SETTLE_RESTRICTIONS =
+  "SET CONSTRAINTS private.accounting_entries_restrictions IMMEDIATE";
+
 const ARGUMENTS = {
   read_accounting_entries: [
     "p_tenant_id",
@@ -103,7 +106,7 @@ export async function callEntries(
           code: answer.code ?? null,
           message: answer.message ?? null,
           hint: answer.hint ?? null,
-          details: null,
+          details: answer.detail ?? null,
         },
       };
 }
@@ -182,7 +185,10 @@ export const spending = (
 
 export const LAST = month(-1);
 
-export const entryOf = (books: Books, extra: JsonObject = {}): JsonObject => ({
+export const entryOf = (
+  books: Pick<Books, "bank" | "expense"> & { general: string },
+  extra: JsonObject = {},
+): JsonObject => ({
   entry_date: LAST,
   entry_kind: "ordinary",
   reason: "Rent for the office.",
@@ -269,6 +275,15 @@ export async function posted(
 
   await role(db, null);
   await db.query(SETTLE);
+
+  const { rowCount } = await db.query(
+    "SELECT 1 FROM pg_constraint WHERE conname = 'accounting_entries_restrictions'",
+  );
+
+  if (rowCount === 1) {
+    await db.query(SETTLE_RESTRICTIONS);
+  }
+
   await db.query("SET CONSTRAINTS ALL DEFERRED");
 
   return readText(answer.entry_id);
@@ -338,6 +353,8 @@ type PlantedLine = {
   accountRole?: string;
   purpose?: string | null;
   region?: string | null;
+  key?: string | null;
+  evidence?: { entry?: string; ordinal?: number; on?: string };
 };
 
 export const ITSELF = "itself";
@@ -371,9 +388,21 @@ export const plantedSpending = (
   { account: bank, fund, credit: cents },
 ];
 
+const keyOf = ({ key, restriction }: PlantedLine) =>
+  key === undefined && restriction === "with_donor_restrictions"
+    ? "no_words_saved"
+    : (key ?? null);
+
+const evidenceOf = (one: PlantedLine, accountRole: string) =>
+  one.evidence ??
+  (accountRole === "release_from_restriction" && keyOf(one) !== null
+    ? { on: "2020-01-31" }
+    : {});
+
 const plantedRow = (one: PlantedLine, index: number) => {
   const accountRole = one.accountRole ?? one.account.accountRole;
   const answers = answersOf(accountRole);
+  const evidence = evidenceOf(one, accountRole);
 
   return {
     ordinal: index + 1,
@@ -388,6 +417,10 @@ const plantedRow = (one: PlantedLine, index: number) => {
       one.purpose === undefined ? answers.expense_function : one.purpose,
     activity_region:
       one.region === undefined ? answers.activity_region : one.region,
+    restriction_key: keyOf(one),
+    evidence_entry_id: evidence.entry ?? null,
+    evidence_ordinal: evidence.ordinal ?? null,
+    evidence_on: evidence.on ?? null,
   };
 };
 
@@ -402,12 +435,15 @@ export async function plantLines(
     db,
     `INSERT INTO ${LINES}
        (tenant_id, entry_id, ordinal, account_id, account_role, debit_amount, credit_amount,
-        fund_id, missionary_id, donor_restriction, expense_function, activity_region)
+        fund_id, missionary_id, donor_restriction, expense_function, activity_region,
+        restriction_key, evidence_entry_id, evidence_ordinal, evidence_on)
      SELECT $1, $2, l.ordinal, l.account_id, l.account_role, l.debit_amount, l.credit_amount,
-            l.fund_id, l.missionary_id, l.donor_restriction, l.expense_function, l.activity_region
+            l.fund_id, l.missionary_id, l.donor_restriction, l.expense_function, l.activity_region,
+            l.restriction_key, l.evidence_entry_id, l.evidence_ordinal, l.evidence_on
        FROM jsonb_to_recordset($3::jsonb) AS l(ordinal INTEGER, account_id UUID,
          account_role TEXT, debit_amount BIGINT, credit_amount BIGINT, fund_id UUID,
-         missionary_id UUID, donor_restriction TEXT, expense_function TEXT, activity_region TEXT)`,
+         missionary_id UUID, donor_restriction TEXT, expense_function TEXT, activity_region TEXT,
+         restriction_key TEXT, evidence_entry_id UUID, evidence_ordinal INTEGER, evidence_on DATE)`,
     [
       tenant,
       entry,

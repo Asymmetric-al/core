@@ -1,4 +1,14 @@
-const FILES = ["20270357366772_al3702_dispute_above_balance.sql"] as const;
+export const RECONCILIATION_MIGRATION =
+  "20270357366803_al3702_bank_reconciliation.sql";
+
+const FILES = [
+  "20270357366772_al3702_dispute_above_balance.sql",
+  RECONCILIATION_MIGRATION,
+  "20270357366804_al1091_refunds.sql",
+  "20270357366805_al3702_restrictions.sql",
+  "20270357366806_al3702_opening_ends_by_date.sql",
+  "20270357366807_al3702_late_refund_excess.sql",
+] as const;
 
 export type BooksFile = (typeof FILES)[number];
 

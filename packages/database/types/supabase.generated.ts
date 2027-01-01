@@ -21145,6 +21145,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_bank_matches: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_matches: Json | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
+          p_undo: string[] | null;
+        };
+        Returns: Json;
+      };
       change_imports_sweep: {
         Args: {
           p_expected_revision: number | null;
@@ -21867,6 +21880,7 @@ export type Database = {
           p_legal_entity_id: string | null;
           p_posted_gift_ids: string[] | null;
           p_reason: string | null;
+          p_refunds?: Json | null;
           p_review_sha256: string | null;
           p_tenant_id: string;
         };
@@ -22571,6 +22585,8 @@ export type Database = {
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_donor_restriction: string | null;
+          p_ends_by?: string | null;
+          p_ends_on?: string | null;
           p_expected_version: number | null;
           p_fund_id: string | null;
           p_held_as: string | null;
@@ -23974,6 +23990,19 @@ export type Database = {
           missionary_id: string;
           worker_public_name: string;
         }[];
+      };
+      link_bank_ledger: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_chart_entry_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       link_names_giving_history: {
         Args: { p_selector: string | null };
@@ -25636,6 +25665,17 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      post_restriction_release: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preview_sha256: string | null;
+          p_release: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       posted_gift_anonymity_for_staff: {
         Args: { p_posted_gift_ids: string[] | null };
         Returns: {
@@ -25802,6 +25842,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_restriction_release: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_release: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_worker_restriction: {
         Args: {
           p_do_not_publish: boolean | null;
@@ -25960,6 +26008,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_accounting_refund_review: {
+        Args: {
+          p_after_refund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_refunds: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_accounting_release: {
         Args: {
           p_legal_entity_id: string | null;
@@ -26021,6 +26079,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_accounting_restrictions: {
+        Args: {
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_set_aside_skip: number | null;
+          p_skip: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_active_import: { Args: Record<PropertyKey, never>; Returns: Json };
       read_bank_evidence: {
         Args: {
@@ -26033,6 +26101,33 @@ export type Database = {
           p_tenant_id: string;
           p_with_earlier: boolean | null;
         };
+        Returns: Json;
+      };
+      read_bank_reconciliation: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_bank_reconciliation_list: {
+        Args: {
+          p_amount: number | null;
+          p_from: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_list: string | null;
+          p_offset: number | null;
+          p_only_open: boolean | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
+          p_to: string | null;
+        };
+        Returns: Json;
+      };
+      read_bank_reconciliations: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_card_fee_setting: { Args: { p_tenant_id: string }; Returns: Json };
@@ -26211,6 +26306,17 @@ export type Database = {
       };
       read_field_support_updates: {
         Args: { p_support_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_finished_bank_reconciliation: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_offset: number | null;
+          p_reconciliation_id: string | null;
+          p_sequence: number | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_held_import_rows: {
@@ -26491,6 +26597,16 @@ export type Database = {
           p_page: number | null;
           p_page_size: number | null;
           p_search: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_restriction_evidence: {
+        Args: {
+          p_after_entry_id: string | null;
+          p_after_ordinal: number | null;
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -27614,6 +27730,21 @@ export type Database = {
         };
         Returns: undefined;
       };
+      review_restriction_evidence: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_evidence_entry_id: string | null;
+          p_evidence_ordinal: number | null;
+          p_finding: string | null;
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_restriction_key: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       review_sealed_care_emergency: {
         Args: {
           p_note: string | null;
@@ -27682,6 +27813,19 @@ export type Database = {
       };
       run_local_giving_reconciliation: {
         Args: { p_after?: string | null };
+        Returns: Json;
+      };
+      save_bank_reconciliation: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reconciliation_id: string | null;
+          p_statement: Json | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       save_check_in_draft: {
@@ -28427,6 +28571,19 @@ export type Database = {
           p_real_country: string | null;
           p_reason: string | null;
           p_security_level: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      settle_bank_reconciliation: {
+        Args: {
+          p_action: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_reconciliation_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
