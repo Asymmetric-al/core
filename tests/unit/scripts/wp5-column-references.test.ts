@@ -103,6 +103,31 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       `await client.from("profiles").upsert([{ phone }, { role }]);`,
       ["upsert:role"],
     ],
+    [
+      "a shorthand key in a cast row",
+      `await client.from("profiles").update({ phone, role } as never);`,
+      ["update:role"],
+    ],
+    [
+      "a shorthand key in a satisfies row",
+      `await client.from("profiles").insert({ role } satisfies Insert);`,
+      ["insert:role"],
+    ],
+    [
+      "a shorthand key in a cast array write",
+      `await client.from("profiles").insert([{ role }] as Insert[]);`,
+      ["insert:role"],
+    ],
+    [
+      "a shorthand key in a cast element inside an array write",
+      `await client.from("profiles").insert([{ phone }, { role } as Insert]);`,
+      ["insert:role"],
+    ],
+    [
+      "a shorthand key in a cast constant row",
+      `const row = { role } as Update;\nawait client.from("profiles").update(row);`,
+      ["update:role"],
+    ],
   ])("finds a retired column through %s", (_form, text, uses) => {
     expect(scanText("packages/api/src/a.ts", text)).toMatchObject([
       { kind: "chain", uses },

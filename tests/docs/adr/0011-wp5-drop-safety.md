@@ -489,9 +489,9 @@ It cannot prove that:
   compile time (such as `.eq("role", ...)` or inline `.update({ role })`, and
   `.select(...)` when the removed field is read from the result); calls the
   typed client does not reject — including an unread `.select("id, role")`,
-  `.is`, `.not`, `.in`, `.order`, `.match`, `.or`, `onConflict`, or
-  `.update(row)` with a variable — remain a limit of static checking even when
-  the contract release regenerates `supabase.generated.ts`.
+  `.is`, `.not`, `.in`, `.order`, `.match`, `.or`, `onConflict`, or a cast
+  write such as `.update(row as never)` — remain a limit of static checking
+  even when the contract release regenerates `supabase.generated.ts`.
 
 Where it does no flow analysis it errs toward a finding: a record variable
 filled from a retired table and later from a table that keeps the column,

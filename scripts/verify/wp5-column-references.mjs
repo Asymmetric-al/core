@@ -1144,17 +1144,54 @@ function splitBalanced(text) {
   return parts;
 }
 
+function leadingGroup(text, open, close) {
+  if (!text.startsWith(open)) {
+    return null;
+  }
+
+  let depth = 0;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+
+    if (char === "'" || char === '"' || char === "`") {
+      let j = i + 1;
+
+      while (j < text.length && text[j] !== char) {
+        if (text[j] === "\\") {
+          j += 1;
+        }
+
+        j += 1;
+      }
+
+      i = j;
+      continue;
+    }
+
+    if (char === open) {
+      depth += 1;
+    } else if (char === close) {
+      depth -= 1;
+
+      if (depth === 0) {
+        return text.slice(1, i);
+      }
+    }
+  }
+
+  return null;
+}
+
 function shorthandKeys(argument) {
-  const trimmed = argument.trim().replace(AS_CONST_SUFFIX, "");
-  const arrayBody = /^\[([\s\S]*)\]$/.exec(trimmed)?.[1];
-  const items = arrayBody === undefined ? [trimmed] : splitBalanced(arrayBody);
+  const trimmed = argument.trim();
+  const arrayBody = leadingGroup(trimmed, "[", "]");
+  const items = arrayBody === null ? [trimmed] : splitBalanced(arrayBody);
 
   return items.flatMap((item) => {
-    const objectBody = /^\{([\s\S]*)\}$/.exec(
-      item.trim().replace(AS_CONST_SUFFIX, ""),
-    )?.[1];
+    const objectBody = leadingGroup(item.trim(), "{", "}");
 
-    return objectBody === undefined
+    return objectBody === null
       ? []
       : splitBalanced(objectBody).map((entry) => entry.trim());
   });
