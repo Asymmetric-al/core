@@ -107,6 +107,42 @@ test("keeps the live owner's exact claim, even when a different draft held the a
   );
 });
 
+test.each(["/Visit Us", "/taken", null])(
+  "matches a menu by live page ID even when the draft at %s cannot be mapped",
+  (path) => {
+    const menu = { ...draft, kind: "menu", source: "menu", path: null };
+    const owner = { ...draft, source: rival, page: rival, path: "/taken" };
+
+    const claims = [
+      menu,
+      { ...draft, path },
+      owner,
+      { ...owner, kind: "release", live: true, source: "taken" },
+    ];
+
+    const input = { ...inventory, pages: 2, total: claims.length + 1 };
+    const release = { ...draft, kind: "release", source: "release" };
+
+    const live = reconcilePageTree({
+      ...input,
+      claims: [...claims, { ...release, live: true }],
+    });
+
+    expect(live.claims).toContainEqual(
+      expect.objectContaining({ kind: "menu", page, disposition: "mapped" }),
+    );
+
+    const past = reconcilePageTree({
+      ...input,
+      claims: [...claims, release],
+    });
+
+    expect(past.unassigned).toContainEqual(
+      expect.objectContaining({ kind: "menu", page }),
+    );
+  },
+);
+
 test("does not map a menu with a conflicting released address, a foreign target or a reserved page", () => {
   const claims = [
     draft,

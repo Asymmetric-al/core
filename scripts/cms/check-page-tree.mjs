@@ -410,7 +410,7 @@ export function reconcilePageTree(input, extra = []) {
     if (result.disposition === "mapped") {
       targets.set(key(row, row.path), row.page);
 
-      if (row.kind === "draft") {
+      if (row.kind === "draft" || row.live) {
         pages.add(key(row, row.page));
       }
     }

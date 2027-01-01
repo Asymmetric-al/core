@@ -201,8 +201,9 @@ URLs and query strings stay out of the report.
 An `unassigned` link was “not matched to one page on this list”. It may
 point to a file, a screen or a missing page. Two drafts may compete for the
 address, or the link may spell it differently, for example with a trailing
-slash. A menu can also name a page whose draft has no address. The link
-may still work. Check the destination separately before asking for an edit.
+slash. A menu that names a page by ID needs a mapped draft or a mapped
+live release on that website. An unmatched link may still work. Check
+the destination separately before asking for an edit.
 
 **Drafts with a missing, invalid or reserved address** appear in
 `unassigned` with the reason. They could not be published before the
