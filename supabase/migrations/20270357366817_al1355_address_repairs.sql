@@ -223,6 +223,8 @@ DECLARE
   v_fingerprint bytea;
   v_page uuid;
   v_old_page uuid;
+  v_release_id uuid;
+  v_current boolean;
   v_owner_title text;
   v_result jsonb;
   v_head_id uuid;
@@ -262,20 +264,24 @@ BEGIN
       RAISE EXCEPTION 'This confirmation has already been used. Review the change again.'
         USING ERRCODE='23505', HINT='request_key_used';
     END IF;
-    -- A repeat is current only while the address still opens the chosen page.
-    -- The page may have moved or been published again. It must still be listed.
+    -- A repeat is current only while staff can find this repair and it opens the
+    -- chosen page. The page may have moved or been published again. It must still
+    -- be listed. One page is looked up at a time, so no other page is checked.
     IF p_kind='repair' THEN
-      RETURN pg_catalog.jsonb_build_object('revision',p_request_key,'current',EXISTS (
-        SELECT FROM private.site_page_addresses AS a
-         WHERE a.tenant_id=p_ctx.tenant_id AND a.site_id=p_site_id AND a.locale='en' AND a.path_key=v_key
-           AND a.kind='repair' AND a.revision=p_request_key
-           AND (a.page_id IS NULL OR EXISTS (
-             SELECT FROM public.site_release_heads AS h
-              CROSS JOIN LATERAL private.address_pages(h.tenant_id,h.site_id,h.release_id) AS d
-              WHERE h.tenant_id=a.tenant_id AND h.site_id=a.site_id AND h.locale=a.locale AND h.doc_kind='page'
-                AND h.doc_id=a.page_id AND d.page_id=a.page_id AND d.reach='listed'
-           ))
-      ));
+      SELECT a.page_id INTO v_page FROM private.site_page_addresses AS a
+       WHERE a.tenant_id=p_ctx.tenant_id AND a.site_id=p_site_id AND a.locale='en' AND a.path_key=v_key
+         AND a.kind='repair' AND a.revision=p_request_key AND (a.page_id IS NULL OR a.path=p_path);
+      v_current := FOUND;
+      IF v_page IS NOT NULL THEN
+        SELECT h.release_id INTO v_release_id FROM public.site_release_heads AS h
+         WHERE h.tenant_id=p_ctx.tenant_id AND h.site_id=p_site_id AND h.locale='en'
+           AND h.doc_kind='page' AND h.doc_id=v_page AND h.status='live';
+        v_current := FOUND
+          AND pg_catalog.cardinality(private.screen_publish_withheld_names(p_ctx.tenant_id,p_path,NULL,NULL))=0
+          AND EXISTS (SELECT FROM private.address_pages(p_ctx.tenant_id,p_site_id,v_release_id) AS d
+                       WHERE d.page_id=v_page AND d.reach='listed');
+      END IF;
+      RETURN pg_catalog.jsonb_build_object('revision',p_request_key,'current',v_current);
     END IF;
     RETURN pg_catalog.jsonb_build_object(
       'status','withdrawn','head_id',v_previous.head_id,'head_revision',v_previous.head_revision,

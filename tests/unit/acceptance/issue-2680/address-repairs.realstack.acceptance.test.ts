@@ -459,7 +459,9 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     const page = await publish("/camp", { body: { title: "Worker ok" } });
     const other = await publish("/other");
     const removed = randomUUID();
-    await success(repair("/old-camp", page.release));
+    const key = randomUUID();
+    const repeat = () => success(repair("/old-camp", page.release, null, key));
+    await expect(repeat()).resolves.toEqual({ revision: key, current: true });
     await success(repair("/worker-ok", page.release));
     await success(repair("/removed", page.release, null, removed));
     await success(repair("/removed", null, removed));
@@ -511,6 +513,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     });
     await expect(lookup("/old-camp")).resolves.toEqual([{ path: "/camp" }]);
     await expect(lookup("/worker-ok")).resolves.toEqual([{ path: "/camp" }]);
+    await expect(repeat()).resolves.toEqual({ revision: key, current: false });
     await restrict(true);
     await expect(lookup("/worker-ok")).resolves.toEqual([]);
     await expect(lookup("/old-camp")).resolves.toEqual([{ path: "/camp" }]);
@@ -1154,6 +1157,25 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     });
   });
 
+  it("checks one address and one page for protected names when a confirmation is repeated", async () => {
+    const page = await publish("/guide");
+
+    for (const number of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      await publish(`/class-${number}`);
+    }
+
+    const key = randomUUID();
+    const repeat = () => success(repair("/camp", page.release, null, key));
+    await repeat();
+    await db.query("set local track_functions = 'all'");
+    await db.query("set local enable_indexscan = off");
+    await db.query("set local enable_bitmapscan = off");
+    await db.query("set local enable_nestloop = off");
+    const before = await namesScreened();
+    await expect(repeat()).resolves.toEqual({ revision: key, current: true });
+    await expect(namesScreened()).resolves.toBe(before + 2);
+  });
+
   it("forgets a chosen destination when the page is published again and then withdrawn without one", async () => {
     const source = await publish("/source");
     const target = await publish("/target");
@@ -1508,9 +1530,23 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
 
     const old = await publish("/jane-bailey");
     const page = await publish("/our-team", { pageId: old.pageId });
-    await success(repair("/team/jane-bailey", page.release));
     const key = randomUUID();
-    await success(repair("/ordinary", page.release, null, key));
+    const namedKey = randomUUID();
+
+    const answers = async () => ({
+      ordinary: readColumn(
+        await success(repair("/ordinary", page.release, null, key)),
+        "current",
+      ),
+      named: readColumn(
+        await success(
+          repair("/team/jane-bailey", page.release, null, namedKey),
+        ),
+        "current",
+      ),
+    });
+
+    await expect(answers()).resolves.toEqual({ ordinary: true, named: true });
     await db.query(
       "update public.parties set security_level='restricted' where id=$1",
       [id.parties.ok],
@@ -1528,6 +1564,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     });
     await expect(search()).resolves.toEqual({ pages: [], more: false });
     await expect(lookup("/team/jane-bailey")).resolves.toEqual([]);
+    await expect(answers()).resolves.toEqual({ ordinary: true, named: false });
     await expect(
       repair("/jane-bailey/archive", page.release),
     ).resolves.toMatchObject({ code: "22023" });
