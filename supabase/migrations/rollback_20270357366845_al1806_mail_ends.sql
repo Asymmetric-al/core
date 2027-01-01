@@ -127,9 +127,10 @@ GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 DO $edits$
 BEGIN
-  EXECUTE pg_catalog.replace(
-    pg_catalog.pg_get_functiondef('tenant_guard.support_place_inbound_mail(uuid, uuid)'::pg_catalog.regprocedure),
-    'FUNCTION tenant_guard.support_place_inbound_mail(', 'FUNCTION tenant_guard.support_take_inbound_mail(');
+  EXECUTE pg_catalog.replace(pg_catalog.replace(
+    pg_catalog.pg_get_functiondef('private.support_place_inbound_mail(uuid, uuid)'::pg_catalog.regprocedure),
+    'FUNCTION private.support_place_inbound_mail(', 'FUNCTION tenant_guard.support_take_inbound_mail('),
+    E'\n LANGUAGE plpgsql\n', E'\n LANGUAGE plpgsql\n SECURITY DEFINER\n');
   EXECUTE pg_catalog.replace(
     pg_catalog.pg_get_functiondef(
       'tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)'::pg_catalog.regprocedure),
@@ -143,9 +144,9 @@ END;
 $edits$;
 COMMENT ON FUNCTION tenant_guard.support_take_inbound_mail(uuid, uuid) IS
   'Worker entry (AL-1806): decides where one arrived message goes, and does it. routed: it is in a conversation. review: a person has to choose. kept: it waits, or nobody in Support needs it, such as test mail. none: today''s settings decide. inactive: nothing happened.';
-DROP FUNCTION tenant_guard.support_place_inbound_mail(uuid, uuid);
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+DROP FUNCTION private.support_place_inbound_mail(uuid, uuid);
 
 DO $sender$
 BEGIN

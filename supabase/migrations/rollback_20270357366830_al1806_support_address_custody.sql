@@ -10,7 +10,7 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE private.support_address_mail IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-  IF pg_catalog.to_regprocedure('tenant_guard.support_place_inbound_mail(uuid, uuid)') IS NOT NULL THEN
+  IF pg_catalog.to_regprocedure('private.support_place_inbound_mail(uuid, uuid)') IS NOT NULL THEN
     RAISE EXCEPTION 'al1806: roll back 20270357366845 first' USING ERRCODE = '55000';
   ELSIF pg_catalog.to_regprocedure('public.activate_support_address_setup(uuid, uuid, uuid, integer)') IS NOT NULL THEN
     RAISE EXCEPTION 'al1806: roll back 20270357366831 first' USING ERRCODE = '55000';

@@ -4,7 +4,7 @@
 --    the name, under the address unknown@example.invalid, so it matches no person. No reply can go out by email:
 --    private.support_response_address refuses it, also when the email names a Reply-To address.
 -- 2. tenant_guard.support_take_inbound_mail does what it did in the new function
---    tenant_guard.support_place_inbound_mail. When that fails, nothing of it stays, and the failure is counted.
+--    private.support_place_inbound_mail. When that fails, nothing of it stays, and the failure is counted.
 --    After five tries the message stops with the reason not_delivered, which an administrator sees. Its words go
 --    14 days after Asym first stored it. Older mail that an administrator let in has no such clock, so its 14
 --    days start when it stops.
@@ -15,9 +15,13 @@
 --    Both run with jit = off: compiling such a plan takes longer than the work itself.
 -- 4. Mail with an inbox is delivered also after its 14 days. That ends 14 days later, whatever holds it up.
 --
+-- Each function that this file replaces keeps its owner and its grants.
+--
 -- Adds two columns to private.support_address_mail and two to public.support_inbound_routing_reviews. They have
 -- no default or a constant one, so no row is written. The worker of the running release calls the same commands.
 -- It reads the new answers, because it ignores a field that it doesn't know.
+--
+-- EXPAND-EXCEPTION: The REVOKE is on private.support_place_inbound_mail, which the DO block $sender$ of this file creates, so nothing of the running release calls it. issue=AL-1806
 --
 -- Locks, until COMMIT: ACCESS EXCLUSIVE on both tables, for the columns and for two small indexes on the
 -- private one. Each wait is at most five seconds (55P03) and changes nothing: run the file again.
@@ -26,7 +30,7 @@
 -- nothing. The check is true only once this file has committed. Then follow docs/ops/release-job.md, "If the
 -- migration committed but its ledger row is missing".
 -- Check begins
--- SELECT pg_catalog.to_regprocedure('tenant_guard.support_place_inbound_mail(uuid, uuid)') IS NOT NULL AS committed;
+-- SELECT pg_catalog.to_regprocedure('private.support_place_inbound_mail(uuid, uuid)') IS NOT NULL AS committed;
 -- Check ends
 -- Version: 20270357366845.
 --
@@ -160,8 +164,21 @@ BEGIN
   EXECUTE pg_catalog.replace(v_definition, v_place, $added$
   ELSIF NOT private.mail_sender_is_readable(v_from) THEN
     problem := 'sender_unreadable';$added$ || v_place);
+
+  v_definition := pg_catalog.pg_get_functiondef('tenant_guard.support_take_inbound_mail(uuid, uuid)'::pg_catalog.regprocedure);
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, E'\n SECURITY DEFINER\n')) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.support_take_inbound_mail';
+  END IF;
+  EXECUTE pg_catalog.replace(
+    pg_catalog.replace(v_definition, 'FUNCTION tenant_guard.support_take_inbound_mail(',
+                       'FUNCTION private.support_place_inbound_mail('),
+    E'\n SECURITY DEFINER\n', E'\n');
 END;
 $sender$;
+COMMENT ON FUNCTION private.support_place_inbound_mail(uuid, uuid) IS
+  'AL-1806: decides where one arrived message goes, and does it, or fails and changes nothing. Only tenant_guard.support_take_inbound_mail calls it.';
+REVOKE ALL ON FUNCTION private.support_place_inbound_mail(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.support_place_inbound_mail(uuid, uuid) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -183,15 +200,8 @@ BEGIN
     p_from_address := 'unknown@example.invalid';
   END IF;
 $added$);
-
-  v_definition := pg_catalog.pg_get_functiondef('tenant_guard.support_take_inbound_mail(uuid, uuid)'::pg_catalog.regprocedure);
-  EXECUTE pg_catalog.replace(v_definition, 'FUNCTION tenant_guard.support_take_inbound_mail(',
-                             'FUNCTION tenant_guard.support_place_inbound_mail(');
 END;
 $edits$;
-COMMENT ON FUNCTION tenant_guard.support_place_inbound_mail(uuid, uuid) IS
-  'AL-1806: decides where one arrived message goes, and does it, or fails and changes nothing. Only tenant_guard.support_take_inbound_mail calls it.';
-REVOKE ALL ON FUNCTION tenant_guard.support_place_inbound_mail(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION tenant_guard.support_take_inbound_mail(p_tenant_id uuid, p_inbound_email_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
@@ -203,7 +213,7 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   BEGIN
-    RETURN tenant_guard.support_place_inbound_mail(p_tenant_id, p_inbound_email_id);
+    RETURN private.support_place_inbound_mail(p_tenant_id, p_inbound_email_id);
   -- A delivery that always runs out of time has to end too, and OTHERS leaves that one out.
   EXCEPTION WHEN query_canceled OR OTHERS THEN
     GET STACKED DIAGNOSTICS v_code = RETURNED_SQLSTATE, v_constraint = CONSTRAINT_NAME;
@@ -218,7 +228,6 @@ END;
 $$;
 COMMENT ON FUNCTION tenant_guard.support_take_inbound_mail(uuid, uuid) IS
   'Worker entry (AL-1806): decides where one arrived message goes, and does it. routed: it is in a conversation. review: a person has to choose. kept: it waits, or nobody in Support needs it, such as test mail. none: today''s settings decide. inactive: nothing happened. problem: this try failed and was counted; the code of the database says why.';
-REVOKE ALL ON FUNCTION tenant_guard.support_take_inbound_mail(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -392,7 +401,6 @@ END;
 $$;
 COMMENT ON FUNCTION public.support_mail_due(integer, uuid[]) IS
   'Server command (AL-1806): messages to ask support_take_inbound_mail about again. The organizations take turns, one message each. Within one: first kept ones whose address has an inbox now, then older mail in review that names an address of a setup and is settled now, then those that wait for an answer of another owner or for another try, each oldest first. Each call looks at no more than 200 messages whose proof it has to ask for again and 200 in review, and notes that it did. p_asked are the messages this run asked about already, so one that fails does not hold up the rest.';
-REVOKE ALL ON FUNCTION public.support_mail_due(integer, uuid[]) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.expire_support_mail(p_limit integer)
 RETURNS integer LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' SET jit = off
@@ -480,7 +488,6 @@ END;
 $$;
 COMMENT ON FUNCTION public.expire_support_mail(integer) IS
   'Server command (AL-1806): removes the words of mail that Support kept for 14 days, at most 1,000 messages a call, in turns of the organizations. The row stays and says so. Mail whose address has an inbox by now is delivered instead, but for no longer than 14 more days. The limit is a promise about privacy, so it also holds while the organization is paused; the reason then is organization_paused. Each call asks for no more than 200 proofs again; mail whose address it did not ask about waits for the next call.';
-REVOKE ALL ON FUNCTION public.expire_support_mail(integer) FROM PUBLIC, anon, authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
