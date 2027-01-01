@@ -1579,6 +1579,7 @@ export async function readPublishDocuments(
   const pool = input.verifySourceLock ? readPayloadPgPool(payload) : null;
 
   let pageVersion: PublishPageVersion | null = null;
+  let needsSeal = false;
 
   if (input.page) {
     const pageDocId = input.page.docId.toLowerCase();
@@ -1663,25 +1664,7 @@ export async function readPublishDocuments(
       return { ok: false, reason: "page_version_moved" };
     }
 
-    if (found.autosave) {
-      const source = readPayloadPgPool(payload);
-
-      if (
-        !source ||
-        !(await sealPublishSource(
-          source,
-          {
-            tenantId: tenant,
-            siteId: site,
-            pageId: pageDocId,
-          },
-          pageVersionId,
-          savedAt,
-        ))
-      ) {
-        return { ok: false, reason: "page_version_moved" };
-      }
-    }
+    needsSeal = found.autosave === true;
 
     pageVersion = {
       id: pageVersionId,
@@ -1737,6 +1720,26 @@ export async function readPublishDocuments(
     }
 
     navigationDoc = row;
+  }
+
+  if (needsSeal && pageVersion) {
+    const source = readPayloadPgPool(payload);
+
+    if (
+      !source ||
+      !(await sealPublishSource(
+        source,
+        {
+          tenantId: tenant,
+          siteId: site,
+          pageId: pageVersion.parent,
+        },
+        pageVersion.id,
+        pageVersion.updatedAt,
+      ))
+    ) {
+      return { ok: false, reason: "page_version_moved" };
+    }
   }
 
   const sitePagePaths = new Map<string, string>();

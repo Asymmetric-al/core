@@ -29,6 +29,7 @@ const site = randomUUID();
 const elsewhere = randomUUID();
 const away = randomUUID();
 let s: CmsStack;
+let menu: Awaited<ReturnType<CmsStack["navigation"]>>;
 let editor: Person;
 let outsider: Person;
 let revoked: Person;
@@ -281,7 +282,6 @@ async function departures() {
 
 async function queries() {
   const { id } = await s.page(tenant, site);
-  const menu = await s.navigation(tenant, site);
   const req = await s.reqFor(outsider);
   expect(s.service.isServicePortRequest(req)).toBe(false);
   await expect(
@@ -651,6 +651,52 @@ async function source() {
   );
   await expect(latest()).resolves.toEqual(current);
 
+  const menuTime = z.string().parse(menu.updatedAt);
+  const earlier = new Date(0).toISOString();
+
+  const readPair = (versionUpdatedAt: string, updatedAt: string) =>
+    s.service.readPublishDocuments(s.payload, {
+      tenantId: tenant,
+      siteId: site,
+      page: { ...page, versionUpdatedAt },
+      navigation: { docId: menu.id, updatedAt },
+    });
+
+  const menuRow = () =>
+    rows(
+      "select id, label, updated_at from cms.navigation where id=$1",
+      menu.id,
+    );
+
+  const before = await menuRow();
+  expect(before).toHaveLength(1);
+
+  await expect(readPair(earlier, menuTime)).resolves.toEqual({
+    ok: false,
+    reason: "page_version_moved",
+  });
+
+  await expect(menuRow()).resolves.toEqual(before);
+  await expect(latest()).resolves.toEqual(current);
+
+  await expect(readPair(page.versionUpdatedAt, earlier)).resolves.toEqual({
+    ok: false,
+    reason: "navigation_moved",
+  });
+
+  await expect(menuRow()).resolves.toEqual(before);
+  await expect(latest()).resolves.toEqual(current);
+
+  await expect(
+    readPair(page.versionUpdatedAt, menuTime),
+  ).resolves.toMatchObject({
+    ok: true,
+    pageVersion: { id: current.id },
+    navigationDoc: { id: menu.id },
+  });
+
+  await expect(latest()).resolves.toEqual({ ...current, autosave: false });
+
   for (let i = 0; i < 2; i += 1) {
     await expect(read(site)).resolves.toMatchObject({
       ok: true,
@@ -1005,6 +1051,7 @@ describe.skipIf(!ADMIN_URL)(
       outsider = { ...(await s.person(elsewhere)), selectedWebsite: away };
       revoked = { ...editor, staffRole: null };
       await s.site(tenant, site);
+      menu = await s.navigation(tenant, site);
       await s.site(elsewhere, away);
     }, 120_000);
 
