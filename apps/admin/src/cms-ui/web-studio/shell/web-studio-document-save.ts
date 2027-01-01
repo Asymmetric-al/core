@@ -560,10 +560,13 @@ export function sendDocumentSave(
       }
 
       if (
-        command.request.method === "POST" &&
-        stale?.code === "editing_moved" &&
-        stale.collection === "pages" &&
-        read
+        read &&
+        stale &&
+        !stale.acknowledgedAt &&
+        ((command.request.method === "POST" && stale.collection === "pages") ||
+          (command.menuRestore &&
+            !replayedRestore &&
+            stale.code === "stale_document"))
       ) {
         dismissRestoreRefusal(key, attempt);
 

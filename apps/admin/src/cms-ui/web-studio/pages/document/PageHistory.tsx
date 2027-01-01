@@ -166,6 +166,21 @@ function menuLinkProblem(
   return `Link ${position}${name} prevents this restore. ${message ?? "Its destination is no longer available."}`;
 }
 
+const NEWER_MENU =
+  "A newer version of this menu was saved. Reload before restoring.";
+
+function ReloadMenu() {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => reloadWebStudioDocument()}
+    >
+      Reload
+    </Button>
+  );
+}
+
 async function restoreProblem(
   response: Response,
   menu: boolean,
@@ -214,7 +229,9 @@ async function restoreProblem(
         : PAGE_OPEN_IN_ANOTHER_TAB;
     }
 
-    return "The draft has changed. Reload and compare again before restoring.";
+    return menu && conflict?.code === "stale_document"
+      ? NEWER_MENU
+      : "The draft has changed. Reload and compare again before restoring.";
   }
 
   if (response.status === 403 || response.status === 404) {
@@ -413,6 +430,7 @@ function RestoreDraft({
             : message}
         </p>
       ) : null}
+      {message === NEWER_MENU ? <ReloadMenu /> : null}
     </div>
   );
 }
@@ -749,8 +767,24 @@ export function MenuHistory(status: MenuStatus) {
   const result = useSaveStatus(key)?.menuRestore;
   const restored = result === "restored";
   const problem = result && result !== "restored" ? result : null;
+
+  const selectedProblem =
+    problem && problem.version === version ? problem.message : undefined;
+
   const [openedWithConflict, setOpenedWithConflict] = useState(false);
   const moved = !openedWithConflict && status.conflict === "editing_moved";
+
+  const recovery =
+    restored && status.modified && !status.conflict ? (
+      <div role="alert" className="flex flex-wrap items-center gap-2">
+        <p>
+          The menu was restored as a draft. Your unsaved changes are still here.
+          Compare or copy them before you reload.
+        </p>
+        <PageConflict collection="navigation" id={id} />
+        <ReloadMenu />
+      </div>
+    ) : null;
 
   useEffect(() => {
     if (restored && !status.modified) {
@@ -769,7 +803,7 @@ export function MenuHistory(status: MenuStatus) {
         } else {
           setVersion(undefined);
 
-          if (problem) {
+          if (problem && problem.message !== NEWER_MENU) {
             showMenuRestore(key, null);
           }
         }
@@ -790,46 +824,28 @@ export function MenuHistory(status: MenuStatus) {
           {problem.message}
         </p>
       ) : null}
-      {restored && status.modified && !status.conflict ? (
-        <div role="alert" className="flex flex-wrap items-center gap-2">
-          <p>
-            The menu was restored as a draft. Your unsaved changes are still
-            here. Compare or copy them before you reload.
-          </p>
-          <PageConflict collection="navigation" id={id} />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => reloadWebStudioDocument()}
-          >
-            Reload
-          </Button>
-        </div>
-      ) : null}
+      {!open && problem?.message === NEWER_MENU ? <ReloadMenu /> : null}
+      {open ? null : recovery}
       <DialogContent scrollable className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>
             {version ? "Compare versions" : "Menu history"}
           </DialogTitle>
           <DialogDescription>
-            {(!moved && advice) ||
+            {(!moved &&
+              !recovery &&
+              status.conflict !== "stale_document" &&
+              advice) ||
               "Restoring a version creates a private draft. Visitors will still see the published menu."}
           </DialogDescription>
         </DialogHeader>
+        {recovery}
         {moved ? <p role="alert">{advice}</p> : null}
         {status.conflict === "stale_document" ? (
           <div role="alert" className="flex flex-wrap items-center gap-2">
-            <p>
-              A newer version of this menu was saved. Reload before restoring.
-            </p>
+            <p>{NEWER_MENU}</p>
             <PageConflict id={id} collection="navigation" />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => reloadWebStudioDocument()}
-            >
-              Reload
-            </Button>
+            <ReloadMenu />
           </div>
         ) : null}
         <History
@@ -837,12 +853,9 @@ export function MenuHistory(status: MenuStatus) {
           version={version}
           actions={{
             select: setVersion,
-            problem:
-              problem && problem.version === version
-                ? problem.message
-                : undefined,
+            problem: selectedProblem,
           }}
-          disabled={Boolean(advice)}
+          disabled={Boolean(advice) || selectedProblem === NEWER_MENU}
         />
       </DialogContent>
     </Dialog>

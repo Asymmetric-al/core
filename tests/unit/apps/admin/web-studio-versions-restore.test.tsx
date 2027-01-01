@@ -232,6 +232,20 @@ describe("Restore from the page comparison", () => {
     },
   );
 
+  it("reports a newer draft when the draft changes during a page restore", async () => {
+    const trigger = await compare();
+    network.answers.push(
+      failed(409, { errors: [{ message: "Newer", data: stale }] }),
+    );
+    await confirmRestore(trigger);
+    expect(pageAlerts()).toEqual([
+      expect.stringContaining("The draft has changed"),
+    ]);
+    expect(
+      screen.queryByText(/your changes are not being saved|your last change/i),
+    ).toBeNull();
+  });
+
   it("repeats the other-tab advice beside the page restore action on every attempt", async () => {
     const trigger = await compare();
 
@@ -1447,6 +1461,11 @@ async function restoreMenu() {
   await pass(300);
 }
 
+async function closeMenuHistory() {
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(150);
+}
+
 test("explains a newer save and offers recovery inside the menu comparison", async () => {
   const dialog = await openMenuVersion();
   network.answers.push(
@@ -1460,9 +1479,12 @@ test("explains a newer save and offers recovery inside the menu comparison", asy
   expect(dialog.getByRole("alert").textContent).toContain("newer version");
   expect(dialog.getByRole("button", { name: "Reload" })).toBeTruthy();
   expect(dialog.queryByText(/Finish editing/)).toBeNull();
-  fireEvent.click(dialog.getByRole("button", { name: "Compare changes" }));
-  await pass(100);
-  expect(screen.getByRole("dialog", { name: "Compare changes" })).toBeTruthy();
+  expect.soft(dialog.queryByText(/your changes/i)).toBeNull();
+  await closeMenuHistory();
+  expect(pageAlerts()).toEqual([expect.stringContaining("newer version")]);
+  expect(
+    screen.queryByText(/your changes are not being saved|your last change/i),
+  ).toBeNull();
 });
 
 const menuLock = {
@@ -1606,11 +1628,6 @@ test.each(["another editor", "unsaved changes"])(
   },
 );
 
-async function closeMenuHistory() {
-  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-  await pass(150);
-}
-
 test.each([true, false])(
   "keeps words typed during a held restore with a queued save %s",
   async (queue) => {
@@ -1753,6 +1770,25 @@ test.each([
     expect(network.saves).toHaveLength(1);
   },
 );
+
+test("names the restored draft instead of advising a stale save in menu history", async () => {
+  await openMenuVersion();
+  const gate = held();
+  network.answers.push(gate.answer);
+  await restoreMenu();
+  await closeMenuHistory();
+  type("label", "Words to compare");
+  await pass(100);
+  gate.release(saved);
+  await pass(150);
+  const dialog = await chooseMenuVersion();
+  expect(dialog.queryByText(/save your unsaved changes/i)).toBeNull();
+  expect(dialog.getByRole("alert").textContent).toContain(
+    "restored as a draft",
+  );
+  expect(dialog.getByRole("button", { name: "Reload" })).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+});
 
 test.each([false, true])(
   "shows a restored draft on return from another view with newer typing %s",
