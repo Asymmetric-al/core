@@ -226,7 +226,8 @@ function RestoreDraft({
           setError(reason);
         } else if (
           !readLoadedSave(key)?.conflict &&
-          !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave)
+          (menu ||
+            !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave))
         ) {
           setError(
             await restoreProblem(

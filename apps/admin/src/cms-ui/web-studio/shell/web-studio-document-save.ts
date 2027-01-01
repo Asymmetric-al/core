@@ -145,6 +145,7 @@ type Submission = {
 
 type PendingSave = Pick<Submission, "request" | "sentText" | "scope"> & {
   autosave: boolean;
+  menuRestore: boolean;
   sentForm: FormState | null;
 };
 
@@ -156,6 +157,24 @@ export type EditorRequests = {
     answer: Promise<Response>;
   } | null;
 };
+
+const menuRestoreBody = z.strictObject({ restoreVersion: z.guid() });
+
+async function isMenuRestore(key: string, request: Request) {
+  if (
+    !key.startsWith("navigation/") ||
+    !request.headers.get("content-type")?.startsWith("application/json")
+  ) {
+    return false;
+  }
+
+  const body: unknown = await request
+    .clone()
+    .json()
+    .catch(() => null);
+
+  return menuRestoreBody.safeParse(body).success;
+}
 
 async function sameSave(first: PendingSave, next: PendingSave) {
   if (
@@ -354,7 +373,17 @@ export function sendDocumentSave(
       return failedAnswer(null);
     }
 
-    const wanted = { autosave, request, scope, sentForm, sentText };
+    const menuRestore = await isMenuRestore(key, request);
+
+    const wanted = {
+      autosave,
+      request,
+      scope,
+      sentForm,
+      sentText,
+      menuRestore,
+    };
+
     let command = requests?.unconfirmed ?? wanted;
 
     for (;;) {
@@ -399,7 +428,7 @@ export function sendDocumentSave(
 
         const mustAsk =
           (unanswered || staysOpen) &&
-          !isOutdatedRestore(command.request, readLoadedSave(key)?.loadedAt);
+          !isOutdatedRestore(command, readLoadedSave(key)?.loadedAt);
 
         requests.unconfirmed = mustAsk ? command : null;
       }
@@ -413,7 +442,23 @@ export function sendDocumentSave(
       }
 
       const savedAt = read?.savedAt ?? null;
-      const stale = read?.stale ?? null;
+
+      const replayedRestore =
+        command !== wanted &&
+        command.menuRestore &&
+        !(await sameSave(command, wanted));
+
+      const stale =
+        replayedRestore && savedAt
+          ? {
+              code: "stale_document" as const,
+              collection: "navigation" as const,
+              id: key.slice("navigation/".length),
+              loadedAt: loaded?.loadedAt ?? null,
+              savedAt,
+            }
+          : (read?.stale ?? null);
+
       const isSettled = savedAt !== null || result.outcome.kind === "invalid";
 
       if (isSettled || stale) {
@@ -425,8 +470,11 @@ export function sendDocumentSave(
           loaded.whileAway.current = {
             attempt,
             key,
-            result,
-            savedAt,
+            result:
+              replayedRestore && savedAt
+                ? { ...STALE_SAVE, acknowledged: true }
+                : result,
+            savedAt: replayedRestore ? null : savedAt,
             sentText: command.sentText,
             stale,
           };
@@ -435,6 +483,13 @@ export function sendDocumentSave(
         return skippedSave(
           read?.response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
         );
+      }
+
+      if (replayedRestore && savedAt && stale) {
+        refuseLoadedSave(key, stale);
+        settle({ ...STALE_SAVE, acknowledged: true });
+
+        return skippedSave();
       }
 
       if (savedAt) {

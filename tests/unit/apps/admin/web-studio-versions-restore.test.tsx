@@ -1002,6 +1002,32 @@ test.each(["another editor", "unsaved changes"])(
   },
 );
 
+test("explains a lost restore inside the menu history window", async () => {
+  const dialog = await openMenuVersion();
+  network.answers.push(disconnected);
+  await restoreMenu();
+  expect(dialog.getByRole("alert").textContent).toContain(
+    "couldn’t confirm the restore",
+  );
+});
+
+test("resolves an unconfirmed menu restore before accepting more edits", async () => {
+  await openMenuVersion();
+  network.answers.push(disconnected);
+  await restoreMenu();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(150);
+  type("label", "An unsent menu");
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(350);
+  expect(sent("loaded-at")).toEqual([OPENED, OPENED]);
+  expect(new Set(sent("save-key")).size).toBe(1);
+  expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+  expect(field("label").value).toBe("An unsent menu");
+  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+});
+
 test("opens menu history, compares ordered links and restores through one checked save", async () => {
   menuAnswers();
   await openStudioEditor({ collection: "navigation" });

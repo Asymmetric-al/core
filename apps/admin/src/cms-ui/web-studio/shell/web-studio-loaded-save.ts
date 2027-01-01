@@ -114,14 +114,20 @@ export function isAnswerAwaited(key: string, savedAt: string): boolean {
 }
 
 export function isOutdatedRestore(
-  { method, headers }: Request,
+  {
+    request: { method, headers },
+    menuRestore,
+  }: { request: Request; menuRestore: boolean },
   shownAt: string | null | undefined,
 ): boolean {
   const sentFrom = readInstant(headers.get(WEB_STUDIO_LOADED_AT_HEADER));
   const shown = readInstant(shownAt);
 
   return (
-    method === "POST" && sentFrom !== null && shown !== null && shown > sentFrom
+    (method === "POST" || menuRestore) &&
+    sentFrom !== null &&
+    shown !== null &&
+    shown > sentFrom
   );
 }
 
@@ -144,7 +150,7 @@ function openLoadedSave(
 
   const mustAsk =
     requests.unconfirmed !== null &&
-    !isOutdatedRestore(requests.unconfirmed.request, savedAt);
+    !isOutdatedRestore(requests.unconfirmed, savedAt);
 
   if (
     isSameForm &&
