@@ -730,6 +730,10 @@ describe("CRM parties", () => {
 
     expect(refreshSignal?.aborted).toBe(true);
 
+    const shownIds = () => result.current.list.rows.map((row) => row.id);
+
+    await waitFor(() => expect(shownIds()).toEqual([second]));
+
     await act(async () => {
       held.resolve(
         Response.json({
@@ -745,7 +749,8 @@ describe("CRM parties", () => {
       await refreshing;
     });
 
-    expect(result.current.list.rows.map((row) => row.id)).toEqual([second]);
+    await waitFor(() => expect(result.current.list.isUpdating).toBe(false));
+    expect(shownIds()).toEqual([second]);
   });
 
   it("fails immediately while offline instead of queueing the write until online again", async () => {
