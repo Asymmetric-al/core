@@ -1,3 +1,5 @@
+import type { MailAddress, ProviderAddress } from "@asym/auth/login-mailbox";
+
 import { generateProviderToken } from "./auth-links";
 import type { ProviderToken } from "./auth-links";
 import { reserveDonorLogin } from "../identity/protected-links";
@@ -9,10 +11,10 @@ type DonorLogin = ProviderToken | "refused" | "unavailable";
 
 async function openDonorLogin(
   anchor: LoginAnchor,
-  mailbox: string,
+  mailbox: MailAddress,
   visitor: string | null,
 ): Promise<DonorLogin | null> {
-  let address: string | null;
+  let address: ProviderAddress | null;
 
   try {
     address = await reserveDonorLogin(anchor, mailbox);
@@ -31,7 +33,7 @@ async function openDonorLogin(
 
 export async function donorLogin(
   anchor: LoginAnchor,
-  mailbox: string,
+  mailbox: MailAddress,
   visitor: string | null,
 ): Promise<DonorLogin> {
   const first = await openDonorLogin(anchor, mailbox, visitor);

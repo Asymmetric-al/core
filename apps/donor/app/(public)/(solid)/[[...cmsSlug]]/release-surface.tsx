@@ -5,6 +5,19 @@ import { cn } from "@asym/ui/lib/utils";
 import { ExternalLink } from "lucide-react";
 
 import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
+import type { PageTrailLinkProps } from "@asym/ui/components/public/page-trail";
+
+export function renderReleaseTrailLink({
+  href,
+  className,
+  children,
+}: PageTrailLinkProps) {
+  return (
+    <TenantLink href={href} className={className}>
+      {children}
+    </TenantLink>
+  );
+}
 
 export const releaseSurface: PublicBlockSurface = {
   renderMedia: ({ releaseImage, slot }) =>

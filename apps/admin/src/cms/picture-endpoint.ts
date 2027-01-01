@@ -7,8 +7,11 @@ import { readPublishingActor } from "./access/tenant-context";
 import { isWebStudioUnavailable } from "./auth/web-studio-refusal";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
+import { readWebsitesForEditor } from "./sites-endpoint";
 import { openCoreSession } from "./tenancy/core-session";
+import type { PictureUse } from "@asym/api/cms/media/picture-use";
 import type { JsonBodyValue } from "../../lib/value-guards";
+import type { StudioWebsite } from "./studio-websites";
 import type { Endpoint, PayloadRequest } from "payload";
 
 const request = z.union([pictureLookup, pictureAnswer]);
@@ -41,8 +44,30 @@ export async function checkPagePictures(
   );
 }
 
+function labelAsInTopBar(
+  answers: PictureUse[],
+  websites: readonly StudioWebsite[] | null,
+): PictureUse[] {
+  if (!websites) {
+    return answers;
+  }
+
+  const placeOf = ({ siteId }: PictureUse) =>
+    websites.findIndex(({ id }) => id === siteId);
+
+  return [...answers]
+    .sort((left, right) => placeOf(left) - placeOf(right))
+    .map((answer) => ({
+      ...answer,
+      website: websites[placeOf(answer)]?.label ?? answer.website,
+    }));
+}
+
 export function createPictureHandler(
   open: typeof openCoreSession,
+  readWebsites: (
+    req: PayloadRequest,
+  ) => Promise<readonly StudioWebsite[] | null> = readWebsitesForEditor,
 ): Endpoint["handler"] {
   return async (req) => {
     const actor = requireEditingActor(req);
@@ -72,7 +97,7 @@ export function createPictureHandler(
         return missing();
       }
 
-      const [pictures, sites] = await Promise.all([
+      const [pictures, sites, websites] = await Promise.all([
         actorFind(req, {
           collection: "media",
           where: { id: { in: ids } },
@@ -82,6 +107,7 @@ export function createPictureHandler(
           collection: "site-presentations",
           where: input.siteId ? { id: { equals: input.siteId } } : undefined,
         }),
+        readWebsites(req),
       ]);
 
       if (!sites.length || pictures.length !== new Set(ids).size) {
@@ -89,9 +115,13 @@ export function createPictureHandler(
       }
 
       if ("action" in input) {
-        return json(
-          await recordPictureUse(session.client, actor.tenantId, input),
+        const saved = await recordPictureUse(
+          session.client,
+          actor.tenantId,
+          input,
         );
+
+        return json(labelAsInTopBar([saved], websites)[0] ?? saved);
       }
 
       const answers = await readPictureUses(
@@ -105,7 +135,9 @@ export function createPictureHandler(
         sites.some((site) => site.id === answer.siteId),
       );
 
-      return visible.length ? json(visible) : missing();
+      return visible.length
+        ? json(labelAsInTopBar(visible, websites))
+        : missing();
     } catch (error) {
       if (error instanceof ApiHttpError && error.status === 409) {
         return json({ error: error.message }, 409);

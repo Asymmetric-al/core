@@ -12,11 +12,8 @@ import {
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type {
-  GuestIntakeDeps,
-  GuestIntakeRpc,
-} from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { Json } from "@asym/database/types";
+import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
@@ -48,7 +45,7 @@ type Answer = {
   error: { code?: string; message: string; details?: string } | null;
 };
 
-type RpcArgs = Parameters<GuestIntakeRpc>[1];
+type RpcArgs = JsonObject;
 
 type Call = { fn: string; step?: string; args: RpcArgs };
 
@@ -74,16 +71,18 @@ const CREATED = {
 function rpcFor(answers: Record<string, Answer | undefined>) {
   const calls: Call[] = [];
 
-  const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
-    const step = isText(args.p_step) ? args.p_step : undefined;
-    calls.push({ fn, step, args });
+  const rpc = vi.fn(
+    async (fn: string, args: RpcArgs, _signal?: AbortSignal) => {
+      const step = isText(args.p_step) ? args.p_step : undefined;
+      calls.push({ fn, step, args });
 
-    return (
-      answers[step ? `${fn}:${step}` : fn] ??
-      answers[step ?? fn] ??
-      refused("XX000", "unexpected_call")
-    );
-  });
+      return (
+        answers[step ? `${fn}:${step}` : fn] ??
+        answers[step ?? fn] ??
+        refused("XX000", "unexpected_call")
+      );
+    },
+  );
 
   return { rpc, calls };
 }
@@ -650,13 +649,15 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           const handler = createGivingConfigHandler({
             enabled: () => true,
             publishableKey: () => "pk_test_abc123",
-            rpc: () => async (fn) =>
-              fn === "signed_in_giver_starts_unnamed"
-                ? await setting()
-                : ok({
-                    connected_account_id: "acct_alpha1",
-                    way_back_host: null,
-                  }),
+            rpc:
+              () =>
+              async (...[fn]) =>
+                fn === "signed_in_giver_starts_unnamed"
+                  ? await setting()
+                  : ok({
+                      connected_account_id: "acct_alpha1",
+                      way_back_host: null,
+                    }),
             resolveActor: async () => ACTOR,
           });
 

@@ -22,6 +22,7 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000c1",
   tenantId: TB,
+  webStudioSiteId: "00000000-0000-4000-8000-0000000000ff",
   assignmentId: "00000000-0000-4000-8000-0000000000b1",
   addressPrefix: "",
 };
@@ -93,6 +94,11 @@ describe("a Web Studio document", () => {
         .querySelector(`[data-web-studio-scope="${TB}"]`)
         ?.getAttribute("data-web-studio-assignment"),
     ).toBe(SCOPE.assignmentId);
+    expect(
+      document
+        .querySelector(`[data-web-studio-scope="${TB}"]`)
+        ?.getAttribute("data-web-studio-site"),
+    ).toBe(SCOPE.webStudioSiteId);
   });
 
   it("names its tenant and row on every call to Payload's REST routes, writes and reads alike", async () => {

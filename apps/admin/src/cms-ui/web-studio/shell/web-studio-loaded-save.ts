@@ -5,6 +5,7 @@ import {
   readInstant,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../cms/stale-document";
+import { useOpenEditor } from "./web-studio-open-editors";
 import { resetSaveStatus, settleSave } from "./web-studio-save-status";
 
 import type {
@@ -305,6 +306,8 @@ export function useLoadedSave(
   if (opened.key !== key) {
     setOpened(openRequests(key));
   }
+
+  useOpenEditor(key);
 
   useEffect(() => {
     if (key && savedAt) {

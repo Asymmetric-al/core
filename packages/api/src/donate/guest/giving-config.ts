@@ -1,7 +1,11 @@
-import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 import { cardFeeOf } from "./card-fee";
+import type {
+  CommandAnswer,
+  CommandCall,
+  SignedInGiftCommand,
+} from "./command-call";
 import { fundTermsOf } from "./fund-terms";
 import type { CheckoutTerms } from "./fund-terms";
 import type { CardFee } from "../fee-policy";
@@ -10,18 +14,12 @@ export type GivingConfigCommand =
   | "checkout_giving_config"
   | "checkout_shown_terms"
   | "checkout_card_fee"
-  | "signed_in_gift_for_fund"
-  | "signed_in_gift_for_worker"
+  | SignedInGiftCommand
   | "signed_in_giver_starts_unnamed";
 
 export type GivingConfigRpc = (
-  fn: GivingConfigCommand,
-  args: JsonObject,
-  signal?: AbortSignal,
-) => Promise<{
-  data: unknown;
-  error: { code?: string; message: string } | null;
-}>;
+  ...call: CommandCall<GivingConfigCommand, [signal?: AbortSignal]>
+) => CommandAnswer<{ code?: string; message: string }>;
 
 export type GivingReadDeps = {
   enabled: () => boolean;

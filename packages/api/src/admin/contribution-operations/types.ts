@@ -136,9 +136,21 @@ export function correctionStatusForProviderOutcome(
   return "applied";
 }
 
+export const CONTRIBUTION_REFERENCE_KINDS = [
+  "posted_gift",
+  "correction",
+  "receipt_request",
+] as const;
+
+export interface ContributionActionReference {
+  kind: (typeof CONTRIBUTION_REFERENCE_KINDS)[number];
+  id: string;
+}
+
 export interface ContributionActionResult<TContribution = unknown> {
   receiptRequest?: { state: string | null; factsVersion: number | null };
   canonicalContribution: TContribution;
+  reference?: ContributionActionReference;
   auditEventId: string;
   correctionId?: string | null;
   /** Pending correction request id when approval policy gated the action. */
@@ -180,41 +192,65 @@ const requestFields = {
   giftChanged: z.boolean().optional(),
 };
 
-export const postedChangeViewSchema = z.discriminatedUnion("action", [
-  z.object({
-    ...requestFields,
-    action: z.literal("amount_correction"),
-    proposal: z.strictObject({ amountCents: cents }),
+const postedChangeProposals = {
+  amount_correction: z.strictObject({ amountCents: cents }),
+  refund: z.strictObject({
+    amountCents: cents,
+    lines: z.record(z.guid(), cents).optional(),
   }),
-  z.object({
-    ...requestFields,
-    action: z.literal("refund"),
-    proposal: z.strictObject({
-      amountCents: cents,
-      lines: z.record(z.guid(), cents).optional(),
-    }),
+  fund_correction: z.strictObject({
+    fundId: z.string().min(1),
+    lineId: allocation,
   }),
-  z.object({
-    ...requestFields,
-    action: z.literal("fund_correction"),
-    proposal: z.strictObject({ fundId: z.string().min(1), lineId: allocation }),
+  designation_correction: z.strictObject({
+    designation: z.string(),
+    lineId: allocation,
   }),
-  z.object({
-    ...requestFields,
-    action: z.literal("designation_correction"),
-    proposal: z.strictObject({ designation: z.string(), lineId: allocation }),
-  }),
-  z.object({
-    ...requestFields,
-    action: z.literal("anonymity_correction"),
-    proposal: z.strictObject({ anonymous: z.boolean() }),
-  }),
-  z.object({
-    ...requestFields,
-    action: z.literal("imported_void"),
-    proposal: z.strictObject({}),
-  }),
-]);
+  anonymity_correction: z.strictObject({ anonymous: z.boolean() }),
+  imported_void: z.strictObject({}),
+} satisfies Record<PostedChangeAction, z.ZodType>;
+
+type ObjectBuilder = typeof z.strictObject;
+
+function changeVariant<
+  Action extends PostedChangeAction,
+  Fields extends Record<string, z.ZodType>,
+>(build: ObjectBuilder, action: Action, fields: Fields) {
+  return build({
+    ...fields,
+    action: z.literal(action),
+    proposal: postedChangeProposals[action],
+  });
+}
+
+function postedChangeUnion<Fields extends Record<string, z.ZodType>>(
+  build: ObjectBuilder,
+  fields: Fields,
+) {
+  return z.discriminatedUnion("action", [
+    changeVariant(build, "amount_correction", fields),
+    changeVariant(build, "refund", fields),
+    changeVariant(build, "fund_correction", fields),
+    changeVariant(build, "designation_correction", fields),
+    changeVariant(build, "anonymity_correction", fields),
+    changeVariant(build, "imported_void", fields),
+  ]);
+}
+
+export function postedChangeCommand<Fields extends Record<string, z.ZodType>>(
+  fields: Fields,
+) {
+  return postedChangeUnion(z.strictObject, fields);
+}
+
+export const postedChangeViewSchema = postedChangeUnion(
+  z.object,
+  requestFields,
+);
+
+const postedChangeSchema = postedChangeCommand({});
+
+export type PostedChange = z.infer<typeof postedChangeSchema>;
 
 export type PostedChangeView = z.infer<typeof postedChangeViewSchema>;
 

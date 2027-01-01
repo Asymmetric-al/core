@@ -90,6 +90,28 @@ export const tenantScopedAccess: Access = ({ req }) => {
   return actor ? { tenant: { equals: actor.tenantId } } : false;
 };
 
+function belongsToWebsite(slug: string) {
+  return ["pages", "navigation", "forms", "page-orders"].includes(slug);
+}
+
+const websiteAccess: Access = ({ req }) => {
+  const actor = readEditingActor(req);
+
+  if (!actor) {
+    return false;
+  }
+
+  const tenant = { tenant: { equals: actor.tenantId } };
+
+  if (actor.siteId === null) {
+    return { and: [tenant, { site: { exists: false } }] };
+  }
+
+  return actor.siteId === undefined
+    ? tenant
+    : { and: [tenant, { site: { equals: actor.siteId } }] };
+};
+
 const actorMayCreate: Access = ({ req }) => readEditingActor(req) !== null;
 const nobody: Access = () => false;
 
@@ -138,6 +160,22 @@ export const keepTenant: CollectionBeforeValidateHook<TenantDocument> = ({
         refuse(req, collection.slug, [
           { path: "tenant", message: FOREIGN_TENANT },
         ]);
+      }
+
+      if (belongsToWebsite(collection.slug) && actor.siteId !== undefined) {
+        if (
+          actor.siteId === null ||
+          (data.site !== undefined && idOf(data.site) !== actor.siteId)
+        ) {
+          refuse(req, collection.slug, [
+            {
+              path: "site",
+              message: "Choose the website for this document in Web Studio.",
+            },
+          ]);
+        }
+
+        return { ...data, tenant: actor.tenantId, site: actor.siteId };
       }
 
       return { ...data, tenant: actor.tenantId };
@@ -394,6 +432,11 @@ export function tenantScoped(
   options: TenantScopedOptions,
 ): CollectionConfig {
   const docKind = liveHeadDocKind(config.slug);
+
+  const access = belongsToWebsite(config.slug)
+    ? websiteAccess
+    : tenantScopedAccess;
+
   const hasLiveHeadGuard = docKind !== null;
 
   const staleSaveGuard = isSaveCheckedCollection(config.slug)
@@ -413,10 +456,10 @@ export function tenantScoped(
     ...config,
     access: {
       ...config.access,
-      read: tenantScopedAccess,
+      read: access,
       create: options.actorCreate ? actorMayCreate : nobody,
-      update: options.actorUpdate ? tenantScopedAccess : nobody,
-      delete: options.actorDelete ? tenantScopedAccess : nobody,
+      update: options.actorUpdate ? access : nobody,
+      delete: options.actorDelete ? access : nobody,
     },
     hooks: {
       ...config.hooks,

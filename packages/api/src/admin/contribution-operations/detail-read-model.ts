@@ -20,10 +20,7 @@ import {
   effectiveDesignationAllocations,
 } from "../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../contribution-shared/effective-values";
-import {
-  buildSharedContributionRowFields,
-  correctedGiftCents,
-} from "../contribution-shared/row-contract";
+import { buildSharedContributionRowFields } from "../contribution-shared/row-contract";
 import type {
   SharedContributionCorrectionState,
   SharedContributionGiverInput,
@@ -135,7 +132,7 @@ export interface ContributionDetailInput {
   allocations?: DesignationAllocationInput[];
   postedLines?: LineBasedGiftLine[];
   postedCorrectionState?: SharedContributionCorrectionState;
-  postedCorrectionCents?: number;
+  postedCorrectionCents?: number | null;
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
@@ -337,16 +334,15 @@ function phoneNumbersFromDonor(
 
 function donorVisibleStatus(
   status: string | null,
-  refundAmount: number,
-  amount: number,
+  refundState: SharedContributionRowFields["refundState"],
 ) {
   const normalized = status?.toLowerCase() ?? "";
 
-  if (refundAmount > 0 && refundAmount < amount) {
+  if (refundState === "partial_refund") {
     return "Partially Refunded" as const;
   }
 
-  if (normalized === "refunded" || (amount > 0 && refundAmount >= amount)) {
+  if (normalized === "refunded" || refundState === "refunded") {
     return "Refunded" as const;
   }
 
@@ -794,11 +790,7 @@ export function buildContributionDetail(
     tasks: [],
     batches: [],
     donorVisible: {
-      status: donorVisibleStatus(
-        effective.paymentStatus,
-        donation.refundAmount,
-        correctedGiftCents(refundBasis),
-      ),
+      status: donorVisibleStatus(effective.paymentStatus, shared.refundState),
       historyUpdatedImmediately: true,
       amount: effective.amountCents,
       currency,

@@ -405,6 +405,7 @@ const PUBLIC_EDGES = new Map([
           "withinPublicReadDeadline",
         ],
         "packages/api/src/cms/public/site.ts": ["withinPublicReadDeadline"],
+        "packages/api/src/cms/public/trail.ts": ["withinPublicReadDeadline"],
         "packages/api/src/cms/public/frames.ts": ["withinPublicReadDeadline"],
         "packages/api/src/cms/public/release.ts": [
           "admitPublicRequest",

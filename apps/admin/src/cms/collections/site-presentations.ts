@@ -5,7 +5,7 @@ import type { CollectionConfig } from "payload";
 export const SitePresentations: CollectionConfig = tenantScoped(
   {
     slug: "site-presentations",
-    labels: { singular: "Site", plural: "Sites" },
+    labels: { singular: "Website", plural: "Websites" },
     authorship: true,
     versions: false,
     admin: {

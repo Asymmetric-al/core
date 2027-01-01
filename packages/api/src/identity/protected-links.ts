@@ -1,3 +1,5 @@
+import { providerAddressOf } from "@asym/auth/login-mailbox";
+import type { MailAddress, ProviderAddress } from "@asym/auth/login-mailbox";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
 import type {
@@ -20,6 +22,19 @@ export class ProtectedLinksUnavailableError extends Error {
 }
 
 export type ProtectedSurface = "donor_account" | "staff" | "missionary";
+
+export const LINK_KINDS = [
+  "recovery",
+  "registration",
+  "invitation",
+  "account_claim",
+  "monthly_gift_proof",
+  "address_change_current",
+  "address_change_new",
+  "sign_in",
+] as const;
+
+export type LinkKind = (typeof LINK_KINDS)[number];
 
 export type LinkAnchor =
   | { readonly site: string }
@@ -114,9 +129,9 @@ export async function readDonorAccountLabel(
 export async function issueProtectedLink(link: {
   anchor: { readonly site: string } | { readonly membership: string };
   surface: ProtectedSurface;
-  kind: string;
+  kind: LinkKind;
   recipientUserId: string | null;
-  recipientEmail: string;
+  recipientEmail: MailAddress;
   selector: string;
   verifierDigest: Buffer;
   sealedCredential: Buffer;
@@ -161,7 +176,7 @@ export async function issueProtectedLink(link: {
 export async function issueRegistrationLink(link: {
   site: string;
   recipientUserId: string | null;
-  recipientEmail: string;
+  recipientEmail: MailAddress;
   selector: string;
   verifierDigest: Buffer;
   sealedCredential: Buffer;
@@ -224,9 +239,10 @@ export async function issueSignIn(link: {
   return { host, expiresAt };
 }
 
-export type SignInProof =
-  | { readonly verifierDigest: Buffer }
-  | { readonly codeDigest: Buffer };
+export type SignInProof = {
+  readonly kind: "link" | "code";
+  readonly digest: Buffer;
+};
 
 export type SignInRedemption =
   | { status: "ready" | "redeemed"; email: string }
@@ -239,13 +255,13 @@ export async function redeemSignIn(link: {
   proof: SignInProof;
   landingDigest: Buffer | null;
 }): Promise<SignInRedemption> {
+  const { kind, digest } = link.proof;
+
   const answer = await answerOf("redeem_sign_in", {
     p_expected_tenant_id: link.tenantId,
     p_selector: link.selector,
-    p_verifier_digest:
-      "verifierDigest" in link.proof ? bytea(link.proof.verifierDigest) : null,
-    p_code_digest:
-      "codeDigest" in link.proof ? bytea(link.proof.codeDigest) : null,
+    p_verifier_digest: kind === "link" ? bytea(digest) : null,
+    p_code_digest: kind === "code" ? bytea(digest) : null,
     p_landing_digest: link.landingDigest ? bytea(link.landingDigest) : null,
   });
 
@@ -348,7 +364,7 @@ export async function resetUnconfirmedLogin(
 export async function issueInvitationLink(link: {
   surface: ProtectedSurface;
   recipientUserId: string | null;
-  recipientEmail: string;
+  recipientEmail: MailAddress;
   invitationSelector: string;
   selector: string;
   verifierDigest: Buffer;
@@ -1036,11 +1052,14 @@ function oneRow(data: readonly JsonObject[]): JsonObject | null {
 const canonicalId = (value: Json | undefined): string | null =>
   isString(value) && CANONICAL_ID.test(value) ? value : null;
 
+const loginAddress = (value: Json | undefined): ProviderAddress | null =>
+  providerAddressOf({ email: text(value) ?? "" });
+
 export async function readLoginAddress(
   tenantId: string,
-  mailbox: string,
-): Promise<string> {
-  const address = text(
+  mailbox: MailAddress,
+): Promise<ProviderAddress> {
+  const address = loginAddress(
     await callLinks("login_address_at", {
       p_tenant_id: tenantId,
       p_mailbox: mailbox,
@@ -1055,18 +1074,18 @@ export async function readLoginAddress(
 }
 
 export type LoginAnchor =
-  | { readonly site: string }
-  | { readonly signInLink: string };
+  | { readonly kind: "site"; readonly siteId: string }
+  | { readonly kind: "sign_in_link"; readonly selector: string };
 
 export async function reserveDonorLogin(
   anchor: LoginAnchor,
-  mailbox: string,
-): Promise<string | null> {
+  mailbox: MailAddress,
+): Promise<ProviderAddress | null> {
   const row = oneRow(
     await callLinks("reserve_donor_login", {
       p_mailbox: mailbox,
-      p_site_id: "site" in anchor ? anchor.site : null,
-      p_link_selector: "signInLink" in anchor ? anchor.signInLink : null,
+      p_site_id: anchor.kind === "site" ? anchor.siteId : null,
+      p_link_selector: anchor.kind === "sign_in_link" ? anchor.selector : null,
     }),
   );
 
@@ -1074,7 +1093,7 @@ export async function reserveDonorLogin(
     return null;
   }
 
-  const address = text(row.login_address);
+  const address = loginAddress(row.login_address);
 
   if (!address) {
     throw new ProtectedLinksUnavailableError();

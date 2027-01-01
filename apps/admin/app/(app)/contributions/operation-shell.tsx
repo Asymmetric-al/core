@@ -102,6 +102,7 @@ import type {
   OperationFieldValues,
 } from "@asym/api/admin/contribution-operations/catalog";
 import type {
+  ContributionActionReference,
   ContributionActionResult,
   ContributionActionType,
   ContributionProviderOutcome,
@@ -243,7 +244,7 @@ type OperationResultTone = "success" | "pending" | "warning" | "failure";
 interface OperationResultPresentation {
   headline: string;
   tone: OperationResultTone;
-  confirmation?: OperationCopy & { referenceLabel: string };
+  confirmation?: OperationCopy;
 }
 
 function resolveResultPresentation(
@@ -261,7 +262,6 @@ function resolveResultPresentation(
       ? {
           title: "Receipt request",
           description: "Check the gift for the latest delivery status.",
-          referenceLabel: "Receipt request ID",
         }
       : undefined;
 
@@ -350,7 +350,6 @@ function resolveResultPresentation(
       confirmation: {
         title: "Gift approval",
         description: "Posted gifts count toward giving totals.",
-        referenceLabel: "Posted gift ID",
       },
     };
   }
@@ -433,18 +432,46 @@ function OperationResultHeadline({
   );
 }
 
+const REFERENCE_LABELS: Record<ContributionActionReference["kind"], string> = {
+  posted_gift: "Posted gift ID",
+  correction: "Correction ID",
+  receipt_request: "Receipt request ID",
+};
+
+const REFERENCE_KIND_BY_ACTION: Partial<
+  Record<ContributionActionType, ContributionActionReference["kind"]>
+> = {
+  approve_staged_gift: "posted_gift",
+  donor_relink: "correction",
+  resend_receipt: "receipt_request",
+};
+
+function resultReference(
+  result: ContributionActionResult,
+  actionType: ContributionActionType,
+): { label: string; id: string } | null {
+  const kind = result.reference?.kind ?? REFERENCE_KIND_BY_ACTION[actionType];
+  const id = result.reference?.id ?? result.auditEventId;
+
+  return id
+    ? { label: kind ? REFERENCE_LABELS[kind] : "Audit event", id }
+    : null;
+}
+
 function OperationResultDetails({
   result,
+  reference,
   presentation,
 }: {
   result: ContributionActionResult;
+  reference: ReturnType<typeof resultReference>;
   presentation: OperationResultPresentation;
 }) {
   const { providerOutcome } = result;
-  const { tone, confirmation } = presentation;
+  const { tone } = presentation;
 
   const providerReference =
-    confirmation && providerOutcome?.referenceId === result.auditEventId
+    reference && providerOutcome?.referenceId === reference.id
       ? null
       : providerOutcome?.referenceId;
 
@@ -476,9 +503,9 @@ function OperationResultDetails({
           Boolean(result.receiptOutcome.reason)) && (
           <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
         )}
-      {result.auditEventId && (
+      {reference && (
         <li>
-          {confirmation?.referenceLabel ?? "Audit event"}: {result.auditEventId}
+          {reference.label}: {reference.id}
         </li>
       )}
     </ul>
@@ -516,6 +543,7 @@ function OperationResultActions({
  */
 function OperationResultPanel({
   result,
+  actionType,
   presentation,
   donationId,
   refreshFailed,
@@ -523,6 +551,7 @@ function OperationResultPanel({
   onClose,
 }: {
   result: ContributionActionResult;
+  actionType: ContributionActionType;
   presentation: OperationResultPresentation;
   donationId: string | null;
   refreshFailed: boolean;
@@ -549,7 +578,11 @@ function OperationResultPanel({
           </AlertDescription>
         </Alert>
       )}
-      <OperationResultDetails result={result} presentation={presentation} />
+      <OperationResultDetails
+        result={result}
+        reference={resultReference(result, actionType)}
+        presentation={presentation}
+      />
       <OperationResultActions
         onOpenFullDetail={onOpenFullDetail}
         donationId={donationId}
@@ -2593,6 +2626,7 @@ function ContributionOperationDialog({
           {phase.name === "success" && presentation && (
             <OperationResultPanel
               result={phase.result}
+              actionType={operation.actionType}
               presentation={presentation}
               donationId={donationId}
               refreshFailed={phase.refreshFailed}

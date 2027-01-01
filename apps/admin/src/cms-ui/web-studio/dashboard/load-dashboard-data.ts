@@ -6,6 +6,8 @@ import {
 import { z } from "zod";
 
 import { isPlainObject, isString } from "../../../../lib/value-guards";
+import { readEditingActor } from "../../../cms/access/tenant-context";
+import { actorCount, actorFindResult } from "../../../cms/ports/actor-port";
 import { payloadFieldValueSchema } from "../../../cms/ports/payload-doc-schema";
 import { openCoreSession } from "../../../cms/tenancy/core-session";
 import {
@@ -99,7 +101,10 @@ type PagePublications = {
   withdrawn: readonly string[] | null;
 };
 
-type Session = ReturnType<typeof openCoreSession>;
+type Website = {
+  siteId: string;
+  opened: ReturnType<typeof openCoreSession>;
+};
 
 function hasDrafts(
   payload: LoadArgs["payload"],
@@ -147,16 +152,24 @@ function documentTitle(doc: DashboardDoc, field: string): string {
 
 async function readPagePublications(
   payload: LoadArgs["payload"],
-  opened: Session,
+  website: Website | null,
 ): Promise<PagePublications> {
+  if (!website) {
+    return { live: new Map(), withdrawn: [] };
+  }
+
   try {
-    const session = await opened;
+    const session = await website.opened;
 
     if (!session) {
       throw new Error("There is no Core session.");
     }
 
-    const input = { tenantId: session.tenantId, locale: "en" };
+    const input = {
+      tenantId: session.tenantId,
+      siteId: website.siteId,
+      locale: "en",
+    };
 
     const [live, withdrawn] = await Promise.all([
       readLivePageVisibility(session.client, input),
@@ -201,12 +214,7 @@ async function countEditorsOnlyPages(
   }
 
   return await countOrNull(payload, "editors-only page count", () =>
-    payload.count({
-      collection: "pages",
-      overrideAccess: false,
-      req,
-      where: { id: { not_in: published } },
-    }),
+    actorCount(req, "pages", { id: { not_in: published } }),
   );
 }
 
@@ -248,13 +256,12 @@ async function loadPagesToCheck(
     const titleField =
       payload.collections.pages?.config?.admin?.useAsTitle ?? "id";
 
-    const result = await payload.find({
+    const result = await actorFindResult(req, {
       collection: "pages",
       depth: 0,
       draft: true,
       limit: PAGES_TO_CHECK_LIMIT,
-      overrideAccess: false,
-      req,
+      pagination: true,
       sort: "-updatedAt",
       where: { id: { in: [...toCheck.keys()] } },
     });
@@ -286,15 +293,22 @@ async function loadPagesToCheck(
 
 async function loadTakenDown(
   { payload, req }: LoadArgs,
-  opened: Session,
+  website: Website | null,
   publications: Promise<PagePublications>,
 ): Promise<WebStudioTakenDown> {
+  if (!website) {
+    return { items: [], more: 0, failed: false };
+  }
+
   try {
-    const session = await opened;
+    const session = await website.opened;
 
     const documents =
       session &&
-      (await readSafetyWithdrawals(session.client, { locale: "en" }));
+      (await readSafetyWithdrawals(session.client, {
+        siteId: website.siteId,
+        locale: "en",
+      }));
 
     if (!documents) {
       throw new Error("Core did not answer which pages were taken down.");
@@ -315,13 +329,11 @@ async function loadTakenDown(
         const titleField =
           payload.collections[slug]?.config?.admin?.useAsTitle ?? "id";
 
-        const result = await payload.find({
+        const result = await actorFindResult(req, {
           collection: slug,
           depth: 0,
           draft: hasDrafts(payload, slug),
-          overrideAccess: false,
           pagination: false,
-          req,
           select: { [titleField]: true },
           where: { id: { in: ids } },
         });
@@ -390,14 +402,12 @@ async function loadRecent({
         payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id";
 
       try {
-        const result = await payload.find({
+        const result = await actorFindResult(req, {
           collection: collection.slug,
           depth: 0,
           draft: hasDrafts(payload, collection.slug),
           limit: RECENT_LIMIT,
-          overrideAccess: false,
           pagination: false,
-          req,
           sort: "-updatedAt",
         });
 
@@ -447,8 +457,9 @@ export async function loadWebStudioDashboardData(
   args: LoadArgs,
 ): Promise<WebStudioDashboardData> {
   const { payload, req, open = openCoreSession } = args;
-  const session = open(req);
-  const publications = readPagePublications(payload, session);
+  const siteId = readEditingActor(req)?.siteId;
+  const website = siteId ? { siteId, opened: open(req) } : null;
+  const publications = readPagePublications(payload, website);
 
   const [groups, recent, pagesToCheck, takenDown] = await Promise.all([
     Promise.all(
@@ -462,12 +473,7 @@ export async function loadWebStudioDashboardData(
             const totalCount = countOrNull(
               payload,
               `${collection.slug} count`,
-              () =>
-                payload.count({
-                  collection: collection.slug,
-                  overrideAccess: false,
-                  req,
-                }),
+              () => actorCount(req, collection.slug),
             );
 
             const [total, editorsOnly] = await Promise.all([
@@ -493,7 +499,7 @@ export async function loadWebStudioDashboardData(
     ),
     loadRecent({ payload, req }),
     loadPagesToCheck(args, publications),
-    loadTakenDown(args, session, publications),
+    loadTakenDown(args, website, publications),
   ]);
 
   return {

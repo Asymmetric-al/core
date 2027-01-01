@@ -46,10 +46,19 @@ import {
 import { ensurePrincipalLink } from "../ports/service-port";
 import type { PrincipalLinkRow } from "../ports/service-port";
 import { CANONICAL_UUID } from "../tenancy/reference-guard";
+import { rememberVerifiedWebsite } from "../sites-endpoint";
+import { chooseStudioWebsite } from "../studio-websites";
+import {
+  readAssignmentWebsites,
+  readServerWebsites,
+} from "../website-directory";
+import type { StudioDirectory } from "../website-directory";
 import { readWebStudioTenantCookie } from "../web-studio-tenant-cookie";
 import {
   markWebStudioRefusal,
   markWebStudioUnavailable,
+  markStudioWebsitesUnavailable,
+  WEB_STUDIO_CLAIM_SITE_HEADER,
 } from "./web-studio-refusal";
 import type { WebStudioRefusal } from "./web-studio-refusal";
 
@@ -72,6 +81,7 @@ type CmsAuthUser = PrincipalLinkRow & {
   staffRole: StaffSubrole | null;
   isTenantAdmin: boolean;
   canPublish: boolean;
+  siteId: string | null;
 };
 
 type SupabaseCookieClientOptions = ReturnType<
@@ -87,6 +97,7 @@ function createDefaultSupabaseClient(
 }
 
 export type SupabaseStrategyDependencies = {
+  readWebsites?: StudioDirectory;
   createSupabaseClient?: typeof createDefaultSupabaseClient;
   readWebStudioCookie?: (value: string | null) => Promise<WebStudioCookieState>;
 };
@@ -136,12 +147,14 @@ async function signInPrincipal({
   userId,
   email,
   assignment,
+  siteId,
   strategy,
 }: {
   payload: PayloadAuthStore;
   userId: string;
   email: string | null;
   assignment: ActiveAssignment;
+  siteId: string | null;
   strategy: string;
 }): Promise<AuthenticationOutcome> {
   if (!CANONICAL_UUID.test(userId)) {
@@ -154,6 +167,7 @@ async function signInPrincipal({
     user: {
       ...row,
       _strategy: strategy,
+      siteId,
       collection: PRINCIPAL_LINKS_SLUG,
       tenantId: assignment.tenantId,
       assignmentId: assignment.assignmentId,
@@ -225,6 +239,28 @@ function isFromCurrentDocument(
   );
 }
 
+function websiteMatchesDocument(
+  headers: Headers,
+  request: CallerRequest | null,
+  siteId: string | undefined,
+): boolean {
+  if (!request) {
+    return true;
+  }
+
+  const claimed = headers.get(WEB_STUDIO_CLAIM_SITE_HEADER);
+
+  if (
+    !headers.has(TENANT_HEADER) &&
+    !headers.has(ASSIGNMENT_HEADER) &&
+    claimed === null
+  ) {
+    return true;
+  }
+
+  return claimed === (siteId ?? null);
+}
+
 type AuthenticationOutcome =
   | { user: CmsAuthUser }
   | { user: null; refusal: WebStudioRefusal | null };
@@ -242,6 +278,7 @@ export type WebStudioCaller =
       userId: string;
       email: string | null;
       assignment: ActiveAssignment;
+      siteId?: string;
       strategy: string;
       generation: NameGenerationState;
     }
@@ -337,11 +374,23 @@ async function decideE2EBypass({
     return refuse("scope_mismatch");
   }
 
+  const siteId =
+    cookie.kind === "selected" ? cookie.selection.siteId : undefined;
+
+  if (
+    siteId !== undefined &&
+    headers.has(WEB_STUDIO_CLAIM_SITE_HEADER) &&
+    !websiteMatchesDocument(headers, request, siteId)
+  ) {
+    return refuse("site_mismatch");
+  }
+
   return {
     kind: "allow",
     userId: e2eSession.userId,
     email: `${e2eSession.userId}@e2e.asym.local`,
     assignment,
+    ...(siteId === undefined ? undefined : { siteId }),
     strategy: `${PRINCIPAL_LINKS_SLUG}-${STRATEGY_NAME}-e2e`,
     generation,
   };
@@ -482,11 +531,23 @@ export function createWebStudioCallerResolver(
       return refuse("scope_mismatch");
     }
 
+    const siteId =
+      cookie.kind === "selected" ? cookie.selection.siteId : undefined;
+
+    if (
+      siteId !== undefined &&
+      headers.has(WEB_STUDIO_CLAIM_SITE_HEADER) &&
+      !websiteMatchesDocument(headers, request, siteId)
+    ) {
+      return refuse("site_mismatch");
+    }
+
     return {
       kind: "allow",
       userId: supabaseUser.id,
       email: supabaseUser.email ?? null,
       assignment,
+      ...(siteId === undefined ? undefined : { siteId }),
       strategy: `${PRINCIPAL_LINKS_SLUG}-${STRATEGY_NAME}`,
       generation,
     };
@@ -510,20 +571,65 @@ export function createSupabaseAuthStrategy(
       isGraphQL,
     });
 
-    const outcome =
-      caller.kind === "allow"
-        ? await signInPrincipal({
-            payload,
-            userId: caller.userId,
-            email: caller.email,
-            assignment: caller.assignment,
-            strategy: caller.strategy,
-          })
-        : refused(caller.kind === "refuse" ? caller.refusal : null);
-
     if (caller.kind === "unavailable") {
       markWebStudioUnavailable(req);
-    } else if (outcome.user === null && outcome.refusal) {
+
+      return { user: null };
+    }
+
+    if (caller.kind !== "allow") {
+      if (caller.refusal) {
+        markWebStudioRefusal(req, caller.refusal);
+      }
+
+      return { user: null };
+    }
+
+    const readWebsites =
+      dependencies.readWebsites ??
+      (req
+        ? (row: ActiveAssignment) =>
+            readAssignmentWebsites(row, payload, headers)
+        : readServerWebsites);
+
+    const websites = await readWebsites(caller.assignment);
+    const choice = chooseStudioWebsite(websites, caller.siteId);
+
+    if (choice.kind === "unavailable") {
+      markStudioWebsitesUnavailable(req);
+
+      return { user: null };
+    }
+
+    const siteId = choice.kind === "selected" ? choice.website.id : undefined;
+
+    if (
+      choice.kind === "choose" ||
+      !websiteMatchesDocument(headers, req ?? null, siteId)
+    ) {
+      markWebStudioRefusal(req, "site_mismatch");
+
+      return { user: null };
+    }
+
+    const outcome = await signInPrincipal({
+      payload,
+      userId: caller.userId,
+      email: caller.email,
+      assignment: caller.assignment,
+      siteId: siteId ?? null,
+      strategy: caller.strategy,
+    });
+
+    if (req && outcome.user) {
+      rememberVerifiedWebsite(
+        req,
+        outcome.user,
+        choice.kind === "selected" ? choice.website : null,
+      );
+    }
+
+    if (outcome.user === null && outcome.refusal) {
       // Payload then refuses the anonymous operation; the afterError hook
       // turns that into the refusal's JSON answer (web-studio-refusal.ts).
       markWebStudioRefusal(req, outcome.refusal);

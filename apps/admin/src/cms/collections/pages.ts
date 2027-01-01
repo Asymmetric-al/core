@@ -115,6 +115,12 @@ export const Pages: CollectionConfig = tenantScoped(
         type: "text",
         required: true,
         index: true,
+        admin: {
+          components: {
+            Field:
+              "/src/cms-ui/web-studio/pages/document/PageAddressField.tsx#PageAddressField",
+          },
+        },
       },
       {
         name: "articleDate",

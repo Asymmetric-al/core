@@ -11,7 +11,7 @@ import {
 } from "./approval-policy-answer";
 import { onlinePaymentSchema, onlinePaymentText } from "./online-payment";
 import { donorChangeEffect } from "./posted-change-effect";
-import { POSTED_CHANGE_ACTIONS } from "./types";
+import { postedChangeCommand } from "./types";
 import type { PostedChangeAction } from "./types";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -44,10 +44,8 @@ const reviewedPolicy = policy.extend({
 const POLICY_CHANGED =
   "The approval policy changed while you were reviewing it. Nothing was saved. Read the policy again before you save.";
 
-const change = z.strictObject({
+const changeCommand = postedChangeCommand({
   giftId: z.guid(),
-  action: z.enum(POSTED_CHANGE_ACTIONS),
-  proposal: z.record(z.string(), z.unknown()),
   key: z.guid(),
   direct: z.boolean().default(false),
   execute: z.boolean().default(false),
@@ -55,6 +53,22 @@ const change = z.strictObject({
   reviewedVersion,
   ...confirmation,
 });
+
+type ChangeMode = "status" | "execute" | "request";
+
+function changeMode(flags: { direct: boolean; execute: boolean }): ChangeMode {
+  if (flags.direct) {
+    return "status";
+  }
+
+  return flags.execute ? "execute" : "request";
+}
+
+const change = changeCommand
+  .refine(({ direct, execute }) => !(direct && execute), {
+    error: "Choose either a status check or a change.",
+  })
+  .transform((body) => ({ ...body, mode: changeMode(body) }));
 
 const decision = z.strictObject({
   requestId: z.guid(),
@@ -73,11 +87,9 @@ const splitPreview = z.strictObject({
 });
 
 const effectQuestion = z.union([
-  z.strictObject({
+  postedChangeCommand({
     giftId: z.guid(),
     revision: z.int32().nonnegative(),
-    action: z.enum(POSTED_CHANGE_ACTIONS),
-    proposal: z.record(z.string(), z.unknown()),
   }),
   z.strictObject({
     giftId: z.guid(),
@@ -243,7 +255,7 @@ export function postedChangesHandler(
     try {
       const body = change.parse(await ensureJsonBody(request));
 
-      if (body.execute) {
+      if (body.mode === "execute") {
         requireChangeCapability(
           auth,
           body.action === "refund"
@@ -270,26 +282,30 @@ export function postedChangesHandler(
 
       requireChangeCapability(auth, "contributions.request_corrections");
 
-      const { data, error } = body.direct
-        ? await sessionClient.rpc("request_contribution_change", {
-            p_gift_id: body.giftId,
-            p_action: body.action,
-            p_proposal: { ...body.proposal, reviewedRevision: body.revision },
-            p_reason: body.reason,
-            p_confirmed: body.confirmed,
-            p_key: body.key,
-            p_direct: true,
-          })
-        : await sessionClient.rpc("request_reviewed_gift_change", {
-            p_gift_id: body.giftId,
-            p_command: body.key,
-            p_action: body.action,
-            p_proposal: toJsonObject(body.proposal),
-            p_revision: body.revision,
-            p_reason: body.reason,
-            p_confirmed: body.confirmed,
-            p_reviewed_version: body.reviewedVersion ?? null,
-          });
+      const { data, error } =
+        body.mode === "status"
+          ? await sessionClient.rpc("request_contribution_change", {
+              p_gift_id: body.giftId,
+              p_action: body.action,
+              p_proposal: toJsonObject({
+                ...body.proposal,
+                reviewedRevision: body.revision,
+              }),
+              p_reason: body.reason,
+              p_confirmed: body.confirmed,
+              p_key: body.key,
+              p_direct: true,
+            })
+          : await sessionClient.rpc("request_reviewed_gift_change", {
+              p_gift_id: body.giftId,
+              p_command: body.key,
+              p_action: body.action,
+              p_proposal: toJsonObject(body.proposal),
+              p_revision: body.revision,
+              p_reason: body.reason,
+              p_confirmed: body.confirmed,
+              p_reviewed_version: body.reviewedVersion ?? null,
+            });
 
       return result(data, error);
     } catch (error) {

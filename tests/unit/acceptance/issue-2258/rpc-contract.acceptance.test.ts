@@ -18,6 +18,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -668,12 +669,18 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
     expect(
       grep(String.raw`rpc\([[:space:]]*["']current_user_assignments`),
     ).toEqual([]);
+
+    const directory = "apps/admin/src/cms/website-directory.ts";
+    expect(stripTypeScriptTypes(H.read(directory))).not.toMatch(
+      /@asym\/(auth|api)\/principal|from ['"][^'"]*\/principal(\/[^'"]*)?['"]/,
+    );
     expect(
       grep(
         String.raw`@asym/(auth|api)/principal|from ['"][^'"]*/principal(/[^'"]*)?['"]`,
       ),
     ).toEqual([
       "apps/admin/src/cms/auth/supabase-strategy.ts",
+      directory,
       // The WP2a sweep (AL-2675): the sign-in callback lands a person on the
       // home of a live membership class, read through the same reader.
       "packages/api/src/auth/callback.ts",

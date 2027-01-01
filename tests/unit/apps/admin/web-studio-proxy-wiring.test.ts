@@ -86,6 +86,25 @@ describe("the admin proxy, as proxy.ts configures it", () => {
     expect(state.rpcCalls).toBe(0);
   });
 
+  it("forwards the actual bookmark query to the layout over a supplied header", async () => {
+    state.userId = USER;
+    state.rows = [staffRow("00000000-0000-4000-8000-0000000000e2", TA)];
+    const query = "?where%5Btitle%5D%5Bequals%5D=One%26Two&sort=a&sort=b";
+
+    const response = await proxy(
+      new NextRequest(
+        new URL(`/web-studio/collections/pages${query}`, ORIGIN),
+        {
+          headers: { "x-asym-web-studio-search": "?sort=other" },
+        },
+      ),
+    );
+
+    expect(
+      response.headers.get("x-middleware-request-x-asym-web-studio-search"),
+    ).toBe(query);
+  });
+
   it("sends a person in two organizations to the Web Studio chooser instead of refusing them", async () => {
     state.userId = USER;
     state.rows = [
