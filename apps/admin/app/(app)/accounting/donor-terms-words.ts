@@ -25,6 +25,9 @@ export type Draft = Partial<Pick<TermsChoices, Question>> & {
   lastDay?: string;
 };
 
+export const HIDDEN_REASON =
+  "A reason is saved. It isn’t shown here, because it could name a missionary.";
+
 export const QUESTIONS = [
   "donorRestriction",
   "supportCondition",
@@ -129,7 +132,7 @@ export const keyOf = ({
 }: Pick<DonorTermsSet, "fundId" | "termsKey">) => `${fundId}/${termsKey}`;
 
 export const nameInWords = (
-  { towardMissionaries }: DonorTermsSet,
+  { towardMissionaries }: Pick<DonorTermsSet, "towardMissionaries">,
   fund: string,
 ) => (towardMissionaries ? `${fund}: gifts toward missionaries` : fund);
 
@@ -177,6 +180,25 @@ export function coverageInWords(set: DonorTermsSet, fund: string) {
     `It sets how ${gifts} under exactly these terms go into your books: the ones that are waiting, and new ones. ${other}`,
   ];
 }
+
+export interface FormWords {
+  asked: string;
+  help: (question: Question) => string;
+  restriction: Record<TermsChoices["donorRestriction"], string>;
+  covers: readonly string[];
+  same: string;
+}
+
+export const termsFormWords = (
+  set: DonorTermsSet,
+  fund: string,
+): FormWords => ({
+  asked: askedInWords(set, fund),
+  help: (question) => helpInWords(question, set),
+  restriction: ANSWER_WORDS.donorRestriction,
+  covers: coverageInWords(set, fund),
+  same: TERMS_REFUSED.nothing_changed,
+});
 
 export function shownInWords({
   donorRestriction,
@@ -243,11 +265,11 @@ export function giftsInWords(set: DonorTermsSet) {
 export const otherGiftsInWords = (waiting: readonly WaitingGifts[]) =>
   `${counted(giftsIn(waiting), "gift", "gifts")} can’t be decided here: ${moneyIn(waiting)}`;
 
-export function stateInWords({ sets }: DonorTerms) {
-  const open = sets.filter(({ decisions }) => decisions.length === 0).length;
+export const openTerms = ({ sets }: DonorTerms) =>
+  sets.filter(({ decisions }) => decisions.length === 0).length;
 
-  return open > 0 ? `${open.toLocaleString("en-US")} to decide` : null;
-}
+export const openInWords = (count: number) =>
+  `${count.toLocaleString("en-US")} to decide`;
 
 export function reasonProblem(reason: string) {
   if (!reason) {

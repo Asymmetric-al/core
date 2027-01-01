@@ -206,7 +206,7 @@ export function Held(place: Place) {
       >
         {(item) => (
           <>
-            {openWords(item.amountCents)}, <Day on={item.date} />:{" "}
+            {openWords(item, openingList, figures)}, <Day on={item.date} />:{" "}
             {moneyWords(item.amountCents)}
             {item.reference ? ` · Reference ${item.reference}` : null}
             {item.reason ? ` · ${item.reason}` : null}

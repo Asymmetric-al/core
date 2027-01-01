@@ -104,6 +104,7 @@ const GAPS_FOUND = {
   gifts_not_released: 2,
   gifts_changed: 3,
   terms_not_decided: 4,
+  placed_gifts_not_decided: 9,
   gifts_without_terms: 5,
   shared_cost_months: 6,
   fees_not_released: 7,
@@ -186,7 +187,7 @@ const MISSING_FROM_IT = [
     "the counts",
     said(GAPS_FOUND),
     200,
-    '{"gaps":{"legalEntityId":"44444444-4444-4444-8444-444444444444","entries":1,"openingRecorded":true,"giftsNotReleased":2,"giftsChanged":3,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
+    '{"gaps":{"legalEntityId":"44444444-4444-4444-8444-444444444444","entries":1,"openingRecorded":true,"giftsNotReleased":2,"giftsChanged":3,"termsNotDecided":4,"placedGiftsNotDecided":9,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
   ],
   ...(
     [
@@ -265,6 +266,7 @@ describe("the answers of the two report reads", () => {
     const {
       fees_not_released: _fees,
       payouts_not_released: _payouts,
+      placed_gifts_not_decided: _placed,
       ...first
     } = GAPS_FOUND;
 
@@ -277,6 +279,12 @@ describe("the answers of the two report reads", () => {
     expect(reportGapsRow.parse(payouts)).toMatchObject({
       payoutsNotReleased: 0,
     });
+    expect(reportGapsRow.parse(payouts)).not.toHaveProperty(
+      "placedGiftsNotDecided",
+    );
+    expect(
+      reportGapsRow.safeParse({ ...fees, placed_gifts_not_decided: 0 }).success,
+    ).toBe(false);
     expect(
       reportGapsRow.safeParse({ ...first, payouts_not_released: 1 }).success,
     ).toBe(false);

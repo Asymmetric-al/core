@@ -12,6 +12,7 @@ import {
 
 import {
   INTENTS,
+  TERMS_OWNER,
   copyWithTermsOwner,
 } from "../issue-1041/accounting-effects-harness";
 import { listOf, release } from "../issue-1041/accounting-release-harness";
@@ -558,7 +559,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
     describe("the migration", () => {
       const stack = filesFrom(PAYOUTS_MIGRATION);
-      const up = stack.map(sqlOf).join("\n");
+      const up = [...stack.map(sqlOf), TERMS_OWNER].join("\n");
       const down = undoing(stack).map(sqlOf).join("\n");
 
       it("goes back and forward while the books hold nothing", async () => {

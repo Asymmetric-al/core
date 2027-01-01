@@ -195,6 +195,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/releases/costs/review`                  | Node.js (no `runtime` segment export) | Caller-session read of processing fees to release (`withOperation`)         |
 | admin      | `/api/admin/accounting/releases/payouts`                       | Node.js (no `runtime` segment export) | Caller-session release payouts to the books (`withOperation`)               |
 | admin      | `/api/admin/accounting/releases/payouts/review`                | Node.js (no `runtime` segment export) | Caller-session review payouts for release (`withOperation`)                 |
+| admin      | `/api/admin/accounting/terms/placed`                           | Node.js (no `runtime` segment export) | Caller-session read and decide staff-placed gifts (`withOperation`)         |
+| admin      | `/api/admin/accounting/releases/payouts/by-hand`               | Node.js (no `runtime` segment export) | Caller-session settle or take back a manual payout (`withOperation`)        |
+| admin      | `/api/admin/accounting/releases/payouts/by-hand/preview`       | Node.js (no `runtime` segment export) | Caller-session preview a manual payout (`withOperation`)                    |
+| admin      | `/api/admin/accounting/processor-money`                        | Node.js (no `runtime` segment export) | Caller-session compare processor and book balances (`withOperation`)        |
 | admin      | `/api/admin/accounting/reconciliation/evidence`                | Node.js (no `runtime` segment export) | Caller-session changed bank rows, read and accept (`withOperation`)         |
 | admin      | `/api/admin/accounting/close`                                  | Node.js (no `runtime` segment export) | Caller-session final close of a month, read and close (`withOperation`)     |
 | admin      | `/api/admin/accounting/payout-destinations`                    | Node.js (no `runtime` segment export) | Caller-session read and link payout destinations (`withOperation`)          |

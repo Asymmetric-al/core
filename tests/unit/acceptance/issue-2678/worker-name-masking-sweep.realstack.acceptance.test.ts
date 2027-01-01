@@ -1194,8 +1194,14 @@ const SERVES_NO_WORKER_NAME = {
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
     "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, to be decided with FR-124)",
+  "tenant_guard.preview_settled_payout(uuid,uuid,jsonb)":
+    "one step of a payout by date, amount and id, the shares a person gave it, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-3702)",
+  "tenant_guard.settle_payout(uuid,uuid,jsonb,text,text,uuid,uuid)":
+    "the id and number of the release, and codes for why a payout isn't booked (AL-3702)",
+  "tenant_guard.read_processor_money(uuid,uuid)":
+    "sums of what the books hold at the payment processor beside its own totals, counts by reason, and the names of funds that have no worker; a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_payout(uuid,uuid,text,text,integer)":
-    "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), and a bank's own words about payments of about the same amount; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
+    "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), a bank's own words about payments of about the same amount, and the dates of its entries in the books; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
   "tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)":
@@ -1303,6 +1309,8 @@ const SERVES_NO_WORKER_NAME = {
     "an id",
   "tenant_guard.record_reimbursement_payment(uuid,text,uuid,jsonb,bigint,date,text,uuid,uuid)":
     "an id and an amount",
+  "tenant_guard.read_accounting_placed_gifts(uuid,uuid,uuid,boolean,integer)":
+    "organization funds' names and words, and the login name of the staff member who changed a split or decided; for a gift toward a missionary it leaves out the fund's name, the words and the reason, which issue-3702/placed-gifts-page.realstack covers",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.set_missionary_gift_statement(uuid,uuid,text,integer,text)":

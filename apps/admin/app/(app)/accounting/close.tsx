@@ -26,12 +26,14 @@ import {
   openBanks,
   placeFor,
   pointsLeft,
+  reasonHint,
   stillOpen,
   yearEndWords,
 } from "./close-words";
 import { Day, useDayName, useMonthName } from "./moment";
 import { ReadingFailed } from "./reading-failed";
 import { SECTIONS } from "./section-ids";
+import { payoutsHref } from "./settlements/payout-address";
 import { TextField } from "./text-field";
 import { useClose } from "./use-close";
 
@@ -71,10 +73,26 @@ function PlaceLink({ finding }: { finding: CloseFinding }) {
   ) : null;
 }
 
-function Item({ code, item }: { code: CloseCode; item: CloseItem }) {
+function Item({
+  code,
+  item,
+  legalEntityId,
+}: {
+  code: CloseCode;
+  item: CloseItem;
+  legalEntityId: string;
+}) {
   const month = useMonthName();
   const { date, rest } = itemWords(code, item);
   const when = item.kind === "period" ? month(item.id) : null;
+
+  const payoutLink =
+    code === "payouts" &&
+    item.kind === "payout" &&
+    item.state === "by_hand_differs" &&
+    item.id !== ""
+      ? item.id
+      : null;
 
   return (
     <li className="wrap-anywhere">
@@ -85,11 +103,29 @@ function Item({ code, item }: { code: CloseCode; item: CloseItem }) {
           {part}
         </span>
       ))}
+      {payoutLink === null ? null : (
+        <>
+          {" · "}
+          <Link
+            href={payoutsHref({ entity: legalEntityId, payout: payoutLink })}
+            className={LINK}
+          >
+            See this payout
+            <span className="sr-only">: {payoutLink}</span>
+          </Link>
+        </>
+      )}
     </li>
   );
 }
 
-function Items({ finding: { code, found, items } }: { finding: CloseFinding }) {
+function Items({
+  finding: { code, found, items },
+  legalEntityId,
+}: {
+  finding: CloseFinding;
+  legalEntityId: string;
+}) {
   const shown = items.filter((item) => {
     const { date, rest } = itemWords(code, item);
 
@@ -105,6 +141,7 @@ function Items({ finding: { code, found, items } }: { finding: CloseFinding }) {
           key={`${item.kind}-${item.id}-${item.ordinal}-${item.what}`}
           code={code}
           item={item}
+          legalEntityId={legalEntityId}
         />
       ))}
       {more > 0 ? <li>And {more.toLocaleString("en-US")} more</li> : null}
@@ -120,6 +157,7 @@ const bankChange = {
 
 function Banks({ close }: { close: AccountingClose }) {
   const dayName = useDayName();
+  const monthName = useMonthName();
   const open = openBanks(close);
   const { yearEndExceptionCents: allowed, mayAcceptExceptions } = close;
 
@@ -140,7 +178,7 @@ function Banks({ close }: { close: AccountingClose }) {
       <ul className="flex list-disc flex-col gap-0.5 pl-5 text-muted-foreground">
         {open.map((bank) => (
           <li key={bank.accountId} className="wrap-anywhere tabular-nums">
-            {bankName(bank)}: {bankWords(bank, { dayName })}
+            {bankName(bank)}: {bankWords(bank, { dayName, monthName })}
             {bank.changes.length > 0 ? (
               <ul
                 aria-label={`Bank rows for ${bankName(bank)}`}
@@ -158,7 +196,7 @@ function Banks({ close }: { close: AccountingClose }) {
           </li>
         ))}
       </ul>
-      {close.closesYear ? <p>{yearEndWords(allowed)}</p> : null}
+      {close.closesYear ? <p>{yearEndWords(allowed, open)}</p> : null}
       {wayOut() ? <p>{wayOut()}</p> : null}
     </>
   );
@@ -208,9 +246,15 @@ function Findings({ close }: { close: AccountingClose }) {
               {isAboutBanks(finding.code) ? (
                 <Banks close={close} />
               ) : (
-                <Items finding={finding} />
+                <Items finding={finding} legalEntityId={close.legalEntityId} />
               )}
-              <p>
+              <p className="flex flex-wrap gap-x-4 gap-y-1">
+                {finding.code === "payouts" &&
+                finding.items.some(
+                  ({ state }) => state === "by_hand_differs",
+                ) ? (
+                  <FieldLink id={SECTIONS.entries} message="Go to Entries" />
+                ) : null}
                 <PlaceLink finding={finding} />
               </p>
             </li>
@@ -276,6 +320,7 @@ function ConfirmForm({
   const id = useId();
   const month = useMonthName()(close.periodStart);
   const dayName = useDayName();
+  const monthName = useMonthName();
 
   const [cards, setCards] = useState<readonly string[]>(() =>
     close.liabilities
@@ -382,7 +427,12 @@ function ConfirmForm({
                 key={fieldId}
                 id={fieldId}
                 label={`Why do you accept ${bankName(bank)} as it is?`}
-                description={bankWords(bank, { dayName })}
+                description={[
+                  bankWords(bank, { dayName, monthName }),
+                  reasonHint(bank),
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
                 value={why}
                 onChange={(reason) =>
                   setWhyOf({ ...whyOf, [bank.accountId]: reason })

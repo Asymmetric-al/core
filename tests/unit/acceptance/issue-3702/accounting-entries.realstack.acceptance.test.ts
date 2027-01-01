@@ -87,6 +87,7 @@ import {
 import {
   accountFor,
   addFund,
+  adding,
   auditsOf,
   change,
   changing,
@@ -139,6 +140,25 @@ const inBooks = async (db: Client, run: (books: Books) => Promise<void>) => {
   await inTx(db, async () => {
     await run(await entryBooks(db));
   });
+};
+
+const onDeposit = async (db: Client, books: Books): Promise<Books> => {
+  const { org } = books;
+  const deposits = await accountFor(db, org, "other_asset");
+
+  await expect(
+    change(
+      db,
+      org,
+      adding(org, {
+        p_chart_role: "other_asset",
+        p_number: "1410",
+        p_name: "Other deposits",
+      }),
+    ),
+  ).resolves.toMatchObject(APPLIED);
+
+  return { ...books, bank: deposits };
 };
 
 const askForTwo = async (
@@ -1676,7 +1696,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("lets a reversal settle an account that was retired since, and nothing else", async () => {
-      await inBooks(db, async (books) => {
+      await inBooks(db, async (started) => {
+        const books = await onDeposit(db, started);
         const { org } = books;
         const id = await posted(db, org, entryOf(books));
         await expect(
@@ -1754,6 +1775,12 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       ).resolves.toMatchObject(APPLIED);
     };
 
+    const inDeposits = async (run: (books: Books) => Promise<void>) => {
+      await inBooks(db, async (books) => {
+        await run(await onDeposit(db, books));
+      });
+    };
+
     const onLines = (...places: number[]) => ({
       ...refusedBy("account_retired"),
       refusals: places.map((place) => ({
@@ -1763,7 +1790,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("takes what brings its balance in that Fund to zero, in parts or at once, and not past it", async () => {
-      await inBooks(db, async (books) => {
+      await inDeposits(async (books) => {
         const { org, bank, general, relief } = books;
         await retired(books);
 
@@ -1802,7 +1829,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("takes no new activity through an adjustment of an entry that used it", async () => {
-      await inBooks(db, async (books) => {
+      await inDeposits(async (books) => {
         const { org, general, relief } = books;
         const id = await posted(db, org, entryOf(books));
         await expect(
@@ -1834,7 +1861,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("counts everything posted to it, whatever the date of the entry", async () => {
-      await inBooks(db, async (books) => {
+      await inDeposits(async (books) => {
         await retired(books);
         await posted(
           db,
@@ -1848,7 +1875,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("counts each Fund by itself when one entry settles two", async () => {
-      await inBooks(db, async (books) => {
+      await inDeposits(async (books) => {
         const { org, general, relief } = books;
         await posted(
           db,
@@ -1876,7 +1903,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("settles the same way for an entry from a source", async () => {
-      await inBooks(db, async (books) => {
+      await inDeposits(async (books) => {
         const { org } = books;
         await retired(books);
         await expect(
@@ -2568,8 +2595,9 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("two settlements of a retired account that would each fit alone", async () => {
+      let books: Books;
       await twoSessions(
-        async ({ books, ...sessions }) => {
+        async (sessions) => {
           const { org, bank, expense, general } = books;
 
           const settling = async () =>
@@ -2595,7 +2623,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             ),
           ).resolves.toMatchObject([APPLIED, refusedBy("account_retired")]);
         },
-        async (books) => {
+        async (started) => {
+          books = await onDeposit(db, started);
           await posted(db, books.org, entryOf(books));
           await expect(
             change(db, books.org, retiring(books.org, books.bank)),
@@ -2709,7 +2738,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             async () => await change(sessions.s2, org, retiring(org, bank)),
             sessions,
           ),
-        ).resolves.toMatchObject([APPLIED, APPLIED]);
+        ).resolves.toMatchObject([APPLIED, refusedBy("account_holds_money")]);
       });
     });
 

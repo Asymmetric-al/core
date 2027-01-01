@@ -64,11 +64,23 @@ const payoutOfEntryRow = z
     payout_id: z.string(),
     amount: z.number(),
     left_entry_id: z.string().nullable(),
+    by_hand: z.boolean(),
+    because: z.string().nullable(),
+    undoes_entry_id: z.string().nullable(),
+    taken_back_entry_id: z.string().nullable(),
+    take_back: z.string().nullable(),
+    take_back_problem: z.string().nullable(),
   })
   .transform((row) => ({
     payoutId: row.payout_id,
     amount: row.amount,
     leftEntryId: row.left_entry_id,
+    byHand: row.by_hand,
+    because: row.because,
+    undoesEntryId: row.undoes_entry_id,
+    takenBackEntryId: row.taken_back_entry_id,
+    takeBack: row.take_back,
+    takeBackProblem: row.take_back_problem,
   }));
 
 const releasedGiftRow = z.strictObject({
@@ -289,6 +301,8 @@ export const entryPreviewRow = z
           fund_id: z.string().optional(),
           entry_id: z.string().optional(),
           amount: z.number().nullish(),
+          bank_account: z.string().optional(),
+          end_date: z.string().optional(),
         })
         .transform((row) => ({
           reason: row.reason,
@@ -296,6 +310,12 @@ export const entryPreviewRow = z
           fundId: row.fund_id ?? null,
           entryId: row.entry_id ?? null,
           ...(row.amount !== undefined && { amountCents: row.amount }),
+          ...(row.bank_account !== undefined && {
+            reconciled:
+              row.end_date === undefined
+                ? null
+                : { bankAccount: row.bank_account, endDate: row.end_date },
+          }),
         })),
     ),
     ...shownColumns,

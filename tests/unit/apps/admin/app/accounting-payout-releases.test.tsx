@@ -171,7 +171,7 @@ afterEach(() => {
 const mount = () =>
   render(
     <QueryClientProvider client={client}>
-      <PayoutReleases legalEntityId={ENTITY} />
+      <PayoutReleases legalEntityId={ENTITY} funds={[]} canManage />
     </QueryClientProvider>,
   );
 
@@ -347,9 +347,13 @@ describe("AL-3702: the review of the payouts", () => {
           byBalance: { held: null, rule: null },
           waits: [{ reason: "payout_not_released", count: 1, amount: -15_000 }],
         }),
+        waiting(3, "later_payout_booked", {
+          byBalance: { held: null, rule: null },
+          waits: [{ reason: "cost_not_released", count: 1, amount: -100 }],
+        }),
       ],
     });
-    const [differs, before] = wordsOf(await show(), "Payouts that wait");
+    const [differs, before, older] = wordsOf(await show(), "Payouts that wait");
     expect(differs).toContain(
       "This payout doesn’t match the amount available. Your books show a total of $251.30 at the payment processor.",
     );
@@ -362,6 +366,10 @@ describe("AL-3702: the review of the payouts", () => {
     expect(before).toContain(
       "1 earlier payout step isn’t released yet, -$150.00. Your team releases payouts here.",
     );
+    expect(older).toContain(
+      "A payout that left later is already in your books. Asym worked out that one without this one, so it can’t tell any more which funds this money came from.",
+    );
+    expect(older).toContain("1 fee isn’t released yet, -$1.00.");
   });
 
   it("names the gift whose Fund is missing at the opening", async () => {
@@ -928,11 +936,12 @@ describe("AL-3702: a release of payouts in the list", () => {
         left: { payouts: 2, amount: 20_000 },
         arrived: { payouts: 1, amount: 16_702 },
         returned: { payouts: 1, amount: 3298 },
+        takenBack: { payouts: 1, amount: 4400 },
       },
     });
     const view = await list();
     expect(says(view)).toContain(
-      "2 payouts left your payment processor, $200.00; 1 payout arrived at your bank, $167.02; 1 payout came back, $32.98",
+      "2 payouts left your payment processor, $200.00; 1 payout arrived at your bank, $167.02; 1 payout came back, $32.98; 1 payout step taken back, $44.00",
     );
     expect(says(view)).not.toContain("$350.00");
   });

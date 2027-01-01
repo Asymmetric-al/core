@@ -5,6 +5,8 @@ import { array, bigInt, record, sample, uuid } from "fast-check";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { addFund } from "../issue-1055/fund-mapping-harness";
+import { dayIn } from "../issue-1091/refunds-harness";
 import {
   readInteger,
   readRow,
@@ -24,6 +26,7 @@ import {
   role,
   worker,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { placed } from "../issue-3702/placed-gifts-harness";
 import {
   ADMIT,
   INTENTS,
@@ -519,22 +522,90 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each([
       [
-        "gift_in_kind",
+        "contribution_not_confirmed",
         "deductibility_policy='in_kind', in_kind_description='A used van'",
+        "event_unknown",
       ],
       [
         "exchange_payment",
         "deductibility_policy='has_goods_services', goods_services_fmv=1000, quid_pro_quo='A dinner'",
+        "event_not_covered",
       ],
-    ])("lets a %s wait, by the answer the receipt froze", (reason, answer) =>
+    ])(
+      "lets a gift wait as %s, by the answer the receipt froze",
+      (reason, answer, status) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          await kit.rows(`update public.funds set ${answer} where id=$1`, [
+            org.fund,
+          ]);
+          const gift = await kit.gift(org);
+          await expect(seen(org, gift)).resolves.toStrictEqual(
+            waits(reason, status),
+          );
+        }),
+    );
+
+    it.each(["in_kind", "securities"])(
+      "lets a gift that came as %s wait as a gift in kind, whatever the tax answer is",
+      (method) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          const gift = await kit.gift(org);
+          await changed(
+            "contribution_dating_facts",
+            `update public.contribution_dating_facts set gift_method='${method}', delivery_basis='received', settlement_at=null where posted_gift_id=$1`,
+            [gift],
+          );
+          await expect(seen(org, gift)).resolves.toStrictEqual(
+            waits("gift_in_kind"),
+          );
+        }),
+    );
+
+    it("admits money paid online to a Fund for gifts in kind once staff answer the tax question of its line", () =>
       inTx(db, async () => {
         const org = await kit.books();
-        await kit.rows(`update public.funds set ${answer} where id=$1`, [
-          org.fund,
-        ]);
+        await kit.answerFund(org, inKind);
         const gift = await kit.gift(org);
-        await expect(seen(org, gift)).resolves.toStrictEqual(waits(reason));
-      }),
+        await expect(seen(org, gift)).resolves.toStrictEqual(
+          waits("contribution_not_confirmed", "event_unknown"),
+        );
+        await kit.answerLine(org, gift, 1, nothingBack);
+        await expect(admit(db, { ...org, gift })).resolves.toMatchObject({
+          outcome: "applied",
+        });
+      }));
+
+    it.each(["fund", "line"])(
+      "admits a gift that isn't tax-deductible, by the answer for its %s",
+      (source) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          const answer = { deductibility_policy: "non_deductible" };
+
+          if (source === "fund") {
+            await kit.answerFund(org, answer);
+          }
+
+          const gift = await kit.gift(org);
+
+          if (source === "line") {
+            await kit.answerLine(org, gift, 1, answer);
+          }
+
+          await expect(admit(db, { ...org, gift })).resolves.toMatchObject({
+            outcome: "applied",
+          });
+          await expect(evidenceOf(gift)).resolves.toMatchObject({
+            lines: [
+              {
+                deductibility_policy: "non_deductible",
+                deductibility_source: source,
+              },
+            ],
+          });
+        }),
     );
 
     it("lets a gift wait when nobody confirmed that the donor received nothing for it", () =>
@@ -580,12 +651,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each<[string, JsonObject, string]>([
       ["exchange_payment", goods, "event_not_covered"],
-      ["gift_in_kind", inKind, "event_not_covered"],
-      [
-        "contribution_not_confirmed",
-        { deductibility_policy: "non_deductible" },
-        "event_unknown",
-      ],
+      ["contribution_not_confirmed", inKind, "event_unknown"],
     ])(
       "lets a gift wait as %s when staff answer for the line after posting",
       (reason, answer, status) =>
@@ -601,7 +667,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each<[string, JsonObject, string]>([
       ["exchange_payment", goods, "event_not_covered"],
-      ["gift_in_kind", inKind, "event_not_covered"],
+      ["contribution_not_confirmed", inKind, "event_unknown"],
       [
         "contribution_not_confirmed",
         { deductibility_policy: "non_deductible" },
@@ -732,6 +798,48 @@ describe.skipIf(!ADMIN_URL)(
           });
         }),
     );
+
+    it.each([
+      ["a gift in kind", inKind, goods],
+      ["a dinner", goods, inKind],
+    ])(
+      "lets a gift wait as a payment for something when its receipt froze %s and the Fund says the other now",
+      (_frozen, first, later) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          await kit.answerFund(org, first);
+          const gift = await kit.gift(org);
+          await kit.answerFund(org, later);
+          await expect(seen(org, gift)).resolves.toStrictEqual(
+            waits("exchange_payment"),
+          );
+        }),
+    );
+
+    it("lets a gift that staff split wait when one part comes with a dinner, whatever staff answer about the donor's own line", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const banquet = await addFund(db, org, "Banquet");
+        await kit.answerFund({ ...org, fund: banquet }, goods);
+
+        const { gift } = await placed(
+          db,
+          org,
+          dayIn(-1, 12),
+          [{ amount: 10_000 }],
+          [{ amount: 6000 }, { amount: 4000, fund: banquet }],
+        );
+
+        for (const answer of [
+          nothingBack,
+          { deductibility_policy: "non_deductible" },
+        ]) {
+          await kit.answerLine(org, gift, 1, answer);
+          await expect(seen(org, gift)).resolves.toStrictEqual(
+            waits("exchange_payment"),
+          );
+        }
+      }));
 
     it("lets a gift wait when an answer belongs to a line the gift no longer has, or to a line whose amount changed", () =>
       inTx(db, async () => {
@@ -1425,6 +1533,11 @@ describe.skipIf(!ADMIN_URL)(
         [line(1, { terms_key: "Clean water" })],
       ],
       [
+        "a decision about another line",
+        contentFacts(100),
+        [line(1, { terms_key: `line:${randomUUID()}` })],
+      ],
+      [
         "a version nobody wrote",
         contentFacts(100),
         [line(1, { terms_version: 0 })],
@@ -1483,19 +1596,23 @@ describe.skipIf(!ADMIN_URL)(
       ],
     ])("refuses to build an effect from %s", (_, facts, lines) =>
       inTx(db, async () => {
-        const answer = await attempt(
-          db,
-          "SELECT * FROM private.accounting_gift_content($1::jsonb, $2::jsonb)",
-          [JSON.stringify(facts), JSON.stringify(lines)],
-        );
-
-        expect(answer).toMatchObject({
-          ok: false,
+        await expect(contentOf(db, facts, lines)).rejects.toMatchObject({
           code: "22023",
           message: "accounting_gift_content_invalid",
         });
       }),
     );
+
+    it("builds an effect from the same facts and line as they are, and from a decision about that line", () =>
+      inTx(db, async () => {
+        const whole = line(1);
+        const key = `line:${whole.posted_gift_line_id}`;
+
+        for (const given of [whole, { ...whole, terms_key: key }]) {
+          const { effect } = await contentOf(db, contentFacts(100), [given]);
+          expect(effect).toContain(`credit:${whole.posted_gift_line_id}`);
+        }
+      }));
 
     const planted: [string, string][] = [
       [
@@ -1657,6 +1774,41 @@ describe.skipIf(!ADMIN_URL)(
               },
         );
       }),
+    );
+
+    it.each([
+      { whose: "its own line", index: 0, ok: true },
+      { whose: "another line of the gift", index: 1, ok: false },
+    ])(
+      "proves at commit that a line names a decision about $whose",
+      ({ index, ok }) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          const gift = await kit.gift(org, await split(org));
+          await role(db, null);
+
+          const digest =
+            "pg_catalog.to_jsonb(pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(intent, 'UTF8')), 'hex'))";
+
+          await db.query(
+            FAULTY.replace(
+              "/*fault*/",
+              () => `
+              intent := pg_catalog.jsonb_set(intent::JSONB, '{eligibility,lines,0,terms_key}',
+                pg_catalog.to_jsonb('line:' || (intent::JSONB #>> '{eligibility,lines,${index},posted_gift_line_id}')))::TEXT;
+              effect := pg_catalog.jsonb_set(effect::JSONB, '{intent_sha256}', ${digest})::TEXT;
+              coverage := pg_catalog.jsonb_set(coverage::JSONB, '{intent_sha256}', ${digest})::TEXT;`,
+            ),
+          );
+          await enter(db, org.tenant);
+          await db.query(ADMIT, admitArguments({ ...org, gift }));
+          await role(db, null);
+          await expect(
+            attempt(db, "SET CONSTRAINTS ALL IMMEDIATE", []),
+          ).resolves.toMatchObject(
+            ok ? { ok } : { ok, message: "accounting_effect_incomplete" },
+          );
+        }),
     );
 
     it("refuses a coverage row whose amount differs from its gift line, although the manifest is silent about it", () =>
@@ -1905,6 +2057,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_cost_first",
         "private.accounting_cost_release_complete",
         "private.accounting_costs_open",
+        "private.accounting_costs_to_release",
         "private.accounting_dispute_clearing",
         "private.accounting_dispute_complete",
         "private.accounting_dispute_moves",
@@ -1915,6 +2068,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_effect_lines_shown",
         "private.accounting_effect_parts",
         "private.accounting_gift_admission",
+        "private.accounting_gift_changes_not_booked",
         "private.accounting_gift_changes_since",
         "private.accounting_gift_changes_unfinished",
         "private.accounting_gift_content",
@@ -1924,11 +2078,14 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_gifts_not_released",
         "private.accounting_mapping_coverage",
         "private.accounting_mapping_waiting",
+        "private.accounting_movements_undone",
         "private.accounting_opening_covers_payouts",
+        "private.accounting_opening_dispute_parts",
         "private.accounting_opening_rest",
         "private.accounting_payout_balance",
         "private.accounting_payout_balance_closed",
         "private.accounting_payout_balance_holds",
+        "private.accounting_payout_by_hand",
         "private.accounting_payout_candidate",
         "private.accounting_payout_complete",
         "private.accounting_payout_counted_closed",
@@ -1936,15 +2093,23 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_payout_first_step",
         "private.accounting_payout_from_the_opening",
         "private.accounting_payout_goes_by_balance",
+        "private.accounting_payout_in_books",
         "private.accounting_payout_members",
         "private.accounting_payout_release_complete",
+        "private.accounting_payout_rounds_hold",
         "private.accounting_payout_shares",
         "private.accounting_payout_source_closed",
+        "private.accounting_payout_turned",
+        "private.accounting_payout_undo_problem",
+        "private.accounting_payout_undoing",
+        "private.accounting_payout_undone",
         "private.accounting_payout_window",
         "private.accounting_payouts_open",
+        "private.accounting_placed_gifts",
         "private.accounting_posted_gifts_changed",
         "private.accounting_posting_intent_closed",
         "private.accounting_posting_intent_complete",
+        "private.accounting_processor_money",
         "private.accounting_refund_candidate",
         "private.accounting_refund_complete",
         "private.accounting_refund_facts_stored",
@@ -1958,6 +2123,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_store_cost",
         "private.accounting_store_payout",
         "private.accounting_store_refund",
+        "private.accounting_store_release",
         "private.accounting_terms_sets",
         "private.close_ended_disputes",
         "private.close_gift_changes",
@@ -1980,6 +2146,7 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.create_accounting_release",
         "tenant_guard.read_accounting_release",
         "tenant_guard.read_accounting_release_review",
+        "tenant_guard.settle_payout",
       ]);
     });
   },

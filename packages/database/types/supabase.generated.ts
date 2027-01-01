@@ -22697,6 +22697,23 @@ export type Database = {
         };
         Returns: Json;
       };
+      decide_accounting_placed_gifts: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_donor_restriction: string | null;
+          p_ends_by?: string | null;
+          p_ends_on?: string | null;
+          p_fund_id: string | null;
+          p_held_as: string | null;
+          p_legal_entity_id: string | null;
+          p_lines: Json | null;
+          p_reason: string | null;
+          p_support_condition: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       decide_contribution_change_request: {
         Args: {
           p_confirmed: boolean | null;
@@ -26209,6 +26226,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_settled_payout: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_payout: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_worker_restriction: {
         Args: {
           p_do_not_publish: boolean | null;
@@ -26391,6 +26416,16 @@ export type Database = {
       };
       read_accounting_periods: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_placed_gifts: {
+        Args: {
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_skip: number | null;
+          p_tenant_id: string;
+          p_toward_missionaries: boolean | null;
+        };
         Returns: Json;
       };
       read_accounting_policy: {
@@ -26941,6 +26976,10 @@ export type Database = {
           p_limit: number | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      read_processor_money: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_protected_landing: {
@@ -29180,6 +29219,18 @@ export type Database = {
           p_is_sure: boolean | null;
           p_part_rows: number | null;
           p_unsure_rows: number | null;
+        };
+        Returns: Json;
+      };
+      settle_payout: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_payout: Json | null;
+          p_reason: string | null;
+          p_review_sha256: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

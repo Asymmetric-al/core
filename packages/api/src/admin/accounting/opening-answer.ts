@@ -55,6 +55,7 @@ export const OPENING_FINDINGS = [
   "gift_change_unfinished",
   "gifts_on_one_line",
   "dispute_not_carried",
+  "dispute_above_the_gift",
   "dispute_not_recorded",
   "dispute_without_program_fund",
   "lines_missing",

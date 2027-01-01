@@ -2,10 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-import { inDollars, plainAmount } from "../amounts";
+import { inDollars, plainAmount, signedCentsOf } from "../amounts";
 import { TickBox } from "../books-form";
 import { TextField } from "../text-field";
-import { signedCentsOf } from "./reconciliation-words";
 
 import type { ListFilters } from "./reconciliation-api";
 

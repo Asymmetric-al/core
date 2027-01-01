@@ -22,6 +22,7 @@ import {
   begun,
   deskOn,
   lastDay,
+  linking,
   matching,
   saving,
   settle as settleBank,
@@ -88,6 +89,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "create_accounting_release",
   "hard_close_accounting_period",
   "keep_opening_file",
+  "link_bank_ledger",
   "post_accounting_entry",
   "post_fund_transfer",
   "post_restriction_release",
@@ -95,6 +97,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "preview_accounting_entry",
   "preview_fund_transfer",
   "preview_restriction_release",
+  "preview_settled_payout",
   "read_accounting_book_check",
   "read_accounting_books",
   "read_accounting_chart",
@@ -106,6 +109,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_accounting_fund_mapping",
   "read_accounting_payout_review",
   "read_accounting_periods",
+  "read_accounting_placed_gifts",
   "read_accounting_refund_review",
   "read_accounting_release",
   "read_accounting_release_review",
@@ -121,10 +125,12 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_finished_bank_reconciliation",
   "read_opening_package",
   "read_payout",
+  "read_processor_money",
   "read_restriction_evidence",
   "review_restriction_evidence",
   "save_bank_reconciliation",
   "settle_bank_reconciliation",
+  "settle_payout",
 ];
 
 export const TOUCHES_ANOTHER_DIGEST = new Set([
@@ -163,6 +169,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "create_member_invitation",
   "create_organization_fund",
   "decide_accounting_donor_terms",
+  "decide_accounting_placed_gifts",
   "decide_contribution_change_request",
   "decide_reviewed_gift_change",
   "discard_data_import",
@@ -315,6 +322,7 @@ const SENT_AS_JSON = new Set([
   "p_attestation",
   "p_entry",
   "p_matches",
+  "p_payout",
   "p_release",
   "p_statement",
   "p_transfer",
@@ -538,6 +546,7 @@ export function callsFor(
       p_sequence: 1,
       p_list: "books",
       p_only_open: false,
+      p_toward_missionaries: true,
     }),
   );
 
@@ -725,6 +734,34 @@ export function callsFor(
     {
       name: "read_opening_package",
       args: { ...place, p_preparation: 1 },
+      expected: '"ok":true',
+    },
+    {
+      name: "link_bank_ledger",
+      args: linking(org, bank, books.bank.id, 1),
+      expected: "link_is_used",
+    },
+    {
+      name: "preview_settled_payout",
+      args: {
+        ...place,
+        p_payout: { fact_id: randomUUID(), take_back: true },
+      },
+      expected: "not_found",
+    },
+    {
+      name: "settle_payout",
+      args: {
+        ...command(),
+        p_payout: { fact_id: randomUUID(), take_back: true },
+        p_review_sha256: "0".repeat(64),
+        p_reason: "The bank statement says whose it is.",
+      },
+      expected: "not_found",
+    },
+    {
+      name: "read_processor_money",
+      args: place,
       expected: '"ok":true',
     },
     {

@@ -20,6 +20,9 @@ export const HARD_CLOSE_MIGRATION = "20270357366894_al3702_hard_close.sql";
 
 export const YEAR_END_MIGRATION = "20270357366895_al3702_year_end_close.sql";
 
+export const BANK_ACCOUNTS_MIGRATION =
+  "20270358100100_al3702_bank_accounts_at_close.sql";
+
 export const CLOSE_MIGRATIONS = filesFrom(HARD_CLOSE_MIGRATION);
 
 const ARGUMENTS = {
@@ -301,7 +304,9 @@ export async function fillSlots(db: Client, keep: string[] = []) {
 
   if (!keep.includes(BANK_SLOT)) {
     await db.query(
-      bank.replaceAll("WHERE s.status <> 'reconciled'", "WHERE FALSE"),
+      bank.includes("'not_built'")
+        ? NO_PAYOUTS.replace(PAYOUT_SLOT, BANK_SLOT)
+        : bank.replaceAll("WHERE s.status <> 'reconciled'", "WHERE FALSE"),
     );
   }
 

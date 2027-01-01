@@ -624,6 +624,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "which outside company keeps a legal entity's books and who connected it, never a credential",
   read_accounting_donor_terms:
     "the words donors were shown for each Fund that is not a worker's, how those gifts are booked, and how many gifts and how much money wait, never which gifts",
+  read_accounting_placed_gifts:
+    "the gifts whose split staff placed, by Fund: the date and amounts of each, what the donor gave with the words shown, and who changed it when and why, never a donor or a worker, and neither names, words nor reasons for a gift toward a worker",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   preview_accounting_entry:
@@ -648,12 +650,16 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the months of a legal entity's books, which are closed, the shared costs each has still to divide by fund, account and region, and who closed or reopened each and why, never another balance or a gift",
   read_payout_destinations:
     "where the payment processor's payouts to a legal entity went, the newest one's amount and day, and the bank account a person said each is, never a gift or a donor",
+  read_processor_money:
+    "what a legal entity's books hold at the payment processor and on its way to the bank, by fund, beside the processor's own totals, and how many movements make the difference, never a donor's or a missionary's name",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_accounting_cost_review:
     "the payment processor's costs that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, never a donor's name",
   read_accounting_payout_review:
     "the payment processor's payouts that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, what each fund has in them, and the label and last digits of the bank account, never a donor's or a missionary's name",
+  preview_settled_payout:
+    "whose money a person says a payout of the payment processor is, with what its entry would hold and why it would be refused, never a gift; it stores nothing",
   read_accounting_refund_review:
     "the refunds, failed refunds and steps of disputes that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, and which funds have a donor restriction left short, never a donor's or a worker's name",
   read_accounting_release:
@@ -780,6 +786,8 @@ export const CHANGES_SOMETHING = {
   create_worker: "adds a worker",
   decide_accounting_donor_terms:
     "decides how gifts under one set of donor terms are recorded in a legal entity's books",
+  decide_accounting_placed_gifts:
+    "decides how gifts whose split staff placed are recorded in a legal entity's books",
   decide_contribution_change_request: "decides a requested correction",
   decide_reviewed_gift_change: "decides a requested correction",
   decide_follower_request: "decides who may follow a worker",
@@ -816,6 +824,8 @@ export const CHANGES_SOMETHING = {
   import_bank_statement: "adds the rows of a bank statement",
   link_payout_destination:
     "says which bank account the payment processor's payouts to one destination go to",
+  settle_payout:
+    "books a payout of the payment processor with each fund's share that a person says, or takes such an entry back, once",
   link_bank_ledger:
     "says which account of a legal entity's books a bank account is",
   accept_bank_evidence_change:

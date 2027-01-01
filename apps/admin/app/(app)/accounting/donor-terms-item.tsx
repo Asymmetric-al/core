@@ -10,6 +10,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import {
+  HIDDEN_REASON,
   QUESTIONS,
   QUESTION_WORDS,
   answerInWords,
@@ -92,7 +93,15 @@ function Words({ set }: { set: DonorTermsSet }) {
   );
 }
 
-function Decision({ decision }: { decision: TermsDecision }) {
+function decisionReason({ reason, reasonKeptBack }: TermsDecision) {
+  if (reasonKeptBack) {
+    return "The reason isn’t shown here.";
+  }
+
+  return reason === null ? HIDDEN_REASON : `Why: ${reason}`;
+}
+
+export function Decision({ decision }: { decision: TermsDecision }) {
   const dayName = useDayName();
   const { donorRestriction, endsBy, endsOn } = decision;
 
@@ -123,14 +132,13 @@ function Decision({ decision }: { decision: TermsDecision }) {
           Decided <Moment at={decision.decidedAt} />
           {decision.decidedByName ? ` by ${decision.decidedByName}` : null}
         </p>
-        {decision.reason ? <p>Why: {decision.reason}</p> : null}
-        {decision.reasonKeptBack ? <p>The reason isn’t shown here.</p> : null}
+        <p>{decisionReason(decision)}</p>
       </div>
     </div>
   );
 }
 
-function EarlierDecisions({
+export function EarlierDecisions({
   decisions,
 }: {
   decisions: readonly TermsDecision[];

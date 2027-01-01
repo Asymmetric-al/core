@@ -53,6 +53,8 @@ const FAULTS: Record<BookFault, string> = {
     "This entry uses an account, a fund or a date that isn’t in these books.",
   reversal_differs: "This reversal doesn’t match the entry it reverses.",
   source_differs: "This entry doesn’t match what it was posted from.",
+  terms_decision_differs:
+    "The decision about the donor’s terms that this entry names is missing or says something else.",
   audit_log_differs: "This entry doesn’t match the audit log.",
   corrected_entry_missing:
     "This entry corrects an entry that these books don’t have.",
@@ -84,8 +86,14 @@ const FAULTS: Record<BookFault, string> = {
     "Asym couldn’t test whether this hard-closed month still refuses entries.",
 };
 
-export const faultWords = ({ fault }: Pick<BookFinding, "fault">) =>
-  FAULTS[fault];
+const DECISION_DIFFERS =
+  "This saved decision about the donor’s terms doesn’t match the audit log or the donor’s words.";
+
+export const faultWords = ({
+  fault,
+  decisionId,
+}: Pick<BookFinding, "fault" | "decisionId">) =>
+  decisionId === null ? FAULTS[fault] : DECISION_DIFFERS;
 
 export const REENTER =
   "Your team will enter these again, or close these months again.";

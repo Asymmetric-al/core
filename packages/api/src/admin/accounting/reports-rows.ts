@@ -218,6 +218,7 @@ export const reportGapsRow = z
     gifts_not_released: z.number(),
     gifts_changed: z.number(),
     terms_not_decided: z.number(),
+    placed_gifts_not_decided: z.number().optional(),
     gifts_without_terms: z.number(),
     shared_cost_months: z.number(),
     fees_not_released: z.number().optional(),
@@ -231,6 +232,9 @@ export const reportGapsRow = z
     giftsNotReleased: row.gifts_not_released,
     giftsChanged: row.gifts_changed,
     termsNotDecided: row.terms_not_decided,
+    ...(row.placed_gifts_not_decided !== undefined && {
+      placedGiftsNotDecided: row.placed_gifts_not_decided,
+    }),
     giftsWithoutTerms: row.gifts_without_terms,
     sharedCostMonths: row.shared_cost_months,
     ...(row.fees_not_released !== undefined && {

@@ -37,13 +37,14 @@ import {
   kindWords,
   restrictionId,
   restrictionLabel,
+  sinceWords,
   setAsideId,
   wordsFor,
 } from "./restrictions-words";
 import { SECTIONS } from "./section-ids";
 import { TransferWriter } from "./transfer-writer";
 import { useBookHold } from "./use-book-check";
-import { ReadingStatus, unansweredPostings } from "./use-entries";
+import { ReadingStatus } from "./use-entries";
 import {
   useRestrictions,
   useReview,
@@ -52,8 +53,6 @@ import {
 } from "./use-restrictions";
 
 import type { ReviewAsked } from "./restriction-review";
-import type { ReleaseToPost } from "./restrictions-api";
-import type { TransferToPost } from "./transfers-api";
 
 type View =
   | { at: "list" }
@@ -225,8 +224,6 @@ export function Restrictions({
   const headingId = SECTIONS.restrictions;
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
-  const [unanswered] = useState(unansweredPostings<ReleaseToPost>);
-  const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
   const waitsId = useId();
   const held = useBookHold() !== null;
   const dayName = useDayName();
@@ -259,9 +256,16 @@ export function Restrictions({
     restriction: Pick<
       Restriction,
       "fundId" | "fundName" | "restrictionKey" | "purpose"
-    >,
+    > &
+      Partial<Pick<Restriction, "firstOn">>,
   ) =>
-    `${names.get(restriction.fundId) ?? restriction.fundName ?? NAMELESS_FUND}, ${restrictionLabel(restriction, terms)}`;
+    [
+      names.get(restriction.fundId) ?? restriction.fundName ?? NAMELESS_FUND,
+      restrictionLabel(restriction, terms, chart.funds),
+      sinceWords(restriction, dayName),
+    ]
+      .filter(Boolean)
+      .join(", ");
 
   const lineTitle = (
     line: Pick<DueRelease, "accountNumber" | "accountName" | "entryDate"> &
@@ -385,7 +389,12 @@ export function Restrictions({
               restriction={restriction}
               name={nameOf(restriction)}
               fundName={names.get(restriction.fundId) ?? NAMELESS_FUND}
-              kind={kindWords(restriction.restrictionKey, terms)}
+              kind={[
+                kindWords(restriction.restrictionKey, terms, chart.funds),
+                sinceWords(restriction, dayName),
+              ]
+                .filter(Boolean)
+                .join(", ")}
               words={wordsFor(terms, restriction)}
               today={first.today}
               canManage={canManage}
@@ -478,7 +487,6 @@ export function Restrictions({
           funds={chart.funds}
           today={first.today}
           heading={heading}
-          unanswered={unanswered}
           onPosted={({ entryId }) =>
             setView({
               at: "entry",
@@ -498,7 +506,6 @@ export function Restrictions({
             name: nameOf(view.restriction),
           }}
           heading={heading}
-          unanswered={unsureMoves}
           onPosted={({ entryId }) =>
             setView({ at: "entry", entryId, posted: "The money was moved" })
           }
