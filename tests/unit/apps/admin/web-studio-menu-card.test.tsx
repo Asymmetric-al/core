@@ -141,6 +141,12 @@ function openCard() {
   return { answers, save, card };
 }
 
+function returnToTab() {
+  act(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
 const unavailable = () => new Response(null, { status: 503 });
 
 const mainMenu = (live: boolean | null) =>
@@ -153,16 +159,19 @@ test("checks the menus again without loading or saving the page, and hands the k
   const { answers, save, card } = openCard();
   answers[0]?.resolve(unavailable());
 
-  const again = await within(card).findByRole("button", { name: "Try again" });
+  const again = await within(card).findByRole("button", {
+    name: "Check again",
+  });
+
   const firstAlert = within(card).getByRole("alert");
   expect(firstAlert.textContent).toBe("We couldn’t check the menus.");
   again.focus();
   fireEvent.click(again);
-  await within(card).findByRole("button", { name: "Trying again…" });
+  await within(card).findByRole("button", { name: "Checking…" });
   expect(document.activeElement).toBe(again);
 
   answers[1]?.resolve(unavailable());
-  await within(card).findByRole("button", { name: "Try again" });
+  await within(card).findByRole("button", { name: "Check again" });
   expect(document.activeElement).toBe(again);
   expect(within(card).getByRole("alert")).not.toBe(firstAlert);
 
@@ -178,14 +187,40 @@ test("checks the menus again without loading or saving the page, and hands the k
 test("hands the keyboard to the card when the menus come back without a press", async () => {
   const { answers, card } = openCard();
   answers[0]?.resolve(unavailable());
-  (await within(card).findByRole("button", { name: "Try again" })).focus();
+  (await within(card).findByRole("button", { name: "Check again" })).focus();
 
-  act(() => {
-    window.dispatchEvent(new Event("visibilitychange"));
-  });
+  returnToTab();
   await vi.waitFor(() => expect(answers).toHaveLength(2));
   answers[1]?.resolve(mainMenu(true));
   await within(card).findByText("Main menu");
+  expect(document.activeElement).toBe(card);
+});
+
+test("keeps the links and the keyboard in place while it checks again in the background", async () => {
+  const { answers, card } = openCard();
+  answers[0]?.resolve(mainMenu(true));
+
+  const link = await within(card).findByRole("link", { name: /Main menu/ });
+  link.focus();
+  returnToTab();
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  expect(document.activeElement).toBe(link);
+
+  answers[1]?.resolve(mainMenu(false));
+  await within(card).findByText("Not in a menu");
+  expect(document.activeElement).toBe(link);
+});
+
+test("hands the keyboard to the card when a later check fails and hides the links", async () => {
+  const { answers, card } = openCard();
+  answers[0]?.resolve(mainMenu(true));
+  (await within(card).findByRole("link", { name: /Main menu/ })).focus();
+  returnToTab();
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+
+  answers[1]?.resolve(unavailable());
+  await within(card).findByText("We couldn’t check the menus.");
+  expect(within(card).queryByRole("link")).toBeNull();
   expect(document.activeElement).toBe(card);
 });
 
@@ -193,16 +228,19 @@ test("keeps what the drafts say and offers another try while a live menu is unkn
   const { answers, card } = openCard();
   answers[0]?.resolve(mainMenu(null));
 
-  const again = await within(card).findByRole("button", { name: "Try again" });
+  const again = await within(card).findByRole("button", {
+    name: "Check again",
+  });
+
   const firstAlert = within(card).getByRole("alert");
   expect(firstAlert.textContent).toBe("We couldn’t check every live menu.");
   expect(within(card).getByText(/Outside the draft/)).toBeTruthy();
 
   fireEvent.click(again);
-  await within(card).findByRole("button", { name: "Trying again…" });
+  await within(card).findByRole("button", { name: "Checking…" });
   expect(within(card).getByText(/Outside the draft/)).toBeTruthy();
   answers[1]?.resolve(mainMenu(null));
-  await within(card).findByRole("button", { name: "Try again" });
+  await within(card).findByRole("button", { name: "Check again" });
   expect(within(card).getByRole("alert")).not.toBe(firstAlert);
 
   fireEvent.click(again);

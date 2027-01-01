@@ -6,7 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
-import { useLoadRetry } from "@asym/ui/hooks";
+import { focusOn, useFocusHandoff, useLoadRetry } from "@asym/ui/hooks";
 import { useRef } from "react";
 
 import { Link } from "../../routing";
@@ -93,6 +93,7 @@ export function PageMenus({
 }) {
   const card = useRef<HTMLDivElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
+  const positionsView = useFocusHandoff(() => focusOn(card.current));
   const query = useMenuPlacements(siteId, pageId);
 
   const isPartlyUnchecked =
@@ -108,7 +109,6 @@ export function PageMenus({
 
   const hasFailed = readAgain.error !== null;
   const checked = query.error ? undefined : query.data;
-  const isChecking = !hasFailed && (query.isFetching || !checked);
 
   return (
     <Card
@@ -121,9 +121,11 @@ export function PageMenus({
         <CardTitle>Where visitors find this page</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {isChecking && <p>Checking menus…</p>}
-        {checked && !isChecking && (
-          <MenuPositions pageId={pageId} menus={checked.menus} />
+        {!checked && !hasFailed && <p>Checking menus…</p>}
+        {checked && (
+          <div ref={positionsView}>
+            <MenuPositions pageId={pageId} menus={checked.menus} />
+          </div>
         )}
         {hasFailed && (
           <div
@@ -144,7 +146,7 @@ export function PageMenus({
               focusableWhenDisabled
               onClick={readAgain.retry}
             >
-              {readAgain.retrying ? "Trying again…" : "Try again"}
+              {readAgain.retrying ? "Checking…" : "Check again"}
             </Button>
           </div>
         )}
