@@ -12,6 +12,7 @@ import {
   openingItemInputSchema,
 } from "./reconciliation-answer";
 import {
+  bankEvidenceRow,
   bankLedgerLinkedRow,
   booksNotStartedRow,
   finishedReconciliationRow,
@@ -33,6 +34,7 @@ import {
 import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
+  BankEvidence,
   BankLedgerLinked,
   FinishedReconciliation,
   Reconciliation,
@@ -132,9 +134,20 @@ const settlementCommand = z.strictObject({
   commandId: z.guid(),
 });
 
+const acceptanceCommand = z.strictObject({
+  reconciliationId: z.guid(),
+  changesSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  reason: z.string().max(5000),
+  expectedRevision: revision,
+  commandId: z.guid(),
+});
+
 const namesOf = (schema: z.ZodObject) => Object.keys(schema.shape);
 
-function foundIn<Found>(data: Json, row: z.ZodType<Found>): ReadResult<Found> {
+export function foundIn<Found>(
+  data: Json,
+  row: z.ZodType<Found>,
+): ReadResult<Found> {
   const refusal = refusalOf(data);
 
   if (refusal) {
@@ -250,6 +263,52 @@ export function createReconciliationService(
       return error
         ? readFailureOf(error)
         : foundIn(data, finishedReconciliationRow);
+    },
+
+    async getEvidence(input: Json): Promise<ReadResult<BankEvidence>> {
+      const query = oneQuery.safeParse(input);
+
+      if (!query.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_bank_evidence_changes", {
+        ...scope(query.data.legalEntityId),
+        p_reconciliation_id: query.data.reconciliationId,
+      });
+
+      return error ? readFailureOf(error) : foundIn(data, bankEvidenceRow);
+    },
+
+    async acceptEvidence(input: Json): Change<ReconciliationChanged> {
+      const asked = commandOf(
+        acceptanceCommand,
+        namesOf(acceptanceCommand),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      const { data, error } = await database.rpc(
+        "accept_bank_evidence_change",
+        {
+          ...scope(asked.entity),
+          p_reconciliation_id: command.reconciliationId,
+          p_expected_revision: command.expectedRevision,
+          p_changes_sha256: command.changesSha256,
+          p_reason: command.reason,
+          p_command_id: command.commandId,
+          p_correlation_id: context.correlationId,
+        },
+      );
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, reconciliationRefusedRow, reconciliationChangedRow);
     },
 
     async linkAccount(input: Json): Change<BankLedgerLinked> {

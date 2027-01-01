@@ -40,6 +40,7 @@ import {
   setAsideId,
   wordsFor,
 } from "./restrictions-words";
+import { SECTIONS } from "./section-ids";
 import { TransferWriter } from "./transfer-writer";
 import { useBookHold } from "./use-book-check";
 import { ReadingStatus, unansweredPostings } from "./use-entries";
@@ -221,7 +222,7 @@ export function Restrictions({
   chart: AccountingChart;
   canManage: boolean;
 }) {
-  const headingId = useId();
+  const headingId = SECTIONS.restrictions;
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
   const [unanswered] = useState(unansweredPostings<ReleaseToPost>);

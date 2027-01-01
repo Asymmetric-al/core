@@ -380,9 +380,21 @@ const NAMED_ROW = new Map<string, string | null>(
     "sealed_care_case_files.before_id": "private.sealed_care_files:file_id",
     "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "accept_bank_evidence_change.reconciliation_id":
+      "private.bank_reconciliations",
+    "accept_bank_evidence_change.changes_sha256":
+      "private.accounting_closes:content_sha256",
+    "read_bank_evidence_changes.reconciliation_id":
+      "private.bank_reconciliations",
     "change_bank_matches.reconciliation_id": "private.bank_reconciliations",
     "change_bank_matches.undo": "private.bank_reconciliation_members:group_id",
     "link_bank_ledger.bank_account_id": "private.tenant_bank_accounts:id",
+    "link_payout_destination.bank_account_id":
+      "private.tenant_bank_accounts:id",
+    "link_payout_destination.destination_id":
+      "private.payout_destination_links:destination_id",
+    "link_payout_destination.settlement_account_id":
+      "private.settlement_accounts:id",
     "link_bank_ledger.chart_entry_id": "private.accounting_accounts:account_id",
     "read_bank_reconciliation.reconciliation_id":
       "private.bank_reconciliations",
@@ -411,9 +423,16 @@ const NAMED_ROW = new Map<string, string | null>(
     "check_accounting_books.after_entry_id": "private.accounting_entries",
     "confirm_accounting_book_check.result_sha256":
       "private.accounting_book_checks:content_sha256",
+    "hard_close_accounting_period.period_start":
+      "private.accounting_period_changes:period_start",
+    "hard_close_accounting_period.view_sha256":
+      "private.accounting_closes:content_sha256",
+    "read_accounting_close.period_start":
+      "private.accounting_period_changes:period_start",
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
     "read_accounting_cost_review.after_cost_id": "cost of the processor",
+    "read_accounting_payout_review.after_fact_id": "payout that left",
     "read_accounting_refund_review.after_refund_id": "recorded refund",
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
@@ -496,8 +515,12 @@ const NEW_ROW_ID = new Map(
     "confirm_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
     "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "accept_bank_evidence_change.command_id":
+      "private.bank_evidence_exceptions:command_id",
     "change_bank_matches.command_id": "private.bank_reconciliations:command_id",
     "link_bank_ledger.command_id": "private.bank_ledger_links:command_id",
+    "link_payout_destination.command_id":
+      "private.payout_destination_links:command_id",
     "save_bank_reconciliation.command_id":
       "private.bank_reconciliations:command_id",
     "settle_bank_reconciliation.command_id":
@@ -512,6 +535,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_book_check_parts:command_id",
     "confirm_accounting_book_check.command_id":
       "private.accounting_book_checks:command_id",
+    "hard_close_accounting_period.command_id":
+      "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
     "post_accounting_entry.command_id": "private.accounting_entries:command_id",
@@ -900,6 +925,7 @@ const VALUES = new Map<string, Json>(
     "read_finished_bank_reconciliation.limit": 50,
     "read_finished_bank_reconciliation.offset": 0,
     "read_finished_bank_reconciliation.sequence": 1,
+    "accept_bank_evidence_change.expected_revision": 1,
     "save_bank_reconciliation.expected_revision": 1,
     "settle_bank_reconciliation.action": "finish",
     "settle_bank_reconciliation.expected_revision": 1,
@@ -913,6 +939,7 @@ const VALUES = new Map<string, Json>(
     "confirm_accounting_book_check.expected_sequence": 1,
     "confirm_accounting_book_check.looked_at_months": true,
     "confirm_accounting_book_check.settled": false,
+    "hard_close_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
     "post_fund_transfer.preview_sha256": "a".repeat(64),
     "post_restriction_release.preview_sha256": "a".repeat(64),
@@ -946,6 +973,7 @@ const VALUES = new Map<string, Json>(
       "authenticated_admin",
     "read_accounting_entries.origin": null,
     "read_accounting_cost_review.treatment": null,
+    "read_accounting_payout_review.treatment": null,
     "read_accounting_refund_review.period_start": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,

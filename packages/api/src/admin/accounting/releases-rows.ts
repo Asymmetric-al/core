@@ -43,7 +43,7 @@ export const recordedRow = lineRow
   .extend({ gifts: z.array(z.string()) })
   .transform(({ gifts, ...line }) => ({ ...lineOf(line), gifts }));
 
-export const costLineRow = lineRow
+export const evidenceLineRow = lineRow
   .extend({ gifts: z.array(z.string()).default([]) })
   .transform(({ gifts, ...line }) => ({ ...lineOf(line), gifts }));
 
@@ -212,6 +212,8 @@ const refundTallyRow = z.object({ refunds: z.number(), amount: z.number() });
 
 const costTallyRow = z.object({ costs: z.number(), amount: z.number() });
 
+const payoutTallyRow = z.object({ payouts: z.number(), amount: z.number() });
+
 const summaryRow = z.object({
   id: z.string(),
   sequence: z.number(),
@@ -238,6 +240,13 @@ const summaryRow = z.object({
   cost_totals: z
     .object({ charged: costTallyRow, returned: costTallyRow })
     .nullish(),
+  payout_totals: z
+    .object({
+      left: payoutTallyRow,
+      arrived: payoutTallyRow,
+      returned: payoutTallyRow,
+    })
+    .nullish(),
   reason: z.string(),
   released_at: z.string(),
   released_by_name: z.string().nullable(),
@@ -248,6 +257,7 @@ const afterGiftReleases = {
   holds: true,
   refund_totals: true,
   cost_totals: true,
+  payout_totals: true,
 } as const;
 
 const earlierSummary = z
@@ -257,6 +267,7 @@ const earlierSummary = z
     holds: "gifts",
     refund_totals: null,
     cost_totals: null,
+    payout_totals: null,
   }));
 
 const summaryOf = (row: z.infer<typeof summaryRow>) => ({
@@ -269,6 +280,7 @@ const summaryOf = (row: z.infer<typeof summaryRow>) => ({
   amount: row.amount,
   refundTotals: row.refund_totals,
   costTotals: row.cost_totals ?? null,
+  payoutTotals: row.payout_totals ?? null,
   reason: row.reason,
   releasedAt: row.released_at,
   releasedByName: row.released_by_name,
@@ -306,6 +318,24 @@ const releasedCostRow = z
     event: row.event,
     class: row.class,
     accountRole: row.role,
+    amount: row.amount,
+    entryId: row.entry_id,
+    dates: row.dates,
+  }));
+
+const releasedPayoutRow = z
+  .object({
+    fact_id: z.string(),
+    payout_id: z.string(),
+    event: z.string(),
+    amount: z.number(),
+    entry_id: z.string(),
+    dates: refundDatesRow,
+  })
+  .transform((row) => ({
+    factId: row.fact_id,
+    payoutId: row.payout_id,
+    event: row.event,
     amount: row.amount,
     entryId: row.entry_id,
     dates: row.dates,
@@ -355,6 +385,7 @@ const detailRow = summaryRow.extend({
       })),
   ),
   costs: z.array(releasedCostRow).default([]),
+  payouts: z.array(releasedPayoutRow).default([]),
   shortfalls: z.array(shortfallRow),
   recorded: z.array(recordedRow),
 });
@@ -365,6 +396,7 @@ const earlierDetail = z
       ...afterGiftReleases,
       refunds: true,
       costs: true,
+      payouts: true,
       shortfalls: true,
     }).shape,
   })
@@ -373,7 +405,9 @@ const earlierDetail = z
     holds: "gifts",
     refund_totals: null,
     costs: [],
+    payouts: [],
     cost_totals: null,
+    payout_totals: null,
     refunds: [],
     shortfalls: [],
   }));
@@ -396,6 +430,7 @@ export const releaseDetailRow = detailRow
     })),
     refunds: row.refunds,
     costs: row.costs,
+    payouts: row.payouts,
     shortfalls: row.shortfalls,
     recorded: row.recorded,
   }))
