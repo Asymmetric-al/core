@@ -209,12 +209,12 @@ the destination separately before asking for an edit.
 `unassigned` with the reason. They could not be published before the
 upgrade. Editors can correct them separately. Use the Page ID to find a
 draft if the report omits its address. When the latest version has a null
-address, the tree migration gives the stored address priority. In an open
-organization, the check stops if this would rename another page's usable
-draft address.
+address, the Payload tree migration uses the stored address to resolve
+conflicts. In an open organization, the check stops if that stored address
+matches another page's usable draft address.
+
 Drafts in closed organizations never stop the upgrade. Their conflicts
-also appear in `unassigned`.
-Live releases still count in every organization.
+also appear in `unassigned`. Live releases still count in every organization.
 
 Compare `pages` with the Page count and `counts` by kind with the source
 inventory. The disposition counts in `totals` must sum to `totals.total` and
@@ -244,9 +244,14 @@ the length of `claims`. Stop if the counts disagree.
 | Missing page, missing or multiple latest versions, multiple live owners or unmatched live head | Have the data owner reconcile the page, versions and live release with the backup. Never pick a winner by age or ID.                                                                     |
 
 Keep writes paused through the release job. Compare the resulting address
-owners with the saved report before resuming writes. If they disagree, stop
-and use the release recovery procedure. The tree rollback does not undo
-renamed addresses.
+owners with the saved report before resuming writes. When drafts share an
+address in a closed organization or share an unusable address, the tree
+migration can add part of a Page ID to distinguish them. The live address
+stays the same, so this draft rename alone is no reason to stop or start
+recovery.
+
+If any other address owner differs, stop and use the release recovery
+procedure. The tree rollback does not undo renamed addresses.
 
 #### Reversing the media upgrade
 
