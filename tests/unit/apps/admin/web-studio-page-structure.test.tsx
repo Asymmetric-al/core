@@ -784,6 +784,8 @@ describe("PageStructureWorkspace", () => {
     return {
       search,
       release,
+      refuse: () =>
+        post.resolve(Response.json({ error: conflict }, { status: 409 })),
       reading: reading.promise,
       finishRead: () =>
         secondRead.resolve(Response.json({ docs: [], hasNextPage: false })),
@@ -1286,6 +1288,49 @@ describe("PageStructureWorkspace", () => {
     await pending.finish([{ id: "other-page", title: "Events" }]);
     expect(screen.getByText("Events")).toBeTruthy();
     expect(document.activeElement).toBe(picker);
+  });
+
+  it("shows a late order refusal only on return to its website", async () => {
+    const pending = await reorderUnderTeam();
+    await chooseWebsite();
+    await screen.findByText("Other child");
+    pending.refuse();
+    const actions = await openActions("Other sibling");
+
+    await waitFor(() =>
+      expect(
+        actions
+          .getByRole("menuitem", { name: "Move up" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByText(conflict)).toBeNull();
+    await chooseWebsite("Main");
+    await screen.findByText("Team");
+    expect(screen.getByText(conflict)).toBeTruthy();
+  });
+
+  it("keeps a move notice and its announcement on their own website", async () => {
+    const pending = await renderWithPageReload();
+    await moveTeam();
+    await pending.finish();
+    const spoken = document.querySelector('[data-ui-sdk-announcer=""]');
+
+    await waitFor(() => expect(spoken?.textContent).toContain("Moved “Team”"), {
+      timeout: 5000,
+    });
+
+    await chooseWebsite();
+    await screen.findByText("Another page");
+    expect(screen.queryByRole("region", { name: "Move result" })).toBeNull();
+    expect(spoken?.textContent).not.toContain("Team");
+    await chooseWebsite("Main");
+    await screen.findByText("Team");
+    expect(
+      screen.getByRole("region", { name: "Move result" }).textContent,
+    ).toContain("Moved “Team”");
   });
 
   it("clears a refused order when changing websites", async () => {

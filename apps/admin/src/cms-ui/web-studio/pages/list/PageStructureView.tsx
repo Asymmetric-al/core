@@ -929,6 +929,11 @@ export function PageStructureList({
   );
 }
 
+type SiteNotices = {
+  moveNotice?: MovePageResult | null;
+  reorderError?: string | null;
+};
+
 export function PageStructureWorkspace() {
   const {
     config: {
@@ -943,12 +948,10 @@ export function PageStructureWorkspace() {
   const [chosenSiteId, setChosenSiteId] = useState("");
   const [movingPage, setMovingPage] = useState<SitePageSummary | null>(null);
   const [moveChosenParent, setMoveChosenParent] = useState<string | null>(null);
-  const [moveNotice, setMoveNotice] = useState<MovePageResult | null>(null);
 
-  const [reorderError, setReorderError] = useState<{
-    siteId: string;
-    message: string;
-  } | null>(null);
+  const [notices, setNotices] = useState<Map<string, SiteNotices>>(
+    () => new Map(),
+  );
 
   const [reordering, setReordering] = useState(false);
   const [expanded, setExpanded] = useState<Set<string> | null>(null);
@@ -979,17 +982,35 @@ export function PageStructureWorkspace() {
     siteList.at(0)?.id ||
     null;
 
-  const currentSite = useRef(activeSiteId);
+  const siteVisit = useRef<{ id: string | null; signal: AbortSignal } | null>(
+    null,
+  );
 
   useLayoutEffect(() => {
-    currentSite.current = activeSiteId;
+    const visit = new AbortController();
+    siteVisit.current = { id: activeSiteId, signal: visit.signal };
+
+    return () => {
+      visit.abort();
+      lastChange.current = null;
+    };
   }, [activeSiteId]);
 
   const sitePages = useSitePages(activeSiteId);
   const siteOrders = useSitePageOrders(activeSiteId);
 
-  if (reorderError && reorderError.siteId !== activeSiteId) {
-    setReorderError(null);
+  const { moveNotice, reorderError } =
+    (activeSiteId ? notices.get(activeSiteId) : undefined) ?? {};
+
+  function updateNotices(change: SiteNotices) {
+    if (activeSiteId) {
+      setNotices((current) =>
+        new Map(current).set(activeSiteId, {
+          ...current.get(activeSiteId),
+          ...change,
+        }),
+      );
+    }
   }
 
   const { failureView, ...reload } = useLoadRetry({
@@ -1008,9 +1029,9 @@ export function PageStructureWorkspace() {
     !siteOrders.isFetching &&
     siteOrders.data !== undefined;
 
-  function announceAction(message: string) {
+  function announceAction(message: string, signal: AbortSignal | undefined) {
     announce("");
-    announce(message);
+    announce(message, signal);
   }
 
   const publicationRows = useMemo(() => {
@@ -1140,8 +1161,9 @@ export function PageStructureWorkspace() {
     }
 
     const finish = beginChange(page.id, "order");
+    const signal = siteVisit.current?.signal;
     setReordering(true);
-    setReorderError(null);
+    updateNotices({ reorderError: null });
 
     try {
       const response = await fetch(
@@ -1162,9 +1184,8 @@ export function PageStructureWorkspace() {
       ).catch(() => null);
 
       if (!response) {
-        setReorderError({
-          siteId: activeSiteId,
-          message:
+        updateNotices({
+          reorderError:
             "Couldn’t save the new order. Check your connection and try again.",
         });
 
@@ -1175,30 +1196,27 @@ export function PageStructureWorkspace() {
         await response.json().catch(() => null),
       ).data;
 
-      if (currentSite.current !== activeSiteId) {
-        return;
-      }
+      const sameSite = siteVisit.current?.id === activeSiteId;
 
       if (!response.ok) {
-        setReorderError({
-          siteId: activeSiteId,
-          message: parsed?.error ?? "Couldn’t save the new order. Try again.",
+        updateNotices({
+          reorderError:
+            parsed?.error ?? "Couldn’t save the new order. Try again.",
         });
 
-        if (response.status === 409) {
+        if (response.status === 409 && sameSite) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
-
           finish();
         }
 
         return;
       }
 
-      const refreshed = await siteOrders.refetch();
-
-      if (currentSite.current !== activeSiteId) {
+      if (!sameSite) {
         return;
       }
+
+      const refreshed = await siteOrders.refetch();
 
       const roots = buildPageTree(
         sitePages.data ?? EMPTY_PAGES,
@@ -1209,6 +1227,7 @@ export function PageStructureWorkspace() {
         direction === "up" || direction === "down"
           ? `“${page.title}” moved ${direction}.`
           : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`,
+        signal,
       );
 
       finish(refreshed.isError ? undefined : roots);
@@ -1219,9 +1238,8 @@ export function PageStructureWorkspace() {
 
   async function handleMoved(result: MovePageResult) {
     setMovingPage(null);
-    setReorderError(null);
-    setMoveNotice(result);
-    announceAction(result.message);
+    updateNotices({ reorderError: null, moveNotice: result });
+    announceAction(result.message, siteVisit.current?.signal);
 
     const finish = beginChange(result.page.id, "move");
 
@@ -1229,10 +1247,6 @@ export function PageStructureWorkspace() {
       sitePages.refetch(),
       queryClient.invalidateQueries({ queryKey: PAGE_PUBLICATION_QUERY_KEY }),
     ]);
-
-    if (currentSite.current !== activeSiteId) {
-      return;
-    }
 
     const freshRoots = buildPageTree(
       refreshedPages.data ?? EMPTY_PAGES,
@@ -1379,7 +1393,7 @@ export function PageStructureWorkspace() {
                   size="sm"
                   onClick={() => {
                     const targetPageId = moveNotice.page.id;
-                    setMoveNotice(null);
+                    updateNotices({ moveNotice: null });
                     restoreTriggerFocus(targetPageId);
                   }}
                 >
@@ -1392,7 +1406,7 @@ export function PageStructureWorkspace() {
       ) : null}
       {reorderError ? (
         <Alert ref={reorderErrorRef} tabIndex={-1} variant="destructive">
-          <AlertDescription>{reorderError.message}</AlertDescription>
+          <AlertDescription>{reorderError}</AlertDescription>
         </Alert>
       ) : null}
       <PagePublicationContext value={publication}>
