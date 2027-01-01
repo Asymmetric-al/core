@@ -157,11 +157,30 @@ const ROUTINES = `FROM pg_catalog.pg_proc AS p
 
 const SIGNATURE = `n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')'`;
 
+const TENANT_REFUSAL = {
+  code: "42501",
+  said: "tenant_guard: tenant mismatch",
+} as const;
+
+const PLANS_TO_ASK_UNDER = [
+  "the plan of the session",
+  "every setting on",
+  "enable_hashjoin",
+  "enable_mergejoin",
+  "enable_nestloop",
+  "enable_seqscan",
+  "enable_sort",
+] as const;
+
 const CALL_EVERY_ROUTINE = (pass: string) => `DO $calls$
   DECLARE
     r record;
     v_code text;
+    v_said text;
+    v_plan text;
+    v_setting text;
   BEGIN
+    PERFORM pg_catalog.set_config('app.current_tenant_id', '', true);
     FOR r IN
       SELECT ${SIGNATURE} AS sig,
              pg_catalog.format('SELECT %I.%I(%s)', n.nspname, p.proname,
@@ -174,15 +193,70 @@ const CALL_EVERY_ROUTINE = (pass: string) => `DO $calls$
          AND NOT EXISTS (SELECT 1 FROM unnest(p.proargtypes::oid[]) AS a(type)
                            JOIN pg_catalog.pg_type AS ty ON ty.oid = a.type WHERE ty.typtype = 'p')
     LOOP
-      BEGIN
-        EXECUTE r.call;
-        RAISE EXCEPTION USING ERRCODE = 'WP500';
-      EXCEPTION WHEN OTHERS THEN
-        v_code := NULLIF(SQLSTATE, 'WP500');
-      END;
-      INSERT INTO pg_temp.wp5_called VALUES ('${pass}', r.sig, v_code);
+      FOREACH v_plan IN ARRAY ARRAY['${PLANS_TO_ASK_UNDER.join("', '")}'] LOOP
+        BEGIN
+          IF v_plan <> '${PLANS_TO_ASK_UNDER[0]}' THEN
+            PERFORM pg_catalog.set_config('plan_cache_mode', 'force_custom_plan', true);
+            FOREACH v_setting IN ARRAY ARRAY['${PLANS_TO_ASK_UNDER.slice(2).join("', '")}'] LOOP
+              PERFORM pg_catalog.set_config(v_setting, CASE WHEN v_setting = v_plan THEN 'off' ELSE 'on' END, true);
+            END LOOP;
+          END IF;
+          EXECUTE r.call;
+          RAISE EXCEPTION USING ERRCODE = 'WP500';
+        EXCEPTION WHEN OTHERS THEN
+          v_code := NULLIF(SQLSTATE, 'WP500');
+          v_said := CASE WHEN v_code IS NOT NULL THEN SQLERRM END;
+        END;
+        EXIT WHEN (v_code = '${TENANT_REFUSAL.code}' AND v_said = '${TENANT_REFUSAL.said}') IS NOT TRUE;
+      END LOOP;
+      INSERT INTO pg_temp.wp5_called VALUES ('${pass}', r.sig, v_code, v_said);
     END LOOP;
   END $calls$`;
+
+type Answer = { code: string | null; said: string | null };
+
+const isTenantRefusal = ({ code, said }: Answer) =>
+  code === TENANT_REFUSAL.code && said === TENANT_REFUSAL.said;
+
+const nameOfAnswer = (answer: Answer) =>
+  isTenantRefusal(answer) ? "refused under every plan" : (answer.code ?? "ok");
+
+const answersOtherwise = (before: Answer, after: Answer) =>
+  before.code !== after.code &&
+  !(isTenantRefusal(before) && after.code === null);
+
+const REFUSE = `RAISE EXCEPTION '${TENANT_REFUSAL.said}' USING ERRCODE = '${TENANT_REFUSAL.code}';`;
+
+const READ =
+  "EXECUTE 'SELECT ' || quote_ident(field_name) || ' FROM public.donors LIMIT 1';";
+
+const PLANTED_REFUSALS = {
+  refused_then_reads: `IF kept THEN ${REFUSE} END IF; ${READ}`,
+  reads_behind_a_plan: `IF current_setting('enable_hashjoin') = 'on' THEN ${REFUSE} END IF; ${READ}`,
+  reads_behind_a_later_plan: `IF kept THEN RETURN; END IF;
+    IF current_setting('enable_seqscan') = 'on' THEN ${REFUSE} END IF; ${READ}`,
+  refused_from_then_on: `IF NOT kept THEN ${REFUSE} END IF;`,
+  refused_with_other_words: `IF NOT kept THEN RAISE EXCEPTION 'another reason' USING ERRCODE = '${TENANT_REFUSAL.code}'; END IF;`,
+  refused_then_answers: `IF kept THEN ${REFUSE} END IF;`,
+};
+
+const PLANT_REFUSALS = Object.entries(PLANTED_REFUSALS)
+  .map(
+    ([
+      name,
+      body,
+    ]) => `CREATE FUNCTION private.wp5_planted_${name}(p_id uuid) RETURNS void
+      LANGUAGE plpgsql SET search_path TO '' AS $function$
+      DECLARE
+        field_name text := 'profile_id';
+        kept boolean := EXISTS (
+          SELECT 1 FROM pg_catalog.pg_attribute AS a
+           WHERE a.attrelid = 'public.donors'::regclass AND a.attname = field_name AND NOT a.attisdropped);
+      BEGIN
+        ${body}
+      END $function$;`,
+  )
+  .join("\n");
 
 const LOGIN_EVERY_ACCOUNT = (pass: string) => `DO $accounts$
   DECLARE
@@ -1025,6 +1099,7 @@ describe.skipIf(!ADMIN_URL)(
               EXECUTE 'SELECT ' || quote_ident(field_name) || ' FROM public.donors LIMIT 1';
             END IF;
           END $function$`);
+        await db.query(PLANT_REFUSALS);
         await db.query(`CREATE FUNCTION private.wp5_planted_login_party(p_tenant_id uuid, p_user_id uuid) RETURNS uuid
           LANGUAGE plpgsql STABLE SET search_path TO '' AS $function$
           DECLARE
@@ -1102,7 +1177,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await db.query(
-          "CREATE TEMP TABLE wp5_called (pass text, sig text, code text) ON COMMIT DROP",
+          "CREATE TEMP TABLE wp5_called (pass text, sig text, code text, said text) ON COMMIT DROP",
         );
         await db.query(
           "CREATE TEMP TABLE wp5_logins (pass text, fn text, tenant_id uuid, user_id uuid, backfilled boolean, party uuid, code text) ON COMMIT DROP",
@@ -1121,10 +1196,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const called = await db.query<{
           sig: string;
-          before: string | null;
-          after: string | null;
+          before: Answer;
+          after: Answer;
         }>(
-          `SELECT a.sig, b.code AS before, a.code AS after
+          `SELECT a.sig, jsonb_build_object('code', b.code, 'said', b.said) AS before,
+                  jsonb_build_object('code', a.code, 'said', a.said) AS after
              FROM pg_temp.wp5_called AS a
              JOIN pg_temp.wp5_called AS b ON b.pass = 'before' AND b.sig = a.sig
             WHERE a.pass = 'after'
@@ -1134,13 +1210,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(called.rows.length).toBeGreaterThan(900);
         expect(
           called.rows
-            .filter((row) => row.before !== row.after)
+            .filter((row) => answersOtherwise(row.before, row.after))
             .map(
               (row) =>
-                `${row.sig} ${row.before ?? "ok"} -> ${row.after ?? "ok"}`,
+                `${row.sig} ${nameOfAnswer(row.before)} -> ${nameOfAnswer(row.after)}`,
             ),
         ).toEqual([
           "private.wp5_planted_null_path(uuid) ok -> 42703",
+          "private.wp5_planted_reads_behind_a_later_plan(uuid) ok -> 42703",
+          "private.wp5_planted_reads_behind_a_plan(uuid) ok -> 42703",
+          "private.wp5_planted_refused_from_then_on(uuid) ok -> refused under every plan",
+          "private.wp5_planted_refused_then_reads(uuid) refused under every plan -> 42703",
+          "private.wp5_planted_refused_with_other_words(uuid) ok -> 42501",
           "private.wp5_planted_sql_reader(uuid) ok -> 42703",
         ]);
 
