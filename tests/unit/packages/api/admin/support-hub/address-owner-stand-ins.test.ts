@@ -20,7 +20,7 @@ const holding = (files: string[], pattern: RegExp) =>
 
 const migrationsOfTheGuide = filesIn(
   "supabase/migrations",
-  /^(?:rollback_)?202703573667\d\d_al1806_support_address_.*\.sql$/,
+  /^(?:rollback_)?20270357366(?:82|83)\d_al1806_support_address_.*\.sql$/,
 );
 
 describe("the owners an address setup depends on", () => {

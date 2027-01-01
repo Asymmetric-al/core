@@ -223,8 +223,10 @@ describe.skipIf(!ADMIN_URL)(
       (await targetOf(conversation)).problem?.code ?? null;
 
     async function reviewed(conversation: string) {
-      const { messageId, messagesSeen, fingerprint, to } =
+      const { messageId, messagesSeen, fingerprint, ...target } =
         await targetOf(conversation);
+
+      const to = readText(target.to);
 
       const { draft, review } = await saveReplyDraft(asAna(), conversation, {
         draftId: randomUUID(),
