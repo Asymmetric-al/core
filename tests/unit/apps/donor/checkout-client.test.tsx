@@ -1470,7 +1470,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}&redirect_status=succeeded`,
     );
     const view = render(<CheckoutPageClient {...props()} />);
-    await screen.findByText(CHECKOUT_WORDS.stillConfirming);
+    await screen.findByText(CHECKOUT_WORDS.unmatchedPayment);
     expect(window.location.search).toBe(`?fund_id=${FUND}`);
     expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
     expect(paymentReads).toEqual([]);
@@ -1479,7 +1479,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     view.unmount();
     newPage();
     render(<CheckoutPageClient {...props()} />);
-    await screen.findByText(CHECKOUT_WORDS.stillConfirming);
+    await screen.findByText(CHECKOUT_WORDS.unmatchedPayment);
     expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Start a new gift" }));
     await screen.findByLabelText("Email");
@@ -4714,6 +4714,309 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
   });
 });
 
+describe("AL-2671: an interrupted payment whose designation this page can't match", () => {
+  const UNMATCHED =
+    "We can't match your earlier payment to a gift on this page, so we can't tell you whether it was received. Please don't pay again until you've checked your card or bank statement, or asked the ministry you gave to.";
+
+  const DAMAGES: [string, unknown][] = [
+    ["missing", undefined],
+    ["not an object", "fund"],
+    ["without a usable ID", { kind: "fund", id: "not-an-id" }],
+    ["of an unknown kind", { kind: "project", id: FUND }],
+  ];
+
+  const plant = (target: unknown, over: Record<string, string> = {}) =>
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "k-held",
+        intakeId: "i-1",
+        clientSecret: SECRET,
+        account: "acct_held",
+        publishableKey: "pk_test_held",
+        target,
+        ...over,
+      }),
+    );
+
+  const damage = (target: unknown) =>
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({ ...heldPayment(), target }),
+    );
+
+  const comeBackFromBank = () =>
+    window.history.replaceState(
+      {},
+      "",
+      `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}&redirect_status=succeeded`,
+    );
+
+  const nextPage = (view: ReturnType<typeof render>) => {
+    view.unmount();
+    newPage();
+  };
+
+  const startNew = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Start a new gift" }));
+
+  const noPaymentTaken = () => {
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(screen.queryByTestId("payment-element")).toBeNull();
+    expect(screen.queryByText(CHECKOUT_WORDS.received)).toBeNull();
+    expect(paymentReads).toEqual([]);
+  };
+
+  it.each([
+    ...DAMAGES,
+    ["of another designation", { kind: "fund", id: OTHER_FUND }],
+  ] satisfies [string, unknown][])(
+    "a retry with the saved designation %s gives a way forward, and the next try sends the same key without a second confirmation",
+    async (_damage, target) => {
+      stripe.outcomes = ["lost_after_success"];
+      stripe.retrieveGate = Promise.reject(new Error("unavailable"));
+      stripe.retrieveGate.catch(() => undefined);
+      donateAnswers = [
+        created(),
+        { status: 409, body: { error: "payment_unconfirmed" } },
+      ];
+      render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await screen.findByText(CHECKOUT_WORDS.lostConnection);
+      stripe.retrieveGate = null;
+      damage(target);
+      await waitForEnabledGive();
+      fireEvent.click(giveButton());
+      await screen.findByText(UNMATCHED);
+      noPaymentTaken();
+      expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+      startNew();
+      await waitForEnabledGive();
+      expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+      fireEvent.click(giveButton());
+      await screen.findByText(CHECKOUT_WORDS.earlierConfirming);
+      expect(donates()).toHaveLength(2);
+      expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
+      expect(stripe.confirms).toHaveLength(1);
+    },
+  );
+
+  it("a retry of an unpaid payment with a damaged designation asks Core for the same payment again and finishes it", async () => {
+    stripe.outcomes = ["lost"];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.lostConnection);
+    damage(undefined);
+    await waitForEnabledGive();
+    fireEvent.click(giveButton());
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(donates()).toHaveLength(2);
+    expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
+    expect(
+      stripe.confirms.map((confirmation) => confirmation.clientSecret),
+    ).toEqual([SECRET, SECRET]);
+    expect(paymentReads.map(({ body }) => body)).toEqual([
+      {
+        key: donates()[0]?.body.key,
+        intakeId: "i-1",
+        monthly: false,
+        target: { kind: "fund", id: FUND },
+      },
+    ]);
+  });
+
+  it.each(
+    DAMAGES.flatMap(([name, target]) => [
+      { name, target, arrival: "reload" },
+      { name, target, arrival: "bank return" },
+    ]),
+  )(
+    "a $arrival with the saved designation $name holds the form back until the donor chooses a new gift",
+    async ({ target, arrival }) => {
+      plant(target);
+      stripe.intents.set(SECRET, { status: "succeeded", id: "pi_1" });
+
+      if (arrival === "bank return") {
+        comeBackFromBank();
+      }
+
+      const first = render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(UNMATCHED);
+      noPaymentTaken();
+      expect(window.location.search).not.toContain(SECRET);
+      nextPage(first);
+
+      const second = render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(UNMATCHED);
+      noPaymentTaken();
+      startNew();
+      await screen.findByLabelText("Email");
+      nextPage(second);
+      render(<CheckoutPageClient {...props()} />);
+      await screen.findByLabelText("Email");
+      expect(screen.queryByText(UNMATCHED)).toBeNull();
+      expect(donates()).toEqual([]);
+      expect(stripe.confirms).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "an unread payment turns out declined",
+      null,
+      {
+        status: "requires_payment_method",
+        last_payment_error: { type: "card_error", code: "card_declined" },
+      },
+      CHECKOUT_WORDS.declined,
+    ],
+    [
+      "a processing payment is canceled",
+      { status: "processing" },
+      { status: "canceled" },
+      CHECKOUT_WORDS.paymentCancelled,
+    ],
+  ] satisfies [string, Intent | null, Intent, string][])(
+    "Check again reads the provider when %s",
+    async (_case, before, after, words) => {
+      plant(undefined);
+
+      if (before) {
+        stripe.intents.set(SECRET, before);
+      } else {
+        stripe.retrieveGate = Promise.reject(new Error("unavailable"));
+        stripe.retrieveGate.catch(() => undefined);
+      }
+
+      render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(UNMATCHED);
+      noPaymentTaken();
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Check again" }),
+        ).not.toHaveProperty("disabled", true),
+      );
+      expect(screen.getByText(UNMATCHED)).toBeTruthy();
+      stripe.retrieveGate = null;
+      stripe.intents.set(SECRET, after);
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await screen.findByText(words);
+      await waitFor(() => expect(giveButton()).toBeTruthy());
+      expect(paymentReads).toEqual([]);
+      expect(donates()).toEqual([]);
+      expect(stripe.confirms).toEqual([]);
+    },
+  );
+
+  it.each(["{", "[]", JSON.stringify({ key: "k-held" })])(
+    "a saved payment that can't be read (%s) warns without asking anyone, and a new gift clears it",
+    async (raw) => {
+      window.sessionStorage.setItem(GIFT_PAYMENT_STORAGE, raw);
+
+      const view = render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(UNMATCHED);
+      noPaymentTaken();
+      expect(stripe.retrieved).toEqual([]);
+      startNew();
+      await screen.findByLabelText("Email");
+      nextPage(view);
+      render(<CheckoutPageClient {...props()} />);
+      await screen.findByLabelText("Email");
+      expect(screen.queryByText(UNMATCHED)).toBeNull();
+    },
+  );
+
+  it("a gift key kept in this tab before any payment is not taken for a damaged payment", async () => {
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({ key: "k-kept", digest: "a digest", kept: true }),
+    );
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByLabelText("Email");
+    expect(screen.queryByText(UNMATCHED)).toBeNull();
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toContain(
+      "k-kept",
+    );
+  });
+
+  it("a bank return with an unreadable saved payment is cleared by one choice", async () => {
+    window.sessionStorage.setItem(GIFT_PAYMENT_STORAGE, "{");
+    comeBackFromBank();
+
+    const view = render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(UNMATCHED);
+    startNew();
+    await screen.findByLabelText("Email");
+    nextPage(view);
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByLabelText("Email");
+    expect(screen.queryByText(UNMATCHED)).toBeNull();
+  });
+
+  it("a payment saved for another designation stays with that designation", async () => {
+    plant({ kind: "fund", id: OTHER_FUND });
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByLabelText("Email");
+    expect(screen.queryByText(UNMATCHED)).toBeNull();
+    expect(heldPayment().key).toBe("k-held");
+    expect(stripe.retrieved).toEqual([]);
+  });
+
+  it("a page that refuses its own designation keeps an unmatched payment unread and never says nothing was charged", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    plant(undefined, {
+      mode: "signed_in",
+      owner: "checkout-session-a",
+      checkoutOwner: `user:${userIdOf("dana@example.test")}`,
+    });
+    configAnswer = { status: 404, body: { error: "target_not_found" } };
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
+      />,
+    );
+    await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed);
+    expect(screen.queryByText(/Nothing was charged/)).toBeNull();
+    expect(heldPayment().key).toBe("k-held");
+    expect(stripe.retrieved).toEqual([]);
+  });
+
+  it.each(["requires_capture", "a_status_added_later"])(
+    "asks Core about a matched payment in the provider state %s and never calls it unpaid",
+    async (status) => {
+      plant({ kind: "fund", id: FUND });
+      stripe.intents.set(SECRET, { status, id: "pi_1" });
+      paymentAnswers = ["pending", "paid"];
+      render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(CHECKOUT_WORDS.stillConfirming);
+      expect(screen.queryByText(/wasn't charged/)).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+      await screen.findByText(CHECKOUT_WORDS.received, {}, { timeout: 3000 });
+      expect(paymentReads).toHaveLength(2);
+      expect(stripe.confirms).toEqual([]);
+    },
+  );
+
+  it.each([undefined, Number.NaN, 2500.5])(
+    "never confirms an open payment whose amount is %s",
+    async (amount) => {
+      stripe.outcomes = ["lost"];
+      render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await screen.findByText(CHECKOUT_WORDS.lostConnection);
+      stripe.intents.set(SECRET, { status: "requires_payment_method", amount });
+      await waitForEnabledGive();
+      fireEvent.click(giveButton());
+      await screen.findByText(CHECKOUT_WORDS.earlierUnconfirmed);
+      expect(stripe.confirms).toHaveLength(1);
+    },
+  );
+});
+
 describe("AL-2681 B fix round X8: a client secret never stays in the address", () => {
   it("a client secret in the address is taken out of it on load, and the held payment's state is shown", async () => {
     window.sessionStorage.setItem(
@@ -5917,7 +6220,7 @@ describe("the choice to give without a name travels with the gift (AL-2671)", ()
 
     render(<CheckoutPageClient {...onWebsite(search)} />);
     await screen.findByText(
-      unmatched ? CHECKOUT_WORDS.stillConfirming : CHECKOUT_WORDS.pending,
+      unmatched ? CHECKOUT_WORDS.unmatchedPayment : CHECKOUT_WORDS.pending,
     );
     expect(window.location.search).toContain("anonymous=1");
     expect(window.location.search).not.toContain(SECRET);
@@ -11286,6 +11589,21 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
       screen.findByText(NO_ACCOUNT_UNCONFIRMED),
     ).resolves.toBeTruthy();
     expect(guestLinks()).toEqual([]);
+  });
+
+  it("warns about a damaged older record without using the matching email as proof of ownership", async () => {
+    plantHeld(`login:${DANA}`);
+    const damaged = JSON.stringify({ ...heldPayment(), target: null });
+    window.sessionStorage.setItem(GIFT_PAYMENT_STORAGE, damaged);
+    render(<CheckoutPageClient {...core()} />);
+
+    await screen.findByText(CHECKOUT_WORDS.unmatchedPayment);
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(paymentReads).toEqual([]);
+    expect(stripe.retrieved).toEqual([]);
+    expect(stripe.confirms).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBe(damaged);
   });
 
   it("PR 3 rule 8: a held payment stored in the old form under another address is kept unread, not dropped", async () => {

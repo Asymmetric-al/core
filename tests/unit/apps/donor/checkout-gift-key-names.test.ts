@@ -42,10 +42,12 @@ function recordingLocks(): GiftLocks & { names: string[] } {
   };
 }
 
-const SCOPE = "user:owner-1|fund:fund-1";
+const FUND = "11111111-1111-4111-8111-111111111111";
+const OTHER_FUND = "22222222-2222-4222-8222-222222222222";
+const SCOPE = `user:owner-1|fund:${FUND}`;
 
 const guestGift: GiftKeyInputs = {
-  lines: [{ fundId: "fund-1", amountCents: 2500 }],
+  lines: [{ fundId: FUND, amountCents: 2500 }],
   coverFees: false,
   isAnonymous: false,
   surface: "website",
@@ -115,7 +117,7 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
   it("a payment remembered for the same owner and target but another gift counts as a different gift", async () => {
     const tab = memoryStorage();
-    rememberPayment(tab, payment({ kind: "fund", id: "fund-1" }));
+    rememberPayment(tab, payment({ kind: "fund", id: FUND }));
     const book = createGiftBook({ locks: recordingLocks(), events: null });
     await expect(
       book.holdsDifferentGift(memoryStorage(), tab, SCOPE, guestGift),
@@ -123,10 +125,10 @@ describe("the checkout's gift-key book names its locks and records exactly as be
   });
 
   it.each([
-    ["another fund", { kind: "fund" as const, id: "fund-2" }],
+    ["another fund", { kind: "fund" as const, id: OTHER_FUND }],
     [
       "a missionary with the fund's id",
-      { kind: "missionary" as const, id: "fund-1" },
+      { kind: "missionary" as const, id: FUND },
     ],
   ])(
     "a payment remembered for %s does not count as a different gift for this scope",
@@ -151,7 +153,7 @@ describe("the checkout's gift-key book names its locks and records exactly as be
     });
 
     const base: GiftKeyInputs = {
-      lines: [{ fundId: "fund-1", amountCents: 2500 }],
+      lines: [{ fundId: FUND, amountCents: 2500 }],
       coverFees: false,
       isAnonymous: false,
       surface: "donor_account",
@@ -212,7 +214,7 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
   it("AL-2681: does not reuse a known legacy email-only record after a legal name edit, while an unresolved legacy record still reconciles", async () => {
     const emailOnly: GiftKeyInputs = {
-      lines: [{ fundId: "fund-1", amountCents: 2500 }],
+      lines: [{ fundId: FUND, amountCents: 2500 }],
       coverFees: false,
       isAnonymous: false,
       surface: "donor_account",
@@ -261,7 +263,7 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       account: "acct_1",
       publishableKey: "pk_test_1",
       checkoutOwner: "user:owner-1",
-      target: { kind: "fund", id: "fund-1" },
+      target: { kind: "fund", id: FUND },
       mode: "signed_in",
       owner: "session-1",
     });

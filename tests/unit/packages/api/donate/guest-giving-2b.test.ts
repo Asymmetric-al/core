@@ -9,7 +9,7 @@ import type {
   GuestIntakeDeps,
   GuestIntakeRpc,
 } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const INTAKE = "33333333-3333-4333-8333-333333333333";
@@ -17,7 +17,7 @@ const OPERATION = "44444444-4444-4444-8444-444444444444";
 const SITE = "66666666-6666-4666-8666-666666666666";
 const USER = "77777777-7777-4777-8777-777777777777";
 
-type RpcArgs = Parameters<GuestIntakeRpc>[1];
+type RpcArgs = JsonObject;
 
 type RpcAnswer = Awaited<ReturnType<GuestIntakeRpc>>;
 

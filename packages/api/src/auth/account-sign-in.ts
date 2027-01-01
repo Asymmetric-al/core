@@ -25,7 +25,11 @@ import {
   releaseSignIn,
   resetUnconfirmedLogin,
 } from "../identity/protected-links";
-import type { SignInLanding, SignInProof } from "../identity/protected-links";
+import type {
+  LoginAnchor,
+  SignInLanding,
+  SignInProof,
+} from "../identity/protected-links";
 
 const LABEL = "sign_in";
 const PORTAL = "/donor-dashboard";
@@ -179,7 +183,7 @@ async function openSession(
   return session;
 }
 
-type ProvenLink = { signInLink: string; email: string };
+type ProvenLink = { anchor: LoginAnchor; email: string };
 
 async function openUnconfirmed(
   link: ProvenLink,
@@ -199,7 +203,7 @@ async function openUnconfirmed(
       return "unavailable";
     }
 
-    const token = await donorLogin(link, link.email, visitor);
+    const token = await donorLogin(link.anchor, link.email, visitor);
 
     if (
       token === "refused" ||
@@ -233,7 +237,7 @@ async function startSession(
   visitor: string | null,
 ): Promise<StartedSession | "busy" | "unavailable"> {
   try {
-    const token = await donorLogin(link, link.email, visitor);
+    const token = await donorLogin(link.anchor, link.email, visitor);
 
     if (token === "refused" || token === "unavailable") {
       return "unavailable";
@@ -311,7 +315,7 @@ export async function finishSignIn(
   });
 
   const session = await startSession(
-    { signInLink: landing.selector, email },
+    { anchor: { kind: "sign_in_link", selector: landing.selector }, email },
     visitor,
   );
 

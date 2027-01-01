@@ -334,7 +334,7 @@ export interface SharedContributionRowInputs extends SharedContributionEffective
   fundNamesById: Map<string, string | null>;
   missionaryLabelsById: Map<string, string | null>;
   postedDonationIds: Set<string>;
-  correctionCentsByDonationId: Map<string, number>;
+  correctionCentsByDonationId: Map<string, number | null>;
 }
 
 export function lineBasedDonationIds(

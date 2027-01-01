@@ -203,10 +203,10 @@ async function tellOldAddress(
   }
 }
 
-export function addressChangeProducer(
-  kind: AddressChangeKind,
+export function addressChangeProducer<Kind extends AddressChangeKind>(
+  kind: Kind,
   notify: AddressNotice,
-): DoorwayProducer {
+): DoorwayProducer<Kind> {
   function landing(context: DoorwayContext, error?: string): DoorwayView {
     return {
       ...VIEWS[kind],
