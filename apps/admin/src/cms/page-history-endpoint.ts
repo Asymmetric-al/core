@@ -47,7 +47,14 @@ const query = z.object({
   before: z
     .string()
     .transform((cursor) => cursor.split(","))
-    .pipe(z.tuple([z.iso.datetime({ precision: 3 }), z.guid()]))
+    .pipe(
+      z.tuple([
+        z.iso
+          .datetime({ precision: 3 })
+          .refine((date) => !date.startsWith("0000-")),
+        z.guid(),
+      ]),
+    )
     .optional(),
   currentOnly: z.literal("true").optional(),
 });

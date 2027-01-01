@@ -1044,6 +1044,19 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     ]);
   });
 
+  it("refuses a history cursor outside the database calendar", async () => {
+    const { id } = await s.page(tenant, site);
+    const before = `0000-01-01T00:00:00.000Z,${id}`;
+
+    const response = await s.restAs(
+      ana,
+      "GET",
+      `/web-studio/api/web-studio/page-history?page=${id}&before=${encodeURIComponent(before)}`,
+    );
+
+    expect(response.status).toBe(404);
+  });
+
   it("loads older history in order and keeps the predecessor across batches", async () => {
     const { id } = await s.page(tenant, site, { title: "Today" });
 
