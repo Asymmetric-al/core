@@ -549,6 +549,64 @@ describe("AL-3702: two people at one reconciliation", () => {
     expect(view.queryByRole("checkbox", { name: CHECKED_AGAIN })).toBeNull();
   });
 
+  it("offers no second try of a finish before the new figures are checked", async () => {
+    const { view, button } = await writing("finish", [
+      { figures: FINISHED.figures },
+    ]);
+
+    answers.write = lost;
+    answers.one = one({
+      figures: { ...FINISHED.figures, linesOpen: 2, bookCents: 1 },
+    });
+    click(view, button);
+    await view.findByText("Finishing isn’t confirmed");
+    await view.findByText(CHANGED_MEANWHILE);
+    expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+    click(view, button);
+    await view.findByText("This can’t be saved yet");
+    expect(sent).toHaveBeenCalledOnce();
+    answers.write = saved;
+    fireEvent.click(view.getByRole("checkbox", { name: CHECKED_AGAIN }));
+    expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
+    click(view, button);
+    await view.findByText("The reconciliation is finished");
+    expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
+  });
+
+  it("asks for every change when a colleague finishes and reopens it meanwhile", async () => {
+    const { view, button, why } = await writing("finish", [
+      { figures: FINISHED.figures },
+    ]);
+
+    const changesTo = async (...next: Parameters<typeof one>) => {
+      answers.one = one(...next);
+      await reload();
+    };
+
+    const box = () =>
+      view.findByRole<HTMLInputElement>("checkbox", { name: CHECKED_AGAIN });
+
+    await changesTo({ revision: 4, figures: FINISHED.figures });
+    fireEvent.click(await box());
+    await changesTo({ revision: 5 }, FINISHED);
+    await view.findByText("This one is finished");
+    await changesTo({ revision: 6, figures: FINISHED.figures });
+    await view.findByText("Finish this reconciliation");
+    expect((await box()).getAttribute("aria-checked")).toBe("false");
+    await changesTo({ revision: 7, figures: FINISHED.figures });
+    expect((await box()).getAttribute("aria-checked")).toBe("false");
+    type(view, why, "Every open check.");
+    click(view, button);
+    await view.findByText("This can’t be saved yet");
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.click(await box());
+    click(view, button);
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(lastSent().body).toMatchObject({ expectedRevision: 7 });
+  });
+
   it("says that it was given up when a colleague changed the account", async () => {
     const view = await editing();
     answers.write = refused("not_found", "This isn’t here any more.", 404);

@@ -223,6 +223,7 @@ export function useReconciliationChange(
   heading: RefObject<HTMLHeadingElement | null>,
   onDone: (done: ReconciliationDone) => void,
   opened: Reconciliation | null = null,
+  checked = true,
 ) {
   const queryClient = useQueryClient();
   const acts = useActs();
@@ -307,6 +308,10 @@ export function useReconciliationChange(
     acts.attempts,
   );
 
+  const canTryAgain =
+    unanswered !== null &&
+    (checked || unanswered.asked.body.expectedRevision !== shown?.revision);
+
   const send = (asked: ReconciliationAsked) => {
     clear();
     change.sending.send(asked);
@@ -324,7 +329,7 @@ export function useReconciliationChange(
     problem: change.problem ? (
       <>
         {change.problem}
-        {unanswered ? (
+        {canTryAgain ? (
           <Button
             type="button"
             variant="outline"
