@@ -212,12 +212,14 @@ export function figuresOf(report: AccountingReport): Figure[] {
         ...one.income,
         ...one.reductions,
         ...one.releases,
+        ...one.transfers,
         ...one.expenses,
         ...one.expenses.flatMap(({ accounts }) => accounts),
       ].flatMap(({ columns }) => columnsOf(columns)),
       ...[
         one.incomeTotal,
         one.releasesTotal,
+        one.transfersTotal,
         one.expensesTotal,
         one.change,
         one.start,
@@ -225,9 +227,10 @@ export function figuresOf(report: AccountingReport): Figure[] {
       ].flatMap(columnsOf),
     ]),
     ...activitiesByFund(report).flatMap(
-      ({ income, releases, expenses, change, end }) => [
+      ({ income, releases, transfers, expenses, change, end }) => [
         income,
         releases,
+        transfers,
         expenses,
         change,
         end,

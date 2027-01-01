@@ -406,8 +406,12 @@ export async function insertOutsideBooks(
   return await attempt(
     db,
     `INSERT INTO ${DESTINATIONS}
-       (tenant_id, legal_entity_id, sequence, kind, effective_from, replaces_sequence, replaces_effective_from)
-     SELECT $1, $2, $3::bigint, $4, clock_timestamp(), p.sequence, p.effective_from
+       (tenant_id, legal_entity_id, sequence, kind, effective_from, replaces_sequence,
+        replaces_effective_from, first_day, time_zone, change_reason)
+     SELECT $1, $2, $3::bigint, $4, clock_timestamp(), p.sequence, p.effective_from,
+            CASE WHEN p.sequence IS NOT NULL THEN CURRENT_DATE END,
+            CASE WHEN p.sequence IS NOT NULL THEN 'UTC' END,
+            CASE WHEN p.sequence IS NOT NULL THEN 'Fixture' END
        FROM (SELECT 1) AS one
        LEFT JOIN ${DESTINATIONS} AS p
          ON p.tenant_id = $1 AND p.legal_entity_id = $2 AND p.sequence = $3::bigint - 1`,

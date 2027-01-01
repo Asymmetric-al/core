@@ -18,7 +18,7 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
-import { donorMoves } from "../issue-2674/harness";
+import { donorMoves, afterDonorMoves } from "../issue-2674/harness";
 import { readStagedGift } from "../issue-2681/postgres-result";
 import {
   existingDonor,
@@ -1192,6 +1192,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("keeps normalize_safety_text unchanged, counts pre-release parties whose display_name lost a joiner, and replays the full search rollback order cleanly", async () => {
+      await db.query(afterDonorMoves.back);
+
       const world = await realWorld(db);
 
       await expect(

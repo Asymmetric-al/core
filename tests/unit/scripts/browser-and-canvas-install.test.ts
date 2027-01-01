@@ -90,6 +90,7 @@ const installerJobs = [
   ["local-supabase", "local-supabase-auth-mail-b-3", true],
   ["local-supabase", "local-supabase-auth-mail-b-4", true],
   ["local-supabase", "local-supabase-auth-mail-b-5", true],
+  ["local-supabase", "local-supabase-journey", true],
 ] as const;
 
 function directInstallerJobs(directory: string) {

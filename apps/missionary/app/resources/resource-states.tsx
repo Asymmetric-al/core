@@ -24,7 +24,13 @@ interface Load {
   readonly refetch: () => Promise<{ readonly isError: boolean }>;
 }
 
-export function ReadProblem({ load }: { load: Load }) {
+export function ReadProblem({
+  load,
+  description,
+}: {
+  load: Load;
+  description?: (error: Error) => string | undefined;
+}) {
   const retryButton = useRef<HTMLButtonElement>(null);
 
   const { failureView, ...loadRetry } = useLoadRetry({
@@ -51,7 +57,10 @@ export function ReadProblem({ load }: { load: Load }) {
           {shown ? "This may be out of date" : "We couldn’t load this"}
         </AlertTitle>
         <AlertDescription>
-          <p>Check your connection and try again.</p>
+          <p>
+            {description?.(loadRetry.error) ??
+              "Check your connection and try again."}
+          </p>
           <Button
             ref={retryButton}
             variant="outline"

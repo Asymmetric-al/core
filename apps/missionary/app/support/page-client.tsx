@@ -1,16 +1,7 @@
 "use client";
 
-import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { PageHeader } from "@asym/ui/components/page-header";
-import { ButtonLink } from "@asym/ui/components/shadcn/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@asym/ui/components/shadcn/empty";
 import {
   Item,
   ItemContent,
@@ -18,11 +9,12 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useId, useLayoutEffect } from "react";
+import { useId } from "react";
 
 import { RecordedSupport } from "./recorded-support";
 import { ReadProblem } from "../resources/resource-states";
 
+import { OfferedPageTitle, PageNotFound } from "@/components/offered-page";
 import { useOwnSupport } from "@/components/own-support-data";
 
 import type {
@@ -31,56 +23,6 @@ import type {
 } from "@asym/api/field-accounts/own-answer";
 
 const TITLE = "Support account";
-const TAB_TITLE = `${TITLE} | Missionary Dashboard`;
-
-function TabTitle() {
-  useLayoutEffect(() => {
-    let given = document.title;
-
-    const keep = () => {
-      if (document.title && document.title !== TAB_TITLE) {
-        given = document.title;
-        document.title = TAB_TITLE;
-      }
-    };
-
-    const observer = new MutationObserver(keep);
-    observer.observe(document.head, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
-    keep();
-
-    return () => {
-      observer.disconnect();
-
-      if (document.title === TAB_TITLE) {
-        document.title = given;
-      }
-    };
-  }, []);
-
-  return null;
-}
-
-function NotFound() {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyTitle>
-          <h1>Page not found</h1>
-        </EmptyTitle>
-        <EmptyDescription>
-          This page may have moved. Check the address or return home.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <ButtonLink render={<Link href="/" />}>Return home</ButtonLink>
-      </EmptyContent>
-    </Empty>
-  );
-}
 
 function Account({
   account,
@@ -161,7 +103,7 @@ export default function SupportPage() {
   const own = useOwnSupport({ enabled: true });
 
   if (own.data?.state === "not_found") {
-    return <NotFound />;
+    return <PageNotFound />;
   }
 
   return (
@@ -177,7 +119,7 @@ export default function SupportPage() {
       <ReadProblem load={own} />
       {own.data ? (
         <>
-          <TabTitle />
+          <OfferedPageTitle title={TITLE} />
           {own.data.state === "multiple" ? (
             <p dir="auto" role="status" className="max-w-prose">
               This page can’t show your support accounts separately yet. Contact

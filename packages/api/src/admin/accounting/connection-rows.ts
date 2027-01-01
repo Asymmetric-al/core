@@ -6,23 +6,25 @@ import {
   connectionRefusalSchema,
 } from "./connection-answer";
 
-const signInColumns = { provider: z.string(), environment: z.string() };
+export const signInColumns = { provider: z.string(), environment: z.string() };
 
-const companyColumns = {
+export const companyColumns = {
   company_name: z.string(),
   company_id_ending: z.string(),
   country: z.string().nullable(),
   currency: z.string().nullable(),
 };
 
-const companyOf = (row: z.infer<z.ZodObject<typeof companyColumns>>) => ({
+export const companyOf = (
+  row: z.infer<z.ZodObject<typeof companyColumns>>,
+) => ({
   companyName: row.company_name,
   companyIdEnding: row.company_id_ending,
   country: row.country,
   currency: row.currency,
 });
 
-const signInOf = (row: z.infer<z.ZodObject<typeof signInColumns>>) => ({
+export const signInOf = (row: z.infer<z.ZodObject<typeof signInColumns>>) => ({
   provider: row.provider,
   environment: row.environment,
 });
@@ -57,12 +59,16 @@ export const accountingConnectionRow = z
         ...companyColumns,
         attempt_id: z.string(),
         expires_at: z.string(),
+        replaces_sequence: z.int().nullish(),
       })
       .transform((row) => ({
         ...signInOf(row),
         ...companyOf(row),
         attemptId: row.attempt_id,
         expiresAt: row.expires_at,
+        ...(row.replaces_sequence !== undefined && {
+          replacesSequence: row.replaces_sequence,
+        }),
       }))
       .nullable(),
     choice: z
@@ -70,6 +76,7 @@ export const accountingConnectionRow = z
         ...signInColumns,
         attempt_id: z.string(),
         expires_at: z.string(),
+        replaces_sequence: z.int().nullish(),
         companies: z.array(
           z
             .object({ ...companyColumns, candidate_id: z.string() })
@@ -83,6 +90,9 @@ export const accountingConnectionRow = z
         ...signInOf(row),
         attemptId: row.attempt_id,
         expiresAt: row.expires_at,
+        ...(row.replaces_sequence !== undefined && {
+          replacesSequence: row.replaces_sequence,
+        }),
         companies: row.companies,
       }))
       .nullable(),
@@ -130,6 +140,11 @@ export const connectionRefusedRow = z.union([
       reason: z.enum([
         "books_exist",
         "books_in_preparation",
+        "books_changed",
+        "change_scheduled",
+        "native_books_current",
+        "same_company",
+        "company_used_before",
         "company_not_available",
         "login_not_available",
         "connected_company_unreached",
@@ -141,6 +156,16 @@ export const connectionRefusedRow = z.union([
         ? { reason, legalEntityName }
         : { reason: reason === "company_not_available" ? outcome : reason },
     ),
+  z
+    .object({
+      outcome: z.literal("refused"),
+      reason: connectionRefusalSchema.extract([
+        "first_day_not_offered",
+        "reason_missing",
+        "reason_too_long",
+      ]),
+    })
+    .transform(({ reason }) => ({ reason })),
   z
     .object({
       outcome: connectionRefusalSchema.extract([

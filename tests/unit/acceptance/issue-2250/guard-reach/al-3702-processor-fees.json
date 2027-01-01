@@ -1,0 +1,25 @@
+{
+  "reasons": [
+    "AL-3702: the review and the release of the payment processor's costs ask through postgres-owned private functions what a component of the processor's balance cost at one revision, which of those costs the books don't hold yet, what they hold of a component already, which Fund, function and region the confirmed rules name, which payments were still on their way on the opening day, which month an entry goes into, and which accounts, lines and problems a review shows. All of them run as their caller, so the guard sees only what its own rights show. Only private.accounting_store_cost writes: one intent with its two lines."
+  ],
+  "entries": [
+    "private.accounting_cost_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text) EXECUTE",
+    "private.accounting_cost_content(jsonb) EXECUTE",
+    "private.accounting_cost_fact_id(uuid,text,integer) EXECUTE",
+    "private.accounting_cost_first(uuid,uuid,text,integer) EXECUTE",
+    "private.accounting_cost_fund_usable(uuid,uuid,jsonb) EXECUTE",
+    "private.accounting_cost_funds(uuid,uuid) EXECUTE",
+    "private.accounting_cost_ids(jsonb) EXECUTE",
+    "private.accounting_cost_rule_carried(uuid,uuid,jsonb) EXECUTE",
+    "private.accounting_cost_rule_ok(jsonb) EXECUTE",
+    "private.accounting_cost_totals(jsonb) EXECUTE",
+    "private.accounting_costs_open(uuid,uuid,date,uuid[],uuid) EXECUTE",
+    "private.accounting_month_decision(uuid,uuid,tenant_guard.command_context,bigint,date,date,text,text,text) EXECUTE",
+    "private.accounting_payments_decided_later(uuid,uuid,date,text,text[]) EXECUTE",
+    "private.accounting_review_accounts(uuid,uuid,jsonb) EXECUTE",
+    "private.accounting_review_lines(jsonb) EXECUTE",
+    "private.accounting_review_recorded(uuid,jsonb,jsonb) EXECUTE",
+    "private.accounting_store_cost(uuid,uuid,bigint,text,jsonb,uuid) EXECUTE",
+    "private.settlement_costs_at(uuid,uuid,text[],integer[]) EXECUTE"
+  ]
+}

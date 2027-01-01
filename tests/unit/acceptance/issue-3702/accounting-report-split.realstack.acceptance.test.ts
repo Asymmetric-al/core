@@ -12,6 +12,7 @@ import {
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
+import { FEES_MIGRATION } from "../issue-1099/fees-harness";
 import { readRow } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -33,6 +34,7 @@ import {
   sampleBook,
 } from "./accounting-reports-book";
 import { callReports } from "./accounting-reports-harness";
+import { filesFrom, undoing } from "./books-files";
 import { addDonor, postGift } from "./native-books-harness";
 
 const FILE = "20270357366410_al2898_report_split.sql";
@@ -83,8 +85,9 @@ const GAP_MONTHS = [
   null,
 ] as const;
 
-const inOrder = (data: unknown) => {
-  const answer = data === null ? {} : readRow(data);
+const comparable = (data: unknown) => {
+  const { fees_not_released: _countedLater, ...answer } =
+    data === null ? {} : readRow(data);
 
   return Array.isArray(answer.figures)
     ? {
@@ -106,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
     const ask = async (who: Staff, name: string, args: JsonObject) => {
       const { data, error } = await callReports(db, who, name, args);
 
-      return { data: inOrder(data), error };
+      return { data: comparable(data), error };
     };
 
     const report = async (
@@ -344,7 +347,10 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(answer).toMatchObject({ caller: null, assignment: null });
 
-          return { report: inOrder(answer.report), gaps: inOrder(answer.gaps) };
+          return {
+            report: comparable(answer.report),
+            gaps: comparable(answer.gaps),
+          };
         };
 
         const same = { report: shown.data, gaps: missing.data };
@@ -454,6 +460,10 @@ describe.skipIf(!ADMIN_URL)(
               [[...INNER, ...REPLACED]],
             )
           ).rows;
+
+        for (const file of undoing(filesFrom(FEES_MIGRATION))) {
+          await db.query(migration(file));
+        }
 
         const marks = await marksOf(REPLACED);
         const inner = await marksOf(INNER);

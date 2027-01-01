@@ -88,8 +88,10 @@ const PLANTS = [
 ] as const;
 
 const OUTSIDE_BOOKS_MAY_NAME = {
-  "function private.outside_books_refusal(uuid,uuid)":
+  "function private.outside_books_refusal(uuid,uuid,bigint)":
     "Books at QuickBooks or Xero can't start beside books that this entity keeps or prepares in Asym, so it reads that state and nothing in the books.",
+  "function private.outside_books_current(uuid,uuid)":
+    "Another company takes over from the books that are in force, so it reads which ones those are and since when, and nothing in the books.",
 };
 
 describe.runIf(enabled)(
@@ -186,7 +188,7 @@ describe.runIf(enabled)(
       }
     });
 
-    it("lets what connects QuickBooks and Xero name no entry, period, chart or books of Asym's own, besides the one listed with its reason", async () => {
+    it("lets what connects QuickBooks and Xero name no entry, period, chart or books of Asym's own, besides what is listed with its reason", async () => {
       const names = new Set(
         (await accountingObjects(db))
           .map(({ name }) => name)
@@ -199,7 +201,9 @@ describe.runIf(enabled)(
         .map(({ label }) => label);
 
       expect(names.size).toBeGreaterThan(50);
-      expect(naming).toStrictEqual(Object.keys(OUTSIDE_BOOKS_MAY_NAME));
+      expect(naming.toSorted()).toStrictEqual(
+        Object.keys(OUTSIDE_BOOKS_MAY_NAME).toSorted(),
+      );
     });
   },
 );

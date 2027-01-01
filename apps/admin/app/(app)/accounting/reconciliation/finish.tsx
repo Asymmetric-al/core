@@ -11,8 +11,11 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { WaitsForCheck } from "../book-check";
+import { WAITS_ON_ACCOUNTING } from "../book-check-words";
 import { ChangeForm } from "../change-form";
 import { Moment } from "../moment";
+import { useBookHold } from "../use-book-check";
 import { FromBooksToStatement, FundShares } from "./figures";
 import { Held } from "./held";
 import { STILL_OPEN } from "./list-filters";
@@ -107,6 +110,11 @@ export function Finish({ shown }: { shown: Reconciliation }) {
   const isWorking = shown.state === "working";
   const action = isWorking ? "finish" : "reopen";
   const isAsking = asking === action;
+  const waitsId = useId();
+  const held = useBookHold() !== null;
+  const mayAsk = shown.mayWork && !isAsking;
+  const mayFinish = mayAsk && isWorking && problems.length === 0;
+  const mayReopen = mayAsk && !isWorking && shown.canReopen;
 
   const change = useReconciliationChange(shown, heading, () => setAsking(null));
 
@@ -204,15 +212,20 @@ export function Finish({ shown }: { shown: Reconciliation }) {
           ) : null}
         </>
       )}
-      {shown.mayWork && isWorking && problems.length === 0 && !isAsking ? (
-        <Button className="self-start" onClick={ask}>
-          {FINISHING.submitLabel}
-        </Button>
-      ) : null}
-      {shown.mayWork && !isWorking && shown.canReopen && !isAsking ? (
-        <Button variant="outline" className="self-start" onClick={ask}>
-          {REOPENING.submitLabel}
-        </Button>
+      {mayFinish || mayReopen ? (
+        <div className="flex flex-col gap-2">
+          <Button
+            variant={isWorking ? "default" : "outline"}
+            className="self-start"
+            disabled={held}
+            focusableWhenDisabled
+            aria-describedby={held ? waitsId : undefined}
+            onClick={ask}
+          >
+            {isWorking ? FINISHING.submitLabel : REOPENING.submitLabel}
+          </Button>
+          <WaitsForCheck id={waitsId} says={WAITS_ON_ACCOUNTING} />
+        </div>
       ) : null}
       {!isWorking && !shown.canReopen ? (
         <p className="text-sm text-muted-foreground">

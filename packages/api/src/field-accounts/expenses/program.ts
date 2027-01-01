@@ -12,7 +12,7 @@ import type {
 
 const BLOCKED: Record<ExpenseProgramBlock, string> = {
   not_available_yet:
-    "Not available yet. Expenses can be turned on once a reviewer can approve or decline them in Asym. Nothing was saved.",
+    "Not available yet. Expenses can be turned on once an approved expense also lowers the support balance. Nothing was saved.",
   time_zone_missing:
     "This legal entity has no time zone yet. An administrator can choose one under Administration, Payment accounts. Then try again.",
   currency_not_confirmed:
