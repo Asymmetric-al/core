@@ -66,15 +66,9 @@ export function PagesNativeEditView(props: DocumentViewClientProps) {
     );
   }, [parentId, sitePages.data]);
 
-  const parentPublicationRows = useMemo(
-    () =>
-      parentId
-        ? [{ id: parentId, updatedAt: parentDoc?.updatedAt ?? null }]
-        : [],
-    [parentDoc?.updatedAt, parentId],
+  const parentPublication = usePagePublication(
+    parentId ? [{ id: parentId, updatedAt: null }] : [],
   );
-
-  const parentPublication = usePagePublication(parentPublicationRows);
 
   const parentLivePath =
     parentId && parentPublication.status === "ready"

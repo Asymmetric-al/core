@@ -185,27 +185,9 @@ export function CopyDialog({
 
   const sitePages = useSitePages(original?.site ?? null);
 
-  const parentDoc = useMemo(() => {
-    const parentId = original?.parentPage?.trim().toLowerCase();
-
-    if (!parentId) {
-      return null;
-    }
-
-    return (
-      sitePages.data?.find((page) => page.id.toLowerCase() === parentId) ?? null
-    );
-  }, [original?.parentPage, sitePages.data]);
-
-  const parentPublicationRows = useMemo(
-    () =>
-      original?.parentPage
-        ? [{ id: original.parentPage, updatedAt: parentDoc?.updatedAt ?? null }]
-        : [],
-    [original, parentDoc],
+  const parentPublication = usePagePublication(
+    original?.parentPage ? [{ id: original.parentPage, updatedAt: null }] : [],
   );
-
-  const parentPublication = usePagePublication(parentPublicationRows);
 
   const parentLivePath =
     original?.parentPage && parentPublication.status === "ready"
