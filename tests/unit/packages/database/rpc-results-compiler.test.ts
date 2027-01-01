@@ -21,8 +21,9 @@ const WRAPPERS = [
   ["packages/api/src/identity/sign-in-limits.ts", "callLimits"],
 ] as const;
 
-const wrapperPrelude = `
+const clientPrelude = `
 import { getAdminClient } from "@asym/database/supabase/admin";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type {
   Database,
@@ -47,6 +48,11 @@ declare function commandClient(
 declare function launchRefusal(
   error: { code?: string; message?: string; hint?: string } | null,
 ): never;
+
+declare const admin: AdminSupabaseClient;
+declare const server: ServerSupabaseClient;
+export const fromAdmin: RpcClient = admin;
+export const fromServer: RpcClient = server;
 `;
 
 const wrapperText = (file: string, name: string) => {
@@ -66,7 +72,6 @@ const linesOf = (source: string, marker: string) =>
 
 const resultPrelude = `
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type {
   Database,
   RpcClient,
@@ -83,7 +88,6 @@ type Fns = Database["public"]["Functions"];
 
 const agreement = `${resultPrelude}
 declare const admin: AdminSupabaseClient;
-declare const server: ServerSupabaseClient;
 type Given<F extends RpcFunctionName> = Awaited<
   ReturnType<typeof admin.rpc<F, Fns[F]["Args"]>>
 >;
@@ -100,8 +104,6 @@ export const successData: Same<
   Extract<RpcResponse<"website_recheck_page">, { error: null }>["data"],
   Fns["website_recheck_page"]["Returns"]
 > = true;
-export const fromAdmin: RpcClient = admin;
-export const fromServer: RpcClient = server;
 export const viewShape: Same<
   RpcClient["rpc"],
   <F extends RpcFunctionName>(
@@ -118,7 +120,7 @@ const VIEW = `  rpc: <FnName extends RpcFunctionName>(
 
 describe("the result types of the generic RPC wrappers", () => {
   describe("under the native compiler", () => {
-    it("gives each function's own Returns on success, as supabase-js types a call with that function's whole Args, for every function, takes the admin and server clients, and keeps RpcClient's rpc to exactly that generic signature", () => {
+    it("gives each function's own Returns on success, as supabase-js types a call with that function's whole Args, for every function, and keeps RpcClient's rpc to exactly that generic signature", () => {
       expect(compileNativeFiles({ [PROBE]: agreement })).toEqual([]);
     });
 
@@ -180,26 +182,33 @@ describe("the result types of the generic RPC wrappers", () => {
       },
     );
 
-    it("refuses each of the three wrappers whose declared result is another function's Returns, and compiles them as written; it does not check which value a wrapper returns", () => {
+    it("takes the admin and server clients, compiles the three wrappers as written, and refuses each whose declared result is another function's Returns; it does not check which value a wrapper returns", () => {
       const texts = WRAPPERS.map(([file, name]) => wrapperText(file, name));
 
       expect(texts.every((text) => text.split(DECLARED).length === 2)).toBe(
         true,
       );
 
-      const written = `${wrapperPrelude}\n${texts.join("\n\n")}\n`;
+      const swapped = texts.map((text) => text.replace(DECLARED, OTHER));
 
-      const swapped = `${wrapperPrelude}\n${texts
-        .map((text) => text.replace(DECLARED, OTHER))
-        .join("\n\n")}\n`;
+      const beforeSwapped = [
+        clientPrelude,
+        "export namespace Written {",
+        ...texts,
+        "}",
+        "export namespace Swapped {",
+      ].join("\n");
 
-      expect(compileNativeFiles({ [PROBE]: written })).toEqual([]);
+      const source = [beforeSwapped, ...swapped, "}", ""].join("\n");
+      const swappedFrom = beforeSwapped.split("\n").length;
 
-      const returns = linesOf(swapped, "return data;");
+      const returns = linesOf(source, "return data;").filter(
+        (line) => line > swappedFrom,
+      );
 
       expect(returns).toHaveLength(WRAPPERS.length);
       expect(
-        compileNativeFiles({ [PROBE]: swapped }).map(({ line, code }) => ({
+        compileNativeFiles({ [PROBE]: source }).map(({ line, code }) => ({
           line,
           code,
         })),
