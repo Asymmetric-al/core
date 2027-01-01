@@ -19,6 +19,7 @@ import { flushSync } from "react-dom";
 
 import { isString } from "../../../../lib/value-guards";
 import { Link } from "../routing";
+import { SavedDraftLink } from "../collections/shared/document-workspace/document-first-save";
 import { StudioLayout } from "../shell/studio-layout";
 
 import type { SearchableSelectOption } from "@asym/ui/components/shadcn/searchable-select";
@@ -40,9 +41,10 @@ export function StudioFlowFrame({
   children,
   error,
   cancelHref,
+  savedPath,
   submitRef,
   submitLabel = "Create draft",
-  pendingLabel = "Creating draft…",
+  pendingLabel = savedPath ? "Opening draft…" : "Creating draft…",
   isSubmitting,
   canSubmit,
 }: {
@@ -54,6 +56,7 @@ export function StudioFlowFrame({
   children: ReactNode;
   error: string | null;
   cancelHref: string;
+  savedPath?: string | null;
   submitRef?: React.Ref<HTMLButtonElement>;
   submitLabel?: string;
   pendingLabel?: string;
@@ -72,6 +75,7 @@ export function StudioFlowFrame({
                 </h1>
               </CardTitle>
               <CardDescription>{description}</CardDescription>
+              {savedPath ? <SavedDraftLink path={savedPath} /> : null}
               {/* Controls carry `required`; this explains the mark to sight. */}
               <p aria-hidden="true" className="text-xs text-muted-foreground">
                 <span className="text-destructive">*</span> Required

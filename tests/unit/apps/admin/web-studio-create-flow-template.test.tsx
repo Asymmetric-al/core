@@ -29,6 +29,7 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
+import { Activity } from "react";
 
 import { hasUnsavedWork } from "@asym/database/unsaved-work";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
@@ -178,19 +179,28 @@ function renderFlow(
 
   vi.stubGlobal("fetch", fetchMock);
 
-  const view = render(
+  const starter = (mode: "visible" | "hidden") => (
     <QueryClientProvider client={client}>
       <AppRouterContext value={router}>
         <PathnameContext value="/web-studio/pages/new-from-template">
           <SearchParamsContext value={new URLSearchParams(fixture.search)}>
             <StudioStarterFamilies families={offeredFamilies}>
-              <StandardPageFromTemplateView />
+              <Activity mode={mode}>
+                <StandardPageFromTemplateView />
+              </Activity>
             </StudioStarterFamilies>
           </SearchParamsContext>
         </PathnameContext>
       </AppRouterContext>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+
+  const view = render(starter("visible"));
+
+  const back = () => {
+    view.rerender(starter("hidden"));
+    view.rerender(starter("visible"));
+  };
 
   const form = () => {
     const element = view.container.querySelector("form");
@@ -199,7 +209,7 @@ function renderFlow(
     return element;
   };
 
-  return { create, fetchMock, form, client };
+  return { create, fetchMock, form, client, back };
 }
 
 const GRACE = {
@@ -226,6 +236,46 @@ function rememberedCreate(deliver: (request: Request) => Promise<Response>) {
 }
 
 describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates collection with starters in code and adds the Site)", () => {
+  it.each(["standard", "article"])(
+    "starts another %s after Back without submitting the old title",
+    async (template) => {
+      fixture.search = `template=${template}`;
+      const { create, form, client, back } = renderFlow();
+      const title = () => screen.getByRole("textbox", { name: "Title" });
+
+      const submit = async (text: string) => {
+        fireEvent.change(title(), { target: { value: text } });
+        const save = screen.getByRole("button", { name: "Create draft" });
+        await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+        fireEvent.click(save);
+        await waitFor(() => expect(title()).toHaveProperty("readOnly", true));
+      };
+
+      await submit("First");
+      fireEvent.submit(form());
+      back();
+      expect(title()).toHaveProperty("readOnly", false);
+      expect(title()).toHaveProperty("value", "");
+      expect(hasUnsavedWork()).toBe(false);
+      expect(create).toHaveBeenCalledOnce();
+      await submit("Second");
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(
+        JSON.parse(z.string().parse(create.mock.calls[1]?.[1]?.body)),
+      ).toMatchObject({
+        title: "Second",
+        slug: "second",
+        family: template,
+      });
+      expect(
+        screen
+          .getByRole("link", { name: "Open saved draft" })
+          .getAttribute("href"),
+      ).toBe("/web-studio/collections/pages/page-9");
+      client.clear();
+    },
+  );
+
   it.each([
     { title: "a dated article", chosen: "2024-02-29", sent: "2024-02-29" },
     { title: "an article without a date", chosen: "", sent: null },

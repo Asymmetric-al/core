@@ -25,6 +25,7 @@ import {
   useCallback,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -289,7 +290,7 @@ const draftRefusalSchema = z.object({
     .catch(undefined),
 });
 
-function StandardPageFromTemplateViewContent() {
+function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
@@ -320,7 +321,17 @@ function StandardPageFromTemplateViewContent() {
   const [parentPickerOpened, setParentPickerOpened] = useState(false);
   const [reference, setReference] = useState(missionaryParam);
   const [slugEdited, setSlugEdited] = useState(false);
-  const [isCreated, setIsCreated] = useState(false);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
+  const isCreated = savedPath !== null;
+
+  useLayoutEffect(() => {
+    if (isCreated) {
+      return reset;
+    }
+
+    return () => undefined;
+  }, [isCreated, reset]);
+
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
   const templates = useStudioTemplates();
   const preselected = templates.find((item) => item.id === templateParam);
@@ -619,15 +630,16 @@ function StandardPageFromTemplateViewContent() {
 
       if (draft && draft.id !== 0 && draft.id !== "" && draft.collectionSlug) {
         rememberEditorFocus(draft.id);
-        setIsCreated(true);
-        router.push(
-          appPathname(
-            formatAdminURL({
-              adminRoute: routes.admin,
-              path: `/collections/${draft.collectionSlug}/${draft.id}`,
-            }),
-          ),
+
+        const path = appPathname(
+          formatAdminURL({
+            adminRoute: routes.admin,
+            path: `/collections/${draft.collectionSlug}/${draft.id}`,
+          }),
         );
+
+        setSavedPath(path);
+        router.push(path);
       }
     },
   });
@@ -688,6 +700,7 @@ function StandardPageFromTemplateViewContent() {
           : "/web-studio/collections/pages"
       }
       error={retryMessage ?? submitError ?? unavailable}
+      savedPath={savedPath}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
       isSubmitting={isSubmitting}
@@ -989,9 +1002,11 @@ function StandardPageFromTemplateViewContent() {
 }
 
 export function StandardPageFromTemplateView() {
+  const [visit, reset] = useReducer((previous: number) => previous + 1, 0);
+
   return (
     <Suspense fallback={<StudioFlowLoading />}>
-      <StandardPageFromTemplateViewContent />
+      <StandardPageFromTemplateViewContent key={visit} reset={reset} />
     </Suspense>
   );
 }

@@ -36,6 +36,64 @@ test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web S
     await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
   }
 
+  for (const starter of ["standard", "article"]) {
+    test(`Back after creating a ${starter} draft offers a fresh starter`, async ({
+      page,
+    }) => {
+      await signInAsAdmin(page);
+      const start = `${adminBaseURL}/web-studio/pages/new-from-template?template=${starter}`;
+      await page.goto(start);
+      const title = page.getByRole("textbox", { name: /^Title/ }).first();
+      const created: string[] = [];
+      const submissions: string[] = [];
+
+      page.on("request", (request) => {
+        if (
+          request.method() === "POST" &&
+          new URL(request.url()).pathname.endsWith(
+            "/web-studio/create-from-template",
+          )
+        ) {
+          submissions.push(
+            z.object({ title: z.string() }).parse(request.postDataJSON()).title,
+          );
+        }
+      });
+
+      const create = async (text: string) => {
+        await title.fill(text);
+        await page.getByRole("button", { name: "Create draft" }).click();
+        await expect(page).toHaveURL(/\/collections\/pages\/[a-f0-9-]+$/);
+        created.push(
+          z.guid().parse(new URL(page.url()).pathname.split("/").at(-1)),
+        );
+        await expect(title).toHaveValue(text);
+        await expect(title).toBeFocused();
+      };
+
+      const first = `First ${starter} ${Date.now()}`;
+      const second = `Second ${starter} ${Date.now()}`;
+
+      try {
+        await create(first);
+        await page.goBack();
+        await expect(page).toHaveURL(start);
+        await expect(title).toBeEditable();
+        await expect(title).toHaveValue("");
+        await expect(
+          page.getByRole("textbox", { name: /URL slug/ }),
+        ).toHaveValue("");
+        await create(second);
+        expect(submissions).toEqual([first, second]);
+        expect(new Set(created).size).toBe(2);
+      } finally {
+        for (const id of created) {
+          await deleteDocument(page, adminBaseURL, "pages", id);
+        }
+      }
+    });
+  }
+
   test("starts an article from Pages with the keyboard and offers only story sections", async ({
     page,
   }) => {
