@@ -376,13 +376,45 @@ function menuLink(item: JsonBodyObject, identify: Identify) {
     .join(" · ");
 }
 
+function menuItems(value: JsonBodyValue) {
+  return isJsonBodyArray(value) ? value.filter(isJsonBodyRecord) : [];
+}
+
+function hasPageDestination(input: PageInput) {
+  const menu = pageValue.safeParse(input).data;
+
+  return menuItems(menu?.items).some(
+    (item) =>
+      idOf(item.page) !== null ||
+      menuItems(item.links).some((link) => idOf(link.page) !== null),
+  );
+}
+
 function compareMenus(
   base: PageInput,
   current: PageInput,
-  unsaved?: PageInput,
+  unsaved: PageInput,
+  pages: readonly SitePageSummary[] | undefined,
+  loading: boolean,
 ) {
   const references = new Map<string, Map<string, number>>();
-  const identify = identifyReferences(references);
+  const fallback = identifyReferences(references);
+  const addresses = buildPageAddressMap(pages ?? []);
+  const byId = new Map(pages?.map((page) => [page.id.toLowerCase(), page]));
+
+  const identify: Identify = (kind, value) => {
+    const id = idOf(value)?.toLowerCase();
+    const page = byId.get(id ?? "");
+
+    if (!id || !page) {
+      return pages ? fallback(kind, value) : "Page details unavailable";
+    }
+
+    const address = addresses.get(id);
+    const title = page.untitled ? "Untitled page" : page.title;
+
+    return `${title} (${address ?? "address unavailable"})`;
+  };
 
   function describeMenu(input: PageInput) {
     const menu = pageValue.safeParse(input).data;
@@ -391,9 +423,11 @@ function compareMenus(
       return null;
     }
 
-    const items = isJsonBodyArray(menu.items)
-      ? menu.items.filter(isJsonBodyRecord)
-      : [];
+    const items = menuItems(menu.items);
+
+    if (loading && hasPageDestination(input)) {
+      return null;
+    }
 
     const purpose =
       menu.purpose === "primary" || menu.purpose === "footer"
@@ -404,9 +438,7 @@ function compareMenus(
       isString(menu.label) && menu.label,
       purpose,
       ...items.map((item, index) => {
-        const links = isJsonBodyArray(item.links)
-          ? item.links.filter(isJsonBodyRecord)
-          : [];
+        const links = menuItems(item.links);
 
         return [
           `${index + 1}. ${menuLink(item, identify)}`,
@@ -442,11 +474,18 @@ export function usePageComparison(
     ({ id, title }) => id !== undefined && !title,
   );
 
-  const site = documentReferenceId.parse(current?.site ?? base?.site);
-  const pages = useSitePages(needsTitle ? site : null);
+  const site = documentReferenceId.parse(
+    current?.site ?? base?.site ?? unsaved?.site,
+  );
+
+  const needsPages = menu
+    ? [base, current, unsaved].some(hasPageDestination)
+    : needsTitle;
+
+  const pages = useSitePages(needsPages ? site : null);
 
   return menu
-    ? compareMenus(base, current, unsaved)
+    ? compareMenus(base, current, unsaved, pages.data, pages.isLoading)
     : comparePages(base, current, unsaved, pages.data);
 }
 

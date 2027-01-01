@@ -1064,6 +1064,94 @@ test.each([
   },
 );
 
+test("names page destinations and copies nested links with full addresses", async () => {
+  window.fetch = async (input, init) => {
+    const url = new URL(
+      input instanceof Request ? input.url : input,
+      window.location.href,
+    );
+
+    if (
+      url.pathname.endsWith("/pages") &&
+      url.searchParams.get("where[site][equals]") === SITE
+    ) {
+      return Response.json({
+        docs: [
+          { id: DOC, slug: "team", title: "Our team" },
+          {
+            id: VERSION,
+            slug: "contact",
+            parentPage: DOC,
+            title: "Write to us",
+          },
+        ],
+        hasNextPage: false,
+      });
+    }
+
+    return await network.fetch(input, init);
+  };
+
+  network.session = (pathname) =>
+    pathname.endsWith("/menu-history")
+      ? Response.json({
+          entries: [
+            {
+              id: VERSION,
+              title: "Old menu",
+              cause: "Saved",
+              by: "You",
+              savedAt: OLDER,
+              published: false,
+              live: false,
+              current: false,
+            },
+          ],
+          current: {
+            site: SITE,
+            label: "Menu today",
+            updatedAt: OPENED,
+            items: [{ label: "Meet us", page: VERSION }],
+          },
+          selected: {
+            label: "Old menu",
+            items: [
+              {
+                kind: "group",
+                label: "People",
+                links: [
+                  { label: "Meet us", page: DOC },
+                  { label: "Contact", page: VERSION },
+                  { label: "Former page", page: PERSON },
+                ],
+              },
+            ],
+          },
+          publicationKnown: true,
+        })
+      : null;
+  await openStudioEditor({ collection: "navigation" });
+  fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
+  await pass(200);
+  expect(columnText("Current draft")).toContain("Write to us (/team/contact)");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Copy Selected version" }),
+  );
+  await pass(50);
+  const copy = screen.getByRole("textbox", { name: "Selected version" });
+
+  if (!(copy instanceof HTMLTextAreaElement)) {
+    throw new TypeError("Expected copyable text");
+  }
+
+  expect(copy.value).toContain("Our team (/team)");
+  expect(copy.value).toContain("Write to us (/team/contact)");
+  expect(copy.value).toContain("Former page · Page 1");
+  expect(copy.value).not.toContain(PERSON);
+});
+
 test("opens menu history, compares ordered links and restores through one checked save", async () => {
   menuAnswers();
   await openStudioEditor({ collection: "navigation" });

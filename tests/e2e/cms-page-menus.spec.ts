@@ -259,7 +259,7 @@ async function showLive(page: Page, live: Record<string, Place[]>) {
   );
 }
 
-const home: Item = { kind: "link", label: "Home", sitePath: "/" };
+const privacy: Item = { kind: "link", label: "Privacy", sitePath: "/privacy" };
 
 async function saveTogether(tabs: readonly Page[], menu: string) {
   const together = Promise.withResolvers<null>();
@@ -297,9 +297,7 @@ test("@cms the Home link opens the current home page even when it is only in the
   await withFixtures(page, async ({ stamp, newPage, newMenu }) => {
     const pageId = await newPage(`Welcome ${stamp}`, `welcome-${stamp}`);
 
-    const menuId = await newMenu("primary", [
-      { kind: "link", label: "Privacy", sitePath: "/privacy" },
-    ]);
+    const menuId = await newMenu("primary", [privacy]);
 
     await showLive(page, {
       [menuId]: [{ group: null, label: "Welcome", home: true }],
@@ -327,7 +325,7 @@ for (const width of [390, 1440]) {
       await newPage(title, "team", brazil);
 
       const main = await newMenu("primary", [
-        home,
+        privacy,
         {
           kind: "group",
           label: "About us",
@@ -335,7 +333,7 @@ for (const width of [390, 1440]) {
         },
       ]);
 
-      const footer = await newMenu("footer", [home]);
+      const footer = await newMenu("footer", [privacy]);
 
       await page.goto(pageAddress(team));
       await expect(
@@ -406,7 +404,7 @@ for (const width of [390, 1440]) {
       await expect
         .poll(() => storedMenuItems(footer))
         .toEqual([
-          expect.objectContaining({ label: "Home" }),
+          expect.objectContaining({ label: "Privacy" }),
           expect.objectContaining({ label: title, page: team }),
         ]);
 
@@ -522,8 +520,8 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
   await withFixtures(page, async ({ stamp, newPage, newMenu }) => {
     const title = `Letters ${stamp}`;
     const letters = await newPage(title, `letters-${stamp}`);
-    const footer = await newMenu("footer", [home]);
-    const main = await newMenu("primary", [home]);
+    const footer = await newMenu("footer", [privacy]);
+    const main = await newMenu("primary", [privacy]);
     const direct = await page.context().newPage();
 
     const addFromPage = async (menu: string, name: string) => {
@@ -551,21 +549,16 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
       await expect(label(row(direct, to))).toBeVisible();
     };
 
-    for (const [menu, name, order] of [
-      [footer, "Footer menu", "page first"],
-      [main, "Main menu", "menu first"],
-    ] as const) {
-      await addFromPage(menu, name);
-      await renameInMenu(menu, "Home", "Start");
-
-      const [first, second] =
-        order === "page first" ? [page, direct] : [direct, page];
-
+    async function checkWinner(
+      menu: string,
+      first: Page,
+      second: Page,
+      expected: string[],
+      unsaved: string,
+    ) {
       expect(await save(first, menu)).toBe(200);
       const winner = await storedMenuItems(menu);
-      expect(winner.map((item) => item.label)).toEqual(
-        order === "page first" ? ["Home", title] : ["Start"],
-      );
+      expect(winner.map((item) => item.label)).toEqual(expected);
 
       expect(await save(second, menu)).toBe(409);
       await expect(
@@ -593,16 +586,28 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
       await button(comparison, "Copy Your unsaved work").press("Enter");
       await expect
         .poll(() => second.evaluate(() => navigator.clipboard.readText()))
-        .toContain(order === "page first" ? "Start" : title);
+        .toContain(unsaved);
       await second.keyboard.press("Escape");
       expect(await storedMenuItems(menu)).toEqual(winner);
-      await expect(
-        label(row(second, order === "page first" ? "Start" : title)),
-      ).toBeVisible();
+      await expect(label(row(second, unsaved))).toBeVisible();
     }
 
+    await addFromPage(footer, "Footer menu");
+    await renameInMenu(footer, "Privacy", "Policy");
+    await checkWinner(footer, page, direct, ["Privacy", title], "Policy");
+
     await addFromPage(main, "Main menu");
-    await renameInMenu(main, "Start", "Welcome");
+    await renameInMenu(main, "Privacy", "Policy");
+    expect(await save(direct, main)).toBe(409);
+    await expect(
+      direct.getByText(/Editing moved to another tab/),
+    ).toBeVisible();
+    await button(direct, "Take over editing").press("Enter");
+    await expect(label(row(direct, "Policy"))).toBeEditable();
+    await checkWinner(main, direct, page, ["Policy"], title);
+
+    await addFromPage(main, "Main menu");
+    await renameInMenu(main, "Policy", "Our policy");
     await saveTogether([page, direct], main);
 
     const answers = await Promise.all([save(page, main), save(direct, main)]);
@@ -615,7 +620,7 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
       loser.getByText("Your changes are not being saved"),
     ).toBeVisible();
     expect((await storedMenuItems(main)).map((item) => item.label)).toEqual(
-      loser === page ? ["Welcome"] : ["Start", title],
+      loser === page ? ["Our policy"] : ["Policy", title],
     );
 
     await page.goto(pageAddress(letters));
@@ -630,14 +635,15 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     const saved = await storedMenuItems(footer);
 
     await firstChange(direct, footer, () =>
-      label(row(direct, "Home")).fill("Begin"),
+      label(row(direct, "Privacy")).fill("Legal"),
     );
     await expect(
       direct.getByText("Document modified", { exact: true }),
     ).toBeVisible();
     await button(direct, "Reload document").press("Enter");
+    await button(direct, "Take over editing").press("Enter");
     await expect(label(row(direct, "Our letters"))).toBeVisible();
-    await expect(label(row(direct, "Begin"))).toHaveCount(0);
+    await expect(label(row(direct, "Legal"))).toHaveCount(0);
     expect(await storedMenuItems(footer)).toEqual(saved);
     await button(direct, "Menu history").press("Enter");
     const history = direct.getByRole("dialog", { name: "Menu history" });
@@ -648,6 +654,7 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     const comparison = direct.getByRole("dialog", { name: "Compare versions" });
     await expect(comparison).toContainText(title);
     await expect(comparison).toContainText("Our letters");
+    await expect(comparison).toContainText(`${title} (/letters-${stamp})`);
     await button(comparison, "Restore as a new draft").press("Enter");
     const restored = direct.waitForResponse(isMenuSave(footer));
     await button(direct, "Confirm").press("Enter");
