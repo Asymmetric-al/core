@@ -1152,6 +1152,42 @@ test("names page destinations and copies nested links with full addresses", asyn
   expect(copy.value).not.toContain(PERSON);
 });
 
+test.each([
+  [false, "History starts with the next save"],
+  [true, "The live version is older than this history"],
+] as const)(
+  "explains menu history that begins after rollout with entries %s",
+  async (kept, notice) => {
+    network.session = (pathname) =>
+      pathname.endsWith("/menu-history")
+        ? Response.json({
+            entries: kept
+              ? [
+                  {
+                    id: VERSION,
+                    title: "New menu",
+                    cause: "Saved",
+                    by: "You",
+                    savedAt: OPENED,
+                    published: false,
+                    live: false,
+                    current: true,
+                  },
+                ]
+              : [],
+            current: { label: "Menu today", updatedAt: OPENED },
+            selected: null,
+            publicationKnown: true,
+            liveBeforeHistory: kept,
+          })
+        : null;
+    await openStudioEditor({ collection: "navigation" });
+    fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+    await pass(100);
+    expect(screen.getByRole("dialog").textContent).toContain(notice);
+  },
+);
+
 test("opens menu history, compares ordered links and restores through one checked save", async () => {
   menuAnswers();
   await openStudioEditor({ collection: "navigation" });

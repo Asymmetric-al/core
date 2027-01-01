@@ -69,6 +69,7 @@ const historyAnswer = z.object({
   current: z.looseObject({ updatedAt: z.iso.datetime() }),
   selected: z.record(z.string(), z.unknown()).nullable(),
   publicationKnown: z.boolean(),
+  liveBeforeHistory: z.boolean().optional(),
 });
 
 const savedTime = new Intl.DateTimeFormat("en", {
@@ -488,7 +489,16 @@ function History({
           Publication details are unavailable right now.
         </p>
       )}
-      {entries.length === 0 ? <p>No saved versions yet.</p> : null}
+      {menu && query.data.liveBeforeHistory ? (
+        <p>The live version is older than this history.</p>
+      ) : null}
+      {menu && entries.length === 0 ? (
+        <p>
+          History starts with the next save. Earlier versions of this menu
+          weren’t kept.
+        </p>
+      ) : null}
+      {!menu && entries.length === 0 ? <p>No saved versions yet.</p> : null}
       <ol className="grid list-none gap-2 p-0">
         {entries.map((item, index) => (
           <li key={item.id} className="min-w-0">

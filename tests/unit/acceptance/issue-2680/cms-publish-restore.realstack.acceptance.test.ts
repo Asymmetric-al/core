@@ -1027,6 +1027,21 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       expect(restoredMenu.status).toBe(200);
       expect((await menuRelease()).rows).toEqual(publicMenu.rows);
+      expect(history.json).toMatchObject({ liveBeforeHistory: false });
+      await s.admin.query(
+        "delete from cms.menu_checkpoints where menu_id=$1 and saved_at=$2",
+        [liveNavA.id, liveNavA.updatedAt],
+      );
+
+      const afterRollout = await s.restAs(
+        publisherA,
+        "GET",
+        `/web-studio/api/web-studio/menu-history?menu=${liveNavA.id}`,
+        undefined,
+        { extraCookie: "sb-test-user=pub-a" },
+      );
+
+      expect(afterRollout.json).toMatchObject({ liveBeforeHistory: true });
 
       const reqPubA = () =>
         s.reqFor(publisherA, new Headers({ cookie: "sb-test-user=pub-a" }));

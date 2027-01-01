@@ -203,8 +203,20 @@ export const menuHistoryEndpoint: Endpoint = {
       };
     });
 
+    const liveSavedAt = releases?.liveSavedAt ?? null;
+
+    const liveBeforeHistory =
+      liveSavedAt !== null &&
+      entries.every((entry) => Date.parse(entry.savedAt) > liveSavedAt);
+
     return Response.json(
-      { current, entries, selected, publicationKnown: releases !== null },
+      {
+        current,
+        entries,
+        selected,
+        publicationKnown: releases !== null,
+        liveBeforeHistory,
+      },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   },

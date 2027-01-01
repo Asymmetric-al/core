@@ -124,7 +124,7 @@ async function readReleases(
     };
   }
 
-  return { labelsFor, protectedVersions };
+  return { labelsFor, protectedVersions, liveSavedAt: live?.savedAt ?? null };
 }
 
 export async function readPageReleases(
