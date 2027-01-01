@@ -36,10 +36,8 @@ import {
   ParentPageRequiredError,
   plannedPageAddress,
   publicationAddresses,
-  readDraftParent,
+  refusedAddressAdvice,
 } from "./publication-addresses";
-import { pageAddressFromParts } from "./page-address";
-import { idOf } from "./tenancy/reference-id";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
@@ -1129,25 +1127,11 @@ async function readDraftChecks(
       return { missingPagePaths: null };
     }
 
-    const parentId = idOf(saved.parentPage)?.toLowerCase();
-    let action = "Choose another address for this page.";
+    const advice = await refusedAddressAdvice(addressInput, error).catch(
+      () => error.advice,
+    );
 
-    if (parentId && livePages) {
-      const parent = await readDraftParent(input, parentId).catch(() => null);
-      const above = idOf(parent?.parentPage)?.toLowerCase();
-      const prefix = above ? livePages.get(above) : undefined;
-
-      if (
-        isString(parent?.title) &&
-        isString(parent.slug) &&
-        (!above || prefix) &&
-        pageAddressFromParts(parent.slug, prefix) !== livePages.get(parentId)
-      ) {
-        action = `Publish “${parent.title}” first.`;
-      }
-    }
-
-    return { addressBlockingMessage: `${error.reason} ${action}` };
+    return { addressBlockingMessage: `${error.reason} ${advice}` };
   }
 
   const plannedPath = plan.path;

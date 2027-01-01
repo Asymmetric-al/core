@@ -1,9 +1,13 @@
 import { readSitePageLinks } from "@asym/api/cms/publish/reads";
 import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
 
-import { isString } from "../../lib/value-guards";
+import { isJsonBodyRecord, isString } from "../../lib/value-guards";
 import type { actorFind } from "./ports/actor-port";
-import { normalizeSitePagePath, readLinkAddresses } from "./publish-serializer";
+import {
+  normalizeSitePagePath,
+  PageAddressRefusalError,
+  readLinkAddresses,
+} from "./publish-serializer";
 import { readLinkedSiteHosts } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
@@ -28,7 +32,7 @@ type AddressInput = {
   page?: JsonBodyObject | null;
 };
 
-export async function readDraftParent(
+async function readDraftParent(
   { req, find, siteId }: Pick<AddressInput, "req" | "find" | "siteId">,
   parentId: string,
 ) {
@@ -91,6 +95,41 @@ export async function plannedPageAddress({
   const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
 
   return { path, parentPath };
+}
+
+async function hasUnpublishedAddress(
+  input: AddressInput & { pageId: string },
+): Promise<boolean> {
+  try {
+    const { path } = await plannedPageAddress(input);
+
+    return path !== input.livePages.get(input.pageId);
+  } catch (error) {
+    if (
+      error instanceof ParentPageRequiredError ||
+      error instanceof PageAddressRefusalError
+    ) {
+      return true;
+    }
+
+    throw error;
+  }
+}
+
+export async function refusedAddressAdvice(
+  input: AddressInput,
+  refusal: PageAddressRefusalError,
+): Promise<string> {
+  const parentId = idOf(input.page?.parentPage)?.toLowerCase();
+
+  const parent = parentId ? await readDraftParent(input, parentId) : undefined;
+
+  return parentId &&
+    isJsonBodyRecord(parent) &&
+    isString(parent.title) &&
+    (await hasUnpublishedAddress({ ...input, pageId: parentId, page: parent }))
+    ? `Publish “${parent.title}” first.`
+    : refusal.advice;
 }
 
 export async function publicationAddresses(

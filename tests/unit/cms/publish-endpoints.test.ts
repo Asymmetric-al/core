@@ -33,6 +33,7 @@ type Reply = { data: unknown; error: unknown };
 
 const mocks = {
   links: vi.fn<(paths: string[]) => Record<string, string>>(),
+  unchangedParent: vi.fn<() => boolean>(),
   open: vi.fn<Ports["open"]>(),
   readPublishDocuments: vi.fn<Ports["read"]>(),
   fulfilSitePublish: vi.fn<Ports["fulfil"]>(),
@@ -85,7 +86,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
 
     if (command === "web_studio_page_links") {
       return Response.json({
-        unchangedParent: false,
+        unchangedParent: mocks.unchangedParent(),
         links: mocks.links(
           z.object({ p_paths: z.array(z.string()) }).parse(args).p_paths,
         ),
@@ -295,6 +296,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockReset();
   mocks.links.mockReturnValue({});
+  mocks.unchangedParent.mockReturnValue(false);
   mocks.from.mockReset();
   mocks.readPublishDocuments.mockReset();
   mocks.fulfilSitePublish.mockReset();
@@ -2343,6 +2345,91 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       expect(answer).not.toHaveProperty("plannedPath");
     },
   );
+
+  it.each([
+    [
+      "a page that isn’t live",
+      "/give",
+      "give",
+      "team",
+      "This web address is reserved. Publish “Giving” first.",
+    ],
+    [
+      "a page that isn’t live, and renamed",
+      "/give",
+      "giving",
+      "people",
+      "This web address is reserved. Publish “Giving” first.",
+    ],
+    [
+      "the withdrawn page it was published below",
+      "/north/give",
+      "give",
+      "a".repeat(81),
+      "This web address is too long. Choose another address for this page.",
+      true,
+    ],
+  ])(
+    "explains a refused address when the parent was placed below %s",
+    async (_place, path, parentSlug, slug, message, unchanged = false) => {
+      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path }]);
+      mocks.unchangedParent.mockReturnValue(unchanged);
+      mocks.actorFind.mockImplementation(async (_req, { collection }) =>
+        collection === "pages"
+          ? [
+              {
+                id: OTHER_PAGE,
+                title: "Giving",
+                slug: parentSlug,
+                parentPage: randomUUID(),
+              },
+            ]
+          : [],
+      );
+
+      await expect(
+        heads({ version: { ...draft([], slug), parentPage: OTHER_PAGE } }),
+      ).resolves.toMatchObject({ addressBlockingMessage: message });
+    },
+  );
+
+  it("advises another parent when a shorter address can’t remove a part", async () => {
+    const above = randomUUID();
+    mocks.livePages.mockReturnValue([
+      { doc_id: above, path: "/a/b/c/d/e/f/g/h/i" },
+      { doc_id: OTHER_PAGE, path: "/a/b/c/d/e/f/g/h/i/give" },
+    ]);
+    mocks.actorFind.mockImplementation(async (_req, { collection }) =>
+      collection === "pages"
+        ? [{ id: OTHER_PAGE, title: "Giving", slug: "give", parentPage: above }]
+        : [],
+    );
+
+    await expect(
+      heads({ version: { ...draft([], "team"), parentPage: OTHER_PAGE } }),
+    ).resolves.toMatchObject({
+      addressBlockingMessage:
+        "This web address has too many parts. Choose another parent page.",
+    });
+  });
+
+  it("keeps the reason for a refused address when the parent can’t be read", async () => {
+    mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/give" }]);
+    mocks.actorFind.mockImplementation(async (_req, { collection }) => {
+      if (collection === "pages") {
+        throw new Error("connection lost");
+      }
+
+      return [];
+    });
+
+    await expect(
+      heads({ version: { ...draft([], "team"), parentPage: OTHER_PAGE } }),
+    ).resolves.toMatchObject({
+      addressBlockingMessage:
+        "This web address is reserved. Choose another address for this page.",
+    });
+  });
 
   it("distinguishes an unpublished parent from a failed address check", async () => {
     const version = { ...draft([], "team"), parentPage: OTHER_PAGE };

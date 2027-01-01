@@ -132,11 +132,17 @@ function freezeSourceMaps(maps: MutableSourceMaps): ReferenceSourceMap {
 
 export class PageAddressRefusalError extends Error {
   readonly reason: string;
+  readonly advice: string;
 
-  constructor(message: string, reason: string) {
+  constructor(
+    message: string,
+    reason: string,
+    advice = "Choose another address for this page.",
+  ) {
     super(message);
     this.name = "PageAddressRefusalError";
     this.reason = reason;
+    this.advice = advice;
   }
 }
 
@@ -170,12 +176,16 @@ export function normalizeSitePagePath(
     slug.length > 200 ||
     parts.some((part) => part.length > 80 || !SAFE_SLUG_RE.test(part))
   ) {
-    throw new PageAddressRefusalError(
-      "Choose a shorter address with at most 10 parts and 200 characters.",
-      parts.length > 10
-        ? "This web address has too many parts."
-        : "This web address is too long.",
-    );
+    const message =
+      "Choose a shorter address with at most 10 parts and 200 characters.";
+
+    throw parts.length > 10
+      ? new PageAddressRefusalError(
+          message,
+          "This web address has too many parts.",
+          "Choose another parent page.",
+        )
+      : new PageAddressRefusalError(message, "This web address is too long.");
   }
 
   if (isReservedPublicPageSlug(slug) || hasReservedPagePrefix(slug)) {
