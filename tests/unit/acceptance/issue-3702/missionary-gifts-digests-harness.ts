@@ -155,6 +155,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "donor_own_receipt_file_projections",
   "donor_own_receipt_file_states",
   "end_data_import",
+  "erase_person",
   "finish_data_import_upload",
   "import_bank_statement",
   "invite_member",
