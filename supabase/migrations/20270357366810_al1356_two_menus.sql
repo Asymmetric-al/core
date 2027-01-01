@@ -408,6 +408,11 @@ AS $placements$
           WHERE (link ? 'pageId' OR page.path <> '/')
             AND (SELECT leads_to.page_id FROM private.menu_link_page(nav, link) AS leads_to) = p_page_doc_id
             AND private.public_menu_link(nav, link) IS NOT NULL
+            AND NOT EXISTS (
+              SELECT FROM private.extract_core_links_from_body(
+                nav.tenant_id, pg_catalog.jsonb_build_object('href', link->'href')) AS named
+               WHERE named.fund_ids && private.unavailable_site_funds(nav)
+            )
        )
   )
   WHERE p_tenant_id = authz.current_tenant_id() AND authz.assignment_holds('web_studio.edit')
