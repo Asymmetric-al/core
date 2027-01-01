@@ -65,6 +65,14 @@ beforeEach(() => {
   vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
     if (
       init.method === "GET" &&
+      path === "/api/missionary/expenses" &&
+      new Headers(init.headers).get("x-asym-expense-view") === "entry"
+    ) {
+      return Promise.resolve(Response.json({ state: "not_found" }));
+    }
+
+    if (
+      init.method === "GET" &&
       ([
         "/api/auth/session?profile=1",
         "/api/missionary/check-in/entry",

@@ -28,6 +28,7 @@ import {
 } from "../issue-2674/harness";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import {
+  ADDRESS_SETUP_NEWEST_FIRST,
   RECEIVING_NEWEST_FIRST,
   SAVED_ROUTES,
 } from "../issue-2681/support-address-migrations";
@@ -82,6 +83,10 @@ const AFTER_REPLIES = [
   ...RECEIVING_NEWEST_FIRST.toReversed(),
 ];
 
+const BEFORE_ADDRESS_SETUP = AFTER_REPLIES.filter(
+  (file) => !ADDRESS_SETUP_NEWEST_FIRST.includes(file),
+);
+
 const undoing = (files: readonly string[]) =>
   files
     .toReversed()
@@ -108,7 +113,7 @@ async function reapplyDispatch(db: Client) {
 async function rollBackLaterMigrations(db: Client) {
   await db.query(laterWorkflowReaders.back);
 
-  await db.query(undoing([REPLIES, ...AFTER_REPLIES]));
+  await db.query(undoing([REPLIES, ...BEFORE_ADDRESS_SETUP]));
   await db.query(migrationBody(`supabase/migrations/rollback_${CASE_FILES}`));
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`));
 }
@@ -2869,7 +2874,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
 
-        for (const file of AFTER_REPLIES) {
+        for (const file of BEFORE_ADDRESS_SETUP) {
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 

@@ -821,12 +821,18 @@ export const CHANGES_SOMETHING = {
     "takes back a payment a staff member confirmed by hand",
   withdraw_bank_statement: "takes back an imported bank statement",
   prepare_recurring_pm_setup: RECURRING,
+  prepare_reimbursement_package:
+    "makes the payment file for reimbursements that are owed",
   record_board_designation:
     "writes down what a board set aside or released in a legal entity's books",
   record_cms_picture_use:
     "records an editor’s answers or a publisher’s confirmation or withdrawal and returns the resulting website permission, without image data",
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
+  record_expense_card_payment:
+    "records what the organization's card paid of a submitted expense, never a gift or an image",
+  record_reimbursement_payment:
+    "writes down that a reimbursement was paid outside Asym",
   redeem_recurring_proof: RECURRING,
   relink_staged_gift_donor: "names another donor for a waiting gift",
   request_contribution_change: "asks for a correction",

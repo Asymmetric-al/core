@@ -323,13 +323,14 @@ function unreachableChecks() {
 }
 
 describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
-  it("reads each app's role class from its proxy and the classes' capabilities from the registry (D-18, AL-2678 WP5 rest: a missionary holds partners.add; AL-1137: and field_accounts.view_own)", () => {
+  it("reads each app's role class from its proxy and the classes' capabilities from the registry (D-18, AL-2678 WP5 rest: a missionary holds partners.add; AL-1137: and field_accounts.view_own; AL-1184: and expenses.submit_own)", () => {
     expect(APPS.map(proxyClass)).toEqual(["staff", "donor", "missionary"]);
     expect(holdable("staff").has("admin.gifts.manage")).toBe(true);
     expect(holdable("donor").size).toBe(0);
     expect([...holdable("missionary")]).toEqual([
       "partners.add",
       "field_accounts.view_own",
+      "expenses.submit_own",
     ]);
   });
 
