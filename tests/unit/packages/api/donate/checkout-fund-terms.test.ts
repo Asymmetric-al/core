@@ -123,20 +123,22 @@ function config(terms: unknown, signedIn = false, current: JsonObject = {}) {
     recipient_name: "Clean water",
   };
 
-  const rpc = vi.fn(async (fn: string, _args: JsonObject) => {
-    if (fn === "checkout_shown_terms") {
-      if (terms instanceof Error) {
-        throw terms;
+  const rpc = vi.fn(
+    async (fn: string, _args: JsonObject, _signal?: AbortSignal) => {
+      if (fn === "checkout_shown_terms") {
+        if (terms instanceof Error) {
+          throw terms;
+        }
+
+        return { data: { ...row, ...current, fund_terms: terms }, error: null };
       }
 
-      return { data: { ...row, ...current, fund_terms: terms }, error: null };
-    }
-
-    return {
-      data: signedIn ? { ...row, fund_terms: terms } : [row],
-      error: null,
-    };
-  });
+      return {
+        data: signedIn ? { ...row, fund_terms: terms } : [row],
+        error: null,
+      };
+    },
+  );
 
   const handler = createGivingConfigHandler({
     enabled: () => true,

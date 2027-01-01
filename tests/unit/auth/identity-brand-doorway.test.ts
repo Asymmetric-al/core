@@ -22,6 +22,7 @@ import { GET as answerHandOff } from "../../../packages/api/src/auth/hand-off";
 import * as page from "../../../packages/api/src/auth/doorway-page";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import type { AuthMailPurpose } from "../../../packages/api/src/identity/auth-mail-store";
+import { LINK_KINDS } from "../../../packages/api/src/identity/protected-links";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
@@ -33,15 +34,7 @@ const URL_TEXT = `https://${HOST_A}/auth/link/S#v1.V`;
 const OTHERS = /asym|give hope/i;
 const SOURCES = new URL("../../../packages/api/src/auth/", import.meta.url);
 
-const KINDS = [
-  "recovery",
-  "registration",
-  "invitation",
-  "address_change_current",
-  "address_change_new",
-  "account_claim",
-  "monthly_gift_proof",
-];
+const KINDS = LINK_KINDS.filter((kind) => kind !== "sign_in");
 
 const place = { path: "/auth/link/S", csrf: "c" };
 
@@ -123,12 +116,7 @@ describe("whose name the identity pages and mails of an organization's address c
   });
 
   it("names it on the first page of every kind of link", async () => {
-    const listed = readFileSync(
-      new URL("doorway-producers.ts", SOURCES),
-      "utf-8",
-    ).match(/\w+Producer\.kind/g);
-
-    expect(listed).toHaveLength(KINDS.length);
+    expect(KINDS.filter((kind) => !doorwayProducer(kind))).toEqual([]);
 
     for (const kind of KINDS) {
       const producer = doorwayProducer(kind);

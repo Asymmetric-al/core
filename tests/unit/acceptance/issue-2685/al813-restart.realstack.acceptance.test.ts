@@ -4,7 +4,16 @@ import { QueryProvider } from "@asym/database/providers";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import {
@@ -162,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
               email_confirmed: true,
             }),
             rpc: () => async (name, args) => {
-              expect(name).toBe("recurring_restart_terms");
+              assert(name === "recurring_restart_terms");
 
               const result = await asService(
                 db,
