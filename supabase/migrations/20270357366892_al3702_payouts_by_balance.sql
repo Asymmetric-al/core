@@ -19,6 +19,11 @@
 --    payout recorded after the change. A change first read later goes with this payout only
 --    when it explains exactly why a payout of everything took a different amount. If one entry
 --    books changes on both sides of the payout, it counts once and the later part stays behind.
+--    Four kinds of late change still leave this payout and every later one waiting, and Finance
+--    can't clear them: the cost of a movement that no earlier payout counted; a change that was
+--    already in the balance when only a part of it was paid out; several late changes of which
+--    the payout had only some; and a cost without an entry that rose and is 0 again. No amount
+--    is booked wrongly. Books in Asym can't start before this is repaired.
 --    The processor lends itself that money: one movement gives it and another takes it back
 --    later (advance, advance_funding). Such a pair changes nothing for a Fund, nor does money
 --    that was kept back and let go. In every payout, also one with a list, such movements pass
