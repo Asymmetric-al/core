@@ -22,6 +22,7 @@ import {
   changed,
   chargeOn,
   providerFeeOn,
+  releaseCosts,
   secondsOn,
 } from "../issue-1099/fees-harness";
 import { readRows, readText } from "../issue-2681/postgres-result";
@@ -55,9 +56,10 @@ import {
   secondAccount,
   standing,
   stepsIn,
+  waitsIn,
 } from "./payouts-harness";
 import type { PayoutBooks } from "./payouts-harness";
-import { faultsIn } from "./restore-check-harness";
+import { behindTheGuards, faultsIn } from "./restore-check-harness";
 
 const LAST = dayIn(-1, 26);
 
@@ -153,24 +155,68 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await copy.drop();
     }, 60_000);
 
-    it("counts a cost that changed after a payout had counted it with the next one", async () => {
+    it.each([true, false])(
+      "takes a revised cost into the next payout (released first: %s)",
+      async (first) => {
+        const books = await payoutBooks(db);
+        const { org, own } = books;
+        const { charges, processor } = await waterAndMeals(db, books);
+        await processor.pays(byHand(LEFT, 15_000), []);
+        await linkedChecking(db, org);
+        await releaseAll(db, org);
+        await processor.counts(changed(charges.water, 420));
+        await processor.pays(byHand(AGAIN, 14_030), []);
+
+        if (first) {
+          await releaseCosts(db, org);
+        }
+
+        const review = await payoutReview(db, org);
+
+        expect(waitsIn(review)[0]).toStrictEqual(
+          first ? [] : [["cost_not_released", 1, -100]],
+        );
+        expect(review.review_sha256 === null).toBe(!first);
+        await releaseAll(db, org);
+
+        await expect(money(db, org)).resolves.toStrictEqual([
+          {},
+          {},
+          { "Clean water": 10_000, "School meals": 20_000, [own]: -970 },
+        ]);
+        await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+        await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      },
+    );
+
+    it("keeps the month open when Funds still owe each other at an empty processor", async () => {
       const books = await payoutBooks(db);
-      const { org, own } = books;
-      const { charges, processor } = await waterAndMeals(db, books);
-      await processor.pays(byHand(LEFT, 15_000), []);
-      await releaseAll(db, org);
-      await processor.counts(changed(charges.water, 420));
-      await processor.pays(byHand(AGAIN, 14_030), []);
+      const { org, water, meals } = books;
+      const { processor } = await waterAndMeals(db, books);
+      await processor.pays(byHand(LEFT, 29_130), []);
       await linkedChecking(db, org);
       await releaseAll(db, org);
-
-      await expect(money(db, org)).resolves.toStrictEqual([
-        {},
-        {},
-        { "Clean water": 10_000, "School meals": 20_000, [own]: -970 },
-      ]);
-      await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
       await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      await behindTheGuards(
+        db,
+        ["private.accounting_entry_lines"],
+        `
+        UPDATE private.accounting_entry_lines
+           SET fund_id = $3
+         WHERE tenant_id = $1 AND account_role = 'processor_clearing'
+           AND fund_id = $2 AND credit_amount = 10000`,
+        [org.tenant, water, meals],
+      );
+      await expect(standing(db, org, "processor_clearing")).resolves.toEqual({
+        "Clean water": 10_000,
+        "School meals": -10_000,
+      });
+      await expect(atTheEndOf(db, org)).resolves.toMatchObject({
+        state: "open",
+        found: 1,
+        amount: 10_000,
+        items: [{ kind: "balance", state: "balance_differs" }],
+      });
     });
 
     it.each([
