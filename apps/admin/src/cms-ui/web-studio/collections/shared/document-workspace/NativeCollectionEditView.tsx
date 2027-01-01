@@ -65,7 +65,7 @@ import { DocumentLeaveGuard } from "./document-leave-guard";
 import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { MenuHistory } from "../../../pages/document/PageHistory";
-import { OtherEditingTab } from "./other-editing-tab";
+import { OtherEditingTab, useDocumentTakeover } from "./other-editing-tab";
 import { OldAddresses } from "./old-addresses";
 import {
   DocumentPageData,
@@ -1196,9 +1196,9 @@ function NativeDocumentFormBridge({
 
   return (
     <>
-      {isPublishableCollection &&
-      documentId &&
-      (!isLockedByAnother || loadedSave?.takeoverFailed) &&
+      {documentId &&
+      ((isPublishableCollection && !isLockedByAnother) ||
+        loadedSave?.takeoverFailed) &&
       !isCreateForm(id) &&
       lockTarget
         ? createPortal(
@@ -1380,6 +1380,7 @@ function NativeCollectionEditor({
 
   const [lockTarget, setLockTarget] = useState<HTMLDivElement | null>(null);
   const [readOnly, setReadOnly] = useState(false);
+  const takeover = useDocumentTakeover();
 
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
     null,
@@ -1626,11 +1627,13 @@ function NativeCollectionEditor({
               )}
             >
               <fieldset
+                onClickCapture={takeover.capture}
                 disabled={readOnly}
                 inert={readOnly}
                 className="contents"
               >
                 <DefaultEditView
+                  key={takeover.taken}
                   {...props}
                   SaveButton={
                     !isCreateForm(id) && collectionSlug === "navigation" ? (

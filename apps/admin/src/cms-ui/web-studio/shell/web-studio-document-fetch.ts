@@ -245,17 +245,23 @@ function noticeRefusedServerFunction(
     });
 }
 
-const editingLock = z.object({
+const lockReference = z.union([
+  z.guid(),
+  z.object({ id: z.guid() }).transform(({ id }) => id),
+]);
+
+export const documentLock = z.object({
   id: z.guid(),
   document: z.object({
-    relationTo: z.enum(["pages", "navigation"]),
-    value: z.union([
-      z.guid(),
-      z.object({ id: z.guid() }).transform(({ id }) => id),
-    ]),
+    relationTo: z.enum(["pages", "navigation", "forms", "media"]),
+    value: lockReference,
   }),
-  editorGeneration: z.int().nonnegative(),
+  user: z.object({ value: lockReference }).optional(),
+  editorGeneration: z.int().nonnegative().optional(),
+  anotherTab: z.boolean().optional(),
 });
+
+const editingLock = documentLock.required({ editorGeneration: true });
 
 const editingLocks = z.object({ docs: z.array(z.unknown()) });
 const transferredLock = z.object({ doc: editingLock });
@@ -306,7 +312,16 @@ function trackEditorLocks() {
         const transfer = transferredLock.safeParse(body).data?.doc;
         const lock = reviewed.get(lockId);
 
-        if (transfer?.id === lockId && lock) {
+        if (
+          transfer?.id === lockId &&
+          lock &&
+          loadedSaveKey(
+            transfer.document.relationTo,
+            transfer.document.value,
+          ) === lock.key &&
+          transfer.editorGeneration > lock.generation &&
+          !transfer.anotherTab
+        ) {
           acquired.set(lock.key, transfer.editorGeneration);
           resumeEditing(lock.key);
         } else {

@@ -21,6 +21,7 @@ import {
   RouterAdapterContext,
   useDocumentDrawer,
   useDocumentDrawerContext,
+  useDocumentInfo,
   useForm,
   useFormModified,
   useServerFunctions,
@@ -567,6 +568,7 @@ const openForm: OpenForm = { current: null };
 export const modifiedSeen: boolean[] = [];
 
 function FormReader() {
+  const { currentEditor } = useDocumentInfo();
   const form = useForm();
   const modified = useFormModified();
   const { onDuplicate } = useDocumentDrawerContext();
@@ -580,7 +582,7 @@ function FormReader() {
     modifiedSeen.push(modified);
   }, [modified]);
 
-  return null;
+  return <span hidden data-holder={currentEditor?.id} />;
 }
 
 export function payloadForm(): PayloadForm {

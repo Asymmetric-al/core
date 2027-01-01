@@ -942,15 +942,27 @@ test("keeps displaced words read-only for comparison and a deliberate return", a
   expect(screen.queryAllByText(/Editing moved to another tab/)).toHaveLength(0);
 });
 
-test.each(["refused", "offline"])(
-  "keeps the locked document read-only when takeover is %s",
-  async (answer) => {
+test.each([
+  ["pages", "title", "refused"],
+  ["pages", "title", "offline"],
+  ["pages", "title", "lost list"],
+  ["pages", "title", "refused list"],
+  ["pages", "title", "empty list"],
+  ["pages", "title", "unreadable"],
+  ["pages", "title", "different document"],
+  ["forms", "title", "offline"],
+  ["media", "alt", "refused"],
+  ["navigation", "label", "refused list"],
+] as const)(
+  "keeps the locked %s %s read-only when takeover is %s",
+  async (collection, name, answer) => {
     const path = "/web-studio/api/payload-locked-documents";
 
     const lock = {
       id: VERSION,
-      document: { relationTo: "pages", value: DOC },
-      editorGeneration: 1,
+      document: { relationTo: collection, value: DOC },
+      editorGeneration:
+        collection === "pages" || collection === "navigation" ? 1 : undefined,
       anotherTab: false,
     };
 
@@ -958,7 +970,15 @@ test.each(["refused", "offline"])(
 
     network.session = (pathname) => {
       if (pathname === path) {
-        return Response.json({ docs: [lock] });
+        if (answer === "lost list") {
+          throw new TypeError("Disconnected");
+        }
+
+        if (answer === "refused list") {
+          return Response.json({}, { status: 500 });
+        }
+
+        return Response.json({ docs: answer === "empty list" ? [] : [lock] });
       }
 
       if (pathname === `${path}/${VERSION}`) {
@@ -968,25 +988,49 @@ test.each(["refused", "offline"])(
           throw new TypeError("Disconnected");
         }
 
+        if (answer === "unreadable") {
+          return new Response("unreadable");
+        }
+
+        if (answer === "different document") {
+          return Response.json({
+            doc: {
+              ...lock,
+              editorGeneration: 2,
+              document: { relationTo: collection, value: VERSION },
+            },
+          });
+        }
+
         return Response.json({}, { status: 409 });
       }
 
       return null;
     };
 
-    await openStudioEditor({
-      lockedBy: VERSION,
+    const editor = await openStudioEditor({
+      collection,
+      ...otherHolder(),
       locking: true,
-      lockedAt: Date.now(),
     });
+
     await pass(100);
     fireEvent.click(screen.getByRole("button", { name: /^Take over$/i }));
     await pass(150);
-    expect(patches).toBe(1);
+    expect(patches).toBe(answer.endsWith("list") ? 0 : 1);
     expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
-    expect(field("title").matches(":disabled")).toBe(true);
-    type("title", "Still waiting");
+    expect(field(name).matches(":disabled")).toBe(true);
+    await editor.pageDataArrives({}, otherHolder());
+    await pass(250);
+    expect(screen.queryByText("Editing taken over")).toBeNull();
+    expect(
+      document.querySelector("[data-holder]")?.getAttribute("data-holder"),
+    ).toBe(VERSION);
+    expect(
+      screen.getByRole("button", { name: "Reload" }).closest("[inert]"),
+    ).toBeNull();
+    expect(field(name).matches(":disabled")).toBe(true);
+    type(name, "Still waiting");
     await pass(3500);
     expect(network.saves).toHaveLength(0);
   },
@@ -1019,6 +1063,9 @@ test.each([undefined, PERSON])(
     fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
     await pass(50);
     expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
+    expect(field("title").matches(":disabled")).toBe(true);
+    type("title", "Refused");
+    await pass(3500);
     expect(network.saves).toHaveLength(0);
   },
 );
