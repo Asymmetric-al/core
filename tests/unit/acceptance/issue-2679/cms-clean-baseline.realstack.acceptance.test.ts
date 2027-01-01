@@ -571,6 +571,20 @@ INSERT INTO cms._pages_v (parent_id,version_tenant,version_site_id,version_famil
         expect(found.views).toEqual([]);
         expect(found.sequences).toEqual(TARGET_SEQUENCES);
         expect(found.enums).toEqual(TARGET_ENUMS);
+        expect(
+          psql(
+            url,
+            `select conrelid::regclass from pg_constraint
+              where connamespace = 'cms'::regnamespace and contype = 'p'
+                and cardinality(conkey) > 1`,
+          ),
+        ).toBe("");
+        expect(
+          psql(
+            url,
+            "select pg_get_serial_sequence('cms.library_folder_audit', 'position')",
+          ),
+        ).toBe("cms.library_folder_position");
       }
 
       expect(
