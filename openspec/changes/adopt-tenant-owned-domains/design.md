@@ -452,42 +452,41 @@ this decision, this section governs:
   the organization's verified, active home domain. The token must identify that
   same organization. These endpoints neither read nor set a session cookie.
 
-**Other accepted places superseded in this point on 2 December 2026** (their own
-texts are not rewritten here; each is reconciled when next touched or in the
-DOCS row):
+**Other accepted places affected by the decision of 2 December 2026.**
+Entries below identify the clauses it superseded and the references since
+reconciled with it.
 
 - `openspec/specs/platform-surfaces/spec.md:34` binding
-  `openspec/contracts/platform-surfaces.md#contract-67d9597b2b51388a7591` —
-  superseded on 2 December 2026 as to hosting the Donor Portal on a tenant's
-  verified home domain or `give.ministry.org`.
+  `openspec/contracts/platform-surfaces.md#contract-97b0df0346d1e05b1082` —
+  reconciled with the 2 December 2026 amendment of ADR-0185. The portal and
+  sign-in use names Core controls.
 - `openspec/specs/platform-surfaces/spec.md:50` binding
   `openspec/contracts/platform-surfaces.md#contract-6819f41eda9db4396a58` —
   superseded on 2 December 2026 as to serving the signed-in missionary
   workspace on an organization-owned name (`my.ministry.org`).
 - `openspec/changes/add-multi-site-management/specs/platform-surfaces/spec.md:9`
-  binding `openspec/contracts/platform-surfaces.md#contract-3ed4631633d0038ce9ac`
-  (and its `proposal.md`, `design.md`, `tasks.md`) — superseded on 2 December
-  2026 as to serving the authenticated Donor Portal on a tenant-owned home
-  domain.
+  now binds `openspec/contracts/platform-surfaces.md#contract-18b642a8149baf20e7ca`
+  (amended 2026-12-02, ADR-0185). Earlier home-domain clauses here and in
+  prior versions of the Donor Portal contract are historical.
 - `openspec/changes/build-crm-cms-database-foundation/specs/identity-and-access/spec.md:9`
-  binding `openspec/contracts/identity-and-access.md#contract-32ed29fc05d46209d189`
-  (and its `design.md`, `tasks.md`) — superseded on 2 December 2026 wherever it
-  places sign-in, session cookies or signed-in dashboards on tenant-owned names.
+  now binds `openspec/contracts/identity-and-access.md#contract-fff227477a6c468c23d4`.
+  Earlier versions, and clauses of its `design.md` and `tasks.md` that place
+  sign-in, session cookies or signed-in dashboards on tenant-owned names, were
+  superseded on 2 December 2026.
 - `openspec/changes/sitestacker-parity/specs/outbound-communications/spec.md:248`
   binding
-  `openspec/contracts/outbound-communications.md#contract-78d554f2502880083119`
-  (and its `specs/platform-product-intent/spec.md`) — superseded on 2 December
-  2026 as to serving protected-action sign-in/auth links on tenant-owned names.
+  `openspec/contracts/outbound-communications.md#contract-3abb5e592f4ced098948`
+  — reconciled with the 2 December 2026 amendment of ADR-0185. Earlier
+  versions that put sign-in links on Tenant-owned names are historical.
 - `openspec/changes/add-statement-studio/specs/document-production/spec.md:544`
   binding
   `openspec/contracts/document-production.md#contract-efdd8befd00d95272426` (and
   its `design.md`) — superseded on 2 December 2026 as to serving authenticated
   document-access links on tenant-owned names.
 - `openspec/changes/add-multi-site-management/specs/multi-site-management/spec.md`
-  binding `openspec/contracts/multi-site-management.md#contract-e86a996f2239e74c8a4b`
-  (added 22 December 2026) — superseded on 2 December 2026 as to keeping the Donor Portal unavailable
-  until a tenant home domain is active, proving sign-in there, and refusing any
-  platform address.
+  now binds `openspec/contracts/multi-site-management.md#contract-0826f83c88d237e396b1`.
+  The earlier version (`e86a996f2239e74c8a4b`) kept the Donor Portal unavailable
+  until a tenant home domain was active. It is historical.
 - `openspec/changes/add-donor-dashboard-depth/` — superseded on 2 December 2026
   wherever a scenario names a tenant-owned home domain for donor dashboard
   access.
@@ -510,7 +509,9 @@ those four records, the Phase 1, 4, 5, 17, 24 and 25 requirement documents,
 `openspec/contracts/multi-site-management.md#contract-0826f83c88d237e396b1` and
 `openspec/contracts/platform-surfaces.md#contract-18b642a8149baf20e7ca`, and the
 Phase 4 clause of `sitestacker-parity`, which now binds
-`openspec/contracts/platform-product-intent.md#contract-e3b426793a51aedc59fd`.
+`openspec/contracts/platform-product-intent.md#contract-e3b426793a51aedc59fd`. The Donor Portal requirement of
+`openspec/specs/platform-surfaces/spec.md` and the protected-action requirement
+of `sitestacker-parity` have since been reconciled with the ids named above.
 
 **Built machinery behind `CORE_SERVE_UNDER_PATHS` and open points.** No
 signed-in surface is served on an organization's own name, so serving under

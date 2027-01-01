@@ -5,58 +5,44 @@ path that deploys production. It implements section 7.4 and 7.5 of
 [the target architecture](../audits/core-crm-cms-database-target-architecture.md)
 and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
-**State.** Release 13 serves all three domains (21 December 2026, `26b4bfb78c`, run 50723257244). It follows release 11 on 15 December and release 12 on 17 December. See the [release history](#what-still-needs-a-hosted-run). Production still reads development until WP11. Its marker changed to `shared` on 28 December 2026 (run 50877000460). Use ordinary releases only. The separate [preview database rehearsal](#pull-requests-that-carry-a-migration) is active. The Vercel preview for migration pull requests remains deferred. Inngest registration is on.
+**State.** Release 14 serves all three domains (28 December 2026, `40e7203b72`, run 52399606808). It follows release 12 on 17 December and release 13 on 21 December. The [implementation record](../audits/core-crm-cms-database-implementation-record.md#release-14) lists its open checks. See the [release history](#what-still-needs-a-hosted-run). Production still reads development until WP11. Its marker changed to `shared` on 28 December 2026 (run 50877000460). Use ordinary releases only. The separate [preview database rehearsal](#pull-requests-that-carry-a-migration) is active. The Vercel preview for migration pull requests remains deferred. Inngest registration is on.
 
 The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/design.md) reserves sign-in, callbacks, session cookies, dashboards and signed-in checkout for Core domains. Active organization domains can serve public pages and hand visitors to Core. Public guest giving has a separate opening gate.
 
 ## An ordinary release, in order
 
-For a code release, follow this list from top to bottom. **13 only** marks the upgrade from release 13. An agent needs the owner's login and access to the named service. Keep operational details in the private release record.
-
-Stop at a failed check or missing proof. Resolve it before pushing. After the push, follow the recovery instructions for that step. Never use GitHub's **Re-run** on a Release run or cancel a migration. **13 only.** Once `20270311020000` commits, recovery is urgent until the new donor app serves.
+Follow these steps in order. **14 only** marks the upgrade from release 14. Record the time, result and responsible person for each check. Keep operational evidence private. Stop before pushing if a required check fails or proof is missing. After a push, follow the run through recovery. Never cancel a migration or use GitHub's **Re-run** on a Release run.
 
 **Before**
 
-1. Agent picks a commit on `develop`, lists its pending migrations and [pins the source branch](production-release.md#standard-path) to that SHA.
-2. Agent [rehearses the SHA](#pull-requests-that-carry-a-migration) and records the database rehearsal pass naming it.
-3. Agent runs [full preflight in a built checkout](#switching-it-on). After exit 0, open the draft into `production` and verify all six checks at that SHA. Check `release-source-gate` on `pull_request_target`. Require successful CI and CI Integration runs on `pull_request`, including `test-e2e`, `test-e2e-cms`, `test-e2e-data-tools`, `instant-nav` and `e2e-gate`.
-4. Agent compares [Core hosts](#the-core-surface-hosts), [release settings](#what-it-does), [Site presentations](#site-presentations-wp6-rest-pull-request-1) and [deployment prerequisites](deploy-checklist.md#1-pre-deploy). Run the [settings check against the live commit](deploy-checklist.md#1-pre-deploy). Record matches and any exceptions.
-5. Agent notes the [newest restorable backup and how far back it reaches](deploy-checklist.md#1-pre-deploy) and compares [scheduled runs](#switching-it-on) with the plan's limit. If no usable backup exists or it is older than the owner accepts, stop for the owner's decision.
-6. **13 only.** A person verifies [each issuer's tax time zone](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) and records the source for each.
-7. **13 only.** Agent checks [staging volume, active imports and Eve settings](#before-upgrading-from-release-13). Wait for import commits and reversals to finish. Record the workload and the owner's choice for Eve. Apply that choice before starting the command.
-8. **13 only.** A verified operator [pauses any enabled, unpaused email channels](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000) or uses the emergency stop if a pause is impossible. Confirm the stop or pauses and the end of any running sweep.
-9. Agent waits for outstanding Release runs to finish, checks [the marker and both expected heads](#database-contract) against the last release and records [all three live deployment IDs](#if-a-promotion-fails-part-way). Record the SHA from `git ls-remote origin refs/heads/production`.
-10. **13 only.** Agent records the [three counts](#before-upgrading-from-release-13) and the quiet window. A person briefs donor support. Require zero organizations with keys and record the owner's explicit acceptance of the monthly gifts risk, even at zero gifts awaiting proof.
-11. Agent confirms a quiet machine, [authenticated GitHub access and no blockers](production-release.md#release-blockers), and a clean `develop` checkout at the chosen SHA.
-12. When changing the signup handler for FR-114, [check for earlier password forms](#changing-the-signup-form) before the push and again at promotion.
+1. Choose a candidate on `develop`. Compare the changes, migration headers and live callers with the commit in production. List the pending files in order, their rollback dependencies and both target heads. **14 only.** Start from [release 14's heads](#database-contract) and 667 Supabase migrations. Check the complete difference from `40e7203b72`, including other teams' changes. Record the comparison with the accepted requirements and report it to the owner.
+2. **14 only.** Before even the disposable rehearsal, [check older deployments and outside readers](#before-upgrading-from-release-14) for each database. Complete the [starting counts](#checks-on-each-database). Do not put the candidate on shared development.
+3. [Pin the source branch](production-release.md#standard-path) at the reviewed commit. [Rehearse that commit](#pull-requests-that-carry-a-migration) on disposable preview. Require the database rehearsal pass naming it. **14 only.** Check the ending counts, both heads and the marker there.
+4. Run [full preflight in a built checkout](#switching-it-on). After exit 0, open the draft into `production` and verify all six checks at that SHA. Check `release-source-gate` on `pull_request_target`. Require successful CI and CI Integration runs on `pull_request`, including `test-e2e`, `test-e2e-cms`, `test-e2e-data-tools`, `instant-nav` and `e2e-gate`.
+5. Compare [Core hosts](#the-core-surface-hosts), [release settings](#what-it-does), [Site presentations](#site-presentations-wp6-rest-pull-request-1) and [deployment prerequisites](deploy-checklist.md#1-pre-deploy). Run the settings check against the live commit. Record the newest restorable backup, its range and the result of an isolated restore. Compare [scheduled runs](#switching-it-on) with capacity. Stop for the owner's decision on any shortfall.
+6. Wait for outstanding Release runs. Record the SHA from `git ls-remote origin refs/heads/production`, [the marker and both heads](#database-contract) and [all three live deployment IDs](#if-a-promotion-fails-part-way). Confirm a quiet machine, [authenticated GitHub access and no blockers](production-release.md#release-blockers), and a clean checkout at the chosen SHA.
+7. **14 only.** Repeat the checks on shared development immediately before the release, including deployment and reader evidence, counts, settings and the backup. The command pushes automatically after two local passes. Allow for that time and the queue. Keep old builds out of service throughout.
+8. When changing the signup handler for FR-114, [check for earlier password forms](#changing-the-signup-form) before the push and again at promotion.
 
 **The run itself**
 
-1. Agent starts [`bun run release:production`](production-release.md#what-the-release-command-enforces). **13 only.** [Repeat the three counts](#before-upgrading-from-release-13) during local checks and stop before the push if the conditions no longer hold. Confirm a Release push run at the chosen SHA. Ordinary pushes skip `owner-approval`.
-2. Agent watches [replay, preflight and migration](#what-it-does). Match the pending files and starting heads to the record. Never cancel during migration. **13 only.** If the run stops before `20270357366582`, finish it the same day: that file closes import commands that earlier files of this release add.
-3. **13 only.** Agent runs the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) as soon as the migration commits and again minutes later. Record results and follow up on every row. Hold `ready` imports and imports `paused` in phase `apply` for the check after staff set the zones.
-4. Agent verifies [the gates and fingerprint](#what-it-does) passed and matches `Recorded expected heads` to both target heads.
-5. Agent checks [the build plan, staged IDs, health and route probes](#what-it-does) for every selected app. **13 only.** Expect all three.
-6. Agent matches each [live promotion](#if-a-promotion-fails-part-way) to its staged ID. With paths off, expect admin, missionary, then donor among selected apps.
-7. With [job registration](#what-it-does) enabled, agent looks for `Job functions registered` after an admin build. If recovery skipped a promoted admin and registration is enabled, [dispatch again with `apps: all`](#if-a-promotion-fails-part-way).
+1. Start [`bun run release:production`](production-release.md#what-the-release-command-enforces) only when cleared. If conditions change before the push, interrupt the command and confirm it and its children have stopped. Check the production SHA. If it moved or the stop is uncertain, check Actions immediately. Follow the Release push run at the chosen SHA. Ordinary pushes skip `owner-approval`.
+2. Watch [replay, preflight and migration](#what-it-does). Match starting heads and pending files to the record. Check both ledgers, the gates, the schema fingerprint and both recorded heads. **14 only.** Require the [ending counts and migration checks](#checks-on-each-database). On a stop, use [the failed file's recovery instructions](#if-the-upgrade-stops).
+3. Verify the [build plan, staged IDs, health and route probes](#what-it-does) for each selected app. Match each [live promotion](#if-a-promotion-fails-part-way) to its staged ID. With paths off, expect admin, missionary, then donor among selected apps.
+4. With [job registration](#what-it-does) enabled, look for `Job functions registered` after an admin build. If recovery skipped a promoted admin and registration is enabled, [dispatch again with `apps: all`](#if-a-promotion-fails-part-way).
 
 **Right after**
 
-1. A person or an agent with test logins [signs in first](#switching-it-on) and records landings, tenant scope and feeds on all three domains.
-2. **13 only.** The same tester checks [Monthly gifts, Wallet and stop controls](#before-upgrading-from-release-13) with an affected test login if available. Record the result or leave the check open.
-3. **13 only.** Authorized staff [set verified issuer zones](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) with reasons. Agent immediately repeats the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) before imports resume. Check for missing zones and undated gifts.
-4. **13 only.** Agent checks [adopted payments](#a-signed-payment-success-after-adoption-al-2671-fr-121) and [new dating facts](#how-each-gifts-date-was-decided-al-573-20270271020000). Refer unresolved cases to finance.
-5. Agent completes [step 7 checks 2–9](#switching-it-on), verifies [hosts](#the-core-surface-hosts) and [Site counts](#site-presentations-wp6-rest-pull-request-1), and records both verifier results and the Inngest inventory.
-6. A person checks [Eve access](#switching-it-on) against all four responses in step 7. **13 only.** Confirm [email remains off](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
+1. [Sign in first](#switching-it-on). Check landings, organization, navigation, feeds, sign-out and return on all three domains. Leave unavailable tests open with a named owner. Obtain permission for any test writes or mail.
+2. **14 only.** Check [the changed pages](#checks-after-promotion). Keep the [outstanding checks of release 14](../audits/core-crm-cms-database-implementation-record.md#release-14) separate. A later test proves only the version tested.
+3. Complete [step 7 checks 2–9](#switching-it-on). Verify [hosts](#the-core-surface-hosts) and [Site counts](#site-presentations-wp6-rest-pull-request-1), both verifier results and the Inngest inventory. Check [Eve access](#switching-it-on) against all four responses in step 7. Leave [email paused](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
 
 **Within the next days**
 
-1. **13 only.** Agent with owner-supplied database access runs both [full giving backfills](#donor-giving-backfill), donors then months. Require `coverage: complete` for all organizations on each pass.
-2. **13 only.** Staff [resolve any remaining issuer zones](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) and confirm the missing-zone query returns no rows. Repeat the future-gift check for each newly set zone before resuming imports.
-3. Agent [refreshes development](#switching-it-on) and verifies each alias serves its new ID with healthy heads.
-4. Agent reviews schedule results, [Giving readiness](#when-a-giving-contract-check-fails-al-695) and [posting and receipt queues](#turns-for-due-gifts-and-receipt-files-al-2671-fr-33-20270315010000). Record failures and outstanding work.
-5. **13 only.** Agent checks [import purge reports](#import-file-and-staging-purge-al-2671-20270258010000). Leave deletion off until all four conditions in that section hold. The fourth waits for the Data Tools permissions of Phase 12. Then only the owner may enable it.
-6. Agent updates the public [implementation record](../audits/core-crm-cms-database-implementation-record.md) with only the run ID, commit, heads, outcomes and open checks. Keep tenant and deployment IDs, counts of people or gifts, backup gaps and setting values private.
+1. **14 only.** Finish any outstanding [issuer zones](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000). With owner-supplied access, complete both [full giving backfills](#donor-giving-backfill), donors then months, before moving a reader to those totals. Require `coverage: complete` for every organization on each pass.
+2. After production proof, [refresh development](#switching-it-on), verify each alias serves its new ID with healthy heads and repeat sign-in there.
+3. Review the first cycles and check again the next day. Inspect failed steps even in completed runs, [Giving readiness](#when-a-giving-contract-check-fails-al-695), [posting and receipt queues](#turns-for-due-gifts-and-receipt-files-al-2671-fr-33-20270315010000) and [import purge reports](#import-file-and-staging-purge-al-2671-20270258010000). Leave deletion off.
+4. Update the public [implementation record](../audits/core-crm-cms-database-implementation-record.md) with only the run ID, commit, heads, outcomes and open checks. Keep tenant and deployment IDs, counts of people or gifts, backup gaps and setting values private.
 
 ## Changing the signup form
 
@@ -114,139 +100,112 @@ COMMIT;
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
 5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
-## Before upgrading from release 13
+## Before upgrading from release 14
 
-Run these counts as `postgres` before starting the release command or a
-recovery dispatch. Skip the first two once their respective migrations
-have committed. Keep checking the third while release 13 can serve donors.
+The [change to direct reads](../../supabase/migrations/20270357366598_al2671_close_direct_reads.sql) (#3859) needs two proofs. A merge proves neither. Check preview before its rehearsal and the shared database before the production push. Record the evidence for each separately. Stop if either proof is incomplete.
 
-**Decide before starting.** The command pushes automatically after its gates.
-Allow about an hour for the two local checks ([step 4](#switching-it-on)),
-then time for runners and replay. The counts can already be an hour old
-at the push. Record when you counted. Choose a quiet period that covers
-the migration and allow for delays. There is no approval pause. Agree with
-the owner in advance which changes the decision covers or defer.
+### Wait for older builds and pages
 
-Repeat all three counts during the local checks. If stored keys appear,
-the window is no longer quiet or the owner's decision no longer covers the
-result, stop before the push. Press Ctrl+C in the release session. Verify
-that the command and its `git push` and `ci:preflight` processes have exited.
-Compare `git ls-remote origin refs/heads/production` with the recorded SHA.
-If it moved or you cannot confirm the stop, check Release in GitHub Actions
-immediately. Follow any run that started. Never cancel during migration.
+1. Match the serving ID and commit from health to the deployment on each domain. Verify that `1059bafe55` (#3747) is an ancestor of every serving commit and no later change restored the old reads. Check the admin job registration and sync. Include old workers, delayed retries, pinned runs and outside schedules.
+2. Inventory all deployments and aliases on all three projects, including previews, branches, staged and queued builds, protected and generated addresses and shared development. Establish which database each can reach. A protected address or one without an alias can still serve someone. Retire incompatible targets or prove they can no longer serve. Treat unknowns as a stop.
+3. For each project, read the current and earlier Skew Protection settings. Wait the longest applicable pin lifetime from the **last possible response from an incompatible build**, unless the target is proved unable to serve. Check cached pages, active sessions, direct links and work in flight separately. Check the logs by deployment. No traffic alone proves nothing.
+4. The first reading gave 12 hours on all three projects. Production changed at 22:50 UTC on 28 December 2026. Shared development changed last, at 04:12:24 UTC on 29 December. That puts the earliest application on the shared database at **16:12:24 UTC on 29 December 2026**, subject to both proofs. Recalculate for any later response or longer lifetime.
+
+### Check for outside readers
+
+Before running the migration's own check, capture the statement and function counters without resetting them. Repeat just before the push. Check the six retired functions, 16 columns across seven tables, both policies and the pledge reader's changed result. Include reads of all columns, views, embedded rows and consumers that use column positions. A call of the surviving reader alone is expected.
+
+- Record the time covered, tracking settings, resets, evictions and unreadable entries. A missing count is unknown. Distinguish checks and internal work from real callers. A shared role or a cumulative counter cannot establish who called or when.
+- Verify continuous API logs for seven full days ending at the check. Count every method and status for REST, RPC and GraphQL in intervals below the result limit. Separate calls before and after release 14. Account for every match. Inspect database logs too. Obtain equivalent evidence for gaps.
+- Ask the owners of reports, direct connections, integrations and scheduled jobs, including monthly and dormant ones, to confirm that they have moved. Logs alone cannot cover these. Require **zero unresolved incompatible callers**. Keep the evidence private.
+
+### Checks on each database
+
+Before rehearsal and again before the push, record these readings for both targets. Compare each with its actual starting version. Check the result again on each target after migration. Preview can already contain a change from another rehearsal. Only preview may be rebuilt.
+
+- **Ledgers and Sites.** Start shared at the [recorded heads](#database-contract). On shared, subtract 667 from the number of forward files in the candidate to get the pending Supabase count. On `develop` at `abbbdb0a95` four Payload migrations are new since release 14: `20261228_151623_save_receipts` (#4163), `20261228_212910_al1353_articles`, `20261229_025838_page_forms` and `20261229_030000_page_tree`. Compare the candidate for later ones. Afterwards match both ledgers to every source file, both heads to the candidate, and the marker to `disposable` on preview or `shared` on development. Compare Sites with their presentations and require none missing or mismatched. Check that `cms_runtime` can read `cms.save_receipts`.
+- **Giving readers.** Run the read-only check between `Check begins` and `Check ends` in `20270357366598`. Require false before first application and true afterwards. Run both reader checks against the candidate, `bun run verify:data-boundary` and `bun run verify:wp5-column-references`.
+- **People (#4164).** Before `20270357366596`, require `SELECT count(*) FROM public.crm_audit_events` to return zero. Count staged donor rows with a value over 200 characters containing U+200C or U+200D. Resolve any matches before proceeding. A previously checked import that stops with `invalid_staged_row` needs review, not a blind retry. Follow [the name migration](../../supabase/migrations/20270357366597_al620_name_joiners.sql) before stopping the batch. Stopping can take back earlier rows. Examine every outcome and submit only unapplied rows with corrected names. The People team owns the later check of previously stored names.
+- **Settings.** Keep the switches for public sites, guest giving, private uploads, receipt files, settlement, books and both deletions off. Keep payments in test mode. Check for enabled, unpaused Eve email channels before and after. Require none.
 
 ```sql
-SELECT count(*) AS organizations_with_keys
-FROM public.tenants
-WHERE stripe_secret_key IS NOT NULL
-   OR stripe_publishable_key IS NOT NULL
-   OR stripe_webhook_secret IS NOT NULL;
+SELECT count(*) FROM public.eve_notification_channel_configs
+ WHERE channel = 'email' AND enabled AND NOT paused;
 
-SELECT count(*) AS open_monthly_tasks
-FROM public.mission_control_tasks
-WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
-  AND source_module = 'payments' AND issue_type LIKE 'recurring%'
-  AND issue_type <> 'recurring_request_unconfirmed';
-
-SELECT count(*) AS gifts_awaiting_proof,
-       count(DISTINCT (tenant_id, donor_id))
-         FILTER (WHERE donor_id IS NOT NULL) AS affected_donors
-FROM public.recurring_groups
-WHERE needs_proof;
+SELECT count(*) FROM private.import_rows AS r
+ WHERE r.kind = 'donor'
+   AND EXISTS (SELECT 1 FROM pg_catalog.jsonb_each_text(r.payload) AS v(key, value)
+                WHERE pg_catalog.char_length(v.value) > 200 AND v.value ~ E'[\u200C\u200D]');
 ```
 
-- Require zero organizations with stored keys. Otherwise stop and have the
-  owner secure and remove the values, then count again. Record no values.
-  The job has no early check. By the time `20270320010000` refuses even
-  an empty string (`55000`), the monthly gifts change in `20270311020000`
-  has committed. A refusal leaves release 13 serving the changed list.
-  Act immediately. Check the [ledger and the file's commit check](#if-the-migration-committed-but-its-ledger-row-is-missing).
-  Once the refusal and rollback of that file are confirmed, have the owner
-  clear the cause, confirm zero and start a fresh [Release dispatch](#dispatched-operations)
-  from `production` with the same app selection. Verify the new donor build serves.
-- Use the second count to choose a quiet window for `20270357364050`.
-  It updates follow-ups while blocking writes to the recurring gift and task
-  tables and reads of the attention list. Its five-second lock timeout bounds
-  acquisition only. The migration header gives the measurements.
-- The third query counts gifts awaiting proof and the donors linked to
-  them, counting each donor once per organization. For a donor with a gift
-  awaiting proof, `20270311020000` departs from
-  [ADR-0226, decision 3](../adr/0226-one-release-job-environment-marker-and-repair-not-reset.md#decision).
-  Zero `gifts_awaiting_proof` means nobody is affected at that moment.
-  **Even at zero, stop for the owner's explicit decision before the push.**
-  New gifts can arrive before the new donor app serves.
-  Record whether the owner accepts the risk of interruption or defers
-  for a compatible change.
-  From the moment `20270311020000` commits until the new donor app serves, and
-  again after a donor app rollback to release 13, those donors can lose
-  access to their monthly gifts. Release 13 expects an amount, currency
-  and lines on every gift. It rejects the whole page when it reads the
-  shorter row for a gift awaiting proof, even in the extra row it reads
-  to check for another page.
-  - On a first load, “We couldn’t load monthly gifts” means none of the
-    list appears. A failed refresh can leave earlier details on screen.
-    If a later page fails, donors keep the pages already loaded and see
-    “We couldn’t load more monthly gifts.” They cannot reach later pages.
-  - Both Monthly gifts and Wallet use this list. Release 13 has no other
-    stop control for a gift the list cannot show. Tell the people who
-    answer donors what to expect and flag any stop requests for staff.
-    A display failure does not stop a charge.
-  - Keep this window short. Follow the job's promotion order and do not
-    leave the donor app on release 13. Check the list and stop controls
-    after promotion.
-- Check [gift staging volume](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)
-  and list imports in progress before release.
+Before the database job, count online gifts already posted. Expect zero.
 
-  ```sql
-  SELECT count(*) FROM public.staged_gifts;
+```sql
+SELECT count(*) FROM public.posted_gifts WHERE posting_kind = 'online_intake';
+```
 
-  SELECT tenant_id, id, state, phase
-    FROM private.import_batches
-   WHERE state IN ('uploading', 'validating', 'ready', 'committing', 'reversing', 'paused')
-   ORDER BY tenant_id, id;
-  ```
+If there are any, compare each current total with the original payment including any covered fee, less confirmed refunds and lost disputes. Reconcile any excess before proceeding. Keep online corrections paused from migration until the new Mission Control is live and staff have reloaded the page.
 
-  For a large staging table, choose a quieter window. Wait for any batch
-  that is `committing` or `reversing` to finish. A committing batch posts
-  its future gifts and is absent from the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000).
-  Ask organizations to hold imports that are `ready`, or `paused` in phase
-  `apply`, until their issuer zones are set and the query has cleared
-  those imports on the new schema. Once started or resumed, either one
-  posts its future gifts.
+Check for callers of the old `POST /api/admin/contributions/relink` route before dropping the five-argument function. Release 14 still exposes that route, although its Contributions screen uses the six-argument public wrapper. Move direct clients to the confirmed action at `/api/admin/contribution-operations/actions` and drain pending calls. A direct request to the old route after migration fails without changing the donor. Never supply confirmation on a caller's behalf.
 
-  For each legal entity, have its issuer verify the tax time zone before release.
-  The column arrives with this upgrade.
+Check the current definition, owner and grants of `authz.assignment_capabilities(uuid)` against the last deployed version before the database job. Reconcile any difference before replacing the function. While the release 14 admin app is still serving, Finance may see a refund or approval action that the old app refuses. Reload Mission Control after promotion and verify the result before retrying.
 
-- Compared with release 13, `migration-expand-only.mjs` flags five lock risks in four files
-  (`20270259010000`, `20270268160500`, `20270276060000`, `20270312030000`)
-  that each took under half a second in local rehearsal and fall outside
-  the release check in CI because it compares with `origin/develop`.
-- Check email channels with this query in any SQL client. For each enabled,
-  unpaused channel, follow [the Eve pause procedure](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
-  Repeat the query to confirm the pauses. If any enabled channel remains
-  unpaused, require proof of the emergency stop before proceeding.
+Count organizations by `ownership_mode` in `public.contribution_approval_policies` before and after. Compare the count in the header of `unchosen_approval_mode` with the number moved to one approver. Afterwards its check must return zero. Chosen policies and waiting requests must be unchanged. Compare the body, owner and grants of `authz.assignment_capabilities(uuid)` with the Finance migration at its place in the sequence, including any earlier change in this release. Two later files replace the body again, `20270357366768` and `20270357366789`. At the end of the upgrade the body is the one from `20270357366789`, or from a later file in the candidate.
 
-  ```sql
-  SELECT tenant_id, enabled, paused
-    FROM public.eve_notification_channel_configs
-   WHERE channel = 'email'
-   ORDER BY tenant_id;
-  ```
+Before the donor address migration, read the surface mapping with this query. An earlier database can lack the zone column. Once the migration has run, read `account_zone` directly as in the post-release check and confirm that the column exists.
 
-- Record as `t` or `f` whether `EVE_GITHUB_TENANT_ID` on the admin project
-  names the first organization, `00000000-0000-0000-0000-000000000001`.
-  If Vercel hides the value, record it as unknown and treat it as `t`.
-  Release 13 refuses that id, so with it Eve's notification job, monitors
-  and GitHub tools never started. Builds with
-  [#4128](https://github.com/Asymmetric-al/core/pull/4128) accept every id that Core makes. If the answer is `t`,
-  those parts can start when `apps/admin` is promoted. Ask the owner whether
-  they should start. Clear the setting before the release command if they
-  should stay off. Pausing the channels stops only
-  the notifications.
-- With any organization there, Eve could not post a review on GitHub before
-  [#4135](https://github.com/Asymmetric-al/core/pull/4135), because the database refused the review's run. Builds
-  with it post reviews when the GitHub channel is configured and Eve's release
-  and kill switches allow it.
+```sql
+SELECT h.surface, h.host, pg_catalog.to_jsonb(h)->>'account_zone' AS account_zone
+FROM private.core_surface_hosts AS h ORDER BY h.surface;
+```
+
+Leave `DONOR_ACCOUNT_ZONE` unset across all environments and overrides, and omit `donor_account_zone` from the release configuration. Check for an empty database zone wherever the column exists. After migration require one current label per organization and no zone. The shared address still serves donors. Make no DNS or sign-in changes.
+
+Count separate donor logins wherever the table exists. Require zero before and after. Move no accounts. The [environment guide](environments.md) covers the later switch. Once a separate login is bound, keep the zone and login mapping and repair forward, even after returning a moved account.
+
+### If the upgrade stops
+
+Check the failed step, the actual serving IDs and both ledgers. A timeout can follow a successful promotion. For each file compare its read-only header check with its ledger row. If it committed and cannot run twice, use [the missing ledger row procedure](#if-the-migration-committed-but-its-ledger-row-is-missing). Never edit a head or replay a committed file on a guess. After a confirmed rollback, clear the cause. Wait for the run to finish, verify the production head and use a fresh [dispatch](#dispatched-operations) for the remaining work. A change to code needs another reviewed release.
+
+Reverse newest first across the whole release, not only within a row. Later files replace functions of earlier ones. Some rollbacks check for this and stop. Others overwrite the later definition without a warning, so the order matters. Each file's own conditions apply. If one refuses, find the cause. Correct the order or wait where that is the cause. Otherwise repair forward. The table does not list every file. For any other, follow its header and its rollback file.
+
+| Files in migration order within each change                                                                                              | What a stop means                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Notes and support search, `20270357366584` and `20270357366585`                                                                          | Neither can run twice after commit. For a reviewed reversal follow the [notes and search order](#rollback-order-for-crm-notes-and-search).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Payment history, `20270357366587` to `20270357366591`                                                                                    | An interrupted concurrent build can leave an invalid index. The first four files clear it on retry. Require each index valid before counting it as applied. The reader change cannot run twice. Reverse readers before indexes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Refunds and disputes, `20270357366593`                                                                                                   | A committed file stops on a duplicate trigger. Check the header before dispatch. A reversal leaves returned messages in their turns. Correct booked money through the ledger.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| People, `20270357366594` to `20270357366597`                                                                                             | Only the second can run twice. On `55000` in the third, preserve the history and prepare a forward data migration. The last checks seven functions. Reconcile any unexpected definition before retrying. Reverse newest first only before the first write, or repair forward.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Giving readers, `20270357366598`                                                                                                         | Five seconds is the wait per lock. A timeout rolls back this file. A definition mismatch needs review of the pledge reader, owner, settings, grants and both policies. Rehearse both directions again. The unchanged file can run twice. After commit keep all apps at release 14 or later.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Import files, `20270357366599`                                                                                                           | A second application stops at table creation. Check for `public.imports_migration_uploads`. Roll back the app first. Reverse only before the first upload is recorded. After that, repair forward.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Support assignments, `20270357366653`                                                                                                    | A second application stops at table creation. Check for `authz.assignment_support_grants`. Roll back the app, then the Finance capability change before this file, in the order of the row on approvals. The rollback refuses if any participant, end or grant row exists.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Payload save receipts, `20261228_151623_save_receipts`                                                                                   | Cannot run twice after commit. Check the Payload ledger and table before recovery. Leave the table for older apps. Down would delete receipts. Check Menus before resubmitting an open form after an app rollback.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Payload articles, page forms and page tree, `20261228_212910_al1353_articles`, `20261229_025838_page_forms`, `20261229_030000_page_tree` | None can run twice after commit, and none has a header check. Check the Payload ledger and the new columns, tables and enum values first. Leave them in place for older apps and repair forward. Down for articles refuses while an article, article date or template detail exists. Down for forms refuses while a form or a saved placement exists. Down for the page tree refuses while a page has a parent, but it drops the parents kept in saved versions and does not restore renamed addresses.                                                                                                                                                                                                                   |
+| Imported claims, `20270357366623`, `20270357366624`, `20270357366625`                                                                    | Retry an interrupted concurrent index build and verify validity. The claim and registration files cannot run twice. Repair forward if `private.import_address_confirmations` has any rows or any `public.protected_action_links.names_giving_history` is true, even after withdrawal or use. The registration rollback also refuses while an unfinished sign-up can still resume. Otherwise roll back the app, then reverse registration, claim and index before People. Claims and audit rows stay.                                                                                                                                                                                                                      |
+| Donor addresses, `20270357366720`, `20270357366721`, `20270357366722`, `20270357366723`                                                  | Names, links and addresses cannot run twice. Reconcile a changed function before proceeding. Validation can repeat. Roll back the app first, then reverse addresses, links and names before imported claims. Keep labels and repeat validation on reapplication.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Sign-in by mail, `20270357366765`, `20270357366766`                                                                                      | The first file checks the definitions it replaces and cannot run twice. Validation can repeat. Roll back the donor app first, then reverse sign-in before addresses and links. Open codes and links end. Wider mail checks stay. Repeat validation on reapplication. Checkout adds no migration.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Separate logins and moves, `20270357366799`, `20270357366800`, `20270357366801`, `20270357366802`                                        | Only move validation can repeat after commit. Investigate a zone lock timeout or refusal before dispatch. Keep any bound login working. Resolve reservations, moves and dependencies before a reviewed reversal, in reverse order. Reverse the last two files before the inbox cover or Support replies, as the [environment guide](environments.md#move-existing-donor-accounts) says.                                                                                                                                                                                                                                                                                                                                   |
+| Missionary support, `20270357366694`, `20270357366695`                                                                                   | Both files stop on a second run. Roll back the app before the checkout default, then the named giver readers. A reversal cannot recall names already seen.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Payment confirmation, `20270357366693`                                                                                                   | A second run stops on the existing function. Check the function with the header query before retrying. Roll back the app first. Removing the reader cannot undo collection, so reconcile uncertain donor attempts without paying again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Contributions, `20270357366754`, `20270357366755`, `20270357366756`, `20270357366757`, `20270357366758`                                  | The receipt, fund, preview and reviewed correction files can repeat. The combined online limit and CRM anonymity file cannot. Roll back the app first, then reverse the files newest first. Preserve issued receipts and completed corrections and refunds.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Approval and donor changes, `20270357366717`, `20270357366718`, `20270357366719`                                                         | The relink file cannot repeat. Keep the six-argument public wrapper for the release 14 screen. The five-argument command is removed. The default file can repeat with no effect once applied. The Finance file can repeat only on the expected definition, owner and grants. On a mismatch reconcile preceding capability changes first. Roll back the app first, then reverse Finance, default (no data change) and relink. Before the Finance file, undo `20270357366792`, `20270357366791`, `20270357366790` and `20270357366789`, then `20270357366768`. `20270357366768` and `20270357366789` replace the same function, and the other three build on `20270357366789`. Change a saved rule by an explicit decision. |
+
+### Checks after promotion
+
+- Leave live People imports disconnected. Keep Data Tools retention in report-only mode. Confirm that `workflow-chunk-continuation` serves the `import_file` handler and `workflow-dispatch-recovery-scan` runs every 30 minutes. A report of due items does not prove deletion.
+
+- Check notes, author and restriction marks on a person's timeline, support search without accents, Web Studio and the giving reports. In an approved test environment, save a page twice with the same request and require one version. Check the stopped payment work and verify a released refund is booked once.
+- Check donor history, Monthly gifts and pagination or a genuine empty state. Check Wallet for a single matching donor. Inspect the stop control on an eligible gift without submitting. Leave missing proof open. Check missionary Partners and pledges.
+- After each verified issuer zone is saved, check for missing zones, undated gifts and [future gifts](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) before resuming affected imports. Test an automatic reply and a delivery failure with permission in a controlled mailbox. Require the follow-up to stay in place.
+- In an authorized test import check confirmation, no bulk mail, a one-use claim and withdrawal. A new registration link names both purposes. An earlier link finishes registration alone.
+- Verify that mail and sign-in still use the shared donor address and the account address lookup remains unavailable.
+- Check named, anonymous and restricted gifts in Partners and Analytics. After a failed refresh exhausts its retries, Partners and monthly gifts must show no older names.
+- In an isolated test checkout, wait for recorded collection before the thank-you message. Check again and reload without starting another payment.
+- Reload any Contributions page left open across the release. Check receipt states, remaining amounts by fund and the effect on the donor before confirmation. Change the inputs and require a new confirmation. Cancel before submitting.
+- Check the default of one approver, a chosen policy and the starter Finance role. While versions overlap, an older page can show a Finance action and then refuse it. An older request to change a donor can also fail. A correction above the remaining online payment returns `P2671`. The older page may suggest retrying. These refusals leave the gift unchanged. Check the payment limit on the new page before submitting a correction. Reload after promotion. Do not roll the admin app back alone. Provider actions and policy settings stay with administrators.
+
+## Before upgrading from release 13
+
+Release 14 completed this upgrade on 28 December 2026. The [monthly gifts exception](../adr/0226-one-release-job-environment-marker-and-repair-not-reset.md#2026-12-28-one-accepted-gap-in-the-upgrade-from-release-13-al-2671) ended when the donor app went live. It gives no permission for a later upgrade.
 
 ## Batch tenant keys, donor key, and donation outbox preflight
 
@@ -784,7 +743,7 @@ file applied and not recorded, and the next run applies it again (see
    `scripts/release/route-probe.mjs`); any answer the probe counts as a
    failure stops promotion. See
    [If the route probe stops a promotion](#if-the-route-probe-stops-a-promotion).
-   Promotion does not rebuild. A failed build or check promotes nothing. If that leaves release 13 serving donor, act on the [monthly gifts exception](#before-upgrading-from-release-13) immediately.
+   Promotion does not rebuild. A failed build or check promotes nothing.
    Promotion is one call per app, one after the other, so it is not all or nothing. The order follows the release's `CORE_SERVE_UNDER_PATHS`: on, donor, admin, missionary; off, admin, missionary, donor, so a dashboard is never live as on behind a donor that is off. With the switch on, donor is promoted first, and a dashboard answers `403` to a stamp of a version it does not verify; so a change of the front stamp's version takes two releases: the dashboards verify the new version in the first, donor signs it in the second. See [If a promotion fails part way](#if-a-promotion-fails-part-way).
    After each promotion, and before the next app is promoted, that app's
    production domain must serve the promoted deployment ID, commit, expected
@@ -973,10 +932,8 @@ The job's checkout is wrong; fix it and dispatch anew.
 That is the state a failed health check leaves (step 6: "A failed build or
 check promotes nothing."):
 
-- the database is migrated;
-- every production domain serves the build it served before;
-- check for the [release 13 monthly gifts exception](#before-upgrading-from-release-13).
-  If it applies, restore service promptly by getting the new donor app live.
+- the database is migrated
+- every production domain serves the build it served before.
 
 1. Read the named routes in the log. Ask them again by hand against the staged
    deployment with the command above. The job logs each staged deployment ID;
@@ -998,9 +955,7 @@ check promotes nothing."):
 
 The job promotes the apps one after the other, and promotes the next only once the last is seen live in the release's switch state. A failed promotion, or a promoted app not seen live, promotes nothing more; the job exits with 'promotion stopped part way:' naming the apps promoted (with deployment IDs), the app that failed ('not promoted', or 'outcome unknown' after a timeout or transport failure, or 'promoted <ID>, not seen live' when its production domain did not serve that deployment within the live check's bound) and the apps not attempted. An app promoted and not seen live may serve either deployment: check it as the recovery below checks every app the failed run promoted. If the promotion of a later
 app fails, the apps promoted before it serve the new commit and the rest the
-previous one. The database is already migrated. The
-[release 13 monthly gifts exception](#before-upgrading-from-release-13)
-continues until the new donor app serves. Recover promptly. Do not roll
+previous one. The database is already migrated. Recover promptly. Do not roll
 back a partial promotion. To recover, dispatch **Release** anew from branch `production` (do not use
 **Re-run all jobs** or **Re-run failed jobs** on the failed run: a re-run keeps
 its original commit and inputs, and neither the workflow nor `releaseSha`
@@ -1036,7 +991,7 @@ after a completed promotion. It has never been exercised on these projects
 under the release job. Use only the recorded pre-release ID of a build
 known to work with the current database, credentials and switch state.
 Respect the rollback floors below and in [step 7](#switching-it-on).
-Returning donor to release 13 would bring back the monthly gifts failure.
+Once `20270357366598` commits, no app may go back below release 14.
 If compatibility is uncertain or credentials have changed and no longer
 work, fix forward. An application rollback leaves the database in place.
 
@@ -3666,7 +3621,7 @@ For a release that carries it:
   `enabled` `t` and `paused` `f`: until `apps/admin` is promoted, the older
   build still mails notices through an organization's connection. A verified
   operator holding that organization's administrator row selects **Pause** in
-  **Eve Operations**. Confirm with the [email query](#before-upgrading-from-release-13)
+  **Eve Operations**. Confirm with the [email query](#checks-on-each-database)
   that no enabled email channel is left unpaused, and let a notification sweep that is
   already running finish. A pause does not advance Eve's governance state, so
   Discord and the active launch go on.
@@ -5173,7 +5128,7 @@ session pooler.
 ## Database contract
 
 Read `environment` and both entries of `expected_heads` from
-`public.platform_health()`. Release 13 recorded Supabase `20270251010000`
+`public.platform_health()`. Release 14 recorded Supabase `20270357366583`
 and Payload `20261125_120829_clean_baseline`. Expect `shared` on development,
 including production domains and `core-development`. Check unfinished
 [Release runs](#dispatched-operations) separately in GitHub Actions.
@@ -5330,7 +5285,7 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. It expects the chosen SHA on all three projects. For a skipped app, [check the recorded live build separately](deploy-checklist.md#4-post-deploy-monitoring-within-30-minutes). Then run `bun run verify:deployment-discipline` and confirm production deployments are still staged. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. With the AL-2141 daily job and AL-513 duplicate search, expect 17 functions and three SDK failure handlers. Check all twelve schedules, including those whose work is switched off.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. Release 14 registered 15 functions and three SDK failure handlers. With daily Check-in cleanup and duplicate scanning, expect 17 functions and three SDK failure handlers. Check any change against the selected commit. Check all twelve schedules, including those whose work is switched off.
 
       | Trigger                           | Functions                                                                                                                            |
       | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -5511,7 +5466,7 @@ changes a password only when its secret is refused.
 
 Seen on 22 November: first rebuild of development, fingerprint equality with CI, and Vercel staging, health checks and promotion without a rebuild. On development the full signed-in run showed routing, refusal, admin shell equality, caller-token reads, Web Studio origin checks, editor save, Secure cookie and session renewal. Only one missionary tenant was available; the media refresh renewed the session but missed the scorer’s expected status. No Blob upload, hosted rollback, private-schema inspection or operator enrolment/script test ran. See the [implementation record](../audits/core-crm-cms-database-implementation-record.md), D-145.
 
-Still unobserved here: a deployment into the deferred Vercel `preview-database` custom environment (gated behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`), and preview queue contention under GitHub’s `queue: max`. Ordinary hosted pushes with pending SQL and Payload migrations, hosted `preview-database` database rehearsals on `release-preview` (including runs 46233708821, 46372091966, 46382422731, 46405406271, 46459276540 and 50699018334), the Site presentation sweep, proof-gated Inngest registration, and the Bun/Node runtime guard have now been observed through release 13. The [implementation record](../audits/core-crm-cms-database-implementation-record.md) gives the earlier decisions.
+Still unobserved here: a deployment into the deferred Vercel `preview-database` custom environment (gated behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`), and preview queue contention under GitHub’s `queue: max`. Ordinary hosted pushes with pending SQL and Payload migrations, hosted `preview-database` database rehearsals on `release-preview` (including runs 46233708821, 46372091966, 46382422731, 46405406271, 46459276540 and 50699018334), the Site presentation sweep, proof-gated Inngest registration, and the Bun/Node runtime guard have now been observed through release 14. The [implementation record](../audits/core-crm-cms-database-implementation-record.md) gives the earlier decisions.
 
 - Release 1 (22 November 2026, `e7045ac55`, run 45043933598) promoted all three apps after the first rebuild.
 - Release 2 (23 November 2026, `c2c8e9173`, run 45136837286) applied the tenant and giving target changes.
@@ -5526,6 +5481,7 @@ Still unobserved here: a deployment into the deferred Vercel `preview-database` 
 - Release 11 (15 December 2026, `a0425e0122`) applied 179 SQL migrations through `20270213010000` in run 49620791835. The staged admin build failed before promotion. A fresh dispatch (49623594962) found none pending and promoted all three apps.
 - Release 12 (17 December 2026, `093a576c44`, run 50049704133) applied 21 SQL migrations through `20270243010000` and promoted all three apps.
 - Release 13 (21 December 2026, `26b4bfb78c`, run 50723257244) applied five SQL migrations through `20270251010000` and promoted all three apps. Releases 11–13 kept Payload at `20261125_120829_clean_baseline` and logged job registration.
+- [Release 14](../audits/core-crm-cms-database-implementation-record.md#release-14) (28 December 2026, `40e7203b72`, run 52399606808) applied 246 SQL migrations through `20270357366583`, kept the Payload head and promoted all three apps. Job registration succeeded.
 
 Distinguish the still-unobserved items above from the following hosted proofs:
 
