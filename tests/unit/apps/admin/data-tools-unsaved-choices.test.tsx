@@ -1920,6 +1920,86 @@ describe("#2566 a session that ends while a person chooses", () => {
     expect(alertText()).not.toContain("A change you made may not be saved.");
   });
 
+  const MAY_BE_LOST = "A change you made may not be saved.";
+
+  const savesAcrossTheSession = async (
+    code: "changed_elsewhere" | "sign_in_needed",
+  ) => {
+    const client = new QueryClient();
+    await openUploadScope();
+    await open(view, client);
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    answerNext("PATCH columns", async () => {
+      await promise;
+
+      return refuse(code);
+    });
+    await choose("Mail", "Use as Email");
+    always.set("GET", () => refuse("sign_in_needed"));
+    await pass(5000);
+    expect(hasCards()).toBe(false);
+
+    return {
+      client,
+      finish: async () => {
+        resolve(undefined);
+        await pass(1000);
+      },
+    };
+  };
+
+  it.each<[string, (client: QueryClient) => Promise<void>]>([
+    [
+      "its page was closed",
+      async (client) => {
+        cleanup();
+        always.clear();
+        await open(view, client);
+      },
+    ],
+    [
+      "access was refused before the import could be read again",
+      async () => {
+        always.set("GET", () => refuse("access_refused"));
+        await press("Try again");
+        await comeBack();
+      },
+    ],
+    [
+      "a colleague started the import",
+      async () => {
+        view = { ...CHECKED, confirmed: true, confirm: null };
+        await comeBack();
+      },
+    ],
+  ])(
+    "tells of it above when its answer comes after %s",
+    async (_what, returns) => {
+      const { client, finish } =
+        await savesAcrossTheSession("changed_elsewhere");
+
+      await returns(client);
+      expect(alertText()).not.toContain(MAY_BE_LOST);
+      await finish();
+
+      expect(alertText()).toContain(MAY_BE_LOST);
+    },
+  );
+
+  it("doesn't bring back a choice that was given up when the answer from before comes", async () => {
+    const { finish } = await savesAcrossTheSession("sign_in_needed");
+    await comeBack();
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    await press(SHOW_SAVED);
+    expect(isChosen("Mail", "Use as Email")).toBe(false);
+    expect(alertText()).toBe("");
+    await finish();
+
+    expect(hasCards()).toBe(true);
+    expect(isChosen("Mail", "Use as Email")).toBe(false);
+    expect(alertText()).toBe("");
+  });
+
   it("brings a picked row back to the File step", async () => {
     await openSignedIn(CHECKED);
     await goTo("File");

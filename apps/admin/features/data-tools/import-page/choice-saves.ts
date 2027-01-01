@@ -31,7 +31,7 @@ import type {
 } from "./kept-step";
 import { keepAccess, useLostChanges } from "./own-changes";
 import type { OwnPicks } from "./own-picks";
-import { isSignedOut, isWithdrawn } from "./polling";
+import { isWithdrawn } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
 import { Content, useImportChange } from "./use-import-change";
@@ -297,8 +297,12 @@ interface OwnChoices {
   readonly picks: readonly OwnPick[];
 }
 
-export interface LeftChoices extends OwnChoices {
+interface OpenChoices extends OwnChoices {
   readonly finished: readonly ChoiceStep[];
+}
+
+export interface LeftChoices extends OpenChoices {
+  readonly onTaken: () => void;
 }
 
 export interface EarlierChoices extends LeftChoices {
@@ -337,7 +341,7 @@ interface Offered extends OwnChoices {
   readonly choices: UnsavedChoices;
 }
 
-const leftOf = (offered: Offered | null): LeftChoices | undefined =>
+const leftOf = (offered: Offered | null): OpenChoices | undefined =>
   offered !== null && hasOpenWork(offered.choices)
     ? {
         draft: offered.draft,
@@ -395,7 +399,8 @@ export function useChoiceSaves({
   const offered = useRef<Offered>(null);
   const client = useQueryClient();
   const [access] = useState(() => new AbortController());
-  const isBroughtBack = useRef(false);
+  const isReplaced = useRef(false);
+  const isTaken = useRef(false);
   const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
@@ -440,13 +445,29 @@ export function useChoiceSaves({
 
   const endWithAccess = useCallback(
     (current: boolean, error?: Error | null) => {
+      if (isReplaced.current) {
+        return;
+      }
+
+      isReplaced.current = !current;
+
       if (!current && isWithdrawn(error ?? null)) {
         access.abort();
-        isBroughtBack.current = isSignedOut(error ?? null);
         keepAccess(client, importId, false);
       }
 
-      onRowAccess(current, error, leftOf(offered.current));
+      const left = leftOf(offered.current);
+
+      onRowAccess(
+        current,
+        error,
+        left && {
+          ...left,
+          onTaken: () => {
+            isTaken.current = true;
+          },
+        },
+      );
     },
     [access, client, importId, onRowAccess],
   );
@@ -564,7 +585,7 @@ export function useChoiceSaves({
 
       setHasSaved(false);
 
-      if (isLeft.current && !isBroughtBack.current) {
+      if (isLeft.current && !isTaken.current) {
         lose();
       }
 
@@ -616,6 +637,10 @@ export function useChoiceSaves({
       }
 
       offered.current = { ...left, choices };
+
+      if (isOpen) {
+        earlier?.onTaken();
+      }
 
       if (!isLeft.current) {
         rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);

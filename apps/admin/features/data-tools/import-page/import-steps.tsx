@@ -778,13 +778,14 @@ function OpenImport({
   const lastAsked = change.variables?.same;
 
   const applies =
-    isStillOffered(lastAsked, view) ||
-    (message?.status === view.status.code &&
-      message.wish === view.end?.wish &&
-      !(
-        STATE_OF[view.status.code] !== undefined &&
-        refusalOf(change.error)?.code === "import_has_started_saving"
-      ));
+    message !== undefined &&
+    (isStillOffered(lastAsked, view) ||
+      (message.status === view.status.code &&
+        message.wish === view.end?.wish &&
+        !(
+          STATE_OF[view.status.code] !== undefined &&
+          refusalOf(change.error)?.code === "import_has_started_saving"
+        )));
 
   if (message && turn >= message.turn && !applies) {
     setMessage(undefined);

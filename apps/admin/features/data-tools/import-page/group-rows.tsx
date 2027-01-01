@@ -298,10 +298,19 @@ export function GroupRows({
 
   const listed = rows.map(({ row }) => row).join(",");
   const inSight = pages.isFetching ? undefined : listed;
+  const hasReasons = source.isSuccess && !source.isFetching;
+
+  const offered = reasons.filter(
+    ({ code }) => reason === null || code === reason,
+  );
+
+  const openReasons = hasReasons
+    ? offered.map(({ code }) => code).join(",")
+    : undefined;
 
   useLayoutEffect(
-    () => show({ group, reason, rows: inSight }),
-    [group, inSight, reason, show],
+    () => show({ group, reasons: openReasons, rows: inSight }),
+    [group, inSight, openReasons, show],
   );
 
   const settled =
@@ -452,10 +461,8 @@ export function GroupRows({
       )}
       {group === "needs_decision" ? (
         <ReasonActions
-          reasons={reasons.filter(
-            ({ code }) => reason === null || code === reason,
-          )}
-          current={counted && source.isSuccess && !source.isFetching}
+          reasons={offered}
+          current={counted && hasReasons}
           seenRevision={view.revision}
           decisions={decisions}
         />

@@ -54,7 +54,7 @@ interface Last {
 
 interface Shown {
   readonly group: RowGroup;
-  readonly reason: string | null;
+  readonly reasons: string | undefined;
   readonly rows: string | undefined;
 }
 
@@ -68,6 +68,14 @@ export interface Question {
 const FIRST_MOVE: Move = { turn: 0 };
 
 const NONE: ReadonlyMap<number, Contested> = new Map();
+
+const isAmong = (
+  listed: string | undefined,
+  one: number | string | undefined,
+): boolean =>
+  one === undefined ||
+  listed === undefined ||
+  listed.split(",").includes(`${one}`);
 
 function useContested(shownNow: string) {
   const [held, setHeld] = useState({ at: shownNow, rows: NONE });
@@ -130,12 +138,8 @@ export function useDecisions({
     row,
   }: Pick<Last, "group" | "reason" | "row">): boolean =>
     shown?.group === group &&
-    (reason === undefined ||
-      shown.reason === null ||
-      shown.reason === reason) &&
-    (row === undefined ||
-      shown.rows === undefined ||
-      shown.rows.split(",").includes(`${row}`));
+    isAmong(shown.reasons, reason) &&
+    isAmong(shown.rows, row);
 
   const planRevision = view.plan?.revision ?? 0;
   const contested = useContested(`${planRevision}/${view.hidden}`);

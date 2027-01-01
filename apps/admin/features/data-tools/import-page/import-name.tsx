@@ -24,6 +24,7 @@ import type { ReactNode, RefObject } from "react";
 import { RenamedBy } from "../components/renamed-by";
 import { importKey, isOutOfDate, renameImport } from "./import-api";
 import type { readInTurn } from "./import-turns";
+import { mayShow } from "./own-changes";
 import { latestShown, Problem, SubmitButton } from "./parts";
 import { isWithdrawn } from "./polling";
 import { changeProblem, Content, useImportChange } from "./use-import-change";
@@ -170,40 +171,44 @@ export function ImportName({
 
   const readLatest = async () => {
     const queryKey = importKey(importId, hidden);
-    await client.invalidateQueries({ queryKey, exact: true });
 
-    const state =
+    const stateNow = () =>
       client.getQueryState<Awaited<ReturnType<typeof readInTurn>>>(queryKey);
 
-    return {
-      latest: state?.error === null ? state.data?.view : undefined,
-      isGone: isWithdrawn(state?.error ?? null),
-    };
+    const before = stateNow()?.dataUpdateCount;
+    await client.invalidateQueries({ queryKey, exact: true });
+    const state = stateNow();
+
+    return state?.error === null && state.dataUpdateCount !== before
+      ? state.data?.view
+      : undefined;
   };
 
   const change = useImportChange({
     importId,
     comesBack: true,
     onSaved: async () => {
-      const { isGone } = await readLatest();
+      await readLatest();
       setDraft(undefined);
 
-      if (!isGone) {
+      if (mayShow(client, importId)) {
         announce("");
         announce(NAME_WORDS.saved);
       }
     },
     onOutOfDate: async (error) => {
-      const { latest } = await readLatest();
+      const latest = await readLatest();
       const isOver = latest === undefined ? isWithdrawn(error) : !latest.rename;
+      const isLate = latest === undefined && isOutOfDate(error);
+      const shownNow = isLate ? version : undefined;
 
       setDraft((written) =>
         written === undefined || isOver
           ? undefined
           : {
               text: written.text,
-              version: latest?.rename?.version ?? written.version,
-              isBehind: latest === undefined && isOutOfDate(error),
+              version: latest?.rename?.version ?? shownNow ?? written.version,
+              isBehind: isLate,
             },
       );
     },

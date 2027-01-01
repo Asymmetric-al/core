@@ -60,6 +60,9 @@ export const keepAccess = (
   }
 };
 
+export const mayShow = (client: QueryClient, importId: string): boolean =>
+  known(client, importId).hasAccess;
+
 const keepLost = (
   client: QueryClient,
   importId: string,

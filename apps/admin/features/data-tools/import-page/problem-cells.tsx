@@ -110,7 +110,7 @@ export function useRowEdits({
     changed: number;
   }>();
 
-  const { draft, dismiss, giveUp, keep } = correction;
+  const { draft, dismiss, giveUp, keep, onTry } = correction;
   const [kept, setKept] = useState<Error>();
 
   const change = useImportChange<Result & { preview?: boolean }>({
@@ -141,6 +141,11 @@ export function useRowEdits({
     }
 
     setPreview(undefined);
+
+    if (request.action === "fix") {
+      onTry();
+    }
+
     const expectedRevision = view.revision;
     change.mutate({
       same: `edit/${expectedRevision}/${planRevision}`,
@@ -267,9 +272,12 @@ export function useRowEdits({
   const offersUndo =
     editable && undo !== undefined && done?.revision === view.revision;
 
-  const offered = [isAsking, isAsking && offersRetry, offersUndo].filter(
-    Boolean,
-  ).length;
+  const offered = [
+    isAsking,
+    isAsking && offersRetry,
+    offersUndo,
+    preview !== undefined,
+  ].filter(Boolean).length;
 
   const before = useRef(offered);
 

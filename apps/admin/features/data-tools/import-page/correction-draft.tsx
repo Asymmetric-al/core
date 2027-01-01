@@ -54,10 +54,11 @@ export function useCorrectionDraft({
   const [draft, setDraft] = useState<Draft>();
   const [gone, setGone] = useState(0);
   const told = useRef(0);
+  const isTrying = useRef(false);
   const isChanging = useIsChanging(importId);
 
   const { isLeft, lose, settle, comeBack } = useLostChanges(importId, {
-    hasUnsaved: () => draft !== undefined,
+    hasUnsaved: () => draft !== undefined && !isTrying.current,
     letGo: () => {
       told.current = gone;
       setDraft(undefined);
@@ -104,6 +105,9 @@ export function useCorrectionDraft({
 
   return {
     draft: fits && !clear ? draft : undefined,
+    onTry: () => {
+      isTrying.current = true;
+    },
     dismiss: () => {
       settle();
       setDraft(undefined);
@@ -116,6 +120,8 @@ export function useCorrectionDraft({
       setDraft(undefined);
     },
     keep: ({ row, column, value }: Fix, isContested: boolean): boolean => {
+      isTrying.current = false;
+
       if (
         isContested &&
         fileId &&

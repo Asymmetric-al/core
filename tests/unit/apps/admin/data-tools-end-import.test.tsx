@@ -391,6 +391,23 @@ describe("#2576 ending an import from its page", () => {
       },
     );
 
+    it("says no more about Stop after the import stopped, also when it goes on again", async () => {
+      server.shows(running(100));
+      server.on("POST end", () => refuse("temporarily_unavailable"));
+      await openReview(server);
+      await press(button(STOP));
+      await pass(4000);
+      expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
+      server.shows(stopping);
+      await readAgain();
+      expect(alerts()).toEqual([]);
+      server.shows(running(100));
+      await readAgain();
+
+      expect(button(STOP)).toBeDefined();
+      expect(alerts()).toEqual([]);
+    });
+
     it("leaves it at the status when the import is stopping or over", async () => {
       await expect(
         goesUnanswered(running(100), STOP, stopping),
