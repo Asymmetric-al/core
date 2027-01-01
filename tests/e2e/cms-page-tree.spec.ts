@@ -6,6 +6,7 @@ import {
   beginAsUser,
   fulfilQuery,
   preparePage,
+  publishPage,
   requestIntent,
   seedChildren,
   sha256,
@@ -1214,7 +1215,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         const interrupted = Promise.withResolvers<boolean>();
         let published: string | undefined;
         let confirmations = 0;
-        let readable: Promise<boolean> | undefined;
+        const reads: Promise<boolean>[] = [];
 
         await page.route(
           "**/web-studio/api/web-studio/page-publication*",
@@ -1261,6 +1262,8 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           async (route) => {
             const params = new URL(route.request().url()).searchParams;
             expect(params.get("docId")).toBe(root);
+
+            const readable = reads.shift();
 
             if (readable && !(await readable)) {
               await route.fulfill({ status: 503, json: {} });
@@ -1498,7 +1501,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         await expectNoAxeViolations(page, "resumed branch at 320px");
         await saveShot(page, info, "09-large-branch-320px.png");
 
-        readable = Promise.resolve(false);
+        reads.push(Promise.resolve(false));
         await search.fill("page-25");
         await expect(
           dialog.getByText(/Your newest search couldn’t be read/),
@@ -1511,29 +1514,53 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         ).toBeVisible();
         await expect(confirm).toBeDisabled();
 
-        const read = Promise.withResolvers<boolean>();
-        readable = read.promise;
+        await publishPage(db, f, "about/new");
+        const fresh = Promise.withResolvers<boolean>();
+        reads.push(Promise.resolve(true), fresh.promise);
+
+        try {
+          await retry.press("Enter");
+          await expect(
+            dialog.getByText("Checking pages below this one…"),
+          ).toBeVisible();
+          await expect(
+            dialog.getByRole("button", { name: "Checking…" }),
+          ).toBeFocused();
+          await expect(search).toHaveValue("page-25");
+          await expect(dialog.getByText(/251 of 251|101–111/)).toHaveCount(0);
+          await expect(
+            dialog.getByRole("link", { name: "A letter" }),
+          ).toHaveCount(0);
+          await expect(
+            dialog.getByRole("button", { name: /^Publish/ }),
+          ).toBeDisabled();
+        } finally {
+          fresh.resolve(false);
+        }
+
+        await expect(retry).toBeFocused();
+        await expect(search).toHaveValue("page-25");
+        await expect(
+          dialog.getByRole("button", { name: /^Publish/ }),
+        ).toBeDisabled();
 
         const kept = page.waitForResponse((res) =>
           res.url().endsWith("/prepare-branch"),
         );
 
-        try {
-          await retry.press("Enter");
-          await expect(
-            dialog.getByRole("button", { name: "Checking…" }),
-          ).toBeFocused();
-        } finally {
-          read.resolve(true);
-        }
-
+        await retry.press("Enter");
         await kept;
         await expect(title).toBeFocused();
         await expect(
           dialog.getByRole("link", { name: "A letter" }),
         ).toHaveCount(3);
-        await expect(confirm).toBeEnabled();
-        await confirm.press("Enter");
+
+        const updated = dialog.getByRole("button", {
+          name: "Publish and change 253 addresses",
+        });
+
+        await expect(updated).toBeEnabled();
+        await updated.press("Enter");
         await expect(dialog).toBeHidden();
         expect(confirmations).toBe(1);
 
@@ -1542,7 +1569,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           [f.site, pathAfter],
         );
 
-        expect(moved.rows).toEqual([{ total: 252 }]);
+        expect(moved.rows).toEqual([{ total: 253 }]);
       }, connection);
     } finally {
       await cleanupPages(page, ids);

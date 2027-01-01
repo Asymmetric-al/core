@@ -4403,6 +4403,86 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expect(again.searchParams.get("offset")).toBe("0");
     });
 
+    it("drops invalid progress and rows but keeps the typed search while checking a changed move again", async () => {
+      const fresh = Promise.withResolvers<Response>();
+      const ready = { ...largeReview, prepared: 251, offset: 100 };
+
+      const changed = {
+        ...largeReview,
+        digest: DIGEST_A,
+        search: "",
+        prepared: 0,
+      };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockRejectedValueOnce(new TypeError("offline"))
+        .mockResolvedValueOnce(Response.json(changed))
+        .mockReturnValueOnce(fresh.promise)
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      expect(search).toHaveProperty("value", "story");
+      fireEvent.change(search, { target: { value: "new" } });
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      expect(dialog.getByText("251 of 251 pages are prepared.")).toBeTruthy();
+      retry.focus();
+      fireEvent.click(retry);
+      await dialog.findByText(/The website changed while you were looking/);
+      expect.soft(dialog.queryAllByText(/251/)).toHaveLength(0);
+      expect.soft(dialog.queryByRole("link", { name: "New story" })).toBeNull();
+      expect.soft(dialog.queryByText(/This list is from before/)).toBeNull();
+      expect
+        .soft(dialog.queryByText(/No pages match|No moving pages/))
+        .toBeNull();
+      expect
+        .soft(dialog.queryByText("Checking pages below this one…"))
+        .toBeTruthy();
+      expect.soft(search).toHaveProperty("value", "new");
+      expect(
+        dialog.getByRole("textbox", { name: "Search affected pages" }),
+      ).toBe(search);
+      expect(document.activeElement).toBe(retry);
+      expect(retry.textContent).toBe("Checking…");
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      const publish = dialog.getByRole("button", { name: /^Publish/ });
+      expect(publish).toHaveProperty("disabled", true);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+
+      const read = new URL(
+        fetchCallUrl(fetchMock.mock.calls[3]?.[0] ?? ""),
+        "https://hope.example",
+      );
+
+      expect.soft(read.searchParams.get("search")).toBe("new");
+      expect(read.searchParams.get("offset")).toBe("0");
+      search.focus();
+
+      fresh.resolve(
+        Response.json({
+          ...changed,
+          matches: 1,
+          rows: [{ ...largeReview.rows[0], title: "New start" }],
+        }),
+      );
+
+      await dialog.findByRole("link", { name: "New start" });
+      await dialog.findByText("All pages are ready to publish.");
+      expect(document.activeElement).toBe(search);
+      expect(search).toHaveProperty("value", "new");
+      expect(publish).toHaveProperty("disabled", false);
+      expect(
+        JSON.parse(z.string().parse(fetchMock.mock.calls[4]?.[1]?.body)),
+      ).toMatchObject({ search: "new", offset: 0, digest: DIGEST_A });
+    });
+
     it("keeps Publish available when only saving the new search fails", async () => {
       const ready = { ...largeReview, prepared: 251 };
 
@@ -5536,6 +5616,32 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         expect(publish).toHaveProperty("disabled", true);
       },
     );
+
+    it("keeps the search and leaves focus on Cancel if a large move shrinks while checking again", async () => {
+      const fresh = Promise.withResolvers<Response>();
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockRejectedValueOnce(new TypeError("offline"))
+        .mockResolvedValueOnce(reviewAnswer({ title: "First story" }))
+        .mockReturnValueOnce(fresh.promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      retry.focus();
+      fireEvent.click(retry);
+      await dialog.findByText(/The website changed while you were looking/);
+      const cancel = dialog.getByRole("button", { name: "Cancel" });
+      cancel.focus();
+      fresh.resolve(reviewAnswer({ title: "Updated story" }));
+      await dialog.findByRole("link", { name: "Updated story" });
+      expect(
+        dialog.getByRole("textbox", { name: "Search affected pages" }),
+      ).toHaveProperty("value", "story");
+      expect(document.activeElement).toBe(cancel);
+    });
 
     it.each(["first list", "changed list"])(
       "holds the focus on Check again until the %s is there, then gives it to the heading",

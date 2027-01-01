@@ -17,6 +17,7 @@ import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { SearchIcon } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
+import { useCallback, useRef } from "react";
 import { z } from "zod";
 
 import type { RefCallback, RefObject } from "react";
@@ -242,10 +243,6 @@ export function describeOlderList(
     : "That part of the list couldn’t be read. This is the part from before.";
 }
 
-function focusSearch(input: HTMLInputElement | null) {
-  input?.focus();
-}
-
 export function BranchReviewPanel({
   currentPath,
   loading,
@@ -283,7 +280,16 @@ export function BranchReviewPanel({
   onShowAll: () => void;
   onRetry: () => void;
 }) {
-  if (loading && !review && !error) {
+  const focusOnExpand = useRef(false);
+
+  const focusSearch = useCallback((input: HTMLInputElement | null) => {
+    if (input && focusOnExpand.current) {
+      focusOnExpand.current = false;
+      input.focus();
+    }
+  }, []);
+
+  if (loading && !review && !error && !showAll) {
     return (
       <div
         role="status"
@@ -295,15 +301,24 @@ export function BranchReviewPanel({
     );
   }
 
+  const checking = retrying && !review;
+
   const failure = error ? (
-    <Alert variant="destructive" role="group" ref={failureView}>
-      <AlertTitle>Couldn’t check moving pages</AlertTitle>
+    <Alert
+      variant={checking ? "default" : "destructive"}
+      role="group"
+      ref={failureView}
+    >
+      {checking ? null : <AlertTitle>Couldn’t check moving pages</AlertTitle>}
       <AlertDescription>
-        <p key={failedRetries} role="alert">
-          {error}
-        </p>
-        <span className="sr-only" role="status">
-          {retrying ? "Checking…" : null}
+        {checking ? null : (
+          <p key={failedRetries} role="alert">
+            {error}
+          </p>
+        )}
+        <span className={checking ? undefined : "sr-only"} role="status">
+          {checking ? "Checking pages below this one…" : null}
+          {retrying && !checking ? "Checking…" : null}
         </span>
         <Button
           ref={retryRef}
@@ -370,7 +385,7 @@ export function BranchReviewPanel({
           </AlertDescription>
         </Alert>
       ) : null}
-      {count > 0 || error ? (
+      {count > 0 || error || (loading && showAll) ? (
         <section
           aria-label="Pages below this page"
           className="flex min-w-0 flex-col gap-2"
@@ -384,7 +399,10 @@ export function BranchReviewPanel({
                   variant="outline"
                   size="sm"
                   disabled={disabled}
-                  onClick={onShowAll}
+                  onClick={() => {
+                    focusOnExpand.current = true;
+                    onShowAll();
+                  }}
                 >
                   View all
                 </Button>
@@ -415,11 +433,7 @@ export function BranchReviewPanel({
                 <SearchIcon aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupInput
-                ref={
-                  review && review.prepared === undefined
-                    ? focusSearch
-                    : undefined
-                }
+                ref={focusSearch}
                 maxLength={budgetLimit("publish.branchSearchCharacters")}
                 value={search}
                 disabled={disabled}
