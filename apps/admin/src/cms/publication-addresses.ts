@@ -114,6 +114,7 @@ export async function publicationAddresses(input: {
 
   const path = page ? normalizeSitePagePath(page.slug, parentPath) : undefined;
   const links = new Map<string, string>();
+  const menuLinks = new Map<string, string>();
 
   const lead = (href: string, destination: string | undefined) => {
     const trimmed = href.trim();
@@ -124,8 +125,14 @@ export async function publicationAddresses(input: {
 
     if (destination && parts) {
       const replaced = (parts[1] ?? "") + destination + (parts[2] ?? "");
-      links.set(href, replaced);
-      links.set(trimmed, replaced);
+
+      for (const spelling of [href, trimmed]) {
+        menuLinks.set(spelling, replaced);
+
+        if (destination !== "/" || path === "/") {
+          links.set(spelling, replaced);
+        }
+      }
     }
   };
 
@@ -147,8 +154,6 @@ export async function publicationAddresses(input: {
     path,
     page,
     oldLinks: links,
-    oldMenuLinks: new Map(
-      [...links].filter(([href]) => menuAddresses.has(href)),
-    ),
+    oldMenuLinks: menuLinks,
   };
 }

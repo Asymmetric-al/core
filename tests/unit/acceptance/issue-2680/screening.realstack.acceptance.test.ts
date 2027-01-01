@@ -1988,48 +1988,69 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it.each([
-      ["a path", () => "/letters", () => "/news"],
+      ["a path", (_host: string, path: string) => path],
       [
         "a full address",
-        (host: string) => `https://${host}/letters?from=menu#latest`,
-        (host: string) => `https://${host}/news?from=menu#latest`,
+        (host: string, path: string) =>
+          `https://${host}${path}?from=menu#latest`,
       ],
     ] as const)(
-      "still counts an older menu's link by %s once its page has moved, and leads visitors to the new address",
-      async (_form, typed, moved) => {
+      "still counts an older menu's link by %s once its page has moved, and leads visitors to the new address, also to Home",
+      async (_form, at) => {
         const site = await newSite("older menu");
         const host = `older-${randomUUID()}.example.test`;
         await db.query(claimSql({ host, tenant: id.TA, site }));
+        const home = { doc: randomUUID(), slug: "home" };
         const page = { doc: randomUUID(), slug: "letters" };
-        const body = navBody([{ label: "Letters", href: typed(host) }]);
-        await published({ site, page: { slug: "home" } });
-        await published({ site, page });
-        await published({ site, nav: { body } });
 
-        const placements = async () => {
-          const result = await runAs(
+        const menuTo = (path: string) =>
+          navBody([
+            { label: "Letters", href: at(host, path) },
+            { label: "No access", href: at(host, "/no-access") },
+          ]);
+
+        const nav = { doc: randomUUID(), body: menuTo("/letters") };
+        await published({ site, page: home });
+        await published({ site, page });
+        await published({ site, nav });
+
+        const seen = async () => {
+          const places = await runAs(
             dev,
             "select public.web_studio_menu_placements($1,$2,$3) as res",
             [id.TA, site, page.doc],
           );
 
-          expect(result.ok, result.message).toBe(true);
+          expect(places.ok, places.message).toBe(true);
 
-          return result.row?.res;
+          const { rows } = await db.query<{ navigation: unknown }>(
+            "select navigation from public.read_public_site($1)",
+            [host],
+          );
+
+          return {
+            menus: places.row?.res,
+            shown: rows.map(({ navigation }) => navigation),
+          };
         };
 
-        await expect(placements()).resolves.toHaveLength(1);
+        await expect(seen()).resolves.toEqual({
+          menus: [nav.doc],
+          shown: [menuTo("/letters")],
+        });
+
         await published({ site, page: { ...page, slug: "news" } });
+        await expect(seen()).resolves.toEqual({
+          menus: [nav.doc],
+          shown: [menuTo("/news")],
+        });
 
-        const read = await db.query(
-          "select navigation from public.read_public_site($1)",
-          [host],
-        );
-
-        expect(read.rows).toEqual([
-          { navigation: navBody([{ label: "Letters", href: moved(host) }]) },
-        ]);
-        await expect(placements()).resolves.toHaveLength(1);
+        await published({ site, page: { ...home, slug: "welcome" } });
+        await published({ site, page: { ...page, slug: "home" } });
+        await expect(seen()).resolves.toEqual({
+          menus: [nav.doc],
+          shown: [menuTo("/")],
+        });
       },
     );
 

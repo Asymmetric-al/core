@@ -1019,7 +1019,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       }
     });
 
-    it("AL-1356: typed links to a page that becomes Home follow that page, in a menu and in another page's text", async () => {
+    it("AL-1356: a menu follows a page that becomes Home, and another page's text keeps the address that leads there again later", async () => {
       const siteId = randomUUID();
       const host = `${siteId}.example.org`;
 
@@ -1124,7 +1124,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         ],
       });
 
-      await publishAt(visit, "visit");
+      await publishAt(visit, "visit", {
+        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+      });
 
       const { rows: stored } = await s.admin.query(
         `select r.body #> '{items,0}' as link, r.body #>> '{blocks,0,buttonHref}' as button
@@ -1145,7 +1147,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           },
           button: null,
         },
-        { link: null, button: "/?day=one#dates" },
+        { link: null, button: "/camp?day=one#dates" },
       ]);
 
       await publishAt(camp, "summer");
@@ -1153,6 +1155,13 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       await expect(shown()).resolves.toEqual([
         { href: `https://${host}/summer?from=menu` },
       ]);
+
+      const redirect = await s.admin.query(
+        "select path from public.read_public_old_address($1, '/camp')",
+        [host],
+      );
+
+      expect(redirect.rows).toEqual([{ path: "/summer" }]);
     });
 
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
