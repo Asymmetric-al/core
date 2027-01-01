@@ -305,6 +305,7 @@ const EXPLAINED_HOLDS = new Set<string | null>([
   "setup_ended",
   "address_unknown",
   "several_inboxes",
+  "not_delivered",
 ]);
 
 function keptMailCode({

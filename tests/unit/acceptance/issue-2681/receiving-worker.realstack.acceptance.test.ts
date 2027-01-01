@@ -21,7 +21,14 @@ import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
 } from "../../../../packages/api/src/email/inbound-delivery";
-import { routeReadyInboundEmail } from "../../../../packages/api/src/workflows/adapters/inbound-email";
+import {
+  expireSupportMail,
+  releaseDueSupportMail,
+} from "../../../../packages/api/src/admin/support-hub/address-mail";
+import {
+  recordInboundProcessingFailure,
+  routeReadyInboundEmail,
+} from "../../../../packages/api/src/workflows/adapters/inbound-email";
 import type {
   WorkflowDispatchInput,
   WorkflowDispatchResult,
@@ -214,9 +221,9 @@ describe.skipIf(!ADMIN_URL)(
         handOver,
       });
 
-    const arrive = async (message = newMessage()) => {
+    const arrive = async (message = newMessage(), to = own()) => {
       await expect(
-        callSignedAddress(db, id.TA, arrivalOf(message, [own()]), {
+        callSignedAddress(db, id.TA, arrivalOf(message, [to]), {
           key: SIGNING_KEY,
           handOver,
         }),
@@ -273,6 +280,47 @@ describe.skipIf(!ADMIN_URL)(
 
       return readRow(rows[0]);
     };
+
+    async function custody(message: string) {
+      const { rows } = await db.query(
+        `SELECT m.from_email AS sender, m.subject, m.to_recipients AS recipients, m.parsed_text AS words, m.payload,
+                c.state, c.tries, c.emptied_at IS NOT NULL AS emptied,
+                c.expires_at = least(m.received_at, m.created_at) + interval '336 hours' AS original_limit
+           FROM public.email_inbound_messages m
+           LEFT JOIN private.support_address_mail c ON c.tenant_id = m.tenant_id AND c.inbound_email_id = m.id
+          WHERE m.resend_email_id = $1`,
+        [message],
+      );
+
+      return readRow(rows[0]);
+    }
+
+    async function expiresWithoutRouting(message: string) {
+      const client = createFakeSupabaseClient(databaseTransport);
+
+      await expect(custody(message)).resolves.toMatchObject({
+        state: null,
+        sender: "ana@person.example",
+        subject: "A question",
+      });
+      await expect(expireSupportMail(client)).resolves.toBe(0);
+      await db.query(
+        "UPDATE public.email_inbound_messages SET received_at = now() - interval '337 hours' WHERE resend_email_id = $1",
+        [message],
+      );
+      await expect(expireSupportMail(client)).resolves.toBe(1);
+      await expect(custody(message)).resolves.toMatchObject({
+        state: "expired",
+        emptied: true,
+        original_limit: true,
+        sender: "unknown@example.invalid",
+        recipients: [],
+        subject: null,
+        words: null,
+        payload: {},
+      });
+      await expect(expireSupportMail(client)).resolves.toBe(0);
+    }
 
     const conversationsOf = async (message: string) => {
       const { rows } = await db.query(
@@ -579,6 +627,321 @@ describe.skipIf(!ADMIN_URL)(
       await expect(unlinked()).resolves.toEqual([]);
     });
 
+    describe("mail sent to the older address", () => {
+      const address = () => `help@${domainOf(id.TA)}`;
+
+      async function recovered(message: string) {
+        const { rows } = await db.query(
+          "SELECT connection_verified_at::text AS verified FROM public.tenant_email_settings WHERE tenant_id = $1",
+          [id.TA],
+        );
+
+        const stored = await committed(db, () =>
+          serverOk(db, "mail_inbound_store", [
+            JSON.stringify({
+              recovery_tenant_id: id.TA,
+              recovery_verified_at: readRow(rows[0]).verified,
+              resend_email_id: message,
+              event_id: newMessage(),
+              from_email: "ana@person.example",
+              subject: "A question",
+              to_recipients: [address()],
+              payload: { recovered: true },
+            }),
+          ]),
+        );
+
+        expect(stored).toMatchObject({ created: true, tenant_id: id.TA });
+      }
+
+      const readBody = (row: string) =>
+        db.query(
+          `UPDATE public.email_inbound_messages
+              SET body_retrieval_status = 'available', parsed_text = 'May I ask something?',
+                  attachment_retrieval_status = 'none', attachments_retrieved_at = now()
+            WHERE id = $1`,
+          [row],
+        );
+
+      async function keptForRetry(message: string) {
+        const client = createFakeSupabaseClient(databaseTransport);
+        const row = readText((await rowOf(message)).id);
+
+        await expect(evidenceOf(message)).resolves.toMatchObject({
+          reason: "not_received_here",
+        });
+        await expect(
+          db.query(
+            "UPDATE public.email_inbound_messages SET received_at = now() - interval '337 hours' WHERE id = $1 AND received_via_connection",
+            [row],
+          ),
+        ).resolves.toMatchObject({ rowCount: 1 });
+
+        const before = await custody(message);
+        expect(before).toMatchObject({
+          state: null,
+          subject: "A question",
+          recipients: [address()],
+        });
+        await expect(expireSupportMail(client)).resolves.toBe(0);
+        await expect(custody(message)).resolves.toStrictEqual(before);
+        await setStatus("active");
+
+        if (before.words === null) {
+          await readBody(row);
+        }
+
+        await expect(
+          routeReadyInboundEmail(client, {
+            tenantId: readText(id.TA),
+            inboundEmailRowId: row,
+          }),
+        ).resolves.toMatchObject({ status: "routed" });
+        await expect(conversationsOf(message)).resolves.toEqual([
+          { tenant_id: id.TA, direction: "inbound", body: theirWords },
+        ]);
+      }
+
+      beforeEach(async () => {
+        await inboxHas(address());
+      });
+
+      it("keeps recovered mail with unreadable text for a retry", async () => {
+        const message = newMessage();
+        await recovered(message);
+        await db.query(
+          "UPDATE public.email_inbound_messages SET body_retrieval_status = 'failed', body_retrieval_attempts = 5 WHERE resend_email_id = $1",
+          [message],
+        );
+        await expect(rowOf(message)).resolves.toMatchObject({
+          status: "failed",
+          words: null,
+        });
+        await keptForRetry(message);
+      });
+
+      it("keeps recovered mail after a review closes", async () => {
+        const message = newMessage();
+        await recovered(message);
+
+        const row = readText((await rowOf(message)).id);
+        await readBody(row);
+        await expect(
+          db.query(
+            "INSERT INTO public.support_inbound_routing_reviews (tenant_id, inbound_email_id, reason, status) VALUES ($1,$2,'ambiguous','resolved')",
+            [id.TA, row],
+          ),
+        ).resolves.toMatchObject({ rowCount: 1 });
+        await keptForRetry(message);
+      });
+
+      it.each(["stored and recovered", "recent signed"])(
+        "skips 10,000 %s messages before looking up individual proofs",
+        async (kind) => {
+          await db.query("BEGIN");
+
+          try {
+            const recent = kind === "recent signed";
+
+            await db.query(
+              `INSERT INTO public.email_inbound_messages
+                 (tenant_id, resend_email_id, from_email, to_recipients, received_at, received_via_connection)
+               SELECT $1, gen_random_uuid()::text, 'ana@person.example', ARRAY[$2::text],
+                      CASE WHEN $3 THEN now() ELSE now() - interval '337 hours' END, $3 OR n % 2 = 0
+                 FROM generate_series(1, 10000) AS n`,
+              [id.TA, address(), recent],
+            );
+
+            if (recent) {
+              await db.query(
+                `INSERT INTO private.mail_receiving_arrivals
+                   (tenant_id, inbound_email_id, generation, secret_id)
+                 SELECT m.tenant_id, m.id, k.generation, k.id
+                   FROM public.email_inbound_messages AS m
+                   JOIN private.tenant_resend_secret_revisions AS k
+                     ON k.tenant_id = m.tenant_id AND k.purpose = 'signing_secret'
+                  WHERE m.tenant_id = $1`,
+                [id.TA],
+              );
+            }
+
+            await expect(
+              db.query(
+                "SELECT count(*)::int AS signed FROM private.mail_receiving_arrivals WHERE tenant_id = $1",
+                [id.TA],
+              ),
+            ).resolves.toMatchObject({
+              rows: [{ signed: recent ? 10_000 : 0 }],
+            });
+            await db.query(
+              "ANALYZE public.email_inbound_messages, private.mail_receiving_arrivals",
+            );
+            await db.query("SET LOCAL track_functions = 'all'");
+
+            const reads = async () => {
+              const { rows } = await db.query(
+                "SELECT (seq_tup_read + idx_tup_fetch)::int AS reads FROM pg_stat_xact_user_tables WHERE relid = 'public.email_inbound_messages'::regclass",
+              );
+
+              return z.number().parse(readRow(rows[0]).reads);
+            };
+
+            const before = await reads();
+
+            const { rows } = await db.query(
+              "SELECT public.expire_support_mail(1000) AS erased",
+            );
+
+            expect(rows).toEqual([{ erased: 0 }]);
+            expect((await reads()) - before).toBeLessThan(100);
+
+            const proofs = await db.query(
+              "SELECT coalesce(sum(calls), 0)::int AS calls FROM pg_stat_xact_user_functions WHERE funcname = 'support_mail_evidence'",
+            );
+
+            expect(proofs.rows).toEqual([{ calls: 0 }]);
+          } finally {
+            await db.query("ROLLBACK");
+          }
+        },
+      );
+
+      it("keeps recovered mail when the first dispatch fails", async () => {
+        const message = newMessage();
+        await recovered(message);
+
+        const row = readText((await rowOf(message)).id);
+        await handOverAgain(row, message);
+        await readBody(row);
+
+        const { rows } = await db.query(
+          "SELECT initial_dispatch_request_id AS request FROM public.email_inbound_messages WHERE id = $1",
+          [row],
+        );
+
+        await recordInboundProcessingFailure(
+          createFakeSupabaseClient(databaseTransport),
+          {
+            tenantId: readText(id.TA),
+            inboundEmailRowId: row,
+            dispatchRequestId: readText(readRow(rows[0]).request),
+          },
+          "inbound_routing_failed",
+        );
+        await expect(
+          db.query(
+            "SELECT id FROM public.email_inbound_messages WHERE id = $1 AND routing_failure_dispatch_id = initial_dispatch_request_id",
+            [row],
+          ),
+        ).resolves.toMatchObject({ rowCount: 1 });
+        await keptForRetry(message);
+      });
+
+      it("keeps recovered mail during suspension", async () => {
+        const message = newMessage();
+        await setStatus("suspended");
+        await recovered(message);
+        await expect(rowOf(message)).resolves.toMatchObject({
+          status: "pending",
+        });
+        await keptForRetry(message);
+      });
+
+      it("keeps mail that came through the signed account during suspension", async () => {
+        await setStatus("suspended");
+
+        const message = await arrive(newMessage(), address());
+        expect(dispatch).not.toHaveBeenCalled();
+        await keptForRetry(message);
+      });
+    });
+
+    it("clears a signed message received during suspension", async () => {
+      await setStatus("suspended");
+
+      const message = await arrive();
+
+      expect(dispatch).not.toHaveBeenCalled();
+      await expiresWithoutRouting(message);
+      await setStatus("active");
+      await handOverAgain(readText((await rowOf(message)).id), message);
+      await work();
+      await expect(custody(message)).resolves.toMatchObject({
+        state: "expired",
+        words: null,
+        emptied: true,
+      });
+    });
+
+    it("clears the words when the organization is suspended after reading", async () => {
+      const message = await arrive();
+      const send = globalThis.fetch;
+
+      vi.stubGlobal(
+        "fetch",
+        async (input: string | URL, init?: RequestInit) => {
+          const response = await send(input, init);
+
+          if (
+            new Request(input, init).url.endsWith(
+              "/inbound_email_record_dispatch_reply_body",
+            )
+          ) {
+            await setStatus("suspended");
+          }
+
+          return response;
+        },
+      );
+      await expect(work()).resolves.toEqual({ held: true });
+      await expect(rowOf(message)).resolves.toMatchObject({
+        words: "May I ask something?",
+      });
+      await expiresWithoutRouting(message);
+    });
+
+    it("leaves the first failed signed dispatch for the mail schedule", async () => {
+      const message = await arrive();
+      const send = globalThis.fetch;
+
+      vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) =>
+        new Request(input, init).url.endsWith("/support_take_inbound_mail")
+          ? Response.json(
+              { code: "55P03", message: "settings busy" },
+              { status: 400 },
+            )
+          : await send(input, init),
+      );
+      await expect(work(LAST_TRY)).resolves.toBe("inbound_routing_failed");
+
+      const { rows } = await db.query(
+        "SELECT id, initial_dispatch_request_id AS request FROM public.email_inbound_messages WHERE resend_email_id = $1",
+        [message],
+      );
+
+      const row = readRow(rows[0]);
+      const client = createFakeSupabaseClient(databaseTransport);
+
+      await recordInboundProcessingFailure(
+        client,
+        {
+          tenantId: id.TA,
+          inboundEmailRowId: readText(row.id),
+          dispatchRequestId: readText(row.request),
+        },
+        "inbound_routing_failed",
+      );
+      await expect(custody(message)).resolves.toMatchObject({
+        state: "waiting",
+        tries: 0,
+        original_limit: true,
+      });
+      await expect(releaseDueSupportMail(client)).resolves.toMatchObject({
+        delivered: 1,
+      });
+      await expect(conversationsOf(message)).resolves.toHaveLength(1);
+    });
+
     it("says that a message cannot be read any more once receiving was removed", async () => {
       const message = await arrive();
       await change("remove");
@@ -590,6 +953,7 @@ describe.skipIf(!ADMIN_URL)(
         attempts: 1,
       });
       expect(used).toEqual([]);
+      await expiresWithoutRouting(message);
     });
 
     it("stops using a key that Resend refuses, and tells the administrators", async () => {

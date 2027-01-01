@@ -31,6 +31,8 @@ const REFUSALS = {
     "The email changed since you last saw it. Check it, then send it again.",
   sender_not_ready:
     "Your organization cannot send email yet. An administrator has to connect it first.",
+  sender_unreadable:
+    "This email does not name an address that Support Hub can read as its sender, so a reply cannot go out by email.",
   sending_off: "Replies by email are not switched on.",
   sending_on:
     "Replies now go out by email, so this one was not stored and not sent. Copy your words, load this page again and send the reply from there.",

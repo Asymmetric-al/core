@@ -271,6 +271,7 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
     const world = await realWorld(db);
     await turnOn(world);
     const s = stage(world);
+    s.permissions.moveClockTo(new Date());
     const draft = await toReview(s);
     const holds = holding(db, world, sweeping(db, world));
 
