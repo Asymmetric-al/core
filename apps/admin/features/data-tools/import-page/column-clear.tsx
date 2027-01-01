@@ -19,7 +19,8 @@ import {
 } from "@asym/ui/components/shadcn/alert-dialog";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import type { ComponentProps } from "react";
 
 type Column = NonNullable<ImportAnswer["columnModes"]>[number];
 
@@ -31,6 +32,70 @@ export interface ClearPress {
 }
 
 const FULL_WIDTH = "w-full sm:w-auto";
+
+interface CountedClear extends Pick<Clear, "since"> {
+  readonly values: number;
+}
+
+function ConfirmClear({
+  label,
+  seen,
+  waits,
+  trigger,
+  onConfirm,
+}: {
+  label: string;
+  seen: CountedClear;
+  waits: boolean;
+  trigger: ComponentProps<typeof Button>;
+  onConfirm: (asked: CountedClear) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [asked, setAsked] = useState(seen);
+
+  return (
+    <AlertDialog
+      open={isOpen}
+      onOpenChange={(opens) => {
+        setIsOpen(opens && !waits);
+
+        if (opens) {
+          setAsked(seen);
+        }
+      }}
+    >
+      <AlertDialogTrigger
+        render={
+          <Button type="button" {...trigger}>
+            {clearValues(seen.values)}
+          </Button>
+        }
+      />
+      <AlertDialogContent scrollable>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{clearQuestion(asked.values)}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {clearExplained(label, asked.values)}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel size="multiline">
+            {CLEAR_WORDS.goBack}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            size="multiline"
+            onClick={() => {
+              onConfirm(asked);
+            }}
+          >
+            {clearValues(asked.values)}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 export function ColumnClear({
   id,
@@ -75,9 +140,9 @@ export function ColumnClear({
     "data-clear": action,
   });
 
-  const press = (asked: ClearPress) => {
+  const press = (action: ClearAction) => {
     if (!waits) {
-      onPress?.(asked);
+      onPress?.({ action });
     }
   };
 
@@ -98,51 +163,29 @@ export function ColumnClear({
           type="button"
           {...buttonFor("add")}
           onClick={() => {
-            press({ action: "add" });
+            press("add");
           }}
         >
           {CLEAR_WORDS.name}
         </Button>
       ) : null}
       {offers("confirm") && values !== null ? (
-        <AlertDialog>
-          <AlertDialogTrigger
-            render={
-              <Button type="button" {...buttonFor("confirm")}>
-                {clearValues(values)}
-              </Button>
-            }
-          />
-          <AlertDialogContent scrollable>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{clearQuestion(values)}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {clearExplained(label, values)}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel size="multiline">
-                {CLEAR_WORDS.goBack}
-              </AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                size="multiline"
-                onClick={() => {
-                  press({ action: "confirm", seen: { since, values } });
-                }}
-              >
-                {clearValues(values)}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <ConfirmClear
+          label={label}
+          seen={{ since, values }}
+          waits={waits}
+          trigger={buttonFor("confirm")}
+          onConfirm={(seen) => {
+            onPress?.({ action: "confirm", seen });
+          }}
+        />
       ) : null}
       {offers("take_back") ? (
         <Button
           type="button"
           {...buttonFor("take_back")}
           onClick={() => {
-            press({ action: "take_back" });
+            press("take_back");
           }}
         >
           {CLEAR_WORDS.takeBack}

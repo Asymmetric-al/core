@@ -118,6 +118,8 @@ import {
   unsavedOn,
   UnsavedNotice,
 } from "./unsaved-notice";
+import { useClearQueue } from "./use-column-clear";
+import type { ClearQueue, ColumnClears } from "./use-column-clear";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -418,6 +420,8 @@ const fileKeyOf = ({ prepared }: ImportAnswer) =>
     prepared?.mapping?.sheet,
   ]);
 
+const READ_AGAIN_MS = 1000;
+
 const PICKED_ON = {
   mode: "review",
   value: "values",
@@ -590,6 +594,7 @@ function OpenImport({
   kept,
   picks,
   saves,
+  clearQueue,
   isLost,
   heading,
   isRefreshed,
@@ -610,6 +615,7 @@ function OpenImport({
   kept: KeptStep;
   picks: OwnPicks;
   saves: ChoiceSaves;
+  clearQueue: ClearQueue;
   isLost: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
   isRefreshed: boolean;
@@ -810,8 +816,10 @@ function OpenImport({
     (step) => step === lateStep || saves.refusals[step]?.holds === true,
   );
 
+  const isBusy = change.isPending || clearQueue.isWaiting;
+
   const waits =
-    change.isPending ||
+    isBusy ||
     decisions.busy ||
     !counted ||
     behind ||
@@ -1078,6 +1086,21 @@ function OpenImport({
 
   const newestSaved = Math.max(view.revision, saves.savedIn);
 
+  const isStale =
+    (behind || isUnseen) && isRefreshed && !reading && !isBusy && !isSaving;
+
+  useEffect(() => {
+    const again = isStale
+      ? setInterval(() => {
+          runDetached(readImportAgain());
+        }, READ_AGAIN_MS)
+      : undefined;
+
+    return () => {
+      clearInterval(again);
+    };
+  }, [isStale, readImportAgain]);
+
   const requested = change.variables?.requestedRead;
 
   const readRefreshed =
@@ -1094,9 +1117,26 @@ function OpenImport({
     change.variables?.same.startsWith("confirm/") === true &&
     isUnknownOutcome(change.error);
 
+  const clears: ColumnClears = {
+    wait: (column) => isHeld || clearQueue.waits(column),
+    lost: (column) => clearQueue.lost(view, column),
+    press: (wish) => {
+      if (isHeld) {
+        clearQueue.refuse(wish);
+
+        return;
+      }
+
+      const isCurrent = !waits && !isSaving && !isUnseen;
+      forgetNews();
+      setMessage(messageAt({ view, turn }));
+      clearQueue.press(wish, isCurrent ? view : undefined, change.mutateAsync);
+    },
+  };
+
   const step: StepProps = {
     view,
-    busy: change.isPending,
+    busy: isBusy,
     change: (asked) => {
       forgetNews();
       setMessage(messageAt({ view, turn }));
@@ -1352,8 +1392,7 @@ function OpenImport({
             checkWaits={
               isSaving || isUnseen || choices.review.finished.length > 0
             }
-            isHeld={isHeld}
-            failure={change.error}
+            clears={clears}
             decisions={decisions}
             correction={correction}
             refresh={refresh}
@@ -1527,6 +1566,20 @@ function CurrentImport({
   const kept = useKeptStep(found.data?.view, earlier?.draft, saves.running);
   const picks = useOwnPicks(found.data?.view, earlier?.picks, saves.running);
   const { end, onRowAccess } = saves;
+
+  const clearQueue = useClearQueue({
+    importId,
+    shown: () =>
+      client.getQueryData<Awaited<ReturnType<typeof readInTurn>>>(
+        importKey(importId, hidden),
+      )?.view,
+    read: async () => {
+      const { data, error } = await found.refetch();
+
+      return error === null ? data?.view : undefined;
+    },
+  });
+
   const refused = isWithdrawn(found.error);
   const isUsed = kept !== null || (refused && !isSignedOut(found.error));
 
@@ -1663,6 +1716,7 @@ function CurrentImport({
         kept={kept}
         picks={picks}
         saves={saves}
+        clearQueue={clearQueue}
         isLost={isLost}
         heading={heading}
         isRefreshed={found.error === null}

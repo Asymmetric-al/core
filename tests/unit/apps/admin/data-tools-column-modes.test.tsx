@@ -15,9 +15,11 @@ import {
   CLEAR_NOTES,
   CLEAR_WORDS,
   clearNotUsed,
+  COLUMN_WORDS,
   MODE_NAMES,
   MODE_NOTES,
   MODE_WORDS,
+  PAGE_WORDS,
   REPLACE_WORDS,
   REVIEW_WORDS,
   STEP_WORDS,
@@ -25,9 +27,11 @@ import {
   valuesWillChange,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
 import {
   answer,
   button,
+  checking,
   importWith,
   openReview,
   pass,
@@ -86,6 +90,8 @@ const changed = (revision: number, ...numbers: readonly number[]) => {
 
 let server: ReviewServer;
 
+const unanswered: (() => void)[] = [];
+
 const section = () => screen.getByRole("region", { name: MODE_WORDS.heading });
 
 const group = (name: string) =>
@@ -134,6 +140,11 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
+
+  for (const answerNow of unanswered.splice(0)) {
+    answerNow();
+  }
+
   await pass(60_000);
   server.observer.disconnect();
   vi.useRealTimers();
@@ -752,20 +763,18 @@ describe("#2575 Clear, on the Review step", () => {
   };
 
   const waitsForAnswer = (settle: () => Response) => {
-    const answers: (() => void)[] = [];
-
     server.on(
       "POST clear",
       async () =>
         await new Promise<Response>((resolve) => {
-          answers.push(() => {
+          unanswered.push(() => {
             resolve(settle());
           });
         }),
     );
 
     return async () => {
-      answers.shift()?.();
+      unanswered.shift()?.();
       await pass();
     };
   };
@@ -1093,6 +1102,10 @@ describe("#2575 Clear, on the Review step", () => {
     expect(server.askedFor("POST mode")).toEqual([]);
     expect(buttonsIn()).toEqual(["Don't clear"]);
     expect(document.activeElement).toBe(clearButton("Don't clear"));
+    expect(screen.getByText(COLUMN_WORDS.noLongerFits)).toBeDefined();
+
+    await pressFocused(clearButton("Don't clear"));
+    expect(screen.queryByText(COLUMN_WORDS.noLongerFits)).toBeNull();
   });
 
   it("doesn't confirm a number that isn't offered any more when its turn comes", async () => {
@@ -1119,7 +1132,13 @@ describe("#2575 Clear, on the Review step", () => {
 
     expect(server.askedFor("POST clear")).toEqual([]);
     expect(section().textContent).toContain(CLEAR_WORDS.nextCheck);
+    expect(section().textContent).not.toContain(CLEAR_NOTES.notSaved);
     expect(clearButton("Don't clear").getAttribute("aria-disabled")).toBeNull();
+
+    shows(company(counted(3, { since: 9 })), { revision: 9 });
+    await readAgain();
+    expect(buttonsIn()).toEqual(["Clear 3 stored values", "Don't clear"]);
+    expect(section().textContent).toContain(CLEAR_NOTES.notSaved);
   });
 
   it("sends every waiting Clear in turn, each with the newest revision", async () => {
@@ -1281,6 +1300,437 @@ describe("#2575 Clear, on the Review step", () => {
       { sent: { column: 3, values: 3, expectedRevision: 7 } },
     ]);
     expect(section().textContent?.split(CLEAR_NOTES.notSaved)).toHaveLength(2);
+  });
+
+  it.each([
+    ["the people", counted(2, { since: 9 }), 2, CLEAR_NOTES.matchesChanged],
+    ["the number", counted(3, { since: 9 }), 3, CLEAR_NOTES.changed],
+  ])(
+    "asks again when %s behind an open question changed",
+    async (_what, later, values, words) => {
+      shows(company(counted(2, { since: 5 })), { confirm: null });
+      server.on("POST clear", () => answer(saved(11)));
+      await openReview(server);
+      await pressFocused(clearButton("Clear 2 stored values"));
+      shows(company(later), { confirm: null, revision: 10 });
+      await readAgain();
+
+      expect(
+        within(dialog()).getByText("Clear 2 stored values?"),
+      ).toBeDefined();
+      await press(inDialog("Clear 2 stored values"));
+      await pass(1500);
+
+      expect(server.askedFor("POST clear")).toEqual([]);
+      expect(section().textContent).toContain(words);
+      expect(server.spoken).toContain(words);
+
+      await confirmIn(COMPANY, values);
+      expect(server.askedFor("POST clear")).toMatchObject([
+        { sent: { column: 2, values, expectedRevision: 10 } },
+      ]);
+      expect(section().textContent).not.toContain(words);
+    },
+  );
+
+  const TO_CONFIRM = threeClears(counted(2, { since: 5 }), CONFIRMED, OFFERED);
+  const ONE_SAVED = threeClears(CONFIRMED, CONFIRMED, OFFERED);
+  const BOTH_SAVED = threeClears(CONFIRMED, OFFERED, OFFERED);
+
+  const BOTH = [
+    { sent: { column: 2, action: "confirm", expectedRevision: 7 } },
+    { sent: { column: 3, action: "take_back", expectedRevision: 8 } },
+  ];
+
+  const savesBoth = () => {
+    const after = [ONE_SAVED, BOTH_SAVED];
+
+    return waitsForAnswer(() => {
+      const revision = 10 - after.length;
+      shows(after.shift() ?? [], { revision });
+
+      return answer(saved(revision));
+    });
+  };
+
+  const confirmThenTakeBack = async () => {
+    await confirmIn(COMPANY, 2);
+    await pressFocused(clearButton("Don't clear", {}, MOBILE));
+  };
+
+  const asksBeforeUnload = () =>
+    !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+  const startsOnPress = () =>
+    button("Update 2 people").getAttribute("aria-disabled") !== "true";
+
+  it("saves what waits for a person who leaves Review and stays on another step", async () => {
+    shows(TO_CONFIRM);
+    const finish = savesBoth();
+    await openReview(server);
+    await confirmThenTakeBack();
+    await press(button(/^Columns/));
+    await finish();
+    await finish();
+    expect(server.askedFor("POST clear")).toMatchObject(BOTH);
+
+    await press(button(/^Review/));
+    expect(buttonsIn()).toEqual(["Don't clear", "Clear", "Clear"]);
+    expect(startsOnPress()).toBe(true);
+  });
+
+  it("holds Confirm for a person who leaves Review and comes back before all is saved", async () => {
+    shows(TO_CONFIRM);
+    const finish = savesBoth();
+    await openReview(server);
+    await confirmThenTakeBack();
+    await press(button(/^Columns/));
+    await press(button(/^Review/));
+    expect(waitsIn("Don't clear", MOBILE)).toBe(true);
+    expect(startsOnPress()).toBe(false);
+
+    await finish();
+    await finish();
+    expect(server.askedFor("POST clear")).toMatchObject(BOTH);
+    expect(buttonsIn()).toEqual(["Don't clear", "Clear", "Clear"]);
+    expect(startsOnPress()).toBe(true);
+  });
+
+  it("saves what waits for a person who leaves the page, and asks before the tab closes", async () => {
+    shows(TO_CONFIRM);
+    const finish = savesBoth();
+    await openReview(server);
+
+    expect(asksBeforeUnload()).toBe(false);
+    expect(hasUnsavedWork()).toBe(false);
+    await confirmThenTakeBack();
+    expect(asksBeforeUnload()).toBe(true);
+    expect(hasUnsavedWork()).toBe(true);
+    cleanup();
+    await finish();
+    expect(asksBeforeUnload()).toBe(true);
+    await finish();
+    await pass(1500);
+
+    expect(server.askedFor("POST clear")).toMatchObject(BOTH);
+    expect(asksBeforeUnload()).toBe(false);
+    expect(server.spoken).not.toContain(CLEAR_WORDS.saved);
+    expect(server.spoken).not.toContain(MODE_WORDS.saved);
+  });
+
+  it.each([
+    ["fails once", () => refuse("temporarily_unavailable")],
+    [
+      "is older than what was saved",
+      () =>
+        answer(
+          importWith(
+            { fill_in: 2 },
+            { confirm: "Update 2 people", columnModes: TO_CONFIRM },
+          ),
+        ),
+    ],
+  ])("goes on when the first read after a save %s", async (_what, first) => {
+    shows(TO_CONFIRM);
+    const finish = savesBoth();
+    await openReview(server);
+    await confirmThenTakeBack();
+    const reads = server.askedFor("GET").length;
+    const saveOne = finish();
+    server.on("GET", () => {
+      shows(ONE_SAVED, { revision: 8 });
+
+      return first();
+    });
+    await saveOne;
+    await finish();
+
+    expect(server.askedFor("GET").length).toBeGreaterThan(reads + 1);
+    expect(server.askedFor("POST clear")).toMatchObject(BOTH);
+    expect(buttonsIn()).toEqual(["Don't clear", "Clear", "Clear"]);
+  });
+
+  const notSavedIn = async () => {
+    await pass(1500);
+    expect(server.askedFor("POST clear")).toHaveLength(1);
+    expect(section().textContent?.split(CLEAR_NOTES.notSaved)).toHaveLength(2);
+    expect(server.spoken).toContain(CLEAR_NOTES.notSaved);
+    expect(waitsIn("Don't clear", MOBILE)).toBe(false);
+
+    shows(BOTH_SAVED, { revision: 9 });
+    server.on("POST clear", () => answer(saved(9)));
+    await pressFocused(clearButton("Don't clear", {}, MOBILE));
+    expect(section().textContent).not.toContain(CLEAR_NOTES.notSaved);
+  };
+
+  it("says what isn't saved when the import can't be read after the save before it", async () => {
+    shows(TO_CONFIRM);
+
+    const finish = waitsForAnswer(() => {
+      server.on("GET", () => refuse("temporarily_unavailable"));
+
+      return answer(saved(8));
+    });
+
+    await openReview(server);
+    await confirmThenTakeBack();
+    await finish();
+    const reads = server.askedFor("GET").length;
+    await pass(5000);
+    expect(server.askedFor("GET")).toHaveLength(reads);
+    shows(ONE_SAVED, { revision: 8 });
+    await press(button(PAGE_WORDS.tryAgain));
+
+    await notSavedIn();
+    expect(server.askedFor("POST clear")).toMatchObject(BOTH);
+  });
+
+  it("says what isn't saved when the import still reads older than the save before it", async () => {
+    shows(TO_CONFIRM);
+    const finish = waitsForAnswer(() => answer(saved(8)));
+    await openReview(server);
+    await confirmThenTakeBack();
+    await finish();
+    shows(ONE_SAVED, { revision: 8 });
+    await pass(1500);
+
+    await notSavedIn();
+    expect(server.askedFor("POST clear")).toMatchObject(BOTH);
+  });
+
+  it("says what isn't saved when the values are hidden before its turn", async () => {
+    shows(TO_CONFIRM);
+
+    const finish = waitsForAnswer(() => answer(saved(8)));
+
+    const page = await openReview(server);
+    await confirmThenTakeBack();
+    shows(
+      threeClears(
+        { ...CONFIRMED, may: [] },
+        { ...CONFIRMED, may: [] },
+        { ...OFFERED, may: [] },
+      ),
+      { revision: 8, hidden: true },
+    );
+    await page.hide(true);
+    await finish();
+    expect(section().textContent).toContain(CLEAR_NOTES.notSaved);
+    shows(ONE_SAVED, { revision: 8 });
+    await page.hide(false);
+
+    await notSavedIn();
+    expect(server.askedFor("POST clear")).toMatchObject(BOTH);
+  });
+
+  it("says what isn't saved when a new check starts before its turn", async () => {
+    const finish: (() => void)[] = [];
+
+    server.on(
+      "POST plan",
+      async () =>
+        await new Promise<Response>((resolve) => {
+          finish.push(() => {
+            server.shows({ ...checking(true), revision: 8 });
+            resolve(answer(saved(8)));
+          });
+        }),
+    );
+    shows(threeClears(ADDED, ADDED, OFFERED), {}, true);
+    await openReview(server);
+    await press(button(REVIEW_WORDS.checkAgain));
+    await pressFocused(clearButton("Don't clear", {}, MOBILE));
+    finish[0]?.();
+    await pass();
+    shows(threeClears(counted(2), counted(3), OFFERED), {
+      confirm: null,
+      revision: 9,
+      plan: { revision: 3, rows: 2, new: 0, updates: 2, needsFixing: 0 },
+    });
+    await pass(6000);
+
+    expect(server.askedFor("POST clear")).toEqual([]);
+    expect(section().textContent).toContain(CLEAR_NOTES.notSaved);
+    expect(server.spoken).toContain(CLEAR_NOTES.notSaved);
+  });
+
+  const withModes = (
+    clear: Clear,
+    mode: ColumnMode,
+    modes: readonly ColumnMode[],
+  ): Columns => [
+    ...company(clear).slice(0, 1),
+    column(3, "Mobile", "Phone", {
+      mode,
+      modes: [...modes],
+      changes: null,
+      clear: null,
+    }),
+  ];
+
+  const WITH_REPLACE = ["fill_empty", "replace", "ignore"] as const;
+  const WITHOUT = ["fill_empty", "ignore"] as const;
+
+  it.each([
+    {
+      what: "isn't allowed any more",
+      code: "replace_not_held",
+      picked: "replace",
+      later: { mode: "fill_empty", modes: WITHOUT, revision: 7 },
+    },
+    {
+      what: "was already made by a colleague",
+      code: "changed_elsewhere",
+      picked: "ignore",
+      later: { mode: "ignore", modes: WITH_REPLACE, revision: 8 },
+    },
+  ] as const)(
+    "doesn't send a waiting Clear when the choice before it $what",
+    async ({ code, picked, later }) => {
+      const finish: (() => void)[] = [];
+      const clear = counted(2, { since: 5 });
+
+      server.on(
+        "POST mode",
+        async () =>
+          await new Promise<Response>((resolve) => {
+            finish.push(() => {
+              shows(withModes(clear, later.mode, later.modes), {
+                confirm: null,
+                revision: later.revision,
+              });
+              resolve(refuse(code));
+            });
+          }),
+      );
+      shows(withModes(clear, "fill_empty", WITH_REPLACE), { confirm: null });
+      await openReview(server);
+      await choose(MOBILE, MODE_NAMES[picked]);
+      await confirmIn(COMPANY, 2);
+      finish[0]?.();
+      await pass(1500);
+
+      expect(server.askedFor("POST clear")).toEqual([]);
+      expect(section().textContent).toContain(CLEAR_NOTES.notSaved);
+      expect(waitsIn("Clear 2 stored values", COMPANY)).toBe(false);
+    },
+  );
+
+  it("reads the import again while it is older than a saved Clear", async () => {
+    shows(company(OFFERED));
+    server.on("POST clear", () => answer(saved(8)));
+    await openReview(server);
+    await pressFocused(clearButton("Clear"));
+    await pass(3000);
+    expect(buttonsIn()).toEqual(["Clear"]);
+    shows(company(ADDED), { revision: 8 }, true);
+    await pass(1000);
+
+    expect(buttonsIn()).toEqual(["Don't clear"]);
+    expect(button(REVIEW_WORDS.checkAgain)).toBeDefined();
+  });
+
+  it("reads the import again while it is older than a saved choice", async () => {
+    shows(company(OFFERED));
+    server.on("POST mode", () => answer(saved(8)));
+    await openReview(server);
+    await choose(MOBILE, "Ignore");
+    shows(company(OFFERED), { revision: 8 }, true);
+    await pass(2000);
+
+    expect(button(REVIEW_WORDS.checkAgain)).toBeDefined();
+  });
+
+  const chooseUnread = async () => {
+    shows(company(OFFERED));
+    server.on("POST mode", () => {
+      server.on("GET", () => refuse("temporarily_unavailable"));
+
+      return answer(saved(8));
+    });
+    await openReview(server);
+    await choose(MOBILE, "Ignore");
+    await pass(5000);
+    server.on("POST clear", () => answer(saved(9)));
+  };
+
+  it("reads the import before it sends a Clear from a page that is older than a saved choice", async () => {
+    await chooseUnread();
+    shows(company(OFFERED), { revision: 8 });
+    await pressFocused(clearButton("Clear"));
+
+    expect(server.askedFor("POST clear")).toMatchObject([
+      { sent: { column: 2, action: "add", expectedRevision: 8 } },
+    ]);
+  });
+
+  it("sends no Clear from a page that is older than a saved choice when the import can't be read", async () => {
+    await chooseUnread();
+    await pressFocused(clearButton("Clear"));
+    await pass(5000);
+
+    expect(server.askedFor("POST clear")).toEqual([]);
+    expect(section().textContent).toContain(CLEAR_NOTES.notSaved);
+    expect(waitsIn("Clear", COMPANY)).toBe(false);
+  });
+
+  it("holds a Clear back while a choice on this step isn't saved", async () => {
+    shows(company(OFFERED));
+    server.on("POST mode", () => refuse("temporarily_unavailable"));
+    await openReview(server);
+    await choose(MOBILE, "Ignore");
+    await pass(5000);
+    expect(waitsIn("Clear", COMPANY)).toBe(true);
+    await pressFocused(clearButton("Clear"));
+
+    expect(server.askedFor("POST clear")).toEqual([]);
+    expect(section().textContent).not.toContain(CLEAR_NOTES.notSaved);
+  });
+
+  it("doesn't ask to confirm a Clear while its column waits for another press", async () => {
+    shows(company(counted(2)), { confirm: null });
+    const finish = waitsForAnswer(() => answer(saved(8)));
+    await openReview(server);
+    await pressFocused(clearButton("Don't clear"));
+    expect(waitsIn("Clear 2 stored values", COMPANY)).toBe(true);
+    await pressFocused(clearButton("Clear 2 stored values"));
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    shows(company(OFFERED), { revision: 8 });
+    await finish();
+  });
+
+  it("says what isn't saved when a choice fails behind an open question", async () => {
+    shows(company(counted(2)), { confirm: null });
+    server.on("POST mode", () => refuse("temporarily_unavailable"));
+    await openReview(server);
+    await choose(MOBILE, "Ignore");
+    await pressFocused(clearButton("Clear 2 stored values"));
+    await pass(5000);
+    await press(inDialog("Clear 2 stored values"));
+    await pass(1500);
+
+    expect(server.askedFor("POST clear")).toEqual([]);
+    expect(section().textContent).toContain(CLEAR_NOTES.notSaved);
+    expect(server.spoken).toContain(CLEAR_NOTES.notSaved);
+  });
+
+  it("says when a Clear got no answer, and sends the same one again", async () => {
+    shows(company(OFFERED));
+    server.on("POST clear", () => refuse("temporarily_unavailable"));
+    await openReview(server);
+    await pressFocused(clearButton("Clear"));
+    await pass(5000);
+    expect(screen.getByText(PAGE_WORDS.notKnown)).toBeDefined();
+    expect(waitsIn("Clear", COMPANY)).toBe(false);
+
+    server.on("POST clear", () => answer(saved(8)));
+    await pressFocused(clearButton("Clear"));
+    const sent = server.askedFor("POST clear").map((each) => each.sent);
+
+    expect(screen.queryByText(PAGE_WORDS.notKnown)).toBeNull();
+    expect(sent.length).toBeGreaterThan(1);
+    expect(new Set(sent.map(({ operationId }) => operationId)).size).toBe(1);
   });
 
   it.each([

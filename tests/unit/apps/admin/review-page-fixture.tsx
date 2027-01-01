@@ -318,7 +318,8 @@ export const mountReview = async (
   hidden = false,
 ) => {
   const client = getQueryClient();
-  render(
+
+  const page = (isHidden: boolean) => (
     <NuqsTestingAdapter
       searchParams={search}
       hasMemory
@@ -327,11 +328,20 @@ export const mountReview = async (
       }}
     >
       <QueryClientProvider client={client}>
-        <ImportSteps importId={ID} hidden={hidden} />
+        <ImportSteps importId={ID} hidden={isHidden} />
       </QueryClientProvider>
-    </NuqsTestingAdapter>,
+    </NuqsTestingAdapter>
   );
+
+  const { rerender } = render(page(hidden));
   await pass();
+
+  return {
+    hide: async (isHidden: boolean) => {
+      rerender(page(isHidden));
+      await pass();
+    },
+  };
 };
 
 export const openReview = async (
@@ -340,7 +350,8 @@ export const openReview = async (
   hidden = false,
 ) => {
   getQueryClient().clear();
-  await mountReview(server, search, hidden);
+
+  return await mountReview(server, search, hidden);
 };
 
 export const startReadingAgain = () => {
