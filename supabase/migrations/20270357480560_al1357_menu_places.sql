@@ -5,11 +5,13 @@
 -- no link to the page is left out. The caller applies the same
 -- display rules as the public website and keeps only this page's places.
 -- The signature, owner and grants from AL-1356 stay as they are.
+-- Draft menus use the same rule to follow typed links to this page.
 --
 -- Recovery. Every statement can run again. Repair a missing ledger entry only
 -- if the following is true.
 -- Check begins
--- SELECT strpos(pg_get_functiondef('public.web_studio_menu_placements(uuid,uuid,uuid)'::regprocedure), 'placement') > 0;
+-- SELECT strpos(pg_get_functiondef('public.web_studio_menu_placements(uuid,uuid,uuid)'::regprocedure), '@.placement == true') > 0
+--    AND to_regprocedure('public.web_studio_links_to_page(uuid,uuid,uuid,text[])') IS NOT NULL;
 -- Check ends
 
 BEGIN;
@@ -85,4 +87,52 @@ AS $placements$
     AND EXISTS (SELECT FROM public.sites WHERE tenant_id = p_tenant_id AND id = p_site_id);
 $placements$;
 
+CREATE OR REPLACE FUNCTION public.web_studio_links_to_page(
+  p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_hrefs text[]
+) RETURNS text[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $links$
+DECLARE
+  menu public.site_releases;
+  names text[];
+BEGIN
+  IF pg_catalog.cardinality(p_hrefs) > 500 OR NOT EXISTS (
+    SELECT FROM public.sites
+     WHERE tenant_id = p_tenant_id AND id = p_site_id
+       AND p_tenant_id = authz.current_tenant_id() AND authz.assignment_holds('web_studio.edit')
+  ) THEN
+    RETURN NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT FROM public.site_release_heads
+     WHERE tenant_id = p_tenant_id AND site_id = p_site_id AND locale = 'en'
+       AND doc_kind = 'page' AND doc_id = p_page_doc_id
+       AND (status = 'live' OR (status = 'withdrawn' AND withdrawal_cause = 'manual'))
+  ) THEN
+    RETURN '{}';
+  END IF;
+
+  menu.tenant_id := p_tenant_id;
+  menu.site_id := p_site_id;
+  menu.locale := 'en';
+  names := private.withheld_folded_names_for_parties(p_tenant_id, NULL);
+
+  RETURN ARRAY(
+    SELECT link.href
+      FROM pg_catalog.unnest(p_hrefs) AS link(href)
+     WHERE (private.menu_link_page(menu, pg_catalog.jsonb_build_object('href', link.href))).page_id = p_page_doc_id
+       AND (pg_catalog.cardinality(names) = 0 OR NOT EXISTS (
+         SELECT FROM private.screened_address_lines(link.href) AS l(line)
+         CROSS JOIN pg_catalog.unnest(names) AS n(pattern)
+          WHERE pg_catalog.strpos(l.line, n.pattern) > 0
+       ))
+  );
+END;
+$links$;
+REVOKE ALL ON FUNCTION public.web_studio_links_to_page(uuid, uuid, uuid, text[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_links_to_page(uuid, uuid, uuid, text[]) TO authenticated;
+
 COMMIT;
+SELECT pg_catalog.pg_notify('pgrst', 'reload schema');

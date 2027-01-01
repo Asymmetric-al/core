@@ -1,11 +1,13 @@
 import type { JsonBodyObject } from "../../lib/value-guards";
-import { readLiveMenuPlacements } from "@asym/api/cms/publish/reads";
+import {
+  readLinksToPage,
+  readLiveMenuPlacements,
+} from "@asym/api/cms/publish/reads";
 import { z } from "zod";
 
 import { outsideWebsite } from "./access/tenant-context";
 import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
-import { readLinksToPage } from "./preview/saved-menu";
 import { openCoreSession } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
@@ -14,14 +16,14 @@ import type { PayloadRequest, Endpoint } from "payload";
 const id = z.guid().toLowerCase();
 const query = z.object({ siteId: id, pageId: id, menuId: id.optional() });
 
-const label = z
+const linkLabel = z
   .string()
   .nullish()
   .transform((value) => value?.trim() ?? "");
 
 const link = z.object({
   id: z.string(),
-  label,
+  label: linkLabel,
   page: z.guid().nullish(),
   href: z.string().trim().nullish(),
 });
@@ -55,10 +57,22 @@ async function live(req: PayloadRequest, siteId: string, pageId: string) {
     : null;
 }
 
-async function typed(req: PayloadRequest, doc: JsonBodyObject, pageId: string) {
+async function typed(
+  req: PayloadRequest,
+  siteId: string,
+  pageId: string,
+  hrefs: string[],
+) {
   const session = await openCoreSession(req);
 
-  return session && (await readLinksToPage(req, session, doc, pageId));
+  return session
+    ? await readLinksToPage(session.client, {
+        tenantId: session.tenantId,
+        siteId,
+        pageId,
+        hrefs,
+      })
+    : null;
 }
 
 const ports = { live, typed, find: actorFind };
@@ -134,43 +148,44 @@ export function createMenuPlacementsEndpoint({
         return answer({ error: "This menu is unavailable." }, 404);
       }
 
-      const liveMenus = menuId
-        ? null
-        : await readLive(req, siteId, pageId).catch(() => null);
+      const drafts = readable.map((doc) => {
+        const { items: links, ...summary } = menu.parse(doc);
 
-      const menus = await Promise.all(
-        readable.map(async (doc) => {
-          const { items: links, ...summary } = menu.parse(doc);
+        const hrefs = links.flatMap(({ page: chosen, href }) =>
+          !chosen && href ? [href] : [],
+        );
 
-          const addresses = links.some(({ href }) => href)
-            ? await readTyped(req, doc, pageId).catch(() => null)
-            : new Set<string>();
+        return { summary, links, hrefs };
+      });
 
-          const draftPlaces = links
-            .filter(({ page: chosen, href }) =>
-              chosen
-                ? chosen === pageId
-                : Boolean(href && addresses?.has(href)),
-            )
-            .map((item) => ({
-              id: item.id,
-              group: item.group,
-              label: item.label,
-            }));
+      const typedLinks = [...new Set(drafts.flatMap(({ hrefs }) => hrefs))];
 
-          const livePlaces = liveMenus
-            ? (liveMenus.find((item) => item.menuId === doc.id)?.places ?? [])
-            : null;
+      const [liveMenus, addresses] = await Promise.all([
+        menuId ? null : readLive(req, siteId, pageId).catch(() => null),
+        typedLinks.length
+          ? readTyped(req, siteId, pageId, typedLinks).catch(() => null)
+          : null,
+      ]);
 
-          return {
-            ...summary,
-            draft: addresses && draftPlaces.length > 0,
-            live: livePlaces && livePlaces.length > 0,
-            draftPlaces,
-            livePlaces,
-          };
-        }),
-      );
+      const menus = drafts.map(({ summary, links, hrefs }) => {
+        const draftPlaces = links
+          .filter(({ page: chosen, href }) =>
+            chosen ? chosen === pageId : Boolean(href && addresses?.has(href)),
+          )
+          .map(({ id, group, label }) => ({ id, group, label }));
+
+        const livePlaces = liveMenus
+          ? (liveMenus.find((item) => item.menuId === summary.id)?.places ?? [])
+          : null;
+
+        return {
+          ...summary,
+          draft: hrefs.length > 0 && !addresses ? null : draftPlaces.length > 0,
+          live: livePlaces && livePlaces.length > 0,
+          draftPlaces,
+          livePlaces,
+        };
+      });
 
       return answer({
         page: { id: pageId, title: z.string().catch("").parse(page.title) },

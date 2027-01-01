@@ -325,6 +325,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.web_studio_address_targets(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_search text, p_offset integer)",
   "public.web_studio_old_addresses(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_offset integer)",
   "public.web_studio_fund_subject(p_tenant_id uuid, p_fund_id uuid)",
+  "public.web_studio_links_to_page(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_hrefs text[])",
   "public.web_studio_live_site_pages(p_tenant_id uuid, p_site_id uuid, p_locale text)",
   "public.web_studio_menu_placements(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid)",
   "public.web_studio_menu_preview(p_tenant_id uuid, p_site_id uuid, p_body jsonb)",

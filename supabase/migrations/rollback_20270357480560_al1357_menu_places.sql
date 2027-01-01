@@ -4,6 +4,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+DROP FUNCTION public.web_studio_links_to_page(uuid, uuid, uuid, text[]);
+
 CREATE OR REPLACE FUNCTION public.web_studio_menu_placements(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid)
 RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
@@ -47,3 +49,4 @@ AS $placements$
 $placements$;
 
 COMMIT;
+SELECT pg_catalog.pg_notify('pgrst', 'reload schema');

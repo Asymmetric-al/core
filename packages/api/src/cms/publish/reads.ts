@@ -476,6 +476,31 @@ export async function readBlockedPagePictures(
   return problems;
 }
 
+const draftLinksAnswer = z.object({
+  data: z.array(z.string()),
+  error: z.null(),
+});
+
+export async function readLinksToPage(
+  client: PublishReadClient,
+  input: { tenantId: string; siteId: string; pageId: string; hrefs: string[] },
+): Promise<ReadonlySet<string> | null> {
+  const answer = draftLinksAnswer.safeParse(
+    await client.rpc("web_studio_links_to_page", {
+      p_tenant_id: input.tenantId,
+      p_site_id: input.siteId,
+      p_page_doc_id: input.pageId,
+      p_hrefs: input.hrefs,
+    }),
+  );
+
+  const requested = new Set(input.hrefs);
+
+  return answer.success && answer.data.data.every((href) => requested.has(href))
+    ? new Set(answer.data.data)
+    : null;
+}
+
 export type MenuPlace = { group: string | null; label: string };
 
 const liveMenuAnswer = z.array(

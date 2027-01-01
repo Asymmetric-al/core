@@ -18,15 +18,15 @@ import {
   BasePayload,
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
-import {
-  readLinksToPage,
-  readSavedMenu,
-} from "../../../../apps/admin/src/cms/preview/saved-menu";
+import { readSavedMenu } from "../../../../apps/admin/src/cms/preview/saved-menu";
 import { serializeNavigationForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import { isString } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { readPublicSite } from "../../../../packages/api/src/cms/public";
-import { readMenuPreview } from "../../../../packages/api/src/cms/publish/reads";
+import {
+  readLinksToPage,
+  readMenuPreview,
+} from "../../../../packages/api/src/cms/publish/reads";
 import {
   createFakeSupabaseClient,
   FAKE_SUPABASE_URL,
@@ -688,28 +688,167 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
     await expect(preview(saved)).resolves.toEqual(shown);
   });
 
+  const draftLinks = (
+    page: string,
+    hrefs: string[],
+    person = colleague,
+    website: string = site,
+    tenant = id.TA,
+  ) =>
+    run(
+      "authenticated",
+      person,
+      `select public.web_studio_links_to_page(${lit(tenant)}, ${lit(website)}, ${lit(page)}, array[${hrefs.map(lit).join(",")}]::text[]) as answer`,
+    );
+
+  it("answers only an editor about pages of the selected website and organization", async () => {
+    const other = await addSite("Another organization", id.TB);
+
+    const foreign = await showPage("/about/team", {
+      tenant: id.TB,
+      site: other,
+    });
+
+    const hrefs = ["/about/team"];
+
+    await expect(draftLinks(team, hrefs)).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: hrefs }],
+    });
+
+    for (const person of [
+      who(id, "UM", "mM", "TA"),
+      who(id, "UDA", "mDA", "TA"),
+      who(id, "UBS", "mBS", "TB"),
+    ]) {
+      await expect(draftLinks(team, hrefs, person)).resolves.toMatchObject(
+        nothing,
+      );
+    }
+
+    for (const tenant of [id.TA, id.TB]) {
+      await expect(
+        draftLinks(foreign, hrefs, colleague, other, tenant),
+      ).resolves.toMatchObject(nothing);
+    }
+
+    await expect(draftLinks(foreign, hrefs)).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: [] }],
+    });
+  });
+
+  it("keeps a page’s former address when it becomes Home, while / belongs to no page", async () => {
+    const website = await addSite("New home");
+    const pageId = await showPage("/welcome", { site: website });
+    await showPage("/", { site: website, pageId });
+
+    await expect(
+      draftLinks(pageId, ["/", "/welcome"], colleague, website),
+    ).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: ["/welcome"] }],
+    });
+  });
+
+  it("accepts 500 links and refuses 501, even when the same link repeats", async () => {
+    const hrefs = Array.from({ length: 500 }, () => "/about/team");
+
+    const accepted = await draftLinks(team, hrefs);
+
+    expect(accepted.code, accepted.message).toBeNull();
+    expect(readColumn(accepted.rows[0], "answer")).toContain("/about/team");
+    await expect(
+      draftLinks(team, [...hrefs, "/about/team"]),
+    ).resolves.toMatchObject(nothing);
+  });
+
+  it("keeps the links of a page taken offline by hand, including a repaired address, but no links after a safety withdrawal", async () => {
+    await moveRepairAndReplace();
+
+    const hrefs = ["/about/story", "/our-story"];
+
+    for (const cause of ["manual", "worker_restriction"]) {
+      await db.query(
+        "update public.site_release_heads set status = 'withdrawn', withdrawal_cause = $1, release_id = null where doc_id = $2",
+        [cause, story],
+      );
+
+      await expect(draftLinks(story, hrefs)).resolves.toMatchObject({
+        code: null,
+        rows: [{ answer: cause === "manual" ? hrefs : [] }],
+      });
+    }
+  });
+
+  it("leaves out only the typed address that contains a withheld name", async () => {
+    const hrefs = [
+      "/about/team",
+      addressOf("/about/team?from=River%20Sparrow"),
+    ];
+
+    await setWorker(`display_name = 'River Sparrow', ${release}`);
+    await expect(draftLinks(team, hrefs)).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: hrefs }],
+    });
+
+    await setWorker("do_not_publish = true");
+    await expect(draftLinks(team, hrefs)).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: ["/about/team"] }],
+    });
+  });
+
   it("finds the page behind each typed address of a draft by the same rule as the public menu", async () => {
+    await setWorker(release);
+
+    const showMoved = async (path: string, now: PageChange, before = now) => {
+      const pageId = await showPage(path, before);
+      await showPage(`${path}-today`, { ...now, pageId });
+
+      return pageId;
+    };
+
+    const crew = await showMoved("/crew", {
+      subject: { kind: "missionary", worker: id.mA },
+    });
+
+    const wells = await showMoved("/wells", {
+      subject: { kind: "project", fund: await addFund() },
+    });
+
+    const retreat = await showMoved("/retreat", { reach: "link_only" }, {});
     const { camp, home } = await moveRepairAndReplace();
 
+    const pages = [
+      { page: team, own: ["/who-we-are/team?from=menu#dates", "/about/team"] },
+      { page: story, own: ["/our-story", "/about/story"] },
+      { page: crew, own: ["/crew", "/crew-today"] },
+      { page: wells, own: ["/wells"] },
+      { page: retreat, own: ["/retreat"] },
+      { page: camp, own: ["/camp"] },
+      { page: about, own: [] },
+      { page: home, own: [] },
+    ];
+
     const links = [
-      addressOf("/who-we-are/team?from=menu#dates"),
-      addressOf("/about/team"),
-      addressOf("/our-story"),
-      addressOf("/about/story"),
-      addressOf("/camp"),
+      ...pages.flatMap(({ own }) => own.map(addressOf)),
       addressOf("/nowhere"),
       addressOf("/"),
       "https://partner.example/about/team",
     ].map((href) => ({ label: "Open", href }));
 
-    for (const [page, found] of [
-      [team, links.slice(0, 2)],
-      [story, links.slice(2, 4)],
-      [camp, links.slice(4, 5)],
-      [about, []],
-      [home, []],
-    ] as const) {
-      const visited = await db.query(
+    const client = createFakeSupabaseClient(
+      overPostgres("authenticated", colleague),
+    );
+
+    const hrefs = links.map(({ href }) => href);
+    const visited: Set<string>[] = [];
+    const found: Awaited<ReturnType<typeof readLinksToPage>>[] = [];
+
+    for (const { page } of pages) {
+      const { rows } = await db.query(
         `select link->>'href' as href
            from jsonb_array_elements($1::jsonb) as link
           cross join lateral private.menu_link_page(
@@ -719,15 +858,23 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
         [JSON.stringify(links), site, page],
       );
 
-      const expected = new Set(found.map(({ href }) => href));
-
-      expect(
-        new Set(visited.rows.map((row) => readText(readColumn(row, "href")))),
-      ).toEqual(expected);
-      await expect(
-        readLinksToPage(...(await openAs(colleague, links)), page),
-      ).resolves.toEqual(expected);
+      visited.push(
+        new Set(rows.map((row) => readText(readColumn(row, "href")))),
+      );
+      found.push(
+        await readLinksToPage(client, {
+          tenantId: id.TA,
+          siteId: site,
+          pageId: page,
+          hrefs,
+        }),
+      );
     }
+
+    const expected = pages.map(({ own }) => new Set(own.map(addressOf)));
+
+    expect(visited).toEqual(expected);
+    expect(found).toEqual(expected);
   });
 
   it.each([

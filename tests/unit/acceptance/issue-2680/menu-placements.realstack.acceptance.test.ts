@@ -29,6 +29,8 @@ const ROLLBACK =
 
 const PLACEMENTS = "public.web_studio_menu_placements(uuid,uuid,uuid)";
 
+const LINKS = "public.web_studio_links_to_page(uuid,uuid,uuid,text[])";
+
 const rpcInput = z.object({
   p_tenant_id: z.string(),
   p_site_id: z.string(),
@@ -362,13 +364,20 @@ describe.skipIf(!ADMIN_URL)(
         await expect(places(page, "editorA", id.sites.a)).resolves.toEqual([]);
 
         for (const role of ["anon", "service_role"]) {
-          const refused = await asRole(db, {})(
-            role,
-            { headers: {} },
-            `select public.web_studio_menu_placements(${lit(id.TA)}, ${lit(at.site)}, ${lit(page)})`,
-          );
+          const scope = `${lit(id.TA)}, ${lit(at.site)}, ${lit(page)}`;
 
-          expect(refused.code).toBe("42501");
+          for (const call of [
+            `web_studio_menu_placements(${scope})`,
+            `web_studio_links_to_page(${scope}, array['/about'])`,
+          ]) {
+            const refused = await asRole(db, {})(
+              role,
+              { headers: {} },
+              `select public.${call}`,
+            );
+
+            expect(refused.code).toBe("42501");
+          }
         }
       });
     });
@@ -378,21 +387,39 @@ describe.skipIf(!ADMIN_URL)(
         const page = await publishPage("/about");
         const menuId = await publishMenu([link("About", "/about", page)]);
 
-        const definition = async () => {
+        const committed = async () => {
+          const check = /^-- Check begins\n([\s\S]*?)^-- Check ends$/m.exec(
+            readFileSync(FORWARD, "utf-8"),
+          )?.[1];
+
+          const { rows } = await db.query({
+            text: readText(check).replaceAll(/^-- /gm, ""),
+            rowMode: "array",
+          });
+
+          return rows as unknown[];
+        };
+
+        const definition = async (signature = PLACEMENTS) => {
           const { rows } = await db.query(
             `select pg_get_functiondef(oid) as source, proowner::regrole::text as owner, proacl::text as grants
-               from pg_proc where oid = $1::regprocedure`,
-            [PLACEMENTS],
+               from pg_proc where oid = to_regprocedure($1)`,
+            [signature],
           );
 
           return rows[0] as unknown;
         };
 
         const before = await definition();
+        const links = await definition(LINKS);
+        await expect(committed()).resolves.toEqual([[true]]);
         await db.query(inTransaction(ROLLBACK));
         await db.query("set local search_path = public");
         const older = await definition();
 
+        await expect(committed()).resolves.toEqual([[false]]);
+        expect(links).toBeDefined();
+        await expect(definition(LINKS)).resolves.toBeUndefined();
         expect(readColumn(older, "source")).not.toBe(
           readColumn(before, "source"),
         );
@@ -403,6 +430,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(inTransaction(FORWARD));
         await db.query("set local search_path = public");
+        await expect(committed()).resolves.toEqual([[true]]);
+        await expect(definition(LINKS)).resolves.toEqual(links);
         await expect(definition()).resolves.toEqual(before);
         await expect(places(page)).resolves.toEqual([
           { menuId, places: [{ group: null, label: "About" }] },

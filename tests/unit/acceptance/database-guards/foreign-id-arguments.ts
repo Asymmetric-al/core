@@ -281,6 +281,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
     "read_public_old_address.path": "former address:path",
     "read_public_page_trail.path": "nested page:path",
+    "web_studio_links_to_page.hrefs": "former address:path",
     "web_studio_page_links.paths": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",

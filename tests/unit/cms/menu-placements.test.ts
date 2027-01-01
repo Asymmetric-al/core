@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { readLiveMenuPlacements } from "@asym/api/cms/publish/reads";
+import {
+  readLinksToPage,
+  readLiveMenuPlacements,
+} from "@asym/api/cms/publish/reads";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import {
@@ -155,6 +158,116 @@ test("compares the two readable menu drafts with live links by page identity, in
     }),
   );
   expect(ports.typed).not.toHaveBeenCalled();
+});
+
+const chosen = { id: "chosen", label: "Chosen", page: pageId, href: "/stale" };
+
+test("asks once for typed addresses in both menus and counts each link beside unfinished ones", async () => {
+  const direct = "/about/team";
+  const fromMenu = "https://hope.example/about/team?from=menu";
+
+  ports.find.mockResolvedValueOnce([page]).mockResolvedValueOnce([
+    {
+      ...main,
+      items: [
+        { id: "first", label: "Our team", href: fromMenu },
+        { id: "camp", label: "Camp", page: otherPage, href: direct },
+        { id: "blank", label: "", href: direct },
+        { id: "later", label: "Unfinished", href: " " },
+      ],
+    },
+    {
+      ...footer,
+      items: [
+        {
+          id: "about",
+          label: " About ",
+          links: [
+            { id: "again", label: "People ", href: ` ${direct} ` },
+            { id: "more", label: "More", href: "/more" },
+            chosen,
+          ],
+        },
+      ],
+    },
+    { ...main, site: randomUUID(), items: [{ id: "other", href: "/other" }] },
+  ]);
+  ports.typed.mockResolvedValue(new Set([direct, fromMenu]));
+
+  const response = await read();
+
+  expect(ports.typed).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    siteId,
+    pageId,
+    [fromMenu, direct, "/more"],
+  );
+  await expect(response.json()).resolves.toMatchObject({
+    menus: [
+      {
+        draft: true,
+        draftPlaces: [
+          { id: "first", group: null, label: "Our team" },
+          { id: "blank", group: null, label: "" },
+        ],
+      },
+      {
+        draft: true,
+        draftPlaces: [
+          { id: "again", group: "About", label: "People" },
+          { id: "chosen", group: "About", label: "Chosen" },
+        ],
+      },
+    ],
+  });
+});
+
+test("counts a chosen page without checking a leftover address", async () => {
+  ports.find
+    .mockResolvedValueOnce([page])
+    .mockResolvedValueOnce([{ ...main, items: [chosen] }]);
+  await expect((await read()).json()).resolves.toMatchObject({
+    menus: [{ draft: true, draftPlaces: [{ id: "chosen" }] }],
+  });
+  expect(ports.typed).not.toHaveBeenCalled();
+});
+
+test("only menus with typed links are uncertain when the check fails", async () => {
+  const typed = { id: "typed", href: "/about/team" };
+
+  for (const items of [[typed], [chosen, typed]]) {
+    ports.find.mockResolvedValueOnce([page]).mockResolvedValueOnce([
+      { ...main, items },
+      { ...footer, items: [chosen] },
+    ]);
+    await expect((await read()).json()).resolves.toMatchObject({
+      menus: [
+        {
+          draft: null,
+          draftPlaces: items.length === 1 ? [] : [{ id: "chosen" }],
+        },
+        { draft: true, draftPlaces: [{ id: "chosen" }] },
+      ],
+    });
+    ports.typed.mockRejectedValue(new Error("offline"));
+  }
+});
+
+test("distinguishes no matches from a missing or invalid answer about typed links", async () => {
+  const hrefs = ["/team", "/about"];
+
+  const links = (answer: unknown) =>
+    readLinksToPage(
+      createFakeSupabaseClient(async () => Response.json(answer)),
+      { tenantId, siteId, pageId, hrefs },
+    );
+
+  await expect(links([])).resolves.toEqual(new Set());
+  await expect(links(["/team"])).resolves.toEqual(new Set(["/team"]));
+
+  for (const invalid of [null, {}, ["/team", null], ["/another"]]) {
+    await expect(links(invalid)).resolves.toBeNull();
+  }
 });
 
 const shown = (label: string, href: string, placement = false) => ({
