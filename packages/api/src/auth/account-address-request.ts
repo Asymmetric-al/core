@@ -53,13 +53,23 @@ export const ACCOUNT_ADDRESS_ANSWERS = {
   },
 } as const satisfies MailAskAnswers;
 
+type AddressOutcome =
+  | "sent"
+  | "suppressed"
+  | "send-failed"
+  | "no-sender"
+  | "no-name"
+  | "leased"
+  | "lease-lost"
+  | "mailbox-lost";
+
 type AddressMail = Pick<LinkMail, "authMailConsent" | "deliverAuthMail">;
 
 async function mailPlace(
   place: DonorAccountPlace,
   dispatch: AddressMail,
   holdMailbox: () => Promise<boolean>,
-): Promise<string> {
+): Promise<AddressOutcome> {
   const { tenantId, membershipId, userId, email, host } = place;
   const sender = await readNamedSender(tenantId);
 
@@ -88,7 +98,7 @@ async function mailPlace(
   return await underSendLease(
     issuanceLeaseKey("donor_account", tenantId, email),
     LABEL,
-    async (holdForSend) => {
+    async (holdForSend): Promise<AddressOutcome> => {
       if (!(await holdForSend())) {
         return "lease-lost";
       }
@@ -122,7 +132,7 @@ async function mailPlaces(
   email: string,
   dispatch: AddressMail,
   holdMailbox: () => Promise<boolean>,
-): Promise<string> {
+): Promise<"done" | "mailbox-lost"> {
   for (const place of await readDonorAccountAddresses(email)) {
     if (!(await holdMailbox())) {
       return "mailbox-lost";

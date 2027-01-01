@@ -356,6 +356,8 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
             f.function ===
               "public.read_public_old_address(p_host text, p_path text)" ||
             f.function ===
+              "public.read_public_page_trail(p_host text, p_path text)" ||
+            f.function ===
               "public.read_public_release(p_host text, p_path text, p_release_id uuid)" ||
             f.function ===
               "public.read_public_worker_frame(p_host text, p_path text, p_release_id uuid)" ||

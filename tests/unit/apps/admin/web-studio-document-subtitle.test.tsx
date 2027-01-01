@@ -3,7 +3,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { NativeDocumentSubtitle } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-subtitle";
+import {
+  DocumentAddress,
+  NativeDocumentSubtitle,
+} from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-subtitle";
 
 afterEach(cleanup);
 
@@ -63,5 +66,49 @@ describe("NativeDocumentSubtitle", () => {
     );
 
     expect(container.textContent).toBe("Navigation");
+  });
+
+  it("shows the full page address from context when the address chip is visible", () => {
+    const { rerender } = render(
+      <DocumentAddress value="/about/team">
+        <NativeDocumentSubtitle
+          readOnly={false}
+          reference={null}
+          slug="/team"
+          titleSingular="Page"
+        />
+      </DocumentAddress>,
+    );
+
+    expect(screen.getByText("/about/team")).toBeTruthy();
+    expect(screen.queryByText("/team")).toBeNull();
+
+    rerender(
+      <DocumentAddress value="/about/team">
+        <NativeDocumentSubtitle
+          readOnly={false}
+          reference={null}
+          slug={null}
+          titleSingular="Page"
+        />
+      </DocumentAddress>,
+    );
+
+    expect(screen.queryByText("/about/team")).toBeNull();
+  });
+
+  it("omits a bare segment when DocumentAddress explicitly provides null", () => {
+    render(
+      <DocumentAddress value={null}>
+        <NativeDocumentSubtitle
+          readOnly={false}
+          reference={null}
+          slug="/team"
+          titleSingular="Page"
+        />
+      </DocumentAddress>,
+    );
+
+    expect(screen.queryByText("/team")).toBeNull();
   });
 });

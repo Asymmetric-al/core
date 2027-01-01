@@ -18,7 +18,7 @@ test("answers that the pages to check could not be checked when their titles can
   const cause = new Error("titles unavailable");
 
   fixture.find.mockImplementation(async ({ where }) => {
-    if (where) {
+    if (where?.and) {
       throw cause;
     }
 

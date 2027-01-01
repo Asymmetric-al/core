@@ -91,7 +91,7 @@ function donor(id: string, anonymous: boolean): Donor {
     initials: anonymous ? "JS" : "PO",
     type: "Person",
     status: "Active",
-    total_given: anonymous ? null : 100,
+    total_given: null,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",
@@ -109,6 +109,8 @@ function donor(id: string, anonymous: boolean): Donor {
     recurring_donations: [],
     has_active_pledge: false,
     is_anonymous: anonymous,
+    own_partner: true,
+    can_edit: !anonymous,
   };
 }
 

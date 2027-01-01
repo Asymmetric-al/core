@@ -93,6 +93,22 @@ test("helps donors find the portal without guessing a site or offering a claim",
   expect(portal.seen.links).not.toHaveBeenCalled();
 });
 
+test.each(["login", "site"] as const)(
+  "offers another try, and neither a sign-in nor directions to a website, while the %s cannot be checked",
+  async (down) => {
+    portal.state.down = down;
+    const { errors, markup } = await renderPage();
+    expect(errors).toEqual([]);
+    expect(markup).toContain("We can’t check your account right now");
+    expect(markup).toMatch(/<a [^>]*href="\/auth\/claim"[^>]*>Try again</);
+    expect(markup).not.toContain("/login");
+    expect(markup).not.toContain("your organization’s website");
+    expect(markup).not.toContain("Email me a link");
+    expect(markup).not.toContain("Switch account");
+    expect(portal.seen.links).not.toHaveBeenCalled();
+  },
+);
+
 test("shows the scoped giving link after portal admission", async () => {
   portal.state.destination = null;
   const { errors, markup } = await renderPage();

@@ -26872,6 +26872,13 @@ export type Database = {
           site_id: string;
         }[];
       };
+      read_public_page_trail: {
+        Args: { p_host: string | null; p_path: string | null };
+        Returns: {
+          path: string;
+          title: string;
+        }[];
+      };
       read_public_project_frame: {
         Args: {
           p_host: string | null;
@@ -27671,6 +27678,17 @@ export type Database = {
           p_expected_tenant_id: string;
           p_fencing_token: number | null;
           p_lease_seconds: number | null;
+        };
+        Returns: Json;
+      };
+      repair_site_address: {
+        Args: {
+          p_path: string | null;
+          p_request_key: string | null;
+          p_revision: string | null;
+          p_site_id: string | null;
+          p_target_release_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -30581,6 +30599,25 @@ export type Database = {
         Args: { p_user_id: string | null };
         Returns: string[];
       };
+      web_studio_active_sites: { Args: { p_tenant_id: string }; Returns: Json };
+      web_studio_address_source: {
+        Args: {
+          p_release_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: boolean;
+      };
+      web_studio_address_targets: {
+        Args: {
+          p_offset: number | null;
+          p_page_doc_id: string | null;
+          p_search: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       web_studio_fund_subject: {
         Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: {
@@ -30620,6 +30657,15 @@ export type Database = {
           security_level: string;
           security_level_source: string;
         }[];
+      };
+      web_studio_old_addresses: {
+        Args: {
+          p_offset: number | null;
+          p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       web_studio_organization_giving_fund: {
         Args: { p_tenant_id: string };
@@ -30718,6 +30764,17 @@ export type Database = {
       withdraw_own_profile_revision: {
         Args: { p_revision_id: string | null; p_tenant_id: string };
         Returns: undefined;
+      };
+      withdraw_site_page_to: {
+        Args: {
+          p_doc_id: string | null;
+          p_expected_release_id: string | null;
+          p_reason: string | null;
+          p_site_id: string | null;
+          p_target_release_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       withdraw_site_release: {
         Args: {

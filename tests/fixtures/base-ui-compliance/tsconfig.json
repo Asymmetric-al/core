@@ -11,6 +11,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "paths": {
+      "@payload-config": ["../../../apps/admin/payload.config.ts"],
       "@/features/mission-control/*": [
         "../../../apps/admin/features/mission-control/*"
       ],

@@ -2,6 +2,7 @@ import {
   stubIdentityRequests,
   ExpectedOutageError,
 } from "./identity-transport";
+import { providerAddress } from "./provider-address";
 import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import { createAuthRequests } from "./next-auth-request";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
@@ -298,7 +299,7 @@ describe.each([
     h.sender.mockImplementation(async (tenant: string) => SENDER(tenant));
     h.token.mockResolvedValue({
       userId: USER,
-      email: "person@example.test",
+      email: providerAddress("person@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -569,11 +570,11 @@ describe.each([
       h.entry.mockResolvedValue({ siteId: SITE_A, tenantId: TENANT_A });
       h.membership.mockResolvedValue(MEMBERSHIP_B);
       h.site.mockResolvedValue(SITE_A);
-      h.address.mockResolvedValue(LOGIN);
-      h.reserve.mockResolvedValue(LOGIN);
+      h.address.mockResolvedValue(providerAddress(LOGIN));
+      h.reserve.mockResolvedValue(providerAddress(LOGIN));
       h.token.mockResolvedValue({
         userId: USER,
-        email: LOGIN,
+        email: providerAddress(LOGIN),
         tokenHash: HASH,
         verificationType: "recovery",
       });
@@ -589,7 +590,9 @@ describe.each([
           kind === "recovery" ? [[TENANT_A, MAILBOX]] : [],
         );
         expect(h.reserve.mock.calls).toEqual(
-          kind === "registration" ? [[{ site: SITE_A }, MAILBOX]] : [],
+          kind === "registration"
+            ? [[{ kind: "site", siteId: SITE_A }, MAILBOX]]
+            : [],
         );
         expect(h.issue).toHaveBeenCalledWith(
           expect.objectContaining({

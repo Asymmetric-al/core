@@ -799,6 +799,63 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
     await expect(page()).resolves.toBe("no_site");
   });
 
+  it.each([
+    [
+      "the auth server cannot say who is signed in",
+      () => h.getUser.mockRejectedValue(new ExpectedOutageError("auth down")),
+    ],
+    [
+      "the entry Site cannot be checked",
+      () => h.entry.mockRejectedValue(new ExpectedOutageError("site down")),
+    ],
+  ])(
+    "asks for another try, on the page and for the ask, while %s",
+    async (_outage, arrange) => {
+      arrange();
+      await expect(page()).resolves.toBe("unavailable");
+
+      const response = await ask();
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "CLAIM_UNAVAILABLE",
+      });
+      await settle();
+
+      for (const fn of work()) {
+        expect(fn).not.toHaveBeenCalled();
+      }
+
+      expect(h.calls).toEqual([]);
+    },
+  );
+
+  it("asks for another try while an organization's own address cannot name its Site", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.site.mockRejectedValue(new ExpectedOutageError("site down"));
+
+    const own = { "x-asym-account-tenant": TENANT, cookie: "" };
+
+    const state = await inRequest(
+      new Request("https://give.asymmetric.al/auth/claim", {
+        headers: { host: "give.asymmetric.al", ...own },
+      }),
+      (request) => readClaimPageState(request.headers),
+    );
+
+    expect(state).toBe("unavailable");
+
+    const response = await ask({}, own);
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CLAIM_UNAVAILABLE",
+    });
+    await settle();
+
+    for (const fn of work()) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+  });
+
   it("needs no website visit on an organization's own donor address, for the page and for the ask (AL-2671 FR-59)", async () => {
     vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
     h.entry.mockResolvedValue(null);

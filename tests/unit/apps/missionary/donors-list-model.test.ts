@@ -173,12 +173,10 @@ describe("filterAndSortDonors", () => {
     const donors = [
       createDonor({
         id: "older-smaller",
-        total_given: 100,
         last_gift_date: "2026-01-01T00:00:00.000Z",
       }),
       createDonor({
         id: "newer-larger",
-        total_given: 500,
         last_gift_date: "2026-03-01T00:00:00.000Z",
       }),
     ];

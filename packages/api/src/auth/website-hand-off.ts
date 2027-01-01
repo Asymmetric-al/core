@@ -76,6 +76,11 @@ export interface EntrySite {
   readonly tenantId: string;
 }
 
+export type EntrySiteLookup =
+  | { readonly kind: "found"; readonly site: EntrySite }
+  | { readonly kind: "none" }
+  | { readonly kind: "unavailable" };
+
 type ReturnPage = "admitted" | "refused" | "unavailable";
 
 type Check =
@@ -253,29 +258,34 @@ const tryAgainResponse = (href: string) =>
     { status: 503 },
   );
 
-export async function readEntrySite(
-  request: Request,
-): Promise<EntrySite | null> {
+async function lookUpEntrySite(request: Request): Promise<EntrySiteLookup> {
   const binding = readBinding(request);
 
   if (!binding) {
-    return null;
+    return { kind: "none" };
   }
 
   const check = await checkHandOff(binding.siteId, null);
 
+  if (check.kind === "unavailable") {
+    return check;
+  }
+
   return check.kind === "bound" && !isForeignTo(request, check.tenantId)
-    ? { siteId: binding.siteId, tenantId: check.tenantId }
-    : null;
+    ? {
+        kind: "found",
+        site: { siteId: binding.siteId, tenantId: check.tenantId },
+      }
+    : { kind: "none" };
 }
 
-export async function readRegistrationSite(
+export async function lookUpRegistrationSite(
   request: Request,
-): Promise<EntrySite | null> {
-  const entry = await readEntrySite(request);
+): Promise<EntrySiteLookup> {
+  const entry = await lookUpEntrySite(request);
   const account = readAccountTenantState(request.headers);
 
-  if (entry || account.kind !== "valid") {
+  if (entry.kind === "found" || account.kind !== "valid") {
     return entry;
   }
 
@@ -284,13 +294,26 @@ export async function readRegistrationSite(
   try {
     const siteId = await readOrganizationAccountSite(tenantId);
 
-    return siteId === null ? null : { siteId, tenantId };
+    return siteId === null
+      ? entry
+      : { kind: "found", site: { siteId, tenantId } };
   } catch {
     console.error("[auth] registration_site_unavailable");
 
-    return null;
+    return { kind: "unavailable" };
   }
 }
+
+const siteOf = (lookup: EntrySiteLookup): EntrySite | null =>
+  lookup.kind === "found" ? lookup.site : null;
+
+export const readEntrySite = async (
+  request: Request,
+): Promise<EntrySite | null> => siteOf(await lookUpEntrySite(request));
+
+export const readRegistrationSite = async (
+  request: Request,
+): Promise<EntrySite | null> => siteOf(await lookUpRegistrationSite(request));
 
 type Binding = { siteId: string; returnUrl: string | null };
 

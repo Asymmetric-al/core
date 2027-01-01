@@ -542,6 +542,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         {
           function: "public.read_public_old_address(p_host text, p_path text)",
         },
+        { function: "public.read_public_page_trail(p_host text, p_path text)" },
         {
           function:
             "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
@@ -560,7 +561,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       ],
     });
     expect(allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH))).toHaveLength(
-      14,
+      15,
     );
   });
 
@@ -666,6 +667,6 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     );
 
     expect(r.failures).toEqual([]);
-    expect(r.counts.anonAllowed).toBe(15);
+    expect(r.counts.anonAllowed).toBe(16);
   });
 });

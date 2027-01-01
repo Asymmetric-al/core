@@ -309,29 +309,31 @@ describe("trusted visitor IP handling in API handlers and audit logging (AL-2671
 
         return { ok: true as const };
       },
-      rpc: () => async (fn: string) => {
-        if (fn === "take_intake_attempt") {
+      rpc:
+        () =>
+        async (...[fn]) => {
+          if (fn === "take_intake_attempt") {
+            return {
+              data: { admitted: true, retry_after_seconds: null },
+              error: null,
+            };
+          }
+
           return {
-            data: { admitted: true, retry_after_seconds: null },
+            data: {
+              outcome: "created",
+              donation_id: "33333333-3333-4333-8333-333333333333",
+              operation_id: "44444444-4444-4444-8444-444444444444",
+              tenant_id: "55555555-5555-4555-8555-555555555555",
+              amount: 1000,
+              currency: "usd",
+              provider_account: "acct_1",
+              payment_intent: null,
+              gift_state: "open",
+            },
             error: null,
           };
-        }
-
-        return {
-          data: {
-            outcome: "created",
-            donation_id: "33333333-3333-4333-8333-333333333333",
-            operation_id: "44444444-4444-4444-8444-444444444444",
-            tenant_id: "55555555-5555-4555-8555-555555555555",
-            amount: 1000,
-            currency: "usd",
-            provider_account: "acct_1",
-            payment_intent: null,
-            gift_state: "open",
-          },
-          error: null,
-        };
-      },
+        },
       sendFirst: async () => ({ paymentIntentId: "pi_1" }),
       clientSecret: async () => "pi_1_secret_1",
     });

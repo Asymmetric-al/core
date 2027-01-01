@@ -7,5 +7,5 @@ export const recoveryProducer = passwordLandingProducer({
   message: () => "Enter the new password for your account.",
   button: "Save new password",
   checkHeldRecovery: true,
-  tokenOf: (credential) => credential,
+  tokenOf: (credential) => ({ status: "ready", tokenHash: credential }),
 });

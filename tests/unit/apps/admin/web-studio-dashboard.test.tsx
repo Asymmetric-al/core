@@ -20,6 +20,7 @@ import {
   coreSession,
   fakePayload,
   LATEST_PAGE,
+  TENANT,
 } from "./web-studio-dashboard-payload";
 
 import { WEB_STUDIO_COLLECTIONS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
@@ -91,6 +92,22 @@ afterEach(() => {
 });
 
 describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation and media, and retires the Administration lists)", () => {
+  it("does not read releases for the organization when there is no website", async () => {
+    const fixture = await fakePayload({ siteId: null });
+    const open = vi.fn(coreSession({ [LATEST_PAGE]: "not_shown" }));
+
+    const { pagesToCheck, takenDown } = await loadWebStudioDashboardData({
+      payload: fixture.payload,
+      req: fixture.req,
+      open,
+      permissions: undefined,
+    });
+
+    expect(open).not.toHaveBeenCalled();
+    expect(pagesToCheck).toEqual({ items: [], more: 0, unchecked: "none" });
+    expect(takenDown).toEqual({ items: [], more: 0, failed: false });
+  });
+
   it("counts every native collection through tenant-scoped Local API reads", async () => {
     const fixture = await fakePayload();
 
@@ -202,7 +219,9 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
         .find((collection) => collection.slug === "pages"),
     ).toMatchObject({ total: 14, editorsOnly: 11, editorsOnlyFailed: false });
     expect(
-      fixture.count.mock.calls.flatMap(([{ where }]) => (where ? [where] : [])),
+      fixture.count.mock.calls.flatMap(([{ where }]) =>
+        where?.and ? [where.and[0]] : [],
+      ),
     ).toEqual([{ id: { not_in: [LATEST_PAGE, OTHER_PAGE, APPEAL_PAGE] } }]);
     expect(data.pagesToCheck).toEqual({
       items: [
@@ -243,7 +262,9 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
         .find((collection) => collection.slug === "pages"),
     ).toMatchObject({ total: 14, editorsOnly: 11, editorsOnlyFailed: false });
     expect(
-      fixture.count.mock.calls.flatMap(([{ where }]) => (where ? [where] : [])),
+      fixture.count.mock.calls.flatMap(([{ where }]) =>
+        where?.and ? [where.and[0]] : [],
+      ),
     ).toEqual([{ id: { not_in: [LATEST_PAGE, OTHER_PAGE, APPEAL_PAGE] } }]);
     expect(data.pagesToCheck).toEqual({
       items: [],
@@ -272,7 +293,10 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       collection: "pages",
       overrideAccess: false,
       req: fixture.req,
-      where: { id: { not_in: [OTHER_PAGE] } },
+      user: fixture.req.user,
+      where: {
+        and: [{ id: { not_in: [OTHER_PAGE] } }, { tenant: { equals: TENANT } }],
+      },
     });
   });
 
@@ -397,7 +421,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
   );
 
   it("shows the true empty state only after successful recent reads", async () => {
-    const fixture = await fakePayload({ anonymous: true });
+    const fixture = await fakePayload();
     fixture.find.mockResolvedValue(fixture.emptyPage);
 
     const data = await loadWebStudioDashboardData({
@@ -447,7 +471,7 @@ const DATA: WebStudioDashboardData = {
         {
           slug: "pages",
           title: "Pages",
-          description: "Site pages with drafts and publishing.",
+          description: "Website pages with drafts and publishing.",
           href: "/web-studio/collections/pages",
           total: 14,
           editorsOnly: 2,
@@ -457,12 +481,12 @@ const DATA: WebStudioDashboardData = {
     },
     {
       id: "site",
-      label: "Site",
+      label: "Website",
       collections: [
         {
           slug: "media",
           title: "Media",
-          description: "Images and files used across the public site.",
+          description: "Images and files used across the public website.",
           href: "/web-studio/collections/media",
           total: null,
           editorsOnly: null,
@@ -809,10 +833,15 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
       ([args]) => args,
     );
 
+    expect(calls.length).toBeGreaterThan(0);
     expect(calls.length).toBeLessThanOrEqual(READS_PER_LOAD);
 
     for (const args of calls) {
       expect(args.req).toBe(fixture.req);
+      expect(args.user).toBe(fixture.req.user);
+      expect(args.where?.and ?? [args.where]).toContainEqual({
+        tenant: { equals: TENANT },
+      });
       expect(args.overrideAccess).toBe(false);
     }
   });
@@ -903,10 +932,15 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
       ([args]) => args,
     );
 
+    expect(calls.length).toBeGreaterThan(0);
     expect(calls.length).toBeLessThanOrEqual(READS_PER_LOAD);
 
     for (const args of calls) {
       expect(args.req).toBe(fixture.req);
+      expect(args.user).toBe(fixture.req.user);
+      expect(args.where?.and ?? [args.where]).toContainEqual({
+        tenant: { equals: TENANT },
+      });
       expect(args.overrideAccess).toBe(false);
     }
   });

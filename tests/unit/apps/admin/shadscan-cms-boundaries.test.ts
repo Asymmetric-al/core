@@ -144,7 +144,7 @@ describe("Shadscan CMS boundary evidence", () => {
   it("authenticates before reading the current draft and resolves redirect/not-found before rendering (D-18: it runs the strategies with no request, as the layout does, F2)", () => {
     const source = sourceAt(previewPath);
     const authenticate = callTo(source, "executeAuthStrategies");
-    const read = callTo(source, "payload.findByID");
+    const read = callTo(source, "actorPreviewPage");
     expect(authenticate.parent.kind).toBe(ts.SyntaxKind.AwaitExpression);
     expect(read.parent.kind).toBe(ts.SyntaxKind.AwaitExpression);
     const unauthenticated = guardFor(source, "!auth.user");
@@ -159,13 +159,21 @@ describe("Shadscan CMS boundary evidence", () => {
       "encodeURIComponent",
     );
 
-    expect(fields(source, read.arguments[0])).toMatchObject({
-      collection: "collection",
+    expect(read.arguments.map((argument) => argument.getText(source))).toEqual([
+      "authedReq",
+      "id",
+    ]);
+
+    const port = sourceAt("apps/admin/src/cms/ports/actor-port.ts");
+    const draft = callTo(port, "req.payload.findByID");
+
+    expect(fields(port, draft.arguments[0])).toMatchObject({
+      collection: '"pages"',
       id: "id",
       draft: "true",
       overrideAccess: "false",
-      req: "authedReq",
-      user: "auth.user",
+      req: "req",
+      user: "req.user",
     });
 
     const authenticatedRequest = nodesMatching(

@@ -181,7 +181,7 @@ async function verifyPayloadSeed() {
     await Promise.all([
       import(requireFromAdmin.resolve("payload")),
       import("../../apps/admin/payload.config.ts"),
-      import("../../apps/admin/src/cms/ports/service-port.ts"),
+      import("../../apps/admin/src/cms/ports/fixture-port.ts"),
     ]);
 
   const payload = await getPayload({ config, importMap: {} });

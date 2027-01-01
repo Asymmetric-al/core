@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 
 import { isDonorAccountZoneSet } from "@asym/auth/donor-account-zone";
+import type { MailAddress } from "@asym/auth/login-mailbox";
 
 import { signInAccountKey } from "./sign-in-answers";
 import type { ProtectedSurface } from "../identity/protected-links";
 import type { SignInLimitKey } from "../identity/sign-in-limits";
 
-export const mailboxOf = (email: string): string =>
+export const mailboxOf = (email: MailAddress): string =>
   signInAccountKey(email.normalize("NFKC"));
 
-function mailboxAt(place: string, email: string): string {
+function mailboxAt(place: string, email: MailAddress): string {
   return createHash("sha256")
     .update(`${place}|${mailboxOf(email)}`, "utf-8")
     .digest("hex");
@@ -20,7 +21,7 @@ const visitorAt = (tenantId: string, visitor: string) =>
 
 export const mailboxKey = (
   addressTenantId: string | null,
-  email: string,
+  email: MailAddress,
 ): string =>
   addressTenantId === null
     ? mailboxOf(email)
@@ -28,7 +29,7 @@ export const mailboxKey = (
 
 export function issuanceLimitKeys(
   addressTenantId: string | null,
-  email: string,
+  email: MailAddress,
   visitor: string,
 ): [account: string, visitor: string] {
   return [
@@ -39,7 +40,7 @@ export function issuanceLimitKeys(
 
 export const signInMailKeys = (
   tenantId: string,
-  email: string,
+  email: MailAddress,
   visitor: string,
 ): [account: string, visitor: string] => [
   mailboxKey(tenantId, email),
@@ -48,7 +49,7 @@ export const signInMailKeys = (
 
 export function passwordLimitKey(
   addressTenantId: string | null,
-  email: string,
+  email: MailAddress,
   visitor: string,
 ): SignInLimitKey {
   const [account, address] = issuanceLimitKeys(addressTenantId, email, visitor);
@@ -56,7 +57,7 @@ export function passwordLimitKey(
   return { account, address };
 }
 
-export const codeAccountKey = (tenantId: string, email: string): string =>
+export const codeAccountKey = (tenantId: string, email: MailAddress): string =>
   mailboxAt(`code|${tenantId}`, email);
 
 export const codeLimitKey = (
@@ -68,13 +69,13 @@ export const codeLimitKey = (
 export function issuanceLeaseKey(
   surface: ProtectedSurface,
   tenantId: string,
-  email: string,
+  email: MailAddress,
 ): string {
   return surface === "donor_account" && isDonorAccountZoneSet()
     ? mailboxAt(tenantId, email)
     : mailboxOf(email);
 }
 
-export function addressMailLeaseKey(email: string): string {
+export function addressMailLeaseKey(email: MailAddress): string {
   return mailboxAt("account_address", email);
 }

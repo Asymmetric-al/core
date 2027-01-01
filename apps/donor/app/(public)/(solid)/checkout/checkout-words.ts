@@ -93,6 +93,8 @@ export const CHECKOUT_WORDS = {
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
   stillConfirming:
     "We're still confirming your payment. Please don't pay again. Check again in a few minutes, or check your card or bank statement.",
+  unmatchedPayment:
+    "We can't match your earlier payment to a gift on this page, so we can't tell you whether it was received. Please don't pay again until you've checked your card or bank statement, or asked the ministry you gave to.",
   monthly: "Give monthly",
   scheduleChanged:
     "The start date has changed. Review the new monthly gift dates, then choose Give to continue.",
@@ -634,14 +636,54 @@ export function intakeRefusalWords(
   return CHECKOUT_WORDS.notStarted;
 }
 
+const PROVIDER_STATUSES = [
+  "requires_payment_method",
+  "requires_confirmation",
+  "requires_action",
+  "requires_capture",
+  "processing",
+  "succeeded",
+  "canceled",
+] as const;
+
+export type PaymentStatus = (typeof PROVIDER_STATUSES)[number] | "unknown";
+
+export const paymentStatusOf = (status: string): PaymentStatus =>
+  PROVIDER_STATUSES.find((known) => known === status) ?? "unknown";
+
+export function paymentPhase(
+  status: PaymentStatus,
+): "open" | "canceled" | "may_be_paid" {
+  switch (status) {
+    case "requires_payment_method":
+    case "requires_confirmation":
+    case "requires_action": {
+      return "open";
+    }
+
+    case "canceled": {
+      return "canceled";
+    }
+
+    case "requires_capture":
+    case "processing":
+    case "succeeded":
+    case "unknown": {
+      return "may_be_paid";
+    }
+
+    default: {
+      return status satisfies never;
+    }
+  }
+}
+
 export type HeldPayment = {
   id?: string;
-  status: string;
-  amount?: number;
+  status: PaymentStatus;
+  amountCents?: number | null;
   last_payment_error?: { code?: string; type?: string } | null;
 };
-
-export const FINAL_STATES = new Set(["succeeded", "processing"]);
 
 const UNPAID_AND_UNAVAILABLE = new Map<string, string>([
   [CHECKOUT_WORDS.paymentCancelled, CHECKOUT_WORDS.paymentCancelledUnavailable],
@@ -673,8 +715,12 @@ export function confirmationWords(result: PaymentResult, replayed = false) {
 export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   const { status } = payment;
 
-  if (FINAL_STATES.has(status)) {
+  if (status === "succeeded" || status === "processing") {
     return { tone: "info", text: CHECKOUT_WORDS.pending };
+  }
+
+  if (paymentPhase(status) === "may_be_paid") {
+    return { tone: "error", text: CHECKOUT_WORDS.stillConfirming };
   }
 
   if (status === "canceled") {

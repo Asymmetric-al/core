@@ -1,21 +1,25 @@
 import { useSyncExternalStore } from "react";
 
+import { documentCreates } from "./web-studio-document-create";
+import { openEditors, subscribeOpenEditors } from "./web-studio-open-editors";
 import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
+import type { OpenEditor } from "./web-studio-open-editors";
 import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
-/**
- * The refusal a Web Studio document asks the person about (AL-2675, council
- * C2). The document's fetch wrapper reports each refused response here; only
- * the first opens the notice, and once the person closes it no later refusal
- * opens it again, so the document asks once. Module state is the document's:
- * a reload starts it afresh.
- */
-let asked = false;
+type Refused = { readonly order: number; readonly refusal: WebStudioRefusal };
+
+type Fetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
+
+let sentCalls = 0;
+let newestAccepted = 0;
+let refusedInTab: Refused | null = null;
 let openRefusal: WebStudioRefusal | null = null;
 
-/** The refusal the document met first; it stays after the dialog closes. */
-let staleRefusal: WebStudioRefusal | null = null;
+const refusedSaves = new WeakMap<OpenEditor, Refused>();
 const listeners = new Set<() => void>();
 
 function publish() {
@@ -24,27 +28,120 @@ function publish() {
   }
 }
 
-/**
- * Opens the notice for the refusal a response's header names, if none was
- * asked before. `true` when this refusal opened it.
- */
-export function noticeWebStudioRefusal(header: string | null): boolean {
-  if (asked || !isWebStudioRefusal(header)) {
-    return false;
+function newestRefused(): Refused | null {
+  let newest =
+    refusedInTab && refusedInTab.order > newestAccepted ? refusedInTab : null;
+
+  for (const editor of openEditors()) {
+    const refused = refusedSaves.get(editor);
+
+    if (refused && (!newest || refused.order > newest.order)) {
+      newest = refused;
+    }
   }
 
-  asked = true;
-  openRefusal = header;
-  staleRefusal = header;
-  publish();
-
-  return true;
+  return newest;
 }
 
-/** Closes the notice for good in this document. */
-export function dismissWebStudioRefusal(): void {
+function closedRefusal(): WebStudioRefusal | null {
+  return openRefusal === null && !documentCreates.hasUnconfirmedCreate()
+    ? (newestRefused()?.refusal ?? null)
+    : null;
+}
+
+function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
+  let changes = order > newestAccepted;
+  newestAccepted = Math.max(newestAccepted, order);
+
+  for (const editor of savedBy) {
+    const refused = refusedSaves.get(editor);
+
+    if (refused && refused.order < order) {
+      refusedSaves.delete(editor);
+      changes = true;
+    }
+  }
+
+  if (changes) {
+    publish();
+  }
+}
+
+function recordRefused(
+  refused: Refused,
+  savedBy: readonly OpenEditor[],
+): boolean {
+  const isTold =
+    openRefusal !== null ||
+    documentCreates.keptOpen() ||
+    closedRefusal() !== null;
+
+  for (const editor of savedBy) {
+    refusedSaves.set(editor, refused);
+  }
+
+  if (
+    savedBy.length === 0 &&
+    (!refusedInTab || refused.order > refusedInTab.order)
+  ) {
+    refusedInTab = refused;
+  }
+
+  const isFirst = !isTold && newestRefused() === refused;
+
+  if (isFirst) {
+    openRefusal = refused.refusal;
+  }
+
+  publish();
+
+  return isFirst;
+}
+
+export function followCall({
+  fetch,
+  provesChoice,
+  savedKey,
+  isSaveAnswer,
+}: {
+  fetch: Fetch;
+  provesChoice: boolean;
+  savedKey?: string;
+  isSaveAnswer?: (response: Response) => boolean;
+}) {
+  const savedBy = savedKey === undefined ? [] : openEditors(savedKey);
+  let order = 0;
+
+  return {
+    send: async (input: RequestInfo | URL, init?: RequestInit) => {
+      sentCalls += 1;
+      const sent = sentCalls;
+      order = sent;
+      const response = await fetch(input, init);
+
+      if (isSaveAnswer?.(response)) {
+        recordAccepted(sent, savedBy);
+      } else if (response.ok && provesChoice) {
+        recordAccepted(sent);
+      }
+
+      return response;
+    },
+    accepted: () => recordAccepted(order, savedBy),
+    refused: (refusal: string | null): boolean =>
+      order > 0 &&
+      isWebStudioRefusal(refusal) &&
+      recordRefused({ order, refusal }, savedBy),
+  };
+}
+
+export function dismissWebStudioRefusal(retryCreate = false): void {
   if (openRefusal === null) {
     return;
+  }
+
+  if (retryCreate) {
+    documentCreates.keepOpen();
   }
 
   openRefusal = null;
@@ -53,8 +150,12 @@ export function dismissWebStudioRefusal(): void {
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
+  const ignoreEditors = subscribeOpenEditors(listener);
+  const ignoreCreates = documentCreates.subscribe(listener);
 
   return () => {
+    ignoreCreates();
+    ignoreEditors();
     listeners.delete(listener);
   };
 }
@@ -68,14 +169,6 @@ export function useWebStudioRefusalNotice(): WebStudioRefusal | null {
   );
 }
 
-/**
- * The refusal the document met, once its dialog is closed: the page stays
- * stale, and one notice says so until it is reloaded (council r2 CR5).
- */
 export function useWebStudioStaleRefusal(): WebStudioRefusal | null {
-  return useSyncExternalStore(
-    subscribe,
-    () => (openRefusal === null ? staleRefusal : null),
-    () => null,
-  );
+  return useSyncExternalStore(subscribe, closedRefusal, () => null);
 }

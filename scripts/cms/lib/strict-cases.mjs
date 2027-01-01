@@ -26,6 +26,7 @@ export const requiredCases = [
     "picker lookups load media options",
     "FR-88: a page typed offline",
     "FR-143: what a person types",
+    "a publisher fixes one old web address",
     "a publisher sees what happens to old links",
     "FR-88: the browser asks nothing",
     "the signed-in Reports screen",
@@ -36,6 +37,7 @@ export const requiredCases = [
     "an editor recovers one picture across lost replies",
     "a publisher qualifies an uploaded picture",
     "an editor uploads an image",
+    "moves a published page branch through the real review dialog",
   ].map((name) => ({ name, file: happyFile })),
 ];
 

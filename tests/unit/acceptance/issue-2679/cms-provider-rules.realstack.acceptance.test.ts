@@ -85,9 +85,9 @@ describe.skipIf(!ADMIN_URL)(
       mediaB = await s.media(B);
       pageB = await s.page(B, siteB.id);
       navA = await s.navigation(A, siteA.id);
-      ana = await s.person(A);
-      ben = await s.person(A);
-      eve = await s.person(B);
+      ana = { ...(await s.person(A)), selectedWebsite: siteA.id };
+      ben = { ...(await s.person(A)), selectedWebsite: siteA.id };
+      eve = { ...(await s.person(B)), selectedWebsite: siteB.id };
       anasPage = await createPage(ana, siteA, "Ana's page");
       bensPage = await createPage(ben, siteA, "Ben's page");
     }, 180_000);
@@ -99,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps one menu per purpose even for simultaneous creates and protects pages in groups", async () => {
       const site = await s.site(A);
       const page = await s.page(A, site.id);
+      const anaOnSite = { ...ana, selectedWebsite: site.id };
 
       const data = {
         site: site.id,
@@ -113,7 +114,9 @@ describe.skipIf(!ADMIN_URL)(
         ],
       };
 
-      const create = () => s.restAs(ana, "POST", `${API}/navigation`, data);
+      const create = () =>
+        s.restAs(anaOnSite, "POST", `${API}/navigation`, data);
+
       const results = await Promise.all([create(), create()]);
 
       for (const result of results) {
@@ -147,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const foreign of [anasPage, pageB.id]) {
         const change = await s.restAs(
-          ana,
+          anaOnSite,
           "PATCH",
           `${API}/navigation/${menu}`,
           {
@@ -168,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const change of [{ site: siteA.id }, { purpose: "primary" }]) {
         const result = await s.restAs(
-          ana,
+          anaOnSite,
           "PATCH",
           `${API}/navigation/${menu}`,
           change,
@@ -187,25 +190,26 @@ describe.skipIf(!ADMIN_URL)(
         id: page.id,
       });
 
-      const broken = await s.restAs(ana, "PATCH", `${API}/navigation/${menu}`, {
-        label: "Edited",
-      });
+      const broken = await s.restAs(
+        anaOnSite,
+        "PATCH",
+        `${API}/navigation/${menu}`,
+        {
+          label: "Edited",
+        },
+      );
 
       expect(broken.status).toBe(400);
       expect(JSON.stringify(broken.json)).toContain("This page was deleted.");
     });
 
     describe("filters", () => {
-      const samplePages = async (title: string) => {
-        const site = await s.site(A);
-
-        return {
-          title,
-          match: await createPage(ana, site, title),
-          sameTitle: await createPage(ana, site, title),
-          sameList: await createPage(ana, site, "Listed"),
-        };
-      };
+      const samplePages = async (title: string) => ({
+        title,
+        match: await createPage(ana, siteA, title),
+        sameTitle: await createPage(ana, siteA, title),
+        sameList: await createPage(ana, siteA, "Listed"),
+      });
 
       type SamplePages = Awaited<ReturnType<typeof samplePages>>;
 
@@ -257,7 +261,7 @@ describe.skipIf(!ADMIN_URL)(
             expect([list.status, ids(list.json)]).toEqual([200, [pages.match]]);
           }
 
-          const count = await s.restAs(
+          const count = await s.providerRestAs(
             ana,
             "GET",
             `${API}/pages/count?${filter}`,
@@ -265,7 +269,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect([count.status, count.json?.totalDocs]).toEqual([200, 1]);
 
-          const versions = await s.restAs(
+          const versions = await s.providerRestAs(
             ana,
             "GET",
             `${API}/pages/versions?depth=0&${filterFor(first, pages, { id: "parent", title: "version.title" })}`,
@@ -298,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
         async (first) => {
           const pages = await samplePages(`Changed, ${first} first`);
 
-          const changed = await s.restAs(
+          const changed = await s.providerRestAs(
             ana,
             "PATCH",
             `${API}/pages?draft=true&${filterFor(first, pages)}`,
@@ -339,7 +343,8 @@ describe.skipIf(!ADMIN_URL)(
           `pages?where[or][0][tenant][equals]=${B}&where[and][0][id][exists]=true`,
           `navigation?where[items.page.tenant][equals]=${B}`,
         ]) {
-          const list = await s.restAs(ana, "GET", `${API}/${path}`);
+          const send = path.startsWith("pages?") ? s.restAs : s.providerRestAs;
+          const list = await send(ana, "GET", `${API}/${path}`);
 
           expect([path, list.status, list.json?.totalDocs]).toEqual([
             path,
@@ -368,7 +373,10 @@ describe.skipIf(!ADMIN_URL)(
               ["pages?draft=true&", ""],
               ["pages/versions?", "version."],
             ]) {
-              const answer = await s.restAs(
+              const send =
+                list === "pages/versions?" ? s.providerRestAs : s.restAs;
+
+              const answer = await send(
                 ana,
                 "GET",
                 `${API}/${list}where[${prefix}${path}][like]=${ben.id}`,
@@ -431,6 +439,81 @@ describe.skipIf(!ADMIN_URL)(
         await expect(label(ana)).resolves.toContain(`${ana.id}@`);
       });
 
+      it("keeps the raw activity response and a reset on the selected website", async () => {
+        const tenant = randomUUID();
+        const user = await s.person(tenant);
+        const first = await s.site(tenant);
+        const second = await s.site(tenant);
+        const root = `${API}/payload-preferences`;
+        const keys = ["pinned-documents", "recently-viewed"];
+        const firstItem = randomUUID();
+        const secondItem = randomUUID();
+
+        for (const [selectedWebsite, id] of [
+          [first.id, firstItem],
+          [second.id, secondItem],
+        ] as const) {
+          for (const key of keys) {
+            const written = await s.restAs(
+              user,
+              "POST",
+              `${root}/${key}`,
+              { value: { items: [{ collectionSlug: "pages", id }] } },
+              { selectedWebsite },
+            );
+
+            expect(written.status).toBe(200);
+          }
+        }
+
+        const list = (selectedWebsite: string) =>
+          s.providerRestAs(
+            user,
+            "GET",
+            `${root}?limit=100&depth=0`,
+            undefined,
+            { selectedWebsite },
+          );
+
+        for (const [selectedWebsite, wanted, absent] of [
+          [first.id, firstItem, secondItem],
+          [second.id, secondItem, firstItem],
+        ] as const) {
+          const answer = await list(selectedWebsite);
+          expect(answer.status).toBe(200);
+          expect(answer.json?.totalDocs).toBe(2);
+          expect(JSON.stringify(answer.json)).toContain(wanted);
+          expect(JSON.stringify(answer.json)).not.toContain(absent);
+        }
+
+        const reset = await s.restAs(
+          user,
+          "DELETE",
+          `${root}?where[key][exists]=true`,
+          undefined,
+          { selectedWebsite: first.id },
+        );
+
+        expect(reset.status).toBe(200);
+        expect((await list(first.id)).json?.totalDocs).toBe(0);
+        expect((await list(second.id)).json?.totalDocs).toBe(2);
+
+        for (const key of keys) {
+          const remaining = await s.restAs(
+            user,
+            "GET",
+            `${root}/${key}`,
+            undefined,
+            { selectedWebsite: second.id },
+          );
+
+          expect(JSON.stringify(remaining.json?.value)).toContain(secondItem);
+          await s.providerRestAs(user, "DELETE", `${root}/${key}`, undefined, {
+            selectedWebsite: second.id,
+          });
+        }
+      });
+
       it("preferences belong to one person, and stored editor notes to nobody", async () => {
         const key = `rules-${randomUUID()}`;
         const own = `${API}/payload-preferences/${key}`;
@@ -438,7 +521,7 @@ describe.skipIf(!ADMIN_URL)(
         const saved = await s.restAs(ben, "POST", own, { value: { b: 1 } });
         expect(saved.status).toBe(200);
 
-        const list = await s.restAs(
+        const list = await s.providerRestAs(
           ana,
           "GET",
           `${API}/payload-preferences?where[key][equals]=${key}`,
@@ -459,9 +542,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const kept = await s.restAs(ben, "GET", own);
         expect(kept.json?.value).toEqual({ b: 1 });
-        await s.restAs(ben, "DELETE", own);
+        await s.providerRestAs(ben, "DELETE", own);
 
-        const notes = await s.restAs(ana, "GET", `${API}/payload-kv`);
+        const notes = await s.providerRestAs(ana, "GET", `${API}/payload-kv`);
         expect(notes.status).toBe(403);
       });
 
@@ -506,7 +589,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("nobody registers a first person, and there is no job to read or run", async () => {
-        const register = await s.restAs(
+        const register = await s.providerRestAs(
           ana,
           "POST",
           `${API}/principal-links/first-register`,
@@ -681,7 +764,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         await expect(core.confirm()).resolves.toMatchObject({
           status: 200,
-          json: { assetId: mediaA.id, revision: 1, state: "allowed" },
+          json: {
+            assetId: mediaA.id,
+            website: "Site 1",
+            revision: 1,
+            state: "allowed",
+          },
         });
 
         const hero = await save(heroSection);

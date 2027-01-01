@@ -260,6 +260,7 @@ describe("contribution route cache invalidation", () => {
       const { response, scheduled } = await sendReceipt();
       expect(response.status).toBe(202);
       expect(actionAnswer.parse(await response.json()).result).toMatchObject({
+        reference: { kind: "receipt_request", id: DISPATCH_ID },
         auditEventId: DISPATCH_ID,
         idempotentReplay: false,
         taskIds: [],
@@ -372,6 +373,8 @@ describe("contribution route cache invalidation", () => {
 
       expect(response.status).toBe(200);
       expect(actionAnswer.parse(await response.json()).result).toMatchObject({
+        reference: { kind: "correction", id: "correction-1" },
+        auditEventId: "correction-1",
         correctionId: "correction-1",
       });
       expect(rpcMock).toHaveBeenCalledWith(

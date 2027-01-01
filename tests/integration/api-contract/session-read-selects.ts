@@ -112,7 +112,7 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
   {
     file: "packages/api/src/cms/publish/page-publication.ts",
     table: "site_release_heads",
-    match: "doc_id, status, release_id, withdrawal_cause",
+    match: "doc_id, status, path, release_id, withdrawal_cause",
     reason:
       "Web Studio lists read page release heads on the caller's session; service_role has no privilege on site_release_heads.",
   },

@@ -703,6 +703,8 @@ export const PUBLIC_ANSWERS = {
   admit_public_request_v2: "finds the published site behind a web address",
   checkout_giving_config: "the public settings of a giving form",
   list_public_organization_funds: "funds an organization offers to the public",
+  read_public_old_address: "the live page that a former address leads to",
+  read_public_page_trail: "live ancestor links of a published page",
   read_public_project_frame: "a published project page",
   read_public_site: "a published site's name and menu",
   read_public_worker_frame: "a published worker page",
