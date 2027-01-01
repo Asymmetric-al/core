@@ -1298,10 +1298,12 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
     const saving = page.waitForRequest(order);
     await page.getByRole("menuitem", { name: "Move up" }).press("Enter");
     await saving;
-    await tree.getByRole("combobox", { name: /^Website/ }).click();
-    await page.getByRole("option", { name: "Other" }).click();
+    const website = tree.getByRole("combobox", { name: /^Website/ });
+    await website.press("ArrowDown");
+    await page.getByRole("option", { name: "Other" }).press("Enter");
     const child = tree.getByRole("link", { name: "Directory child" });
     await expect(child).toBeVisible();
+    await expect(website).toBeFocused();
     pending.resolve(true);
     await tree
       .getByRole("button", { name: "Actions for Events" })

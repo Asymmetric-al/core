@@ -693,7 +693,9 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(screen.getAllByRole("link")[0]);
   });
 
-  async function reorderUnderTeam() {
+  async function reorderUnderTeam(holdRead = false) {
+    const reading = Promise.withResolvers<boolean>();
+    const secondRead = Promise.withResolvers<Response>();
     const post = Promise.withResolvers<Response>();
     const started = Promise.withResolvers<boolean>();
     let orderReads = 0;
@@ -739,6 +741,12 @@ describe("PageStructureWorkspace", () => {
       if (url.includes("/page-orders?")) {
         orderReads += 1;
 
+        if (holdRead && orderReads === 2) {
+          reading.resolve(true);
+
+          return await secondRead.promise;
+        }
+
         return Response.json({
           docs: pages.map(({ id }, position) => ({
             id,
@@ -776,6 +784,9 @@ describe("PageStructureWorkspace", () => {
     return {
       search,
       release,
+      reading: reading.promise,
+      finishRead: () =>
+        secondRead.resolve(Response.json({ docs: [], hasNextPage: false })),
       finish: async () => {
         release();
         await waitFor(() => {
@@ -811,19 +822,21 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(search);
   });
 
-  async function chooseOtherWebsite() {
-    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Website/ }), {
+  async function chooseWebsite(name = "Other") {
+    const website = screen.getByRole("combobox", { name: /^Website/ });
+    website.focus();
+    fireEvent.keyDown(website, {
       key: "ArrowDown",
       keyCode: 40,
     });
-    const option = await screen.findByRole("option", { name: "Other" });
+    const option = await screen.findByRole("option", { name });
     fireEvent.pointerDown(option, { pointerType: "mouse" });
     fireEvent.click(option);
   }
 
   it("keeps the other website's branches open when a saved order arrives late", async () => {
     const { release } = await reorderUnderTeam();
-    await chooseOtherWebsite();
+    await chooseWebsite();
     await screen.findByText("Other child");
     release();
     const actions = await openActions("Other sibling");
@@ -845,6 +858,20 @@ describe("PageStructureWorkspace", () => {
       });
     });
   }
+
+  it("keeps the website picker focused and the new branch open when switching during the second order read", async () => {
+    const pending = await reorderUnderTeam(true);
+    pending.release();
+    await pending.reading;
+    await chooseWebsite();
+    await screen.findByText("Other child");
+    pending.finishRead();
+    await waitForFocusFrames();
+    expect(screen.queryByText("Other child")).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("combobox", { name: /^Website/ }),
+    );
+  });
 
   async function renderWithPageReload(
     initialPages = PAGES,
@@ -1249,10 +1276,22 @@ describe("PageStructureWorkspace", () => {
     }
   });
 
+  it("keeps the website picker available and focused while loading the next website", async () => {
+    const pending = await renderWithPageReload();
+    await screen.findByText("Team");
+    await chooseWebsite();
+    await screen.findByText("Loading page structure…");
+    const picker = screen.getByRole("combobox", { name: /^Website/ });
+    await waitFor(() => expect(document.activeElement).toBe(picker));
+    await pending.finish([{ id: "other-page", title: "Events" }]);
+    expect(screen.getByText("Events")).toBeTruthy();
+    expect(document.activeElement).toBe(picker);
+  });
+
   it("clears a refused order when changing websites", async () => {
     const pending = await refuseReorder();
     await pending.finish();
-    await chooseOtherWebsite();
+    await chooseWebsite();
     await screen.findByText("Another page");
     expect(screen.queryByText(conflict)).toBeNull();
   });

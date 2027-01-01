@@ -78,7 +78,7 @@ import type {
   SiblingMove,
   SitePageSummary,
 } from "../shared/page-tree-model";
-import type { ComponentProps, ReactElement, RefObject } from "react";
+import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
 type StructureLinkProps = Omit<ComponentProps<"a">, "href"> & { href: string };
 
@@ -1276,12 +1276,62 @@ export function PageStructureWorkspace() {
     );
   }
 
+  function renderStructure(content: ReactNode) {
+    return (
+      <div
+        ref={structureRef}
+        role="group"
+        aria-label="Page structure"
+        tabIndex={-1}
+        className="flex flex-col gap-4"
+      >
+        {siteList.length > 1 && activeSiteId ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor={siteSelectId}
+              className="text-sm font-medium text-foreground"
+            >
+              Website
+            </label>
+            <div className="w-full max-w-64">
+              <Select
+                value={activeSiteId}
+                onValueChange={(value) => {
+                  if (value) {
+                    cancelReveal();
+                    setChosenSiteId(value);
+                    setExpanded(null);
+                    setLevelPages(new Map());
+                  }
+                }}
+              >
+                <SelectTrigger id={siteSelectId} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {siteList.map((site) => (
+                    <SelectItem key={site.id} value={site.id}>
+                      {site.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        ) : null}
+        {content}
+      </div>
+    );
+  }
+
   if (!reload.error && (sitePages.isPending || siteOrders.isPending)) {
-    return <StructureNotice loading>Loading page structure…</StructureNotice>;
+    return renderStructure(
+      <StructureNotice loading>Loading page structure…</StructureNotice>,
+    );
   }
 
   if (reload.error) {
-    return (
+    return renderStructure(
       <div key="load-error" ref={failureView}>
         <Alert variant="destructive" ref={loadErrorRef} tabIndex={-1}>
           <AlertDescription>
@@ -1300,52 +1350,12 @@ export function PageStructureWorkspace() {
             </div>
           </AlertDescription>
         </Alert>
-      </div>
+      </div>,
     );
   }
 
-  return (
-    <div
-      ref={structureRef}
-      role="group"
-      aria-label="Page structure"
-      tabIndex={-1}
-      className="flex flex-col gap-4"
-    >
-      {siteList.length > 1 && activeSiteId ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <label
-            htmlFor={siteSelectId}
-            className="text-sm font-medium text-foreground"
-          >
-            Website
-          </label>
-          <div className="w-full max-w-64">
-            <Select
-              value={activeSiteId}
-              onValueChange={(value) => {
-                if (value) {
-                  cancelReveal();
-                  setChosenSiteId(value);
-                  setExpanded(null);
-                  setLevelPages(new Map());
-                }
-              }}
-            >
-              <SelectTrigger id={siteSelectId} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {siteList.map((site) => (
-                  <SelectItem key={site.id} value={site.id}>
-                    {site.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      ) : null}
+  return renderStructure(
+    <>
       {moveNotice ? (
         <Alert
           ref={moveNoticeRef}
@@ -1454,6 +1464,6 @@ export function PageStructureWorkspace() {
           }}
         />
       ) : null}
-    </div>
+    </>,
   );
 }
