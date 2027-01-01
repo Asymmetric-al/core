@@ -436,11 +436,13 @@ function RestoreDraft({
 }
 
 function HistoryList({
+  returnTo,
   entries,
   hasMore,
   select,
   url,
 }: {
+  returnTo: string | undefined;
   entries: z.infer<typeof entry>[];
   hasMore: boolean;
   select: ((id: string) => void) | undefined;
@@ -450,6 +452,18 @@ function HistoryList({
   const announce = useStatusAnnouncer();
   const shown = useRef({ count: entries.length, hasMore });
   const total = hasMore ? "" : ` of ${entries.length}`;
+
+  useEffect(() => {
+    const target = select
+      ? returnTo
+      : window.location.hash.split("#version-")[1];
+
+    if (target && z.guid().safeParse(target).success) {
+      list.current
+        ?.querySelector<HTMLElement>(`#version-${target} :is(a, button)`)
+        ?.focus();
+    }
+  }, [returnTo, select]);
 
   useEffect(() => {
     const { count: start, hasMore: hadMore } = shown.current;
@@ -473,7 +487,7 @@ function HistoryList({
   return (
     <ol ref={list} className="grid list-none gap-2 p-0">
       {entries.map((item, index) => (
-        <li key={item.id} className="min-w-0">
+        <li key={item.id} id={`version-${item.id}`} className="min-w-0">
           <Item variant="outline" render={<div />}>
             <ItemContent>
               <SavedEntry item={item} />
@@ -508,25 +522,24 @@ function HistoryList({
   );
 }
 
-function History({
-  id,
-  version,
-  actions,
-  disabled = false,
-}: {
-  id: string;
-  version: string | undefined;
-  actions?: MenuActions;
-  disabled?: boolean;
-}) {
-  const select = actions?.select;
-  const menu = Boolean(actions);
+function useHistoryQuery(
+  id: string,
+  menu: boolean,
+  version: string | undefined,
+  enabled: boolean,
+) {
   const endpoint = menu ? "menu-history" : "page-history";
 
-  const query = useInfiniteQuery({
+  return useInfiniteQuery({
+    enabled,
     initialPageParam: "",
     queryKey: ["web-studio", endpoint, id, version, menu],
-    gcTime: 0,
+    gcTime: menu || version ? 0 : 60_000,
+    staleTime: version ? 0 : Infinity,
+    refetchOnMount: () =>
+      !menu && !version && !window.location.hash.startsWith("#version-")
+        ? "always"
+        : false,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -554,7 +567,25 @@ function History({
     },
     getNextPageParam: (last) => last.before,
   });
+}
 
+function History({
+  id,
+  version,
+  actions,
+  disabled = false,
+}: {
+  id: string;
+  version: string | undefined;
+  actions?: MenuActions;
+  disabled?: boolean;
+}) {
+  const select = actions?.select;
+  const menu = Boolean(actions);
+  const [returnTo, setReturnTo] = useState<string>();
+  const list = useHistoryQuery(id, menu, undefined, !version);
+  const comparison = useHistoryQuery(id, menu, version, Boolean(version));
+  const query = version ? comparison : list;
   const first = query.data?.pages[0];
 
   const text = usePageComparison(
@@ -599,14 +630,17 @@ function History({
             type="button"
             variant="outline"
             className="w-fit"
-            onClick={() => select()}
+            onClick={() => {
+              setReturnTo(version);
+              select();
+            }}
           >
             All versions
           </Button>
         ) : (
           <Link
             className="w-fit text-sm underline underline-offset-4"
-            href={url}
+            href={`${url}#version-${version}`}
           >
             All versions
           </Link>
@@ -668,6 +702,7 @@ function History({
       ) : null}
       {!menu && entries.length === 0 ? <p>No saved versions yet.</p> : null}
       <HistoryList
+        returnTo={returnTo}
         entries={entries}
         hasMore={query.hasNextPage}
         select={select}

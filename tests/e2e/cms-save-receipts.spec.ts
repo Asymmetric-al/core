@@ -410,6 +410,16 @@ async function exerciseEditor(
     path: test.info().outputPath("history-compare.png"),
   });
 
+  await page.getByRole("link", { name: "All versions" }).click();
+
+  const earlier = page
+    .getByRole("link", { name: /^Compare .+, entry [0-9]+ of [0-9]+$/ })
+    .last();
+
+  await expect(earlier).toBeFocused();
+  await earlier.press("Enter");
+  await expect(page).toHaveURL(`${address}/versions/${before}`);
+
   const restore = async () => {
     await page.getByRole("button", { name: "Restore as a new draft" }).click();
     await expect(page.getByRole("dialog")).toContainText(

@@ -673,6 +673,10 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     await expect(comparison).toContainText(title);
     await expect(comparison).toContainText("Our letters");
     await expect(comparison).toContainText(`${title} (/letters-${stamp})`);
+    await button(comparison, "All versions").press("Enter");
+    const earlier = history.getByRole("button", { name: /^Compare / }).first();
+    await expect(earlier).toBeFocused();
+    await earlier.press("Enter");
     await button(comparison, "Restore as a new draft").press("Enter");
     const restored = direct.waitForResponse(isMenuSave(footer));
     await button(direct, "Confirm").press("Enter");

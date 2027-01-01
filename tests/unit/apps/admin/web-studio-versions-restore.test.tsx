@@ -1710,7 +1710,37 @@ test.each([
 test.each([400, 404])(
   "refusal %i remains beside the restore action for its own version only",
   async (status) => {
-    const dialog = await openMenuVersion();
+    menuAnswers();
+    const history = network.session;
+    network.session = (path, headers) => {
+      if (!path.endsWith("/menu-history")) {
+        return history(path, headers);
+      }
+
+      const another = network.historyRequests.at(-1)?.get("version") === DOC;
+
+      const row = {
+        by: null,
+        savedAt: OLDER,
+        cause: "Saved",
+        published: false,
+        live: false,
+        current: false,
+      };
+
+      return Response.json({
+        entries: [
+          { ...row, id: VERSION, title: "Old menu" },
+          { ...row, id: DOC, title: "Winter menu" },
+        ],
+        current: { updatedAt: OPENED },
+        selected: { label: another ? "Winter menu" : "Old menu" },
+        publicationKnown: true,
+      });
+    };
+
+    await openStudioEditor({ collection: "navigation" });
+    const dialog = await chooseMenuVersion();
     network.answers.push(failed(status));
     await restoreMenu();
 
@@ -1721,11 +1751,12 @@ test.each([400, 404])(
     expect
       .soft(dialog.getByRole("alert").previousElementSibling)
       .toBe(restoreAction);
-    menuAnswers(DOC);
     fireEvent.click(dialog.getByRole("button", { name: "All versions" }));
     await pass(150);
     expect.soft(dialog.queryByRole("alert")).toBeNull();
-    fireEvent.click(dialog.getByRole("button", { name: /^Compare Old menu/ }));
+    fireEvent.click(
+      dialog.getByRole("button", { name: /^Compare Winter menu/ }),
+    );
     await pass(150);
     expect(dialog.queryByRole("alert")).toBeNull();
     expect(network.historyRequests.at(-1)?.get("version")).toBe(DOC);
@@ -2253,6 +2284,76 @@ test.each([
     fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
     await pass(100);
     expect(screen.getByRole("dialog").textContent).toContain(notice);
+  },
+);
+
+test.each(["menu", "page"])(
+  "returns to the opened entry in the loaded %s history without reading the list again",
+  async (kind) => {
+    const menu = kind === "menu";
+
+    const entry = (id: string, title: string) => ({
+      id,
+      title,
+      by: null,
+      savedAt: OLDER,
+      cause: "Saved",
+      published: false,
+      live: false,
+      current: false,
+    });
+
+    const last = entry(PERSON, "Winter");
+
+    network.session = (path) => {
+      if (!path.endsWith("-history")) {
+        return null;
+      }
+
+      const params = network.historyRequests.at(-1);
+      const version = params?.get("version");
+      const older = version || params?.get("before");
+
+      return Response.json({
+        before: older ? null : `${OLDER},${VERSION}`,
+        entries: older ? [last] : [entry(VERSION, "Spring")],
+        current: { updatedAt: OPENED },
+        selected: version ? { title: "Winter", label: "Winter" } : null,
+        publicationKnown: true,
+      });
+    };
+
+    const editor = await openStudioEditor(
+      menu ? { collection: "navigation" } : { versionView: <PageHistory /> },
+    );
+
+    if (menu) {
+      fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+      await pass(100);
+    }
+
+    const follow = async (name: RegExp) => {
+      if (menu) {
+        fireEvent.click(screen.getByRole("button", { name }));
+      } else {
+        const link = screen.getByRole("link", { name });
+        window.history.replaceState(null, "", link.getAttribute("href"));
+        await editor.pageDataArrives({ updatedAt: OPENED });
+      }
+
+      await pass(150);
+    };
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show older versions" }),
+    );
+    await pass(150);
+    await follow(/^Compare Winter/);
+    await follow(/^All versions/);
+    expect(network.historyRequests).toHaveLength(3);
+    expect(
+      screen.getByRole(menu ? "button" : "link", { name: /^Compare Winter/ }),
+    ).toBe(document.activeElement);
   },
 );
 
