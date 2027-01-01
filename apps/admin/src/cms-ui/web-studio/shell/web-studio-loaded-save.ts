@@ -175,7 +175,11 @@ export function advanceLoadedSave(
   });
 }
 
-export function takePageData(key: string, savedAt: string): void {
+export function takePageData(
+  key: string,
+  savedAt: string,
+  original: Data | null | undefined,
+): void {
   const current = readLoadedSave(key);
   const instant = readInstant(savedAt);
 
@@ -195,6 +199,7 @@ export function takePageData(key: string, savedAt: string): void {
   publish(key, {
     ...current,
     conflict: null,
+    original,
     loadedAt: savedAt,
     seen: new Set([...current.seen, instant]),
   });

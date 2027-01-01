@@ -41,7 +41,11 @@ beforeEach(() => {
 
 afterEach(closeStudio);
 
-const stale = (more?: { acknowledgedAt: string; collection?: string }) =>
+const stale = (more?: {
+  acknowledgedAt?: string;
+  collection?: string;
+  loadedAt?: string;
+}) =>
   failed(409, {
     errors: [
       {
@@ -550,6 +554,38 @@ describe("FR-88: when a retry is sent", () => {
       expect(titles()).toEqual(["One", "One"]);
       expect(fireEvent.click(previewLink())).toBe(true);
       expect(asksBeforeUnload()).toBe(true);
+    },
+  );
+
+  it.each(["while open", "on return"])(
+    "starts the comparison from the newer page accepted %s",
+    async (when) => {
+      const editor = await openStudioEditor();
+      const updatedAt = "2026-12-01T08:01:00.000Z";
+      const newer = { updatedAt, values: { title: "Colleague text" } };
+
+      if (when === "on return") {
+        await editor.leave();
+        await editor.returnTo(newer);
+      } else {
+        await editor.pageDataArrives(newer);
+      }
+
+      expect(field("title").value).toBe("Colleague text");
+      network.answers.push(stale({ loadedAt: updatedAt }));
+      await typeAndWait("My edit");
+      expect(network.saves.at(-1)?.headers.get(BASE)).toBe(updatedAt);
+
+      network.session = (path) =>
+        path.endsWith("/web-studio/page-history")
+          ? Response.json({ current: { title: "Newest draft" } })
+          : null;
+
+      fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+      await pass(100);
+      const start = screen.getByRole("heading", { name: "Started from" });
+
+      expect(start.closest("section")?.textContent).toContain("Colleague text");
     },
   );
 
