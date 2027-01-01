@@ -1169,7 +1169,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
     }
   });
 
-  test("FR-88: a page typed offline says it is not saved, asks once before the person leaves, and is saved once when the connection returns", async ({
+  test("FR-88: a page typed offline says the save is unconfirmed, asks once before the person leaves, and is saved once when the connection returns", async ({
     page,
   }) => {
     await signInToStudio(page);
@@ -1193,14 +1193,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     await page.context().setOffline(true);
     await field.fill(typed);
-    await expect(editorBadge(page)).toHaveText("Not saved");
+    await expect(editorBadge(page)).toHaveText("Save unconfirmed");
 
-    const spoken = page
-      .locator("[data-web-studio-save-announcer]")
-      .getByRole("status");
+    const spoken = page.locator('[data-ui-sdk-announcer=""]');
 
     await expect(spoken).toHaveText(
-      "Your latest changes are not saved. We'll keep trying.",
+      "We couldn’t confirm the save. Check your connection. We'll keep trying. Keep this page open.",
     );
 
     const listLink = page

@@ -21,6 +21,8 @@ import {
   writeHeaders,
 } from "./helpers/web-studio";
 
+import { observeAnnouncements } from "./helpers/web-studio-announcements";
+
 import type { Page, TestInfo } from "@playwright/test";
 
 const confirm =
@@ -283,42 +285,19 @@ async function exerciseEditor(
   if (isPage) {
     await expect(title).toBeVisible();
 
-    const announcements = await page.evaluateHandle(() => {
-      const status = document.querySelector(
-        "[data-web-studio-save-announcer] [role=status]",
-      );
-
-      if (!status) {
-        throw new Error("No announcement");
-      }
-
-      const heard: string[] = [];
-
-      const observer = new MutationObserver(() => {
-        if (status.textContent) {
-          heard.push(status.textContent);
-        }
-      });
-
-      observer.observe(status, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-      });
-
-      return heard;
-    });
+    const announcements = await page.evaluateHandle(observeAnnouncements);
 
     await loseAnswer(page, db, id, path, true, () =>
       title.fill(`Automatic ${id}`),
     );
     await expect(title).toBeFocused();
     await expect
-      .poll(() => announcements.jsonValue())
+      .poll(() => announcements.evaluate(({ messages }) => messages))
       .toEqual([
-        "Your latest changes are not saved. We'll keep trying.",
+        "We couldn’t confirm the save. Check your connection. We'll keep trying. Keep this page open.",
         "Your changes are saved.",
       ]);
+    await announcements.evaluate(({ disconnect }) => disconnect());
   }
 
   const save = page.getByRole("button", {
@@ -375,9 +354,7 @@ async function exerciseEditor(
   await expect(page).toHaveURL(address);
   await expect(title).toHaveValue(/^Receipt /);
 
-  const status = page
-    .locator("[data-web-studio-save-announcer]")
-    .getByRole("status");
+  const status = page.locator('[data-ui-sdk-announcer=""]');
 
   const restored = await stored(db, id);
   await expect(

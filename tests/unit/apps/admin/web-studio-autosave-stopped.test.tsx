@@ -105,7 +105,7 @@ function expectStopped(reason: string) {
   expect(badge).toBe("Not saved");
   expect(asksBeforeUnload()).toBe(true);
   expect(
-    document.querySelector("[data-web-studio-save-announcer]")?.textContent,
+    document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
   ).not.toContain("keep trying");
 }
 
@@ -119,7 +119,7 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
       const isOpen = draft === "no connection" || draft === "a 503";
       const sent = ["One", "Two", ...(isOpen ? ["Two"] : []), "Three"];
       expect(titles()).toEqual(["One", "Two"]);
-      expect(toasts()).not.toEqual([]);
+      expect(toasts()).toEqual([]);
       expectStopped(reason);
 
       fireEvent(window, new Event("online"));
@@ -179,7 +179,7 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
 
     network.answers.push(failed(503), saved);
     await typeUntilSaved(network, "Three");
-    expect(state().autosave[0]).toBe("Not saved");
+    expect(state().autosave[0]).toBe("Save unconfirmed");
     await pass(5200);
     expect(titles()).toEqual(["One", "Two", "Three", "Three"]);
     expect(state().autosave[0]).toBe("Saved");

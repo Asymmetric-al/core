@@ -137,7 +137,7 @@ type Submission = {
   scope: DocumentScope;
   send: (request: Request) => Promise<Response>;
   onAccepted: () => void;
-  withoutMessage: (response: Response) => Response;
+  withoutMessage: (response: Response, errors?: readonly unknown[]) => Response;
 };
 
 type PendingSave = Pick<Submission, "request" | "sentText" | "scope"> & {
@@ -222,6 +222,11 @@ function readAnswer(
       const stale =
         response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
 
+      const fieldErrors =
+        response.status === 400
+          ? fieldRefusalSchema.safeParse(answer).data?.errors
+          : undefined;
+
       const result = stale
         ? {
             ...STALE_SAVE,
@@ -229,11 +234,11 @@ function readAnswer(
           }
         : readSaveResult(
             response,
-            fieldRefusalSchema.safeParse(answer).success,
+            fieldErrors !== undefined,
             response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
           );
 
-      return { response, answer, savedAt, stale, result };
+      return { response, answer, fieldErrors, savedAt, stale, result };
     },
   );
 }
@@ -267,6 +272,11 @@ export function sendDocumentSave(
   const { owner, requests } = readLoadedSave(key) ?? {};
   const sentForm = request.method === "PATCH" ? readForm(key) : null;
 
+  const announced =
+    sentForm &&
+    sentText !== null &&
+    (key.startsWith("pages/") || key.startsWith("navigation/"));
+
   if (
     autosave &&
     sentText !== null &&
@@ -299,7 +309,7 @@ export function sendDocumentSave(
       settle({ ...MISSED_SESSION, isUnknown });
     }
 
-    return failedAnswer(autosave ? null : SESSION_ENDED_MESSAGE);
+    return failedAnswer(autosave || announced ? null : SESSION_ENDED_MESSAGE);
   };
 
   const sending = afterPendingSave(key, async () => {
@@ -424,13 +434,21 @@ export function sendDocumentSave(
         refuseLoadedSave(key, stale);
       }
 
-      settle(result);
+      settle(
+        announced && !autosave ? { ...result, announceSuccess: true } : result,
+      );
 
       if (!read) {
-        return failedAnswer(autosave ? null : CONNECTION_FAILED_MESSAGE);
+        return failedAnswer(
+          autosave || announced ? null : CONNECTION_FAILED_MESSAGE,
+        );
       }
 
       const { answer, response } = read;
+
+      if (announced && !response.ok) {
+        return withoutMessage(response, read.fieldErrors);
+      }
 
       if (autosave && (stale || result.outcome.kind === "retrying")) {
         return withoutMessage(response);

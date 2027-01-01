@@ -1,23 +1,30 @@
 "use client";
 
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useDocumentInfo } from "@payloadcms/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useDocumentInfo, useFormModified } from "@payloadcms/ui";
+import { useLayoutEffect, useRef } from "react";
 
-import { loadedSaveKey } from "../../../shell/web-studio-loaded-save";
+import {
+  useWebStudioRefusalNotice,
+  useWebStudioStaleRefusal,
+} from "../../../shell/web-studio-refusal-notice";
+import { useFrontEditor } from "./document-save-button";
+import {
+  loadedSaveKey,
+  useStaleDocument,
+} from "../../../shell/web-studio-loaded-save";
 import { askForRetry } from "../../../shell/web-studio-save-status";
-import { describeStoppedSave, SAVE_PAUSED_MESSAGE } from "./editor-state";
+import {
+  describeStoppedSave,
+  retryMessage,
+  SAVE_PAUSED_MESSAGE,
+} from "./editor-state";
 
+import type { AnnounceStatus } from "@asym/ui/components/primitives/status-announcer";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
 import type { FocusEvent } from "react";
-
-const SPOKEN: Record<SaveStatus["spoken"], string> = {
-  failing: "Your latest changes are not saved. We'll keep trying.",
-  nothing: "",
-  recovered: "Your changes are saved.",
-  stopped: "",
-};
 
 const SPOKEN_WHILE_PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
@@ -73,22 +80,56 @@ function PausedSaveNotice({
   );
 }
 
-function MenuSaveFailure({ invalid }: { invalid: boolean }) {
-  const [ready, setReady] = useState(false);
+function SaveFeedback({
+  announce,
+  message,
+  recovered,
+}: {
+  announce: AnnounceStatus;
+  message: string | null;
+  recovered: boolean;
+}) {
+  const modified = useFormModified();
+  const speech = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const afterFormUpdates = window.setTimeout(() => setReady(true), 500);
+  useLayoutEffect(
+    () => () => {
+      speech.current?.abort();
+      speech.current = null;
+    },
+    [],
+  );
 
-    return () => window.clearTimeout(afterFormUpdates);
-  }, []);
+  useLayoutEffect(() => {
+    if (!message || (recovered && modified)) {
+      return;
+    }
 
-  if (!ready) {
-    return null;
+    speech.current ??= new AbortController();
+    const current = speech.current;
+    announce(message, current.signal);
+
+    if (recovered) {
+      return () => {
+        current.abort();
+        speech.current = null;
+      };
+    }
+  }, [announce, message, modified, recovered]);
+
+  return null;
+}
+
+function failingMessage(status: SaveStatus, menu: boolean, paused: boolean) {
+  if (paused || status.outcome.kind === "invalid") {
+    return menu
+      ? "Fix the marked fields and save the menu again."
+      : SPOKEN_WHILE_PAUSED;
   }
 
-  return invalid
-    ? "Fix the marked fields and save the menu again."
-    : "We couldn’t confirm your changes. Check your connection and save the menu again.";
+  return status.outcome.kind === "retrying"
+    ? retryMessage(status.outcome.cause, menu ? "menu" : "page")
+    : null;
 }
 
 export function DocumentSaveAnnouncer({
@@ -100,44 +141,51 @@ export function DocumentSaveAnnouncer({
 }) {
   const { collectionSlug, id } = useDocumentInfo();
   const documentId = String(id ?? "");
-  const outcome = status?.outcome;
-  const spoken = status?.spoken ?? "nothing";
+  const announce = useStatusAnnouncer();
+  const active = useFrontEditor();
+  const refusal = useWebStudioRefusalNotice();
+  const closed = useWebStudioStaleRefusal();
+  const stale = useStaleDocument();
 
-  const autosaveFailure = isPaused ? SPOKEN_WHILE_PAUSED : SPOKEN.failing;
+  if (!active || refusal || closed || stale || !status) {
+    return null;
+  }
 
-  const failing =
-    collectionSlug === "navigation" ? (
-      <MenuSaveFailure invalid={outcome?.kind === "invalid"} />
-    ) : (
-      autosaveFailure
+  const { outcome, spoken } = status;
+
+  if (outcome.kind === "paused" && documentId) {
+    return (
+      <PausedSaveNotice
+        isTrying={status.inFlight.size > 0}
+        onTryAgain={() => askForRetry(loadedSaveKey("pages", documentId))}
+      />
     );
+  }
 
-  const alert =
-    outcome &&
-    (outcome.kind === "ended" || outcome.kind === "stopped") &&
-    !outcome.noticed
-      ? describeStoppedSave({ saveOutcome: outcome })
-      : null;
+  if (outcome.kind === "ended" || outcome.kind === "stopped") {
+    return outcome.noticed ? null : (
+      <p className="sr-only" role="alert" data-web-studio-save-announcer="">
+        Your latest changes are not saved.{" "}
+        {describeStoppedSave({ saveOutcome: outcome })}
+      </p>
+    );
+  }
+
+  if (spoken === "nothing") {
+    return null;
+  }
+
+  const recovered = spoken === "recovered";
 
   return (
-    <>
-      {status?.outcome.kind === "paused" && documentId ? (
-        <PausedSaveNotice
-          isTrying={status.inFlight.size > 0}
-          onTryAgain={() => askForRetry(loadedSaveKey("pages", documentId))}
-        />
-      ) : null}
-      <div data-web-studio-save-announcer="" className="sr-only">
-        <div role="status" aria-live="polite" aria-atomic="true">
-          <p>
-            {spoken === "failing" ? failing : SPOKEN[spoken]}
-            <br />
-          </p>
-        </div>
-        {alert ? (
-          <p role="alert">Your latest changes are not saved. {alert}</p>
-        ) : null}
-      </div>
-    </>
+    <SaveFeedback
+      announce={announce}
+      recovered={recovered}
+      message={
+        recovered
+          ? "Your changes are saved."
+          : failingMessage(status, collectionSlug === "navigation", isPaused)
+      }
+    />
   );
 }

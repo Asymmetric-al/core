@@ -3,6 +3,8 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
+import { shownAlerts } from "../../helpers/shown-alerts";
 import {
   asksBeforeUnload,
   closeStudio,
@@ -12,6 +14,8 @@ import {
   failed,
   held,
   openStudioEditor,
+  PageLink,
+  payloadForm,
   OPENED,
   pass,
   saved,
@@ -25,7 +29,12 @@ import {
 const KEEP = "Copy anything you want to keep, then reload.";
 const MAYBE_SAVED = "An earlier save may have gone through";
 const MINUTES = 60_000;
-const FAILING = "Your latest changes are not saved. We'll keep trying.";
+
+const FAILING =
+  "We couldn’t confirm the save. The server is busy. We'll keep trying. Keep this page open.";
+
+const CONNECTION =
+  "We couldn’t confirm the save. Check your connection. We'll keep trying. Keep this page open.";
 
 const PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
@@ -48,7 +57,7 @@ const stale = failed(409, {
   ],
 });
 
-const invalid = failed(400, {
+const fieldError = {
   errors: [
     {
       name: "ValidationError",
@@ -56,7 +65,9 @@ const invalid = failed(400, {
       data: { errors: [{ message: "Too long.", path: "title" }] },
     },
   ],
-});
+};
+
+const invalid = failed(400, fieldError);
 
 beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0.5);
@@ -66,7 +77,11 @@ beforeEach(() => {
 afterEach(closeStudio);
 
 const titles = () => savedTitles(network);
-const typeAndWait = (title: string) => typeUntilSaved(network, title);
+
+async function typeAndWait(title: string) {
+  await typeUntilSaved(network, title);
+  await pass(150);
+}
 
 async function goOnline() {
   fireEvent(window, new Event("online"));
@@ -74,9 +89,7 @@ async function goOnline() {
 }
 
 function statusRegion() {
-  const regions = document.querySelectorAll(
-    "[data-web-studio-save-announcer] [role=status]",
-  );
+  const regions = document.querySelectorAll('[data-ui-sdk-announcer=""]');
 
   expect(regions).toHaveLength(1);
 
@@ -84,7 +97,7 @@ function statusRegion() {
 }
 
 describe("FR-88: an autosave that fails is shown", () => {
-  it("says Not saved after a failed autosave that follows a good one, never Saved", async () => {
+  it("says Save unconfirmed after a failed autosave that follows a good one, never Saved", async () => {
     await openStudioEditor();
     await typeAndWait("One");
     expect(state()).toMatchObject({ badge: "Autosaved draft" });
@@ -93,11 +106,8 @@ describe("FR-88: an autosave that fails is shown", () => {
     network.answers.push(failed(503));
     await typeAndWait("Two");
 
-    expect(state().autosave.slice(0, 2)).toEqual([
-      "Not saved",
-      "The server didn't respond. We'll keep trying. Keep this page open.",
-    ]);
-    expect(state().badge).toBe("Not saved");
+    expect(state().autosave.slice(0, 2)).toEqual(["Save unconfirmed", FAILING]);
+    expect(state().badge).toBe("Save unconfirmed");
   });
 
   it.each([
@@ -109,12 +119,8 @@ describe("FR-88: an autosave that fails is shown", () => {
     await typeAndWait("One");
 
     expect(state()).toMatchObject({
-      autosave: [
-        "Not saved",
-        "No connection. We'll keep trying. Keep this page open.",
-        "Try now",
-      ],
-      badge: "Not saved",
+      autosave: ["Save unconfirmed", CONNECTION, "Try now"],
+      badge: "Save unconfirmed",
     });
   });
 
@@ -124,7 +130,9 @@ describe("FR-88: an autosave that fails is shown", () => {
       await openStudioEditor();
       network.answers.push(failed(status));
       await typeAndWait("One");
-      expect(state()).toMatchObject({ badge: "Not saved" });
+      expect(state()).toMatchObject({
+        badge: status >= 500 ? "Save unconfirmed" : "Not saved",
+      });
 
       await pass(5100);
       expect(titles()).toEqual(["One", "One"]);
@@ -132,6 +140,14 @@ describe("FR-88: an autosave that fails is shown", () => {
       expect(state().autosave[0]).toBe("Saved");
     },
   );
+
+  it("does not turn a 503 into a field error even when the body mentions a field", async () => {
+    await openStudioEditor();
+    network.answers.push(failed(503, fieldError));
+    await typeAndWait("One");
+    expect(payloadForm().getField("title")?.valid).not.toBe(false);
+    expect(statusRegion()?.textContent).toBe(FAILING);
+  });
 
   it("says Paused while the server refuses a field, and does not repeat that text", async () => {
     await openStudioEditor();
@@ -144,6 +160,7 @@ describe("FR-88: an autosave that fails is shown", () => {
       badge: "Needs fixes",
     });
     expect(network.saves).toHaveLength(1);
+    expect(payloadForm().getField("title")?.errorMessage).toBe("Too long.");
 
     await typeAndWait("Short");
     expect(state().autosave[0]).toBe("Saved");
@@ -166,7 +183,7 @@ describe("FR-88: an autosave that fails is shown", () => {
     ]);
   });
 
-  it("raises no toast for a failed autosave, and a plain one for a failed Save Draft", async () => {
+  it("uses the same feedback for a failed autosave and a failed Save Draft", async () => {
     await openStudioEditor();
     network.answers.push(disconnected, failed(500));
     await typeAndWait("One");
@@ -182,10 +199,9 @@ describe("FR-88: an autosave that fails is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     await pass(500);
     await pass(500);
-    expect(toasts()).toEqual([
-      "Couldn't save. Check your connection and try again.",
-    ]);
-    expect(state().badge).toBe("Not saved");
+    expect(toasts()).toEqual([]);
+    expect(statusRegion()?.textContent).toBe(CONNECTION);
+    expect(state().badge).toBe("Save unconfirmed");
   });
 });
 
@@ -267,10 +283,10 @@ describe("FR-88: a save whose answer was lost", () => {
     await pass(5100);
 
     expect(state().autosave[1]).toContain(MAYBE_SAVED);
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain(MAYBE_SAVED);
-    expect(alert.textContent).toContain(KEEP);
-    expect(alert.textContent).not.toContain("saved somewhere else");
+    const alert = shownAlerts()[0];
+    expect(alert?.textContent).toContain(MAYBE_SAVED);
+    expect(alert?.textContent).toContain(KEEP);
+    expect(alert?.textContent).not.toContain("saved somewhere else");
   });
 
   it("keeps the ordinary words when no answer was lost", async () => {
@@ -281,9 +297,7 @@ describe("FR-88: a save whose answer was lost", () => {
     await typeAndWait("Two");
 
     expect(state().autosave[1]).not.toContain(MAYBE_SAVED);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "saved somewhere else",
-    );
+    expect(shownAlerts()[0]?.textContent).toContain("saved somewhere else");
   });
 });
 
@@ -299,59 +313,166 @@ describe("FR-88: what a screen reader hears", () => {
     );
   });
 
-  it("asks the editor to save the menu again, without promising automatic retries", async () => {
+  it.each([
+    ["navigation", "label", "Save"],
+    ["pages", "title", "Save Draft"],
+  ] as const)(
+    "confirms one explicit save of %s and clears it on the next edit",
+    async (collection, field, label) => {
+      await openStudioEditor({ collection });
+      type(field, "Edited");
+      const heard = observeAnnouncements();
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      await pass(1000);
+      await pass(150);
+      heard.disconnect();
+      expect(network.saves).toHaveLength(1);
+      expect(heard.messages).toEqual(["Your changes are saved."]);
+      type(field, "Edited again");
+      expect(statusRegion()?.textContent).toBe("");
+    },
+  );
+
+  it.each(["shortcut", "submit"])(
+    "a menu %s also uses only the shared save message",
+    async (how) => {
+      await openStudioEditor({ collection: "navigation" });
+      type("label", "Footer");
+      const field = screen.getByRole("textbox", { name: /^Label/ });
+      field.focus();
+      network.answers.push(failed(503));
+      const heard = observeAnnouncements();
+
+      if (how === "submit") {
+        const form = field.closest("form");
+
+        if (!form) {
+          throw new Error("Missing editor form");
+        }
+
+        fireEvent.submit(form);
+      } else {
+        fireEvent.keyDown(field, { key: "s", code: "KeyS", ctrlKey: true });
+        fireEvent.keyUp(field, { key: "s", code: "KeyS" });
+      }
+
+      await pass(1500);
+      heard.disconnect();
+      expect(network.saves).toHaveLength(1);
+      expect(heard.messages).toEqual([
+        "We couldn’t confirm the save. The server is busy. Save the menu again in a moment.",
+      ]);
+      expect(document.activeElement).toBe(field);
+    },
+  );
+
+  it.each([200, 3000])(
+    "speaks one menu failure and one recovery across a %i ms retry, including Payload",
+    async (delay) => {
+      await openStudioEditor({ collection: "navigation" });
+      type("label", "Offline menu");
+      const save = screen.getByRole("button", { name: "Save" });
+      network.answers.push(disconnected, saved);
+      const heard = observeAnnouncements();
+      fireEvent.click(save);
+      await pass(delay);
+      fireEvent.click(save);
+      await pass(3000);
+      heard.disconnect();
+      expect(network.saves).toHaveLength(2);
+      expect(heard.messages).toEqual([
+        "We couldn’t confirm the save. Check your connection and save the menu again.",
+        "Your changes are saved.",
+      ]);
+      expect(toasts()).toEqual([]);
+      expect(statusRegion()?.textContent).toBe("Your changes are saved.");
+      type("label", "Editing again");
+      expect(statusRegion()?.textContent).toBe("");
+    },
+  );
+
+  it("cancels menu advice when a website refusal arrives before it can be read", async () => {
     await openStudioEditor({ collection: "navigation" });
-    type("label", "Offline menu");
+    type("label", "Footer");
     const save = screen.getByRole("button", { name: "Save" });
-    network.answers.push(disconnected, saved);
-    fireEvent.click(save);
-    await pass(1000);
-    const region = statusRegion();
-    expect(region?.getAttribute("aria-live")).toBe("polite");
-    expect(region?.textContent).toBe(
-      "We couldn’t confirm your changes. Check your connection and save the menu again.",
+
+    network.answers.push(
+      disconnected,
+      failed(409, undefined, { "x-asym-web-studio-refusal": "site_mismatch" }),
     );
+
+    const heard = observeAnnouncements();
     fireEvent.click(save);
-    await pass(1000);
-    expect(region?.textContent).toBe("Your changes are saved.");
+    await pass(40);
+    fireEvent.click(save);
+    await pass(2000);
+    heard.disconnect();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep form open" }));
+    await pass(100);
+    expect(heard.messages).toEqual([
+      expect.stringContaining("a website that isn't open now"),
+    ]);
+    expect(toasts()).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a dropped success reply",
+      (request: Parameters<typeof saved>[0]) => {
+        saved(request);
+
+        return disconnected(request);
+      },
+      CONNECTION,
+    ],
+    ["a 503", failed(503), FAILING],
+  ] as const)(
+    "speaks only what is known after %s",
+    async (_case, answer, message) => {
+      await openStudioEditor();
+      network.answers.push(answer);
+      const heard = observeAnnouncements();
+      await typeAndWait("Keep me");
+      await pass(1000);
+      heard.disconnect();
+      expect(heard.messages).toEqual([message]);
+      expect(state().badge).toBe("Save unconfirmed");
+    },
+  );
+
+  it("does not speak a background page failure in a drawer", async () => {
+    await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
+    network.answers.push(disconnected);
+    type("title", "Behind");
+    fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+    await pass(500);
+    const heard = observeAnnouncements();
+    await pass(3000);
+    heard.disconnect();
+    expect(network.saves).toHaveLength(1);
+    expect(heard.messages).toEqual([]);
   });
 
   it("speaks once on failure and once on recovery, and is silent for each retry and each ordinary save", async () => {
     await openStudioEditor();
-    const region = statusRegion();
-    expect(region?.getAttribute("aria-live")).toBe("polite");
-    const spoken: string[] = [];
-
-    const observer = new MutationObserver(() => {
-      spoken.push(region?.textContent ?? "");
-    });
-
-    observer.observe(document.body, {
-      characterData: true,
-      childList: true,
-      subtree: true,
-    });
-
-    const heard = () =>
-      spoken.filter((text, index) => text !== "" && text !== spoken[index - 1]);
-
-    expect(region?.textContent).toBe("");
+    const observer = observeAnnouncements();
     await typeAndWait("One");
-    expect(heard()).toEqual([]);
+    expect(observer.messages).toEqual([]);
 
     network.otherwise = failed(503);
     await typeAndWait("Two");
     await pass(2 * MINUTES);
     expect(network.saves.length).toBeGreaterThan(5);
-    expect(heard()).toEqual([FAILING]);
+    expect(observer.messages).toEqual([FAILING]);
 
     network.otherwise = saved;
     await pass(2 * MINUTES);
     await typeAndWait("Three");
     await typeAndWait("Four");
-    expect(heard()).toEqual([FAILING, "Your changes are saved."]);
+    expect(observer.messages).toEqual([FAILING, "Your changes are saved."]);
     observer.disconnect();
-    expect(statusRegion()).toBe(region);
+    expect(statusRegion()?.textContent).toBe("");
   });
 
   it.each([
@@ -404,6 +525,7 @@ describe("FR-88: what a screen reader hears", () => {
 
     next.release(saved);
     await pass(300);
+    await pass(150);
     expect(state().autosave[0]).toBe("Saved");
     expect(statusRegion()?.textContent).toBe("Your changes are saved.");
   });
@@ -436,7 +558,7 @@ describe("FR-88: what a screen reader hears", () => {
     network.answers.push(answer);
     await typeAndWait("One");
 
-    const alerts = screen.getAllByRole("alert");
+    const alerts = shownAlerts();
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.textContent).toMatch(/reload/i);
     expect(statusRegion()?.textContent).toBe("");

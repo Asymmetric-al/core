@@ -15,7 +15,15 @@ import {
 } from "./helpers/web-studio";
 import { waitForEditableField } from "./helpers/auth-mail";
 
-import type { Page, Locator, CDPSession, Dialog } from "@playwright/test";
+import { observeAnnouncements } from "./helpers/web-studio-announcements";
+
+import type {
+  Page,
+  Locator,
+  CDPSession,
+  Dialog,
+  Request,
+} from "@playwright/test";
 
 const KINDS = {
   page: {
@@ -102,18 +110,63 @@ async function newDocument(page: Page, kind: Kind) {
 const target =
   /\/web-studio\/collections\/(pages|navigation|forms)\/[\da-f-]{36}$/;
 
-async function firstSave(page: Page, kind: Kind, fail: boolean) {
+async function firstSave(
+  page: Page,
+  kind: Kind,
+  load: "slow" | "failed" | "stalled",
+) {
   const slug = await newDocument(page, kind);
   const release = Promise.withResolvers<boolean>();
+  const creates: string[] = [];
+
+  const countCreates = (request: Request) => {
+    const { pathname } = new URL(request.url());
+
+    if (
+      request.method() === "POST" &&
+      /\/web-studio\/api\/(pages|forms|navigation|web-studio\/create-from-template)\/?$/.test(
+        pathname,
+      )
+    ) {
+      creates.push(pathname);
+    }
+  };
+
+  page.on("request", countCreates);
+
+  if (load === "slow" && (kind === "menu" || kind === "form")) {
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+
+      Storage.prototype.setItem = function setItem(key, value) {
+        if (
+          this === sessionStorage &&
+          (key === "payload-pending-success-toast" ||
+            key === "web-studio:open-created")
+        ) {
+          throw new DOMException("Storage is full", "QuotaExceededError");
+        }
+
+        set.call(this, key, value);
+      };
+    });
+  }
+
   let opening = false;
   let dropped = false;
   const routeToEditor = (url: URL) => target.test(url.pathname);
 
   await page.route(routeToEditor, async (route) => {
+    if (load === "stalled" && route.request().isNavigationRequest()) {
+      await route.continue();
+
+      return;
+    }
+
     opening = true;
     await release.promise;
 
-    if (fail && !dropped) {
+    if (load === "failed" && !dropped) {
       dropped = true;
       await route.abort("failed");
 
@@ -134,6 +187,22 @@ async function firstSave(page: Page, kind: Kind, fail: boolean) {
     await page.keyboard.press("End");
     await page.keyboard.type(" continued");
     await expect(prior).toHaveValue(slug);
+    const open = page.getByRole("link", { name: "Open saved draft" });
+    await expect(open).toBeVisible();
+    await expect(open).toHaveAttribute("href", target);
+    await page.keyboard.press("Control+s");
+    await page.keyboard.press("Meta+s");
+    await prior.evaluate((input) => input.closest("form")?.requestSubmit());
+
+    if (load === "stalled") {
+      await page.clock.install();
+      await page.clock.fastForward(90_000);
+      await expect(prior).toHaveValue(slug);
+      await open.click();
+      await page.waitForURL(routeToEditor);
+    }
+
+    expect(creates).toHaveLength(1);
   } finally {
     release.resolve(true);
   }
@@ -142,7 +211,9 @@ async function firstSave(page: Page, kind: Kind, fail: boolean) {
   await expect(name).toHaveValue(slug);
   await expect(name).toBeFocused();
   await expect(name).toBeEditable();
-  expect(dropped).toBe(fail);
+  expect(dropped).toBe(load === "failed");
+  page.off("request", countCreates);
+  expect(creates).toHaveLength(1);
   await page.unroute(routeToEditor);
 
   return z.guid().parse(new URL(page.url()).pathname.split("/").at(-1));
@@ -206,8 +277,8 @@ async function stay(
 
 const failureMessage = (kind: Kind) =>
   kind === "menu"
-    ? "We couldn’t confirm your changes. Check your connection and save the menu again."
-    : "Your latest changes are not saved. We'll keep trying.";
+    ? "We couldn’t confirm the save. Check your connection and save the menu again."
+    : "We couldn’t confirm the save. Check your connection. We'll keep trying. Keep this page open.";
 
 async function offlineEdit(page: Page, kind: Kind, cdp: CDPSession) {
   const menu = kind === "menu";
@@ -231,6 +302,7 @@ async function offlineEdit(page: Page, kind: Kind, cdp: CDPSession) {
   );
 
   await field.fill(value);
+  const heard = await page.evaluateHandle(observeAnnouncements);
 
   if (menu) {
     await field.press("ControlOrMeta+s");
@@ -240,15 +312,15 @@ async function offlineEdit(page: Page, kind: Kind, cdp: CDPSession) {
   expect(failed.failure()?.errorText).toContain("INTERNET_DISCONNECTED");
   await expect(
     page.locator("header h1 + span").filter({ visible: true }),
-  ).toHaveText("Not saved");
+  ).toHaveText("Save unconfirmed");
   await expect(field).toBeFocused();
-  await expect(
-    page.locator("[data-web-studio-save-announcer]").getByRole("status"),
-  ).toHaveText(failureMessage(kind));
+  await expect(page.locator('[data-ui-sdk-announcer=""]')).toHaveText(
+    failureMessage(kind),
+  );
   await stay(page, cdp, "reload", field, value);
   await stay(page, cdp, "close", field, value);
 
-  return { field, value };
+  return { field, value, heard };
 }
 
 async function recover(page: Page, kind: Kind, db: Client, id: string) {
@@ -259,12 +331,42 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   const path = `/web-studio/api/${kind === "menu" ? "navigation" : "pages"}/${id}`;
   const matches = (url: URL) => url.pathname === path;
 
+  const status = page.locator('[data-ui-sdk-announcer=""]');
+
+  if (kind === "menu") {
+    await page.route(
+      matches,
+      (route) => route.fulfill({ status: 503, json: { errors: [] } }),
+      { times: 1 },
+    );
+    await name.fill("Busy server");
+    const busy = await page.evaluateHandle(observeAnnouncements);
+    await name.press("ControlOrMeta+s");
+
+    const message =
+      "We couldn’t confirm the save. The server is busy. Save the menu again in a moment.";
+
+    await expect(status).toHaveText(message);
+    await name.press("ControlOrMeta+s");
+    await expect(status).toHaveText("Your changes are saved.");
+    expect(await busy.evaluate(({ messages }) => messages)).toEqual([
+      message,
+      "Your changes are saved.",
+    ]);
+    await busy.evaluate(({ disconnect }) => disconnect());
+  }
+
   const slow = page.waitForResponse(
     (reply) =>
       matches(new URL(reply.url())) && reply.request().method() === "PATCH",
   );
 
   await name.fill("Slow connection");
+
+  if (kind === "menu") {
+    await expect(status).toBeEmpty();
+  }
+
   await name.press("ControlOrMeta+s");
   const saved = await slow;
   expect(saved.status()).toBe(200);
@@ -274,31 +376,8 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   ).not.toHaveText("Saving");
   const before = await receipts(db, id);
 
-  const status = page
-    .locator("[data-web-studio-save-announcer]")
-    .getByRole("status");
-
+  const { field, value, heard } = await offlineEdit(page, kind, cdp);
   await expect(status).toHaveAttribute("aria-live", "polite");
-
-  const heard = await status.evaluateHandle((region) => {
-    const messages: string[] = [];
-
-    const observer = new MutationObserver(() => {
-      if (region.textContent) {
-        messages.push(region.textContent);
-      }
-    });
-
-    observer.observe(region, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
-
-    return messages;
-  });
-
-  const { field, value } = await offlineEdit(page, kind, cdp);
   expect(await receipts(db, id)).toBe(before);
   const commands: { body: Buffer | null; key: string }[] = [];
   const counts: number[] = [];
@@ -333,7 +412,7 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   await expect.poll(() => commands.length, { timeout: 25_000 }).toBe(1);
   await expect(
     page.locator("header h1 + span").filter({ visible: true }),
-  ).toHaveText("Not saved");
+  ).toHaveText("Save unconfirmed");
   await expect(field).toBeFocused();
   await stay(page, cdp, "close", field, value);
 
@@ -344,18 +423,23 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   await expect.poll(() => commands.length, { timeout: 30_000 }).toBe(2);
   await expect(
     page.locator("header h1 + span").filter({ visible: true }),
-  ).not.toHaveText("Not saved");
+  ).not.toHaveText("Save unconfirmed");
   await expect(field).toBeFocused();
   expect(commands[0]).toEqual(commands[1]);
   expect(counts).toEqual([before + 1, before + 1]);
   await expect
-    .poll(() => heard.jsonValue())
+    .poll(() => heard.evaluate(({ messages }) => messages))
     .toEqual([failureMessage(kind), "Your changes are saved."]);
 
+  await heard.evaluate(({ disconnect }) => disconnect());
   await page.unroute(matches);
   await cdp.detach();
   await page.reload();
   await expect(field).toHaveValue(value);
+  await expect(
+    page.locator('form[data-form-ready="true"]').filter({ has: name }),
+  ).toBeVisible();
+  await expect(name).toBeEditable();
   await expect(name).not.toBeFocused();
   expect(await receipts(db, id)).toBe(before + 1);
   const closing = page.waitForEvent("close");
@@ -364,11 +448,11 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
 }
 
 for (const kind of ["page", "menu", "form", "template"] as const) {
-  for (const fail of [false, true]) {
-    const journey = !fail && (kind === "page" || kind === "menu");
+  for (const load of ["slow", "failed", "stalled"] as const) {
+    const journey = load === "slow" && (kind === "page" || kind === "menu");
     const check = journey ? recover : async () => undefined;
 
-    test(`@cms first save of a ${kind} with a ${fail ? "failed" : "slow"} editor load${journey ? ", offline work and a lost answer" : ""}`, async ({
+    test(`@cms first save of a ${kind} with a ${load} editor load${journey ? ", offline work and a lost answer" : ""}`, async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -376,7 +460,7 @@ for (const kind of ["page", "menu", "form", "template"] as const) {
       await db.connect();
 
       try {
-        const id = await firstSave(page, kind, fail);
+        const id = await firstSave(page, kind, load);
 
         try {
           expect(await receipts(db, id)).toBe(1);

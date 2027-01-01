@@ -74,6 +74,7 @@ import {
   DocumentPreviewLinks,
   DocumentPreviewMenu,
 } from "./document-preview-links";
+import { DocumentSaveButton } from "./document-save-button";
 import { DocumentSaveAnnouncer } from "./document-save-announcer";
 import { NativeDocumentSubtitle } from "./document-subtitle";
 import { DocumentTypedText, useDocumentFields } from "./document-typed-text";
@@ -880,7 +881,7 @@ function NativeDocumentStateSummary({
               </dd>
             ) : null}
             {item.id === "autosave" &&
-            item.label === "Not saved" &&
+            (item.label === "Not saved" || item.label === "Save unconfirmed") &&
             onRetrySave ? (
               <dd className="pt-1">
                 <Button
@@ -1484,6 +1485,20 @@ function NativeCollectionEditor({
             >
               <DefaultEditView
                 {...props}
+                SaveButton={
+                  id && collectionSlug === "navigation" ? (
+                    <DocumentSaveButton />
+                  ) : (
+                    props.SaveButton
+                  )
+                }
+                SaveDraftButton={
+                  id && collectionSlug === "pages" ? (
+                    <DocumentSaveButton />
+                  ) : (
+                    props.SaveDraftButton
+                  )
+                }
                 BeforeDocumentControls={
                   <NativeDocumentFormBridge
                     documentTextRef={documentTextRef}

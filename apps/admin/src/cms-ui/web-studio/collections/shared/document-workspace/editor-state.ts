@@ -9,6 +9,7 @@ import {
 } from "../page-publication-badge";
 
 import type {
+  SaveFailureCause,
   SaveOutcome,
   SaveStopReason,
 } from "../../../shell/web-studio-save-status";
@@ -414,6 +415,24 @@ export function needsFixes({
 export const SAVE_PAUSED_MESSAGE =
   "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
 
+export function retryMessage(
+  cause: SaveFailureCause,
+  editor: "page" | "menu" | "manual",
+) {
+  if (editor === "page") {
+    const reason =
+      cause === "connection" ? "Check your connection." : "The server is busy.";
+
+    return `We couldn’t confirm the save. ${reason} We'll keep trying. Keep this page open.`;
+  }
+
+  const subject = editor === "menu" ? " the menu" : "";
+
+  return cause === "connection"
+    ? `We couldn’t confirm the save. Check your connection and save${subject} again.`
+    : `We couldn’t confirm the save. The server is busy. Save${subject} again in a moment.`;
+}
+
 function describeFailingSave(input: SaveStateInput): string | null {
   if (needsFixes(input)) {
     return null;
@@ -427,15 +446,10 @@ function describeFailingSave(input: SaveStateInput): string | null {
     return null;
   }
 
-  if (input.saveOutcome.cause === "connection") {
-    return input.hasDrafts
-      ? "No connection. We'll keep trying. Keep this page open."
-      : "Your changes are not saved. Check your connection, then save again.";
-  }
-
-  return input.hasDrafts
-    ? "The server didn't respond. We'll keep trying. Keep this page open."
-    : "Your changes are not saved. The server didn't respond. Save again in a moment.";
+  return retryMessage(
+    input.saveOutcome.cause,
+    input.hasDrafts ? "page" : "manual",
+  );
 }
 
 function resolveAutosaveState(
@@ -458,7 +472,11 @@ function resolveAutosaveState(
   const failing = describeFailingSave(input);
 
   if (failing) {
-    return { description: failing, label: "Not saved", tone: "danger" };
+    return {
+      description: failing,
+      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Not saved",
+      tone: "danger",
+    };
   }
 
   if (needsFixes(input)) {
@@ -594,7 +612,11 @@ export function resolveNativeDocumentPrimaryState(
   const failing = describeFailingSave(input);
 
   if (failing) {
-    return { description: failing, label: "Not saved", tone: "danger" };
+    return {
+      description: failing,
+      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Not saved",
+      tone: "danger",
+    };
   }
 
   if (input.backgroundProcessing) {

@@ -365,7 +365,7 @@ describe("FR-88: when a retry is sent", () => {
       await openStudioEditor();
       network.answers.push(() => new Response(reply));
       await typeAndWait("One");
-      expect(state().badge).toBe("Not saved");
+      expect(state().badge).toBe("Save unconfirmed");
       expect(asksBeforeUnload()).toBe(true);
       await pass(5500);
       expect(titles()).toEqual(["One", "One"]);
@@ -771,7 +771,7 @@ describe("FR-88: when a retry is sent", () => {
     await pass(29_000);
     expect(state().autosave[0]).toBe("Saving");
     await pass(1500);
-    expect(state().autosave[0]).toBe("Not saved");
+    expect(state().autosave[0]).toBe("Save unconfirmed");
     await pass(5100);
     expect(titles()).toEqual(["One", "One"]);
     expect(state().autosave[0]).toBe("Saved");
@@ -791,7 +791,7 @@ describe("FR-88: when a retry is sent", () => {
     await pass(5600);
     expect(network.saves).toHaveLength(2);
     await pass(30_500);
-    expect(state().badge).toBe("Not saved");
+    expect(state().badge).toBe("Save unconfirmed");
     await pass(10_500);
     expect(state().autosave[0]).toBe("Saved");
     expect(new Set(titles())).toEqual(new Set(["One"]));
@@ -834,7 +834,7 @@ describe("FR-88: when a retry is sent", () => {
     expect(fireEvent.click(link)).toBe(true);
   });
 
-  it("does not retry a menu, which has no autosave, and says it is not saved", async () => {
+  it("does not retry a menu, which has no autosave, and says the save is unconfirmed", async () => {
     await openStudioEditor({ collection: "navigation" });
     network.answers.push(failed(503));
     type("label", "Main menu");
@@ -843,11 +843,11 @@ describe("FR-88: when a retry is sent", () => {
     await pass(10 * MINUTES);
 
     expect(network.saves).toHaveLength(1);
-    expect(state()).toMatchObject({ badge: "Not saved" });
+    expect(state()).toMatchObject({ badge: "Save unconfirmed" });
     expect(state().autosave[0]).toBe("Off");
   });
 
-  it("keeps saying that a menu is not saved, however often Save fails", async () => {
+  it("keeps saying that a menu save is unconfirmed, however often Save fails", async () => {
     await openStudioEditor({ collection: "navigation" });
     network.otherwise = failed(503);
     type("label", "Main menu");
@@ -857,7 +857,7 @@ describe("FR-88: when a retry is sent", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await pass(1000);
       expect(network.saves).toHaveLength(tries);
-      expect(state().badge).toBe("Not saved");
+      expect(state().badge).toBe("Save unconfirmed");
     }
   });
 });

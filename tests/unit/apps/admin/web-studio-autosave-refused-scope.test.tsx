@@ -55,7 +55,7 @@ test("stops for good when the page belongs to another organization, and neither 
   expect(description).toContain("Copy anything you want to keep, then reload.");
   expect(asksBeforeUnload()).toBe(true);
   expect(
-    document.querySelectorAll("[data-web-studio-save-announcer] [role=alert]"),
+    document.querySelectorAll("[data-web-studio-save-announcer][role=alert]"),
   ).toHaveLength(0);
 
   expect(screen.getByRole("alertdialog")).toBeTruthy();

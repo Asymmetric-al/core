@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 
-import { SESSION_ENDED_MESSAGE } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-save";
 import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 import {
   LOST_ANSWER_MESSAGE,
@@ -398,11 +397,11 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
   });
 
   it.each([
-    ["an autosave", false, []],
-    ["a Save Draft", true, [SESSION_ENDED_MESSAGE]],
+    ["an autosave", false],
+    ["a Save Draft", true],
   ])(
-    "shows an error message at the end of the session only for a save the person asked for: %s",
-    async (_name, isAsked, shown) => {
+    "leaves the session warning to the cover when the session ends during %s",
+    async (_name, isAsked) => {
       await open();
       network.answers.push(() => {
         endSession();
@@ -420,7 +419,8 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
 
       await pass(500);
       expect(titles()).toEqual(["Met the end"]);
-      expect(toasts()).toEqual(shown);
+      expect(toasts()).toEqual([]);
+      await expectCovered("Met the end");
 
       await comeBack();
       expect(field("title").value).toBe("Met the end");

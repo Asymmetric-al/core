@@ -37,6 +37,7 @@ export type SaveOutcome =
 
 export type SaveResult = {
   readonly acknowledged?: boolean;
+  readonly announceSuccess?: boolean;
   readonly isUnknown: boolean;
   readonly outcome: SaveOutcome;
   readonly retryAfterMs: number;
@@ -166,7 +167,9 @@ export const fieldRefusalSchema = z
     errors: z.array(
       z.object({
         data: z
-          .object({ errors: z.array(z.object({ path: z.string().min(1) })) })
+          .object({
+            errors: z.array(z.looseObject({ path: z.string().min(1) })),
+          })
           .nullable()
           .catch(null),
       }),
@@ -286,7 +289,9 @@ function spokenAfter(
   spoken: SaveStatus["spoken"],
 ): SaveStatus["spoken"] {
   if (kind === "saved") {
-    return spoken === "nothing" ? "nothing" : "recovered";
+    return spoken === "failing" || spoken === "stopped"
+      ? "recovered"
+      : "nothing";
   }
 
   return SPOKEN_AFTER[kind] ?? spoken;
@@ -295,7 +300,13 @@ function spokenAfter(
 function decide(
   current: SaveStatus,
   attempt: number,
-  { acknowledged, isUnknown, outcome: answered, retryAfterMs }: SaveResult,
+  {
+    acknowledged,
+    announceSuccess,
+    isUnknown,
+    outcome: answered,
+    retryAfterMs,
+  }: SaveResult,
   canPause: boolean,
 ): SaveStatus {
   const staysStopped =
@@ -324,7 +335,10 @@ function decide(
       (isUnknown || current.isOutcomeUnknown),
     outcome,
     retry,
-    spoken: spokenAfter(outcome, current.spoken),
+    spoken:
+      announceSuccess && outcome.kind === "saved"
+        ? "recovered"
+        : spokenAfter(outcome, current.spoken),
   };
 }
 
