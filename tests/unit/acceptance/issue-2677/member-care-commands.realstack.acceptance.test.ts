@@ -1356,7 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("member_care_directory_rows uses LEFT JOIN, preserves deterministic order and total_count, supports detail lookup outside limit, and returns 0 rows on unauthorized or bad scope (D-18, AL-2678 WP5 rest part B: a worker with no profile is named by its Party's display name)", () =>
+    it("member_care_directory_rows uses LEFT JOIN, preserves deterministic order and total_count, supports detail lookup outside limit, and returns 0 rows on unauthorized or bad scope (D-18, AL-2678 WP5 rest part B: a worker with no profile is named by its Party's display name; AL-2687 WP14: tenant_guard may run it, for the overview reader that records the read)", () =>
       tx(async () => {
         const meta = await db.query(
           `select p.proowner::regrole::text as owner, p.prosecdef, p.provolatile::text as vol, p.proconfig,
@@ -1373,7 +1373,7 @@ describe.skipIf(!ADMIN_URL)(
             prosecdef: true,
             vol: "s",
             proconfig: ['search_path=""'],
-            grantees: ["authenticated"],
+            grantees: ["authenticated", "tenant_guard"],
           },
         ]);
 

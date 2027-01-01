@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "D-18, AL-2687 (20270357366878): the sealed care entry points and the two care readers write who was shown whose care record through one invoker that only the guard may execute.",
+    "D-18, AL-2687 (20270357366879): the two care readers run as tenant_guard and answer the directory rows in the call that records the read, so the guard may execute public.member_care_directory_rows(uuid,uuid,integer)."
+  ],
+  "entries": [
+    "public.member_care_directory_rows(uuid,uuid,integer) EXECUTE",
+    "tenant_guard.record_care_reads(tenant_guard.command_context,uuid[],text) EXECUTE"
+  ]
+}

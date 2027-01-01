@@ -66,6 +66,7 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
+import { removeSensitiveReads } from "../../../fixtures/sensitive-reads";
 
 vi.hoisted(() => {
   const key = process.env.MEMBER_CARE_IT_ANON_KEY;
@@ -465,6 +466,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
     afterAll(async () => {
       vi.unstubAllEnvs();
+      await removeSensitiveReads(
+        db,
+        [...actors.values()].map(({ userId }) => userId),
+      );
 
       for (const table of [
         "private.sealed_care_log",

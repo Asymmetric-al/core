@@ -11,7 +11,7 @@ import { withOperation } from "../../shared/with-operation";
 const personnelIdSchema = z.guid();
 
 export const GET = withOperation<{ params: Promise<{ id: string }> }>(
-  async ({ auth, request, sessionClient }, context) => {
+  async ({ request, sessionClient }, context) => {
     const resolved = context ? await context.params : undefined;
     const id = personnelIdSchema.safeParse(resolved?.id);
 
@@ -39,15 +39,9 @@ export const GET = withOperation<{ params: Promise<{ id: string }> }>(
 
       const detail = await readMemberCareProfile(
         sessionClient,
-        auth.tenantId,
         id.data,
-        auth.userId,
         page.data,
       );
-
-      if (!detail) {
-        return NextResponse.json({ error: "Not found" }, { status: 404 });
-      }
 
       return NextResponse.json(detail);
     } catch (error) {

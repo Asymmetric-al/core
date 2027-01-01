@@ -12,7 +12,7 @@ participants may read.
 | Routes              | `apps/admin/app/(app)/care` (`/care`, `/care/directory`, `/care/directory/[id]`, `/care/cases/[id]`, `/care/intakes/[id]`, `/care/settings`)                                              |
 | UI, hooks, types    | `apps/admin/features/mission-control/care/` (`components/`, `hooks/use-care.ts`, `member-care.*.ts`)                                                                                      |
 | API routes          | `apps/admin/app/api/admin/member-care/{activity,attention,dashboard,directory,goals,private-notes,requirements,thread,sealed-cases,case-files,emergency-access,intakes,receiving}`        |
-| Reads               | `packages/api/src/reads/member-care.ts` (cached; directory capped at `MEMBER_CARE_DIRECTORY_LIMIT`, 250)                                                                                  |
+| Reads               | `packages/api/src/reads/member-care.ts` (each read is recorded in the database; directory capped at 250)                                                                                  |
 | Commands and access | `packages/api/src/admin/member-care/` (`mutations.ts`, `private-notes.ts`, `route-helpers.ts`, `sealed-cases.ts`, `sealed-case.ts`, `emergency-access.ts`, `intakes.ts`, `case-files.ts`) |
 
 ## Rules that apply here

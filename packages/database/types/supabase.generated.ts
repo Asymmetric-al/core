@@ -26881,6 +26881,19 @@ export type Database = {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
+      read_member_care_overview: {
+        Args: { p_dashboard: boolean | null };
+        Returns: Json;
+      };
+      read_member_care_profile: {
+        Args: {
+          p_before?: string | null;
+          p_before_id?: string | null;
+          p_personnel_id: string | null;
+          p_section?: string | null;
+        };
+        Returns: Json;
+      };
       read_member_invitation_dispatch: {
         Args: {
           p_dispatch_id: string | null;
