@@ -51,6 +51,7 @@ describe.skipIf(!ADMIN_URL)("AL-1141 the migrations", () => {
 
   it("go back one at a time and forward again, and each step has the exact catalog it had before", async () => {
     await inTx(db, async () => {
+      await db.query("SET LOCAL search_path = ''");
       const seen = [await stateOf(db)];
 
       for (const name of undoing(FILES)) {

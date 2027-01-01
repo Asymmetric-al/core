@@ -140,7 +140,10 @@ async function transport(
         .tuple([
           z.object({
             id: z.string(),
-            name: z.literal("email/inbound-email.process.requested"),
+            name: z.enum([
+              "email/inbound-email.process.requested",
+              "workflows/chunk.requested",
+            ]),
             data: z.object({ tenantId: z.literal(TENANT_A) }),
           }),
         ])
@@ -1386,4 +1389,187 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       ),
     );
   });
+});
+
+describe("AL-1806 the answers of a saved Support route", () => {
+  const MAIL_REQUEST_ID = "77777777-7777-4777-8777-777777777771";
+  const JOB_REQUEST_ID = "77777777-7777-4777-8777-777777777772";
+
+  const nothing = {
+    route_id: null,
+    primary_request: null,
+    resumed_requests: [],
+    resumed_pending_reviews: 0,
+    continuation_request: null,
+  };
+
+  const saved = {
+    ...nothing,
+    status: "saved",
+    route_id: ROUTE_ID,
+    primary_request: {
+      id: MAIL_REQUEST_ID,
+      tenant_id: TENANT_A,
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      subject_id: ROW_ID,
+      idempotency_key: `inbound-email-route-resume/${ROW_ID}/route-${ROUTE_ID}/review-${BATCH_ID}`,
+      status: "pending",
+      context: { resumedByRouteId: ROUTE_ID },
+    },
+  };
+
+  const job = {
+    id: JOB_REQUEST_ID,
+    tenant_id: TENANT_A,
+    product_area: "email",
+    workflow_name: "workflows/chunk.requested",
+    subject_type: "support_route_resume",
+    subject_id: ROUTE_ID,
+    idempotency_key: `workflow-chunk/support_route_resume/${ROUTE_ID}/1/1`,
+    status: "pending",
+    context: { planRevision: 1, chunk: 1, actorId: USER_A },
+  };
+
+  const sent = () =>
+    dispatchWorkflowEventMock.mock.calls.map(([event]) => event.dedupeId);
+
+  const saveRoute = () =>
+    saveInboundRoute(
+      supportRequest("http://localhost/api/admin/support/inbound/routes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          inboundEmailRowId: ROW_ID,
+          inboxId: "inbox-1",
+          scope: "recipient",
+          matchValue: "help@example.org",
+        }),
+      }),
+    );
+
+  const changeRoute = () =>
+    patchInboundRoute(
+      supportRequest(
+        `http://localhost/api/admin/support/inbound/routes/${ROUTE_ID}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ inboxId: "inbox-2" }),
+        },
+      ),
+      { params: Promise.resolve({ routeId: ROUTE_ID }) },
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    {
+      answer: { status: "conflict", route_id: ROUTE_ID },
+      body: {
+        status: "conflict",
+        routeId: ROUTE_ID,
+        error:
+          "Another inbox already gets this mail, so nothing was saved. A tenant administrator can change that.",
+      },
+    },
+    {
+      answer: { status: "conflict" },
+      body: {
+        status: "conflict",
+        error:
+          "Another inbox already gets this mail, so nothing was saved. A tenant administrator can change that.",
+      },
+    },
+    {
+      answer: { status: "reserved" },
+      body: {
+        status: "reserved",
+        error:
+          "A Support email setup already uses this address, so nothing was saved. A tenant administrator can change that setup.",
+      },
+    },
+    {
+      answer: { status: "not_waiting" },
+      body: {
+        status: "not_waiting",
+        error:
+          "This email is not waiting for a route, so nothing was saved. Reload to see where it is.",
+      },
+    },
+  ])("answers $body and sends nothing", async ({ answer, body }) => {
+    const requestId: unknown = expect.any(String);
+
+    sessionRpcMock.mockResolvedValueOnce({
+      data: { ...nothing, ...answer },
+      error: null,
+    });
+
+    const response = await saveRoute();
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ ...body, requestId });
+    expect(sent()).toEqual([]);
+  });
+
+  it("sends the job for the emails that still wait, and says that more follow", async () => {
+    sessionRpcMock.mockResolvedValueOnce({
+      data: { ...saved, continuation_request: job },
+      error: null,
+    });
+
+    const response = await saveRoute();
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      status: "saved",
+      routeId: ROUTE_ID,
+      dispatch: "dispatched",
+      resumedPendingReviews: 0,
+      morePendingReviews: true,
+    });
+    expect(sent()).toEqual([
+      `email/inbound-email.process.requested:${MAIL_REQUEST_ID}`,
+      `workflows/chunk.requested:${JOB_REQUEST_ID}`,
+    ]);
+  });
+
+  it.each([
+    {
+      code: "23505",
+      message: "support_route_conflict",
+      status: 409,
+      error:
+        "Another route or inbox already gets this mail, so nothing was changed.",
+    },
+    {
+      code: "55000",
+      message: "support_address_reserved",
+      status: 409,
+      error:
+        "A Support email setup already uses this address, so nothing was changed.",
+    },
+    {
+      code: "22023",
+      message: "support_inbox_has_no_address",
+      status: 400,
+      error: "Invalid route update.",
+    },
+  ])(
+    "tells an administrator why a route can't change: $message",
+    async ({ code, message, status, error }) => {
+      sessionRpcMock.mockResolvedValueOnce({
+        data: null,
+        error: { code, message },
+      });
+
+      const response = await changeRoute();
+
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toMatchObject({ error });
+    },
+  );
 });

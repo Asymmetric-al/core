@@ -8,14 +8,24 @@ import {
   toTestSendBlockingErrorCode,
   validateResendApiKey,
 } from "@asym/email";
+import { readReceivingAccount, readReceivingDomain } from "@asym/email/resend";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { decryptResendApiKey } from "./crypto";
+import { decryptResendApiKey, fingerprintOf } from "./crypto";
 import { deliverFrozenMail } from "./frozen-mail";
 import type { FrozenMailDependencies, FrozenMailRecord } from "./frozen-mail";
 import { isFrozenMailOn } from "./frozen-mail-switch";
 import { suppressionAudit } from "./gateway-core";
+import { dispatchInboundMessage } from "./inbound-delivery";
+import { KEY_READS_MAIL } from "./receiving/administrator";
+import { receivingIngressOperations } from "./receiving/ingress";
+import type { ReceivingIngress } from "./receiving/ingress";
+import { receivingOperations } from "./receiving/operations";
+import type { ReceivingOperations } from "./receiving/operations";
+import { storedReceivingSecretsOf } from "./receiving/stored-secrets";
+import type { ReplyCheckRecord } from "./reply-check-parts";
+import { replyCheckServer } from "./reply-check-server";
 import type { ResendTestSendAnswer } from "./resend-answers";
 import { parseTenantEmailSettingsRow } from "./settings-store";
 import type { TenantEmailSettingsRow } from "./settings-store";
@@ -28,7 +38,10 @@ import type {
   MailSender,
   MailSubmission,
 } from "./gateway-core";
-import type { StoredTenantEmailKeys } from "./key-rotation";
+import type {
+  StoredReceivingSecrets,
+  StoredTenantEmailKeys,
+} from "./key-rotation";
 import type { ResendValidationSnapshot } from "@asym/email/types";
 
 type HubClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
@@ -96,6 +109,21 @@ export async function deliverFrozenMailNow(
   const client = hubClient();
 
   await deliverFrozenMail(client, record, frozenMailDependencies(client));
+}
+
+const replyChecks = replyCheckServer({
+  client: hubClient,
+  readSender: readSystemTenantSender,
+});
+
+export const openReplyCheckLetters = replyChecks.openLetters;
+
+export const tryReplyMailboxCode = replyChecks.tryCode;
+
+export async function deliverReplyCheck(
+  record: ReplyCheckRecord,
+): Promise<void> {
+  await deliverFrozenMailNow(record);
 }
 
 export const storedTenantEmailKeys: StoredTenantEmailKeys = {
@@ -226,6 +254,13 @@ export async function deliverAuthorizedTestSend(
     throw new ApiHttpError(403, NOT_ADMINISTRATOR, undefined, "42501");
   }
 
+  if (
+    input.apiKey !== undefined &&
+    (await receivingMail.isReceivingKey(input, input.apiKey))
+  ) {
+    return refusal({ success: false, error: KEY_READS_MAIL }, 422);
+  }
+
   const client = hubClient();
 
   const stored = await readTestSender(
@@ -234,11 +269,11 @@ export async function deliverAuthorizedTestSend(
     input.actorUserId,
   );
 
+  const storedKey =
+    input.apiKey === undefined ? stored?.resend_api_key_encrypted : null;
+
   const apiKey =
-    input.apiKey ??
-    (stored?.resend_api_key_encrypted
-      ? decryptResendApiKey(stored.resend_api_key_encrypted)
-      : null);
+    input.apiKey ?? (storedKey ? decryptResendApiKey(storedKey) : null);
 
   if (!apiKey) {
     throw new ApiHttpError(400, input.refusals.apiKey);
@@ -307,7 +342,9 @@ export async function deliverAuthorizedTestSend(
     toEmail: input.toEmail,
     sender,
     keyPrefix: input.keyPrefix,
-    metadata: composed.metadata,
+    metadata: storedKey
+      ? { ...composed.metadata, connection_key: fingerprintOf(storedKey) }
+      : composed.metadata,
     templateId: input.templateId ?? null,
     templateVersionId: input.templateVersionId ?? null,
     content: composed.content,
@@ -387,3 +424,18 @@ export async function recordVerifiedProviderFacts(
 
   return row;
 }
+
+export const receivingMail: ReceivingOperations = receivingOperations({
+  client: hubClient,
+  readDomain: readReceivingDomain,
+  readAccount: readReceivingAccount,
+  readSender: readSystemTenantSender,
+});
+
+export const storedReceivingSecrets: StoredReceivingSecrets =
+  storedReceivingSecretsOf(hubClient);
+
+export const receivingIngress: ReceivingIngress = receivingIngressOperations({
+  client: hubClient,
+  handOver: dispatchInboundMessage,
+});

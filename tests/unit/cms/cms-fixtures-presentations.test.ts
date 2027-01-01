@@ -15,6 +15,58 @@ const SITE_2 = "fb579386-29aa-f665-03e5-84adfaaff133";
 const NOT_A_SITE = "0b0f4a52-38b4-4c55-a1d2-2b2a3e9f0c11";
 
 describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites", () => {
+  it("keeps the strict journey's menu separate from the default site's main menu", async () => {
+    const { seedScopeDocuments } =
+      await import("../../../scripts/cms/lib/cms-fixtures.mjs");
+
+    const { CMS_SCOPE } =
+      await import("../../../scripts/cms/lib/local-data.mjs");
+
+    const sites = Object.values(CMS_SCOPE.sites);
+    const menus: unknown[] = [];
+
+    await seedScopeDocuments({
+      async find({
+        collection,
+        where,
+      }: {
+        collection: string;
+        where: { id?: { equals: string } };
+      }) {
+        const site = sites.find((item) => item.mediaId === where.id?.equals);
+
+        return {
+          docs:
+            collection === "media" && site
+              ? [{ id: site.mediaId, tenant: site.tenantId }]
+              : [],
+        };
+      },
+      async create({
+        collection,
+        data,
+      }: {
+        collection: string;
+        data: { site: string };
+      }) {
+        if (collection === "navigation") {
+          menus.push(data);
+        }
+
+        return { id: data.site, ...data };
+      },
+    });
+
+    expect(menus).toMatchObject(
+      sites.map(({ siteId, marker }) => ({
+        label: marker,
+        site: siteId,
+        purpose: "footer",
+        items: [{ label: marker, page: siteId }],
+      })),
+    );
+  });
+
   it("makes each Site's presentation through the one CMS step, reading the Site from the Sites the fixture read from Core", async () => {
     h.ensure.mockImplementation(async (_payload, { siteId }) => ({
       id: siteId,

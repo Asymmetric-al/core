@@ -178,8 +178,8 @@ export async function runReencryption(input: {
 const EMAIL_SOURCE = "../../packages/api/src/email";
 
 type KeyRotationModule = {
-  reencryptStoredTenantEmailKeys: (
-    store: unknown,
+  reencryptStoredSecrets: (
+    load: () => Promise<object>,
     options: { write: boolean },
   ) => Promise<ReencryptionReport>;
 };
@@ -187,8 +187,8 @@ type KeyRotationModule = {
 function isKeyRotationModule(value: unknown): value is KeyRotationModule {
   return (
     isObject(value) &&
-    "reencryptStoredTenantEmailKeys" in value &&
-    typeof value.reencryptStoredTenantEmailKeys === "function"
+    "reencryptStoredSecrets" in value &&
+    typeof value.reencryptStoredSecrets === "function"
   );
 }
 
@@ -201,14 +201,18 @@ async function reencrypt(options: {
     throw new Error("key-rotation.ts does not export the re-encryption.");
   }
 
-  return await rotation.reencryptStoredTenantEmailKeys(async () => {
-    const settings: unknown = await import(`${EMAIL_SOURCE}/sender-secrets.ts`);
+  return await rotation.reencryptStoredSecrets(async () => {
+    const stores: unknown = await import(`${EMAIL_SOURCE}/sender-secrets.ts`);
 
-    if (!isObject(settings) || !("storedTenantEmailKeys" in settings)) {
-      throw new Error("sender-secrets.ts does not export the key store.");
+    if (
+      !isObject(stores) ||
+      !("storedTenantEmailKeys" in stores) ||
+      !("storedReceivingSecrets" in stores)
+    ) {
+      throw new Error("sender-secrets.ts does not export the stored secrets.");
     }
 
-    return settings.storedTenantEmailKeys;
+    return stores;
   }, options);
 }
 

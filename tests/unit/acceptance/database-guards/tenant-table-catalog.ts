@@ -38,6 +38,10 @@ const outside = new Map([
     "private.import_mapped_edits tenant_guard",
     "The view reads the edits with the guard's own rights, so their row policies apply.",
   ],
+  [
+    "private.mail_receiving_sources tenant_guard",
+    "The guard reads which mail servers of Resend the release has tested. It names no organization.",
+  ],
 ]);
 
 const exceptions = new Map([

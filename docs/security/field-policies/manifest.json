@@ -11024,6 +11024,17 @@
         "public": "---",
         "export": "---"
       },
+      "menu_purpose": {
+        "type": "text",
+        "nullable": false,
+        "default": "'primary'::text",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "path": {
         "type": "text",
         "nullable": true,
@@ -21394,7 +21405,7 @@
     "donor_merge_candidates": "Staff review queue of possible duplicate donors with match signals. Staff-only read; naming one donor to another would disclose a person.",
     "donor_merge_redirects": "The duplicate search follows redirects to preserve rejections after a merge. Only the tenant guard can use the new read policy. Signed-in users have no grant.",
     "email_events": "Signed delivery events from the email provider; one definer function writes them, no signed-in grant.",
-    "email_inbound_messages": "Received support mail as parsed, with addresses, body and routing state. Staff-only read in the Support Hub.",
+    "email_inbound_messages": "Received support mail as parsed. Staff read which mail arrived and what became of each; its addresses, subject, headers and text have no signed-in grant and reach staff through the Support message.",
     "email_suppression_groups": "Suppression group names; the mail sender's consent check reads the ids of the organization's own groups on the server, no writer, no signed-in grant.",
     "email_suppressions": "Addresses mail must not be sent to; the mail sender's consent check reads them on the server, no signed-in grant.",
     "email_template_system_bindings": "Which template each system email uses. Read by organization administrators only.",

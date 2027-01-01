@@ -27,6 +27,7 @@ import {
   createDraftPage,
   deleteDocument,
   fixturePerson,
+  holdFooterPlace,
   labelSeededMedia,
   NO_IDLE_CONNECTION,
   restoreMediaAlt,
@@ -1987,6 +1988,51 @@ test("@cms searching, sorting and paging a list stay in the same document", asyn
   }
 });
 
+async function createMenu(page: Page, label: string) {
+  const place = await holdFooterPlace();
+
+  try {
+    const created = await page.request.post(
+      `${base}/web-studio/api/navigation`,
+      {
+        headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
+        data: {
+          purpose: "footer",
+          site: await siteOf(page, base, NO_IDLE_CONNECTION),
+          label,
+          items: [{ label: "Home", href: "https://example.org/" }],
+        },
+      },
+    );
+
+    expect(created.status()).toBe(201);
+    const id = String(createdDocSchema.parse(await created.json()).doc.id);
+
+    const locks = async () =>
+      docsCountSchema.parse(
+        await (
+          await page.request.get(
+            `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=navigation`,
+            { headers: NO_IDLE_CONNECTION },
+          )
+        ).json(),
+      ).docs.length;
+
+    const remove = async () => {
+      try {
+        await cleanUp(page, "navigation", id);
+      } finally {
+        await place?.end();
+      }
+    };
+
+    return { id, locks, remove };
+  } catch (error) {
+    await place?.end();
+    throw error;
+  }
+}
+
 test("@cms Switch organization with unsaved changes asks once, then loads the chooser as a new document (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
   page,
 }) => {
@@ -1994,17 +2040,7 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   await enter(page, DEMO);
   const stamp = `wsleave-${Date.now()}`;
 
-  const created = await page.request.post(`${base}/web-studio/api/navigation`, {
-    headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
-    data: {
-      site: await siteOf(page, base),
-      label: `Leave ${stamp}`,
-      items: [{ label: "Home", href: "https://example.org/" }],
-    },
-  });
-
-  expect(created.status()).toBe(201);
-  const id = String(createdDocSchema.parse(await created.json()).doc.id);
+  const { id, remove } = await createMenu(page, `Leave ${stamp}`);
   const browserDialogs = recordBrowserDialogs(page);
 
   try {
@@ -2026,7 +2062,7 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
     expect(await sameDocument(page)).toBe(false);
     expect(browserDialogs).toEqual([]);
   } finally {
-    await cleanUp(page, "navigation", id);
+    await remove();
   }
 });
 
@@ -2037,17 +2073,7 @@ test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes 
   await enter(page, DEMO);
   const stamp = `wsback-${Date.now()}`;
 
-  const created = await page.request.post(`${base}/web-studio/api/navigation`, {
-    headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
-    data: {
-      site: await siteOf(page, base),
-      label: `Back ${stamp}`,
-      items: [{ label: "Home", href: "https://example.org/" }],
-    },
-  });
-
-  expect(created.status()).toBe(201);
-  const id = String(createdDocSchema.parse(await created.json()).doc.id);
+  const { id, remove } = await createMenu(page, `Back ${stamp}`);
   const browserDialogs = recordBrowserDialogs(page);
   const question = page.getByRole("alertdialog");
 
@@ -2077,7 +2103,7 @@ test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes 
     await expect(question).toHaveCount(0);
     expect(browserDialogs).toEqual([]);
   } finally {
-    await cleanUp(page, "navigation", id);
+    await remove();
   }
 });
 
@@ -2093,32 +2119,6 @@ async function typeUnsaved(
   await expect.poll(locks).toBe(1);
 }
 
-async function createMenu(page: Page, label: string) {
-  const created = await page.request.post(`${base}/web-studio/api/navigation`, {
-    headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
-    data: {
-      site: await siteOf(page, base, NO_IDLE_CONNECTION),
-      label,
-      items: [{ label: "Home", href: "https://example.org/" }],
-    },
-  });
-
-  expect(created.status()).toBe(201);
-  const id = String(createdDocSchema.parse(await created.json()).doc.id);
-
-  const locks = async () =>
-    docsCountSchema.parse(
-      await (
-        await page.request.get(
-          `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=navigation`,
-          { headers: NO_IDLE_CONNECTION },
-        )
-      ).json(),
-    ).docs.length;
-
-  return { id, locks };
-}
-
 test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
   page,
   browser,
@@ -2128,7 +2128,7 @@ test("@cms two editors of one organization on a document with no versions: the s
   const stamp = `wslock-${Date.now()}`;
 
   // Navigation keeps no versions: an overwrite there could not be undone.
-  const { id, locks } = await createMenu(page, `Lock ${stamp}`);
+  const { id, locks, remove } = await createMenu(page, `Lock ${stamp}`);
   const second = await browser.newContext();
 
   try {
@@ -2211,7 +2211,7 @@ test("@cms two editors of one organization on a document with no versions: the s
     ).toHaveCount(0);
   } finally {
     await closeLoaded(second, "second");
-    await cleanUp(page, "navigation", id);
+    await remove();
   }
 });
 
@@ -2221,7 +2221,7 @@ test("@cms Back with unsaved text gives the edit lock back, from a menu opened i
   await signIn(page);
   await enter(page, DEMO);
   const name = `Lock back ${Date.now()}`;
-  const { id, locks } = await createMenu(page, name);
+  const { id, locks, remove } = await createMenu(page, name);
   const list = `${base}/web-studio/collections/navigation`;
   const inList = page.getByRole("link", { name }).first();
 
@@ -2256,7 +2256,7 @@ test("@cms Back with unsaved text gives the edit lock back, from a menu opened i
       await expect.poll(locks).toBe(0);
     }
   } finally {
-    await cleanUp(page, "navigation", id);
+    await remove();
   }
 });
 
@@ -2267,7 +2267,7 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
   await signIn(page);
   await enter(page, DEMO);
   const name = `Lock close ${Date.now()}`;
-  const { id, locks } = await createMenu(page, name);
+  const { id, locks, remove } = await createMenu(page, name);
   const address = `${base}/web-studio/collections/navigation/${id}`;
   const second = await browser.newContext();
 
@@ -2312,7 +2312,7 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
     await expect.poll(locks).toBe(0);
   } finally {
     await second.close();
-    await cleanUp(page, "navigation", id);
+    await remove();
   }
 });
 

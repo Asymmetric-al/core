@@ -69,6 +69,7 @@ const LATER_MISSIONARY = new Set([
 
 const LATER_ADMINISTRATION = new Set([
   "accounting.open_closed_periods",
+  "system_messages.reply.manage",
   "workspace_guide.manage",
   "workspace_resources.manage",
 ]);

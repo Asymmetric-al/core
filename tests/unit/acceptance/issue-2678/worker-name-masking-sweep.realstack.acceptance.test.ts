@@ -990,6 +990,22 @@ const NOT_CALLED = {
     "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
   "private.support_staff(uuid,uuid)":
     "names staff; a worker who is staff too only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker",
+  "tenant_guard.read_support_address_setup(uuid,uuid)":
+    "names the people who created, changed or activated an address through private.support_staff, swept here",
+  "tenant_guard.read_support_address_setups(uuid)":
+    "lists the same setup and staff names as read_support_address_setup",
+  "tenant_guard.save_support_address_setup(uuid,uuid,uuid,integer,text,text,text,text,text)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.register_support_address_setup(uuid,uuid,uuid,integer,text)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.cancel_support_address_setup(uuid,uuid,uuid,integer)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.read_support_address_review(uuid,uuid)":
+    "returns the setup and staff names of read_support_address_setup, and names who covers its inbox through private.support_staff, swept here",
+  "tenant_guard.activate_support_address_setup(uuid,uuid,uuid,integer)":
+    "returns the setup and staff names of read_support_address_setup",
+  "tenant_guard.let_in_older_support_mail(uuid,uuid,uuid,integer,timestamp with time zone,integer)":
+    "returns the setup and staff names of read_support_address_setup",
   "tenant_guard.read_support_cover(uuid)":
     "names the staff that private.support_staff answers",
   "tenant_guard.create_support_inbox(uuid,uuid,text,uuid[])":
@@ -1057,6 +1073,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
+  "public.web_studio_menu_placements(uuid,uuid,uuid)":
+    "only the IDs of menus that link to the page",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",

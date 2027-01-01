@@ -21,6 +21,7 @@ import {
   lit,
   who,
 } from "./harness";
+import { confirmPicture } from "./picture-fixture";
 import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -111,6 +112,17 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
     return { open, start, fulfil, publish, key, version };
   }
 
+  async function seedPicture(asset: string) {
+    await db.query(
+      `insert into public.media_assets
+        (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type,
+         content_hash, master_key, byte_size, width, height, created_by)
+       values ($1::uuid,$2,'ready',1000,'image/webp','image/webp',
+          encode(sha256(convert_to($1::text,'UTF8')),'hex'),'cms/' || $1::text,1000,10,10,$3)`,
+      [asset, id.TA, id.UST],
+    );
+  }
+
   beforeAll(async () => {
     await db.connect();
     await db.query("begin");
@@ -123,14 +135,17 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
       "insert into public.sites (id,tenant_id,name,status) values ($1,$2,'A','active')",
       [site, id.TA],
     );
-    await db.query(
-      `insert into public.media_assets
-        (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type,
-         content_hash, master_key, byte_size, width, height, created_by)
-       values ($1::uuid,$2,'ready',1000,'image/webp','image/webp',
-          encode(sha256(convert_to($1::text,'UTF8')),'hex'),'cms/' || $1::text,1000,10,10,$3)`,
-      [media, id.TA, id.UST],
+    await seedPicture(media);
+
+    const confirmation = await run(
+      "authenticated",
+      author,
+      confirmPicture(id.TA, site, media),
     );
+
+    if (confirmation.code !== null) {
+      throw new Error(confirmation.message);
+    }
   }, 60_000);
 
   beforeEach(async () => {
@@ -348,6 +363,100 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
   it("requires a live parent even for an older publisher", async () => {
     const missing = plan(team, "about/team");
     await expect(missing.open()).resolves.toMatchObject({ code: "22023" });
+  });
+
+  it.each(["unanswered", "withdrawn", "expired"])(
+    "keeps the whole branch in place when a child’s picture is %s",
+    async (reason) => {
+      const { first, second } = await branch();
+      const move = plan(root, "work", field(await review(), "digest"), first);
+      const intent = await move.start();
+
+      if (reason === "unanswered") {
+        const legacy = randomUUID();
+        await seedPicture(legacy);
+        await db.query(
+          "insert into public.media_uses(tenant_id,asset_id,release_id,created_by) values($1,$2,$3,$4)",
+          [id.TA, legacy, second, id.UST],
+        );
+      } else {
+        const answerValues =
+          reason === "withdrawn"
+            ? "null,null,null,'withdraw','rights'"
+            : "'own','2000-01-01','no','confirm',null";
+
+        await answer(
+          run(
+            "authenticated",
+            author,
+            `select public.record_cms_picture_use(${scope},${lit(media)},1,${answerValues}) as receipt`,
+          ),
+        );
+      }
+
+      const before = await snapshot();
+      const preview = await review();
+      expect(preview).toMatchObject({
+        count: 2,
+        matches: 2,
+        blockerCount: 1,
+        rows: [
+          {
+            pageId: team,
+            oldPath: "/about/team",
+            blocker: "Check the pictures on this page before moving it.",
+            pictureBlocked: true,
+          },
+          { pageId: last, blocker: null },
+        ],
+      });
+      expect(JSON.stringify(preview)).not.toContain(media);
+      expect(JSON.stringify(preview)).not.toContain(second);
+      await expect(review("/work", "end")).resolves.toMatchObject({
+        matches: 1,
+        blockerCount: 1,
+        rows: [{ pageId: last, blocker: null }],
+      });
+      await expect(review("/work", "", 1)).resolves.toMatchObject({
+        matches: 2,
+        blockerCount: 1,
+        rows: [{ pageId: last, blocker: null }],
+      });
+      await expect(move.fulfil(intent)).resolves.toMatchObject({
+        code: "42501",
+        message: reason,
+      });
+      await expect(snapshot()).resolves.toEqual(before);
+    },
+  );
+
+  it("shows a picture that was withdrawn and confirmed again once its page moves with the parent", async () => {
+    const { first } = await branch();
+
+    const record = (revision: number, values: string) =>
+      answer(
+        run(
+          "authenticated",
+          author,
+          `select public.record_cms_picture_use(${scope},${lit(media)},${revision},${values}) as receipt`,
+        ),
+      );
+
+    const served = async () => {
+      const { rows } = await db.query<{ served: boolean }>(
+        "select private.cms_picture_served(tenant_id,site_id,locale,$1,release_id) as served from public.site_release_heads where doc_id=$2",
+        [media, team],
+      );
+
+      return rows;
+    };
+
+    await expect(served()).resolves.toEqual([{ served: true }]);
+    await record(1, "null,null,null,'withdraw','rights'");
+    await record(2, "'own',null,'no','confirm',null");
+    await expect(served()).resolves.toEqual([{ served: false }]);
+    await plan(root, "work", field(await review(), "digest"), first).publish();
+    await expect(served()).resolves.toEqual([{ served: true }]);
   });
 
   it("moves exactly the released versions with media, screens the new address, and recovers the requested page after a lost reply", async () => {

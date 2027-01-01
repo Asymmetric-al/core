@@ -152,6 +152,7 @@ const ALLOWED_KEY_LISTENERS = [
   // Enter and Space on a map marker the map library renders, which has no
   // React props: the marker's own button activation, not a shortcut.
   'packages/ui/components/primitives/map.tsx: markerElement.addEventListener("keydown", handleKeyDown);',
+  'packages/ui/components/public/navbar-client.tsx: document.addEventListener("keydown", dismiss);',
   // Stops following a confirmation's focus target once the person presses
   // any key; it never handles a key.
   'apps/admin/features/support-hub/components/workspace/confirm-provider.tsx: document.addEventListener("keydown", stop, true);',

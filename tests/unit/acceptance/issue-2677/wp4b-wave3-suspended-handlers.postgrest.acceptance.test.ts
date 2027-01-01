@@ -614,7 +614,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         resendDisconnectAnswerSchema.parse(
           await ok(
             "DELETE",
-            disconnect(call(o.admin, "DELETE", "/api/email/connect")),
+            disconnect(
+              call(o.admin, "DELETE", "/api/email/connect", {
+                revision: 0,
+                movedDomains: [],
+                waitingMessages: 0,
+                lookupSince: null,
+              }),
+            ),
           ),
         ),
       ).toMatchObject({ success: true, connected: false, persisted: true });
@@ -648,7 +655,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
       await refused(
         "DELETE",
-        disconnect(call(o.admin, "DELETE", "/api/email/connect")),
+        disconnect(
+          call(o.admin, "DELETE", "/api/email/connect", {
+            revision: 0,
+            movedDomains: [],
+            waitingMessages: 0,
+            lookupSince: null,
+          }),
+        ),
       );
       expect(resendCalls).toHaveLength(asked);
       await expect(tenantState(o.tenant)).resolves.toEqual(before);

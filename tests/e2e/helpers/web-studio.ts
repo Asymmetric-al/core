@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { Client } from "pg";
 import { z } from "zod";
 
 import { fixturePerson, organizationLabel } from "./tenant-address";
@@ -515,11 +516,37 @@ export async function siteOf(
   return String(site);
 }
 
+export async function takeFooterPlace(client: Client) {
+  await client.query("select pg_catalog.pg_advisory_lock(1356)");
+}
+
+export async function holdFooterPlace() {
+  const connectionString =
+    process.env.PAYLOAD_DATABASE_URI || process.env.DATABASE_URL;
+
+  const client = connectionString
+    ? new Client({ connectionString })
+    : undefined;
+
+  if (client) {
+    await client.connect();
+    await takeFooterPlace(client);
+  }
+
+  return client;
+}
+
 /** Creates a draft page through Payload's REST routes, as the page's own document would. */
 export async function createDraftPage(
   page: Page,
   baseURL: string,
   title: string,
+  fields: {
+    layout?: {
+      blockType: "cards";
+      items: { title: string; text: string }[];
+    }[];
+  } = {},
 ) {
   const created = await parseJson(
     await page.request.post(`${baseURL}/web-studio/api/pages?draft=true`, {
@@ -534,6 +561,7 @@ export async function createDraftPage(
         family: "standard",
         _status: "draft",
         content: EMPTY_RICH_TEXT,
+        ...fields,
       },
     }),
     createdDocSchema,

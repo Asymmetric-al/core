@@ -495,6 +495,7 @@ jobs:
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-sealed-care.spec.ts
           tests/e2e/auth-separate-donor-logins.spec.ts
+          tests/e2e/auth-support-address.spec.ts
           tests/e2e/auth-support-reply.spec.ts
           tests/e2e/auth-support-cover.spec.ts
           tests/e2e/auth-support-request.spec.ts

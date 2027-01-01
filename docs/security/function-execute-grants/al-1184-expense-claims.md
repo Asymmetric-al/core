@@ -28,6 +28,6 @@ Saving appends a version; nothing is ever changed or removed, and triggers that 
 
 `read_submitted_expenses` writes nothing and answers only for the Legal Entities the caller's assignment holds. It names the person who sent an expense; a protected worker shows by public name only. The audit rows carry IDs and numbers, never a merchant, a purpose or an amount.
 
-No request role reads or writes the five tables, the service role included. The migration also replaces `authz.assignment_capabilities(uuid)` whole, with `expenses.submit_own` added to `missionary_support`; its marks, owner and grants are unchanged. Nothing here approves an expense, records a debt or moves money; `al-1192-expense-decisions.md` adds the decision and replaces the bodies of `private.expense_claim_end` and `private.expense_decision`.
+No request role reads or writes the five tables, the service role included. The migration also replaces `authz.assignment_capabilities(uuid)` by its own text plus one line, `expenses.submit_own` in `missionary_support`; it stops if that text is not as expected, and its marks, owner and grants are unchanged. Nothing here approves an expense, records a debt or moves money; `al-1192-expense-decisions.md` adds the decision and replaces the bodies of `private.expense_claim_end` and `private.expense_decision`.
 
 Undo `20270357366857` down to `20270357366850`, newest first, before the rollback of the donor moves, `20270357366801`: that one drops `private.person_logins`, which the staff commands for expenses ask.

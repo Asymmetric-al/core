@@ -394,7 +394,11 @@ describe("frozen ceiling", () => {
     ]);
     expect(CALLER_MAIL_HUB_ALLOWED_EXPORTS).toEqual([
       "deliverAuthorizedTestSend",
+      "deliverReplyCheck",
+      "openReplyCheckLetters",
+      "receivingMail",
       "recordVerifiedProviderFacts",
+      "tryReplyMailboxCode",
     ]);
     expect(Object.isFrozen(CALLER_MAIL_HUB_ALLOWED_EXPORTS)).toBe(true);
     expect(Object.isFrozen(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS)).toBe(true);
@@ -427,6 +431,26 @@ describe("frozen ceiling", () => {
       const failures = callerImportFailures({
         "packages/api/src/storage/media-store.ts": `import { getAdminClient } from "${FACTORY}"; export const openPrivateFile = () => getAdminClient(); export const cleanUpPrivateFiles = () => getAdminClient();`,
         [file]: `${N9_OP(file)}import { ${binding} } from "../../storage/media-store"; export const POST = withOperation(async () => ${binding}());`,
+      });
+
+      expect(failures).toHaveLength(count);
+    },
+  );
+
+  it.each([
+    ["deliverReplyCheck", 0],
+    ["openReplyCheckLetters", 0],
+    ["tryReplyMailboxCode", 0],
+    ["deliverFrozenMailNow", 1],
+    ["readSystemTenantSender", 1],
+  ] as const)(
+    "AL-1806: lets a caller operation check a reply address, never read a sender or deliver another message (%s)",
+    (binding, count) => {
+      const file = "packages/api/src/email/reply-destinations.ts";
+
+      const failures = callerImportFailures({
+        "packages/api/src/email/sender-secrets.ts": `import { getAdminClient } from "${FACTORY}"; export const ${binding} = () => getAdminClient();`,
+        [file]: `${N9_OP(file)}import { ${binding} } from "./sender-secrets"; export const POST = withOperation(async () => ${binding}());`,
       });
 
       expect(failures).toHaveLength(count);

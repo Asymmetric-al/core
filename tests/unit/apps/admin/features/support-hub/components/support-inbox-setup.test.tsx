@@ -24,6 +24,8 @@ import {
 } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
+import { desk } from "../address-fixture";
+import type { OpenDesk } from "../address-fixture";
 import { pendingSupportResponse, supportQueries } from "../support-fixture";
 
 beforeEach(() => {
@@ -68,6 +70,7 @@ const cover = {
 
 const inboxResponses = {
   "inboxes/cover": { inboxes: [], agents: [], staff: null },
+  "address-setups": { allowed: false },
   agents: { agents: [] },
   "saved-views": { savedViews: [], access },
   conversations: { conversations: [] },
@@ -542,6 +545,62 @@ test("says above the inbox that nobody covers one of the inboxes, and still list
     screen.queryByRole("link", { name: "Choose who covers it" }),
   ).toBeNull();
   await expect(screen.findByText("No conversations yet")).resolves.toBeTruthy();
+});
+
+async function openEmptyInbox(change: Partial<OpenDesk>) {
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/address-setups"
+      ? Response.json(desk(change))
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+  await screen.findByText("No conversations yet");
+  await waitFor(() =>
+    expect(fetchSupport).toHaveBeenCalledWith(
+      "/api/admin/support/address-setups",
+      expect.anything(),
+    ),
+  );
+}
+
+const setUpLink = () =>
+  screen.queryByRole("link", { name: "Set up an email address" });
+
+test("leads from an empty inbox to the setup of an email address", async () => {
+  await openEmptyInbox({});
+
+  await waitFor(() =>
+    expect(setUpLink()?.getAttribute("href")).toBe(
+      "/support/settings/inbox/address",
+    ),
+  );
+  expect(screen.getByRole("link", { name: "Inbox settings" })).toBeTruthy();
+});
+
+test.each<[string, Partial<OpenDesk>]>([
+  ["addresses can’t be set up here yet", { canStart: false }],
+  [
+    "an inbox already has one",
+    {
+      inboxes: [
+        {
+          id: "care",
+          name: "Care",
+          address: "care@church.example",
+          activeSetupId: null,
+        },
+      ],
+    },
+  ],
+])("offers no address setup in an empty inbox when %s", async (_, change) => {
+  await openEmptyInbox(change);
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(screen.getByRole("link", { name: "Inbox settings" })).toBeTruthy();
+  expect(setUpLink()).toBeNull();
 });
 
 test("sends an administrator from the notice to the page where they choose", async () => {

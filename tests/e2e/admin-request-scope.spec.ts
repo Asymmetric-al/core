@@ -1,6 +1,7 @@
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Page, Request, Response, Route } from "@playwright/test";
 
+import { RECEIVING_NOT_SET_UP } from "../fixtures/receiving-status";
 import { emptyCareHistory } from "./helpers/member-care";
 import {
   documentScope,
@@ -935,6 +936,10 @@ test("an administrator can see which domain holds replies until it is proved", a
   const domain = "receiving.example.org";
   const provedAt = "2026-10-20T09:00:00.000Z";
   let proved = false;
+  await page.route("**/api/email/receiving", async (route) => {
+    expect(route.request().headers()["x-asym-tenant"]).toBe(DEMO);
+    await route.fulfill({ json: RECEIVING_NOT_SET_UP });
+  });
   await page.route("**/api/email/connect", async (route) => {
     expect(route.request().headers()["x-asym-tenant"]).toBe(DEMO);
     await route.fulfill({

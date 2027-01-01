@@ -588,6 +588,10 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       ["POST", "/api/webhooks/stripe-payment-events"],
       ["POST", "/api/webhooks/stripe-connect"],
       ["POST", "/api/email/webhooks/resend"],
+      [
+        "POST",
+        "/api/email/webhooks/resend/connection?id=7b1a4c5e-3f0d-4e55-9a51-0d4c5b7e2f10",
+      ],
       ["POST", "/api/inngest"],
       ["POST", "/eve/v1/github"],
     ];
@@ -635,6 +639,11 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       ["GET", "/api/cms/public/a%5cb"],
       ["POST", "/api/webhooks/stripe-x"],
       ["POST", "/api/webhooks/stripe"],
+      [
+        "POST",
+        "/api/email/webhooks/resend/7b1a4c5e-3f0d-4e55-9a51-0d4c5b7e2f10",
+      ],
+      ["POST", "/api/email/webhooks/resend/connection/more"],
       ["GET", "/api/health/migrationsx"],
       ["POST", "/eve/v1/githubx"],
       ["GET", "/%E0%A4%A"],
@@ -710,6 +719,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       ["POST", "/api/webhooks/stripe"],
       ["POST", "/api/webhooks/stripe-connect"],
       ["POST", "/api/email/webhooks/resend"],
+      ["POST", "/api/email/webhooks/resend/connection"],
       ["POST", "/eve/v1/github"],
       ["GET", "/api/cms/public/pages/home"],
       ["GET", "/%E0%A4%A"],

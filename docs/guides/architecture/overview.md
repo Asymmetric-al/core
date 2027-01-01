@@ -72,7 +72,8 @@ with `403` (`no-store`) except on its own explicit decoded path allowlist:
 
 - Staff (`apps/admin`): `/api/health/migrations`,
   `/api/webhooks/stripe-connect`, `/api/webhooks/stripe-payment-events`,
-  `/api/email/webhooks/resend`, `/api/inngest`, `/eve/v1/github`
+  `/api/email/webhooks/resend`, `/api/email/webhooks/resend/connection`,
+  `/api/inngest`, `/eve/v1/github`
   (`STAFF_READ_ONLY_EXEMPT_PREFIXES` is empty after WP6 part 2a retired
   `/api/cms/public/*`).
 - Missionary (`apps/missionary`): `/api/health/migrations`.
@@ -195,20 +196,22 @@ A worker's page and a project's page (a release whose `subject_kind` is
 `missionary` or `project`) also draw that release's frame
 (`[[...cmsSlug]]/release-frames.tsx`), and `/` draws the organization's own
 funds (`support-our-ministry.tsx`), each in a `Suspense` boundary of its own
-with no placeholder and drawn last on its page, so what arrives late moves
-nothing a visitor is reading. The list's `#support-our-ministry` anchor stands
-outside its boundary, so a link to it lands before the list arrives. With no
-fund to give to, the section says so, and only to a visitor whose address names
-that anchor. The browser's address decides (`no-gifts-here.tsx`): the browser
-marks the streamed copy of the anchor, and React may draw its own copy in its
-stead, so CSS `:target` alone shows the section only until the page's own code
-runs. After that the section also goes when the router leaves that address
-without a word, as the logo does, wherever the browser has the Navigation API.
-Each time it comes back, the page scrolls to it only if the page without it was
-too short for the place the browser went to, so Back keeps the place a browser
-gives the reader back. A link to such a place is the browser's own
-(`TenantFragmentLink`): on
-the page that holds the place, the router changes the address and tells nobody.
+and drawn last on its page, so what arrives late moves nothing a visitor is
+reading. The list's `#support-our-ministry` anchor stands outside its boundary,
+so a link to it lands before the list arrives. Only for a visitor whose address
+names that anchor, the place keeps a screen's height free until the list is
+there (`SupportOurMinistryLoading`): on a page that ends too soon, the browser
+would stop above the place. With no fund to give to, the section says so, and
+only to a visitor whose address names that anchor. The browser's address decides
+(`no-gifts-here.tsx`): the browser marks the streamed copy of the anchor, and
+React may draw its own copy in its stead, so CSS `:target` alone shows the
+section only until the page's own code runs. After that the section also goes
+when the router leaves that address without a word, as the logo does, wherever
+the browser has the Navigation API. Each time it comes back, the page scrolls to
+it only if the page without it was too short for the place the browser went to,
+so Back keeps the place a browser gives the reader back. A link to such a place
+is the browser's own (`TenantFragmentLink`): on the page that holds the place,
+the router changes the address and tells nobody.
 The browser also starts the next Tab from that place. So the public menu dialog
 (`packages/ui/components/public/navbar-client.tsx`) gives focus back to its
 button on every close but one: after an ordinary click or Enter on a link whose

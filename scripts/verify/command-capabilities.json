@@ -51,6 +51,7 @@
   "permissions.view",
   "safety.restrict_publication",
   "sites.manage",
+  "system_messages.reply.manage",
   "updates.review",
   "web_studio.edit",
   "web_studio.publish",

@@ -52,10 +52,15 @@ export const RESEND_LIMITS = {
   maxRecipientsPerEmail: 50,
   maxBatchEmails: 100,
   defaultRequestsPerSecond: 5,
+  receivingRequestsPerSecond: 2.5,
   requestTimeoutMs: 30_000,
   maxDomainListPages: 50,
+  maxWebhookListPages: 10,
+  maxReceivingDomains: 20,
   maxReceivedEmailListPages: 20,
   maxReceivedAttachmentListPages: 10,
+  maxReceivedTextBytes: 2_097_152,
+  maxOriginalHeaderBytes: 262_144,
 } as const;
 
 export const DELIVERABILITY_HELP_URLS = {
