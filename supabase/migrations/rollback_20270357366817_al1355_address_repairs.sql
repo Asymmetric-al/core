@@ -124,7 +124,7 @@ $new$),
     SELECT a.page_id INTO page_id
       FROM private.site_page_addresses a
      WHERE a.tenant_id = p_release.tenant_id AND a.site_id = p_release.site_id AND a.locale = p_release.locale
-       AND a.path_key = pg_catalog.sha256(pg_catalog.convert_to(destination, 'UTF8')) AND a.kind = 'repair';
+       AND a.path_key = pg_catalog.sha256(pg_catalog.convert_to(destination, 'UTF8'));
   END IF;
 $old$,
      $new$     ORDER BY r.published_at DESC, r.id DESC LIMIT 1;

@@ -645,6 +645,79 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     return { root, source };
   }
 
+  async function footerWith(path: string, linked: Published) {
+    const href = `https://${id.hosts.a}${path}?from=menu#dates`;
+    const unknown = { label: "Other", href: "/unknown#place" };
+    const pinned = { label: "Pinned", href, pageId: linked.pageId };
+
+    const group = (current: string) => ({
+      label: "Visit",
+      items: [{ label: "Dates", href: href.replace(path, current) }],
+    });
+
+    const release = await insertRelease(db, id, {
+      tenant: id.TA,
+      site,
+      path: null,
+      kind: "navigation",
+      menuPurpose: "footer",
+      body: {
+        schemaVersion: 2,
+        purpose: "footer",
+        label: "Footer",
+        items: [group(path), pinned, unknown],
+      },
+    });
+
+    const { rows } = await db.query(
+      "select doc_id from public.site_releases where id=$1",
+      [release],
+    );
+
+    return {
+      doc: readText(readColumn(rows[0], "doc_id")),
+      group,
+      unknown,
+      items: () =>
+        success(
+          run(
+            "anon",
+            {},
+            `select navigation#>'{footer,items}' as result from public.read_public_site(${lit(id.hosts.a)})`,
+          ),
+        ),
+      placements: (page: Published) =>
+        success(
+          command(`web_studio_menu_placements(${scope},${lit(page.pageId)})`),
+        ),
+    };
+  }
+
+  it("hides a withdrawn child at an address it acquired while offline and follows it when it returns", async () => {
+    const { root, source } = await team();
+    const next = await publish("/next");
+    await success(withdraw(source, next.release));
+    await publishAt(root.pageId, "work");
+    const menu = await footerWith("/work/team", source);
+
+    await expect(lookup("/work/team")).resolves.toEqual([{ path: "/next" }]);
+    await expect(menu.items()).resolves.toEqual([menu.unknown]);
+    await expect(menu.placements(source)).resolves.toEqual([]);
+    await expect(menu.placements(next)).resolves.toEqual([]);
+
+    await publishAt(root.pageId, "news");
+    await publishAt(source.pageId, "news/team");
+    await expect(menu.items()).resolves.toEqual([
+      menu.group("/news/team"),
+      {
+        label: "Pinned",
+        href: `https://${id.hosts.a}/news/team?from=menu#dates`,
+      },
+      menu.unknown,
+    ]);
+    await expect(menu.placements(source)).resolves.toEqual([menu.doc]);
+  });
+
   async function records(pageId: string) {
     const { rows } = await db.query(
       `select
