@@ -333,18 +333,49 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     const forward = pages.map((page) => page.id.toLowerCase());
     const reversed = [...forward].reverse();
 
-    const [first, second] = await Promise.all([
-      s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
+    const editor = await s.person(tenant);
+    const seen = [...forward.slice(1), ...forward.slice(0, 1)];
+
+    const order = (person: Person, wanted: string[], previous: string[]) =>
+      s.restAs(person, "POST", "/web-studio/api/web-studio/page-order", {
         siteId: site.id,
-        parentPage: null,
-        pages: pageOrder(forward),
-      }),
-      s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
-        siteId: site.id,
-        parentPage: null,
-        pages: pageOrder(reversed),
-      }),
+        pages: pageOrder(wanted, previous),
+      });
+
+    await expect(order(user, seen, [])).resolves.toMatchObject({ status: 200 });
+    await s.admin.query("begin; lock table cms.page_orders in share mode");
+
+    const requests = Promise.all([
+      order(user, forward, seen),
+      order(editor, reversed, seen),
     ]);
+
+    try {
+      await expect
+        .poll(
+          async () => {
+            const waiting = await s.admin.query(
+              `with writers as (
+             select pid from pg_locks where relation='cms.page_orders'::regclass
+               and not granted and pg_backend_pid()=any(pg_blocking_pids(pid))
+           )
+           select pid from writers
+           union
+           select pid from pg_locks where not granted and locktype='advisory'
+             and pg_blocking_pids(pid) && array(select pid from writers)`,
+            );
+
+            return waiting.rowCount;
+          },
+          { interval: 20, timeout: 3500 },
+        )
+        .toBe(2);
+    } finally {
+      await s.admin.query("rollback");
+      await requests;
+    }
+
+    const [first, second] = await requests;
 
     expect(
       [first.status, second.status].sort((left, right) => left - right),
@@ -356,18 +387,9 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     expect(afterConcurrent.map((row) => row.position)).toEqual(
       Array.from({ length: 12 }, (_, index) => index),
     );
-    expect([forward, reversed]).toContainEqual(storedIds);
+    expect(storedIds).toEqual(first.status === 200 ? forward : reversed);
 
-    const reset = await s.restAs(
-      user,
-      "POST",
-      "/web-studio/api/web-studio/page-order",
-      {
-        siteId: site.id,
-        parentPage: null,
-        pages: pageOrder(forward, storedIds),
-      },
-    );
+    const reset = await order(user, forward, storedIds);
 
     expect(reset.status).toBe(200);
 
@@ -389,16 +411,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     `);
 
     try {
-      const failed = await s.restAs(
-        user,
-        "POST",
-        "/web-studio/api/web-studio/page-order",
-        {
-          siteId: site.id,
-          parentPage: null,
-          pages: pageOrder(reversed, forward),
-        },
-      );
+      const failed = await order(user, reversed, forward);
 
       expect(failed.status).toBeGreaterThanOrEqual(500);
     } finally {
