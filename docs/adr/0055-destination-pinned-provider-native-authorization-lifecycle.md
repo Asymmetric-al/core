@@ -53,7 +53,8 @@ both providers:
   the same company; the IDs inside what Core sent and inside pinned versions; and
   Core's own record of each entry: what it sent, the entry's number, the time, the
   result "agreed", and a fingerprint of what it read. A package for import that Core
-  made is such a record, with the names inside it.
+  made is such a record, with the names inside it. Those names are not readable through
+  the agent doorway.
 
 The provider evidence that this record preserves after a disconnect is what stays in
 this list. The agent doorway follows the same list: what goes is never readable there.

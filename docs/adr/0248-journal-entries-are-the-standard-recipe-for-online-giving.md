@@ -118,4 +118,4 @@ Each clause below is edited in its own file. The rest of each record stands.
 | [ADR-0046](./0046-bounded-provider-native-posting-profiles.md)             | Journal entries are the recipe for online giving, and not only for exceptional work    |
 | [ADR-0048](./0048-tenant-owned-capability-certified-qbo-carrier-plans.md)  | A journal entry is a certified recipe for online giving. Falling back to one is barred |
 | [ADR-0049](./0049-tenant-owned-capability-certified-xero-carrier-plans.md) | The same for the Manual Journal                                                        |
-| [ADR-0052](./0052-policy-bounded-compensating-accounting-releases.md)      | For online giving, a provider key is kept for a limited time only                      |
+| [ADR-0052](./0052-policy-bounded-compensating-accounting-releases.md)      | For online giving, when an operation needs a new provider key                          |

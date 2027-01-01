@@ -34,8 +34,9 @@ materiality. Unless the books are Native it also never prepares financial-statem
 restatements or becomes the general ledger.
 
 **Amendment, 2027-01-01 ([ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md)).**
-For online giving, an operation keeps its provider key only for a limited time. After a
-definite refusal, and in Xero after 5 minutes, it needs a new one. The OpenSpec change
+For online giving, an operation needs a new provider key after a definite refusal. In
+Xero it needs one after 5 minutes too. QuickBooks Online otherwise keeps the same
+`requestid`. The OpenSpec change
 [`add-accounting-exports-reconciliation`](../../openspec/changes/add-accounting-exports-reconciliation/proposal.md)
 has the rules.
 

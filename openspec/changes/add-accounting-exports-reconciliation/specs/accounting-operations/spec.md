@@ -913,7 +913,7 @@ After a disconnect Core MUST revoke the access first and then delete the key. Wi
 
 ### Requirement: Provider Data Stays Out Of The Agent Doorway
 
-Names, lists and texts that came from QuickBooks Online or Xero MUST NOT be readable through the agent doorway. This is the same list that is deleted after a disconnect. Core's own record of what it sent, with the IDs inside it, MAY be readable under the permissions of the person that the agent serves.
+Names, lists and texts that came from QuickBooks Online or Xero MUST NOT be readable through the agent doorway. This is the same list that is deleted after a disconnect. Names inside a package for import stay after a disconnect, but they MUST NOT be readable there either. Core's own record of what it sent, with the IDs inside it, MAY be readable under the permissions of the person that the agent serves.
 
 #### Scenario: An agent asks for provider data
 
