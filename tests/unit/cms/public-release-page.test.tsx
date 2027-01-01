@@ -955,6 +955,7 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
       WorkerFrame: frames.WorkerFrame,
       ProjectFrame: frames.ProjectFrame,
       SupportOurMinistry: list.SupportOurMinistry,
+      SupportOurMinistryLoading: list.SupportOurMinistryLoading,
     };
   }
 
@@ -1016,7 +1017,7 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     expect(boundaryOf(all, kinds.SupportOurMinistry)).toHaveLength(1);
   });
 
-  it("a link to /#support-our-ministry lands at once: the home page draws that anchor around the list's boundary, not inside it, with no placeholder, and no other page draws one", async () => {
+  it("a link to /#support-our-ministry lands at once: the home page draws that anchor around the list's boundary, not inside it, keeps room there while the list is on its way, and no other page draws one", async () => {
     const kinds = await parts();
     const home = await tree(undefined);
 
@@ -1033,7 +1034,9 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     expect(inside).toContain(boundaries[0]);
     const boundary = boundaries[0];
     assert.isDefined(boundary);
-    expect(boundary.props.fallback).toBeNull();
+    expect(boundary.props.fallback).toMatchObject({
+      type: kinds.SupportOurMinistryLoading,
+    });
     expect(
       (await tree(["about-us"])).some(
         (element) => element.props.id === "support-our-ministry",
