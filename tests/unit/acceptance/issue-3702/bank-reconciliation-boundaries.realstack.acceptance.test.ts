@@ -38,7 +38,7 @@ import {
 } from "./bank-reconciliation-harness";
 import type { Desk } from "./bank-reconciliation-harness";
 import { auditsOf } from "./chart-of-accounts-harness";
-import { RECONCILIATION_MIGRATION } from "./books-files";
+import { RECONCILIATION_MIGRATION, filesFrom, undoing } from "./books-files";
 import { sqlOf } from "./posted-gifts-harness";
 import {
   DENIED,
@@ -306,8 +306,22 @@ describe.skipIf(!ADMIN_URL)(
 
       it("goes back only while no bank account is linked, and leaves nothing behind", async () => {
         const down = sqlOf(`rollback_${RECONCILIATION_MIGRATION}`);
+
+        const newer = undoing(
+          filesFrom("20270357366840_al3702_restore_check.sql"),
+        );
+
         await atDesk(async () => {
           await role(db, null);
+          await expect(attempt(db, down)).resolves.toMatchObject({
+            ok: false,
+            code: "55000",
+          });
+          await db.query(
+            `ALTER TABLE private.accounting_book_checks DISABLE TRIGGER USER;
+           DELETE FROM private.accounting_book_checks;`,
+          );
+          await db.query(newer.map(sqlOf).join("\n"));
           await db.query("SAVEPOINT linked");
           await expect(db.query(down)).rejects.toMatchObject({ code: "23514" });
           await db.query("ROLLBACK TO SAVEPOINT linked");
