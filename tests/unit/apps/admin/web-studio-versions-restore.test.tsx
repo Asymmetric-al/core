@@ -200,6 +200,13 @@ const stale = {
   id: DOC,
 } as const;
 
+function pageAlerts(hidden = false) {
+  return screen
+    .queryAllByRole("alert", { hidden })
+    .map((alert) => alert.textContent?.trim())
+    .filter(Boolean);
+}
+
 describe("Restore from the page comparison", () => {
   it.each(["newer comparison", "recorded conflict"])(
     "offers a focused way to compare again without a write after a %s",
@@ -241,9 +248,9 @@ describe("Restore from the page comparison", () => {
 
     for (const count of [1, 2]) {
       await confirmRestore(trigger);
-      expect(screen.getByRole("alert").textContent).toContain(
-        "Save and close it there, then try again.",
-      );
+      expect(pageAlerts()).toEqual([
+        expect.stringContaining("Save and close it there, then try again."),
+      ]);
       expect(
         screen.queryByText(
           /changes are not being saved|unsaved changes|draft has changed/i,
@@ -264,19 +271,19 @@ describe("Restore from the page comparison", () => {
       name: "This page is for a website that isn't open now",
     });
 
-    expect(screen.queryByRole("alert", { hidden: true })).toBeNull();
+    expect(pageAlerts(true)).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
     await pass(300);
     expect(screen.queryByText(/The draft has changed/)).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(pageAlerts()).toEqual([]);
     expect(network.saves).toHaveLength(1);
 
     await confirmRestore(trigger);
     expect(network.saves).toHaveLength(2);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Switch back to the original website",
-    );
+    expect(pageAlerts()).toEqual([
+      expect.stringContaining("Switch back to the original website"),
+    ]);
   });
 
   it.each([408, 425, 429])(
@@ -286,7 +293,7 @@ describe("Restore from the page comparison", () => {
       network.answers.push(failed(status));
       await confirmRestore(trigger);
 
-      const message = screen.getByRole("alert").textContent;
+      const [message] = pageAlerts();
       expect(message).not.toMatch(/confirm|save again/i);
       expect(message).toContain("server is busy");
       expect(message).toContain("Restore as a new draft");
@@ -302,15 +309,15 @@ describe("Restore from the page comparison", () => {
     );
     await confirmRestore(trigger);
     expectUnconfirmed(true);
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(pageAlerts()).toHaveLength(1);
     expect(trigger).toBe(document.activeElement);
     await confirmRestore(trigger);
     expect(sent("loaded-at")).toEqual([OPENED, OPENED]);
     expect(new Set(sent("save-key")).size).toBe(1);
     expectUnconfirmed(false);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Someone else is editing",
-    );
+    expect(pageAlerts()).toEqual([
+      expect.stringContaining("Someone else is editing"),
+    ]);
   });
 
   it("announces the confirmed save once when another save came later", async () => {
@@ -326,9 +333,9 @@ describe("Restore from the page comparison", () => {
     await confirmRestore(trigger);
     await confirmRestore(trigger);
     expect(new Set(sent("save-key")).size).toBe(1);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Your last change was saved.",
-    );
+    expect(pageAlerts()).toEqual([
+      expect.stringContaining("Your last change was saved."),
+    ]);
     expectUnconfirmed(false);
   });
 
@@ -373,12 +380,12 @@ test.each([
     checkAdvice(notice?.textContent ?? null);
     expect(asksBeforeUnload()).toBe(true);
     await confirmRestore(trigger);
-    checkAdvice(screen.getByRole("alert").textContent);
+    expect(pageAlerts()).toHaveLength(1);
+    checkAdvice(pageAlerts()[0] ?? null);
     await confirmRestore(trigger);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "We couldn’t confirm the restore.",
-    );
-    expect(screen.getByRole("alert").textContent).toContain("access");
+    expect(pageAlerts()).toEqual([
+      expect.stringMatching(/^We couldn’t confirm the restore\..*access/),
+    ]);
     expect(screen.queryByText(new RegExp(instruction, "i"))).toBeNull();
     expect(asksBeforeUnload()).toBe(true);
     await confirmRestore(trigger);
