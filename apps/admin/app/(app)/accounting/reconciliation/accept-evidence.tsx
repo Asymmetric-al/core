@@ -11,6 +11,7 @@ import { WaitsForCheck } from "../book-check";
 import { WAITS_ON_ACCOUNTING } from "../book-check-words";
 import { TickBox } from "../books-form";
 import { ChangeForm } from "../change-form";
+import { ChangedMeanwhile, useChangesSince } from "../changed-meanwhile";
 import { Moment, useMonthName } from "../moment";
 import { ReadingFailed } from "../reading-failed";
 import { useBookHold } from "../use-book-check";
@@ -58,35 +59,6 @@ function Accepted({ exceptions }: Pick<BankEvidence, "exceptions">) {
   ) : null;
 }
 
-function ChangedMeanwhile({
-  id,
-  changed,
-  checked,
-  onCheck,
-  problem,
-}: {
-  id: string;
-  changed: boolean;
-  checked: boolean;
-  onCheck: (checked: boolean) => void;
-  problem: string | undefined;
-}) {
-  return (
-    <>
-      <p role="status" className="text-sm font-medium empty:sr-only">
-        {changed
-          ? "The bank evidence changed while you were writing. The rows listed above are up to date."
-          : null}
-      </p>
-      {changed ? (
-        <TickBox id={id} checked={checked} onChange={onCheck} problem={problem}>
-          I checked the rows listed above again.
-        </TickBox>
-      ) : null}
-    </>
-  );
-}
-
 function Accepting({
   shown,
   closedMonth,
@@ -98,24 +70,22 @@ function Accepting({
   const headingId = useId();
   const waitsId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [opened, setOpened] = useState<string | null>(null);
-  const [checkedAgain, setCheckedAgain] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(0);
   const month = useMonthName()(closedMonth);
   const held = useBookHold() !== null;
   const { isAccepted, mayAccept } = shown;
-  const version = versionOf(shown);
-  const asking = opened !== null;
-  const changed = asking && opened !== version;
-  const checked = checkedAgain === version;
+  const changes = useChangesSince(asking ? versionOf(shown) : null);
+  const checked = checkedAt === changes;
   const againId = `${id}-again`;
 
-  const start = (from: string | null) => {
-    setOpened(from);
-    setCheckedAgain(null);
+  const ask = (now: boolean) => {
+    setAsking(now);
+    setCheckedAt(0);
   };
 
   const { sending, problem, saved, reset } = useAcceptance(shown, heading, () =>
-    start(null),
+    ask(false),
   );
 
   const act = () => {
@@ -136,11 +106,9 @@ function Accepting({
           reasonLabel="Why do you accept it?"
           submitLabel={ACCEPT}
           sending={sending}
-          problems={
-            changed
-              ? [{ id: againId, message: checked ? undefined : CHECK_AGAIN }]
-              : []
-          }
+          problems={[
+            { id: againId, message: checked ? undefined : CHECK_AGAIN },
+          ]}
           changeOf={(reason): AcceptanceAsked => ({
             legalEntityId: shown.legalEntityId,
             reconciliationId: shown.reconciliationId,
@@ -150,17 +118,26 @@ function Accepting({
           })}
           onCancel={() => {
             reset();
-            start(null);
+            ask(false);
             heading.current?.focus();
           }}
           renderQuestion={(problemOf) => (
-            <ChangedMeanwhile
-              id={againId}
-              changed={changed}
-              checked={checked}
-              onCheck={(now) => setCheckedAgain(now ? version : null)}
-              problem={problemOf(againId)}
-            />
+            <>
+              <ChangedMeanwhile
+                changes={changes}
+                says="The bank evidence changed while you were writing. The rows listed above are up to date."
+              />
+              {changes > 0 ? (
+                <TickBox
+                  id={againId}
+                  checked={checked}
+                  onChange={(now) => setCheckedAt(now ? changes : 0)}
+                  problem={problemOf(againId)}
+                >
+                  I checked the rows listed above again.
+                </TickBox>
+              ) : null}
+            </>
           )}
         >
           {problem}
@@ -180,7 +157,7 @@ function Accepting({
           aria-describedby={held ? waitsId : undefined}
           onClick={() => {
             reset();
-            start(version);
+            ask(true);
           }}
         >
           {ACCEPT}

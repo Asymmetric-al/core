@@ -211,6 +211,45 @@ describe("AL-3702: bank evidence that changed after a month closed for good", ()
     });
   });
 
+  it("asks again when the first change comes back after another one was shown", async () => {
+    const view = await written();
+    answers.evidence = changedAgain();
+    await reload();
+    await view.findByText(/Replacement/u);
+    fireEvent.click(view.getByRole("checkbox", { name: AGAIN }));
+    type(view, WHY, "The replacement is the same deposit.");
+    answers.evidence = evidence();
+    await reload();
+    await waitFor(() => {
+      expect(view.queryByText(/Replacement/u)).toBeNull();
+    });
+    click(view, ACCEPT);
+    await view.findByText("This can’t be saved yet");
+    expect(commands()).toHaveLength(0);
+    fireEvent.click(view.getByRole("checkbox", { name: AGAIN }));
+    click(view, ACCEPT);
+    await waitFor(() => {
+      expect(commands()).toHaveLength(1);
+    });
+    expect(lastSent().body).toMatchObject({ changesSha256: "c".repeat(64) });
+  });
+
+  it("starts clean after Cancel", async () => {
+    const view = await written();
+    answers.evidence = changedAgain();
+    await reload();
+    await view.findByRole("checkbox", { name: AGAIN });
+    click(view, "Cancel");
+    click(view, ACCEPT);
+    expect(view.queryByRole("checkbox", { name: AGAIN })).toBeNull();
+    type(view, WHY, REASON);
+    click(view, ACCEPT);
+    await waitFor(() => {
+      expect(commands()).toHaveLength(1);
+    });
+    expect(lastSent().body).toMatchObject({ changesSha256: "d".repeat(64) });
+  });
+
   it("asks nothing more when a reload brings the same change", async () => {
     const view = await written();
     await reload();

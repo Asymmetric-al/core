@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { inDollars } from "./amounts";
 import { FieldLink, TickBox, focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
+import { ChangedMeanwhile, useChangesSince } from "./changed-meanwhile";
 import {
   CLOSE_WORDS,
   acceptLater,
@@ -258,8 +259,11 @@ type Reasons = Readonly<Record<string, string>>;
 
 const CONFIRM = "Confirm this, or leave the month as it is.";
 
+const AGAIN = "I checked this month’s list and my reasons again.";
+
 function ConfirmForm({
   close,
+  changed,
   sending,
   reasonKept,
   exceptionsKept: [whyOf, setWhyOf],
@@ -267,6 +271,7 @@ function ConfirmForm({
   children,
 }: {
   close: AccountingClose;
+  changed: boolean;
   sending: Sending<CloseAsked>;
   reasonKept: readonly [string, (reason: string) => void];
   exceptionsKept: readonly [Reasons, (reasons: Reasons) => void];
@@ -290,6 +295,8 @@ function ConfirmForm({
   }));
 
   const [confirmed, setConfirmed] = useState<readonly string[]>([]);
+  const [checkedAgain, setCheckedAgain] = useState(!changed);
+  const againId = `${id}-again`;
 
   const statements = [
     ...close.statements,
@@ -344,6 +351,10 @@ function ConfirmForm({
       pendingLabel="Closing…"
       sending={sending}
       problems={[
+        {
+          id: againId,
+          message: checkedAgain ? undefined : `Confirm: ${AGAIN}`,
+        },
         ...accepted.map(({ bank, fieldId, why }) => ({
           id: fieldId,
           message: exceptionProblem(bank, why),
@@ -377,6 +388,16 @@ function ConfirmForm({
 
         return (
           <>
+            {changed ? (
+              <TickBox
+                id={againId}
+                checked={checkedAgain}
+                onChange={setCheckedAgain}
+                problem={said(againId)}
+              >
+                {AGAIN}
+              </TickBox>
+            ) : null}
             {accepted.map(({ bank, fieldId, why }) => (
               <TextField
                 key={fieldId}
@@ -453,6 +474,13 @@ function Needs({
   const left = close.findings.filter(stillOpen).length;
   const accepting = mayAcceptNow(close);
   const ready = (left === 0 && !close.needsSomeoneElse) || accepting;
+  const [asked, setAsked] = useState(ready);
+
+  if (ready && !asked) {
+    setAsked(true);
+  }
+
+  const changes = useChangesSince(asked ? close.viewSha256 : null);
 
   return (
     <>
@@ -471,11 +499,20 @@ function Needs({
       {close.needsSomeoneElse ? (
         <p className="text-sm font-medium">{CLOSE_NEEDS_SOMEONE_ELSE}</p>
       ) : null}
+      <ChangedMeanwhile
+        changes={sending.pending ? 0 : changes}
+        says={`This month’s list changed while you were working${
+          ready
+            ? ", so your confirmations are cleared. What you wrote is still here."
+            : "."
+        }`}
+      />
       <Findings close={close} />
       {ready ? (
         <ConfirmForm
           key={close.viewSha256}
           close={close}
+          changed={changes > 0}
           sending={sending}
           reasonKept={reasonKept}
           exceptionsKept={exceptionsKept}

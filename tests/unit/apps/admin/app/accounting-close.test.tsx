@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   configure,
   fireEvent,
@@ -468,6 +469,19 @@ type View = Awaited<ReturnType<typeof open>>;
 const formOf = async (view: View) =>
   await view.findByRole("form", { name: /January 2026/u });
 
+const row = (
+  change: "unmatched" | "gone" | "added",
+  date: string,
+  amountCents: number,
+  description: string | null,
+) => ({ observationId: date, change, date, amountCents, description });
+
+const reload = () => act(() => client.refetchQueries());
+
+const AGAIN = "I checked this month’s list and my reasons again.";
+
+const CHANGED = /^This month’s list changed while you were working/u;
+
 const tick = (view: View, name: string | RegExp) =>
   fireEvent.click(view.getByRole("checkbox", { name }));
 
@@ -870,13 +884,6 @@ describe("AL-3702: bank accounts in the close of a month", () => {
   });
 
   it("shows the bank rows covered by the acceptance before asking why", async () => {
-    const row = (
-      change: "unmatched" | "gone" | "added",
-      date: string,
-      amountCents: number,
-      description: string | null,
-    ) => ({ observationId: date, change, date, amountCents, description });
-
     answers.close = closeOf(
       banks([
         { ...checking, changes: [row("unmatched", "2026-01-06", -1, null)] },
@@ -936,6 +943,83 @@ describe("AL-3702: bank accounts in the close of a month", () => {
       "value",
       "The bank owes us a cent.",
     );
+  });
+
+  it("never sends a reason for bank rows that arrived after it was written, until the person checked them", async () => {
+    answers.close = closeOf(banks([savings]));
+    const view = await filled();
+    write(view, WHY_SAVINGS, "They only changed the wording.");
+    expect(view.queryByText(CHANGED)).toBeNull();
+    expect(view.queryByRole("checkbox", { name: AGAIN })).toBeNull();
+
+    answers.close = closeOf(
+      banks(
+        [
+          {
+            ...savings,
+            changes: [row("added", "2026-01-08", 5000, "New deposit")],
+          },
+        ],
+        { viewSha256: "b".repeat(64) },
+      ),
+    );
+    await reload();
+    await view.findByText(CHANGED);
+    expect(todoOf(view)).toContain("New deposit");
+    expect(view.getByLabelText(WHY_SAVINGS)).toHaveProperty(
+      "value",
+      "They only changed the wording.",
+    );
+
+    for (const code of CLOSE_STATEMENTS) {
+      tick(view, `Statement ${code}.`);
+    }
+
+    tick(view, NO_CARDS);
+    submit(view);
+    await view.findByRole("link", { name: `Confirm: ${AGAIN}` });
+    expect(sent).not.toHaveBeenCalled();
+    tick(view, AGAIN);
+    submit(view);
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]?.[0]).toMatchObject({
+      viewSha256: "b".repeat(64),
+      confirmed: [...CLOSE_STATEMENTS, "cards"],
+    });
+  });
+
+  it("remembers that the list changed while the form was away", async () => {
+    answers.close = closeOf(banks([savings]));
+    const view = await filled();
+    write(view, WHY_SAVINGS, "They only changed the wording.");
+    answers.close = closeOf({
+      viewSha256: "b".repeat(64),
+      findings: findings({ ...gifts, found: 1, amountCents: 10_000 }),
+    });
+    await reload();
+    await waitFor(() => {
+      expect(view.queryByRole("form")).toBeNull();
+    });
+    answers.close = closeOf(banks([savings], { viewSha256: "c".repeat(64) }));
+    await reload();
+    await formOf(view);
+    expect(view.getByText(CHANGED)).toBeTruthy();
+    expect(view.getByRole("checkbox", { name: AGAIN })).toBeTruthy();
+  });
+
+  it("asks nothing more when the list changed before the form was there", async () => {
+    answers.close = closeOf({
+      findings: findings({ ...gifts, found: 1, amountCents: 10_000 }),
+    });
+    const view = await open();
+    await view.findByText(/^1 gift from this month or earlier isn’t/u);
+    answers.close = closeOf({ viewSha256: "b".repeat(64) });
+    await reload();
+    await formOf(view);
+    expect(view.queryByText(CHANGED)).toBeNull();
+    expect(view.queryByRole("checkbox", { name: AGAIN })).toBeNull();
   });
 
   it("asks for no reason while something else is open", async () => {
