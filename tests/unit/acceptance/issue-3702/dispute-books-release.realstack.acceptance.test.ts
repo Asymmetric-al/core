@@ -8,10 +8,12 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import {
   INTENTS,
   LINES,
+  TERMS_OWNER,
   UNITS,
   copyWithTermsOwner,
 } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
+import { GIFTS, versionsOf } from "../issue-1041/accounting-policy-harness";
 import {
   RELEASES,
   RELEASE_GIFTS,
@@ -39,6 +41,7 @@ import {
   waitsFor,
   withItsDigests,
 } from "../issue-1091/refunds-harness";
+import { FEES_MIGRATION, feeBooks } from "../issue-1099/fees-harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -52,8 +55,10 @@ import {
 import { ENTRIES, LINES as ENTRY_LINES } from "./accounting-entries-harness";
 import { hardClose, month, softClose } from "./accounting-periods-harness";
 import { reportsServiceFor } from "./accounting-reports-harness";
+import { filesFrom, undoing } from "./books-files";
 import { addFund } from "./chart-of-accounts-harness";
 import {
+  DISPUTES_MIGRATION,
   RECEIVABLE,
   balancesOf,
   disputeNamed,
@@ -66,6 +71,7 @@ import { commitOf, givingOf, graphFrom } from "./missionary-gifts-harness";
 import type { Graph } from "./missionary-gifts-harness";
 import { confirmNativePolicy } from "./native-books-harness";
 import { givingKit } from "./openings-harness";
+import { sqlOf } from "./posted-gifts-harness";
 import { faultsIn } from "./restore-check-harness";
 
 const GIVEN = dayIn(-3, 10);
@@ -309,26 +315,50 @@ describe.skipIf(!ADMIN_URL)(
           await expect(stepsBooked(db, gift.gift)).resolves.toStrictEqual([]);
         }));
 
-      it("asks for the newest gift rules before it books a dispute", () =>
-        inTx(db, async () => {
-          const { org, gift } = await underThirdRules(db, async () => {
-            const books = await refundBooks(db);
+      it.each([3, 4, 5] as const)(
+        "asks for the newest gift rules before it books a dispute under version %s",
+        (version) =>
+          inTx(db, async () => {
+            const later = filesFrom(
+              version === 5 ? DISPUTES_MIGRATION : FEES_MIGRATION,
+            );
 
-            return { org: books, gift: await booked(db, books, GIVEN) };
-          });
+            await db.query(undoing(later).map(sqlOf).join("\n"));
 
-          await disputeTold(db, org, gift, {
-            status: "needs_response",
-            cents: 10_000,
-            on: OPENED,
-          });
-          await expect(stateOf(db, org)).resolves.toStrictEqual(
-            waitsFor("dispute_rules_not_confirmed", "dispute_opened"),
-          );
-          await confirmNativePolicy(db, org);
-          await releaseRefunds(db, org);
-          await expect(stepsBooked(db, gift.gift)).resolves.toHaveLength(1);
-        }));
+            const booksUnder = {
+              3: () => underThirdRules(db, () => refundBooks(db)),
+              4: () => refundBooks(db),
+              5: () => feeBooks(db),
+            };
+
+            const org = await booksUnder[version]();
+
+            const policies = await versionsOf(db, org.tenant);
+
+            const gifts = policies.filter(
+              (policy) =>
+                policy.legal_entity_id === org.entity &&
+                policy.source_family === GIFTS,
+            );
+
+            expect(gifts.at(-1)).toMatchObject({ rules_version: version });
+            await db.query([...later.map(sqlOf), TERMS_OWNER].join("\n"));
+
+            const gift = await booked(db, org, GIVEN);
+            await disputeTold(db, org, gift, {
+              status: "needs_response",
+              cents: 10_000,
+              on: OPENED,
+            });
+            await expect(stateOf(db, org)).resolves.toStrictEqual(
+              waitsFor("dispute_rules_not_confirmed", "dispute_opened"),
+            );
+            await expect(stepsBooked(db, gift.gift)).resolves.toStrictEqual([]);
+            await confirmNativePolicy(db, org);
+            await releaseRefunds(db, org);
+            await expect(stepsBooked(db, gift.gift)).resolves.toHaveLength(1);
+          }),
+      );
 
       it("changes nothing in Giving", () =>
         inTx(db, async () => {
