@@ -297,6 +297,13 @@ const MOVEMENTS: Record<
     "steps of disputes",
     "disputes under “Refunds and disputes”",
   ),
+  cost_not_ready: {
+    title: (count) =>
+      count === 1
+        ? "1 transaction has a fee Asym can’t work out"
+        : `${count.toLocaleString("en-US")} transactions have fees Asym can’t work out`,
+    who: "“Processing fees” says what Asym is waiting for.",
+  },
   cost_not_released: NOT_IN_YET("fee", "fees", "fees under “Processing fees”"),
   payout_not_released: NOT_IN_YET(
     "earlier payout step",
