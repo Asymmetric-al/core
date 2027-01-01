@@ -1988,11 +1988,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it.each([
-      ["a path", () => "/letters"],
-      ["a full address", (host: string) => `https://${host}/letters?from=menu`],
+      ["a path", () => "/letters", () => "/news"],
+      [
+        "a full address",
+        (host: string) => `https://${host}/letters?from=menu#latest`,
+        (host: string) => `https://${host}/news?from=menu#latest`,
+      ],
     ] as const)(
-      "still counts an older menu's link by %s once its page has moved",
-      async (_form, typed) => {
+      "still counts an older menu's link by %s once its page has moved, and leads visitors to the new address",
+      async (_form, typed, moved) => {
         const site = await newSite("older menu");
         const host = `older-${randomUUID()}.example.test`;
         await db.query(claimSql({ host, tenant: id.TA, site }));
@@ -2022,7 +2026,9 @@ describe.skipIf(!ADMIN_URL)(
           [host],
         );
 
-        expect(read.rows).toEqual([{ navigation: body }]);
+        expect(read.rows).toEqual([
+          { navigation: navBody([{ label: "Letters", href: moved(host) }]) },
+        ]);
         await expect(placements()).resolves.toHaveLength(1);
       },
     );

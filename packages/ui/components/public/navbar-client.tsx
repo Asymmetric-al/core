@@ -166,7 +166,7 @@ function currentPage(pathname: string | null, href: string) {
 function itemKey(item: PublicMenuItem) {
   return "items" in item
     ? `group:${item.label}:${item.items[0]?.href}`
-    : `${item.prominent ? "action" : "link"}:${item.href}`;
+    : `${item.prominent ? "action" : "link"}:${item.href}:${item.label}`;
 }
 
 type Placement = "bar" | "drawer" | "footer" | "disclosure";

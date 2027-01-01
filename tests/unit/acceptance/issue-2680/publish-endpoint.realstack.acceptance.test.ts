@@ -1085,6 +1085,17 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         { href: `https://${host}/?from=menu` },
       ]);
 
+      const alone = await callPublish({
+        siteId,
+        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+        reach: "listed",
+      });
+
+      expect(alone.status, await alone.clone().text()).toBe(200);
+      await expect(shown()).resolves.toEqual([
+        { href: `https://${host}/?from=menu` },
+      ]);
+
       await publishAt(camp, "summer");
       await publishAt(await s.page(A, siteId, { title: "Welcome" }), "home");
       await expect(shown()).resolves.toEqual([
