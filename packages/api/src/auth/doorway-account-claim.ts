@@ -274,7 +274,7 @@ async function claim(
   );
 }
 
-export const accountClaimProducer: DoorwayProducer = {
+export const accountClaimProducer: DoorwayProducer<typeof KIND> = {
   kind: KIND,
   admit,
   async landing(context, error) {

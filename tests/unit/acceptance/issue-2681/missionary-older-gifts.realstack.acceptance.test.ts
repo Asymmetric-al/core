@@ -25,6 +25,7 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side } from "./wp8a-rest1-harness";
+import { fewestBlocks } from "../shared/steady-blocks";
 import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -549,11 +550,15 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
+          const steady = async () => ({
+            own: await fewestBlocks(() => pages(owner)),
+            moved: await fewestBlocks(() => pages(other)),
+          });
+
           await grow(100);
-          await pages(owner);
-          const few = { own: await pages(owner), moved: await pages(other) };
+          const few = await steady();
           await grow(900);
-          const many = { own: await pages(owner), moved: await pages(other) };
+          const many = await steady();
           expect((many.own - few.own) / 900).toBeLessThan(12);
           expect((many.moved - few.moved) / 225).toBeLessThan(12);
 

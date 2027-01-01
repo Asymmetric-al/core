@@ -134,6 +134,9 @@ async function renderRecurring() {
     score: 0,
     activities: [],
     has_active_pledge: false,
+    is_anonymous: false,
+    own_partner: true,
+    can_edit: true,
     recurring_donations: fixture.onlyMonthly
       ? []
       : [

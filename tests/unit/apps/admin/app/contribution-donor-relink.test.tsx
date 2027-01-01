@@ -114,6 +114,7 @@ function relinkFetch(
     term: string,
     after: string | null,
   ) => SearchReply | Promise<SearchReply>,
+  result?: Parameters<typeof actionAnswer>[0],
 ) {
   return vi.fn(async (url: string, _init?: RequestInit) => {
     if (url.startsWith("/api/admin/crm/records")) {
@@ -132,7 +133,7 @@ function relinkFetch(
     }
 
     if (url.includes("/actions")) {
-      return Response.json(actionAnswer({ correctionId: "corr-1" }));
+      return Response.json(actionAnswer(result ?? { correctionId: "corr-1" }));
     }
 
     return Response.json({ contribution: detail, requestId: "req-relink" });
@@ -280,6 +281,50 @@ describe("Link donor on an unlinked unposted gift (ISM-20)", () => {
     });
     expect(body.confirmationToken).toBe(body.idempotencyKey);
   });
+
+  it.each([
+    [
+      "the current server",
+      {
+        reference: { kind: "correction" as const, id: "corr-1" },
+        auditEventId: "corr-1",
+        correctionId: "corr-1",
+      },
+    ],
+    [
+      "a server that names no kind yet",
+      { auditEventId: "corr-1", correctionId: "corr-1" },
+    ],
+  ])(
+    "confirms the link with a correction ID from %s",
+    async (_name, result) => {
+      const donationId = "00000000-0000-4000-8000-0000000005d2";
+
+      useFetch(
+        relinkFetch(
+          unlinkedGiftDetail(donationId),
+          () => [crmRow("donor-7", "Ruth Ames", "active")],
+          result,
+        ),
+      );
+
+      const view = renderRelinkShell(donationId);
+      await searchFor(view, "Ruth");
+      fireEvent.click(await view.findByRole("radio", { name: /Ruth Ames/ }));
+      await view.findByTestId("donor-link-summary");
+      fireEvent.change(view.getByLabelText("Reason"), {
+        target: { value: "Guest checkout gift from Ruth Ames" },
+      });
+      fireEvent.click(view.getByRole("checkbox"));
+      await waitFor(() => expect(submitButton(view).disabled).toBe(false));
+      fireEvent.click(submitButton(view));
+
+      await expect(
+        view.findByText("Correction ID: corr-1"),
+      ).resolves.toBeTruthy();
+      expect(view.queryByText(/audit event/i)).toBeNull();
+    },
+  );
 
   it("says what the donor will see and where the gift was opened, and takes the tick only after a donor is chosen", async () => {
     const donationId = "00000000-0000-4000-8000-0000000005e1";

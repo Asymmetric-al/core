@@ -25,8 +25,9 @@
 --                                       when the command ran
 --   public.identity_obligation_health   what is open, and since when
 --
--- The running release calls none of this, and no row is written until an erasure,
--- closure or lock runs, so apps and database can ship in either order.
+-- Existing donor commands call private.lock_recurring_cohort with unchanged
+-- ownership checks. Only the stop worker can use an outstanding stop obligation
+-- after donor removal. Applications and database can ship in either order.
 --
 -- Locks, until COMMIT: SHARE ROW EXCLUSIVE on parties, donors, missionaries, profiles,
 -- account_links, posts, ministry_profile_revisions, site_releases,

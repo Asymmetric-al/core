@@ -36,26 +36,26 @@ export const receiptDeliveryStateSchema = z.object({
 
 export type ReceiptDeliveryState = z.infer<typeof receiptDeliveryStateSchema>;
 
+const COARSE_STATUS: Record<
+  ReceiptDeliveryStateName,
+  SharedContributionReceiptStatus
+> = {
+  not_due: "not_sent",
+  held: "pending",
+  owed: "pending",
+  queued: "pending",
+  sending: "pending",
+  sent: "sent",
+  failed: "failed",
+  unknown: "failed",
+  withheld: "not_sent",
+  unavailable: "unavailable",
+};
+
 export function receiptDeliveryCoarseStatus(
   state: ReceiptDeliveryStateName,
 ): SharedContributionReceiptStatus {
-  if (state === "sent") {
-    return "sent";
-  }
-
-  if (state === "failed" || state === "unknown") {
-    return "failed";
-  }
-
-  if (state === "withheld" || state === "not_due") {
-    return "not_sent";
-  }
-
-  if (state === "unavailable") {
-    return "unavailable";
-  }
-
-  return "pending";
+  return COARSE_STATUS[state];
 }
 
 export interface StaffReceiptDeliveryAnswer {

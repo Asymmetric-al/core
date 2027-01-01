@@ -4,7 +4,11 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { GivingByYearChart } from "../../../../../apps/admin/app/(app)/crm/giving-by-year-chart";
+import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  GivingByYearChart,
+  givingAxisFormatter,
+} from "../../../../../apps/admin/app/(app)/crm/giving-by-year-chart";
 
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 
@@ -98,6 +102,12 @@ const yearRows = () =>
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+test("shows yen at the same scale on the chart axis and in the tooltip", () => {
+  expect(givingAxisFormatter("JPY")(10_000)).toBe("¥10K");
+  expect(formatSharedContributionAmount(10_000, "JPY")).toBe("¥10,000");
+  expect(givingAxisFormatter("USD")(10_000)).toBe("$100");
 });
 
 test("moves 'so far' to the new year and adds its row when an open chart crosses into 2027", async () => {

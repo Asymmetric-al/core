@@ -2,13 +2,34 @@ import { z } from "zod";
 
 import { formatMoney, isSupportedCurrency } from "../../money";
 
-export const onlinePaymentSchema = z.object({
+const paymentLimit = {
   currency: z.string(),
   paidCents: z.int().positive(),
-  refundedCents: z.int().nonnegative().nullable(),
-  lostCents: z.int().nonnegative().nullable(),
   maximumCents: z.int().nonnegative(),
-});
+};
+
+export const onlinePaymentSchema = z.union([
+  z
+    .object({
+      ...paymentLimit,
+      refundedCents: z.int().nonnegative(),
+      lostCents: z.int().nonnegative(),
+    })
+    .refine(
+      ({ paidCents, refundedCents, lostCents, maximumCents }) =>
+        maximumCents === Math.max(0, paidCents - refundedCents - lostCents),
+      { error: "The limit does not match the payment." },
+    ),
+  z
+    .object({
+      ...paymentLimit,
+      refundedCents: z.null(),
+      lostCents: z.null(),
+    })
+    .refine(({ paidCents, maximumCents }) => maximumCents <= paidCents, {
+      error: "The limit is higher than the payment.",
+    }),
+]);
 
 export function onlinePaymentText(
   payment: z.infer<typeof onlinePaymentSchema>,
