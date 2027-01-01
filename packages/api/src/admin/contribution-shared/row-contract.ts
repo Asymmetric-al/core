@@ -8,6 +8,7 @@
  * from `buildSharedContributionRowFields`.
  */
 
+import { ApiHttpError } from "../../shared/api-http-error";
 import { summarizeContributionDesignationSet } from "./designation-set";
 import {
   normalizeSharedCurrencyCode,
@@ -20,6 +21,7 @@ import {
   isSharedGiftDatePending,
 } from "./gift-state";
 import type { ReceiptDeliveryState } from "./receipt-delivery-state";
+import { isSupportedCurrency, minorUnitExponent } from "../../money";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
 import { isText } from "../../shared/json-coerce";
 
@@ -108,7 +110,7 @@ export const UNKNOWN_GIVER_NAME = "Unknown donor";
 
 export interface SharedContributionRefundBasis {
   originalAmountCents: number;
-  correctionCents?: number;
+  correctionCents?: number | null;
 }
 
 export interface BuildSharedContributionRowFieldsInput {
@@ -296,16 +298,19 @@ function getAmountFormatter(currency: string) {
   return formatter;
 }
 
-/**
- * Formats a contribution amount stored in cents for staff-facing display.
- * `donations.amount` is BIGINT cents (foundation schema migration), so every
- * surface that renders a shared amount must divide by 100 through this helper.
- */
+function amountExponent(currencyCode: string): number {
+  return isSupportedCurrency(currencyCode)
+    ? minorUnitExponent(currencyCode)
+    : 2;
+}
+
 export function formatSharedContributionAmount(
   amountCents: number,
   currencyCode: string,
 ): string {
-  return getAmountFormatter(currencyCode || "USD").format(amountCents / 100);
+  return getAmountFormatter(currencyCode || "USD").format(
+    amountCents / 10 ** amountExponent(currencyCode),
+  );
 }
 
 /**
@@ -362,10 +367,6 @@ export function normalizeSharedCrmPostStatus(
   return null;
 }
 
-export function correctedGiftCents(basis: SharedContributionRefundBasis) {
-  return basis.originalAmountCents + (basis.correctionCents ?? 0);
-}
-
 export function deriveSharedRefundState(
   donation: Pick<SharedContributionDonationInput, "amount" | "refund_amount">,
 ): SharedContributionRefundState {
@@ -376,6 +377,31 @@ export function deriveSharedRefundState(
   return donation.refund_amount >= donation.amount
     ? "refunded"
     : "partial_refund";
+}
+
+function refundStateForRow({
+  donation,
+  refundBasis,
+  amountNetOfRefunds,
+}: BuildSharedContributionRowFieldsInput): SharedContributionRefundState {
+  if (donation.refund_amount <= 0) {
+    return "none";
+  }
+
+  if (refundBasis?.correctionCents === null) {
+    if (amountNetOfRefunds && donation.amount > 0) {
+      return "partial_refund";
+    }
+
+    throw new ApiHttpError(500, "The corrected gift amount is unavailable.");
+  }
+
+  return deriveSharedRefundState({
+    amount: refundBasis
+      ? refundBasis.originalAmountCents + (refundBasis.correctionCents ?? 0)
+      : donation.amount,
+    refund_amount: donation.refund_amount,
+  });
 }
 
 /**
@@ -543,12 +569,7 @@ export function buildSharedContributionRowFields(
   const intakeFormat = donation.intake_format;
   const giftDate = donation.gift_date ?? "";
 
-  const refundState = deriveSharedRefundState({
-    amount: input.refundBasis
-      ? correctedGiftCents(input.refundBasis)
-      : donation.amount,
-    refund_amount: donation.refund_amount,
-  });
+  const refundState = refundStateForRow(input);
 
   let paymentStatus: SharedContributionPaymentStatus;
 

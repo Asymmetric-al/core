@@ -1,7 +1,7 @@
 import { postedChangeEffectSchema } from "@asym/api/admin/contribution-operations/types";
 import type {
   ContributionSourceSurface,
-  PostedChangeAction,
+  PostedChange,
   PostedChangeEffect,
 } from "@asym/api/admin/contribution-operations/types";
 import { useDocumentScope } from "@asym/database/document-scope";
@@ -22,20 +22,10 @@ import { runDetached } from "../_lib/route-guards";
 const endpoint = "/api/admin/contribution-operations/posted-changes/preview";
 const TYPING_PAUSE_MS = 250;
 
-export type PostedChangeProposal =
-  | { amountCents: number }
-  | { fundId: string; lineId: string | undefined }
-  | { designation: string; lineId: string | undefined }
-  | { anonymous: boolean }
-  | { importedVoid?: true };
-
 export type PostedChangeQuestion = {
   giftId: string;
   revision: number | undefined;
-} & (
-  | { requestId: string }
-  | { action: PostedChangeAction; proposal: PostedChangeProposal }
-);
+} & ({ requestId: string } | PostedChange);
 
 export type PostedChangeAnswer = { again: () => void; renew: () => void } & (
   | { state: "idle" | "loading" | "unavailable" }

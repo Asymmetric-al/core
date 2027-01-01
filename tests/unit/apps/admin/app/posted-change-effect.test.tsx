@@ -9,7 +9,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  test,
+  vi,
+} from "vitest";
+import type { PostedChange } from "@asym/api/admin/contribution-operations/types";
 
 import { donorConsequence } from "../../../../../apps/admin/app/(app)/contributions/posted-change-consequence";
 import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/posted-gift-approval-panel";
@@ -784,4 +794,23 @@ test("asks nothing before the change is complete", async () => {
   ).resolves.toBeTruthy();
   expect(locked()).toBe(true);
   expect(asked).toEqual([]);
+});
+
+test("only an action with its own proposal can be asked about", () => {
+  expectTypeOf<{
+    action: "refund";
+    proposal: { amountCents: number };
+  }>().toExtend<PostedChange>();
+  expectTypeOf<{
+    action: "refund";
+    proposal: { anonymous: boolean };
+  }>().not.toExtend<PostedChange>();
+  expectTypeOf<{
+    action: "anonymity_correction";
+    proposal: { amountCents: number };
+  }>().not.toExtend<PostedChange>();
+  expectTypeOf<{
+    action: "fund_correction";
+    proposal: { designation: string };
+  }>().not.toExtend<PostedChange>();
 });

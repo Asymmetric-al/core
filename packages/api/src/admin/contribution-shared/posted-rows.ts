@@ -36,7 +36,7 @@ export interface StaffPostedContributionRow {
   correctionState: SharedContributionCorrectionState;
   lineCount: number;
   lines: LineBasedGiftLine[];
-  correctionCents: number;
+  correctionCents: number | null;
 }
 
 const MAX_POSTED_CONTRIBUTION_ROW_BATCH = 100;
@@ -117,8 +117,8 @@ function parseNonNegativeCents(value: Json | undefined): number {
   throw new ApiHttpError(500, "Invalid posted contribution line amount.");
 }
 
-function parseCorrectionCents(value: Json | undefined): number {
-  const parsed = signedCentsSchema.safeParse(value ?? 0);
+function parseCorrectionCents(value: Json): number {
+  const parsed = signedCentsSchema.safeParse(value);
 
   if (parsed.success) {
     return parsed.data;
@@ -186,6 +186,7 @@ export function parseStaffPostedContributionRows(
     const seenLineNumbers = new Set<number>();
     let feeCoverCount = 0;
     let correctionCents = 0;
+    let knownCorrections = 0;
     const lines: LineBasedGiftLine[] = [];
 
     for (const rawLine of row.lines) {
@@ -207,7 +208,18 @@ export function parseStaffPostedContributionRows(
       }
 
       seenLineNumbers.add(lineNumber);
-      correctionCents += parseCorrectionCents(line.correction_cents);
+
+      if (line.correction_cents !== undefined) {
+        correctionCents += parseCorrectionCents(line.correction_cents);
+        knownCorrections += 1;
+
+        if (!Number.isSafeInteger(correctionCents)) {
+          throw new ApiHttpError(
+            500,
+            "Invalid posted contribution correction total.",
+          );
+        }
+      }
 
       const parsedFeeCover = booleanSchema.safeParse(line.is_fee_cover);
 
@@ -244,13 +256,20 @@ export function parseStaffPostedContributionRows(
       });
     }
 
+    if (knownCorrections > 0 && knownCorrections !== lineCount) {
+      throw new ApiHttpError(
+        500,
+        "Incomplete posted contribution corrections.",
+      );
+    }
+
     lines.sort((left, right) => left.line_number - right.line_number);
     rowsByDonationId.set(donationId, {
       donationId,
       correctionState,
       lineCount,
       lines,
-      correctionCents,
+      correctionCents: knownCorrections === 0 ? null : correctionCents,
     });
   }
 

@@ -184,7 +184,7 @@ describe("staff posted contribution rows", () => {
     expect([...result.postedDonationIds]).toEqual(["gift", "second"]);
   });
 
-  it("FR-144: adds up the corrections of a gift's lines, and takes a database that does not send them as uncorrected", async () => {
+  it("FR-144: adds up known corrections and preserves an unknown total on legacy replies", async () => {
     const { load } = page([
       second,
       {
@@ -199,7 +199,7 @@ describe("staff posted contribution rows", () => {
 
     const { correctionCentsByDonationId } = await load();
     expect([...correctionCentsByDonationId]).toEqual([
-      ["second", 0],
+      ["second", null],
       ["gift", -2200],
     ]);
   });
@@ -253,6 +253,35 @@ describe("staff posted contribution rows", () => {
 
   it.each([
     ["missing gift", [second]],
+    [
+      "null correction",
+      [second, { ...projection, lines: [{ ...line, correction_cents: null }] }],
+    ],
+    [
+      "partial correction data",
+      [
+        second,
+        {
+          ...projection,
+          line_count: 2,
+          lines: [line, { ...line, line_number: 2, correction_cents: 0 }],
+        },
+      ],
+    ],
+    [
+      "unsafe correction sum",
+      [
+        second,
+        {
+          ...projection,
+          line_count: 2,
+          lines: [
+            { ...line, correction_cents: Number.MAX_SAFE_INTEGER },
+            { ...line, line_number: 2, correction_cents: 1 },
+          ],
+        },
+      ],
+    ],
     ["empty lines", [second, { ...projection, lines: [] }]],
     ["incomplete split", [second, { ...projection, line_count: 2 }]],
     [
@@ -541,6 +570,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]?.shared).toMatchObject({
       amountCents: 6500,
+      refundState: "partial_refund",
       correctionState: "applied",
     });
     expect(
