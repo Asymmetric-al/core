@@ -524,3 +524,26 @@ test("only current pages compete for home, even if several pages used to be home
     }).blocking,
   ).toHaveLength(2);
 });
+
+test("a withdrawn page may keep its last address but cannot return to one it left", () => {
+  const history = [
+    { ...draft, kind: "release", source: "old" },
+    { ...draft, kind: "release", source: "new", path: "/welcome" },
+  ];
+
+  const inspect = (path: string) =>
+    reconcilePageTree({
+      ...inventory,
+      claims: [{ ...draft, path, currentPath: "/welcome" }, ...history],
+      total: 3,
+    });
+
+  expect(inspect("/visit").blocking).toEqual([
+    expect.objectContaining({
+      source: page,
+      reason: "page has left this address",
+    }),
+  ]);
+  expect(inspect("/welcome").exitCode).toBe(0);
+  expect(inspect("/new").exitCode).toBe(0);
+});

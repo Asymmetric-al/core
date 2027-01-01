@@ -15,12 +15,24 @@ WITH drafts AS (
     FROM cms.pages p
     FULL JOIN (SELECT * FROM cms._pages_v WHERE latest) v ON v.parent_id = p.id
 ), releases AS (
-  SELECT r.*, h.id IS NOT NULL AS live
+  SELECT r.*, h.path AS head_path,
+         (h.status = 'live' AND h.release_id = r.id AND h.path IS NOT DISTINCT FROM r.path) IS TRUE AS live
     FROM public.site_releases r
     LEFT JOIN public.site_release_heads h
-      ON (h.tenant_id,h.site_id,h.locale,h.doc_kind,h.doc_id,h.release_id)
-       = (r.tenant_id,r.site_id,r.locale,r.doc_kind,r.doc_id,r.id)
-     AND h.status = 'live' AND h.path IS NOT DISTINCT FROM r.path
+      ON (h.tenant_id,h.site_id,h.locale,h.doc_kind,h.doc_id)
+       = (r.tenant_id,r.site_id,r.locale,r.doc_kind,r.doc_id)
+), current_paths AS (
+  -- Match the backfill in 20270357366769. Home can be the last path even though it never stays reserved.
+  SELECT DISTINCT ON (r.tenant_id,r.site_id,r.doc_id)
+         r.tenant_id, r.site_id, r.doc_id, coalesce(r.head_path,r.path) AS path
+    FROM releases r
+   WHERE r.doc_kind = 'page' AND r.locale = 'en' AND r.subject_kind IN ('standard','article')
+     AND NOT EXISTS (
+       SELECT FROM releases x
+        WHERE (x.tenant_id,x.site_id,x.locale,x.path) = (r.tenant_id,r.site_id,r.locale,r.path)
+          AND x.doc_kind = 'page' AND x.live AND x.subject_kind NOT IN ('standard','article')
+     )
+   ORDER BY r.tenant_id,r.site_id,r.doc_id,r.published_at DESC,r.id DESC
 ), documents AS (
   SELECT tenant, site_id AS site, 'en' AS locale, 'page:' || id AS source,
          jsonb_build_array(layout,content) AS body, false AS menu, false AS live
@@ -73,8 +85,10 @@ WITH drafts AS (
       WITH ORDINALITY AS link(entry, ordinal)
    WHERE d.menu AND (link.entry ->> 'pageId' ~ '[^[:space:]]' OR link.entry ->> 'href' ~ '[^[:space:]]')
 ), scoped AS (
-  SELECT c.*, s.id IS NOT NULL AS known
+  SELECT c.*, s.id IS NOT NULL AS known, p.path AS "currentPath"
     FROM claims c LEFT JOIN public.sites s ON s.id = c.site AND s.tenant_id::text = c.tenant
+    LEFT JOIN current_paths p ON c.kind = 'draft' AND p.tenant_id = s.tenant_id
+      AND p.site_id = s.id AND p.doc_id::text = c.page
 )
 SELECT jsonb_build_object(
   'treeInstalled', pg_catalog.to_regclass('private.site_page_addresses') IS NOT NULL

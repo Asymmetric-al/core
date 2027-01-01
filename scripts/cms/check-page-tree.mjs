@@ -35,6 +35,7 @@ const inventorySchema = z.object({
       page: z.string().nullable(),
       path: z.string().nullable(),
       live: z.boolean(),
+      currentPath: z.string().nullish(),
       subjectKind: z.string().nullable().default("standard"),
       known: z.boolean(),
       issue: z.string().nullable(),
@@ -179,12 +180,14 @@ function classifyRoute(row, route) {
       : unassigned("disputed history");
   }
 
-  if (
-    row.kind === "draft" &&
-    route.history.size &&
-    !route.history.has(row.page)
-  ) {
-    return quarantine("reserved by another page's history");
+  if (row.kind === "draft" && route.history.size) {
+    if (!route.history.has(row.page)) {
+      return quarantine("reserved by another page's history");
+    }
+
+    if (row.path !== row.currentPath) {
+      return quarantine("page has left this address");
+    }
   }
 
   return mapped(

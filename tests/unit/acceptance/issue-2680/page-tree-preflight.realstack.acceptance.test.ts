@@ -102,6 +102,43 @@ test.skipIf(!ADMIN_URL)(
         });
       }
 
+      for (const state of ["live", "withdrawn", "cleared", "last"]) {
+        const first = await insertRelease(db, id, {
+          tenant,
+          site,
+          kind: "page",
+          path: `/old-${state}`,
+        });
+
+        const page = await db.query<{ doc_id: string }>(
+          "select doc_id from public.site_releases where id=$1",
+          [first],
+        );
+
+        const pageId = z.guid().parse(page.rows[0]?.doc_id);
+
+        const second = await insertRelease(db, id, {
+          tenant,
+          site,
+          kind: "page",
+          path: `/new-${state}`,
+          pageId,
+        });
+
+        if (state !== "live") {
+          await db.query(
+            "update public.site_release_heads set status='withdrawn', withdrawal_cause='manual', release_id=null, path=case when $2 then null else path end where doc_id=$1",
+            [pageId, state === "cleared" || state === "last"],
+          );
+        }
+
+        const useSecond =
+          (state === "cleared" && first > second) ||
+          (state === "last" && second > first);
+
+        releasedPages.push([pageId, `${useSecond ? "new" : "old"}-${state}`]);
+      }
+
       for (const [page, slug] of [
         [one, "common"],
         [two, "other"],
@@ -267,6 +304,19 @@ test.skipIf(!ADMIN_URL)(
         expect.objectContaining({ site, path: "/menu-live", kind: "menu" }),
       );
       expect(claims.map((row) => row.path)).not.toContain("/menu-withdrawn");
+      expect(
+        claims.filter(
+          (row) =>
+            row.kind === "draft" && row.reason === "page has left this address",
+        ),
+      ).toHaveLength(3);
+      expect(claims).toContainEqual(
+        expect.objectContaining({
+          kind: "draft",
+          path: expect.stringMatching(/-last$/),
+          disposition: "mapped",
+        }),
+      );
       expect(report.exitCode).toBe(1);
       expect(report.message).toContain("Stop");
       expect(report.blocking).toContainEqual(
