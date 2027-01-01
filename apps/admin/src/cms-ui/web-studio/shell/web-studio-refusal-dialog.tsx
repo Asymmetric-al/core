@@ -30,7 +30,7 @@ import {
   useWebStudioStaleRefusal,
 } from "./web-studio-refusal-notice";
 import { useUnconfirmedSave } from "./web-studio-save-status";
-import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../cms/auth/web-studio-refusal";
+import { describeSaveProblem } from "./web-studio-save-message";
 import {
   hasUnsavedForm,
   reloadWebStudioDocument,
@@ -76,13 +76,13 @@ function refusalMessage(
   unsaved: boolean,
   pending: boolean,
 ) {
-  if (pending) {
-    return `We couldn’t confirm the save. ${recovery(refusal, "save")}`;
-  }
-
-  return unsaved
-    ? `Your changes are still here. ${recovery(refusal, "save")} Reloading will discard your changes.`
-    : WEB_STUDIO_REFUSAL_MESSAGES[refusal];
+  return describeSaveProblem({
+    action: "save",
+    reason: refusal,
+    atRisk: unsaved,
+    unconfirmed: pending,
+    notice: true,
+  }).description;
 }
 
 function WebStudioStaleNotice({

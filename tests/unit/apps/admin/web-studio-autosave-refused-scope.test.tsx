@@ -61,8 +61,54 @@ test("stops for good when the page belongs to another organization, and neither 
   expect(screen.getByRole("alertdialog").textContent).toContain(
     "We couldn’t confirm the save.",
   );
+  expect(screen.getByText(/Your changes are still here/).textContent).toContain(
+    "Reloading will discard your changes.",
+  );
   expect(reload()).toEqual([false, true]);
   await pass(500);
   expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByText(/Your changes are still here/).textContent).toContain(
+    "Reloading will discard your changes.",
+  );
   expect(reload()).toEqual([false, true]);
+});
+
+test("protects text before sign-in when the session is not held", async () => {
+  const network = connectStudio();
+  await openStudioEditor();
+  network.answers.push(
+    disconnected,
+    failed(401, undefined, { "x-asym-web-studio-refusal": "no_session" }),
+  );
+  type("title", "One");
+  await pass(10_000);
+  const message = state().autosave[1];
+  expect(message).toContain("We couldn’t confirm the save.");
+  expect(message).toContain("Copy your text first, then sign in again.");
+  expect(message).not.toContain("then save again");
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog.textContent).toMatch(
+    /Copy your text first.*Sign in again.*Reloading will discard your changes/,
+  );
+});
+
+test("a lost answer replaces a dismissed website refusal for this save", async () => {
+  const network = connectStudio();
+  await openStudioEditor();
+  network.answers.push(
+    disconnected,
+    failed(409, undefined, { "x-asym-web-studio-refusal": "site_mismatch" }),
+    disconnected,
+  );
+  type("title", "One");
+  await pass(10_000);
+  fireEvent.click(screen.getByRole("button", { name: "Keep form open" }));
+  await pass(500);
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+  await pass(1500);
+  expect(state().autosave[1]).toContain("Check your connection");
+  expect(screen.queryByText(/original website in another tab/)).toBeNull();
+  expect(
+    document.querySelector("[data-web-studio-save-announcer]")?.textContent,
+  ).toContain("Check your connection");
 });

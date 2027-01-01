@@ -16,6 +16,7 @@ import {
   failed,
   formStatePace,
   held,
+  keepFormOpen,
   openStudioEditor,
   payloadForm,
   pass,
@@ -610,7 +611,7 @@ describe("FR-88: when a retry is sent", () => {
   });
 
   it.each([
-    [401, "Your session has ended."],
+    [401, "Your session has ended"],
     [403, "You don't have access"],
     [404, "no longer here"],
     [400, "refused"],
@@ -624,9 +625,12 @@ describe("FR-88: when a retry is sent", () => {
       expect(state().badge).toBe("Save unconfirmed");
       expect(fireEvent.click(previewLink())).toBe(false);
 
-      const advice = shownAlerts()
+      const advice = [...shownAlerts(), ...screen.queryAllByRole("alertdialog")]
         .map((alert) => alert.textContent)
         .join(" ");
+
+      keepFormOpen();
+      await pass(100);
 
       expect(advice).toContain("We couldn’t confirm the save.");
       expect(advice).toContain(reason);

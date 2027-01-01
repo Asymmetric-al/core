@@ -36,6 +36,7 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
 import { CreateRetryEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/CreateRetryEditView";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
@@ -221,6 +222,10 @@ type Refusal = {
 export const failed =
   (status: number, body?: Refusal, headers?: Record<string, string>): Answer =>
   () => {
+    if (status === 401 && !headers && !body) {
+      return webStudioRefusalResponse("no_session");
+    }
+
     const data = body?.errors[0]?.data;
 
     const checked =
@@ -238,6 +243,14 @@ export const failed =
       },
     );
   };
+
+export function keepFormOpen() {
+  const keep = screen.queryByRole("button", { name: "Keep form open" });
+
+  if (keep) {
+    fireEvent.click(keep);
+  }
+}
 
 export const disconnected: Answer = () => {
   throw new TypeError("Failed to fetch");

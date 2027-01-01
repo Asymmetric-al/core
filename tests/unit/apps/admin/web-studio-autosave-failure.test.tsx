@@ -13,6 +13,7 @@ import {
   DOC,
   failed,
   held,
+  keepFormOpen,
   openStudioEditor,
   PageLink,
   payloadForm,
@@ -141,6 +142,14 @@ describe("FR-88: an autosave that fails is shown", () => {
         badge: status >= 500 ? "Save unconfirmed" : "Not saved",
       });
 
+      for (const message of [
+        state().autosave[1],
+        statusRegion()?.textContent,
+      ]) {
+        expect(message).toContain("The server is busy.");
+        expect(message?.includes("couldn’t confirm")).toBe(status >= 500);
+      }
+
       await pass(5100);
       expect(titles()).toEqual(["One", "One"]);
       expect(state()).toMatchObject({ badge: "Autosaved draft" });
@@ -229,6 +238,7 @@ describe("FR-88: a refused save is never repeated", () => {
       await openStudioEditor();
       network.answers.push(answer);
       await typeAndWait("One");
+      keepFormOpen();
       await pass(2 * MINUTES);
       await goOnline();
       fireEvent(document, new Event("visibilitychange"));
@@ -238,7 +248,9 @@ describe("FR-88: a refused save is never repeated", () => {
       const [label, description] = state().autosave;
       expect(label).toBe("Stopped");
       expect(description).toContain(reason);
-      expect(description).toContain(KEEP);
+      expect(description).toContain(
+        _name === "401" ? "Copy your text first, then sign in again." : KEEP,
+      );
       expect(state().badge).toBe("Not saved");
       expect(
         screen.queryByRole("button", { name: "Try now", hidden: true }),
@@ -252,6 +264,8 @@ describe("FR-88: a refused save is never repeated", () => {
       await openStudioEditor();
       network.answers.push(answer);
       await typeAndWait("One");
+      keepFormOpen();
+      await pass(100);
       const shown = toasts();
       type("title", "Two");
       await pass(5000);
@@ -792,9 +806,10 @@ describe("FR-88: what a screen reader hears", () => {
     network.answers.push(answer);
     await typeAndWait("One");
 
-    const alerts = shownAlerts();
+    const alerts = [...shownAlerts(), ...screen.queryAllByRole("alertdialog")];
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.textContent).toMatch(/reload/i);
+    keepFormOpen();
     expect(statusRegion()?.textContent).toBe("");
   });
 });

@@ -22,12 +22,8 @@ import {
   useStaleDocument,
 } from "../../../shell/web-studio-loaded-save";
 import { askForRetry } from "../../../shell/web-studio-save-status";
-import {
-  describeStoppedSave,
-  retryMessage,
-  SAVE_PAUSED_MESSAGE,
-  UNCONFIRMED_FIELDS_MESSAGE,
-} from "./editor-state";
+import { describeStoppedSave } from "./editor-state";
+import { describeSaveProblem } from "../../../shell/web-studio-save-message";
 
 import type { AnnounceStatus } from "@asym/ui/components/primitives/status-announcer";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
@@ -37,12 +33,14 @@ const SPOKEN_WHILE_PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
 
 function PausedSaveNotice({
+  message,
   attempt,
   isTrying,
   onTryAgain,
   originRef,
   ref,
 }: {
+  message: string;
   attempt: number;
   isTrying: boolean;
   onTryAgain: () => void;
@@ -62,7 +60,7 @@ function PausedSaveNotice({
     >
       <Alert variant="warning">
         <AlertDescription>
-          <span key={attempt}>{SAVE_PAUSED_MESSAGE}</span>
+          <span key={attempt}>{message}</span>
           <Button
             type="button"
             size="sm"
@@ -149,7 +147,12 @@ function SaveFeedback({
 function failingMessage(status: SaveStatus, menu: boolean, paused: boolean) {
   if (paused || status.outcome.kind === "invalid") {
     if (status.isOutcomeUnknown) {
-      return UNCONFIRMED_FIELDS_MESSAGE;
+      return describeSaveProblem({
+        action: "save",
+        reason: "fields",
+        unconfirmed: true,
+        atRisk: true,
+      }).description;
     }
 
     return menu
@@ -158,7 +161,12 @@ function failingMessage(status: SaveStatus, menu: boolean, paused: boolean) {
   }
 
   return status.outcome.kind === "retrying"
-    ? retryMessage(status.outcome.cause, menu ? "menu" : "page")
+    ? describeSaveProblem({
+        action: menu ? "menu" : "autosave",
+        reason: status.outcome.cause,
+        unconfirmed: status.isOutcomeUnknown,
+        atRisk: true,
+      }).description
     : null;
 }
 
@@ -176,6 +184,7 @@ export function DocumentSaveAnnouncer({
   const announce = useStatusAnnouncer();
   const lastRecovery = useRef<number | null>(null);
   const active = useFrontEditor();
+  const modified = useFormModified();
   const refusal = useWebStudioRefusalNotice();
   const closed = useWebStudioStaleRefusal();
   const stale = useStaleDocument();
@@ -207,6 +216,14 @@ export function DocumentSaveAnnouncer({
   if (outcome.kind === "paused" && documentId) {
     return (
       <PausedSaveNotice
+        message={
+          describeSaveProblem({
+            action: "autosave",
+            reason: "paused",
+            unconfirmed: status.isOutcomeUnknown,
+            atRisk: modified,
+          }).description
+        }
         ref={notice}
         originRef={originRef}
         attempt={status.lastExplicit}
@@ -218,6 +235,7 @@ export function DocumentSaveAnnouncer({
 
   if (outcome.kind === "ended" || outcome.kind === "stopped") {
     const advice = describeStoppedSave({
+      modified,
       saveOutcome: outcome,
       saveOutcomeUnknown: status.isOutcomeUnknown,
     });
@@ -228,11 +246,7 @@ export function DocumentSaveAnnouncer({
           <SaveAdvice
             key={status.lastExplicit}
             urgent
-            message={
-              status.isOutcomeUnknown
-                ? advice
-                : `Your latest changes are not saved. ${advice}`
-            }
+            message={advice.announcement}
           />,
           adviceTarget,
         );

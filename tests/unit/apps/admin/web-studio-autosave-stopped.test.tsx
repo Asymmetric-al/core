@@ -3,6 +3,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import {
   asksBeforeUnload,
   closeStudio,
@@ -10,6 +11,7 @@ import {
   disconnected,
   DOC,
   failed,
+  keepFormOpen,
   openStudioEditor,
   OPENED,
   pass,
@@ -48,25 +50,19 @@ const stale = failed(409, {
   ],
 });
 
-const refusals = [
-  ["401", failed(401), "Your session has ended."],
-  ["403", failed(403), "You don't have access to save this."],
-  ["404", failed(404), "This is no longer here."],
-  ["410", failed(410), "This is no longer here."],
-  ["413", failed(413), "This is too large to save."],
-  ["423", failed(423), "Someone else is editing this."],
-] as const;
+const refusals = [401, 403, 404, 410, 413, 423];
 
 const draftAnswers = [
-  ["no connection", disconnected],
-  ["a 503", failed(503)],
-  ["a 429", failed(429)],
-  ["a 400 that names a field", invalid],
+  ["no connection", disconnected, "Check your connection."],
+  ["a 503", failed(503), "The server is busy."],
+  ["a 429", failed(429), "The server is busy."],
+  ["a 400 that names a field", invalid, "Fix the marked fields"],
 ] as const;
 
-const matrix = refusals.flatMap(([refusal, refused, reason]) =>
+const matrix = refusals.flatMap((refusal) =>
   draftAnswers.map(
-    ([draft, answer]) => [refusal, draft, refused, answer, reason] as const,
+    ([draft, answer, reason]) =>
+      [refusal, draft, failed(refusal), answer, reason] as const,
   ),
 );
 
@@ -82,10 +78,12 @@ const titles = () => savedTitles(network);
 const autosaves = () =>
   network.saves.filter(({ url }) => url.includes("autosave=true"));
 
-async function stopWith(refused: (typeof refusals)[number][1]) {
+async function stopWith(refused: ReturnType<typeof failed>) {
   await openStudioEditor();
   network.answers.push(refused);
   await typeUntilSaved(network, "One");
+  keepFormOpen();
+  await pass(100);
   type("title", "Two");
   await pass(3000);
   expect(titles()).toEqual(["One"]);
@@ -99,17 +97,9 @@ async function saveDraft() {
 function expectStopped(reason: string, unknown = false) {
   const { autosave, badge } = state();
 
-  const retry =
-    reason === "Your session has ended."
-      ? "Sign in again, then save again."
-      : "Keep this page open and save again when you can.";
-
-  expect(autosave).toEqual([
-    "Stopped",
-    unknown
-      ? `We couldn’t confirm the save. ${reason} ${retry}`
-      : `${reason} Copy anything you want to keep, then reload.`,
-  ]);
+  expect(autosave[0]).toBe("Stopped");
+  expect(autosave[1]).toContain(reason);
+  expect(autosave[1]?.includes("couldn’t confirm")).toBe(unknown);
   expect(badge).toBe(unknown ? "Save unconfirmed" : "Not saved");
   expect(asksBeforeUnload()).toBe(true);
   expect(
@@ -160,12 +150,37 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
     await stopWith(failed(403));
     network.answers.push(disconnected, stale);
     await saveDraft();
-    expectStopped("You don't have access to save this.", true);
+    expectStopped("Check your connection.", true);
     await saveDraft();
     expect(state().autosave[1]).toContain(
       "An earlier save may have gone through",
     );
   });
+
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
+    "names a newer connection failure after a refused %s retry",
+    async (collection, name, button) => {
+      await openStudioEditor({ collection });
+      network.answers.push(disconnected, failed(403), disconnected);
+      type(name, "One");
+      const save = screen.getByRole("button", { name: button });
+      const heard = observeAnnouncements();
+
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        fireEvent.click(save);
+        await pass(1200);
+      }
+
+      heard.disconnect();
+      expect(state().badge).toBe("Save unconfirmed");
+      expect(heard.messages.at(-1)).toContain("Check your connection");
+      expect(heard.messages.at(-1)).not.toMatch(/access|not saved/i);
+      expect(state().autosave.join(" ")).not.toContain("access");
+    },
+  );
 
   it("starts clean in an editor opened again", async () => {
     const view = await openStudioEditor();

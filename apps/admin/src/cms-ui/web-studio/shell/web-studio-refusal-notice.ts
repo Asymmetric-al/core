@@ -49,9 +49,8 @@ function closedRefusal(): WebStudioRefusal | null {
     : null;
 }
 
-function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
-  let changes = order > newestAccepted;
-  newestAccepted = Math.max(newestAccepted, order);
+function clearEarlierRefusals(order: number, savedBy: readonly OpenEditor[]) {
+  let changes = false;
 
   for (const editor of savedBy) {
     const refused = refusedSaves.get(editor);
@@ -62,7 +61,12 @@ function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
     }
   }
 
-  if (changes) {
+  return changes;
+}
+
+function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
+  if (clearEarlierRefusals(order, savedBy) || order > newestAccepted) {
+    newestAccepted = Math.max(newestAccepted, order);
     publish();
   }
 }
@@ -128,10 +132,17 @@ export function followCall({
       return response;
     },
     accepted: () => recordAccepted(order, savedBy),
-    refused: (refusal: string | null): boolean =>
-      order > 0 &&
-      isWebStudioRefusal(refusal) &&
-      recordRefused({ order, refusal }, savedBy),
+    refused: (refusal: string | null): boolean => {
+      if (order > 0 && isWebStudioRefusal(refusal)) {
+        return recordRefused({ order, refusal }, savedBy);
+      }
+
+      if (clearEarlierRefusals(order, savedBy)) {
+        publish();
+      }
+
+      return false;
+    },
   };
 }
 

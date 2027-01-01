@@ -14,20 +14,22 @@ import {
   isTextUnsent,
 } from "./web-studio-open-text";
 
+import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 import type { JsonBodyObject } from "../../../../lib/value-guards";
 
 export type SaveFailureCause = "connection" | "server";
 
 export type SaveStopReason =
+  | SaveFailureCause
+  | "fields"
+  | WebStudioRefusal
   | "access"
   | "locked"
   | "missing"
-  | "organization"
   | "refused"
   | "session"
   | "stale"
-  | "too_large"
-  | "website";
+  | "too_large";
 
 export type SaveOutcome =
   | { readonly kind: "none" }
@@ -266,12 +268,10 @@ export function readSaveResult(
     return decided({ kind: "ended", noticed });
   }
 
-  const mismatch = refusal === "site_mismatch" ? "website" : "organization";
-
   return decided({
     kind: "stopped",
     noticed,
-    reason: noticed ? mismatch : (STOP_REASONS.get(status) ?? "refused"),
+    reason: noticed ? refusal : (STOP_REASONS.get(status) ?? "refused"),
   });
 }
 
@@ -346,10 +346,19 @@ function decide(
   }: SaveResult,
   canPause: boolean,
 ): SaveStatus {
-  const staysStopped =
-    isFinal(current.outcome) && !isFinal(answered) && answered.kind !== "saved";
+  let outcome = answered;
 
-  let outcome = staysStopped ? current.outcome : answered;
+  if (
+    isFinal(current.outcome) &&
+    (answered.kind === "retrying" || answered.kind === "invalid")
+  ) {
+    outcome = {
+      kind: "stopped",
+      noticed: false,
+      reason: answered.kind === "invalid" ? "fields" : answered.cause,
+    };
+  }
+
   const failures = outcome.kind === "retrying" ? current.failures + 1 : 0;
 
   const retry =

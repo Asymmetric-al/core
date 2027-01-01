@@ -1,18 +1,17 @@
 import { z } from "zod";
 
 import { isNumber, isString } from "../../../../../../lib/value-guards";
-import { LOST_ANSWER_MESSAGE } from "../../../../../cms/stale-document";
+import {
+  describeSaveProblem,
+  KEEP_THEN_RELOAD,
+} from "../../../shell/web-studio-save-message";
 import {
   givingOffLabel,
   NOT_SHOWN_LABEL,
   UNCHECKED_LABEL,
 } from "../page-publication-badge";
 
-import type {
-  SaveFailureCause,
-  SaveOutcome,
-  SaveStopReason,
-} from "../../../shell/web-studio-save-status";
+import type { SaveOutcome } from "../../../shell/web-studio-save-status";
 import type { JsonBodyObject } from "../../../../../../lib/value-guards";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
 
@@ -355,24 +354,10 @@ function resolvePublicationState(
   return resolvePublicationDecision(input).state;
 }
 
-const KEEP_THEN_RELOAD = "Copy anything you want to keep, then reload.";
-const SAVE_AGAIN = "Save again to keep them.";
-
-const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
-  access: "You don't have access to save this.",
-  locked: "Someone else is editing this.",
-  missing: "This is no longer here.",
-  organization: "This page belongs to another organization.",
-  refused: "The server refused this save.",
-  session: "Your session ended before your latest changes were saved.",
-  stale: "Autosave stopped because a newer version was saved somewhere else.",
-  too_large: "This is too large to save.",
-  website: "This page is for a website that isn't open now.",
-};
-
 type SaveStateInput = Pick<
   NativeDocumentPrimaryStateInput,
   | "hasDrafts"
+  | "modified"
   | "isValid"
   | "saveOutcome"
   | "saveOutcomeUnknown"
@@ -381,35 +366,30 @@ type SaveStateInput = Pick<
 >;
 
 export function describeStoppedSave({
+  modified,
   saveOutcome,
   saveOutcomeUnknown,
   saveRefused,
-}: Pick<SaveStateInput, "saveOutcome" | "saveOutcomeUnknown" | "saveRefused">):
-  | string
-  | null {
-  if (saveOutcome?.kind === "ended") {
-    return saveOutcomeUnknown
-      ? "We couldn’t confirm the save. Your session has ended. Sign in again, then save again."
-      : `Your session has ended. ${KEEP_THEN_RELOAD}`;
-  }
-
-  if (saveOutcome?.kind !== "stopped" && !saveRefused) {
+}: Pick<
+  SaveStateInput,
+  "modified" | "saveOutcome" | "saveOutcomeUnknown" | "saveRefused"
+>) {
+  if (
+    saveOutcome?.kind !== "ended" &&
+    saveOutcome?.kind !== "stopped" &&
+    !saveRefused
+  ) {
     return null;
   }
 
   const reason = saveOutcome?.kind === "stopped" ? saveOutcome.reason : "stale";
 
-  if (reason === "stale" && saveOutcomeUnknown) {
-    return LOST_ANSWER_MESSAGE;
-  }
-
-  if (saveOutcomeUnknown) {
-    return reason === "session"
-      ? "We couldn’t confirm the save. Your session ended. Save again to check it."
-      : `We couldn’t confirm the save. ${STOP_REASON_TEXT[reason]} Keep this page open and save again when you can.`;
-  }
-
-  return `${STOP_REASON_TEXT[reason]} ${reason === "session" ? SAVE_AGAIN : KEEP_THEN_RELOAD}`;
+  return describeSaveProblem({
+    action: "save",
+    reason: saveOutcome?.kind === "ended" ? "no_session" : reason,
+    unconfirmed: Boolean(saveOutcomeUnknown),
+    atRisk: modified,
+  });
 }
 
 export function needsFixes({
@@ -420,47 +400,22 @@ export function needsFixes({
   return (submitted && !isValid) || saveOutcome?.kind === "invalid";
 }
 
-export const UNCONFIRMED_FIELDS_MESSAGE =
-  "We couldn’t confirm the save. Fix the marked fields so we can check it.";
+function describeFailingSave(input: SaveStateInput) {
+  const { saveOutcome } = input;
 
-export const SAVE_PAUSED_MESSAGE =
-  "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
-
-export function retryMessage(
-  cause: SaveFailureCause,
-  editor: "page" | "menu" | "manual",
-) {
-  if (editor === "page") {
-    const reason =
-      cause === "connection" ? "Check your connection." : "The server is busy.";
-
-    return `We couldn’t confirm the save. ${reason} We'll keep trying. Keep this page open.`;
-  }
-
-  const subject = editor === "menu" ? " the menu" : "";
-
-  return cause === "connection"
-    ? `We couldn’t confirm the save. Check your connection and save${subject} again.`
-    : `We couldn’t confirm the save. The server is busy. Save${subject} again in a moment.`;
-}
-
-function describeFailingSave(input: SaveStateInput): string | null {
-  if (needsFixes(input)) {
+  if (
+    needsFixes(input) ||
+    (saveOutcome?.kind !== "paused" && saveOutcome?.kind !== "retrying")
+  ) {
     return null;
   }
 
-  if (input.saveOutcome?.kind === "paused") {
-    return SAVE_PAUSED_MESSAGE;
-  }
-
-  if (input.saveOutcome?.kind !== "retrying") {
-    return null;
-  }
-
-  return retryMessage(
-    input.saveOutcome.cause,
-    input.hasDrafts ? "page" : "manual",
-  );
+  return describeSaveProblem({
+    action: input.hasDrafts ? "autosave" : "save",
+    reason: saveOutcome.kind === "paused" ? "paused" : saveOutcome.cause,
+    unconfirmed: Boolean(input.saveOutcomeUnknown),
+    atRisk: input.modified,
+  });
 }
 
 function resolveAutosaveState(
@@ -477,15 +432,19 @@ function resolveAutosaveState(
   const stopped = describeStoppedSave(input);
 
   if (stopped) {
-    return { description: stopped, label: "Stopped", tone: "danger" };
+    return {
+      description: stopped.description,
+      label: "Stopped",
+      tone: "danger",
+    };
   }
 
   const failing = describeFailingSave(input);
 
   if (failing) {
     return {
-      description: failing,
-      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Not saved",
+      description: failing.description,
+      label: failing.label,
       tone: "danger",
     };
   }
@@ -574,8 +533,8 @@ export function resolveNativeDocumentPrimaryState(
       description:
         input.saveRefused && !input.saveOutcomeUnknown
           ? `A newer version was saved somewhere else after you opened this. ${KEEP_THEN_RELOAD}`
-          : stopped,
-      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Not saved",
+          : stopped.description,
+      label: stopped.label,
       tone: "danger",
     };
   }
@@ -624,8 +583,8 @@ export function resolveNativeDocumentPrimaryState(
 
   if (failing) {
     return {
-      description: failing,
-      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Not saved",
+      description: failing.description,
+      label: failing.label,
       tone: "danger",
     };
   }
@@ -641,7 +600,12 @@ export function resolveNativeDocumentPrimaryState(
   if (needsFixes(input)) {
     return {
       description: input.saveOutcomeUnknown
-        ? UNCONFIRMED_FIELDS_MESSAGE
+        ? describeSaveProblem({
+            action: "save",
+            reason: "fields",
+            unconfirmed: true,
+            atRisk: input.modified,
+          }).description
         : "Some fields need fixing before this can save.",
       label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Needs fixes",
       tone: "danger",
