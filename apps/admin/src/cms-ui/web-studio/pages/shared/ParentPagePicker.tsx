@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   InputGroup,
@@ -247,22 +248,25 @@ export function ParentPagePicker({
           </div>
         ) : null}
         {loadError ? (
-          <div
-            role="alert"
-            className="mt-2 flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive"
-          >
-            <p>{loadError}</p>
-            {onRetryLoad ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="self-start"
-                onClick={onRetryLoad}
-              >
-                Try again
-              </Button>
-            ) : null}
+          <div className="mt-2">
+            <Alert variant="destructive">
+              <AlertDescription>
+                <div className="flex flex-col gap-2">
+                  <span>{loadError}</span>
+                  {onRetryLoad ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="self-start"
+                      onClick={onRetryLoad}
+                    >
+                      Try again
+                    </Button>
+                  ) : null}
+                </div>
+              </AlertDescription>
+            </Alert>
           </div>
         ) : null}
         {showTopLevel || shownEligible.length > 0 ? (

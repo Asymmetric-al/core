@@ -3,6 +3,7 @@
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
+import { Item } from "@asym/ui/components/shadcn/item";
 import {
   Select,
   SelectContent,
@@ -246,7 +248,7 @@ function StructureLevel({
 
           return (
             <li key={node.id} className="min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-card-foreground">
+              <Item variant="outline" size="sm" render={<div />}>
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   {hasChildren ? (
                     <Button
@@ -463,7 +465,7 @@ function StructureLevel({
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
-              </div>
+              </Item>
               {hasChildren && isExpanded ? (
                 <StructureLevel
                   nodes={node.children}
@@ -514,6 +516,28 @@ function StructureLevel({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function StructureNotice({
+  children,
+  loading = false,
+}: {
+  children: string;
+  loading?: boolean;
+}) {
+  return (
+    <Card>
+      <CardContent>
+        <div
+          role={loading ? "status" : undefined}
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          {loading ? <Spinner /> : null}
+          {children}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -615,11 +639,7 @@ export function PageStructureList({
   }
 
   if (roots.length === 0) {
-    return (
-      <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
-        No pages on this website yet.
-      </p>
-    );
+    return <StructureNotice>No pages on this website yet.</StructureNotice>;
   }
 
   return (
@@ -909,15 +929,7 @@ export function PageStructureWorkspace() {
   }
 
   if (sites.isPending) {
-    return (
-      <div
-        role="status"
-        className="flex items-center gap-2 rounded-lg border bg-card p-6 text-sm text-muted-foreground"
-      >
-        <Spinner />
-        Loading page structure…
-      </div>
-    );
+    return <StructureNotice loading>Loading page structure…</StructureNotice>;
   }
 
   if (sites.isError) {
@@ -944,22 +956,14 @@ export function PageStructureWorkspace() {
 
   if (siteList.length === 0) {
     return (
-      <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
+      <StructureNotice>
         No website yet. Add a site in Web Studio to organize its pages.
-      </p>
+      </StructureNotice>
     );
   }
 
   if (sitePages.isPending || siteOrders.isPending) {
-    return (
-      <div
-        role="status"
-        className="flex items-center gap-2 rounded-lg border bg-card p-6 text-sm text-muted-foreground"
-      >
-        <Spinner />
-        Loading page structure…
-      </div>
-    );
+    return <StructureNotice loading>Loading page structure…</StructureNotice>;
   }
 
   if (sitePages.isError || siteOrders.isError) {

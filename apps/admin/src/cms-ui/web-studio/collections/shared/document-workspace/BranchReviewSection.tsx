@@ -12,6 +12,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@asym/ui/components/shadcn/input-group";
+import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { SearchIcon } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
@@ -164,7 +165,7 @@ export function BranchReviewPanel({
     return (
       <div
         role="status"
-        className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+        className="flex items-center gap-2 text-sm text-muted-foreground"
       >
         <Spinner aria-hidden="true" />
         Checking pages below this one…
@@ -250,7 +251,7 @@ export function BranchReviewPanel({
       {review.count > 0 ? (
         <section
           aria-label="Pages below this page"
-          className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3"
+          className="flex flex-col gap-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-foreground">{headline}</p>
@@ -306,24 +307,25 @@ export function BranchReviewPanel({
           {shownRows.length > 0 ? (
             <ul className="m-0 flex max-h-60 list-none flex-col gap-2 overflow-y-auto p-0">
               {shownRows.map((row) => (
-                <li
-                  key={row.pageId}
-                  className="flex flex-col gap-0.5 rounded-md border bg-background px-2.5 py-2 text-xs"
-                >
-                  <TenantLink
-                    href={`/web-studio/collections/pages/${encodeURIComponent(row.pageId)}`}
-                    className="font-medium text-foreground underline-offset-4 wrap-anywhere hover:underline"
-                  >
-                    {row.title}
-                  </TenantLink>
-                  <span className="text-muted-foreground wrap-anywhere">
-                    {row.oldPath} → {row.newPath}
-                  </span>
-                  {row.blocker ? (
-                    <span className="text-destructive wrap-anywhere">
-                      {row.blocker}
-                    </span>
-                  ) : null}
+                <li key={row.pageId}>
+                  <Item variant="outline" size="sm" render={<div />}>
+                    <ItemContent>
+                      <TenantLink
+                        href={`/web-studio/collections/pages/${encodeURIComponent(row.pageId)}`}
+                        className="font-medium text-foreground underline-offset-4 wrap-anywhere hover:underline"
+                      >
+                        {row.title}
+                      </TenantLink>
+                      <span className="text-xs text-muted-foreground wrap-anywhere">
+                        {row.oldPath} → {row.newPath}
+                      </span>
+                      {row.blocker ? (
+                        <span className="text-xs text-destructive wrap-anywhere">
+                          {row.blocker}
+                        </span>
+                      ) : null}
+                    </ItemContent>
+                  </Item>
                 </li>
               ))}
             </ul>

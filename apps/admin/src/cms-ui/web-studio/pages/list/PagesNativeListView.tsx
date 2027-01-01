@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { ButtonGroup } from "@asym/ui/components/shadcn/button-group";
 import { useListQuery } from "@payloadcms/ui";
 import { useMemo, useState } from "react";
 
@@ -60,15 +61,11 @@ export function PagesNativeListView(props: PagesNativeListViewProps) {
   );
 
   const viewSwitcher = isTrash ? null : (
-    <div
-      role="group"
-      aria-label="Pages view"
-      className="inline-flex w-fit items-center gap-1 rounded-lg border bg-card p-1"
-    >
+    <ButtonGroup aria-label="Pages view">
       <Button
         type="button"
         size="sm"
-        variant={view === "list" ? "secondary" : "ghost"}
+        variant={view === "list" ? "secondary" : "outline"}
         aria-pressed={view === "list"}
         onClick={() => setView("list")}
       >
@@ -77,13 +74,13 @@ export function PagesNativeListView(props: PagesNativeListViewProps) {
       <Button
         type="button"
         size="sm"
-        variant={view === "structure" ? "secondary" : "ghost"}
+        variant={view === "structure" ? "secondary" : "outline"}
         aria-pressed={view === "structure"}
         onClick={() => setView("structure")}
       >
         Structure
       </Button>
-    </div>
+    </ButtonGroup>
   );
 
   return (
