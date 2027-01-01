@@ -647,11 +647,21 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     expect(await storedMenuItems(footer)).toEqual(saved);
     await button(direct, "Menu history").press("Enter");
     const history = direct.getByRole("dialog", { name: "Menu history" });
+    await direct.route(
+      (url) =>
+        url.pathname.endsWith("/api/pages") &&
+        url.searchParams.has("where[site][equals]"),
+      (route) => route.fulfill({ status: 503 }),
+      { times: 1 },
+    );
     await history
       .getByRole("button", { name: /^Compare / })
       .first()
       .press("Enter");
     const comparison = direct.getByRole("dialog", { name: "Compare versions" });
+    await expect(comparison.getByRole("alert")).toContainText("list of pages");
+    await button(comparison, "Try again").press("Enter");
+    await expect(button(comparison, "Try again")).toHaveCount(0);
     await expect(comparison).toContainText(title);
     await expect(comparison).toContainText("Our letters");
     await expect(comparison).toContainText(`${title} (/letters-${stamp})`);

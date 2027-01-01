@@ -1511,7 +1511,8 @@ test.each([
   },
 );
 
-test("names page destinations and copies nested links with full addresses", async () => {
+async function compareMenuPages(firstList?: Promise<Response>) {
+  let first = true;
   window.fetch = async (input, init) => {
     const url = new URL(
       input instanceof Request ? input.url : input,
@@ -1522,6 +1523,12 @@ test("names page destinations and copies nested links with full addresses", asyn
       url.pathname.endsWith("/pages") &&
       url.searchParams.get("where[site][equals]") === SITE
     ) {
+      if (first && firstList) {
+        first = false;
+
+        return await firstList;
+      }
+
       return Response.json({
         docs: [
           { id: DOC, slug: "team", title: "Our team" },
@@ -1582,6 +1589,38 @@ test("names page destinations and copies nested links with full addresses", asyn
   await pass(100);
   fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
   await pass(200);
+}
+
+test("shows loading while menu page destinations are pending", async () => {
+  const pending = Promise.withResolvers<Response>();
+  await compareMenuPages(pending.promise);
+  expect(columnText("Selected version")).toContain("Loading");
+  expect(columnText("Current draft")).toContain("Loading");
+  expect(screen.queryByText("This text is unavailable.")).toBeNull();
+  pending.resolve(Response.json({ docs: [] }));
+  await pass(100);
+});
+
+test("keeps different menu destinations distinct when the list fails and retries it", async () => {
+  await compareMenuPages(Promise.resolve(new Response(null, { status: 503 })));
+  expect(columnText("Selected version")).toContain("Meet us · Page 1");
+  expect(columnText("Current draft")).toContain("Meet us · Page 2");
+  expect(columnText("Current draft")).toContain("details unavailable");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Copy Selected version" }),
+  );
+  await pass(50);
+  const copy = screen.getByRole("textbox", { name: "Selected version" });
+  expect(copy.textContent).toContain("Meet us · Page 1");
+  expect(copy.textContent).toContain("Contact · Page 2");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await pass(200);
+  expect(columnText("Current draft")).toContain("Write to us (/team/contact)");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("names page destinations and copies nested links with full addresses", async () => {
+  await compareMenuPages();
   expect(columnText("Current draft")).toContain("Write to us (/team/contact)");
   fireEvent.click(
     screen.getByRole("button", { name: "Copy Selected version" }),

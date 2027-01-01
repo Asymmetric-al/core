@@ -24,7 +24,7 @@ import { readForm, readSavedForm } from "../../shell/web-studio-sent-form";
 import {
   PageColumn,
   usePageComparison,
-  ReferenceGuide,
+  ComparisonGuide,
 } from "./page-comparison";
 
 type Draft = { id: string; collection: "pages" | "navigation" };
@@ -80,20 +80,22 @@ function ConflictColumns({ id, collection }: Draft) {
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-      {text.hasReferences ? <ReferenceGuide /> : null}
+      <ComparisonGuide text={text} />
       <PageColumn
         heading="Started from"
+        loading={text.loading}
         text={text.original}
         copyText={text.copy.original}
       />
       <PageColumn
         heading="Current draft"
-        loading={current.isPending}
+        loading={current.isPending ? "Loading the draft…" : text.loading}
         text={text.current}
         copyText={text.copy.current}
       />
       <PageColumn
         heading="Your unsaved work"
+        loading={text.loading}
         text={text.local}
         copyText={text.copy.local}
       />

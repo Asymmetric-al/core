@@ -48,7 +48,7 @@ import {
 import {
   usePageComparison,
   PageColumn,
-  ReferenceGuide,
+  ComparisonGuide,
 } from "./page-comparison";
 
 const entry = z.object({
@@ -472,14 +472,16 @@ function History({
         )}
         <SavedEntry item={chosen} />
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
-          {text.hasReferences ? <ReferenceGuide /> : null}
+          <ComparisonGuide text={text} />
           <PageColumn
             heading="Selected version"
+            loading={text.loading}
             text={text.original}
             copyText={text.copy.original}
           />
           <PageColumn
             heading="Current draft"
+            loading={text.loading}
             text={text.current}
             copyText={text.copy.current}
           />

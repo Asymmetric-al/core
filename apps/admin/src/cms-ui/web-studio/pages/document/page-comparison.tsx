@@ -477,7 +477,9 @@ function compareMenus(
     const page = byId.get(id ?? "");
 
     if (!id || !page) {
-      return pages ? fallback(kind, value) : "Page details unavailable";
+      const number = fallback(kind, id);
+
+      return pages ? number : `${number}, details unavailable`;
     }
 
     const address = addresses.get(id);
@@ -559,17 +561,44 @@ export function usePageComparison(
 
   const pages = useSitePages(needsPages ? site : null);
 
-  return menu
+  const comparison = menu
     ? compareMenus(base, current, unsaved, pages.data, pages.isLoading)
     : comparePages(base, current, unsaved, pages.data);
+
+  return {
+    ...comparison,
+    loading: menu && pages.isLoading ? "Loading page details…" : null,
+    retryPages: pages.isError ? () => runDetached(pages.refetch()) : null,
+  };
 }
 
-export function ReferenceGuide() {
+export function ComparisonGuide({
+  text,
+}: {
+  text: ReturnType<typeof usePageComparison>;
+}) {
   return (
-    <p className="col-span-full text-sm text-muted-foreground">
-      Numbers identify items only in this comparison. For example, Picture 1
-      refers to the same picture in every column.
-    </p>
+    <>
+      {text.retryPages ? (
+        <div className="col-span-full flex flex-wrap items-center gap-2">
+          <p role="alert">We couldn’t load the list of pages.</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={text.retryPages}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+      {text.hasReferences ? (
+        <p className="col-span-full text-sm text-muted-foreground">
+          Numbers identify items only in this comparison. For example, Picture 1
+          refers to the same picture in every column.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -582,12 +611,12 @@ export function PageColumn({
   heading,
   text,
   copyText,
-  loading = false,
+  loading,
 }: {
   heading: string;
   text: string | null;
   copyText: () => string | null;
-  loading?: boolean;
+  loading: string | null;
 }) {
   const [feedback, setFeedback] = useState<"copied" | "manual" | null>(null);
 
@@ -633,9 +662,7 @@ export function PageColumn({
             />
           ) : (
             <p className="select-text text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
-              {loading
-                ? "Loading the draft…"
-                : (text ?? "This text is unavailable.")}
+              {text ?? loading ?? "This text is unavailable."}
             </p>
           )}
         </CardContent>
