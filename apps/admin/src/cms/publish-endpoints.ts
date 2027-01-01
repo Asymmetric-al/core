@@ -1220,6 +1220,12 @@ async function readDraftChecks(
       [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
     );
 
+    for (const [path, kind] of resolved.redirects ?? []) {
+      if (isPage || kind === "repair") {
+        openPaths.add(path);
+      }
+    }
+
     const missing = new Set(
       links.flatMap(
         (href) => readUnopenedPage(href, siteHosts, openPaths) ?? [],

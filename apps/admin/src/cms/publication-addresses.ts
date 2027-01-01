@@ -218,13 +218,16 @@ export async function publicationAddresses(
   };
 
   for (const [href, spelling] of paths) {
-    const destination = lookup?.links[spelling];
+    const returnsHere = returning && lookup?.returningPaths.has(spelling);
 
-    const isThisPage =
-      (returning && lookup?.returningPaths.has(spelling)) ||
-      (destination !== undefined && destination === current);
+    if (returnsHere || !lookup?.redirects.has(spelling)) {
+      const destination = lookup?.links[spelling];
 
-    lead(href, isThisPage ? (path ?? destination) : destination);
+      const isThisPage =
+        returnsHere || (destination !== undefined && destination === current);
+
+      lead(href, isThisPage ? (path ?? destination) : destination);
+    }
   }
 
   if (current !== "/" && path !== current) {
@@ -240,5 +243,6 @@ export async function publicationAddresses(
     page,
     oldLinks: links,
     oldMenuLinks: menuLinks,
+    redirects: lookup?.redirects,
   };
 }

@@ -1432,13 +1432,11 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           (await site.stored(alone.navigationReleaseId)).body,
         ).toMatchObject({
           items: [
-            {
-              href: `https://${site.host}/news?from=menu#dates`,
-              pageId: news.id,
-            },
-            { href: `https://${site.host}/news?from=old#map`, pageId: news.id },
+            { href: `https://${site.host}/south/camp?from=menu#dates` },
+            { href: `https://${site.host}/north/camp?from=old#map` },
           ],
         });
+        await expect(linksIn(await site.visitorMenu())).resolves.toEqual([]);
 
         await s.service.serviceUpdate(s.payload, {
           collection: "pages",
@@ -1540,16 +1538,56 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         }).toEqual({
           missing: [],
           links: [
-            "/guide?view=full#dates",
-            "/guide?day=one#map",
-            "/guide?from=button#top",
+            "/fixed?view=full#dates",
+            "/camp?day=one#map",
+            "/fixed?from=button#top",
           ],
-          referenced: ["/guide"],
+          referenced: ["/camp", "/fixed"],
           opens: [
             "Guide at /guide?view=full#dates",
             "Guide at /guide?day=one#map",
             "Guide at /guide?from=button#top",
           ],
+        });
+      }, 60_000);
+
+      it("a card and a menu published while a page was replaced open that page again once it is back", async () => {
+        const site = await openWebsite();
+        await site.publishPage("Home");
+        const guide = await site.publishPage("Guide");
+        const camp = await site.publishPage("Camp");
+        await site.withdrawTo(camp, guide);
+
+        const visit = await site.publish(
+          await s.page(A, site.siteId, {
+            title: "Visit",
+            slug: "visit",
+            layout: [button("Camp", "/camp?day=one#map")],
+          }),
+        );
+
+        const menu = await s.navigation(A, site.siteId, [
+          { label: "Camp", href: `https://${site.host}/camp` },
+          { label: "Guide", href: `https://${site.host}/guide` },
+        ]);
+
+        await site.publish(null, { menu });
+        const { body } = await site.stored(visit.pageReleaseId);
+
+        const opened = async () => ({
+          card: await site.follow(await linksIn(body)),
+          menu: await site.follow(await linksIn(await site.visitorMenu())),
+        });
+
+        await expect(opened()).resolves.toEqual({
+          card: ["Guide at /guide?day=one#map"],
+          menu: ["Guide at /guide"],
+        });
+
+        await site.publish(camp);
+        await expect(opened()).resolves.toEqual({
+          card: ["Camp at /camp?day=one#map"],
+          menu: ["Camp at /camp", "Guide at /guide"],
         });
       }, 60_000);
     });

@@ -52,9 +52,8 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path =
      AND private.normalize_site_page_path(pg_catalog.substr(p_path, 2)) = (p_path COLLATE "C");
 $$;
 
--- Resolve both the picker and the confirmation against committed releases.
--- For a single selection, restrict the candidate set before screening names.
-CREATE FUNCTION private.address_pages(p_tenant_id uuid, p_site_id uuid, p_release_id uuid)
+-- The live ordinary pages of a website. Nothing is screened for names here.
+CREATE FUNCTION private.unscreened_address_pages(p_tenant_id uuid, p_site_id uuid, p_release_id uuid)
 RETURNS TABLE (page_id uuid, release_id uuid, title text, path text, reach text)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
   SELECT h.doc_id, h.release_id, COALESCE(NULLIF(pg_catalog.btrim(r.body->>'title'),''),h.path), h.path, r.reach
@@ -68,13 +67,32 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
      AND a.kind='page' AND a.left_at IS NULL AND a.path=h.path
    WHERE h.tenant_id=p_tenant_id AND h.site_id=p_site_id AND h.locale='en'
      AND h.doc_kind='page' AND h.status='live' AND private.valid_old_site_path(h.path)
-     AND (p_release_id IS NULL OR h.release_id=p_release_id)
-     AND private.site_release_servable(r.tenant_id, r.referenced_worker_ids || r.ministry_assignment_id,
-                                      r.referenced_fund_ids || r.fund_id, r.reach)
-     AND pg_catalog.cardinality(private.screen_publish_withheld_names(h.tenant_id,h.path,r.body,NULL))=0;
+     AND (p_release_id IS NULL OR h.release_id=p_release_id);
 $$;
 
-REVOKE ALL ON FUNCTION private.valid_old_site_path(text), private.address_pages(uuid,uuid,uuid)
+-- Whether one of these releases may be named and offered. The name check reads
+-- the whole page, so a list asks only for the few pages it is about to show.
+CREATE FUNCTION private.address_page_allowed(p_tenant_id uuid, p_release_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT FROM public.site_releases AS r
+     WHERE r.tenant_id=p_tenant_id AND r.id=p_release_id
+       AND private.site_release_servable(r.tenant_id, r.referenced_worker_ids || r.ministry_assignment_id,
+                                         r.referenced_fund_ids || r.fund_id, r.reach)
+       AND pg_catalog.cardinality(private.screen_publish_withheld_names(r.tenant_id,r.path,r.body,NULL))=0
+  );
+$$;
+
+-- Resolve a single choice against its committed release.
+CREATE FUNCTION private.address_pages(p_tenant_id uuid, p_site_id uuid, p_release_id uuid)
+RETURNS TABLE (page_id uuid, release_id uuid, title text, path text, reach text)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT d.* FROM private.unscreened_address_pages(p_tenant_id,p_site_id,p_release_id) AS d
+   WHERE p_release_id IS NOT NULL AND private.address_page_allowed(p_tenant_id,p_release_id);
+$$;
+
+REVOKE ALL ON FUNCTION private.valid_old_site_path(text), private.unscreened_address_pages(uuid,uuid,uuid),
+  private.address_page_allowed(uuid,uuid), private.address_pages(uuid,uuid,uuid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 -- Both publishing and a new repair can collide with the same reservation.
@@ -132,11 +150,15 @@ BEGIN
   END IF;
 
   RETURN (
-    WITH matches AS (
-      SELECT d.* FROM private.address_pages(p_tenant_id,p_site_id,NULL) AS d
+    WITH found AS (
+      SELECT d.title,d.path,d.release_id FROM private.unscreened_address_pages(p_tenant_id,p_site_id,NULL) AS d
        WHERE d.reach='listed' AND d.page_id IS DISTINCT FROM p_page_doc_id
          AND pg_catalog.strpos(pg_catalog.lower(d.title || ' ' || d.path), pg_catalog.lower(pg_catalog.btrim(p_search)))>0
-       ORDER BY d.path COLLATE "C" LIMIT 6 OFFSET p_offset
+       -- OFFSET keeps this order fixed, so the check below stops at the sixth page it allows.
+       ORDER BY d.path COLLATE "C" OFFSET 0
+    ), matches AS (
+      SELECT f.* FROM found AS f WHERE private.address_page_allowed(p_tenant_id,f.release_id)
+       ORDER BY f.path COLLATE "C" LIMIT 6 OFFSET p_offset
     ), numbered AS (
       SELECT *, pg_catalog.row_number() OVER (ORDER BY path COLLATE "C") AS position FROM matches
     )
@@ -296,6 +318,16 @@ BEGIN
 
   IF p_kind='repair' THEN
     IF p_revision IS NULL THEN
+      -- A page taken offline for safety has no readable address in the book. It
+      -- returns below its parent, so nothing may take that address meanwhile.
+      IF EXISTS (SELECT FROM public.site_release_heads AS h
+                  WHERE h.tenant_id=p_ctx.tenant_id AND h.site_id=p_site_id AND h.locale='en'
+                    AND h.doc_kind='page' AND h.status='withdrawn' AND h.path IS NULL
+                    AND private.site_page_branch_base(h.tenant_id,h.site_id,h.doc_id)=p_path) THEN
+        RAISE EXCEPTION 'This address is reserved. Choose another web address.'
+          USING ERRCODE='23505', HINT='address_reserved';
+      END IF;
+
       INSERT INTO private.site_page_addresses
         (tenant_id,site_id,locale,path_key,path,page_id,kind,reach,left_at,revision)
       SELECT p_ctx.tenant_id,p_site_id,'en',v_key,p_path,v_page,'repair','listed',pg_catalog.now(),p_request_key
@@ -420,6 +452,8 @@ GRANT EXECUTE ON FUNCTION public.repair_site_address(uuid,uuid,text,uuid,uuid,uu
 -- The editor's link check answers for a whole draft at once. Match the rules
 -- of read_public_old_address below, so that a repaired address and that of a
 -- withdrawn page with a chosen destination count as reachable in one step.
+-- Both only redirect for now, so the answer marks them. Publishing keeps such a
+-- link as it was typed. It then opens the page again once that is back.
 
 DO $patch$
 DECLARE
@@ -428,9 +462,29 @@ DECLARE
 BEGIN
   FOR part IN SELECT * FROM (VALUES
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
+     $old$  v_links jsonb;
+$old$,
+     $new$  v_links jsonb;
+  v_redirects jsonb;
+$new$),
+    ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
+     $old$    SELECT source.path AS spelling,h.path AS destination
+$old$,
+     $new$    SELECT source.path AS spelling,h.path AS destination,
+           CASE WHEN a.kind='repair' THEN 'repair' WHEN page.status<>'live' THEN 'replacement' END AS redirect
+$new$),
+    ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
+     $old$  SELECT pg_catalog.jsonb_object_agg(m.spelling,m.destination) INTO v_links
+$old$,
+     $new$  SELECT pg_catalog.jsonb_object_agg(m.spelling,m.destination),
+         pg_catalog.jsonb_object_agg(m.spelling,m.redirect) FILTER (WHERE m.redirect IS NOT NULL)
+    INTO v_links,v_redirects
+$new$),
+    ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$    'links',COALESCE(v_links,'{}'::jsonb),
 $old$,
      $new$    'links',COALESCE(v_links,'{}'::jsonb),
+    'redirects',COALESCE(v_redirects,'{}'::jsonb),
     'returningPaths',ARRAY(
       SELECT DISTINCT source.path
         FROM pg_catalog.unnest(p_paths) AS source(path)
@@ -561,55 +615,69 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 -- inherits its target's replacement. A replacement belongs to the particular
 -- manual withdrawal, so publishing the source again retires it immediately.
 -- After erasure only the digest and assignment survive. Screen the visitor's
--- spelling today. A removed repair has no page to join.
+-- spelling today. A removed repair has no page to join. Each step uses one
+-- unique key, so an unknown address ends at the book, also in a database that
+-- has no statistics yet.
 CREATE OR REPLACE FUNCTION public.read_public_old_address(p_host text, p_path text)
 RETURNS TABLE(path text, site_id uuid, generation bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
+  v_site record;
+  v_address record;
+  v_source record;
   v_page record;
 BEGIN
   IF private.valid_old_site_path(p_path) IS NOT TRUE THEN
     RETURN;
   END IF;
 
-  SELECT n.tenant_id, n.site_id, n.generation, h.path, h.release_id,
-         a.kind='page' AND source.status='live' AND a.reach='link_only' AS allow_link_only
-    INTO v_page
-    FROM public.admit_public_request_v2(p_host,NULL) AS n
-    JOIN private.site_page_addresses AS a
-      ON a.tenant_id=n.tenant_id AND a.site_id=n.site_id AND a.locale='en'
-     AND a.path_key=pg_catalog.sha256(pg_catalog.convert_to(p_path,'UTF8'))
-    JOIN public.site_release_heads AS source
-      ON source.tenant_id=a.tenant_id AND source.site_id=a.site_id AND source.locale=a.locale
-     AND source.doc_kind='page' AND source.doc_id=a.page_id
-    LEFT JOIN private.site_address_receipts AS replacement
-      ON a.kind='page' AND source.status='withdrawn' AND source.withdrawal_cause='manual' AND source.path IS NOT NULL
-     AND replacement.tenant_id=a.tenant_id AND replacement.site_id=a.site_id AND replacement.locale=a.locale
-     AND replacement.kind='replacement' AND replacement.head_id=source.id AND replacement.head_revision=source.head_revision
-    JOIN public.site_release_heads AS h
-      ON h.tenant_id=a.tenant_id AND h.site_id=a.site_id AND h.locale=a.locale AND h.doc_kind='page'
-     AND h.doc_id=CASE WHEN source.status='live' THEN a.page_id ELSE replacement.target_page_id END
-     AND h.status='live' AND h.path<>(p_path COLLATE "C") AND h.path<>'/'
-    JOIN public.site_releases AS r
-      ON r.tenant_id=h.tenant_id AND r.site_id=h.site_id AND r.locale=h.locale
-     AND r.id=h.release_id AND r.doc_id=h.doc_id AND r.doc_kind=h.doc_kind AND r.path=h.path
-     AND r.subject_kind IN ('standard','article');
+  SELECT n.tenant_id, n.site_id, n.generation INTO v_site
+    FROM public.admit_public_request_v2(p_host,NULL) AS n;
 
+  SELECT a.page_id, a.kind, a.reach INTO v_address
+    FROM private.site_page_addresses AS a
+   WHERE a.tenant_id=v_site.tenant_id AND a.site_id=v_site.site_id AND a.locale='en'
+     AND a.path_key=pg_catalog.sha256(pg_catalog.convert_to(p_path,'UTF8')) AND a.page_id IS NOT NULL;
   IF NOT FOUND THEN
     RETURN;
   END IF;
+
+  SELECT CASE WHEN h.status='live' THEN h.doc_id ELSE x.target_page_id END AS target_id,
+         v_address.kind='page' AND h.status='live' AND v_address.reach='link_only' AS allow_link_only
+    INTO v_source
+    FROM public.site_release_heads AS h
+    LEFT JOIN private.site_address_receipts AS x
+      ON v_address.kind='page' AND h.status='withdrawn' AND h.withdrawal_cause='manual' AND h.path IS NOT NULL
+     AND x.tenant_id=h.tenant_id AND x.site_id=h.site_id AND x.locale=h.locale
+     AND x.kind='replacement' AND x.head_id=h.id AND x.head_revision=h.head_revision
+   WHERE h.tenant_id=v_site.tenant_id AND h.site_id=v_site.site_id AND h.locale='en'
+     AND h.doc_kind='page' AND h.doc_id=v_address.page_id;
+
+  SELECT h.path, h.release_id INTO v_page
+    FROM public.site_release_heads AS h
+    JOIN public.site_releases AS r
+      ON r.tenant_id=h.tenant_id AND r.site_id=h.site_id AND r.locale=h.locale
+     AND r.id=h.release_id AND r.doc_id=h.doc_id AND r.doc_kind=h.doc_kind AND r.path=h.path
+     AND r.subject_kind IN ('standard','article')
+   WHERE h.tenant_id=v_site.tenant_id AND h.site_id=v_site.site_id AND h.locale='en'
+     AND h.doc_kind='page' AND h.doc_id=v_source.target_id AND h.status='live'
+     AND h.path<>(p_path COLLATE "C") AND h.path<>'/';
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
   IF private.valid_old_site_path(v_page.path) IS NOT TRUE OR
-     pg_catalog.cardinality(private.screen_publish_withheld_names(v_page.tenant_id,p_path,NULL,NULL)) IS DISTINCT FROM 0 OR
-     pg_catalog.cardinality(private.screen_publish_withheld_names(v_page.tenant_id,v_page.path,NULL,NULL)) IS DISTINCT FROM 0 THEN
+     pg_catalog.cardinality(private.screen_publish_withheld_names(v_site.tenant_id,p_path,NULL,NULL)) IS DISTINCT FROM 0 OR
+     pg_catalog.cardinality(private.screen_publish_withheld_names(v_site.tenant_id,v_page.path,NULL,NULL)) IS DISTINCT FROM 0 THEN
     RETURN;
   END IF;
 
   RETURN QUERY
   SELECT v_page.path,n.site_id,n.generation
     FROM public.admit_public_request_v2(p_host,v_page.path) AS n
-   WHERE n.tenant_id=v_page.tenant_id AND n.site_id=v_page.site_id
-     AND n.generation=v_page.generation AND n.release_id=v_page.release_id
-     AND (n.listed OR v_page.allow_link_only);
+   WHERE n.tenant_id=v_site.tenant_id AND n.site_id=v_site.site_id
+     AND n.generation=v_site.generation AND n.release_id=v_page.release_id
+     AND (n.listed OR v_source.allow_link_only);
 END;
 $$;
 

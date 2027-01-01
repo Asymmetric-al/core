@@ -22,6 +22,7 @@ BEGIN
   FOR part IN SELECT * FROM (VALUES
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$    'links',COALESCE(v_links,'{}'::jsonb),
+    'redirects',COALESCE(v_redirects,'{}'::jsonb),
     'returningPaths',ARRAY(
       SELECT DISTINCT source.path
         FROM pg_catalog.unnest(p_paths) AS source(path)
@@ -41,6 +42,25 @@ BEGIN
     ),
 $old$,
      $new$    'links',COALESCE(v_links,'{}'::jsonb),
+$new$),
+    ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
+     $old$  SELECT pg_catalog.jsonb_object_agg(m.spelling,m.destination),
+         pg_catalog.jsonb_object_agg(m.spelling,m.redirect) FILTER (WHERE m.redirect IS NOT NULL)
+    INTO v_links,v_redirects
+$old$,
+     $new$  SELECT pg_catalog.jsonb_object_agg(m.spelling,m.destination) INTO v_links
+$new$),
+    ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
+     $old$    SELECT source.path AS spelling,h.path AS destination,
+           CASE WHEN a.kind='repair' THEN 'repair' WHEN page.status<>'live' THEN 'replacement' END AS redirect
+$old$,
+     $new$    SELECT source.path AS spelling,h.path AS destination
+$new$),
+    ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
+     $old$  v_links jsonb;
+  v_redirects jsonb;
+$old$,
+     $new$  v_links jsonb;
 $new$),
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$     SELECT FROM pg_catalog.unnest(ARRAY[m.spelling,m.destination]) AS shown(address)
@@ -206,6 +226,8 @@ DROP FUNCTION public.web_studio_address_targets(uuid,uuid,uuid,text,integer);
 DROP FUNCTION public.web_studio_old_addresses(uuid,uuid,uuid,integer);
 DROP FUNCTION private.checked_page_address_owner(uuid,uuid,text,boolean);
 DROP FUNCTION private.address_pages(uuid,uuid,uuid);
+DROP FUNCTION private.address_page_allowed(uuid,uuid);
+DROP FUNCTION private.unscreened_address_pages(uuid,uuid,uuid);
 DROP FUNCTION private.valid_old_site_path(text);
 DROP TABLE private.site_address_receipts;
 ALTER TABLE private.site_page_addresses DROP COLUMN revision;

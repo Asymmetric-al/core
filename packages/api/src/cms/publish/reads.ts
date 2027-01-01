@@ -279,6 +279,7 @@ export async function readSitePublishResult(
 const pageLinks = z.object({
   unchangedParent: z.boolean(),
   links: z.record(z.string(), z.string()),
+  redirects: z.record(z.string(), z.enum(["repair", "replacement"])).optional(),
   returningPaths: z.array(z.string()).optional(),
 });
 
@@ -294,6 +295,7 @@ export async function readSitePageLinks(
 ) {
   const paths = [...new Set(input.paths)];
   const links: Record<string, string> = {};
+  const redirects = new Map<string, "repair" | "replacement">();
   const returningPaths = new Set<string>();
   let unchangedParent = true;
 
@@ -315,12 +317,16 @@ export async function readSitePageLinks(
     unchangedParent &&= parsed.data.unchangedParent;
     Object.assign(links, parsed.data.links);
 
+    for (const [path, kind] of Object.entries(parsed.data.redirects ?? {})) {
+      redirects.set(path, kind);
+    }
+
     for (const path of parsed.data.returningPaths ?? []) {
       returningPaths.add(path);
     }
   }
 
-  return { links, returningPaths, unchangedParent };
+  return { links, redirects, returningPaths, unchangedParent };
 }
 
 const branchReview = z.object({

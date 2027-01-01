@@ -210,7 +210,7 @@ function webStudio(db: Client, id: AdmissionIds) {
     website = site,
     tenant = id.TA,
     publishing: string | null = null,
-    field: "links" | "returningPaths" = "links",
+    field: "links" | "redirects" | "returningPaths" = "links",
   ) {
     const answer = await success(
       command(
@@ -220,6 +220,22 @@ function webStudio(db: Client, id: AdmissionIds) {
 
     return answer === null ? null : readColumn(answer, field);
   }
+
+  async function total(sql: string) {
+    const { rows } = await db.query<{ total: number }>(sql);
+
+    return rows[0]?.total ?? 0;
+  }
+
+  const namesScreened = () =>
+    total(
+      "select coalesce(sum(calls),0)::integer as total from pg_stat_xact_user_functions where funcname='screen_publish_withheld_names'",
+    );
+
+  const pagesRead = () =>
+    total(
+      "select sum(seq_tup_read+coalesce(idx_tup_fetch,0))::integer as total from pg_stat_xact_user_tables where relname in ('site_release_heads','site_releases')",
+    );
 
   async function visited(paths: string[], host = id.hosts.a) {
     const found: Record<string, string> = {};
@@ -251,6 +267,8 @@ function webStudio(db: Client, id: AdmissionIds) {
     readResult,
     links,
     visited,
+    namesScreened,
+    pagesRead,
   };
 }
 
@@ -275,6 +293,8 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     readResult,
     links,
     visited,
+    namesScreened,
+    pagesRead,
   } = webStudio(db, id);
 
   beforeAll(async () => {
@@ -887,11 +907,18 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
       await expect(links([...asked, null])).resolves.toEqual(expected);
     };
 
+    const redirects = () => links(asked, site, id.TA, null, "redirects");
+
     await check({
       "/early": "/next",
       "/source": "/next",
       "/first": "/next",
       "/fixed": "/next",
+    });
+    await expect(redirects()).resolves.toEqual({
+      "/early": "replacement",
+      "/source": "replacement",
+      "/fixed": "repair",
     });
     const moved = await publish("/place", { pageId: next.pageId });
     await check({
@@ -910,6 +937,60 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
       "/manual": "/back",
       "/first": "/last",
       "/next": "/last",
+    });
+    await expect(redirects()).resolves.toEqual({
+      "/manual": "repair",
+      "/first": "replacement",
+      "/next": "replacement",
+    });
+  });
+
+  it("looks an unknown address up in the book and reads no page beyond admitting the website", async () => {
+    const page = await publish("/guide");
+    await success(repair("/camp", page.release));
+    await db.query("set local plan_cache_mode = force_generic_plan");
+    await db.query("set local enable_nestloop = off");
+    const start = await pagesRead();
+
+    await db.query("select * from public.admit_public_request_v2($1,null)", [
+      id.hosts.a,
+    ]);
+
+    const admitted = await pagesRead();
+    await expect(lookup("/unknown")).resolves.toEqual([]);
+    await expect(pagesRead()).resolves.toBe(admitted + (admitted - start));
+    await expect(lookup("/camp")).resolves.toEqual([{ path: "/guide" }]);
+  });
+
+  it("checks only the pages it can offer for protected names, and only after the search", async () => {
+    for (const number of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      await publish(`/class-${number}`, {
+        body: { title: `School ${number}` },
+      });
+    }
+
+    await db.query("set local track_functions = 'all'");
+
+    const search = async (words: string) => {
+      const before = await namesScreened();
+
+      const answer = await success(
+        command(`web_studio_address_targets(${scope},null,${lit(words)},0)`),
+      );
+
+      return {
+        more: readColumn(answer, "more"),
+        screened: (await namesScreened()) - before,
+      };
+    };
+
+    await expect(search("School")).resolves.toEqual({
+      more: true,
+      screened: 6,
+    });
+    await expect(search("School 7")).resolves.toEqual({
+      more: false,
+      screened: 1,
     });
   });
 

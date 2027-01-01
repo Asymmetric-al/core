@@ -34,6 +34,7 @@ type Reply = { data: unknown; error: unknown };
 const mocks = {
   links: vi.fn<(paths: string[]) => Record<string, string>>(),
   unchangedParent: vi.fn<() => boolean>(),
+  redirects: vi.fn<() => Record<string, "repair" | "replacement">>(),
   returningPaths: vi.fn<(paths: string[]) => string[]>(),
   open: vi.fn<Ports["open"]>(),
   readPublishDocuments: vi.fn<Ports["read"]>(),
@@ -96,6 +97,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
       return Response.json({
         unchangedParent: mocks.unchangedParent(),
         links: mocks.links(paths),
+        redirects: mocks.redirects(),
         returningPaths: mocks.returningPaths(paths),
       });
     }
@@ -309,6 +311,7 @@ beforeEach(() => {
   mocks.rpc.mockReset();
   mocks.links.mockReturnValue({});
   mocks.unchangedParent.mockReturnValue(false);
+  mocks.redirects.mockReturnValue({});
   mocks.returningPaths.mockReturnValue([]);
   mocks.from.mockReset();
   mocks.readPublishDocuments.mockReset();
@@ -1213,6 +1216,103 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             href: "https://hope.example/new?open=yes#map",
           }),
         ],
+      },
+    });
+  });
+
+  it("keeps a link to a replaced or repaired address as it was typed, so it opens the page again once it returns", async () => {
+    mocks.hosts.mockReturnValue(["hope.example"]);
+    mocks.siteOf.mockReturnValue(SITE);
+    mocks.links.mockReturnValue({
+      "/camp": "/guide",
+      "/cmap": "/guide",
+      "/old": "/new",
+    });
+    mocks.redirects.mockReturnValue({
+      "/camp": "replacement",
+      "/cmap": "repair",
+    });
+
+    const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+
+    mocks.readPublishDocuments.mockResolvedValue({
+      ok: true,
+      pageVersion: {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          layout: ["/camp", "/cmap", "/old"].map((buttonHref) => ({
+            blockType: "call-to-action",
+            headline: "Read more",
+            buttonLabel: "Open",
+            buttonHref,
+          })),
+        },
+      },
+      navigationDoc: {
+        id: NAV_DOC,
+        tenant: TENANT,
+        site: SITE,
+        label: "Main",
+        updatedAt: navUpdatedAt,
+        items: ["/camp", "/cmap", "/old"].map((path) => ({
+          label: path,
+          href: `https://hope.example${path}`,
+          openInNewTab: false,
+        })),
+      },
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map(),
+      mediaAltById: new Map(),
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: { intent_id: INTENT, resolved_reach: "listed" },
+      error: null,
+    });
+    mocks.fulfilSitePublish.mockResolvedValueOnce({
+      tenantId: TENANT,
+      intentId: INTENT,
+      siteId: SITE,
+      pageReleaseId: PAGE_REL,
+      navigationReleaseId: NAV_REL,
+      pageHeadRevision: 1,
+      navigationHeadRevision: 1,
+      reach: "listed",
+      path: "/about",
+      alreadyFulfilled: false,
+    });
+
+    const response = await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+          page: { docId: PAGE_DOC, versionId: PAGE_VER },
+          navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+          reach: "listed",
+        },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.fulfilSitePublish.mock.calls[0]?.[0]).toMatchObject({
+      pageBody: {
+        blocks: ["/camp", "/cmap", "/new"].map((buttonHref) => ({
+          buttonHref,
+        })),
+      },
+      navigationBody: {
+        items: ["/camp", "/cmap", "/new"].map((path) => ({
+          href: `https://hope.example${path}`,
+        })),
       },
     });
   });
@@ -2765,6 +2865,20 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
   });
 
+  it("counts a replaced or repaired address as open", async () => {
+    mocks.links.mockReturnValue({ "/camp": "/guide", "/cmap": "/guide" });
+    mocks.redirects.mockReturnValue({
+      "/camp": "replacement",
+      "/cmap": "repair",
+    });
+
+    await expect(
+      heads({
+        version: draft(["/camp", "/cmap", "/no-page"].map(button)),
+      }),
+    ).resolves.toMatchObject({ missingPagePaths: ["/no-page"] });
+  });
+
   it("names the missing page linked from a nested card", async () => {
     await expect(
       heads({
@@ -3054,6 +3168,22 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
         where: {
           and: [{ id: { equals: PAGE_DOC } }, { site: { equals: SITE } }],
         },
+      });
+    });
+
+    it("warns about a page that was replaced, because a menu leaves it out until it returns", async () => {
+      mocks.links.mockReturnValue({ "/camp": "/guide", "/cmap": "/guide" });
+      mocks.redirects.mockReturnValue({
+        "/camp": "replacement",
+        "/cmap": "repair",
+      });
+      menu([
+        { label: "Camp", href: "https://hope.example/camp" },
+        { label: "Map", href: "https://hope.example/cmap" },
+      ]);
+
+      await expect(heads({ docKind: "navigation" })).resolves.toMatchObject({
+        missingPagePaths: ["/camp"],
       });
     });
 
