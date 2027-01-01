@@ -1309,7 +1309,14 @@ describe("PageStructureWorkspace", () => {
 
       if (action === "Move after…") {
         const dialog = within(await screen.findByRole("dialog"));
-        fireEvent.change(dialog.getByRole("searchbox"), {
+
+        const input = dialog.getByPlaceholderText(
+          "Search by title or draft address",
+        );
+
+        fireEvent.change(input, { target: { value: "/missing" } });
+        dialog.getByText("No matching titles or draft addresses");
+        fireEvent.change(input, {
           target: { value: "/alpha-101" },
         });
         fireEvent.click(dialog.getByRole("button", { name: /Alpha 101/ }));
@@ -1362,6 +1369,9 @@ describe("PageStructureList", () => {
       name: "Search page structure",
     });
 
+    expect(search.getAttribute("placeholder")).toBe(
+      "Search by title or draft address",
+    );
     fireEvent.change(search, { target: { value: " OFFICE " } });
     expect(screen.getByText("2 pages found")).toBeTruthy();
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(
@@ -1372,7 +1382,9 @@ describe("PageStructureList", () => {
     expect(screen.queryByText("North office")).toBeNull();
     expect(screen.getByText("South office")).toBeTruthy();
     fireEvent.change(search, { target: { value: "nowhere" } });
-    expect(screen.getByText("No pages found")).toBeTruthy();
+    expect(
+      screen.getByText("No matching titles or draft addresses"),
+    ).toBeTruthy();
     expect(screen.queryAllByRole("link")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(document.activeElement).toBe(search);

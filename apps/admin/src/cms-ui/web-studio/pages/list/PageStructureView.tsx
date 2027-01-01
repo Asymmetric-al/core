@@ -666,7 +666,7 @@ export function PageStructureList({
 
   const summary =
     count === 0
-      ? "No pages found"
+      ? "No matching titles or draft addresses"
       : `${count} ${count === 1 ? "page" : "pages"} found`;
 
   const searchStatus = result ? summary : "";
@@ -768,7 +768,8 @@ export function PageStructureList({
           type="search"
           aria-label="Search page structure"
           className="max-w-sm"
-          placeholder="Search by title or web address"
+          placeholder="Search by title or draft address"
+          aria-description="Search by title or draft address"
           value={query}
           onChange={(event) => changeQuery(event.target.value)}
         />

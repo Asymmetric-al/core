@@ -953,6 +953,14 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         name: "Search page structure",
       });
 
+      await expect(search).toHaveAttribute(
+        "placeholder",
+        "Search by title or draft address",
+      );
+      await search.fill("/no-matching-draft-address");
+      await expect(
+        main.getByText("No matching titles or draft addresses"),
+      ).toBeVisible();
       await search.fill(grandchildTitle);
       await expect(
         main.getByText("1 page found", { exact: true }),
@@ -1026,6 +1034,10 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         name: `Move “${destinationTitle}” after…`,
       });
 
+      await expect(position.getByRole("searchbox")).toHaveAttribute(
+        "placeholder",
+        "Search by title or draft address",
+      );
       await position.getByRole("searchbox").fill(parentTitle);
       await position
         .getByRole("button", { name: new RegExp(parentTitle) })

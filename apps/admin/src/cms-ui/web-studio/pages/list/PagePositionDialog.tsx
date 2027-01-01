@@ -70,7 +70,8 @@ export function PagePositionDialog({
         <Input
           type="search"
           aria-label="Search pages at this level"
-          placeholder="Search by title or web address"
+          placeholder="Search by title or draft address"
+          aria-description="Search by title or draft address"
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
@@ -79,7 +80,9 @@ export function PagePositionDialog({
         />
         <div className="flex min-w-0 flex-col gap-1">
           {choices.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No pages found</p>
+            <p className="text-sm text-muted-foreground">
+              No matching titles or draft addresses
+            </p>
           ) : null}
           {choices.slice(0, limit).map((sibling) => (
             <Button
