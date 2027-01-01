@@ -373,6 +373,34 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     client.clear();
   });
 
+  it("keeps a typed title unsaved after switching to a project template", async () => {
+    const { client } = renderFlow(() => Response.json(GRACE));
+    const template = screen.getByRole("combobox", { name: "Template" });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "Spring Gala" },
+    });
+    expect(hasUnsavedForm()).toBe(true);
+
+    fireEvent.click(template);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Project page" }),
+    );
+    await screen.findByRole("combobox", { name: "Fund" });
+    expect({ form: hasUnsavedForm(), work: hasUnsavedWork() }).toEqual({
+      form: true,
+      work: true,
+    });
+
+    fireEvent.click(template);
+    fireEvent.click(await screen.findByRole("option", { name: "Page" }));
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveProperty(
+      "value",
+      "Spring Gala",
+    );
+    client.clear();
+  });
+
   it("FR-179: holds a typed title or address until its draft is created, so leaving asks", async () => {
     fixture.search = "template=standard";
     const { create, form, client } = renderFlow();

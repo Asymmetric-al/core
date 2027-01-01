@@ -609,20 +609,19 @@ function StandardPageFromTemplateViewContent() {
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
 
-  useLayoutEffect(
-    () => registerUnsavedWork(() => !isCreated && (isSubmitting || retry)),
-    [isCreated, isSubmitting, retry],
+  const hasTypedText = useSelector(form.store, ({ values }) =>
+    Boolean(values.title.trim() || values.slug.trim()),
   );
+
+  const isUnsaved = !isCreated && (retry || isSubmitting || hasTypedText);
+
+  useLayoutEffect(() => registerUnsavedWork(() => isUnsaved), [isUnsaved]);
 
   useLayoutEffect(() => {
     if (retry && !isSubmitting && openRefusal === null) {
       submitButton.current?.focus();
     }
   }, [retry, isSubmitting, openRefusal]);
-
-  const hasTypedText = useSelector(form.store, ({ values }) =>
-    Boolean(values.title.trim() || values.slug.trim()),
-  );
 
   let siteFieldNote = null;
 
@@ -682,11 +681,7 @@ function StandardPageFromTemplateViewContent() {
         runDetached(form.handleSubmit());
       }}
     >
-      <DocumentLeaveGuard
-        isUnsaved={
-          !isCreated && (retry || isSubmitting || (ordinary && hasTypedText))
-        }
-      />
+      <DocumentLeaveGuard isUnsaved={isUnsaved} />
       {article ? null : (
         <StudioTemplateField
           id={FIELD_IDS.template}
