@@ -1070,6 +1070,15 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       await page.getByRole("menuitem", { name: "Move page…" }).click();
 
       await expect(moveDialog).toBeVisible();
+      await page
+        .locator('[data-slot="dialog-overlay"]')
+        .click({ position: { x: 8, y: 8 } });
+      await expect(moveDialog).toBeHidden();
+      await expect(childActions).toBeFocused();
+
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Move page…" }).click();
+      await expect(moveDialog).toBeVisible();
       await expectNoAxeViolations(page, "Move page dialog");
       await saveShot(page, info, "02-move-page-dialog.png");
 

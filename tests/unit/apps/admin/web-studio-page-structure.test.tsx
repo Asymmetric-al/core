@@ -1530,6 +1530,81 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(screen.getByText("Who we are"));
   });
 
+  it.each(["moved row", "read error"])(
+    "keeps the keyboard on the %s after switching browser tabs during a read",
+    async (outcome) => {
+      const pending = await saveAndHoldRead("move");
+      const trigger = screen.getByRole("button", { name: "Actions for Team" });
+      trigger.focus();
+      fireEvent.focusOut(trigger);
+      expect(document.activeElement).toBe(trigger);
+
+      if (outcome === "read error") {
+        pending.reload.resolve(Response.json({}, { status: 500 }));
+        await screen.findByText("Couldn’t load the page structure.");
+        await waitForFocusFrames();
+      } else {
+        await pending.finish();
+      }
+
+      expect(trigger.isConnected).toBe(false);
+      expect(document.activeElement).toBe(
+        outcome === "read error"
+          ? within(pending.container).getByRole("alert")
+          : screen.getByRole("button", { name: "Actions for Team" }),
+      );
+    },
+  );
+
+  it.each(["link", "menu"])(
+    "keeps the newer %s and its hundred rows when a browser tab loses focus",
+    async (place) => {
+      const post = Promise.withResolvers<Response>();
+      const pending = await renderWithPageReload(reports, post.promise);
+      const actions = await openActions("Report 100");
+      fireEvent.click(actions.getByRole("menuitem", { name: "Move down" }));
+
+      const target =
+        place === "menu"
+          ? (await openActions("Report 050")).getByRole("menuitem", {
+              name: "Move page…",
+            })
+          : screen.getByText("Report 050");
+
+      target.focus();
+      fireEvent.focusOut(target);
+      expect(document.activeElement).toBe(target);
+      post.resolve(Response.json({ positions: {} }));
+      await pending.reading;
+      await pending.finish(swappedReports());
+      expect(screen.queryByText("Showing 1–100 of 150 pages")).toBeTruthy();
+      expect(document.activeElement).toBe(target);
+    },
+  );
+
+  it("returns from the move dialog when pressing its backdrop takes focus first", async () => {
+    await renderWithPageReload();
+    const dialog = await openMove("Team");
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    const backdrop = document.querySelector("[data-slot=dialog-overlay]");
+
+    if (!backdrop) {
+      throw new Error("Missing dialog backdrop");
+    }
+
+    cancel.focus();
+    cancel.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.pointerDown(backdrop);
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Actions for Team" }),
+    );
+  });
+
   it("leaves focus alone if the person leaves the workspace while saving", async () => {
     const pending = await saveAndHoldRead("move");
     const row = screen.getByText("Team");

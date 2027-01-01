@@ -1303,8 +1303,14 @@ export function PageStructureWorkspace() {
               : movingPage?.id,
           );
         }}
-        onBlurCapture={() => {
-          place.current = null;
+        onBlurCapture={(event) => {
+          if (document.activeElement === event.target) {
+            return;
+          }
+
+          if (event.relatedTarget || !event.target.closest('[role="dialog"]')) {
+            place.current = null;
+          }
         }}
         role="group"
         aria-label="Page structure"
