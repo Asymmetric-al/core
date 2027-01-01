@@ -24,7 +24,6 @@ import type { Metadata } from "next";
 import type { PayloadRequest } from "payload";
 
 import { PreviewDocument } from "./PreviewDocument";
-import { isString } from "@/lib/value-guards";
 import { getPayloadClient } from "@/src/cms/get-payload";
 import { resolvePageTrail } from "@/src/cms/page-address";
 import { readPagePublication } from "@/src/cms/page-publication";
@@ -49,30 +48,23 @@ type PageProps = {
   }>;
 };
 
+const relationSchema = z
+  .union([
+    z.string(),
+    z.number(),
+    z.object({ id: z.union([z.string(), z.number()]) }),
+  ])
+  .nullable()
+  .optional()
+  .catch(null);
+
 const sitePageRowSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   slug: z.string().nullable().optional().catch(null),
   title: z.string().nullable().optional().catch(null),
-  parentPage: z
-    .union([
-      z.string(),
-      z.number(),
-      z.object({ id: z.union([z.string(), z.number()]) }),
-    ])
-    .nullable()
-    .optional()
-    .catch(null),
+  parentPage: relationSchema,
+  site: relationSchema,
 });
-
-const relationId = (
-  value: string | { id: string } | null | undefined,
-): string | null => {
-  if (value === null || value === undefined || value === "") {
-    return null;
-  }
-
-  return isString(value) ? value : value.id;
-};
 
 const optionalNonEmptyString = z
   .string()
@@ -288,8 +280,9 @@ export default async function WebStudioAuthenticatedPreviewPage({
   }
 
   const page = buildWebStudioPreviewModel({ collection, doc });
-  const siteId = relationId(doc.site);
-  const docParentId = relationId(doc.parentPage);
+  const { slug, title, parentPage, site } = sitePageRowSchema.parse(doc);
+  const siteId = idOf(site);
+  const docParentId = idOf(parentPage);
   const hasParent = Boolean(docParentId);
 
   const readDraftTrail = async () => {
@@ -333,8 +326,8 @@ export default async function WebStudioAuthenticatedPreviewPage({
       const trail = resolvePageTrail(
         {
           id: doc.id,
-          slug: doc.slug,
-          title: doc.title,
+          slug: slug ?? null,
+          title: title ?? null,
           parentPage: docParentId,
         },
         byId,
