@@ -30,6 +30,7 @@ const TRANSACTIONAL_FILES = [
   "20270357366856_al1141_people_receipts_in_the_command_log.sql",
   "20270357366857_al1195_expense_card_findings.sql",
   "20270357366858_al1806_mail_ends.sql",
+  "20270357366942_al2687_accounting_names.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =

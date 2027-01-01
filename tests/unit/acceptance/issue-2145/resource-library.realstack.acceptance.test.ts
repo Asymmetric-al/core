@@ -25,7 +25,10 @@ import {
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
 import { auditsOf, member } from "../issue-2147/starting-guide-harness";
-import { filesFrom as booksFilesFrom } from "../issue-3702/books-files";
+import {
+  filesFrom as booksFilesFrom,
+  NAMES_MIGRATION,
+} from "../issue-3702/books-files";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   LIBRARY_CALLS,
@@ -65,6 +68,10 @@ const LATER_MIGRATIONS = [
   "20270357352670_al1063_accounting_release.sql",
   "20270357348000_al3702_accounting_periods.sql",
 ];
+
+const WITHOUT_ACCOUNTING_NAMES = LATER_MIGRATIONS.toReversed().filter(
+  (file) => file !== NAMES_MIGRATION,
+);
 
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
@@ -953,7 +960,7 @@ describe.skipIf(!ADMIN_URL)(
           save(db, org.curator, randomUUID(), resource("Writing home"), 0),
         ).resolves.toMatchObject({ data: { outcome: "applied" } });
 
-        for (const later of LATER_MIGRATIONS.toReversed()) {
+        for (const later of WITHOUT_ACCOUNTING_NAMES) {
           await db.query(insideOneTransaction(later));
         }
       });

@@ -866,6 +866,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
           ).rows,
         );
 
+      await db.query("SET LOCAL search_path = ''");
       const after = await functions();
       await db.query(exchangesBackward());
       await expect(

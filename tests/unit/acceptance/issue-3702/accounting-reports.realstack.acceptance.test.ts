@@ -153,6 +153,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
+        await db.query("SET LOCAL search_path = ''");
         const latest = await functions();
         const later = filesFrom(REFUNDS_MIGRATION);
         await db.query(undoing(later).map(read).join("\n"));

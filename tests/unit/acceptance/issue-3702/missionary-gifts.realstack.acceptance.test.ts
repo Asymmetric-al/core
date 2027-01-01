@@ -53,6 +53,8 @@ import {
 } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
 import { filesFrom } from "./books-files";
+import { newestFirst } from "../issue-1133/field-files";
+import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { accountFor } from "./chart-of-accounts-harness";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
@@ -1198,7 +1200,9 @@ describe.skipIf(!ADMIN_URL)(
         MISSIONARY_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         LOCKS_MIGRATION,
-        ...filesFrom(STEPS_MIGRATION),
+        ...newestFirst(filesFrom(STEPS_MIGRATION), [
+          STATEMENT_MIGRATION,
+        ]).toReversed(),
       ];
 
       const up = files.map(sqlOf).join("\n");
@@ -1207,10 +1211,6 @@ describe.skipIf(!ADMIN_URL)(
         .toReversed()
         .map((name) => sqlOf(`rollback_${name}`))
         .join("\n");
-
-      const withoutStatements = sqlOf(
-        "rollback_20270357366784_al695_missionary_words.sql",
-      );
 
       const definitions = async () =>
         readRows(
@@ -1245,7 +1245,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("goes back and forward while nothing is booked", () =>
         inTx(db, async () => {
-          await db.query(withoutStatements);
+          await db.query("SET LOCAL search_path = ''");
           const now = await definitions();
           await db.query(down);
           const before = JSON.stringify(await definitions());
@@ -1262,7 +1262,6 @@ describe.skipIf(!ADMIN_URL)(
           const missionary = sqlOf(MISSIONARY_MIGRATION);
           const undo = sqlOf(`rollback_${MISSIONARY_MIGRATION}`);
 
-          await db.query(withoutStatements);
           await db.query(down);
           const org = await keptBooks(db);
           await giftIn(db, org, -1);

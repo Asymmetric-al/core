@@ -1,6 +1,8 @@
 export const RECONCILIATION_MIGRATION =
   "20270357366803_al3702_bank_reconciliation.sql";
 
+export const NAMES_MIGRATION = "20270357366942_al2687_accounting_names.sql";
+
 const FILES = [
   "20270357366772_al3702_dispute_above_balance.sql",
   RECONCILIATION_MIGRATION,
@@ -13,6 +15,7 @@ const FILES = [
   "20270357366842_al1051_change_of_books.sql",
   "20270357366843_al3702_processor_fees.sql",
   "20270357366844_al3702_disputes.sql",
+  NAMES_MIGRATION,
 ] as const;
 
 export type BooksFile = (typeof FILES)[number];
