@@ -1653,22 +1653,70 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
-  it("returns from the move dialog when pressing its backdrop takes focus first", async () => {
-    await renderWithPageReload();
-    const dialog = await openMove("Team");
-    const cancel = dialog.getByRole("button", { name: "Cancel" });
+  function pressBackdrop(from: HTMLElement) {
     const backdrop = document.querySelector("[data-slot=dialog-overlay]");
 
     if (!backdrop) {
       throw new Error("Missing dialog backdrop");
     }
 
-    cancel.focus();
-    cancel.blur();
+    from.blur();
     expect(document.activeElement).toBe(document.body);
     fireEvent.pointerDown(backdrop);
     fireEvent.mouseDown(backdrop);
     fireEvent.click(backdrop);
+  }
+
+  it.each(["list refresh", "refusal alone"])(
+    "keeps focus in the open move dialog after a backdrop press and a %s",
+    async (outcome) => {
+      const pending = await renderWithPageReload();
+      const answer = pending.holdMove();
+      const submit = await chooseParent("Team", "Who we are");
+      await waitForFocusFrames();
+      submit.focus();
+      fireEvent.click(submit);
+      const dialog = screen.getByRole("dialog", { name: "Move “Team”" });
+      const title = within(dialog).getByRole("heading");
+      const close = within(dialog).getByRole("button", { name: "Close" });
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(title);
+      pressBackdrop(title);
+      close.focus();
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(close);
+      pressBackdrop(close);
+
+      if (outcome === "list refresh") {
+        const reading = pending.client.refetchQueries({
+          queryKey: SITE_PAGES_QUERY_KEY,
+        });
+
+        await pending.reading;
+        await pending.finish(onlyTeam);
+        await reading;
+      }
+
+      answer.resolve(
+        Response.json({ error: "Choose a different parent." }, { status: 422 }),
+      );
+      await within(dialog).findByText("Choose a different parent.");
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(dialog);
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      await waitForFocusFrames();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Actions for Team" }),
+      );
+    },
+  );
+
+  it("returns from the move dialog when pressing its backdrop takes focus first", async () => {
+    await renderWithPageReload();
+    const dialog = await openMove("Team");
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    pressBackdrop(cancel);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitForFocusFrames();
     expect(document.activeElement).toBe(

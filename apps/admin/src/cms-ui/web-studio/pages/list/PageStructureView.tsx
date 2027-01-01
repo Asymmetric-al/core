@@ -943,9 +943,9 @@ function actions(pageId: string) {
   );
 }
 
-function keyboardPlace(target: HTMLElement, dialog?: string) {
+function keyboardPlace(target: HTMLElement, dialogPageId?: string) {
   const owner = target.closest<HTMLElement>("[data-page-id], [data-pager]");
-  const pageId = owner?.dataset.pageId ?? dialog;
+  const pageId = owner?.dataset.pageId ?? dialogPageId;
   const trigger = pageId ? actions(pageId) : null;
   const levels: { list: Element; index: number }[] = [];
   let row = trigger?.closest("li");
@@ -969,6 +969,7 @@ function keyboardPlace(target: HTMLElement, dialog?: string) {
   return {
     pageId,
     trigger,
+    dialog: target.closest<HTMLElement>('[role="dialog"]'),
     returnId:
       target.closest<HTMLElement>("[data-return-page]")?.dataset.returnPage,
     levels,
@@ -1176,7 +1177,8 @@ export function PageStructureWorkspace() {
           : null;
 
       focusOn(
-        loadErrorRef.current ??
+        (lost.dialog?.isConnected ? lost.dialog : null) ??
+          loadErrorRef.current ??
           result ??
           (lost.returnId ? actions(lost.returnId) : null) ??
           (lost.trigger?.isConnected ? lost.trigger : null) ??
@@ -1334,7 +1336,9 @@ export function PageStructureWorkspace() {
             return;
           }
 
-          if (event.relatedTarget || !event.target.closest('[role="dialog"]')) {
+          if (!event.relatedTarget && place.current?.dialog) {
+            checkFocus();
+          } else {
             place.current = null;
           }
         }}

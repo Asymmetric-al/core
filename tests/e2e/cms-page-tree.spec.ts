@@ -1069,10 +1069,13 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       await page.keyboard.press("Enter");
       await page.getByRole("menuitem", { name: "Move page…" }).click();
 
+      const pressBackdrop = () =>
+        page
+          .locator('[data-slot="dialog-overlay"]')
+          .click({ position: { x: 8, y: 8 } });
+
       await expect(moveDialog).toBeVisible();
-      await page
-        .locator('[data-slot="dialog-overlay"]')
-        .click({ position: { x: 8, y: 8 } });
+      await pressBackdrop();
       await expect(moveDialog).toBeHidden();
       await expect(childActions).toBeFocused();
 
@@ -1138,6 +1141,32 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           name: `New parent page ${destinationTitle} (/${destinationSlug})`,
         }),
       ).toBeFocused();
+
+      const releaseRefusal = Promise.withResolvers<boolean>();
+      const focusedDialog = moveDialog.and(page.locator(":focus-within"));
+
+      await page.route(
+        moveEndpoint,
+        async (route) => {
+          await releaseRefusal.promise;
+          await route.fulfill({ status: 422, json: { error: refusal } });
+        },
+        { times: 1 },
+      );
+
+      try {
+        await submitMove.press("Enter");
+        await expect(
+          moveDialog.getByRole("button", { name: "Moving…" }),
+        ).toBeDisabled();
+        await pressBackdrop();
+        await expect(focusedDialog).toBeVisible();
+      } finally {
+        releaseRefusal.resolve(true);
+      }
+
+      await expect(moveDialog.getByRole("alert")).toContainText(refusal);
+      await expect(focusedDialog).toBeVisible();
 
       const moveRequests: string[] = [];
       let savedStatus = 0;
