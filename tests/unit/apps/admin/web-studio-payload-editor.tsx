@@ -52,8 +52,14 @@ import {
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { installStudioBrowser } from "./web-studio-browser";
+import { LOCKS_PATH } from "./web-studio-editing-server";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import type {
+  EditedCollection,
+  EditingServer,
+  Values,
+} from "./web-studio-editing-server";
 import type { ComponentProps, ReactNode } from "react";
 
 export const DOC = "11111111-1111-4111-8111-111111111111";
@@ -77,8 +83,6 @@ type StudioUser = NonNullable<
 function studioUser(): StudioUser {
   return { id: PERSON, collection: "users", email: "editor@example.org" };
 }
-
-type StudioCollection = "forms" | "media" | "navigation" | "pages";
 
 const FIELDS = {
   forms: ["title"],
@@ -159,12 +163,13 @@ const unlockedClient = {
 };
 
 const bodySchema = z
-  .looseObject({
+  .object({
     alt: z.string().optional(),
     label: z.string().optional(),
     summary: z.string().optional(),
     title: z.string().optional(),
   })
+  .catchall(z.json())
   .catch({});
 
 type SaveBody = z.infer<typeof bodySchema>;
@@ -349,7 +354,13 @@ function studioNetwork() {
       const method = init?.method ?? request?.method ?? "GET";
       const headers = new Headers(init?.headers ?? request?.headers);
 
-      if (/\/api\/(forms|pages|navigation)(\/|$)/.test(pathname)) {
+      const { editing } = formStateServer;
+      const isLock = pathname.includes(LOCKS_PATH);
+
+      if (
+        /\/api\/(forms|pages|navigation)(\/|$)/.test(pathname) ||
+        (editing && (isLock || /\/api\/media(\/|$)/.test(pathname)))
+      ) {
         const save: Save = {
           ...(await readBody(
             new Request(
@@ -363,8 +374,11 @@ function studioNetwork() {
           url: `${pathname}${search}`,
         };
 
-        if (method === "GET") {
-          return Response.json({ docs: [] });
+        if (
+          method === "GET" ||
+          (editing && (isLock || headers.has("x-payload-http-method-override")))
+        ) {
+          return (await editing?.answer(save)) ?? Response.json({ docs: [] });
         }
 
         if (pathname.includes("/access/")) {
@@ -447,6 +461,9 @@ export async function closeStudio() {
   formStateServer.answer = null;
   formStateServer.drawerFields = undefined;
   formStateServer.config = undefined;
+  formStateServer.editing = undefined;
+  formStateServer.load = undefined;
+  router.refresh.mockReset();
   refusedFields.clear();
   await vi.advanceTimersByTimeAsync(1000);
   vi.useRealTimers();
@@ -510,6 +527,8 @@ export const formStatePace = { ms: 0, failNextDrawer: false };
 type FormStateServer = {
   config?: typeof clientConfig;
   drawerFields?: FormState;
+  editing?: EditingServer;
+  load?: (collection: EditedCollection, id: string) => Promise<EditorOptions>;
   answer:
     | ((
         args: unknown,
@@ -615,19 +634,13 @@ export const LEAVE_LINK = "/web-studio/collections/media";
 
 type PageData = {
   updatedAt?: string;
-  values?: {
-    alt?: string;
-    family?: string;
-    label?: string;
-    summary?: string;
-    title?: string;
-  };
+  values?: Values;
 };
 
 type EditorOptions = {
   id?: string;
   autosaved?: boolean;
-  collection?: StudioCollection;
+  collection?: EditedCollection;
   dataId?: string;
   fields?: FormState;
   isLeft?: boolean;
@@ -683,7 +696,7 @@ export function PageLink({
 }: {
   id?: string;
   name: string;
-  collection?: StudioCollection;
+  collection?: EditedCollection;
 }) {
   const [DocumentDrawer, , { openDrawer }] = useDocumentDrawer({
     collectionSlug: collection,
@@ -702,6 +715,8 @@ export function PageLink({
 
 const payloadCreateProps = Object.fromEntries([["initialData", null]]);
 
+const namesNoEditor = Object.fromEntries([["currentEditor", undefined]]);
+
 function Editor({
   autosaved = false,
   collection = "pages",
@@ -719,6 +734,7 @@ function Editor({
   versionView,
 }: EditorOptions) {
   const StudioEditView = EDIT_VIEWS[collection];
+  const isHeldElsewhere = lockedBy !== undefined && lockedBy !== PERSON;
 
   const { document, initialState } = useMemo(() => {
     const values = Object.fromEntries(
@@ -785,10 +801,11 @@ function Editor({
           id={isNew ? undefined : id}
           collectionSlug={collection}
           currentEditor={
-            lockedBy && lockedBy !== PERSON
+            isHeldElsewhere
               ? { ...studioUser(), id: lockedBy, email: "river@example.org" }
               : studioUser()
           }
+          {...(formStateServer.editing && !isHeldElsewhere && namesNoEditor)}
           docPermissions={ALL_ALLOWED}
           hasPublishedDoc={isPublished}
           hasPublishPermission
@@ -796,7 +813,7 @@ function Editor({
           {...(isNew ? payloadCreateProps : { initialData: document })}
           initialState={initialState}
           isEditing={!isNew}
-          isLocked={lockedBy !== undefined}
+          isLocked={isHeldElsewhere}
           lastUpdateTime={lockedAt}
           mostRecentVersionIsAutosaved={autosaved}
           redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
@@ -825,8 +842,30 @@ function Editor({
   );
 }
 
+const documentCollection = z.enum(["forms", "navigation", "pages", "media"]);
+
+const lockRequestSchema = z.object({
+  id: z.string().optional(),
+  collectionSlug: documentCollection,
+  returnLockStatus: z.boolean().optional(),
+  updateLastEdited: z.boolean().optional(),
+});
+
+function lockStatus(args: unknown) {
+  const { id, collectionSlug, returnLockStatus, updateLastEdited } =
+    lockRequestSchema.parse(args);
+
+  return id && returnLockStatus
+    ? formStateServer.editing?.checkForm(
+        collectionSlug,
+        id,
+        updateLastEdited ?? false,
+      )
+    : undefined;
+}
+
 const documentRequestSchema = z.object({
-  collectionSlug: z.enum(["forms", "navigation", "pages", "media"]),
+  collectionSlug: documentCollection,
   docID: z.string().optional(),
   drawerSlug: z.string(),
 });
@@ -836,8 +875,11 @@ const renderDocument = withOwnEditor(
     data: {},
     Document: (
       <Editor
+        {...(docID && (await formStateServer.load?.(collectionSlug, docID)))}
         collection={collectionSlug}
-        fields={formStateServer.drawerFields}
+        {...(formStateServer.drawerFields && {
+          fields: formStateServer.drawerFields,
+        })}
         id={docID}
         isNew={docID === undefined}
         summaryField={<PageLink id={DOC} name="Back to the first page" />}
@@ -870,13 +912,16 @@ const serverFunction: ComponentProps<
     return { items: [], page: 1, totalDocs: 0 };
   }
 
+  const lockedState = formStateServer.editing ? lockStatus(args) : undefined;
+
   if (formStateServer.answer) {
-    return await formStateServer.answer(args);
+    return { lockedState, ...(await formStateServer.answer(args)) };
   }
 
   const request = formStateRequestSchema.parse(args);
 
   return {
+    lockedState,
     state: Object.fromEntries(
       Object.entries(request.formState ?? {}).map(([path, sent]) => [
         path,
@@ -997,6 +1042,10 @@ export async function openStudioEditor(options: EditorOptions = {}) {
 
   return {
     ...view,
+    arrives: (next: EditorOptions) => {
+      shown = { ...shown, ...next };
+      view.rerender(studio(shown));
+    },
     leave: () => show({ isLeft: true }),
     leaveForGood: async () => {
       await show({ isLeft: true });
