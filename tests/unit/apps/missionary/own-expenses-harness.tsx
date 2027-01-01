@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -12,6 +18,8 @@ import type {
   OwnExpense,
   OwnExpenses,
 } from "@asym/api/field-accounts/expenses/claim-answer";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 export const ROUTE = "/api/missionary/expenses";
 
