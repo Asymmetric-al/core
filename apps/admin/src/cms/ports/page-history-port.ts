@@ -2,7 +2,7 @@ import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
 import { z } from "zod";
 
-import { SERVICE_LIMITS } from "./service-commands";
+import { historyCandidateLimit, SERVICE_LIMITS } from "./service-commands";
 
 import type { CmsActor } from "../access/tenant-context";
 import type { PgQueryPool, WriteSession } from "./service-port";
@@ -213,7 +213,7 @@ export async function pageHistoryKeys(
   selection?: HistorySelection,
 ) {
   const size = historyLimit(selection?.version);
-  const limit = selection?.version ? 2 : size + 2;
+  const limit = historyCandidateLimit(size);
 
   const { rows } = await pool.query(
     `select v.id,v.autosave from cms._pages_v v

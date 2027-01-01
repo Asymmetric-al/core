@@ -87,6 +87,7 @@ test("registers both history windows and the protection limit from the profile",
   );
 
   expect(commands.readPageHistoryKeys.input).toContain("13 entries");
+  expect(commands.readPageHistoryKeys.input).toContain("28 candidates");
   expect(commands.readMenuHistory.input).toContain("13 entries");
   expect(commands.readPageHistory.input).toContain("13 entries");
   expect(commands.readPageHistory.input).toContain("27 publication times");

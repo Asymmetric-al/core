@@ -592,6 +592,69 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     },
   );
 
+  it("looks through an autosave per draft for publication keys and stops at the candidate limit", async () => {
+    const { pageHistoryKeys } =
+      await import("../../../../apps/admin/src/cms/ports/page-history-port");
+
+    const { id } = await s.page(tenant, site);
+    const scope = { pageId: id, tenantId: tenant, siteId: site };
+
+    await s.admin.query(
+      `insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_title,updated_at,autosave)
+       select $1,$2,$3,'Save '||i,date_trunc('milliseconds',now())+interval '1 day'-i*interval '1 minute',i%2=0
+       from generate_series(1,100) i`,
+      [id, tenant, site],
+    );
+
+    const { rows } = await s.admin.query<{ id: string; updated_at: Date }>(
+      "select id,updated_at from cms._pages_v where parent_id=$1 order by updated_at desc,id desc limit 80",
+      [id],
+    );
+
+    const ids = rows.map((row) => row.id);
+    const chosen = rows[38];
+
+    if (!chosen) {
+      throw new Error("Expected twenty saves and their autosaves");
+    }
+
+    const keys = (selection?: HistorySelection) =>
+      s.service.readPageHistoryKeys(s.payload, scope, selection);
+
+    await expect.soft(keys()).resolves.toEqual(ids.slice(0, 40));
+    await expect
+      .soft(keys({ version: chosen.id }))
+      .resolves.toEqual(ids.slice(38, 40));
+
+    const next: HistorySelection = {
+      before: [chosen.updated_at.toISOString(), chosen.id],
+    };
+
+    await expect.soft(keys(next)).resolves.toEqual(ids.slice(39, 80));
+
+    await s.admin.query(
+      "update cms._pages_v set autosave=true where parent_id=$1",
+      [id],
+    );
+
+    const counts: number[] = [];
+
+    const measured: PgQueryPool = {
+      async query(sql, params) {
+        const result = await s.admin.query(sql, [...params]);
+        counts.push(result.rows.length);
+
+        return result;
+      },
+    };
+
+    await expect(pageHistoryKeys(measured, scope)).resolves.toBeNull();
+    await expect(
+      pageHistoryKeys(measured, scope, { version: chosen.id }),
+    ).resolves.toBeNull();
+    expect(counts).toEqual([42, 4]);
+  });
+
   it("bounds the rows visited for the first, next and selected history reads", async () => {
     const { menuHistoryRows, pageHistoryKeys, pageHistoryRows } =
       await import("../../../../apps/admin/src/cms/ports/page-history-port");

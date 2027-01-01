@@ -2,6 +2,10 @@ import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 
 export const MAX_BULK_MOVE_ITEMS = budgetLimit("folder.moveItems");
 
+export function historyCandidateLimit(entries: number) {
+  return (entries + 1) * 2;
+}
+
 export const SERVICE_LIMITS = {
   orderPages: budgetLimit("studio.sitePages"),
   historyPageSize: budgetLimit("history.pageRows"),
@@ -570,7 +574,7 @@ export const SERVICE_COMMANDS = {
     collection: "pages",
     scope: "Organization and site of the readable page",
     effect: "read",
-    input: `One page ID and either one version ID or up to ${SERVICE_LIMITS.historyPageSize} entries, optionally before a saved time and version ID. Allow one rolling autosave and one predecessor.`,
+    input: `One page ID and either one version ID or up to ${SERVICE_LIMITS.historyPageSize} entries, optionally before a saved time and version ID. Allow one autosave per entry and predecessor, up to ${historyCandidateLimit(SERVICE_LIMITS.historyPageSize)} candidates per list and ${historyCandidateLimit(1)} per comparison.`,
     expectedState: "The editor can read this page on this website.",
     repeat: "Read only",
     retry: retryRead,
