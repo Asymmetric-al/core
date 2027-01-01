@@ -1,41 +1,42 @@
 ## AL-2683 identity lifecycle
 
-| Function                                                                    | Security | EXECUTE grantees (exact)                |
-| --------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `public.erase_person(uuid, uuid, uuid, text)`                               | INVOKER  | `postgres` (owner), `authenticated`     |
-| `tenant_guard.erase_person(uuid, uuid, uuid, text)`                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `private.erase_person(uuid, uuid, uuid, uuid, uuid, text)`                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `public.close_account(uuid, uuid)`                                          | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.lock_login(uuid, text)`                                             | INVOKER  | `postgres` (owner), `authenticated`     |
-| `platform.lock_login(uuid, text)`                                           | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.issue_closure_code(uuid, uuid, bytea)`                              | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.prove_closure_code(uuid, uuid, bytea)`                              | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.claim_identity_obligations(text[], integer, uuid)`                  | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.finish_identity_obligation(uuid, uuid, text)`                       | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.retry_identity_stops(integer)`                                      | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.identity_obligation_health()`                                       | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.identity_image_keys(uuid, uuid)`                                    | DEFINER  | `postgres` (owner), `service_role`      |
-| `private.party_is_erased(uuid, uuid)`                                       | DEFINER  | `postgres` (owner)                      |
-| `private.any_worker_is_erased(uuid, uuid[])`                                | DEFINER  | `postgres` (owner)                      |
-| `private.refuse_erased_person()`                                            | DEFINER  | `postgres` (owner)                      |
-| `private.keep_donor_erased()`                                               | DEFINER  | `postgres` (owner)                      |
-| `private.keep_worker_erased()`                                              | DEFINER  | `postgres` (owner)                      |
-| `private.refuse_closed_login()`                                             | DEFINER  | `postgres` (owner)                      |
-| `private.keep_closed_profile()`                                             | INVOKER  | `postgres` (owner)                      |
-| `private.owe_login(uuid, text, text, uuid)`                                 | INVOKER  | `postgres` (owner)                      |
-| `private.owe_images(uuid, uuid, text, uuid)`                                | INVOKER  | `postgres` (owner)                      |
-| `private.end_login_sessions(uuid)`                                          | INVOKER  | `postgres` (owner)                      |
-| `private.stop_persons_gift(uuid, uuid, uuid, uuid)`                         | INVOKER  | `postgres` (owner)                      |
-| `private.stop_persons_gifts(uuid, uuid[], uuid, uuid, text, uuid)`          | INVOKER  | `postgres` (owner)                      |
-| `private.is_logins_gift(uuid, uuid, uuid, uuid)`                            | INVOKER  | `postgres` (owner)                      |
-| `private.close_profile(uuid)`                                               | INVOKER  | `postgres` (owner)                      |
-| `private.end_memberships(uuid, uuid[])`                                     | INVOKER  | `postgres` (owner)                      |
-| `private.withdraw_erased_workers(uuid, uuid[], uuid[])`                     | INVOKER  | `postgres` (owner)                      |
-| `private.retire_donor_photos(uuid, uuid[], uuid)`                           | INVOKER  | `postgres` (owner)                      |
-| `private.empty_records_about(uuid, uuid[], uuid[], uuid[], uuid[], text[])` | INVOKER  | `postgres` (owner)                      |
-| `private.login_session_is_live(uuid, uuid)`                                 | INVOKER  | `postgres` (owner)                      |
-| `platform.require_operator()`                                               | INVOKER  | `postgres` (owner)                      |
-| `private.login_exists(uuid)`                                                | INVOKER  | `postgres` (owner)                      |
+| Function                                                                    | Security | EXECUTE grantees (exact)            |
+| --------------------------------------------------------------------------- | -------- | ----------------------------------- |
+| `private.lock_recurring_cohort(uuid, uuid, uuid, boolean)`                  | INVOKER  | `tenant_guard`, `postgres` (owner)  |
+| `public.erase_person(uuid, uuid, uuid, text)`                               | INVOKER  | `postgres` (owner)                  |
+| `tenant_guard.erase_person(uuid, uuid, uuid, text)`                         | DEFINER  | `tenant_guard` (owner)              |
+| `private.erase_person(uuid, uuid, uuid, uuid, uuid, text)`                  | DEFINER  | `postgres` (owner), `tenant_guard`  |
+| `public.close_account(uuid, uuid)`                                          | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.lock_login(uuid, text)`                                             | INVOKER  | `postgres` (owner), `authenticated` |
+| `platform.lock_login(uuid, text)`                                           | DEFINER  | `postgres` (owner), `authenticated` |
+| `public.issue_closure_code(uuid, uuid, bytea)`                              | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.prove_closure_code(uuid, uuid, bytea)`                              | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.claim_identity_obligations(text[], integer, uuid)`                  | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.finish_identity_obligation(uuid, uuid, text)`                       | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.retry_identity_stops(integer)`                                      | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.identity_obligation_health()`                                       | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.identity_image_keys(uuid, uuid)`                                    | DEFINER  | `postgres` (owner), `service_role`  |
+| `private.party_is_erased(uuid, uuid)`                                       | DEFINER  | `postgres` (owner)                  |
+| `private.any_worker_is_erased(uuid, uuid[])`                                | DEFINER  | `postgres` (owner)                  |
+| `private.refuse_erased_person()`                                            | DEFINER  | `postgres` (owner)                  |
+| `private.keep_donor_erased()`                                               | DEFINER  | `postgres` (owner)                  |
+| `private.keep_worker_erased()`                                              | DEFINER  | `postgres` (owner)                  |
+| `private.refuse_closed_login()`                                             | DEFINER  | `postgres` (owner)                  |
+| `private.keep_closed_profile()`                                             | INVOKER  | `postgres` (owner)                  |
+| `private.owe_login(uuid, text, text, uuid)`                                 | INVOKER  | `postgres` (owner)                  |
+| `private.owe_images(uuid, uuid, text, uuid)`                                | INVOKER  | `postgres` (owner)                  |
+| `private.end_login_sessions(uuid)`                                          | INVOKER  | `postgres` (owner)                  |
+| `private.stop_persons_gift(uuid, uuid, uuid, uuid)`                         | INVOKER  | `postgres` (owner)                  |
+| `private.stop_persons_gifts(uuid, uuid[], uuid, uuid, text, uuid)`          | INVOKER  | `postgres` (owner)                  |
+| `private.is_logins_gift(uuid, uuid, uuid, uuid)`                            | INVOKER  | `postgres` (owner)                  |
+| `private.close_profile(uuid)`                                               | INVOKER  | `postgres` (owner)                  |
+| `private.end_memberships(uuid, uuid[])`                                     | INVOKER  | `postgres` (owner)                  |
+| `private.withdraw_erased_workers(uuid, uuid[], uuid[])`                     | INVOKER  | `postgres` (owner)                  |
+| `private.retire_donor_photos(uuid, uuid[], uuid)`                           | INVOKER  | `postgres` (owner)                  |
+| `private.empty_records_about(uuid, uuid[], uuid[], uuid[], uuid[], text[])` | INVOKER  | `postgres` (owner)                  |
+| `private.login_session_is_live(uuid, uuid)`                                 | INVOKER  | `postgres` (owner)                  |
+| `platform.require_operator()`                                               | INVOKER  | `postgres` (owner)                  |
+| `private.login_exists(uuid)`                                                | INVOKER  | `postgres` (owner)                  |
 
 Migrations `20270357366835_al2683_identity_ledgers.sql` through `20270357366839_al2683_identity_image_keys.sql` add the erasure of a person by an organization, the closure of an account by its owner and the lock of a login by a platform operator (ADR-0239). No role holds a grant on their tables: `private.person_erasures`, `private.erased_parties`, `private.identity_obligations`, `private.account_closures`, `private.closure_codes` and `private.login_locks`.
 

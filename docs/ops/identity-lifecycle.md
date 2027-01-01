@@ -27,7 +27,13 @@ purposes but cannot issue another command, even with a new session.
 
 ## Command boundary
 
-For an erasure, call `erase_person` from the administrator's session. Keep
+Both erasure functions deny execution to signed-in users. Keep those grants
+withheld until a separate activation migration. Before activation, recheck
+drafts and superseded releases for protected names after erasure, confirm
+the independent journal and demonstrate recovery of unresolved provider stops.
+The database tests grant access only inside disposable transactions.
+
+After activation, call `erase_person` from the administrator's session. Keep
 the request key across retries. Review any household names in the result.
 For a lock, use `lock_login` in the operator's own context. Never run either as
 a database owner on behalf of a person.
