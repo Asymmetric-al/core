@@ -10,6 +10,7 @@ import {
   WEB_STUDIO_REFUSAL_MESSAGES,
 } from "../../../cms/auth/web-studio-refusal";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
+import { useOpenEditor } from "./web-studio-open-editors";
 import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
 import {
@@ -357,6 +358,7 @@ export const isCreateForm = (id: DocumentId) =>
 
 export function useOpenCreate(collection: string, id: DocumentId) {
   const path = isCreateForm(id) ? collection : `${collection}/${id}/duplicate`;
+  useOpenEditor(isCreateForm(id) ? collection : null);
   useEffect(() => () => documentCreates.close(path), [path]);
 
   return useSyncExternalStore(

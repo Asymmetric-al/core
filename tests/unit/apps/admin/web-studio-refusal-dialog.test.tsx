@@ -8,7 +8,10 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, assert, expect, test, vi } from "vitest";
+
+import type { ReactNode } from "react";
 
 /**
  * A Web Studio REST call the server refuses (an ended session, no usable
@@ -79,6 +82,10 @@ const originalFetch = window.fetch;
 
 let WebStudioDocument: typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document").WebStudioDocument;
 
+let useLoadedSave: typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save").useLoadedSave;
+
+let useOpenCreate: typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create").useOpenCreate;
+
 beforeEach(async () => {
   vi.resetModules();
   saves.length = 0;
@@ -93,6 +100,10 @@ beforeEach(async () => {
   window.fetch = underlyingFetch;
   ({ WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
+  ({ useLoadedSave } =
+    await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save"));
+  ({ useOpenCreate } =
+    await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create"));
 });
 
 afterEach(() => {
@@ -106,8 +117,8 @@ afterEach(() => {
   }
 });
 
-function openDocument() {
-  render(
+function openDocument(content: ReactNode = <p>Editing a page</p>) {
+  const studio = (children: ReactNode) => (
     <WebStudioDocument
       scope={SCOPE}
       organization={{
@@ -116,9 +127,25 @@ function openDocument() {
         missionControlHref: "/",
       }}
     >
-      <p>Editing a page</p>
-    </WebStudioDocument>,
+      {children}
+    </WebStudioDocument>
   );
+
+  const view = render(studio(content));
+
+  return (next: ReactNode) => view.rerender(studio(next));
+}
+
+function PageEditor({ id }: { id: string }) {
+  useLoadedSave("pages", id, "2026-12-01T08:00:00.000Z");
+
+  return <p>Editing page {id}</p>;
+}
+
+function NewMenu() {
+  useOpenCreate("/navigation", null);
+
+  return <p>Writing a menu</p>;
 }
 
 async function save(id = "7") {
@@ -318,20 +345,201 @@ test("a second refusal updates the closed notice with the current reason", async
   );
 });
 
-test("only a confirmed save of the refused document clears its notice", async () => {
-  await dismissFirstRefusal();
+function confirmed() {
+  return Response.json({ doc: { updatedAt: "2026-12-01T08:01:00.000Z" } });
+}
 
-  const confirmed = () =>
-    Response.json({
-      doc: { updatedAt: "2026-12-01T08:01:00.000Z" },
-    });
+async function answerNext(response: Response, call: () => Promise<Response>) {
+  underlyingFetch.mockResolvedValueOnce(response);
+  await act(async () => {
+    await call();
+  });
+}
 
-  underlyingFetch.mockResolvedValueOnce(confirmed());
-  expect((await save("8")).ok).toBe(true);
+function closeDialog() {
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+}
+
+const listPages = () => window.fetch("/web-studio/api/pages?limit=10");
+
+const deletePages = () =>
+  window.fetch("/web-studio/api/pages?where[id][in][0]=7", {
+    method: "DELETE",
+  });
+
+const copyPage = (id: string) =>
+  window.fetch(`/web-studio/api/pages/${id}/duplicate`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+
+const twoPages = (
+  <>
+    <PageEditor id="7" />
+    <PageEditor id="8" />
+  </>
+);
+
+test("only a confirmed save of the refused document clears its notice while both are open", async () => {
+  openDocument(twoPages);
+  await save();
+  closeDialog();
+
+  await answerNext(confirmed(), () => save("8"));
   expect(screen.getByRole("status").textContent).toContain(MESSAGE);
 
-  underlyingFetch.mockResolvedValueOnce(confirmed());
-  expect((await save("7")).ok).toBe(true);
+  await answerNext(confirmed(), () => save("7"));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("remembers a second document refused while the dialog is open", async () => {
+  openDocument(twoPages);
+  await save();
+  await answerNext(changedWebsite(), () => save("8"));
+  expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+  closeDialog();
+  expect(screen.getByRole("status").textContent).toContain(
+    "website that isn't open now",
+  );
+
+  await answerNext(confirmed(), () => save("8"));
+  expect(screen.getByRole("status").textContent).toContain(MESSAGE);
+
+  await answerNext(confirmed(), () => save("7"));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test.each([
+  ["save", () => save()],
+  ["new menu", () => submitMenu()],
+  ["deletion from a list", () => deletePages()],
+])(
+  "a confirmed %s clears a refusal that named no document",
+  async (_change, change) => {
+    openDocument();
+    await answerNext(changedWebsite(), listPages);
+    closeDialog();
+    expect(screen.getByRole("status")).toBeTruthy();
+
+    await answerNext(
+      Response.json({
+        doc: {
+          id: "77777777-7777-4777-8777-777777777777",
+          updatedAt: "2026-12-01T08:01:00.000Z",
+        },
+      }),
+      change,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  },
+);
+
+test.each([
+  ["list", () => listPages()],
+  [
+    "check of permissions",
+    () => window.fetch("/web-studio/api/pages/access/7", { method: "POST" }),
+  ],
+  [
+    "longer session",
+    () =>
+      window.fetch("/web-studio/api/users/refresh-token", { method: "POST" }),
+  ],
+])(
+  "an answered %s leaves the notice, because nobody changed anything",
+  async (_read, read) => {
+    openDocument();
+    await answerNext(changedWebsite(), listPages);
+    closeDialog();
+    await answerNext(Response.json({}), read);
+    expect(screen.getByRole("status")).toBeTruthy();
+  },
+);
+
+test("a save of any page clears the refused move of a page that isn’t open", async () => {
+  openDocument();
+  await save("7");
+  closeDialog();
+
+  await answerNext(confirmed(), () => save("8"));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a refused document replaces the reason of an earlier call", async () => {
+  openDocument(<PageEditor id="7" />);
+  await answerNext(
+    Response.json(
+      {},
+      {
+        status: 409,
+        headers: { "x-asym-web-studio-refusal": "scope_mismatch" },
+      },
+    ),
+    listPages,
+  );
+  closeDialog();
+  expect(screen.getByRole("status").textContent).toContain(
+    "different organization",
+  );
+
+  await answerNext(changedWebsite(), () => save());
+  expect(screen.getByRole("status").textContent).toContain(
+    "website that isn't open now",
+  );
+});
+
+test("a confirmed save clears the refused copy of its document", async () => {
+  openDocument(<PageEditor id="7" />);
+  await answerNext(changedWebsite(), () => copyPage("7"));
+  closeDialog();
+  expect(screen.getByRole("status")).toBeTruthy();
+
+  await answerNext(confirmed(), () => save());
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test.each([
+  ["a page", <PageEditor key="first" id="7" />, () => save()],
+  ["a new menu", <NewMenu key="first" />, () => submitMenu()],
+  [
+    "a page whose state couldn’t be read",
+    <PageEditor key="first" id="7" />,
+    () => listPages(),
+  ],
+])(
+  "the notice ends with %s and doesn’t follow to the next one",
+  async (_place, editor, call) => {
+    const show = openDocument(editor);
+    await answerNext(changedWebsite(), call);
+    closeDialog();
+    expect(screen.getByRole("status")).toBeTruthy();
+
+    show(<PageEditor key="second" id="8" />);
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await answerNext(changedWebsite(), () => save("8"));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  },
+);
+
+test("the notice returns with the form that was kept, not with a fresh one", async () => {
+  const kept = (mode: "hidden" | "visible") => (
+    <Activity key="kept" mode={mode}>
+      <PageEditor id="7" />
+    </Activity>
+  );
+
+  const show = openDocument(kept("visible"));
+  await save();
+  closeDialog();
+  show(kept("hidden"));
+  expect(screen.queryByRole("status")).toBeNull();
+  show(kept("visible"));
+  expect(screen.getByRole("status").textContent).toContain(MESSAGE);
+
+  show(<PageEditor key="fresh" id="7" />);
   expect(screen.queryByRole("status")).toBeNull();
 });
 

@@ -51,7 +51,7 @@ import {
 } from "./web-studio-document-save";
 import { endpoint } from "./web-studio-create-command";
 import {
-  clearStaleRefusalAfterSave,
+  clearStaleRefusal,
   noticeWebStudioRefusal,
 } from "./web-studio-refusal-notice";
 
@@ -165,6 +165,8 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
 
 const KEPT_BY_PAYLOAD =
   /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
+
+const ASKED_BY_PAYLOAD = /\/(?:access|users)(?:\/|$)/;
 
 function leavesWithThePage(
   method: string,
@@ -343,9 +345,7 @@ export function installWebStudioDocumentFetch(
     const create =
       isChange && isDocumentCreate(method, pathname) ? request() : null;
 
-    const createKey = create
-      ? JSON.stringify([pagePath, endpoint(create)])
-      : undefined;
+    const createKey = create ? endpoint(create) : undefined;
 
     const sendOther = () => {
       if (!create) {
@@ -387,8 +387,13 @@ export function installWebStudioDocumentFetch(
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = noticeWebStudioRefusal(refusal, save?.key ?? createKey);
 
-      if (createKey && response.ok && target.location.pathname === pagePath) {
-        clearStaleRefusalAfterSave(createKey);
+      if (
+        isChange &&
+        !save &&
+        response.ok &&
+        !ASKED_BY_PAYLOAD.test(pathname)
+      ) {
+        clearStaleRefusal(createKey);
       }
 
       // Payload toasts a refused autosave on every pause; the document's
