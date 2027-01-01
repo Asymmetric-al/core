@@ -42,6 +42,7 @@ import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { documentCreates } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
+import { dropFocusLikeABrowser } from "./drop-focus-like-a-browser";
 import { createLibraryServer } from "./web-studio-library-server";
 import type { LibraryServer } from "./web-studio-library-server";
 
@@ -2131,6 +2132,88 @@ describe("New page from an open folder", () => {
 
     expect(response.status).toBe(200);
   }
+
+  it.each([
+    ["changed folder", "button", "Create draft"],
+    ["missing folder", "button", "Create draft"],
+    ["lost connection", "button", "Create draft"],
+    ["server refusal", "button", "Create draft"],
+    ["unavailable list", "button", "Try again"],
+    ["invalid slug", "textbox", "URL slug"],
+    ["deliberate move", "textbox", "Title"],
+  ] as const)(
+    "keeps a keyboard landing after a refused draft (%s)",
+    async (outcome, role, name) => {
+      const { create, library } = await openFromFolder();
+      onTestFinished(dropFocusLikeABrowser());
+      const reply = Promise.withResolvers<Response>();
+      create.mockReturnValueOnce(reply.promise);
+
+      if (outcome === "changed folder") {
+        await changeList(library, "rename");
+      } else if (outcome === "missing folder") {
+        library.folders.length = 0;
+      } else if (outcome === "unavailable list") {
+        library.control.intercept = () => Response.json({}, { status: 503 });
+      }
+
+      const button = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Create draft",
+      });
+
+      button.focus();
+      fireEvent.click(button);
+      await waitFor(() => expect(button.disabled).toBe(true));
+      expect(document.activeElement).toBe(document.body);
+
+      if (outcome === "deliberate move") {
+        screen.getByRole("textbox", { name: "Title" }).focus();
+      }
+
+      if (outcome === "lost connection") {
+        reply.reject(new TypeError("Connection closed"));
+      } else if (outcome === "missing folder") {
+        reply.resolve(
+          Response.json({ error: "Folder missing" }, { status: 404 }),
+        );
+      } else if (
+        outcome === "changed folder" ||
+        outcome === "unavailable list"
+      ) {
+        reply.resolve(changedFolder());
+      } else if (outcome === "invalid slug") {
+        reply.resolve(
+          Response.json(
+            { fieldErrors: { slug: ["Slug taken"] } },
+            { status: 400 },
+          ),
+        );
+      } else {
+        reply.resolve(Response.json({ error: "Busy" }, { status: 503 }));
+      }
+
+      await screen.findByRole("button", { name: "Create draft" });
+      const next = await screen.findByRole(role, { name });
+      expect(document.activeElement).toBe(next);
+      expect(screen.getByDisplayValue("Spring Gala")).toBeTruthy();
+    },
+  );
+
+  it("keeps focus on Cancel if the draft needs another try after sign-in", async () => {
+    const { create } = await openFromFolder();
+    onTestFinished(dropFocusLikeABrowser());
+    const reply = Promise.withResolvers<Response>();
+    create.mockImplementation(rememberedCreate(() => reply.promise));
+    const button = screen.getByRole("button", { name: "Create draft" });
+    const cancel = screen.getByRole("link", { name: "Cancel" });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    cancel.focus();
+    reply.resolve(new Response(null, { status: 401 }));
+    await screen.findByRole("button", { name: "Try again" });
+    expect(document.activeElement).toBe(cancel);
+  });
 
   it("retries a changed folder list once with the new generation for an unchanged path", async () => {
     const { create, library, sent, submit } = await openFromFolder();

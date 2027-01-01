@@ -316,12 +316,13 @@ test.describe("@cms Content Library folders in the browser", () => {
     const create = page.getByRole("button", { name: "Create draft" });
     await titleField.fill(title);
     await library.renameAsColleague(above, updated);
-    await create.click();
+    await create.press("Enter");
     await expect(
       page.getByText(`This article will be in “${updated}”.`),
     ).toBeVisible();
     await expect(titleField).toHaveValue(title);
-    await create.click();
+    await expect(create).toBeFocused();
+    await create.press("Enter");
     await expect(page).toHaveURL(/\/collections\/pages\/[a-f0-9-]+$/u);
 
     const inspector = page.getByRole("complementary", { name: "Inspector" });

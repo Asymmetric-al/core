@@ -14,6 +14,8 @@ import {
 } from "../pages/folders/folder-api";
 import type { FoldersStateResponse } from "../pages/folders/folder-api";
 
+export const FOLDER_RETRY_ID = "page-folder-retry";
+
 type FolderFacts = {
   noun: string;
   name: string | undefined;
@@ -172,6 +174,7 @@ export function NewPageFolderLine({
           type="button"
           size="sm"
           variant="outline"
+          id={FOLDER_RETRY_ID}
           ref={handoff}
           disabled={disabled || folder.isChecking}
           focusableWhenDisabled

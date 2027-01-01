@@ -58,7 +58,11 @@ import {
   useStudioFieldErrors,
 } from "./studio-flow-frame";
 import { StudioFlowLoading } from "./studio-flow-loading";
-import { NewPageFolderLine, useNewPageFolder } from "./new-page-folder";
+import {
+  FOLDER_RETRY_ID,
+  NewPageFolderLine,
+  useNewPageFolder,
+} from "./new-page-folder";
 import { fetchStudioFunds } from "./studio-funds";
 import {
   fetchStudioMissionaries,
@@ -308,6 +312,7 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
   const retryMessage = useTemplateRetry();
   const retry = Boolean(retryMessage);
   const submitButton = useRef<HTMLButtonElement>(null);
+  const restoreSubmit = useRef(false);
 
   const [submittedReference, setSubmittedReference] = useState<{
     value: string;
@@ -706,8 +711,27 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
   useLayoutEffect(() => registerUnsavedWork(() => isUnsaved), [isUnsaved]);
 
   useLayoutEffect(() => {
-    if (retry && !isSubmitting && openRefusal === null) {
-      submitButton.current?.focus();
+    if (isSubmitting || openRefusal !== null) {
+      return;
+    }
+
+    const restore = restoreSubmit.current;
+    restoreSubmit.current = false;
+    const button = submitButton.current;
+
+    const leavingNotice =
+      retry && Boolean(document.activeElement?.closest('[role="alertdialog"]'));
+
+    if (
+      (restore || retry) &&
+      (focusIsLost() || leavingNotice) &&
+      !focusOn(button)
+    ) {
+      const retryFolder = elementById(document, FOLDER_RETRY_ID);
+
+      if (!focusOn(retryFolder)) {
+        focusOn(pageHeading(button));
+      }
     }
   }, [retry, isSubmitting, openRefusal]);
 
@@ -774,6 +798,7 @@ function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
           return;
         }
 
+        restoreSubmit.current = document.activeElement === submitButton.current;
         runDetached(form.handleSubmit());
       }}
     >
