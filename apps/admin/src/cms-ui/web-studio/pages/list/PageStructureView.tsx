@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
-import { focusIsLost, useLoadRetry } from "@asym/ui/hooks";
+import { focusIsLost, focusOn, useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { useConfig } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,6 +45,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../lib/detached";
@@ -72,7 +73,7 @@ import type {
   SiblingMove,
   SitePageSummary,
 } from "../shared/page-tree-model";
-import type { ComponentProps, ReactElement } from "react";
+import type { ComponentProps, ReactElement, RefObject } from "react";
 
 type StructureLinkProps = Omit<ComponentProps<"a">, "href"> & { href: string };
 
@@ -201,8 +202,20 @@ function levelNavLabel(direction: "Previous" | "Next", count: number): string {
   return count === 1 ? `${direction} 1 page` : `${direction} ${count} pages`;
 }
 
+function pageRange(start: number, end: number, count: number) {
+  return `Showing ${start}–${end} of ${count} pages`;
+}
+
+function turnPage(
+  first: RefObject<HTMLAnchorElement | null>,
+  change: () => void,
+) {
+  flushSync(change);
+  focusOn(first.current);
+}
+
 type StructureLevelProps = {
-  firstLink?: StructureLinkProps["ref"];
+  firstLink?: RefObject<HTMLAnchorElement | null>;
   levels?: ReadonlyMap<string | null, readonly PageTreeNode[]>;
   nodes: readonly PageTreeNode[];
   parentId: string | null;
@@ -213,7 +226,11 @@ type StructureLevelProps = {
   levelPages: ReadonlyMap<string, number>;
   reordering: boolean;
   onToggleExpand: (pageId: string) => void;
-  onChangeLevelPage: (parentKey: string, nextPage: number) => void;
+  onChangeLevelPage: (
+    parentKey: string,
+    nextPage: number,
+    count: number,
+  ) => void;
   onMovePage: (page: PageTreeNode, trigger: HTMLElement | null) => void;
   onReorder: (
     parentId: string | null,
@@ -229,7 +246,7 @@ type StructureLevelProps = {
 };
 
 function StructureLevel({
-  firstLink,
+  firstLink: rootLink,
   levels,
   nodes,
   parentId,
@@ -251,6 +268,8 @@ function StructureLevel({
     placement: "before" | "after";
   } | null>(null);
 
+  const localLink = useRef<HTMLAnchorElement>(null);
+  const firstLink = rootLink ?? localLink;
   const publication = useContext(PagePublicationContext);
   const parentKey = parentId ?? "__root__";
   const currentPage = levelPages.get(parentKey) ?? 0;
@@ -261,6 +280,10 @@ function StructureLevel({
   const slice = nodes.slice(start, end);
   const siblings = levels?.get(parentId) ?? nodes;
   const siblingIds = siblings.map((node) => node.id);
+
+  function changePage(next: number) {
+    turnPage(firstLink, () => onChangeLevelPage(parentKey, next, nodes.length));
+  }
 
   const prevCount = Math.min(LEVEL_PAGE_SIZE, start);
   const nextCount = Math.min(LEVEL_PAGE_SIZE, nodes.length - end);
@@ -554,16 +577,15 @@ function StructureLevel({
       ) : null}
       {nodes.length > LEVEL_PAGE_SIZE ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
-          <span>
-            Showing {start + 1}–{end} of {nodes.length} pages
-          </span>
+          <span>{pageRange(start + 1, end, nodes.length)}</span>
           <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={safePage === 0}
-              onClick={() => onChangeLevelPage(parentKey, safePage - 1)}
+              focusableWhenDisabled
+              onClick={() => changePage(safePage - 1)}
             >
               {levelNavLabel("Previous", prevCount)}
             </Button>
@@ -572,7 +594,8 @@ function StructureLevel({
               variant="outline"
               size="sm"
               disabled={safePage >= totalPages - 1}
-              onClick={() => onChangeLevelPage(parentKey, safePage + 1)}
+              focusableWhenDisabled
+              onClick={() => changePage(safePage + 1)}
             >
               {levelNavLabel("Next", nextCount)}
             </Button>
@@ -666,19 +689,11 @@ export function PageStructureList({
   const result = useMemo(() => searchPageTree(roots, query), [roots, query]);
   const [searchPage, setSearchPage] = useState(0);
   const firstResult = useRef<HTMLAnchorElement>(null);
-  const focusResults = useRef<number | null>(null);
-
-  useLayoutEffect(() => {
-    if (focusResults.current === searchPage) {
-      focusResults.current = null;
-      firstResult.current?.focus();
-    }
-  }, [searchPage]);
+  const [levelStatus, setLevelStatus] = useState("");
 
   function changeSearchPage(next: number) {
     onSearchChange?.();
-    focusResults.current = next;
-    setSearchPage(next);
+    turnPage(firstResult, () => setSearchPage(next));
   }
 
   const [searchExpanded, setSearchExpanded] = useState<Set<string> | null>(
@@ -719,20 +734,21 @@ export function PageStructureList({
 
   const range =
     batch && result.batches.length > 1
-      ? `Showing ${batch.start}–${batch.end} of ${count} pages`
+      ? pageRange(batch.start, batch.end, count)
       : "";
 
-  const searchStatus = result ? range || summary : "";
+  const status = result ? range || summary : levelStatus;
 
   useEffect(() => {
     const controller = new AbortController();
-    announce(searchStatus, controller.signal);
+    announce(status, controller.signal);
 
     return () => controller.abort();
-  }, [announce, searchStatus]);
+  }, [announce, status]);
 
   function changeQuery(value: string) {
     onSearchChange?.();
+    setLevelStatus("");
     setInput(value);
 
     if (!value) {
@@ -798,7 +814,12 @@ export function PageStructureList({
     }
   }
 
-  function changeLevelPage(parentKey: string, nextPage: number) {
+  function changeLevelPage(parentKey: string, nextPage: number, total: number) {
+    const start = nextPage * LEVEL_PAGE_SIZE;
+    setLevelStatus(
+      pageRange(start + 1, Math.min(start + LEVEL_PAGE_SIZE, total), total),
+    );
+
     if (onChangeLevelPage) {
       onChangeLevelPage(parentKey, nextPage);
 

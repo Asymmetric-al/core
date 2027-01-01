@@ -1310,6 +1310,15 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
     await page.keyboard.press("Escape");
     await expect(child).toBeVisible();
 
+    await tree.getByRole("button", { name: "Next 52 pages" }).press("Enter");
+    await expect(tree.getByRole("link", { name: "Report 099" })).toBeFocused();
+    await tree
+      .getByRole("button", { name: "Previous 100 pages" })
+      .press("Enter");
+    await expect(
+      tree.getByRole("link", { name: "Directory", exact: true }),
+    ).toBeFocused();
+
     const search = tree.getByRole("searchbox", {
       name: "Search page structure",
     });
