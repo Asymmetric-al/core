@@ -163,7 +163,7 @@ function accessRefusal(
   return {
     kind: "unchecked",
     status,
-    keepQuestion: explained || status !== 403,
+    keepQuestion: true,
     message: explained
       ? null
       : `We couldn't check whether this was ${action}, because your sign-in, your access or the organization changed. Go back to that organization or sign in again, then reload the page.`,

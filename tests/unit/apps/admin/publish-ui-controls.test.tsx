@@ -1891,7 +1891,7 @@ describe("Web Studio publish recovery", () => {
       await checkFromReload(status);
       expect(screen.getByText(message)).toBeTruthy();
       expect(onAccessDenied).toHaveBeenCalledTimes(denied ? 1 : 0);
-      expect(window.sessionStorage).toHaveLength(status === 401 ? 1 : 0);
+      expect(window.sessionStorage).toHaveLength(denied ? 1 : 0);
       await tick(60_000);
       expect(screen.getByText(message)).toBeTruthy();
       expect(spoken).toEqual([noAnswer.publish, withDismiss(message)]);
@@ -2086,27 +2086,35 @@ describe("Web Studio publish recovery", () => {
           within(screen.getByRole("listitem")).getByText(unchecked),
         ).toBeTruthy();
         expect(spoken).toEqual([withDismiss(unchecked)]);
-        expect(window.sessionStorage).toHaveLength(status === 401 ? 1 : 0);
+        expect(window.sessionStorage).toHaveLength(1);
       },
     );
 
-    it("takes that explanation away once a new sign-in brings the answer", async () => {
-      await publishOnce();
-      answers.publish = () => refused(401);
-      answers.heads = () => refused(401);
-      await tick(800);
-      expect(screen.getByRole("listitem").textContent).toBe(
-        withDismiss(unchecked),
-      );
-      answers.publish = () => Response.json(published);
-      answers.heads = () => Response.json(head);
-      window.dispatchEvent(new Event("visibilitychange"));
-      await tick(100);
-      expect(screen.getByText("Published", { selector: "span" })).toBeTruthy();
-      await tick(1000);
-      expect(screen.queryByRole("listitem")).toBeNull();
-      expect(window.sessionStorage).toHaveLength(0);
-    });
+    it.each([401, 403])(
+      "checks the retained question when access returns after a %i",
+      async (status) => {
+        await publishOnce();
+        answers.publish = () => refused(status);
+        answers.heads = () =>
+          status === 401
+            ? refused(401)
+            : Response.json({ ...head, canPublish: false });
+        await tick(800);
+        expect(screen.getByRole("listitem").textContent).toBe(
+          withDismiss(unchecked),
+        );
+        answers.publish = () => Response.json(published);
+        answers.heads = () => Response.json(head);
+        window.dispatchEvent(new Event("visibilitychange"));
+        await tick(100);
+        expect(
+          screen.getByText("Published", { selector: "span" }),
+        ).toBeTruthy();
+        await tick(1000);
+        expect(screen.queryByRole("listitem")).toBeNull();
+        expect(window.sessionStorage).toHaveLength(0);
+      },
+    );
 
     const askedPaths = () =>
       fetchMock.mock.calls.flatMap(([url]) => {
@@ -2153,7 +2161,11 @@ describe("Web Studio publish recovery", () => {
         name: "Check again",
         change: "the next check gets no answer",
       },
-      { status: 403, name: "Publish", change: "the right to publish is back" },
+      {
+        status: 403,
+        name: "Check again",
+        change: "the right to publish is back",
+      },
     ] as const)(
       "drops the explanation for a $status and shows “$name” when $change",
       async ({ status, name }) => {
@@ -2268,7 +2280,7 @@ describe("Web Studio publish recovery", () => {
       ).toBeNull();
       expect(screen.getByText(unchecked)).toBeTruthy();
       expect(onAccessDenied).toHaveBeenCalledOnce();
-      expect(window.sessionStorage).toHaveLength(status === 403 ? 0 : 1);
+      expect(window.sessionStorage).toHaveLength(1);
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(spoken).toEqual([
         ...(recovery === "manual" ? [noAnswer.publish] : []),
