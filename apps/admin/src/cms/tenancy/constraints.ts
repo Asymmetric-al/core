@@ -548,6 +548,19 @@ function extraTableIndexes(
   t: Columns,
 ): [string, ConstraintBuilder][] {
   switch (tableName) {
+    case "_pages_v": {
+      return [
+        [
+          "page_history_order_idx",
+          index("page_history_order_idx").on(
+            column(t, "parent_id"),
+            column(t, "updated_at"),
+            column(t, "id"),
+          ),
+        ],
+      ];
+    }
+
     case "pages": {
       return [
         [

@@ -4,7 +4,9 @@ import type { MigrateUpArgs, MigrateDownArgs } from "@payloadcms/db-postgres";
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
   SET LOCAL lock_timeout = '5s';
-   CREATE TABLE "cms"."menu_checkpoints" (
+  REVOKE DELETE ON cms.page_checkpoints FROM cms_runtime;
+  CREATE INDEX "page_history_order_idx" ON "cms"."_pages_v" USING btree ("parent_id","updated_at","id");
+  CREATE TABLE "cms"."menu_checkpoints" (
     "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
     "tenant" text NOT NULL,
     "site_id" uuid NOT NULL,
@@ -35,5 +37,7 @@ export async function down({ db }: MigrateDownArgs): Promise<void> {
       RAISE EXCEPTION 'Preserve menu history before removing checkpoints';
     END IF;
   END $$;
+  GRANT DELETE ON cms.page_checkpoints TO cms_runtime;
+  DROP INDEX cms.page_history_order_idx;
   DROP TABLE cms.menu_checkpoints;`);
 }

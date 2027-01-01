@@ -12,6 +12,8 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 
+import type { PgQueryPool } from "../../../../apps/admin/src/cms/ports/service-port";
+import type { HistorySelection } from "../../../../apps/admin/src/cms/ports/page-history-port";
 import type { CmsStack, Person } from "./cms-harness";
 
 const tenant = randomUUID();
@@ -23,6 +25,27 @@ const saveKey = "x-asym-web-studio-save-key";
 test.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
   expect(ADMIN_URL).not.toBe("");
 });
+
+function planRows(input: unknown): number {
+  const node = readRow(input);
+  const children = node.Plans;
+
+  const rows = node["Relation Name"]
+    ? (Number(node["Actual Rows"]) +
+        Number(node["Rows Removed by Filter"] ?? 0)) *
+      Number(node["Actual Loops"])
+    : 0;
+
+  return (
+    rows +
+    (Array.isArray(children)
+      ? children.reduce<number>(
+          (sum, child: unknown) => sum + planRows(child),
+          0,
+        )
+      : 0)
+  );
+}
 
 function readHistoryEntries(result: unknown): unknown[] {
   const entries: unknown = readColumn(result, "entries");
@@ -569,6 +592,98 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     },
   );
 
+  it("bounds the rows visited for the first, next and selected history reads", async () => {
+    const { menuHistoryRows, pageHistoryRows } =
+      await import("../../../../apps/admin/src/cms/ports/page-history-port");
+
+    const page = await s.page(tenant, site);
+    const second = await s.page(tenant, site);
+    const menuSite = randomUUID();
+    await s.site(tenant, menuSite);
+    const menu = await s.navigation(tenant, menuSite);
+
+    await s.admin.query(
+      `with saved as (
+         insert into cms._pages_v (parent_id, version_tenant, version_site_id, version_title, updated_at)
+         select p,$1,$2,'Save '||i,date_trunc('milliseconds',now())-(i+case when p=$3 then 6000 else 0 end)*interval '1 minute'
+         from generate_series(1,6000) i cross join unnest(array[$3,$4]::uuid[]) p
+         returning id, parent_id
+       ) insert into cms.page_checkpoints (tenant,page_id,version_id,cause,actor)
+         select $1,parent_id,id,'saved',$5 from saved`,
+      [tenant, site, page.id, second.id, ana.id],
+    );
+    await s.admin.query(
+      `insert into cms.menu_checkpoints (tenant,site_id,menu_id,saved_at,cause,snapshot)
+       select n.tenant,n.site_id,n.id,n.updated_at-i*interval '1 minute',event,
+         jsonb_build_object('schemaVersion',1,'label','Menu '||i,'purpose',n.purpose,'items','[]'::jsonb)
+       from cms.navigation n cross join generate_series(1,6000) i
+       cross join unnest(array['saved','conflict']) event where n.id=$1`,
+      [menu.id],
+    );
+    await s.admin.query(
+      "analyze cms._pages_v, cms.page_checkpoints, cms.menu_checkpoints",
+    );
+    const counts: number[] = [];
+
+    const measured: PgQueryPool = {
+      async query(sql, params) {
+        const { rows } = await s.admin.query(
+          `explain (analyze, timing off, format json) ${sql}`,
+          [...params],
+        );
+
+        const plans = readColumn(rows[0], "QUERY PLAN");
+
+        if (!Array.isArray(plans)) {
+          throw new TypeError("Expected a PostgreSQL plan");
+        }
+
+        counts.push(planRows(readColumn(plans[0], "Plan")));
+
+        return s.admin.query(sql, [...params]);
+      },
+    };
+
+    for (const kind of ["page", "menu"]) {
+      const read = (selection?: HistorySelection) =>
+        kind === "page"
+          ? pageHistoryRows(
+              measured,
+              { tenantId: tenant, siteId: site, pageId: page.id },
+              new Map(),
+              selection,
+            )
+          : menuHistoryRows(
+              measured,
+              { tenantId: tenant, siteId: menuSite, menuId: menu.id },
+              selection,
+            );
+
+      const first = await read();
+      expect(first).toHaveLength(20);
+      const end = first.at(-1);
+
+      if (!end) {
+        throw new Error("Expected a history cursor");
+      }
+
+      const date = "updated_at" in end ? end.updated_at : end.saved;
+      const next = await read({ before: [date.toISOString(), end.id] });
+      expect(next).toHaveLength(20);
+      expect(next[0]?.id).toBe(end.previous);
+      const chosen = await read({ version: end.id });
+      expect(chosen).toHaveLength(1);
+      expect(chosen[0]?.id).toBe(end.id);
+      expect(chosen[0]?.previous).toBe(end.previous);
+
+      const [initial, older, single] = counts.splice(0);
+      expect.soft(initial, `${kind} first`).toBeGreaterThan(0);
+      expect.soft(initial, `${kind} first`).toBeLessThanOrEqual(200);
+      expect.soft(older, `${kind} next`).toBeLessThanOrEqual(200);
+      expect.soft(single, `${kind} selected`).toBeLessThanOrEqual(20);
+    }
+  });
+
   it("pages a protected menu history without skipping a save or losing the preceding summary", async () => {
     const menuSite = randomUUID();
     await s.site(tenant, menuSite);
@@ -706,12 +821,22 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     );
 
     const show = `${history}&version=${first}`;
-    await expect(
-      s.restAs({ ...ben, selectedWebsite: otherSite }, "GET", show),
-    ).resolves.toMatchObject({ status: 404 });
-    await expect(
-      s.restAs(await s.person(randomUUID()), "GET", show),
-    ).resolves.toMatchObject({ status: 404 });
+
+    for (const person of [
+      { ...ben, selectedWebsite: otherSite },
+      await s.person(randomUUID()),
+    ]) {
+      for (const url of [history, show]) {
+        await expect(s.restAs(person, "GET", url)).resolves.toMatchObject({
+          status: 404,
+        });
+      }
+
+      const refused = await edit(person, { restoreVersion: first }, stamp);
+      expect([403, 404]).toContain(refused.status);
+      expect(JSON.stringify(refused.json)).not.toContain("Find");
+    }
+
     const selected = await s.restAs(ben, "GET", show);
     expect(selected.json).toMatchObject({
       selected: {
@@ -938,6 +1063,15 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         by: null,
       }),
     );
+  });
+
+  it("keeps direct checkpoint deletion with the owner while allowing the runtime to record events", async () => {
+    const { rows } = await s.admin.query(
+      `select has_table_privilege('cms_runtime','cms.page_checkpoints','DELETE') as direct,
+       has_table_privilege('cms_runtime','cms.page_checkpoints','INSERT') as allowed`,
+    );
+
+    expect(rows).toEqual([{ direct: false, allowed: true }]);
   });
 
   it("checks publication times against the profile before serializing them", async () => {
@@ -1228,21 +1362,24 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
   it("lists saved text for staff in this organization only", async () => {
     const { id } = await s.page(tenant, site);
     const first = await save(ana, id, "First draft", false);
-    await save(ana, id, "Hidden");
+    const newest = await save(ana, id, "Hidden");
     const url = `/web-studio/api/web-studio/page-history?page=${id}`;
-    const outsider = await s.person(randomUUID());
-    const denied = await s.restAs(outsider, "GET", url);
-    expect(denied.status).toBe(404);
-    expect(JSON.stringify(denied.json)).not.toContain("First draft");
 
-    const elsewhere = await s.restAs(
+    for (const person of [
       { ...ana, selectedWebsite: otherSite },
-      "GET",
-      url,
-    );
+      await s.person(randomUUID()),
+    ]) {
+      for (const path of [url, `${url}&version=${first.id}`]) {
+        const denied = await s.restAs(person, "GET", path);
+        expect(denied.status).toBe(404);
+        expect(JSON.stringify(denied.json)).not.toContain("First draft");
+      }
 
-    expect(elsewhere.status).toBe(404);
-    expect(JSON.stringify(elsewhere.json)).not.toContain("First draft");
+      const refused = await restore(person, first.id, newest.saved);
+      expect([403, 404]).toContain(refused.status);
+      expect(JSON.stringify(refused.json)).not.toContain("First draft");
+    }
+
     const own = await s.restAs(ana, "GET", url);
     expect(own.status, JSON.stringify(own.json)).toBe(200);
     const selected = await s.restAs(ana, "GET", `${url}&version=${first.id}`);

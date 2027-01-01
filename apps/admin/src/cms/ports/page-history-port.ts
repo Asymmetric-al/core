@@ -199,26 +199,26 @@ export async function pageHistoryRows(
   selection?: HistorySelection,
 ) {
   const { rows } = await pool.query(
-    `with revisions as (
-      select v.id, v.updated_at, lag(v.id) over(order by v.updated_at,v.id) as previous,
-      max(c.actor::text) filter(where c.cause in ('saved','restored','autosave')) as author,
-      max(c.actor::text) filter(where c.cause='taken_over') as takeover,
-      count(*) filter(where c.cause='before_restore')>0 as before_restore,
-      count(*) filter(where c.cause='restored')>0 as restored,
-      count(*) filter(where c.cause='conflict')>0 as conflict
-     from cms._pages_v v left join cms.page_checkpoints c
-       on c.version_id=v.id and c.page_id=v.parent_id and c.tenant=v.version_tenant and c.locale='en'
-     where v.parent_id=$1 and v.version_tenant=$2 and v.version_site_id=$3
-     group by v.id
-     having v.autosave is not true or bool_or(c.cause='conflict')
-       or (extract(epoch from coalesce(v.version_updated_at,v.updated_at))*1000)::bigint <= ($4::jsonb ->> v.id::text)::bigint
+    `with times as materialized (
+      select v.id, v.updated_at from cms._pages_v v
+      where v.parent_id=$1 and v.version_tenant=$2 and v.version_site_id=$3
+        and ($5::uuid is null or (v.updated_at,v.id) <= (
+          select updated_at,id from cms._pages_v
+          where id=$5 and parent_id=$1 and version_tenant=$2 and version_site_id=$3
+        ))
+        and ($6::timestamptz is null or (v.updated_at,v.id)<($6,$7::uuid))
+        and (v.autosave is not true
+          or (extract(epoch from coalesce(v.version_updated_at,v.updated_at))*1000)::bigint <= ($4::jsonb ->> v.id::text)::bigint
+          or (select true from cms.page_checkpoints c where c.version_id=v.id
+              and c.page_id=$1 and c.tenant=$2 and c.locale='en' and c.cause='conflict' limit 1))
+      order by v.updated_at desc,v.id desc limit $8::int+1
+    ), compared as (
+      select *,lead(id) over(order by updated_at desc,id desc) as previous from times
     ), shown as (
-      select * from revisions
-      where ($5::uuid is null or id=$5)
-        and ($6::timestamptz is null or (updated_at,id)<($6,$7::uuid))
+      select * from compared where $5::uuid is null or id=$5
       order by updated_at desc,id desc limit $8
     )
-    select r.*,v.version_title as title,coalesce(v.version_updated_at,v.updated_at) as saved,v.latest,v.autosave,
+    select r.*,events.*,v.version_title as title,coalesce(v.version_updated_at,v.updated_at) as saved,v.latest,v.autosave,
       coalesce(nullif(concat_ws(' · ',
         (select 'Section schema '||string_agg(distinct section->>'schemaVersion',', ' order by section->>'schemaVersion')
           from jsonb_array_elements(case when jsonb_typeof(v.version_layout)='array' then v.version_layout else '[]' end) section
@@ -238,6 +238,15 @@ export async function pageHistoryRows(
         case when (p.version_missionary_id,p.version_fund_id) is distinct from (v.version_missionary_id,v.version_fund_id) then 'linked records' end
       ),''),'Same page content') end as summary
     from shown r join cms._pages_v v on v.id=r.id left join cms._pages_v p on p.id=r.previous
+    cross join lateral (
+      select max(c.actor::text) filter(where c.cause in ('saved','restored','autosave')) as author,
+        max(c.actor::text) filter(where c.cause='taken_over') as takeover,
+        count(*) filter(where c.cause='before_restore')>0 as before_restore,
+        count(*) filter(where c.cause='restored')>0 as restored,
+        count(*) filter(where c.cause='conflict')>0 as conflict
+      from cms.page_checkpoints c
+      where c.version_id=r.id and c.page_id=$1 and c.tenant=$2 and c.locale='en'
+    ) events
     order by v.updated_at desc,v.id desc`,
     [
       ...scopeArgs(scope),
