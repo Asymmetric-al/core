@@ -14,7 +14,7 @@ const NOTHING_OUTSIDE =
   "Nothing outside Asym was changed for it. You can’t go back to this setup, but you can start a new one.";
 
 const KEPT =
-  "Mail that already arrived stays kept for up to 14 days and isn’t shown in Support.";
+  "Asym keeps mail for up to 14 days from first receipt. Canceling won’t change that deadline or show the mail in Support.";
 
 function consequencesOf({ path, receivingAddress }: SupportAddressSetup) {
   if (receivingAddress === null) {

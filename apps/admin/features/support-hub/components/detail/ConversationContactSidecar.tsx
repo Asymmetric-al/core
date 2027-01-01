@@ -52,7 +52,8 @@ export function ConversationContactSidecar({
           <span className="truncate">
             {channel
               ? contactLine(conversation)
-              : conversation.externalContactEmail}
+              : (conversation.externalContactEmail ??
+                "No sender address that can be read")}
           </span>
         </p>
         <ConversationCrmLinks

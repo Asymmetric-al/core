@@ -44,6 +44,7 @@ const LATER_MIGRATIONS = [
   "supabase/migrations/20270357366829_al1806_support_address_registration.sql",
   "supabase/migrations/20270357366830_al1806_support_address_custody.sql",
   "supabase/migrations/20270357366831_al1806_support_address_activation.sql",
+  "supabase/migrations/20270357366858_al1806_mail_ends.sql",
 ];
 
 const LATER_ROLLBACKS = LATER_MIGRATIONS.toReversed().flatMap((file) =>

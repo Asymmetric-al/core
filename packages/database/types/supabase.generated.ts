@@ -18591,8 +18591,10 @@ export type Database = {
         Row: {
           candidate_inbox_ids: string[];
           created_at: string;
+          delivery_tries: number;
           id: string;
           inbound_email_id: string;
+          looked_at: string | null;
           reason: string;
           resolved_at: string | null;
           resolved_by_profile_id: string | null;
@@ -18605,8 +18607,10 @@ export type Database = {
         Insert: {
           candidate_inbox_ids?: string[];
           created_at?: string;
+          delivery_tries?: number;
           id?: string;
           inbound_email_id: string;
+          looked_at?: string | null;
           reason: string;
           resolved_at?: string | null;
           resolved_by_profile_id?: string | null;
@@ -18618,8 +18622,10 @@ export type Database = {
         Update: {
           candidate_inbox_ids?: string[];
           created_at?: string;
+          delivery_tries?: number;
           id?: string;
           inbound_email_id?: string;
+          looked_at?: string | null;
           reason?: string;
           resolved_at?: string | null;
           resolved_by_profile_id?: string | null;
@@ -30141,6 +30147,14 @@ export type Database = {
       };
       support_mail_due: {
         Args: { p_asked: string[] | null; p_limit: number | null };
+        Returns: Json;
+      };
+      support_mail_page: {
+        Args: {
+          p_asked: string[] | null;
+          p_limit: number | null;
+          p_since?: string | null;
+        };
         Returns: Json;
       };
       support_member_names: {

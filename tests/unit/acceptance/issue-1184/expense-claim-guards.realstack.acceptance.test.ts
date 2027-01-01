@@ -830,7 +830,11 @@ describe.skipIf(!ADMIN_URL)(
         });
         await db.query("ROLLBACK TO SAVEPOINT mail");
 
-        for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
+        const undone = filesFrom(MIGRATION);
+
+        for (const file of ADDRESS_SETUP_NEWEST_FIRST.filter(
+          (name) => !undone.includes(name),
+        )) {
           await db.query(insideOneTransaction(`rollback_${file}`));
         }
 
@@ -928,6 +932,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(insideOneTransaction(later));
         }
 
+        await db.query("RESET search_path");
         await expect(catalogOf(db)).resolves.toEqual(catalog);
       });
     });
