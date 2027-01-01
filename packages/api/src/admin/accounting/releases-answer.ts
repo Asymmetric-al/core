@@ -19,6 +19,11 @@ import {
   costTotalsSchema,
   releasedCostSchema,
 } from "./processor-costs";
+import {
+  PAYOUT_ROLES,
+  payoutTotalsSchema,
+  releasedPayoutSchema,
+} from "./processor-payouts";
 
 export const GIFT_STATES = [
   "in",
@@ -68,6 +73,7 @@ export const RELEASE_ROLES = [
   "processor_dispute_receivable",
   "dispute",
   ...COST_ROLES,
+  ...PAYOUT_ROLES,
 ] as const;
 
 export type ReleaseRole = (typeof RELEASE_ROLES)[number];
@@ -97,6 +103,7 @@ const releaseHoldSchema = z.enum([
   "cost_fund_missing",
   "cost_fund_not_usable",
   "fees_by_gift_not_ready",
+  "payout_rules_not_confirmed",
   "mapping_missing",
   "policy_choice_not_decided",
   "activity_rule_not_decided",
@@ -158,6 +165,8 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
     "The fund that pays the payment processor’s fees can’t take them any more: it’s closed, or it has a donor purpose now. Choose another one under “How your books record gifts”.",
   fees_by_gift_not_ready:
     "Your rules say that the fund of each gift pays its fee. Asym can’t divide fees that way yet, so they wait. There’s nothing for your team to do.",
+  payout_rules_not_confirmed:
+    "Your rules are older than payouts. Confirm the newest ones first, under “How your books record gifts”.",
   mapping_missing:
     "Confirm which fund each missionary’s gifts go to first, under “Funds for your missionaries”. You can do that with none assigned yet.",
   policy_choice_not_decided:
@@ -315,13 +324,14 @@ export type RefundTotals = z.infer<typeof refundTotalsSchema>;
 const releaseSummarySchema = z.object({
   id: z.string(),
   sequence: z.number().int().positive(),
-  holds: z.enum(["gifts", "refunds", "costs"]),
+  holds: z.enum(["gifts", "refunds", "costs", "payouts"]),
   periodStart: z.iso.date(),
   currency: z.string(),
   giftCount: z.number().int().positive(),
   amount: cents,
   refundTotals: refundTotalsSchema.nullable(),
   costTotals: costTotalsSchema.nullable(),
+  payoutTotals: payoutTotalsSchema.nullable(),
   reason: z.string(),
   releasedAt: z.string(),
   releasedByName: z.string().nullable(),
@@ -342,12 +352,14 @@ const afterGiftReleases = {
   holds: true,
   refundTotals: true,
   costTotals: true,
+  payoutTotals: true,
 } as const;
 
 const onlyGifts = {
   holds: "gifts" as const,
   refundTotals: null,
   costTotals: null,
+  payoutTotals: null,
 };
 
 const earlierSummary = z
@@ -406,6 +418,7 @@ export const releaseDetailSchema = releaseSummarySchema.extend({
   ),
   refunds: z.array(releasedRefundSchema),
   costs: z.array(releasedCostSchema),
+  payouts: z.array(releasedPayoutSchema),
   shortfalls: z.array(shortfallSchema),
   recorded: z.array(recordedLineSchema),
 });
@@ -418,6 +431,7 @@ const earlierRelease = z
       ...afterGiftReleases,
       refunds: true,
       costs: true,
+      payouts: true,
       shortfalls: true,
     }).shape,
   })
@@ -426,6 +440,7 @@ const earlierRelease = z
     ...onlyGifts,
     refunds: [],
     costs: [],
+    payouts: [],
     shortfalls: [],
   }));
 
@@ -445,6 +460,7 @@ export const releaseRefusalSchema = z.enum([
   "too_many_gifts",
   "too_many_refunds",
   "too_many_costs",
+  "too_many_payouts",
   "several_months",
 ]);
 
@@ -459,6 +475,8 @@ export const RELEASE_REFUSED: Record<ReleaseRefusal, string> = {
     "This is more than one release takes. Release fewer refunds at once.",
   too_many_costs:
     "This is more than one release takes. Release fewer fees at once.",
+  too_many_payouts:
+    "This is more than one release takes. Release fewer payouts at once.",
   several_months: "One release goes into one month.",
 };
 
