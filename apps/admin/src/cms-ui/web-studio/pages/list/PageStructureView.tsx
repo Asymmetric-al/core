@@ -62,6 +62,7 @@ import { Link } from "../../routing";
 import { useStudioSites } from "../../sites/studio-sites";
 import {
   buildPageTree,
+  orderMatches,
   searchPageTree,
   moveSibling,
 } from "../shared/page-tree-model";
@@ -74,6 +75,7 @@ import type {
   PageTreeNode,
   SiblingMove,
   SitePageSummary,
+  SubmittedOrder,
 } from "../shared/page-tree-model";
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
@@ -988,8 +990,14 @@ function replacement({ levels }: ReturnType<typeof keyboardPlace>) {
   return null;
 }
 
+type OrderConfirmation = {
+  message: string;
+  visit: AbortSignal | undefined;
+  finish: () => void;
+};
+
 type SiteNotices = {
-  orderUnconfirmed?: boolean;
+  pendingOrder?: (SubmittedOrder & { confirmation: OrderConfirmation }) | null;
   moveNotice?: MovePageResult | null;
   reorderError?: { message: string; readAt?: number } | null;
 };
@@ -1014,6 +1022,7 @@ export function PageStructureWorkspace() {
   );
 
   const [reordering, setReordering] = useState(false);
+  const [confirmation, setConfirmation] = useState<OrderConfirmation>();
   const [visibleNodes, setVisibleNodes] = useState<readonly PageTreeNode[]>([]);
 
   const [layout, setLayout] = useState(INITIAL_LAYOUT);
@@ -1050,7 +1059,7 @@ export function PageStructureWorkspace() {
   const sitePages = useSitePages(activeSiteId);
   const siteOrders = useSitePageOrders(activeSiteId);
 
-  const { moveNotice, reorderError, orderUnconfirmed } =
+  const { moveNotice, reorderError, pendingOrder } =
     (activeSiteId ? notices.get(activeSiteId) : undefined) ?? {};
 
   function updateNotices(change: SiteNotices) {
@@ -1071,10 +1080,6 @@ export function PageStructureWorkspace() {
     !siteOrders.isFetching &&
     siteOrders.data !== undefined;
 
-  if (orderUnconfirmed && orderReady && sitePages.isSuccess && !reordering) {
-    updateNotices({ orderUnconfirmed: false });
-  }
-
   if (
     reorderError &&
     orderReady &&
@@ -1093,7 +1098,7 @@ export function PageStructureWorkspace() {
       sites.isError
         ? sites.refetch()
         : Promise.all([
-            sites.refetch(),
+            ...(pendingOrder ? [] : [sites.refetch()]),
             sitePages.refetch(),
             siteOrders.refetch(),
           ]),
@@ -1219,6 +1224,39 @@ export function PageStructureWorkspace() {
     };
   }
 
+  if (
+    pendingOrder &&
+    !reordering &&
+    orderReady &&
+    sitePages.isSuccess &&
+    siteOrders.isSuccess
+  ) {
+    const matches = orderMatches(pendingOrder, sitePages.data, siteOrders.data);
+
+    updateNotices({
+      pendingOrder: null,
+      reorderError: matches
+        ? null
+        : {
+            message:
+              "Couldn’t confirm the new order. This is the order right now.",
+            readAt: sitePages.dataUpdatedAt,
+          },
+    });
+
+    if (matches) {
+      setConfirmation(pendingOrder.confirmation);
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (confirmation && !confirmation.visit?.aborted) {
+      announce("");
+      announce(confirmation.message, confirmation.visit);
+      confirmation.finish();
+    }
+  }, [announce, confirmation]);
+
   async function handleReorder(
     parentId: string | null,
     siblingIds: readonly string[],
@@ -1236,6 +1274,13 @@ export function PageStructureWorkspace() {
     }
 
     const finish = beginChange(page.id, "order");
+    const visit = siteVisit.current?.signal;
+
+    const message =
+      direction === "up" || direction === "down"
+        ? `“${page.title}” moved ${direction}.`
+        : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`;
+
     setReordering(true);
     updateNotices({ reorderError: null });
 
@@ -1257,77 +1302,44 @@ export function PageStructureWorkspace() {
         },
       ).catch(() => null);
 
+      const error =
+        response && !response.ok
+          ? reorderResponseSchema
+              .safeParse(await response.json().catch(() => null))
+              .data?.error?.trim()
+          : undefined;
+
       const uncertain =
         !response ||
         [408, 425, 429].includes(response.status) ||
-        response.status >= 500;
+        (response.status >= 500 && !(response.status === 503 && error));
 
-      if (response && !response.ok && !uncertain) {
-        const parsed = reorderResponseSchema.safeParse(
-          await response.json().catch(() => null),
-        ).data;
-
-        updateNotices({
-          reorderError: {
-            message: parsed?.error ?? "Couldn’t save the new order. Try again.",
-          },
-        });
-
-        if (response.status === 409 && siteVisit.current?.id === activeSiteId) {
-          await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
-        }
-
-        return;
-      }
-
-      if (siteVisit.current?.id !== activeSiteId) {
-        return;
-      }
+      const here = siteVisit.current?.id === activeSiteId;
 
       if (uncertain) {
-        const [pages, orders] = await Promise.all([
-          sitePages.refetch(),
-          siteOrders.refetch(),
-        ]);
-
-        if (!pages.isSuccess || !orders.isSuccess) {
-          updateNotices({ orderUnconfirmed: true });
-
-          return;
-        }
-
-        const current = new Set(
-          pages.data
-            .filter((entry) => entry.parentPage === parentId)
-            .map((entry) => entry.id),
-        );
-
-        if (
-          current.size !== nextOrder.length ||
-          nextOrder.some(
-            (id, index) =>
-              !current.has(id) || orders.data.get(id.toLowerCase()) !== index,
-          )
-        ) {
-          updateNotices({
-            reorderError: {
-              message: "The new order wasn’t saved. This is the current order.",
-            },
-          });
-
-          return;
-        }
-      } else {
+        updateNotices({
+          pendingOrder: {
+            parentId,
+            pageId: page.id,
+            ids: nextOrder,
+            confirmation: { message, visit, finish },
+          },
+        });
+      } else if (!response.ok) {
+        updateNotices({
+          reorderError: {
+            message: error || "Couldn’t save the new order. Try again.",
+          },
+        });
+      } else if (here) {
         await siteOrders.refetch();
+        announceAction(message);
+        finish();
       }
 
-      announceAction(
-        direction === "up" || direction === "down"
-          ? `“${page.title}” moved ${direction}.`
-          : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`,
-      );
-
-      finish();
+      if (here && (uncertain || response?.status === 409)) {
+        await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
+      }
     } finally {
       setReordering(false);
     }
@@ -1439,7 +1451,7 @@ export function PageStructureWorkspace() {
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                {orderUnconfirmed
+                {pendingOrder
                   ? "Couldn’t check the saved order. The page order may be out of date."
                   : "Couldn’t load the page structure."}
               </span>

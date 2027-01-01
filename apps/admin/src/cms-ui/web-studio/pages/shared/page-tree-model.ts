@@ -550,6 +550,48 @@ function compareSiblings(
   );
 }
 
+export type SubmittedOrder = {
+  parentId: string | null;
+  pageId: string;
+  ids: readonly string[];
+};
+
+export function orderMatches(
+  sent: SubmittedOrder,
+  pages: readonly SitePageSummary[],
+  positions: ReadonlyMap<string, number>,
+): boolean {
+  const parent = normalizeId(sent.parentId);
+
+  const siblings = new Map<string, SitePageSummary>();
+
+  for (const page of pages) {
+    if (normalizeId(page.parentPage) === parent) {
+      siblings.set(page.id, page);
+    }
+  }
+
+  if (!siblings.has(sent.pageId)) {
+    return false;
+  }
+
+  let previous: SitePageSummary | undefined;
+
+  for (const id of sent.ids) {
+    const current = siblings.get(id);
+
+    if (current) {
+      if (previous && compareSiblings(previous, current, positions) > 0) {
+        return false;
+      }
+
+      previous = current;
+    }
+  }
+
+  return true;
+}
+
 export function buildPageTree(
   pages: readonly SitePageSummary[],
   positions: ReadonlyMap<string, number> = new Map(),

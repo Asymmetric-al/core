@@ -741,6 +741,11 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(screen.getAllByRole("link")[0]);
   });
 
+  const busy = "Somebody else is changing the page structure. Try again.";
+
+  const notConfirmed =
+    "Couldn’t confirm the new order. This is the order right now.";
+
   async function reorderUnderTeam(holdRead = false) {
     const reading = Promise.withResolvers<boolean>();
     const secondRead = Promise.withResolvers<Response>();
@@ -748,6 +753,7 @@ describe("PageStructureWorkspace", () => {
     const started = Promise.withResolvers<boolean>();
     let orderReads = 0;
     let otherReads = 0;
+    let saved = true;
 
     const pages = [
       ...PAGES,
@@ -807,7 +813,8 @@ describe("PageStructureWorkspace", () => {
           docs: pages.map(({ id }, position) => ({
             id,
             page: id,
-            position: orderReads === 1 ? position : pages.length - position,
+            position:
+              orderReads === 1 || !saved ? position : pages.length - position,
           })),
           hasNextPage: false,
         });
@@ -840,8 +847,20 @@ describe("PageStructureWorkspace", () => {
       search,
       otherReads: () => otherReads,
       release,
-      refuse: () =>
-        post.resolve(Response.json({ error: conflict }, { status: 409 })),
+      refuse(status: number) {
+        saved = false;
+
+        if (status === 0) {
+          post.reject(new TypeError("Lost reply"));
+        } else {
+          post.resolve(
+            Response.json(
+              { error: status === 503 ? busy : conflict },
+              { status },
+            ),
+          );
+        }
+      },
       reading: reading.promise,
       finishRead: () =>
         secondRead.resolve(Response.json({ docs: [], hasNextPage: false })),
@@ -1230,6 +1249,9 @@ describe("PageStructureWorkspace", () => {
       container,
       client,
       reload,
+      showPages(next: readonly SitePageSummary[]) {
+        pages = next;
+      },
       holdMove() {
         const answer = Promise.withResolvers<Response>();
         moveAnswer = answer.promise;
@@ -1245,7 +1267,7 @@ describe("PageStructureWorkspace", () => {
     };
   }
 
-  async function uncertainOrder(status: number) {
+  async function uncertainOrder(status: number, nextPages = PAGES) {
     const reply = Promise.withResolvers<Response>();
     const pending = await renderWithPageReload(PAGES, reply.promise);
     await chooseAction("Who we are", "Move before…");
@@ -1254,6 +1276,8 @@ describe("PageStructureWorkspace", () => {
         name: /Home/,
       }),
     );
+
+    pending.showPages(nextPages);
 
     if (status) {
       reply.resolve(Response.json({}, { status }));
@@ -1298,36 +1322,150 @@ describe("PageStructureWorkspace", () => {
         position,
       })),
     );
-    await screen.findByText(
-      "The new order wasn’t saved. This is the current order.",
-    );
+    await screen.findByText(notConfirmed);
     expect(screen.getAllByRole("button", { name: /^Actions for/ })[0]).toBe(
       screen.getByRole("button", { name: "Actions for About" }),
     );
   });
 
-  it("offers a focused retry if the read after an uncertain reply fails too", async () => {
-    const pending = await uncertainOrder(0);
-    pending.reload.resolve(Response.json({}, { status: 500 }));
+  it("reports an offline order check at once and checks again on reconnect", async () => {
+    const pending = await renderWithPageReload();
+    await screen.findByText("Who we are");
+    pending.reload.resolve(Response.json({ docs: PAGES, hasNextPage: false }));
+    const offline = new TypeError("Network unavailable");
 
-    const warning = await screen.findByText(
-      /The page order may be out of date/,
-    );
+    const sent = vi
+      .mocked(globalThis.fetch)
+      .mockRejectedValueOnce(offline)
+      .mockRejectedValueOnce(offline)
+      .mockRejectedValueOnce(offline);
 
-    const alert = within(pending.container).getByRole("alert");
-    expect(alert.contains(warning)).toBe(true);
-    await waitFor(() => expect(document.activeElement).toBe(alert));
-    const retry = within(alert).getByRole("button", { name: "Try again" });
-    retry.focus();
-    fireEvent.click(retry);
-    await screen.findByRole("searchbox");
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole("group", { name: "Page structure" }),
-      ),
-    );
-    expect(warning.isConnected).toBe(false);
+    const before = sent.mock.calls.length;
+    window.dispatchEvent(new Event("offline"));
+
+    try {
+      await chooseAction("Who we are", "Move up");
+
+      await screen.findByText(
+        "Couldn’t check the saved order. The page order may be out of date.",
+      );
+
+      const warning = within(pending.container).getByRole("alert");
+      await waitFor(() => expect(document.activeElement).toBe(warning));
+      expect(
+        within(warning).getByRole("button", { name: "Try again" }),
+      ).toBeTruthy();
+      expect(sent.mock.calls.length - before).toBe(3);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+
+    await screen.findByText(notConfirmed);
+    expect(screen.getByRole("searchbox")).toBeTruthy();
   });
+
+  it("shows the busy reason from our 503 without guessing the order", async () => {
+    const pending = await reorderUnderTeam();
+    pending.refuse(503);
+    await screen.findByText(busy);
+    expect(screen.queryByText(notConfirmed)).toBeNull();
+  });
+
+  it.each(["added", "removed"])(
+    "confirms the surviving order after a colleague %s a sibling",
+    async (change) => {
+      const extra = {
+        ...TEAM_PAGE,
+        id: "p-new",
+        title: "News",
+        parentPage: null,
+      };
+
+      const pages =
+        change === "added"
+          ? [...PAGES, extra]
+          : PAGES.filter(({ id }) => id !== "p-about");
+
+      const pending = await uncertainOrder(0, pages);
+      const ids = ["p-who", "p-new", "p-home", "p-about"];
+
+      await pending.finish(
+        ids.map((page, position) => ({ id: page, page, position })),
+      );
+
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-ui-sdk-announcer]")?.textContent,
+        ).toBe("“Who we are” moved before “Home”."),
+      );
+      expect(screen.queryByText(notConfirmed)).toBeNull();
+    },
+  );
+
+  it("cannot confirm an order when the moved page left this level", async () => {
+    const pages = PAGES.map((page) =>
+      page.id === "p-who" ? { ...page, parentPage: "p-about" } : page,
+    );
+
+    const pending = await uncertainOrder(0, pages);
+
+    await pending.finish(
+      ["p-home", "p-about"].map((page, position) => ({
+        id: page,
+        page,
+        position,
+      })),
+    );
+
+    await expect(screen.findByText(notConfirmed)).resolves.toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "offers a focused retry after an uncertain reply and reports the result (saved %s)",
+    async (saved) => {
+      const pending = await uncertainOrder(0);
+      pending.reload.resolve(Response.json({}, { status: 500 }));
+
+      const warning = await screen.findByText(
+        /The page order may be out of date/,
+      );
+
+      const alert = within(pending.container).getByRole("alert");
+      expect(alert.contains(warning)).toBe(true);
+      await waitFor(() => expect(document.activeElement).toBe(alert));
+      const retry = within(alert).getByRole("button", { name: "Try again" });
+
+      if (saved) {
+        pending.showPages(
+          [...PAGES].sort(
+            (a, b) => Number(b.id === "p-who") - Number(a.id === "p-who"),
+          ),
+        );
+      }
+
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByRole("searchbox");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("group", { name: "Page structure" }),
+        ),
+      );
+      expect(warning.isConnected).toBe(false);
+
+      const expected = saved
+        ? "“Who we are” moved before “Home”."
+        : notConfirmed;
+
+      await waitFor(() => {
+        const answer = saved
+          ? document.querySelector("[data-ui-sdk-announcer]")
+          : within(pending.container).queryByRole("alert");
+
+        expect(answer?.textContent).toContain(expected);
+      });
+    },
+  );
 
   async function refuseReorder() {
     const pending = await renderWithPageReload();
@@ -2367,28 +2505,52 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(picker);
   });
 
-  it("shows a late order refusal only on return to its website", async () => {
-    const pending = await reorderUnderTeam();
+  it.each([
+    [409, conflict],
+    [0, notConfirmed],
+    [503, busy],
+  ] as const)(
+    "shows a late order refusal only on return to its website (%s)",
+    async (status, message) => {
+      const pending = await reorderUnderTeam();
+      await chooseWebsite();
+      await screen.findByText("Other child");
+      pending.refuse(status);
+      const actions = await openActions("Other sibling");
+
+      await waitFor(() =>
+        expect(
+          actions
+            .getByRole("menuitem", { name: "Move up" })
+            .getAttribute("aria-disabled"),
+        ).not.toBe("true"),
+      );
+
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await waitForFocusFrames();
+      expect(screen.queryByText(message)).toBeNull();
+      expect(pending.otherReads()).toBe(2);
+      await chooseWebsite("Main");
+      await screen.findByText("Team");
+      await screen.findByText(message);
+    },
+  );
+
+  it("checks a lost order on return when the website changes during the read", async () => {
+    const pending = await reorderUnderTeam(true);
+    pending.refuse(0);
+    await pending.reading;
     await chooseWebsite();
     await screen.findByText("Other child");
-    pending.refuse();
-    const actions = await openActions("Other sibling");
-
-    await waitFor(() =>
-      expect(
-        actions
-          .getByRole("menuitem", { name: "Move up" })
-          .getAttribute("aria-disabled"),
-      ).not.toBe("true"),
-    );
-
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    pending.finishRead();
     await waitForFocusFrames();
-    expect(screen.queryByText(conflict)).toBeNull();
+    expect(screen.queryByText(notConfirmed)).toBeNull();
     expect(pending.otherReads()).toBe(2);
     await chooseWebsite("Main");
-    await screen.findByText("Team");
-    expect(screen.getByText(conflict)).toBeTruthy();
+    await screen.findByText(notConfirmed);
+    expect(document.activeElement).toBe(
+      screen.getByRole("combobox", { name: /^Website/ }),
+    );
   });
 
   it("keeps a move notice and its announcement on their own website", async () => {
