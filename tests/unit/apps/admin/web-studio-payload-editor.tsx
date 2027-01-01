@@ -651,6 +651,8 @@ export function PageLink({
   );
 }
 
+const payloadCreateProps = Object.fromEntries([["initialData", null]]);
+
 function Editor({
   autosaved = false,
   collection = "pages",
@@ -739,7 +741,7 @@ function Editor({
           hasPublishedDoc={isPublished}
           hasPublishPermission
           hasSavePermission
-          initialData={isNew ? {} : document}
+          {...(isNew ? payloadCreateProps : { initialData: document })}
           initialState={initialState}
           isEditing={!isNew}
           isLocked={lockedBy !== undefined}

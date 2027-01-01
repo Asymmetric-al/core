@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../../apps/admin/src/cms/save-key";
 import {
   DatePicker,
   ReactSelect,
@@ -13,6 +14,7 @@ import {
   disconnected,
   DOC,
   failed,
+  field as editorField,
   formStatePace,
   formStateServer,
   held,
@@ -566,6 +568,45 @@ async function saveAgain(button: HTMLElement) {
 }
 
 describe("opening the first save", () => {
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+    ["forms", "title", "Save"],
+  ] as const)(
+    "starts another %s create after hiding a completed visit",
+    async (collection, name, action) => {
+      const view = await openStudioEditor({ collection, isNew: true });
+
+      const create = async (value: string) => {
+        expect(editorField(name).value).toBe("");
+        expect(editorField(name).closest("[inert]")).toBeNull();
+        type(name, value);
+        await pass(500);
+        fireEvent.click(screen.getByRole("button", { name: action }));
+        await pass(1500);
+      };
+
+      await create("First");
+      expect(network.saves).toHaveLength(1);
+      await view.leave();
+      await view.returnTo(collection === "pages" ? undefined : {});
+      await create("Second");
+      expect(
+        network.saves.map(({ method, body }) => [method, body[name]]),
+      ).toEqual([
+        ["POST", "First"],
+        ["POST", "Second"],
+      ]);
+
+      const keys = network.saves.map(({ headers }) =>
+        headers.get(WEB_STUDIO_SAVE_KEY_HEADER),
+      );
+
+      expect(keys).not.toContain(null);
+      expect(new Set(keys).size).toBe(2);
+    },
+  );
+
   it.each([
     ["pages", "title", "Save Draft"],
     ["navigation", "label", "Save"],

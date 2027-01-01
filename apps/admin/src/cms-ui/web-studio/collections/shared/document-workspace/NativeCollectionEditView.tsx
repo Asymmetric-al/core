@@ -1225,6 +1225,7 @@ function NativeCollectionEditor({
     docPermissions,
     hasSavePermission,
     id,
+    setData,
     versionCount,
   } = useDocumentInfo();
 
@@ -1258,6 +1259,14 @@ function NativeCollectionEditor({
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
+
+  useLayoutEffect(() => {
+    if (studioCollection !== "media" && isCreateForm(id) && documentId) {
+      return () => setData({});
+    }
+
+    return () => undefined;
+  }, [documentId, id, setData, studioCollection]);
 
   const opening = useFirstSave(
     studioCollection,

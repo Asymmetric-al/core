@@ -246,6 +246,35 @@ async function receipts(db: Client, id: string) {
   return z.object({ count: z.number() }).parse(result.rows[0]).count;
 }
 
+async function createAnotherForm(page: Page, db: Client, first: string) {
+  await page.getByRole("button", { name: /more options.*document/i }).click();
+  await page.getByRole("menuitem", { name: "Create New" }).click();
+  await page.waitForURL(`**${KINDS.form.start}`);
+  const title = names(page, "form").first();
+  await expect(title).toBeEditable();
+  await expect(title).toHaveValue("");
+  const value = `another-${randomUUID()}`;
+  await title.fill(value);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForURL((url) => target.test(url.pathname));
+  const second = z.guid().parse(new URL(page.url()).pathname.split("/").at(-1));
+
+  try {
+    expect(second).not.toBe(first);
+    await expect(title).toHaveValue(value);
+    expect(await receipts(db, second)).toBe(1);
+    await page.goBack();
+    await page.waitForURL(`**${KINDS.form.start}`);
+    await expect(title).toHaveValue("");
+    await expect(title).toBeEditable();
+    await expect(
+      page.getByRole("link", { name: "Open saved draft" }),
+    ).toHaveCount(0);
+  } finally {
+    await removeDraft(db, second, "form");
+  }
+}
+
 async function connection(cdp: CDPSession, offline: boolean) {
   await cdp.send("Network.emulateNetworkConditions", {
     offline,
@@ -457,6 +486,11 @@ for (const kind of ["page", "menu", "form", "template"] as const) {
     const journey = load === "slow" && (kind === "page" || kind === "menu");
     const check = journey ? recover : async () => undefined;
 
+    const secondForm =
+      kind === "form" && load === "slow"
+        ? createAnotherForm
+        : async () => undefined;
+
     test(`@cms first save of a ${kind} with a ${load} editor load${journey ? ", offline work and a lost answer" : ""}`, async ({
       page,
     }) => {
@@ -470,6 +504,7 @@ for (const kind of ["page", "menu", "form", "template"] as const) {
         try {
           expect(await receipts(db, id)).toBe(1);
           await check(page, kind, db, id);
+          await secondForm(page, db, id);
         } finally {
           await removeDraft(db, id, kind);
         }
