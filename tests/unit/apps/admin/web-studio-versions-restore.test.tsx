@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
@@ -1890,6 +1890,48 @@ test("shows loading while menu page destinations are pending", async () => {
   await pass(100);
 });
 
+test("distinguishes equal page titles without addresses in a menu", async () => {
+  await compareMenuPages(
+    Promise.resolve(
+      Response.json({
+        docs: [
+          { id: DOC, title: "Team" },
+          { id: VERSION, title: "Team" },
+        ],
+      }),
+    ),
+  );
+  expect(columnText("Selected version")).toContain(
+    "Meet us · Team (Page 1, address unavailable)",
+  );
+  expect(columnText("Current draft")).toContain(
+    "Meet us · Team (Page 2, address unavailable)",
+  );
+});
+
+test("keeps menu link numbers but drops copy feedback after page details change", async () => {
+  await compareMenuPages(Promise.resolve(new Response(null, { status: 503 })));
+
+  const writeText = vi
+    .fn<(text: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Copy Selected version" }),
+  );
+  await pass(50);
+  expect(writeText).toHaveBeenCalledWith(
+    expect.stringContaining("Former page · Page 3"),
+  );
+  expect(screen.getByText("Copied")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await pass(200);
+  expect.soft(screen.queryByText("Copied")).toBeNull();
+  expect.soft(columnText("Selected version")).toContain("Former page · Page 3");
+  expect(screen.getByText(/Page 1 refers to the same page/)).toBeTruthy();
+});
+
 test("keeps different menu destinations distinct when the list fails and retries it", async () => {
   await compareMenuPages(Promise.resolve(new Response(null, { status: 503 })));
   expect(columnText("Selected version")).toContain("Meet us · Page 1");
@@ -1923,7 +1965,7 @@ test("names page destinations and copies nested links with full addresses", asyn
 
   expect(copy.value).toContain("Our team (/team)");
   expect(copy.value).toContain("Write to us (/team/contact)");
-  expect(copy.value).toContain("Former page · Page 1");
+  expect(copy.value).toContain("Former page · Page 3");
   expect(copy.value).not.toContain(PERSON);
 });
 

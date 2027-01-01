@@ -469,23 +469,26 @@ function compareMenus(
 ) {
   const references = new Map<string, Map<string, number>>();
   const fallback = identifyReferences(references);
+  let numbered = false;
   const addresses = buildPageAddressMap(pages ?? []);
   const byId = new Map(pages?.map((page) => [page.id.toLowerCase(), page]));
 
   const identify: Identify = (kind, value) => {
     const id = idOf(value)?.toLowerCase();
     const page = byId.get(id ?? "");
+    const number = fallback(kind, id);
 
     if (!id || !page) {
-      const number = fallback(kind, id);
+      numbered = true;
 
       return pages ? number : `${number}, details unavailable`;
     }
 
     const address = addresses.get(id);
     const title = page.untitled ? "Untitled page" : page.title;
+    numbered ||= !address;
 
-    return `${title} (${address ?? "address unavailable"})`;
+    return `${title} (${address ?? `${number}, address unavailable`})`;
   };
 
   function describeMenu(input: PageInput) {
@@ -537,7 +540,7 @@ function compareMenus(
     },
     local,
     current: remote,
-    hasReferences: references.size > 0,
+    hasReferences: numbered,
   };
 }
 
@@ -567,6 +570,7 @@ export function usePageComparison(
 
   return {
     ...comparison,
+    menu,
     loading: menu && pages.isLoading ? "Loading page details…" : null,
     retryPages: pages.isError ? () => runDetached(pages.refetch()) : null,
   };
@@ -594,8 +598,10 @@ export function ComparisonGuide({
       ) : null}
       {text.hasReferences ? (
         <p className="col-span-full text-sm text-muted-foreground">
-          Numbers identify items only in this comparison. For example, Picture 1
-          refers to the same picture in every column.
+          Numbers identify items only in this comparison.{" "}
+          {text.menu
+            ? "Page 1 refers to the same page in every column."
+            : "For example, Picture 1 refers to the same picture in every column."}
         </p>
       ) : null}
     </>
@@ -618,14 +624,19 @@ export function PageColumn({
   copyText: () => string | null;
   loading: string | null;
 }) {
-  const [feedback, setFeedback] = useState<"copied" | "manual" | null>(null);
+  const [copyResult, setCopyResult] = useState<{
+    text: string | null;
+    kind: "copied" | "manual";
+  } | null>(null);
+
+  const feedback = copyResult?.text === text ? copyResult.kind : null;
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(copyText() ?? "");
-      setFeedback("copied");
+      setCopyResult({ text, kind: "copied" });
     } catch {
-      setFeedback("manual");
+      setCopyResult({ text, kind: "manual" });
     }
   }
 
