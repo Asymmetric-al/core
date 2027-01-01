@@ -13,6 +13,13 @@
 -- unlocked login. It keeps the operator list, second factor and grants.
 -- A ban pending at Auth must not leave an operator command available.
 --
+-- An Eve command or read doesn't call that check. It opens with
+-- tenant_guard.begin_eve_operator_command, as the guard role, which may not read
+-- private.login_locks. The opening already calls private.lock_platform_operator_row,
+-- a postgres-owned definer that the guard may execute, for the caller's row on the
+-- operator list. That function now also refuses a locked login, with the refusal of
+-- the shared check. The opening, every owner and every grant stay as they are.
+--
 -- Locks: SHARE ROW EXCLUSIVE on auth.users, for the foreign key. Each wait is at most
 -- five seconds.
 --
@@ -51,6 +58,11 @@ BEGIN
        WHERE p.oid = 'platform.require_operator()'::pg_catalog.regprocedure)
        IS DISTINCT FROM 'f0535ef4b29f676f47f976f9cba47070' THEN
     RAISE EXCEPTION 'Unexpected operator check. Review the active definition before migrating.';
+  END IF;
+  IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc AS p
+       WHERE p.oid = 'private.lock_platform_operator_row(uuid)'::pg_catalog.regprocedure)
+       IS DISTINCT FROM '4814072dad3ceb6ad59977acaae69a44' THEN
+    RAISE EXCEPTION 'Unexpected operator row lock. Review the active definition before migrating.';
   END IF;
 END $check$;
 
@@ -91,6 +103,30 @@ BEGIN
   RETURN v_actor;
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION private.lock_platform_operator_row(p_user_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ VOLATILE
+ PARALLEL UNSAFE
+ SECURITY DEFINER
+ SET lock_timeout TO '5s'
+ SET search_path TO ''
+AS $function$
+BEGIN
+  PERFORM 1
+     FROM authz.platform_operators AS o
+    WHERE o.user_id = p_user_id
+      FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'platform: the caller is not a platform operator'
+      USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.login_locks AS l WHERE l.user_id = p_user_id) THEN
+    RAISE EXCEPTION 'platform: a live operator session is required' USING ERRCODE = '42501';
+  END IF;
+END;
+$function$;
 
 -- False for a login that the auth server has deleted.
 CREATE FUNCTION private.login_exists(p_user_id uuid)

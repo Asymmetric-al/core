@@ -47,6 +47,27 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION private.lock_platform_operator_row(p_user_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ VOLATILE
+ PARALLEL UNSAFE
+ SECURITY DEFINER
+ SET lock_timeout TO '5s'
+ SET search_path TO ''
+AS $function$
+BEGIN
+  PERFORM 1
+     FROM authz.platform_operators AS o
+    WHERE o.user_id = p_user_id
+      FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'platform: the caller is not a platform operator'
+      USING ERRCODE = '42501';
+  END IF;
+END;
+$function$;
+
 DROP TABLE private.login_locks;
 
 COMMIT;

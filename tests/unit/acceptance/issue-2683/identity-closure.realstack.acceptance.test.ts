@@ -12,6 +12,11 @@ import {
   role,
   uniqueEmail,
 } from "../issue-2681/wp8a-rest1-harness";
+import {
+  asCaller as asEveCaller,
+  eveOrg,
+  verifiedOperator,
+} from "../issue-2681/eve-human-commands-harness";
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
 import {
   answer,
@@ -761,6 +766,77 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           ),
         ).toMatch(/live operator session/);
+      }));
+
+    it("refuses a locked operator's Eve commands and reads on a live session, and admits an unlocked one", () =>
+      inTx(db, async () => {
+        const responder = await operator();
+        const tenant = await eveOrg(db, "login lock");
+        const locked = await verifiedOperator(db, tenant);
+        const unlocked = await verifiedOperator(db, tenant);
+        await db.query(
+          `INSERT INTO public.eve_notification_channel_configs
+             (tenant_id, channel, minimum_severity, destination_key, dedupe_window_seconds, max_attempts, retry_base_seconds, policy_version)
+           VALUES ($1, 'email', 'medium', 'platform-owners', 21600, 3, 60, 1)`,
+          [tenant],
+        );
+
+        const write = async (who: typeof locked, enabled: boolean) =>
+          await asEveCaller(
+            db,
+            who,
+            "SELECT public.set_eve_notification_channel('email', $1, NULL, NULL, NULL, gen_random_uuid()) AS r",
+            [enabled],
+          );
+
+        const read = async (who: typeof locked) =>
+          await asEveCaller(
+            db,
+            who,
+            "SELECT public.read_eve_model_policy_versions($1, 1, 1) AS r",
+            [tenant],
+          );
+
+        const emailEnabled = async () =>
+          await value(
+            db,
+            "enabled FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email'",
+            [tenant],
+          );
+
+        await expect(write(locked, true)).resolves.toMatchObject({ ok: true });
+        await expect(read(locked)).resolves.toMatchObject({ ok: true });
+        await expect(emailEnabled()).resolves.toBe(true);
+
+        expect(
+          answered(
+            await asPerson(
+              db,
+              { sub: responder.id, aal: "aal2", session_id: responder.session },
+              LOCK,
+              [locked.user, "Stolen laptop"],
+            ),
+          ),
+        ).toMatchObject({ outcome: "lock_recorded" });
+
+        const refused = {
+          ok: false,
+          code: "42501",
+          message: "platform: a live operator session is required",
+        };
+
+        await expect(write(locked, false)).resolves.toMatchObject(refused);
+        await expect(read(locked)).resolves.toMatchObject(refused);
+        await expect(emailEnabled()).resolves.toBe(true);
+        await expect(
+          count("auth.sessions WHERE user_id = $1", [locked.user]),
+        ).resolves.toBe(2);
+
+        await expect(read(unlocked)).resolves.toMatchObject({ ok: true });
+        await expect(write(unlocked, false)).resolves.toMatchObject({
+          ok: true,
+        });
+        await expect(emailEnabled()).resolves.toBe(false);
       }));
 
     it("locks a login for an operator with a second factor and a reason", () =>

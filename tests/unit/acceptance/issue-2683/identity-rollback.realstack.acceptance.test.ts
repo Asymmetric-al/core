@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { login, value } from "./identity-harness";
 import {
@@ -9,6 +10,11 @@ import {
 } from "../issue-2674/harness";
 import { inTx } from "../issue-2681/wp8a-rest1-harness";
 import { copyOfDatabase } from "../shared/database-copy";
+import {
+  FINGERPRINT_SQL,
+  buildFingerprint,
+  diffFingerprints,
+} from "../../../../scripts/release/schema-fingerprint.mjs";
 
 const oldestFirst = [
   "20270357366870_al2683_identity_ledgers.sql",
@@ -17,6 +23,27 @@ const oldestFirst = [
   "20270357366873_al2683_lock_login.sql",
   "20270357366874_al2683_identity_image_keys.sql",
 ];
+
+const fingerprintRows = z
+  .tuple([z.object({ coalesce: z.string() })])
+  .transform(([row]) =>
+    z
+      .array(z.tuple([z.string(), z.string().nullable()]))
+      .parse(JSON.parse(row.coalesce)),
+  );
+
+async function fingerprint(db: Client) {
+  await db.query("SET LOCAL search_path = ''");
+
+  return buildFingerprint(
+    fingerprintRows.parse((await db.query(FINGERPRINT_SQL)).rows),
+  );
+}
+
+const bodyDigest = async (db: Client, signature: string) =>
+  await value(db, "md5(prosrc) FROM pg_proc WHERE oid = $1::regprocedure", [
+    signature,
+  ]);
 
 const down = (file: string) =>
   migrationBody(`supabase/migrations/rollback_${file}`);
@@ -43,8 +70,10 @@ describe.skipIf(!ADMIN_URL)(
       await drop();
     }, 90_000);
 
-    it("can reverse an unused installation and bring the five migrations back", () =>
+    it("can reverse an unused installation and bring the five migrations back unchanged", () =>
       inTx(db, async () => {
+        const installed = await fingerprint(db);
+
         for (const file of oldestFirst.toReversed()) {
           await db.query(down(file));
         }
@@ -52,12 +81,26 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           value(db, "to_regclass('private.identity_obligations')"),
         ).resolves.toBeNull();
-        await expect(
-          value(
-            db,
-            "md5(prosrc) FROM pg_proc WHERE oid = 'private.lock_recurring_cohort(uuid,uuid,uuid,boolean)'::regprocedure",
-          ),
-        ).resolves.toBe("f04c91f471dc0c6ac63062ecc56412f3");
+
+        for (const [signature, digest] of [
+          [
+            "private.lock_recurring_cohort(uuid,uuid,uuid,boolean)",
+            "f04c91f471dc0c6ac63062ecc56412f3",
+          ],
+          ["platform.require_operator()", "f0535ef4b29f676f47f976f9cba47070"],
+          [
+            "private.lock_platform_operator_row(uuid)",
+            "4814072dad3ceb6ad59977acaae69a44",
+          ],
+          [
+            "tenant_guard.begin_eve_operator_command(uuid)",
+            "0cf1ff4d3423839bfbdd7f1e7556b5fe",
+          ],
+        ] as const) {
+          await expect(bodyDigest(db, signature), signature).resolves.toBe(
+            digest,
+          );
+        }
 
         for (const file of oldestFirst) {
           await db.query(migrationBody(`supabase/migrations/${file}`));
@@ -72,6 +115,14 @@ describe.skipIf(!ADMIN_URL)(
             "has_function_privilege('authenticated','public.erase_person(uuid,uuid,uuid,text)','EXECUTE')",
           ),
         ).resolves.toBe(false);
+        expect(
+          diffFingerprints(installed, await fingerprint(db)),
+        ).toMatchObject({
+          equal: true,
+          missing: [],
+          unexpected: [],
+          changed: [],
+        });
       }));
 
     it.each([
