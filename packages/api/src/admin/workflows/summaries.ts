@@ -90,7 +90,8 @@ const FINISHED_RUN_MARKERS = [
     workflowName: "email/inbound-email.process.requested",
     code: "support_mail_in_setup",
     state: "on_hold",
-    reason: "Its address is still being set up. It goes in once that is done.",
+    reason:
+      "Its address is still being set up. Support can take it in for up to 14 days from first receipt.",
   },
   {
     workflowName: "email/inbound-email.process.requested",
@@ -129,7 +130,7 @@ const FINISHED_RUN_MARKERS = [
     code: "support_mail_not_delivered",
     state: "on_hold",
     reason:
-      "Support tried five times to deliver it and couldn’t. Its text will be deleted when its 14 days are over. Ask the sender to write again.",
+      "Delivery stopped after five failed attempts. The message expires 14 days after first receipt. Ask the sender to write again.",
   },
   {
     workflowName: "email/inbound-email.process.requested",
@@ -155,14 +156,14 @@ const FINISHED_RUN_MARKERS = [
     code: "support_mail_expired_paused",
     state: "expired",
     reason:
-      "Your organization was paused when its 14 days were over, so its text was deleted.",
+      "Your organization was paused when the message expired 14 days after first receipt. Its text was deleted.",
   },
   {
     workflowName: "email/inbound-email.process.requested",
     code: "support_mail_expired",
     state: "expired",
     reason:
-      "Support couldn’t deliver it within 14 days, so its text was deleted.",
+      "The message expired 14 days after first receipt. Support can no longer take it in.",
   },
   {
     workflowName: "contributions/receipt-resend.requested",

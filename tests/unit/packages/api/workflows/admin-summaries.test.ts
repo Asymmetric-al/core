@@ -578,7 +578,7 @@ describe("mounted workflow summaries", () => {
       "held",
       "in_setup",
       "on_hold",
-      "Its address is still being set up. It goes in once that is done.",
+      "Its address is still being set up. Support can take it in for up to 14 days from first receipt.",
     ],
     [
       "held",
@@ -608,7 +608,7 @@ describe("mounted workflow summaries", () => {
       "held",
       "not_delivered",
       "on_hold",
-      "Support tried five times to deliver it and couldn’t. Its text will be deleted when its 14 days are over. Ask the sender to write again.",
+      "Delivery stopped after five failed attempts. The message expires 14 days after first receipt. Ask the sender to write again.",
     ],
     [
       "check",
@@ -627,13 +627,13 @@ describe("mounted workflow summaries", () => {
       "expired",
       "in_setup",
       "expired",
-      "Support couldn’t deliver it within 14 days, so its text was deleted.",
+      "The message expired 14 days after first receipt. Support can no longer take it in.",
     ],
     [
       "expired",
       "organization_paused",
       "expired",
-      "Your organization was paused when its 14 days were over, so its text was deleted.",
+      "Your organization was paused when the message expired 14 days after first receipt. Its text was deleted.",
     ],
     ["waiting", "check", "processing", "Normal workflow progress."],
   ])(

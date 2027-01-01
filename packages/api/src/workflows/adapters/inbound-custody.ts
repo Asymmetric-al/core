@@ -37,17 +37,18 @@ const KEPT_REASONS = {
   check: "This is test mail of an address setup.",
   confirmation: "Google asks to confirm the forwarding to an address setup.",
   repeat: "Support already has this message.",
-  expired: "Support kept this message for 14 days and then deleted its text.",
+  expired:
+    "The message expired 14 days after first receipt. Support can no longer take it in.",
 } as const;
 
 const DELIVERY_REASONS = new Map<string | null, string>([
   [
     "delivery_failed",
-    "Support couldn’t deliver this message and tries again within an hour.",
+    "Support will retry delivery if the message hasn’t expired.",
   ],
   [
     "not_delivered",
-    "Support tried five times to deliver this message and stopped. Its text is deleted after 14 days.",
+    "Delivery stopped after five failed attempts. The message expires 14 days after first receipt.",
   ],
 ]);
 

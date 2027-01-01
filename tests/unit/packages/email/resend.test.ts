@@ -628,6 +628,7 @@ describe("@asym/email resend service", () => {
       .mockResolvedValueOnce(
         Response.json(
           {
+            has_more: false,
             data: [
               {
                 id: "att_1",

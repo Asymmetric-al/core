@@ -48,7 +48,7 @@ const askedAt = () => new Date(Date.now() - 1000).toISOString();
 export const RECEIVING_CROSS_ORGANIZATION = {
   "public.expire_support_mail(integer)": {
     touches:
-      "Reads private.support_mail_places(), updates private.support_address_mail rows past expires_at and empties their public.email_inbound_messages across all organizations",
+      "Updates private.support_address_mail rows past expires_at and empties their public.email_inbound_messages across all organizations",
     whyCallerCannotChoose:
       "Takes only p_limit (integer); ends expired messages in turns of the organizations with no organization or row argument",
   },

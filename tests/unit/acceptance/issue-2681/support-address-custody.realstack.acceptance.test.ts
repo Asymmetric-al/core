@@ -191,7 +191,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const [stored] = await rowsOf(
-          "SELECT to_jsonb(created_at + interval '336 hours') AS expires FROM public.email_inbound_messages WHERE id = $1",
+          "SELECT to_jsonb(received_at + interval '336 hours') AS expires FROM public.email_inbound_messages WHERE id = $1",
           [mail],
         );
 
@@ -997,7 +997,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each([true, false])(
-        "counts from the day Asym stored it, however long it was on its way (time of arrival known: %s)",
+        "uses the provider receipt when known, otherwise first storage (known: %s)",
         async (receiptKnown) => {
           await setUp();
 
@@ -1008,25 +1008,31 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           await route(mail);
-          await expect(expireSupportMail(worker)).resolves.toBe(0);
+          await expect(expireSupportMail(worker)).resolves.toBe(
+            receiptKnown ? 1 : 0,
+          );
           await agedBy(337, mail);
-          await expect(expireSupportMail(worker)).resolves.toBe(1);
+          await expect(expireSupportMail(worker)).resolves.toBe(
+            receiptKnown ? 0 : 1,
+          );
         },
       );
 
-      it("lets mail in whose address has an inbox by now, instead of ending it", async () => {
+      it("never offers mail past its limit even when its inbox is ready", async () => {
         const mail = await arrives({ at: `care@${domain}` });
         await route(mail);
         await agedBy(400, mail);
         await savedRoute("recipient", `care@${domain}`, desk.inbox);
 
-        await expect(expireSupportMail(worker)).resolves.toBe(0);
-        await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
-          delivered: 1,
-        });
-        await expect(inboxOf(mail)).resolves.toMatchObject([
-          { inbox: desk.inbox },
+        await expect(heldMail()).resolves.toMatchObject({ count: 0 });
+        await expect(statusOf(mail)).resolves.toMatchObject([
+          { state: "expired" },
         ]);
+        await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
+          asked: 0,
+        });
+        await expect(expireSupportMail(worker)).resolves.toBe(1);
+        await expect(inboxOf(mail)).resolves.toStrictEqual([]);
       });
 
       it("ends mail of a paused organization too, and says why", async () => {
@@ -1062,9 +1068,11 @@ describe.skipIf(!ADMIN_URL)(
           reason: "connection_changed",
         });
 
-        await releaseDueSupportMail(worker);
+        await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
+          asked: 0,
+        });
         await expect(statusOf(mail)).resolves.toStrictEqual([
-          { id: mail, state: "held", reason: "connection_changed" },
+          { id: mail, state: "expired", reason: "address_unknown" },
         ]);
         await expect(
           rowsOf(

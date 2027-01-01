@@ -585,7 +585,7 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBeLessThanOrEqual(200);
       await expect(
         expireSupportMail(worker, { endsAt: Date.now() }),
-      ).resolves.toBe(200);
+      ).resolves.toBe(1000);
       await db.query(
         "delete from private.support_address_mail where tenant_id = $1",
         [big.TA],

@@ -259,6 +259,12 @@ describe("listReceivedEmailAttachments pagination (ISM-36)", () => {
   });
 
   it.each<[string, unknown]>([
+    ["with a blank id", { ...attachment("att_2"), id: "   " }],
+    [
+      "with a blank download address",
+      { ...attachment("att_2"), download_url: " \t" },
+    ],
+    ["with a repeated id", attachment("att_1")],
     ["without an id", { ...attachment("att_2"), id: "" }],
     [
       "without a download address",
@@ -269,6 +275,26 @@ describe("listReceivedEmailAttachments pagination (ISM-36)", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       page([attachment("att_1"), file], false),
     );
+
+    const result = await listReceivedEmailAttachments(
+      "re_local_fixture",
+      emailId,
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.data).toBeUndefined();
+  });
+
+  it.each([
+    ["no completion flag", { data: [attachment("att_2")] }],
+    [
+      "an id from the previous page",
+      { data: [attachment("att_1")], has_more: false },
+    ],
+  ])("discards earlier files when a page has %s", async (_title, last) => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(page([attachment("att_1")], true))
+      .mockResolvedValueOnce(Response.json(last));
 
     const result = await listReceivedEmailAttachments(
       "re_local_fixture",

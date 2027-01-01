@@ -249,13 +249,13 @@ export async function getReceivedEmail(
 const optionalText = z.string().optional().catch(undefined);
 
 const attachmentPage = z.object({
-  has_more: z.boolean().optional(),
+  has_more: z.boolean(),
   data: z.array(
     z.object({
-      id: z.string().min(1),
+      id: z.string().trim().min(1),
       filename: z.string().catch("attachment"),
       content_type: optionalText,
-      download_url: z.string().min(1),
+      download_url: z.string().trim().min(1),
       expires_at: optionalText,
     }),
   ),
@@ -299,7 +299,10 @@ export async function listReceivedEmailAttachments(
     };
   }
 
-  if (!listed.complete) {
+  if (
+    !listed.complete ||
+    new Set(listed.rows.map(({ id }) => id)).size !== listed.rows.length
+  ) {
     return {
       success: false,
       error: "Resend did not list every attachment in full",

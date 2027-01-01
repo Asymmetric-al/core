@@ -23,24 +23,26 @@ describe("the result of mail that Support settled", () => {
         state: "expired",
         reason: "organization_paused",
       }).reason,
-    ).toBe("Support kept this message for 14 days and then deleted its text.");
+    ).toBe(
+      "The message expired 14 days after first receipt. Support can no longer take it in.",
+    );
   });
 
   it.each([
     [
       "waiting",
       "delivery_failed",
-      "Support couldn’t deliver this message and tries again within an hour.",
+      "Support will retry delivery if the message hasn’t expired.",
     ],
     [
       "held",
       "not_delivered",
-      "Support tried five times to deliver this message and stopped. Its text is deleted after 14 days.",
+      "Delivery stopped after five failed attempts. The message expires 14 days after first receipt.",
     ],
     [
       "expired",
       "not_delivered",
-      "Support kept this message for 14 days and then deleted its text.",
+      "The message expired 14 days after first receipt. Support can no longer take it in.",
     ],
   ] as const)(
     "says what a failed delivery means for mail that is %s (%s)",

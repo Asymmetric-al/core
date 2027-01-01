@@ -359,7 +359,9 @@ describe("starting to keep the mail", () => {
     });
 
     const heading = await task("Get the forwarding address");
-    expect(heading.parentElement?.textContent).toContain("up to 14 days");
+    expect(heading.parentElement?.textContent).toContain(
+      "up to 14 days from first receipt",
+    );
     expect(sent).toStrictEqual([]);
 
     reads[DETAILS] = answers(ready({ setup: capturing() }));

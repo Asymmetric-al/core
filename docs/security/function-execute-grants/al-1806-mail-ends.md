@@ -1,12 +1,22 @@
 ## AL-1806 received mail that always comes to an end
 
-| Function                                         | Security | EXECUTE grantees (exact)           |
-| ------------------------------------------------ | -------- | ---------------------------------- |
-| `private.mail_sender_is_readable(text)`          | INVOKER  | `tenant_guard`, `postgres` (owner) |
-| `private.support_delivery_failed(uuid, uuid)`    | INVOKER  | `tenant_guard`, `postgres` (owner) |
-| `private.support_mail_places()`                  | INVOKER  | `postgres` (owner)                 |
-| `private.support_place_inbound_mail(uuid, uuid)` | INVOKER  | `tenant_guard`, `postgres` (owner) |
+| Function                                                                                                                                                   | Security | EXECUTE grantees (exact)                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.check_support_mail_deadline()`                                                                                                                    | INVOKER  | `postgres` (owner)                      |
+| `private.mail_sender_is_readable(text)`                                                                                                                    | INVOKER  | `tenant_guard`, `postgres` (owner)      |
+| `private.support_delivery_failed(uuid, uuid)`                                                                                                              | INVOKER  | `tenant_guard`, `postgres` (owner)      |
+| `private.support_mail_places()`                                                                                                                            | INVOKER  | `postgres` (owner)                      |
+| `private.support_place_inbound_mail(uuid, uuid)`                                                                                                           | INVOKER  | `tenant_guard`, `postgres` (owner)      |
+| `private.support_held_mail(uuid)`                                                                                                                          | INVOKER  | `tenant_guard`, `postgres` (owner)      |
+| `private.support_response_address(uuid, uuid)`                                                                                                             | INVOKER  | `tenant_guard`, `postgres` (owner)      |
+| `public.expire_support_mail(integer)`                                                                                                                      | DEFINER  | `service_role`, `postgres` (owner)      |
+| `public.support_mail_due(integer, uuid[])`                                                                                                                 | DEFINER  | `service_role`, `postgres` (owner)      |
+| `tenant_guard.inbound_email_route_to_support_hub(uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz)` | DEFINER  | `service_role`, `tenant_guard` (owner)  |
+| `tenant_guard.read_support_address_review(uuid, uuid)`                                                                                                     | DEFINER  | `authenticated`, `tenant_guard` (owner) |
+| `tenant_guard.read_support_forwarding_confirmation(uuid, uuid)`                                                                                            | DEFINER  | `authenticated`, `tenant_guard` (owner) |
+| `tenant_guard.read_support_mail_status(uuid, uuid[])`                                                                                                      | DEFINER  | `authenticated`, `tenant_guard` (owner) |
+| `tenant_guard.support_take_inbound_mail(uuid, uuid)`                                                                                                       | DEFINER  | `service_role`, `tenant_guard` (owner)  |
 
-Migration `20270357366845_al1806_mail_ends.sql` adds these. It replaces `tenant_guard.support_take_inbound_mail`, `tenant_guard.inbound_email_route_to_support_hub`, `private.support_response_address`, `public.support_mail_due` and `public.expire_support_mail`, each with the same owner and the same grantees as before.
+Migration `20270357366845_al1806_mail_ends.sql` adds the first five functions and replaces the rest with their existing owners and grants.
 
-`tenant_guard.support_take_inbound_mail` stays the worker's entry. It calls `private.support_place_inbound_mail`, which holds the former body of the entry, and counts a failure through `private.support_delivery_failed`. Both work in the organization of the stored message. `private.support_mail_places` reads the addresses of kept mail across organizations, so only `public.support_mail_due` and `public.expire_support_mail` may ask it.
+The worker enters through `tenant_guard.support_take_inbound_mail`. Placement and failure counting run in the stored message’s organization. The deferred trigger checks the deadline on the delivery row without reading another table. Only the schedule’s `public.support_mail_due` calls `private.support_mail_places` to record address turns across organizations. Cleanup needs no address lookup.
