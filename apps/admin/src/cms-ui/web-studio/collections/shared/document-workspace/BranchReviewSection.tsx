@@ -212,6 +212,24 @@ export function preparationMessage(prepared: number, count: number) {
     : `Preparing ${prepared.toLocaleString("en-US")} of ${count.toLocaleString("en-US")} pages. You can close this window and come back.`;
 }
 
+export function describeOlderList(
+  wantedSearch: string | null,
+  wantedOffset: number,
+  shown: { search: string; offset: number },
+) {
+  if (wantedSearch === null) {
+    return null;
+  }
+
+  if (wantedSearch !== shown.search) {
+    return "Your newest search couldn’t be read. This list is from before it.";
+  }
+
+  return wantedOffset === shown.offset
+    ? null
+    : "That part of the list couldn’t be read. This is the part from before.";
+}
+
 function focusSearch(input: HTMLInputElement | null) {
   input?.focus();
 }
@@ -223,6 +241,7 @@ export function BranchReviewPanel({
   review,
   showAll,
   search,
+  listSearch,
   offset,
   disabled,
   onSearchChange,
@@ -236,6 +255,7 @@ export function BranchReviewPanel({
   review: BranchReviewData | null;
   showAll: boolean;
   search: string;
+  listSearch: string;
   offset: number;
   disabled: boolean;
   onSearchChange: (next: string) => void;
@@ -286,8 +306,9 @@ export function BranchReviewPanel({
     ? review.rows
     : review.rows.slice(0, SUMMARY_ROW_LIMIT);
 
-  const hasPrevious = showAll && offset > 0;
-  const hasNext = showAll && offset + review.rows.length < review.matches;
+  const canTurn = !disabled && !loading && showAll && search === listSearch;
+  const hasPrevious = canTurn && offset > 0;
+  const hasNext = canTurn && offset + review.rows.length < review.matches;
 
   const tooLargeLimit = Math.max(1, review.count - 1).toLocaleString("en-US");
 
@@ -420,8 +441,8 @@ export function BranchReviewPanel({
             </ul>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {search.trim()
-                ? `No pages match “${search.trim()}”.`
+              {listSearch.trim()
+                ? `No pages match “${listSearch.trim()}”.`
                 : "No moving pages to list."}
             </p>
           )}
@@ -437,7 +458,7 @@ export function BranchReviewPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={disabled || loading || !hasPrevious}
+                  disabled={!hasPrevious}
                   focusableWhenDisabled
                   onClick={() => onOffsetChange(Math.max(0, offset - pageSize))}
                 >
@@ -447,7 +468,7 @@ export function BranchReviewPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={disabled || loading || !hasNext}
+                  disabled={!hasNext}
                   focusableWhenDisabled
                   onClick={() => onOffsetChange(offset + pageSize)}
                 >

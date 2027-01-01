@@ -1214,6 +1214,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         const interrupted = Promise.withResolvers<boolean>();
         let published: string | undefined;
         let confirmations = 0;
+        let isReadRefused = false;
 
         await page.route(
           "**/web-studio/api/web-studio/page-publication*",
@@ -1260,6 +1261,13 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
           async (route) => {
             const params = new URL(route.request().url()).searchParams;
             expect(params.get("docId")).toBe(root);
+
+            if (isReadRefused) {
+              await route.fulfill({ status: 503, json: {} });
+
+              return;
+            }
+
             await beginAsUser(db, f.publisher, f.tenant, f.devAssignment);
 
             const result = await db.query(
@@ -1484,6 +1492,30 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         ).toBeLessThanOrEqual(2);
         await expectNoAxeViolations(page, "resumed branch at 320px");
         await saveShot(page, info, "09-large-branch-320px.png");
+
+        isReadRefused = true;
+        await search.fill("page-25");
+        await expect(
+          dialog.getByText(/Your newest search couldn’t be read/),
+        ).toBeVisible();
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue("page-25");
+        await expect(
+          dialog.getByText("Showing 101–111 of 111 pages"),
+        ).toBeVisible();
+        await expect(confirm).toBeDisabled();
+        isReadRefused = false;
+
+        const kept = page.waitForResponse((res) =>
+          res.url().endsWith("/prepare-branch"),
+        );
+
+        await retry.press("Enter");
+        await kept;
+        await expect(
+          dialog.getByRole("link", { name: "A letter" }),
+        ).toHaveCount(3);
+        await expect(confirm).toBeEnabled();
         await confirm.press("Enter");
         await expect(dialog).toBeHidden();
         expect(confirmations).toBe(1);

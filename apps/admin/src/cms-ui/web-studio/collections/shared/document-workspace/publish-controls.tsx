@@ -60,6 +60,7 @@ import type { Replacement } from "./address-target";
 import { WithdrawalChoice } from "./address-target";
 import {
   BranchReviewPanel,
+  describeOlderList,
   fetchPageBranchReview,
   prepareBranchBatch,
   preparationMessage,
@@ -385,6 +386,7 @@ function ScopedPublishControls({
     review: BranchReviewData | null;
     digest: string | null;
     target: string;
+    search: string;
     offset: number;
     error: string | null;
   } | null>(null);
@@ -801,6 +803,21 @@ function ScopedPublishControls({
         return false;
       }
 
+      if (!outcome.ok && !previous && branchState?.target === branchTarget) {
+        setBranchState({
+          ...branchState,
+          key,
+          error: [
+            describeOlderList(branchSearch, branchOffset, branchState),
+            outcome.error,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        });
+
+        return true;
+      }
+
       const digest = previous?.digest ?? branchState?.digest;
 
       if (outcome.ok && digest && digest !== outcome.review.digest) {
@@ -822,6 +839,7 @@ function ScopedPublishControls({
       setBranchState({
         key,
         target: branchTarget,
+        search: branchSearch ?? review?.search ?? "",
         offset: branchSearch === null ? (review?.offset ?? 0) : branchOffset,
         digest: outcome.ok ? outcome.review.digest : (digest ?? null),
         review,
@@ -1274,6 +1292,7 @@ function ScopedPublishControls({
                 review={branchReview}
                 showAll={branchShowAll || branchReview?.prepared !== undefined}
                 search={branchSearch ?? branchReview?.search ?? ""}
+                listSearch={branchState?.search ?? ""}
                 offset={branchState?.offset ?? 0}
                 disabled={busy || Boolean(uncertain)}
                 onSearchChange={(next) => {
@@ -1283,6 +1302,7 @@ function ScopedPublishControls({
                 }}
                 onOffsetChange={(next) => {
                   setBranchSearch(branchSearch ?? branchReview?.search ?? "");
+                  setBranchRefreshKey((current) => current + 1);
                   setBranchOffset(next);
                 }}
                 onShowAll={() => {

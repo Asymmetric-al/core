@@ -4345,6 +4345,63 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       ).toHaveProperty("disabled", true);
     });
 
+    it("keeps the list, the search and the focus when a search can't be read, and says that the list is older", async () => {
+      const ready = { ...largeReview, matches: 201, prepared: 251 };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...ready, offset: 100 }))
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockResolvedValueOnce(
+          Response.json({
+            ...ready,
+            matches: 1,
+            rows: [{ ...largeReview.rows[0], title: "New start" }],
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      const link = dialog.getByRole("link", { name: "New story" });
+      search.focus();
+      fireEvent.change(search, { target: { value: "new" } });
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      expect(document.activeElement).toBe(search);
+      expect(search).toHaveProperty("value", "new");
+      expect(dialog.getByRole("link", { name: "New story" })).toBe(link);
+      expect(dialog.getByText("Showing 101–101 of 201 pages")).toBeTruthy();
+      expect(dialog.getByRole("alert").textContent).toContain(
+        "Your newest search couldn’t be read. This list is from before it.",
+      );
+      expect(
+        dialog
+          .getByRole("button", { name: "Previous" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      expect(dialog.getByRole("button", { name: /^Publish/ })).toHaveProperty(
+        "disabled",
+        true,
+      );
+
+      fireEvent.click(retry);
+      await dialog.findByRole("link", { name: "New start" });
+      expect(dialog.queryByText(/newest search/)).toBeNull();
+
+      const again = new URL(
+        fetchCallUrl(fetchMock.mock.calls[2]?.[0] ?? ""),
+        "https://hope.example",
+      );
+
+      expect(again.searchParams.get("search")).toBe("new");
+      expect(again.searchParams.get("offset")).toBe("0");
+    });
+
     it("keeps Publish available when only saving the new search fails", async () => {
       const ready = { ...largeReview, prepared: 251 };
 
@@ -5275,6 +5332,73 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       nextPage.resolve(reviewAnswer({ title: "Row 101" }));
       await dialog.findByText("Row 101");
       expect(document.activeElement).toBe(nextButton);
+    });
+
+    it("keeps the same part of the list when the next one can't be read, and lets Next ask for it again", async () => {
+      const { dialog } = await openBranchList(150);
+      const shown = "Showing 1–1 of 150 pages";
+      const next = dialog.getByRole("button", { name: "Next" });
+      expect(dialog.getByText(shown)).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "Could not check the addresses. Try again." },
+          { status: 503 },
+        ),
+      );
+      next.focus();
+      fireEvent.click(next);
+      const failure = await dialog.findByText(/Could not check the addresses/);
+      expect(document.activeElement).toBe(next);
+      expect(failure.textContent).toContain(
+        "That part of the list couldn’t be read. This is the part from before.",
+      );
+      expect(dialog.getByRole("link", { name: "Team" })).toBeTruthy();
+      expect(dialog.getByText(shown)).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(
+        reviewAnswer({ title: "Row 101", count: 150 }),
+      );
+      fireEvent.click(next);
+      await dialog.findByRole("link", { name: "Row 101" });
+      expect(dialog.getByText("Showing 101–101 of 150 pages")).toBeTruthy();
+      expect(document.activeElement).toBe(next);
+      expect(
+        fetchMock.mock.calls
+          .slice(1)
+          .map(([url]) =>
+            new URL(fetchCallUrl(url), "https://hope.example").searchParams.get(
+              "offset",
+            ),
+          ),
+      ).toEqual(["100", "100"]);
+    });
+
+    it("never says that nothing matches a search that couldn't be read", async () => {
+      const { dialog, search } = await openBranchList();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({
+            path: "/who-we-are",
+            rootBlocker: null,
+            count: 101,
+            matches: 0,
+            blockerCount: 0,
+            tooLarge: false,
+            digest: DIGEST_A,
+            rows: [],
+          }),
+        )
+        .mockRejectedValueOnce(new TypeError("Interrupted"));
+      fireEvent.change(search, { target: { value: "Choir" } });
+      await dialog.findByText("No pages match “Choir”.");
+      fireEvent.change(search, { target: { value: "Team" } });
+      expect(dialog.queryByText("No pages match “Team”.")).toBeNull();
+      await dialog.findByText(/Your newest search couldn’t be read/);
+      expect(dialog.queryByText("No pages match “Team”.")).toBeNull();
+      expect(dialog.getByText("No pages match “Choir”.")).toBeTruthy();
+      expect(search).toHaveProperty("value", "Team");
     });
 
     it("shows the branch_changed refusal visibly even when no branch review is open", async () => {
