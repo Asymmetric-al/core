@@ -1,5 +1,6 @@
 "use client";
 
+import { isSessionHeld } from "@asym/database/session-hold";
 import {
   Alert,
   AlertDescription,
@@ -17,41 +18,84 @@ import {
 } from "@asym/ui/components/shadcn/alert-dialog";
 import { Button } from "@asym/ui/components/shadcn/button";
 
+import { useSyncExternalStore } from "react";
+
+import {
+  MAYBE_CREATED,
+  useUnconfirmedCreate,
+} from "./web-studio-document-create";
 import {
   dismissWebStudioRefusal,
   useWebStudioRefusalNotice,
   useWebStudioStaleRefusal,
 } from "./web-studio-refusal-notice";
 import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../cms/auth/web-studio-refusal";
-import { reloadWebStudioDocument } from "../../../cms/web-studio-document-load";
+import {
+  hasUnsavedForm,
+  reloadWebStudioDocument,
+  subscribeUnsavedForms,
+} from "../../../cms/web-studio-document-load";
 
 import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
 const TITLES: Record<WebStudioRefusal, string> = {
   no_session: "Your session has ended",
   no_selection: "Choose an organization first",
+  site_mismatch: "This page is for a website that isn't open now",
   scope_mismatch: "This page belongs to another organization",
 };
 
-/**
- * The one notice that stays once the person chose "Not now" (council r2
- * CR5): the page is still stale and nothing it sends is saved, so it says so
- * until the person reloads, instead of a toast for every refused autosave.
- */
-function WebStudioStaleNotice({ refusal }: { refusal: WebStudioRefusal }) {
+const RECOVERY: Record<WebStudioRefusal, string> = {
+  no_session: "Sign in again as the same person in another tab.",
+  no_selection: "Choose the original organization and website in another tab.",
+  scope_mismatch: "Switch back to the original organization in another tab.",
+  site_mismatch:
+    "Switch back to the original website in another tab, if it is still available.",
+};
+
+const mayLoseText = (refusal: WebStudioRefusal) =>
+  refusal === "no_session" && !isSessionHeld();
+
+function recovery(refusal: WebStudioRefusal, action: "save" | "try") {
+  return mayLoseText(refusal)
+    ? `Copy your text first. ${RECOVERY[refusal]}`
+    : `${RECOVERY[refusal]} Then ${action} again here.`;
+}
+
+function createMessage(refusal: WebStudioRefusal) {
+  const outcome = mayLoseText(refusal)
+    ? MAYBE_CREATED
+    : "You won't get a second one.";
+
+  return `Keep this form open. ${recovery(refusal, "try")} ${outcome}`;
+}
+
+function refusalMessage(refusal: WebStudioRefusal, unsaved: boolean) {
+  return unsaved
+    ? `Your changes are still here. ${recovery(refusal, "save")} Reloading will discard your changes.`
+    : WEB_STUDIO_REFUSAL_MESSAGES[refusal];
+}
+
+function WebStudioStaleNotice({
+  refusal,
+  unsaved,
+}: {
+  refusal: WebStudioRefusal;
+  unsaved: boolean;
+}) {
   return (
     <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
       <Alert role="status" variant="destructive">
         <AlertTitle>{TITLES[refusal]}</AlertTitle>
         <AlertDescription>
-          {WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
+          {refusalMessage(refusal, unsaved)}
           <Button
             className="mt-2"
             size="sm"
             variant="outline"
             onClick={() => reloadWebStudioDocument()}
           >
-            Reload
+            {unsaved ? "Reload without saving" : "Reload"}
           </Button>
         </AlertDescription>
       </Alert>
@@ -59,20 +103,19 @@ function WebStudioStaleNotice({ refusal }: { refusal: WebStudioRefusal }) {
   );
 }
 
-/**
- * Asks the person to reload once a Web Studio REST call is refused (AL-2675,
- * council C2), on any screen, including those where Payload shows no error
- * of its own, such as a bulk action. It opens once per document; "Not now"
- * keeps the page so the person can copy what they typed, and nothing was
- * saved. Reloading takes them to sign-in, the chooser or the organization
- * now chosen, as the proxy decides.
- */
 export function WebStudioRefusalDialog() {
   const refusal = useWebStudioRefusalNotice();
   const stale = useWebStudioStaleRefusal();
+  const unconfirmed = useUnconfirmedCreate();
+
+  const unsaved = useSyncExternalStore(
+    subscribeUnsavedForms,
+    hasUnsavedForm,
+    () => false,
+  );
 
   if (stale !== null) {
-    return <WebStudioStaleNotice refusal={stale} />;
+    return <WebStudioStaleNotice refusal={stale} unsaved={unsaved} />;
   }
 
   if (refusal === null) {
@@ -84,7 +127,7 @@ export function WebStudioRefusalDialog() {
       open
       onOpenChange={(open) => {
         if (!open) {
-          dismissWebStudioRefusal();
+          dismissWebStudioRefusal(unconfirmed);
         }
       }}
     >
@@ -92,14 +135,24 @@ export function WebStudioRefusalDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>{TITLES[refusal]}</AlertDialogTitle>
           <AlertDialogDescription>
-            {WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
+            {unconfirmed
+              ? createMessage(refusal)
+              : refusalMessage(refusal, unsaved)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Not now</AlertDialogCancel>
-          <AlertDialogAction onClick={() => reloadWebStudioDocument()}>
-            Reload
-          </AlertDialogAction>
+          {unconfirmed ? (
+            <AlertDialogCancel>Keep form open</AlertDialogCancel>
+          ) : (
+            <>
+              <AlertDialogCancel>
+                {unsaved ? "Keep form open" : "Not now"}
+              </AlertDialogCancel>
+              <AlertDialogAction onClick={() => reloadWebStudioDocument()}>
+                {unsaved ? "Reload without saving" : "Reload"}
+              </AlertDialogAction>
+            </>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

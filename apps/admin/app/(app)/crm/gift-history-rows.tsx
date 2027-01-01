@@ -150,7 +150,7 @@ function hasPaymentState({
     shared.refundState === "partial_refund" ||
     shared.correctionState !== "none" ||
     Boolean(shared.dispute) ||
-    isAnonymous === true ||
+    isAnonymous !== false ||
     recordedOutsideAsym === true
   );
 }
@@ -181,6 +181,9 @@ function GiftPaymentState({
   return (
     <span id={id} className="flex flex-wrap items-center gap-1">
       {payment}
+      {gift.isAnonymous === undefined ? (
+        <Badge variant="warning">Anonymity unknown</Badge>
+      ) : null}
       {gift.isAnonymous ? (
         <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
       ) : null}

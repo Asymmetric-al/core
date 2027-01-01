@@ -1,4 +1,5 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
+import type { Json } from "@asym/database/types";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -20,7 +21,7 @@ const FUND_B = "22222222-2222-4222-8222-222222222222";
 const WORKER = "33333333-3333-4333-8333-333333333333";
 const ROW = { connected_account_id: "acct_alpha1", way_back_host: null };
 
-type Args = Parameters<GivingConfigRpc>[1];
+type Args = Parameters<GivingConfigRpc>[1] & { p_targets?: Json };
 
 type Answer = Awaited<ReturnType<GivingConfigRpc>>;
 
@@ -39,7 +40,7 @@ function deps(
   answer: (args: Args) => Answer = () => ({ data: [ROW], error: null }),
   over: Partial<GivingConfigDeps> = {},
 ) {
-  const rpc = vi.fn<GivingConfigRpc>(async (_fn, args) => answer(args));
+  const rpc = vi.fn<GivingConfigRpc>(async (...[, args]) => answer(args));
   const built = vi.fn<GivingConfigDeps["rpc"]>(() => rpc);
 
   return {
@@ -109,7 +110,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
         s.deps,
       ),
     ).resolves.toEqual(new Set([FUND_A]));
-    expect(s.rpc.mock.calls.map(([, args]) => args.p_targets)).toEqual([
+    expect(s.rpc.mock.calls.map(([, args]) => targetsOf(args))).toEqual([
       [{ fund_id: FUND_A }, { fund_id: FUND_B }],
       [{ fund_id: FUND_A }],
       [{ fund_id: FUND_B }],
@@ -131,14 +132,16 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     expect(s.rpc).toHaveBeenCalledTimes(13);
     const firstCall = s.rpc.mock.calls[0];
     assert.isDefined(firstCall);
-    expect(firstCall[1].p_targets).toHaveLength(12);
+    expect(targetsOf(firstCall[1])).toHaveLength(12);
   });
 
   it("offers no Give when checkout's read does not answer within the public read deadline, and aborts it", async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];
     const s = deps();
-    s.rpc.mockImplementation((_fn, _args, signal) => {
+    s.rpc.mockImplementation((...call) => {
+      const signal = call[2];
+
       if (signal) {
         signals.push(signal);
       }
@@ -157,7 +160,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
   it("offers no Give, and asks about no target alone, when checkout's read of several targets together does not answer within the public read deadline", async () => {
     vi.useFakeTimers();
     const s = deps();
-    s.rpc.mockImplementation(async (_fn, args) =>
+    s.rpc.mockImplementation(async (...[, args]) =>
       targetsOf(args).length > 1
         ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },
@@ -194,7 +197,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     "offers no Give, and asks about no target alone, when checkout's read of several targets together %s",
     async (_label, joint) => {
       const s = deps();
-      s.rpc.mockImplementation(async (_fn, args) =>
+      s.rpc.mockImplementation(async (...[, args]) =>
         targetsOf(args).length > 1
           ? await joint()
           : { data: [ROW], error: null },
@@ -350,7 +353,7 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
   it("shows nothing, and asks checkout about no fund alone, when checkout's read of the listed funds together does not answer within the public read deadline", async () => {
     vi.useFakeTimers();
     const giving = deps();
-    giving.rpc.mockImplementation(async (_fn, args) =>
+    giving.rpc.mockImplementation(async (...[, args]) =>
       targetsOf(args).length > 1
         ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getTenantShell } from "../../../apps/admin/lib/admin-access";
 import { createWebStudioCallerResolver } from "../../../apps/admin/src/cms/auth/supabase-strategy";
+import { shareWebsiteReadInRender } from "../../../apps/admin/src/cms/website-directory";
 import { requireWebStudioAccess } from "../../../apps/admin/src/cms/web-studio-access";
 import {
   getAuthContext,
@@ -309,12 +310,18 @@ describe("one read of the caller's assignments in one render", () => {
   it("serves a Web Studio screen: its gate, the layout's Payload user and the page's Payload user", async () => {
     const resolveCaller = createWebStudioCallerResolver();
     const callers: unknown[] = [];
+    const websites = vi.fn(async () => [{ id: "one", label: "Site 1" }]);
+    const directory = shareWebsiteReadInRender(websites);
 
     async function PayloadUser({ children }: { children?: ReactNode }) {
       const caller = await resolveCaller({
         headers: await headers(),
         request: null,
       });
+
+      if (caller.kind === "allow") {
+        await directory(caller.assignment);
+      }
 
       callers.push(
         caller.kind === "allow" ? caller.assignment.assignmentId : caller.kind,
@@ -324,7 +331,7 @@ describe("one read of the caller's assignments in one render", () => {
     }
 
     async function Gate({ children }: { children: ReactNode }) {
-      const { scope } = await requireWebStudioAccess("/web-studio");
+      const { scope } = await requireWebStudioAccess("/web-studio", directory);
       callers.push(scope.assignmentId);
 
       return <main>{children}</main>;
@@ -343,6 +350,17 @@ describe("one read of the caller's assignments in one render", () => {
 
     expect(callers).toEqual([ANNA_STAFF, ANNA_STAFF, ANNA_STAFF, ANNA_STAFF]);
     expect(readsOf()).toBe(1);
+    expect(websites).toHaveBeenCalledOnce();
+
+    await render(
+      requestOf(state.anna),
+      <Gate>
+        <PayloadUser />
+      </Gate>,
+    );
+
+    expect(readsOf()).toBe(2);
+    expect(websites).toHaveBeenCalledTimes(2);
   });
 
   it("serves callers that ask at the same moment", async () => {
@@ -496,6 +514,8 @@ describe("what one render never shares", () => {
   it("reads separately for a second session that reaches the same render", async () => {
     const resolveCaller = createWebStudioCallerResolver();
     const callers: unknown[] = [];
+    const websites = vi.fn(async () => []);
+    const directory = shareWebsiteReadInRender(websites);
 
     async function PayloadUser({
       person,
@@ -508,6 +528,12 @@ describe("what one render never shares", () => {
         headers: requestOf(person).headers,
         request: null,
       });
+
+      if (caller.kind === "allow") {
+        await directory(caller.assignment);
+        await directory({ ...caller.assignment });
+        await directory({ ...caller.assignment, revision: "updated" });
+      }
 
       callers.push(
         caller.kind === "allow"
@@ -529,6 +555,7 @@ describe("what one render never shares", () => {
       [ANNA_ID, ANNA_STAFF],
       [BEN_ID, BEN_STAFF],
     ]);
+    expect(websites).toHaveBeenCalledTimes(4);
     expect([readsOf(state.anna), readsOf(state.ben)]).toEqual([1, 1]);
   });
 });

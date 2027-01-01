@@ -3,7 +3,7 @@
 import { useConfig, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { z } from "zod";
 
 import { PagePublicationStateBadge } from "../page-publication-badge";
@@ -13,6 +13,7 @@ import type {
   PagePublicationState,
   PageVisibility,
 } from "@asym/api/cms/publish/page-publication";
+import type { UseQueryResult } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 
 export const PAGE_PUBLICATION_QUERY_KEY = [
@@ -27,6 +28,15 @@ const PAGE_ID =
 
 export type PagePublication = PagePublicationAnswer & {
   status: "loading" | "ready" | "unavailable";
+};
+
+type CheckedPagePublication = PagePublication & Pick<UseQueryResult, "refetch">;
+
+type KnownPublicationEntry = {
+  revision: string | null;
+  state: PagePublicationState;
+  visibility?: PageVisibility;
+  path?: string;
 };
 
 const PAGE_PUBLICATION_STATES = [
@@ -49,17 +59,68 @@ const PAGE_VISIBILITIES = [
 const pagePublicationResponse = z.object({
   states: z.record(z.string(), z.enum(PAGE_PUBLICATION_STATES)),
   visibility: z.record(z.string(), z.enum(PAGE_VISIBILITIES)).catch({}),
+  paths: z.record(z.string(), z.string()).catch({}),
 });
 
-const NOTHING_KNOWN: PagePublicationAnswer = { states: {}, visibility: {} };
+const NOTHING_KNOWN: Omit<PagePublication, "status"> = {
+  states: {},
+  visibility: {},
+  paths: {},
+};
 
 export const PagePublicationContext = createContext<PagePublication | null>(
   null,
 );
 
+function knownEntryKey(api: string, locale: string, id: string): string {
+  return `${api}|${locale}|${id}`;
+}
+
+function mergeKnownPublication(
+  previous: ReadonlyMap<string, KnownPublicationEntry>,
+  api: string,
+  locale: string,
+  pageIds: readonly string[],
+  pageRevisions: readonly (string | null)[],
+  result: Omit<PagePublication, "status">,
+): ReadonlyMap<string, KnownPublicationEntry> {
+  let changed = false;
+  const next = new Map(previous);
+
+  for (const [index, id] of pageIds.entries()) {
+    const revision = pageRevisions[index] ?? null;
+    const key = knownEntryKey(api, locale, id);
+    const state = result.states[id];
+
+    if (!state) {
+      if (next.delete(key)) {
+        changed = true;
+      }
+
+      continue;
+    }
+
+    const visibility = result.visibility[id];
+    const path = result.paths?.[id];
+    const existing = next.get(key);
+
+    if (
+      existing?.revision !== revision ||
+      existing.state !== state ||
+      existing.visibility !== visibility ||
+      existing.path !== path
+    ) {
+      next.set(key, { revision, state, visibility, path });
+      changed = true;
+    }
+  }
+
+  return changed ? next : previous;
+}
+
 export function usePagePublication(
   rows: readonly { id: string; updatedAt: string | null }[],
-): PagePublication {
+): CheckedPagePublication {
   const {
     config: {
       routes: { api },
@@ -67,6 +128,10 @@ export function usePagePublication(
   } = useConfig();
 
   const locale = useLocale()?.code || "en";
+
+  const [known, setKnown] = useState<
+    ReadonlyMap<string, KnownPublicationEntry>
+  >(() => new Map());
 
   const revisions = new Map<string, string | null>();
 
@@ -80,13 +145,15 @@ export function usePagePublication(
     first.localeCompare(second),
   );
 
+  const pageRevisions = pageIds.map((id) => revisions.get(id) ?? null);
+
   const query = useQuery({
     queryKey: [
       ...PAGE_PUBLICATION_QUERY_KEY,
       api,
       locale,
       pageIds,
-      pageIds.map((id) => revisions.get(id)),
+      pageRevisions,
     ],
     enabled: pageIds.length > 0,
     gcTime: 0,
@@ -126,24 +193,70 @@ export function usePagePublication(
         ),
       );
 
-      return {
+      const result = {
         states: Object.fromEntries(
           batches.flatMap((batch) => Object.entries(batch.states)),
         ),
         visibility: Object.fromEntries(
           batches.flatMap((batch) => Object.entries(batch.visibility)),
         ),
+        paths: Object.fromEntries(
+          batches.flatMap((batch) => Object.entries(batch.paths)),
+        ),
       };
+
+      if (!signal.aborted) {
+        setKnown((previous) =>
+          mergeKnownPublication(
+            previous,
+            api,
+            locale,
+            pageIds,
+            pageRevisions,
+            result,
+          ),
+        );
+      }
+
+      return result;
     },
   });
 
+  const { refetch } = query;
+
   if (query.isError) {
-    return { status: "unavailable", ...NOTHING_KNOWN };
+    return { status: "unavailable", ...NOTHING_KNOWN, refetch };
   }
 
-  return query.data && !query.isFetching
-    ? { status: "ready", ...query.data }
-    : { status: pageIds.length > 0 ? "loading" : "ready", ...NOTHING_KNOWN };
+  if (query.data && !query.isFetching) {
+    return { status: "ready", ...query.data, refetch };
+  }
+
+  if (pageIds.length === 0) {
+    return { status: "ready", ...NOTHING_KNOWN, refetch };
+  }
+
+  const states: Record<string, PagePublicationState> = {};
+  const visibility: Record<string, PageVisibility> = {};
+  const paths: Record<string, string> = {};
+
+  for (const id of pageIds) {
+    const entry = known.get(knownEntryKey(api, locale, id));
+
+    if (entry && entry.revision === (revisions.get(id) ?? null)) {
+      states[id] = entry.state;
+
+      if (entry.visibility) {
+        visibility[id] = entry.visibility;
+      }
+
+      if (entry.path) {
+        paths[id] = entry.path;
+      }
+    }
+  }
+
+  return { status: "loading", states, visibility, paths, refetch };
 }
 
 export function PagePublicationProvider({
@@ -162,15 +275,20 @@ export function PagePublicationProvider({
 export function PagePublicationBadge({ id }: { id: string }) {
   const publication = useContext(PagePublicationContext);
 
-  if (!publication || publication.status === "loading") {
+  if (!publication) {
     return null;
   }
 
   const page = id.toLowerCase();
+  const state = publication.states[page];
+
+  if (publication.status === "loading" && state === undefined) {
+    return null;
+  }
 
   return (
     <PagePublicationStateBadge
-      state={publication.states[page]}
+      state={state}
       visibility={publication.visibility[page]}
     />
   );

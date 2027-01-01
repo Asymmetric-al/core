@@ -1,3 +1,5 @@
+import { newPublicForm } from "@asym/lib/cms/public-form";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type {
   APIResponse,
@@ -23,6 +25,9 @@ import {
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
 import {
   addExpiredStubSession,
+  chooseNamedOrganization,
+  chooseSecondWebsite,
+  chooseWebsite,
   chooseOrganization,
   createDraftPage,
   deleteDocument,
@@ -41,6 +46,12 @@ import {
   webStudioScope,
   writeHeaders,
 } from "./helpers/web-studio";
+import {
+  DB_LIMITS,
+  firstPageVersion,
+  preferencesContaining,
+  storedNavigation,
+} from "./helpers/web-studio-records";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
@@ -89,19 +100,6 @@ const docsWithIdSchema = z.object({
 const docsCountSchema = z.object({ docs: z.array(z.unknown()) });
 const messageBodySchema = z.object({ message: z.string().optional() });
 
-const preferencesResponseSchema = z.object({
-  docs: z
-    .array(
-      z.object({
-        key: z.unknown().optional(),
-        value: z.unknown().optional(),
-      }),
-    )
-    .optional(),
-  hasNextPage: z.unknown().optional(),
-});
-
-const labelDocSchema = z.object({ label: z.string() });
 const titleDocSchema = z.object({ title: z.string() });
 
 const meResponseSchema = z.object({
@@ -147,12 +145,6 @@ const rowIn = (tenant: string) => {
   }
 
   return membership.id;
-};
-
-const DB_LIMITS = {
-  connectionTimeoutMillis: 10_000,
-  statement_timeout: 30_000,
-  query_timeout: 30_000,
 };
 
 const CLOSE_LIMIT = { timeout: 10_000 };
@@ -310,14 +302,14 @@ function recordBrowserDialogs(page: Page) {
  * failure here is reported, never thrown over the case's own error.
  */
 async function deleteDocumentsInDb(
-  collection: "pages" | "navigation",
+  collection: "pages" | "navigation" | "forms",
   ids: string[],
 ) {
   if (ids.length === 0) {
     return;
   }
 
-  const table = collection === "pages" ? "cms.pages" : "cms.navigation";
+  const table = `cms.${collection}`;
 
   const client = new Client({
     connectionString: process.env.DATABASE_URL,
@@ -344,7 +336,7 @@ async function deleteDocumentsInDb(
 
 async function cleanUp(
   page: Page,
-  collection: "pages" | "navigation",
+  collection: "pages" | "navigation" | "forms",
   ...ids: string[]
 ) {
   if (!signsInThroughStub) {
@@ -592,19 +584,10 @@ async function pinOpenDocument(page: Page) {
   await expect(pin).toHaveAttribute("aria-pressed", "true");
 }
 
-async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
-  const response = await page.request.get(
-    `${base}/web-studio/api/payload-preferences?limit=100&depth=0`,
-    { headers: NO_IDLE_CONNECTION },
-  );
+async function expectNoStoredTitle(stamp: string, where: string) {
+  const matches = await preferencesContaining(stamp);
 
-  expect.soft(response.status(), `${where}: status`).toBe(200);
-
-  const body = preferencesResponseSchema.parse(await response.json());
-
-  expect.soft(body.hasNextPage, `${where}: a further page`).toBe(false);
-
-  const holding = (body.docs ?? []).flatMap((row) => {
+  const holding = matches.flatMap((row) => {
     const value = JSON.stringify(row.value) ?? "";
 
     return [`Alpha ${stamp}`, `Bravo ${stamp}`].flatMap((title) =>
@@ -1280,6 +1263,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
     expect(await webStudioScope(page)).toEqual({
       tenant: DEMO,
       assignment: rowIn(DEMO),
+      website: await siteOf(page, base),
     });
     const demoPage = await createDraftPage(page, base, `Alpha ${stamp}`);
     created.push([DEMO, "pages", demoPage]);
@@ -1291,6 +1275,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
     expect(await webStudioScope(page)).toEqual({
       tenant: SECOND,
       assignment: rowIn(SECOND),
+      website: await siteOf(page, base),
     });
     const secondPage = await createDraftPage(page, base, `Bravo ${stamp}`);
     created.push([SECOND, "pages", secondPage]);
@@ -1317,7 +1302,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
           )
         ).status(),
       ).toBe(404);
-      await expectNoStoredTitle(page, stamp, where("stored preferences"));
+      await expectNoStoredTitle(stamp, where("stored preferences"));
 
       const titleField = page.getByRole("textbox", { name: /^Title/ }).first();
       await received.goto(`${base}/web-studio/collections/pages/${ownPage}`);
@@ -1463,11 +1448,14 @@ test("@cms a Web Studio REST call with no session gets JSON 401 that names the r
         headers: NO_IDLE_CONNECTION,
       }),
     () =>
-      page.request.patch(`${base}/web-studio/api/pages/1`, {
-        maxRedirects: 0,
-        headers: { ...headers, ...NO_IDLE_CONNECTION },
-        data: { title: "x" },
-      }),
+      page.request.patch(
+        `${base}/web-studio/api/pages/00000000-0000-4000-8000-000000000001`,
+        {
+          maxRedirects: 0,
+          headers: { ...headers, ...NO_IDLE_CONNECTION },
+          data: { title: "x" },
+        },
+      ),
   ]) {
     const response = await call();
     expect(response.status()).toBe(401);
@@ -1636,7 +1624,9 @@ test("@cms Save in a page opened for one organization, after another tab switche
     expect(save.status()).toBe(409);
     expect(save.headers()["x-asym-web-studio-refusal"]).toBe("scope_mismatch");
     await expect(staleNotice(page)).toBeVisible();
-    await expect(staleNotice(page)).toContainText(STALE_MESSAGE);
+    await expect(staleNotice(page)).toContainText(
+      "Switch back to the original organization in another tab.",
+    );
     await expect(page.getByRole("alertdialog")).toHaveCount(1);
 
     // A create from the same document is refused the same way.
@@ -1682,12 +1672,19 @@ test("@cms Save in a page opened for one organization, after another tab switche
 
         const body: unknown = await response.json();
 
-        return { status: response.status, body };
+        return {
+          status: response.status,
+          refusal: response.headers.get("x-asym-web-studio-refusal"),
+          body,
+        };
       },
       { s: stamp, site: await siteOf(other, base) },
     );
 
-    expect(fromTemplate.status).toBe(409);
+    expect(fromTemplate).toMatchObject({
+      status: 409,
+      refusal: "scope_mismatch",
+    });
     expect(messageBodySchema.parse(fromTemplate.body).message).toBe(
       STALE_MESSAGE,
     );
@@ -1704,7 +1701,9 @@ test("@cms Save in a page opened for one organization, after another tab switche
     // Reload, from the notice, opens the organization the cookie now selects.
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await markDocument(page);
-    await staleNotice(page).getByRole("button", { name: "Reload" }).click();
+    await staleNotice(page)
+      .getByRole("button", { name: "Reload without saving" })
+      .click();
     await expect.poll(() => sameDocument(page)).toBe(false);
     await expect
       .poll(async () => (await webStudioScope(page)).tenant)
@@ -1827,7 +1826,7 @@ test("@cms a preferences write from a tab opened for one organization, after ano
 
     const deleteResult = await page.evaluate(async (prefKey) => {
       const response = await fetch(
-        `/web-studio/api/payload-preferences/${prefKey}`,
+        `/web-studio/api/payload-preferences?where[key][equals]=${encodeURIComponent(prefKey)}`,
         {
           method: "DELETE",
         },
@@ -1870,7 +1869,7 @@ test("@cms a preferences write from a tab opened for one organization, after ano
 
     const activeDelete = await other.evaluate(async (prefKey) => {
       const response = await fetch(
-        `/web-studio/api/payload-preferences/${prefKey}`,
+        `/web-studio/api/payload-preferences?where[key][equals]=${encodeURIComponent(prefKey)}`,
         {
           method: "DELETE",
         },
@@ -2026,7 +2025,7 @@ async function createMenu(page: Page, label: string) {
       }
     };
 
-    return { id, locks, remove };
+    return { id, locks, place, remove };
   } catch (error) {
     await place?.end();
     throw error;
@@ -2119,6 +2118,427 @@ async function typeUnsaved(
   await expect.poll(locks).toBe(1);
 }
 
+async function requestWebsiteSwitch(page: Page) {
+  await page.getByRole("button", { name: /account menu/ }).press("Enter");
+  await page.getByRole("menuitem", { name: "Switch website" }).press("Enter");
+}
+
+async function inspectWebsiteChoice(page: Page, element: "header" | "main") {
+  const region =
+    element === "header" ? "[data-web-studio-shell] > header" : "main";
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 940 });
+    const surface = page.locator(region);
+    await expect(surface).toContainText(organizationLabel(SECOND));
+    await expect(surface).toContainText(
+      /Site 1|harbor-light-mission\.localhost/,
+    );
+    await expect
+      .poll(() =>
+        surface.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      )
+      .toBe(true);
+
+    const audit = await new AxeBuilder({ page })
+      .include(region)
+      .withTags(["wcag2a", "wcag2aa"])
+      .analyze();
+
+    expect(
+      audit.violations.filter(
+        ({ impact }) => impact === "critical" || impact === "serious",
+      ),
+    ).toEqual([]);
+
+    await page.screenshot({
+      path: test.info().outputPath(`website-${element}-${width}.png`),
+    });
+  }
+}
+
+async function cleanWebsiteDocument(
+  page: Page,
+  collection: "pages" | "navigation",
+  id: string | undefined,
+  secondWebsite = false,
+) {
+  if (!id) {
+    return;
+  }
+
+  if (!signsInThroughStub) {
+    await cleanUp(page, collection, id);
+
+    return;
+  }
+
+  const tab = await page.context().newPage();
+
+  try {
+    await switchOrganization(tab, base, SECOND);
+
+    if (secondWebsite) {
+      await chooseSecondWebsite(tab, base);
+    }
+
+    await deleteDocument(tab, base, collection, id);
+  } finally {
+    await closeLoaded(tab, "tab");
+  }
+}
+
+test("@cms Switch website keeps unsaved menu text on Stay, then discards it on Leave and opens the linked menu only on request", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, SECOND);
+  const first = await siteOf(page, base);
+  const name = `Menu ${Date.now()}`;
+  const { id, place } = await createMenu(page, name);
+  const url = `${base}/web-studio/collections/navigation/${id}`;
+  const dialogs = recordBrowserDialogs(page);
+
+  try {
+    await openStarted(page, url);
+    const label = page.getByRole("textbox", { name: /^Label/ }).first();
+    await expect(label).toHaveValue(name);
+    await inspectWebsiteChoice(page, "header");
+    await markDocument(page);
+    await label.fill(`Unsaved ${name}`);
+    await requestWebsiteSwitch(page);
+
+    const question = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "Leave without saving" }),
+    });
+
+    await question
+      .getByRole("button", { name: "Stay on this page" })
+      .press("Enter");
+    await expect(label).toHaveValue(`Unsaved ${name}`);
+    expect(await sameDocument(page)).toBe(true);
+    expect(await siteOf(page, base)).toBe(first);
+    await requestWebsiteSwitch(page);
+    await question.getByRole("button", { name: "Leave anyway" }).press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "Choose a website" }),
+    ).toBeVisible();
+    expect(await sameDocument(page)).toBe(false);
+    expect(dialogs).toEqual([]);
+    await inspectWebsiteChoice(page, "main");
+    await page
+      .getByRole("button", { name: "Open Site 2", exact: true })
+      .press("Enter");
+    await expect(page).toHaveURL(`${base}/web-studio`);
+    const second = await siteOf(page, base);
+    expect(second).not.toBe(first);
+    await page.goto(url);
+    await expect(
+      page.getByRole("heading", {
+        name: /This menu belongs to another website/,
+      }),
+    ).toBeVisible();
+    await expect(label).toHaveCount(0);
+    expect(await siteOf(page, base)).toBe(second);
+    await page.getByRole("button", { name: "Switch to it" }).press("Enter");
+    await expect(page).toHaveURL(url);
+    await expect(label).toHaveValue(name);
+    expect(await siteOf(page, base)).toBe(first);
+    await label.fill(`Saved ${name}`);
+
+    const saved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          `/web-studio/api/navigation/${id}` &&
+        response.request().method() === "PATCH",
+    );
+
+    await page
+      .getByRole("button", { name: "Save", exact: true })
+      .press("Enter");
+    expect((await saved).ok()).toBe(true);
+    await requestWebsiteSwitch(page);
+    await chooseNamedOrganization(page, "Site 2");
+    await page.goto(url);
+    await page.getByRole("button", { name: "Switch to it" }).click();
+    await expect(label).toHaveValue(`Saved ${name}`);
+    expect(dialogs).toEqual([]);
+  } finally {
+    await cleanWebsiteDocument(page, "navigation", id);
+    await place?.end();
+  }
+});
+
+async function verifyWebsiteDeletion(
+  page: Page,
+  row: Locator,
+  id: string,
+  title: string,
+  response: PlaywrightResponse,
+) {
+  if (signsInThroughStub) {
+    expect(response.status()).toBe(200);
+    await expect(row).toHaveCount(0);
+    expect(await restTitles(page, base, "pages", title)).toEqual([]);
+
+    return;
+  }
+
+  expect(response.status()).toBe(400);
+  await expect(
+    page.getByText("Unable to delete 1 out of 1 Page."),
+  ).toBeVisible();
+
+  const single = await deleteDocument(page, base, "pages", id);
+
+  expect(single.status()).toBe(403);
+  await expect(row).toHaveCount(1);
+  expect(await restTitles(page, base, "pages", title)).toEqual([title]);
+}
+
+test("@cms Switch website keeps same-named pages separate in a filtered list, bulk deletion and a private preview", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, SECOND);
+  const first = await siteOf(page, base);
+  const title = `Separate ${Date.now()}`;
+  const id = await createDraftPage(page, base, title);
+  const preview = `${base}/web-studio/preview/pages/${id}`;
+  let duplicate: string | undefined;
+
+  try {
+    await chooseSecondWebsite(page, base);
+    const second = await siteOf(page, base);
+    expect(second).not.toBe(first);
+    duplicate = await createDraftPage(page, base, title);
+    expect(duplicate).not.toBe(id);
+    await openStarted(
+      page,
+      `${base}/web-studio/collections/pages?search=${encodeURIComponent(title)}`,
+    );
+    const row = page.getByRole("checkbox", { name: `Select ${title}` });
+    await expect(row).toHaveCount(1);
+    await expect(
+      page.getByRole("link", { name: title, exact: true }).first(),
+    ).toHaveAttribute("href", new RegExp(`/pages/${duplicate}$`));
+    await row.check();
+    await page
+      .locator("[data-web-studio-bulk-delete]")
+      .getByRole("button", { name: "Delete" })
+      .click();
+
+    const deleted = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/web-studio/api/pages" &&
+        ["DELETE", "PATCH"].includes(response.request().method()),
+    );
+
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await verifyWebsiteDeletion(page, row, duplicate, title, await deleted);
+    await page.goto(preview);
+    await expect(
+      page.getByRole("heading", {
+        name: /This page belongs to another website/,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+    expect(await siteOf(page, base)).toBe(second);
+    await page.getByRole("button", { name: "Switch to it" }).press("Enter");
+    await expect(page).toHaveURL(preview);
+    await expect(
+      page.getByRole("heading", { name: title, exact: true }),
+    ).toBeVisible();
+    expect(await siteOf(page, base)).toBe(first);
+    expect(await restTitles(page, base, "pages", title)).toEqual([title]);
+  } finally {
+    await cleanWebsiteDocument(page, "pages", id);
+
+    await cleanWebsiteDocument(page, "pages", duplicate, true);
+  }
+});
+
+test("@cms Switch website in a second tab refuses a pending page save, then lets the editor save after switching back", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, SECOND);
+  const stamp = `ws-site-${Date.now()}`;
+  const title = `Original ${stamp}`;
+  const id = await createDraftPage(page, base, title);
+  const other = await page.context().newPage();
+
+  try {
+    await openStarted(page, `${base}/web-studio/collections/pages/${id}`);
+    const field = page.getByRole("textbox", { name: /^Title/ }).first();
+    await expect(field).toHaveValue(title);
+    const first = await webStudioScope(page);
+    const allowSaveRetry = await holdOwnCalls(page);
+    const autosaves = refusedAutosaves(page, "pages", id);
+    const edited = `Changed ${stamp}`;
+    await field.fill(edited);
+    await expect
+      .poll(() =>
+        autosaves.some((request) => request.postData()?.includes(edited)),
+      )
+      .toBe(true);
+    await chooseSecondWebsite(other, base);
+    const second = await webStudioScope(other);
+    expect(second.tenant).toBe(first.tenant);
+    expect(second.assignment).toBe(first.assignment);
+    expect(z.guid().parse(second.website)).not.toBe(
+      z.guid().parse(first.website),
+    );
+
+    const saving = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/web-studio/api/pages/${id}` &&
+        response.request().method() === "PATCH",
+    );
+
+    allowSaveRetry();
+    await page.getByRole("button", { name: /^Save Draft$/i }).click();
+    const saved = await saving;
+    expect(saved.status()).toBe(409);
+    expect(saved.headers()["x-asym-web-studio-refusal"]).toBe("site_mismatch");
+    expect(saved.request().headers()["x-asym-web-studio-site"]).toBe(
+      first.website,
+    );
+
+    const notice = page.getByRole("alertdialog", {
+      name: "This page is for a website that isn't open now",
+    });
+
+    await expect(notice).toContainText("Your changes are still here");
+    await expect(
+      notice.getByRole("button", { name: "Reload without saving" }),
+    ).toBeVisible();
+    await expect(page.locator('input[name="title"]')).toHaveValue(edited);
+    expect(await restTitles(other, base, "pages", stamp)).toEqual([]);
+    await notice.getByRole("button", { name: "Keep form open" }).click();
+
+    const warning = page
+      .getByRole("status")
+      .filter({ hasText: "original website in another tab" });
+
+    await expect(warning).toContainText("Then save again here");
+    await chooseWebsite(other, base, /Site 1|harbor-light-mission\.localhost/);
+    expect((await webStudioScope(other)).website).toBe(first.website);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await expect(field).toHaveValue(edited);
+
+    const retry = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/web-studio/api/pages/${id}` &&
+        response.request().method() === "PATCH" &&
+        new URL(response.url()).searchParams.get("autosave") !== "true",
+    );
+
+    await page.getByRole("button", { name: /^Save Draft$/i }).click();
+    expect((await retry).status()).toBe(200);
+    await expect(warning).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Reload/ })).toHaveCount(0);
+    expect(await webStudioScope(page)).toEqual(first);
+    expect(await restTitles(page, base, "pages", stamp)).toEqual([edited]);
+  } finally {
+    await closeLoaded(other, "other website");
+    await cleanWebsiteDocument(page, "pages", id);
+  }
+});
+
+async function renameSelected(
+  page: Page,
+  collection: "navigation" | "forms",
+  name: string,
+) {
+  const field = collection === "forms" ? "Form title" : "Label";
+  await page
+    .locator("[data-web-studio-bulk-actions]")
+    .getByRole("button", { name: "Edit", exact: true })
+    .click();
+  await page.getByRole("combobox", { name: /fields to edit/i }).click();
+  await page.getByRole("option", { name: field, exact: true }).click();
+  const edit = page.locator(".edit-many__form");
+  await edit.getByRole("textbox", { name: new RegExp(`^${field}`) }).fill(name);
+
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      response.url().startsWith(`${base}/web-studio/api/${collection}?`),
+  );
+
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+
+  return await saved;
+}
+
+test("@cms the list renames a selected menu without updating the other menu", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const tag = `menu-list-${Date.now()}`;
+  const { remove } = await createMenu(page, `First ${tag}`);
+  const other = page.getByRole("checkbox", { name: "Select Main Navigation" });
+
+  try {
+    await page.goto(`${base}/web-studio/collections/navigation`);
+    await expect(other).toHaveCount(1);
+    await page.getByRole("checkbox", { name: `Select First ${tag}` }).check();
+    const result = await renameSelected(page, "navigation", `Changed ${tag}`);
+    expect(result.status()).toBe(200);
+    await expect(
+      page.getByRole("checkbox", { name: `Select Changed ${tag}` }),
+    ).toHaveCount(1);
+    await expect(other).toHaveCount(1);
+  } finally {
+    await remove();
+  }
+});
+
+test("@cms the list renames two selected forms without updating the third", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const tag = `form-list-${Date.now()}`;
+  const site = await siteOf(page, base, NO_IDLE_CONNECTION);
+  const ids: string[] = [];
+
+  try {
+    for (const title of [`First ${tag}`, `Second ${tag}`, `Third ${tag}`]) {
+      const created = await page.request.post(`${base}/web-studio/api/forms`, {
+        headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
+        data: { title, site, definition: newPublicForm("general_inquiry") },
+      });
+
+      expect(created.status()).toBe(201);
+      ids.push(String(createdDocSchema.parse(await created.json()).doc.id));
+    }
+
+    await page.goto(
+      `${base}/web-studio/collections/forms?where[title][like]=${tag}`,
+    );
+
+    for (const name of ["First", "Second"]) {
+      await page
+        .getByRole("checkbox", { name: `Select ${name} ${tag}` })
+        .check();
+    }
+
+    const result = await renameSelected(page, "forms", `Changed ${tag}`);
+    expect(result.status()).toBe(200);
+    await expect(
+      page.getByRole("checkbox", { name: `Select Changed ${tag}` }),
+    ).toHaveCount(2);
+    await expect(
+      page.getByRole("checkbox", { name: `Select Third ${tag}` }),
+    ).toBeVisible();
+  } finally {
+    await cleanUp(page, "forms", ...ids);
+  }
+});
+
 test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
   page,
   browser,
@@ -2181,13 +2601,7 @@ test("@cms two editors of one organization on a document with no versions: the s
       },
     });
 
-    const stored = labelDocSchema.parse(
-      await (
-        await page.request.get(`${base}/web-studio/api/navigation/${id}`, {
-          headers: NO_IDLE_CONNECTION,
-        })
-      ).json(),
-    );
+    const stored = await storedNavigation(id);
 
     expect(stored.label).toBe(`Lock ${stamp}`);
 
@@ -2495,12 +2909,10 @@ test("@cms signing in with a Web Studio page next renders that page once, as one
   await signInFromLoginPage(page);
 
   await page.waitForURL((url) => url.pathname === target);
-  // The native shell, or Web Studio's own sign-in view for a stub person
-  // with no Payload account (as admin-tenant-address.spec.ts notes).
   await expect(
     page
       .getByTestId("web-studio-native-shell")
-      .or(page.getByText("Web Studio", { exact: true }))
+      .or(page.getByText("ask your administrator to check your access"))
       .first(),
   ).toBeVisible();
 
@@ -2894,19 +3306,6 @@ async function openLayoutClipboard(page: Page) {
   ).toBeVisible();
 }
 
-async function versionsOf(page: Page, id: string) {
-  const body = docsWithIdSchema.parse(
-    await (
-      await page.request.get(
-        `${base}/web-studio/api/pages/versions?depth=0&limit=10&sort=createdAt&where[parent][equals]=${id}`,
-        { headers: NO_IDLE_CONNECTION },
-      )
-    ).json(),
-  );
-
-  return body.docs.map((doc) => String(doc.id));
-}
-
 async function lockCount(page: Page, id: string) {
   const body = docsCountSchema.parse(
     await (
@@ -3110,16 +3509,14 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       expect(patched.status()).toBe(200);
     }
 
-    const version = requireDefined(
-      (await versionsOf(page, id))[0],
-      "page version",
-    );
+    const version = await firstPageVersion(id);
 
     const autosave = autosaveOf("pages", id);
     await page.route(autosave, (route) => route.abort());
     await page.goto(`${base}/web-studio/collections/pages/${id}`);
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
     await expect(title).toHaveValue(`Third ${stamp}`);
+
     await title.fill(`Holder ${stamp}`);
     await expect.poll(() => lockCount(page, id)).toBe(1);
     await expect(page.getByText("Locked", { exact: true })).toHaveCount(0);
@@ -3155,7 +3552,7 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       ).json(),
     );
 
-    expect(stored.title).not.toBe(`Restore ${stamp}`);
+    expect(stored.title).toBe(`Third ${stamp}`);
 
     await page.unroute(autosave);
     expect(await restoreFrom(page, version)).toBe(200);

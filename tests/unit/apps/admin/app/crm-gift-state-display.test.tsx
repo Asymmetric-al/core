@@ -29,6 +29,7 @@ function gift({
   amount?: number;
 } & Pick<
   Partial<BuildCrmGiftHistoryRowInput>,
+  | "askedForAnonymity"
   | "corrections"
   | "dispute"
   | "isPostedLineBasedGift"
@@ -166,6 +167,26 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     expect(row.getByText("Ready to post")).toBeTruthy();
     expect(row.getByText("Dec 22, 2026")).toBeTruthy();
     expect(row.queryByText("No gift date yet")).toBeNull();
+  });
+
+  it("marks missing anonymity evidence on linked and imported gifts", () => {
+    const linked = gift({ staged: POSTED, isPostedLineBasedGift: true });
+    const imported = importedGift("none");
+
+    expect(linked.isAnonymous).toBeUndefined();
+    expect(imported.isAnonymous).toBeUndefined();
+    expect(rowOf(linked).getByText("Anonymity unknown")).toBeTruthy();
+  });
+
+  it("distinguishes a known public gift from an old reply missing the flag", () => {
+    const posted = gift({
+      staged: POSTED,
+      isPostedLineBasedGift: true,
+      askedForAnonymity: false,
+    });
+
+    expect(posted.isAnonymous).toBe(false);
+    expect(rowOf(posted).queryByText("Anonymity unknown")).toBeNull();
   });
 
   it("shows the anonymity request beside the amount and describes it when opening the gift", () => {

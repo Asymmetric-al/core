@@ -57,9 +57,9 @@ const partner = (over: Partial<Donor>): Donor => ({
   initials: "PO",
   type: "Person",
   status: "Active",
-  total_given: 100,
+  total_given: null,
   last_gift_date: LAST_GIFT,
-  last_gift_amount: 100,
+  last_gift_amount: null,
   frequency: "One-time",
   email: "partner@example.test",
   phone: "",
@@ -72,6 +72,9 @@ const partner = (over: Partial<Donor>): Donor => ({
   activities: [],
   recurring_donations: [],
   has_active_pledge: false,
+  is_anonymous: false,
+  own_partner: true,
+  can_edit: true,
   ...over,
 });
 

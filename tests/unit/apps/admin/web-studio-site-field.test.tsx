@@ -70,7 +70,7 @@ function renderField(value: string | undefined, answer: () => Response) {
       <StudioSiteField
         field={{
           name: "site",
-          label: "Site",
+          label: "Website",
           relationTo: "site-presentations",
           required: true,
         }}
@@ -133,7 +133,7 @@ describe("the Site of a page or menu in its document form", () => {
       ),
     );
 
-    const select = await screen.findByRole("combobox", { name: /^Site/ });
+    const select = await screen.findByRole("combobox", { name: /^Website/ });
     expect(view.container.textContent).toContain("give.example.org");
     expect(view.container.textContent).not.toContain(SITE);
     fireEvent.keyDown(select, { key: "ArrowDown", keyCode: 40 });
@@ -149,7 +149,7 @@ describe("the Site of a page or menu in its document form", () => {
   it("offers the only Site when the document has none yet", async () => {
     renderField(undefined, sites({ id: SITE, label: "Site 1" }));
     await expect(
-      screen.findByRole("combobox", { name: /^Site/ }),
+      screen.findByRole("combobox", { name: /^Website/ }),
     ).resolves.toBeTruthy();
   });
 
@@ -159,7 +159,7 @@ describe("the Site of a page or menu in its document form", () => {
     );
 
     await expect(
-      screen.findByText("Sites didn't load. Reload the page to try again."),
+      screen.findByText("Websites didn't load. Reload the page to try again."),
     ).resolves.toBeTruthy();
     expect(view.container.textContent).not.toContain(SITE);
   });
@@ -169,7 +169,7 @@ describe("the Site of a page or menu in its document form", () => {
 
     await expect(
       screen.findByText(
-        "This organization has no Site in Web Studio yet, so this cannot be saved.",
+        "This organization has no website in Web Studio yet, so this cannot be saved.",
       ),
     ).resolves.toBeTruthy();
   });
@@ -180,7 +180,7 @@ describe("the Site of a page or menu in its document form", () => {
       sites({ id: SITE, label: "Site 1" }),
     );
 
-    await screen.findByRole("combobox", { name: /^Site/ });
+    await screen.findByRole("combobox", { name: /^Website/ });
     expect(view.container.textContent).not.toContain(OTHER_SITE);
   });
 });

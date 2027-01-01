@@ -1,3 +1,5 @@
+import { providerAddressOf } from "@asym/auth/login-mailbox";
+import type { ProviderAddress } from "@asym/auth/login-mailbox";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { z } from "zod";
 
@@ -9,7 +11,7 @@ export type ProviderTokenKind = (typeof TOKEN_KINDS)[number];
 
 export interface ProviderToken {
   userId: string;
-  email: string;
+  email: ProviderAddress;
   tokenHash: string;
   verificationType: ProviderTokenKind;
 }
@@ -144,13 +146,15 @@ export async function generateProviderToken(
   const tokenHash =
     link.data.hashed_token ?? link.data.properties?.hashed_token ?? null;
 
-  if (!tokenHash) {
+  const address = providerAddressOf(link.data);
+
+  if (!tokenHash || !address) {
     return "unavailable";
   }
 
   return {
     userId: link.data.id,
-    email: link.data.email,
+    email: address,
     tokenHash,
     verificationType:
       link.data.verification_type ??
@@ -353,14 +357,14 @@ export async function loginAwaitsConfirmation(
 
 export async function confirmedLoginAddress(
   userId: string,
-): Promise<{ email: string | null } | "unavailable"> {
+): Promise<{ email: ProviderAddress | null } | "unavailable"> {
   const login = await readLogin(userId);
 
   if (login === "unavailable") {
     return login;
   }
 
-  return { email: login.email_confirmed_at ? (login.email ?? null) : null };
+  return { email: login.email_confirmed_at ? providerAddressOf(login) : null };
 }
 
 export function visitorForwardingFetch(

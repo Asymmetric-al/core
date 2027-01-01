@@ -119,7 +119,7 @@ async function proveByCode(
     const attempt = await proveMailbox({
       tenantId,
       selector: selectorOf(ask, asked.secret),
-      proof: { codeDigest: codeDigest(asked.secret, code) },
+      proof: { kind: "code", digest: codeDigest(asked.secret, code) },
     });
 
     if (attempt.status !== "refused" && attempt.status !== "ended") {

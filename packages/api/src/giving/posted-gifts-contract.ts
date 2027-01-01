@@ -31,13 +31,15 @@ const dueSchema = z
   .array(z.object({ legal_entity_id: z.guid() }))
   .max(ENTITIES_PER_RUN);
 
+const checkedSchema = z.object({
+  recorded: z.boolean(),
+  gifts: z.number().int().min(0),
+  faults: z.array(z.string().regex(RULE_NAME)),
+});
+
 const answerSchema = z.discriminatedUnion("outcome", [
-  z.object({
-    outcome: z.enum(["ready", "fault_found", "withdrawn"]),
-    recorded: z.boolean(),
-    gifts: z.number().int().min(0),
-    faults: z.array(z.string().regex(RULE_NAME)),
-  }),
+  checkedSchema.extend({ outcome: z.literal("ready"), faults: z.tuple([]) }),
+  checkedSchema.extend({ outcome: z.enum(["fault_found", "withdrawn"]) }),
   z.object({ outcome: z.literal("unknown_anchor") }),
 ]);
 

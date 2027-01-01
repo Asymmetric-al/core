@@ -3,6 +3,7 @@ import { appBasePath } from "@asym/database/app-base-path";
 import { generateProviderToken } from "./auth-links";
 import { claimAfterLink } from "./claim-after-link";
 import { landingKey, passwordLandingProducer } from "./doorway-password";
+import { landingToken } from "./landing-token";
 import { readOrganizationName } from "./organization-name";
 import { endEntryGift, entryGiftCheckout } from "./website-hand-off";
 import { linkNamesGivingHistory } from "../identity/protected-links";
@@ -44,12 +45,12 @@ export const registrationProducer = passwordLandingProducer({
   replaceEarlierPassword: true,
   async tokenOf(credential, visitor, replacedFor) {
     if (!replacedFor) {
-      return credential;
+      return { status: "ready", tokenHash: credential };
     }
 
-    const token = await generateProviderToken("signup", replacedFor, visitor);
-
-    return token === "unavailable" ? token : (token?.tokenHash ?? null);
+    return landingToken(
+      await generateProviderToken("signup", replacedFor, visitor),
+    );
   },
   async afterSave(context, client, person) {
     const claimed = await claimAfterLink(

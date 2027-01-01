@@ -14,15 +14,9 @@ import { installWebStudioLeaveGuard } from "../../../cms/web-studio-document-loa
 
 import type { ReactNode } from "react";
 
-export interface WebStudioOrganization {
-  name: string;
-  canSwitch: boolean;
-  /**
-   * The selected organization's home in Mission Control, under its tenant
-   * address (council on the joined release, JC3).
-   */
-  missionControlHref: string;
-}
+import type { WebStudioOrganization } from "../../../cms/web-studio-access";
+
+export type { WebStudioOrganization } from "../../../cms/web-studio-access";
 
 const WebStudioOrganizationContext =
   createContext<WebStudioOrganization | null>(null);
@@ -67,6 +61,7 @@ export function WebStudioDocument({
           hidden
           data-web-studio-scope={scope.tenantId}
           data-web-studio-assignment={scope.assignmentId}
+          data-web-studio-site={scope.webStudioSiteId}
           data-web-studio-generation={scope.generation}
         />
         <WebStudioLeaveQuestion>

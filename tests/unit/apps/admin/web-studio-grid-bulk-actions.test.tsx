@@ -25,6 +25,7 @@ import {
   RootProviders,
   RouterAdapterContext,
   SelectionProvider,
+  toast,
   useSelection,
 } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
@@ -117,10 +118,22 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
         totalCount: number;
       };
     },
+    filtered = false,
   ) {
     const { ids, errors, totalCount, deletedCount } = result.pages;
 
-    const deleteURL = "/api/pages?limit=0&where[and][0][id][in][0]=101";
+    const deleteURL = filtered
+      ? "/api/pages?limit=0&where[and][0][id][in][0]=101&where[and][1][title][equals]=News&where[and][2][slug][equals]=today"
+      : "/api/pages?limit=0&where[and][0][id][in][0]=101";
+
+    const query = filtered
+      ? {
+          where: {
+            and: [{ title: { equals: "News" } }],
+            or: [{ slug: { equals: "today" } }],
+          },
+        }
+      : {};
 
     const transport = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/users/me" && (init?.method ?? "GET") === "GET") {
@@ -180,7 +193,12 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
           RouterAdapter={Router}
           serverFunction={unexpected}
         >
-          <ListQueryProvider query={{}} data={undefined} collectionSlug="pages">
+          <ListQueryProvider
+            query={query}
+            modifySearchParams
+            data={undefined}
+            collectionSlug="pages"
+          >
             <SelectionProvider docs={[{ id: 101 }, { id: 102 }]} totalDocs={2}>
               <SelectedActions
                 controls={controls}
@@ -233,11 +251,25 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
       ).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
     });
     expect(controls.current.selection.selectedIDs).toEqual(
-      deletedCount > 0 ? [] : [101],
+      deletedCount === 0 && errors.length > 0 ? [101] : [],
     );
 
     return toggleAll;
   }
+
+  it("limits the deletion to selected IDs that still match both list groups", async () => {
+    const onDeleted = vi.fn<() => void>();
+
+    await deleteSelected(
+      onDeleted,
+      {
+        pages: { deletedCount: 1, errors: [], ids: [101], totalCount: 1 },
+      },
+      true,
+    );
+
+    expect(onDeleted).toHaveBeenCalledOnce();
+  });
 
   it("calls neither clearSelection nor onDeleted when bulk delete is refused with errors", async () => {
     const onDeleted = vi.fn<() => void>();
@@ -260,20 +292,26 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  it("calls neither clearSelection nor onDeleted when bulk delete deletes zero documents", async () => {
+  it("clears the selection, reloads and explains when no selected record still matches", async () => {
     const onDeleted = vi.fn<() => void>();
+    const start = toast.getHistory().length;
 
-    const toggleAll = await deleteSelected(onDeleted, {
-      pages: {
-        deletedCount: 0,
-        errors: [],
-        ids: [],
-        totalCount: 0,
+    const toggleAll = await deleteSelected(
+      onDeleted,
+      {
+        pages: { deletedCount: 0, errors: [], ids: [], totalCount: 0 },
       },
-    });
+      true,
+    );
 
-    expect(toggleAll).not.toHaveBeenCalled();
-    expect(onDeleted).not.toHaveBeenCalled();
+    expect(toggleAll).toHaveBeenCalledOnce();
+    expect(onDeleted).toHaveBeenCalledOnce();
+    expect(toast.getHistory().slice(start)).toContainEqual(
+      expect.objectContaining({
+        title:
+          "Nothing was deleted. The selected records no longer match this list.",
+      }),
+    );
   });
 
   it("clears selection and notifies onDeleted when bulk delete deletes documents without errors", async () => {

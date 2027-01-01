@@ -197,12 +197,11 @@ export function countWhereConditions(where: Where | JsonBodyValue): number {
     let total = 0;
 
     for (const group of where.or) {
-      if (
-        isPlainObject(group) &&
-        "and" in group &&
-        isJsonBodyArray(group.and)
-      ) {
-        total += group.and.length;
+      if (isPlainObject(group)) {
+        total +=
+          "and" in group && isJsonBodyArray(group.and)
+            ? group.and.length
+            : Object.keys(group).length;
       }
     }
 

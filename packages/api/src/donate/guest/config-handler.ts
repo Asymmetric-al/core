@@ -5,6 +5,8 @@ import { z } from "zod";
 
 import { accountOrganizationOf } from "./account-organization";
 import { cardFeeOf } from "./card-fee";
+import { signedInGiftStep } from "./command-call";
+import type { SignedInGiftAnchor } from "./command-call";
 import {
   askGivingConfig,
   configOf,
@@ -13,7 +15,7 @@ import {
 } from "./giving-config";
 import type {
   GivingConfig,
-  GivingConfigCommand,
+  GivingConfigRpc,
   GivingReadDeps,
   GivingTarget,
   OpenGiving,
@@ -78,14 +80,10 @@ const unavailable = () =>
   Response.json({ error: "giving_unavailable" }, { status: 503 });
 
 async function askSaved(
-  open: OpenGiving,
-  fn: "checkout_shown_terms" | "checkout_card_fee",
-  args: JsonObject,
+  ask: (signal: AbortSignal) => ReturnType<GivingConfigRpc>,
 ): Promise<Json | undefined> {
   try {
-    const answer = await withinPublicReadDeadline((signal) =>
-      open.call(fn, args, signal),
-    );
+    const answer = await withinPublicReadDeadline(ask);
 
     return answer?.error ? undefined : z.json().safeParse(answer?.data).data;
   } catch {
@@ -191,12 +189,20 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       }
 
       const [snapshot, savedFee] = await Promise.all([
-        askSaved(open, "checkout_shown_terms", {
-          p_host: host,
-          p_targets: { with_config: targets },
-          p_source_site: sourceSite,
-        }),
-        askSaved(open, "checkout_card_fee", { p_host: host }),
+        askSaved((signal) =>
+          open.call(
+            "checkout_shown_terms",
+            {
+              p_host: host,
+              p_targets: { with_config: targets },
+              p_source_site: sourceSite,
+            },
+            signal,
+          ),
+        ),
+        askSaved((signal) =>
+          open.call("checkout_card_fee", { p_host: host }, signal),
+        ),
       ]);
 
       const current = configRowSchema.safeParse(snapshot);
@@ -256,11 +262,7 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       return unavailable();
     }
 
-    const wrapper: GivingConfigCommand = first.fundId
-      ? "signed_in_gift_for_fund"
-      : "signed_in_gift_for_worker";
-
-    const anchor: JsonObject = first.fundId
+    const anchor: SignedInGiftAnchor = first.fundId
       ? { p_fund_id: first.fundId }
       : { p_missionary_id: first.missionaryId ?? null };
 
@@ -285,11 +287,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
           requestPayload.return_host = returnHost;
         }
 
-        return await open.call(wrapper, {
-          ...anchor,
-          p_step: name,
-          p_request: requestPayload,
-        });
+        return await open.call(
+          ...signedInGiftStep(anchor, name, requestPayload),
+        );
       } catch {
         return { data: null, error: { message: "rpc_failed" } };
       }

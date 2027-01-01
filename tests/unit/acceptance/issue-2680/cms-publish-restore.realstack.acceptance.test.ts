@@ -1,3 +1,4 @@
+import type { Where } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { createProviderSession } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -464,6 +465,71 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       expect(headAfter).toEqual(headBefore);
     });
+
+    it.each([
+      { original: "Old", draft: "News", matches: true },
+      { original: "News", draft: "Old", matches: false },
+    ])(
+      "filtered bulk delete checks the latest draft after a rename from $original to $draft",
+      async ({ original, draft, matches }) => {
+        const page = await s.page(A, SITE_A, { title: original });
+        const secondSite = await s.site(A);
+        const otherSite = await s.page(A, secondSite.id, { title: "News" });
+        const otherOrg = await s.page(B, SITE_B, { title: "News" });
+        const unselected = await s.page(A, SITE_A, { title: "News" });
+        const selected = [page.id, otherSite.id, otherOrg.id];
+        const user = { ...publisherA, siteId: SITE_A };
+
+        const actor = {
+          collection: "pages",
+          user,
+          overrideAccess: false,
+        } as const;
+
+        await s.payload.update({
+          ...actor,
+          id: page.id,
+          draft: true,
+          data: { title: draft },
+        });
+
+        const where: Where = {
+          and: [{ id: { in: selected } }, { title: { equals: "News" } }],
+        };
+
+        const expected = matches ? [page.id] : [];
+
+        const listed = await s.payload.find({ ...actor, where, draft: true });
+
+        expect(listed.docs.map(({ id }) => id)).toEqual(expected);
+
+        const removed = await s.payload.delete({
+          ...actor,
+          where,
+          req: await s.reqFor(
+            user,
+            new Headers({ cookie: "sb-test-user=pub-a" }),
+          ),
+        });
+
+        expect(removed.errors).toEqual([]);
+        expect(removed.docs.map(({ id }) => id)).toEqual(expected);
+
+        const left = await s.admin.query(
+          "select id::text as id from cms.pages where id::text = any($1)",
+          [[...selected, unselected.id]],
+        );
+
+        expect(left.rows.map(readRowId).toSorted()).toEqual(
+          [
+            otherSite.id,
+            otherOrg.id,
+            unselected.id,
+            ...(matches ? [] : [page.id]),
+          ].toSorted(),
+        );
+      },
+    );
 
     it.each(["and", "or"] as const)(
       "a delete of several pages removes only the one that matches every group of the filter (%s first)",

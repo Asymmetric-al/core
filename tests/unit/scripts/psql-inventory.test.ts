@@ -323,14 +323,16 @@ const PSQL_NAMERS = {
   },
   "scripts/verify/supabase-migrations.mjs": {
     reason:
-      "checks the target through runPsqlQuery, refuses embedded meta-commands, then uses spawnPsql for isolated files, the shared replay, optional non-superuser provisioning and cleanup, and the post-migration probes. Passes PSQL_BIN to these and the tenant RLS catalog gate.",
+      "checks the target and optionally reads the installed routine catalog through runPsqlQuery, refuses embedded meta-commands, then uses spawnPsql for isolated files, the shared replay, optional non-superuser provisioning and cleanup, and the post-migration probes. Passes PSQL_BIN to these and the tenant RLS catalog gate.",
     lines: [
       "// Every psql below runs through psqlConnection: the URL is the whole target,",
       `console.error(\`error: Failed to run psql: \${result.error.message}\`);`,
       `console.error(\`error: Refusing a psql meta-command in \${file}.\`);`,
       'const psqlBin = process.env.PSQL_BIN?.trim() || "psql";',
+      "const result = runPsqlQuery({",
       "const result = spawnPsql({",
       "function runPsql(label, args, input, targetUrl = databaseUrl) {",
+      "psqlBin,",
       "psqlBin,",
       "psqlBin,",
       "psqlBin,",

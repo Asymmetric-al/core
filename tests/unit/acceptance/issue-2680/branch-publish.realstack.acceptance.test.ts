@@ -980,6 +980,22 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
       await expect(rival.fulfil(await rival.start())).resolves.toMatchObject({
         code: "23505",
       });
+
+      const target = await db.query(
+        "select release_id from public.site_release_heads where doc_id=$1",
+        [root],
+      );
+
+      await expect(
+        run(
+          "authenticated",
+          author,
+          `select public.repair_site_address(${scope},'/work/team',${lit(field(target.rows[0], "release_id"))},null,${lit(randomUUID())}) receipt`,
+        ),
+      ).resolves.toMatchObject({
+        code: "23505",
+        message: "This address is reserved. Choose another web address.",
+      });
       await db.query("savepoint return_case");
       await plan(team, "work/team").publish();
 

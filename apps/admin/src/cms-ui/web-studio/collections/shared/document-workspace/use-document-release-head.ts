@@ -46,7 +46,11 @@ export type SiteNavigationSummary = {
 
 export type DocumentReleaseHeadPayload = {
   addressChanging?: boolean | undefined;
+  addressBlockingMessage?: string | undefined;
+  parentBlockingMessage?: string | undefined;
+  plannedPath?: string | undefined;
   oldLinksCanFollow?: boolean | undefined;
+  canReplace?: boolean | undefined;
   confirmationScope?: string | undefined;
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
@@ -55,6 +59,7 @@ export type DocumentReleaseHeadPayload = {
   formSection?: number | undefined;
   missingPagePaths?: (string | null)[] | null;
   hiddenPagePaths?: string[];
+  replacedMenuPaths?: string[];
   linksToEmptyGivingList?: boolean | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
@@ -115,7 +120,11 @@ const siteNavigationValue = z.object({
 
 export const releaseHeadPayload = z.object({
   addressChanging: z.boolean().optional(),
+  addressBlockingMessage: z.string().min(1).optional(),
+  parentBlockingMessage: z.string().min(1).optional(),
+  plannedPath: z.string().min(1).optional().catch(undefined),
   oldLinksCanFollow: z.boolean().optional(),
+  canReplace: z.boolean().optional(),
   confirmationScope: z.string().optional(),
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,
@@ -128,6 +137,7 @@ export const releaseHeadPayload = z.object({
     .optional()
     .catch(null),
   hiddenPagePaths: z.array(z.string()).optional().catch(undefined),
+  replacedMenuPaths: z.array(z.string()).optional().catch(undefined),
   linksToEmptyGivingList: z.boolean().nullable().optional().catch(null),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,

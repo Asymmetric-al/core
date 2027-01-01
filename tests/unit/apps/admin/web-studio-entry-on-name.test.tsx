@@ -170,13 +170,13 @@ describe("on: the link back to Mission Control", () => {
 
   it("is /~finance for P working in A's finance row (base: with A's ID)", async () => {
     await selectCookie(TA, P_FIN_A.assignmentId);
-    const access = await requireWebStudioAccess("/web-studio");
+    const access = await requireWebStudioAccess("/web-studio", async () => []);
     expect(access.organization.missionControlHref).toBe("/~finance");
   });
 
   it("is / for Q, with one staff row (base: /<A>)", async () => {
     signedIn(Q);
-    const access = await requireWebStudioAccess("/web-studio");
+    const access = await requireWebStudioAccess("/web-studio", async () => []);
     expect(access.organization.missionControlHref).toBe("/");
   });
 });
@@ -244,7 +244,7 @@ describe("off: today's entry (guard)", () => {
       assignment: P_FIN_A.assignmentId,
     });
     await selectCookie(TA, P_FIN_A.assignmentId);
-    const access = await requireWebStudioAccess("/web-studio");
+    const access = await requireWebStudioAccess("/web-studio", async () => []);
     expect(access.organization.missionControlHref).toBe(`/${TA}~finance`);
   });
 });

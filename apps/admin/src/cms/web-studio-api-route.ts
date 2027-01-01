@@ -1,18 +1,3 @@
-/**
- * Payload's REST routes under `/web-studio/api` (plan 5.2 and 6.3; AL-2675,
- * WP2b slice C): a request that changes data must be same-origin.
- *
- * Payload 4.0.0-beta.9 has a same-origin check of its own, the `csrf`
- * allowlist, but it guards only Payload's own `payload-token` cookie
- * (`payload/dist/auth/extractJWT.js`). Web Studio disables that local
- * strategy and signs people in from the Supabase session in its own strategy,
- * which Payload's check never sees. So the route adds the check, in the same
- * order Payload's uses: the `Origin` header when the browser sends one, else
- * `Sec-Fetch-Site`, else the `Referer`'s origin; a write that shows none of
- * them is refused, as Payload refuses one for its own cookie. Reads and
- * preflights pass to Payload unchanged.
- */
-
 import {
   readNameTenantState,
   requestOrigin,
@@ -29,6 +14,7 @@ import {
   webStudioRefusalResponse,
   webStudioUnavailableResponse,
 } from "./auth/web-studio-refusal";
+import { offeredOperation, refusalLabel } from "./web-studio-operations";
 
 type RouteHandler<Args> = (request: Request, args: Args) => Promise<Response>;
 
@@ -193,4 +179,26 @@ export function sameOriginWrites<Args>(
 
     return await handler(request, args);
   };
+}
+
+type StudioRoute = RouteHandler<{ params: Promise<{ slug?: string[] }> }>;
+
+export function webStudioRoute(handler: StudioRoute): StudioRoute {
+  return claimedCallsOnly(
+    sameOriginWrites(async (request, args) => {
+      const { slug } = await args.params;
+
+      if (!slug || !offeredOperation(request, slug)) {
+        const label = refusalLabel(request.method, slug ?? []);
+        console.warn(`[web-studio] refused ${label} 404`);
+
+        return Response.json(
+          { message: "Route not found" },
+          { status: 404, headers: { "cache-control": "no-store" } },
+        );
+      }
+
+      return await handler(request, args);
+    }),
+  );
 }

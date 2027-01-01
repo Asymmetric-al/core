@@ -11,7 +11,7 @@ import {
   inTx,
   outcomeOf,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { readRows } from "../issue-2681/postgres-result";
+import { readRows, readText } from "../issue-2681/postgres-result";
 import { disputeKit } from "./dispute-steps-harness";
 import { changeOfGift } from "./openings-harness";
 import { reference } from "./settle-message-harness";
@@ -65,7 +65,7 @@ describe.skipIf(!ADMIN_URL)(
       return failed;
     };
 
-    async function shown(f: MessageGift) {
+    async function shown(f: MessageGift, before = STILL_TO_COME) {
       const gift = await kit.postedGift(f);
       await db.query("select set_config('app.current_tenant_id',$1,true)", [
         f.A.tenant,
@@ -75,9 +75,9 @@ describe.skipIf(!ADMIN_URL)(
         `select (select s.decision::text from private.current_receipt_source($1,$2) s) receipt,
                 (select sum(l.effective_amount_cents)::int from private.posted_gift_current_lines l
                   where l.tenant_id=$1 and l.posted_gift_id=$2) funds,
-                (select sum(b.amount)::int from private.accounting_gifts_left($1,$3,'${STILL_TO_COME}',array[$2::uuid]) b) books,
-                private.accounting_dispute_cash($1,$3,'${STILL_TO_COME}',$4)::int cash`,
-        [f.A.tenant, gift, f.A.entity, f.id],
+                (select sum(b.amount)::int from private.accounting_gifts_left($1,$3,$5::date,array[$2::uuid]) b) books,
+                private.accounting_dispute_cash($1,$3,$5::date,$4)::int cash`,
+        [f.A.tenant, gift, f.A.entity, f.id, before],
       );
 
       return answer;
@@ -438,42 +438,154 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    async function reservePostedRefund(f: Gift) {
+      await db.query(
+        "insert into private.staff_refund_activation(tenant_id) values($1)",
+        [f.A.tenant],
+      );
+      outcomeOf(
+        await asCaller(
+          db,
+          f.admin,
+          "select public.set_contribution_approval_policy('no_approval_required','{}','{}','Reviewed',true) r",
+        ),
+      );
+      outcomeOf(
+        await asCaller(
+          db,
+          f.admin,
+          "select public.request_gift_refund($1,3500,null,$2,'Asked by the donor',true) r",
+          [await kit.postedGift(f), randomUUID()],
+        ),
+      );
+
+      const [request] = await rows(
+        "select operation_id id from private.posted_refund_reservations where tenant_id=$1 and donation_id=$2",
+        [f.A.tenant, f.id],
+      );
+
+      return readText(request?.id);
+    }
+
+    const release = {
+      failed: `update public.contribution_refund_attempts
+                 set state='finalized', provider_outcome='{"status":"failed"}', finalized_at=now()
+               where tenant_id=$1 and donation_id=$2 and state='claimed'`,
+      withdrawn: `delete from public.contribution_refund_attempts
+                  where tenant_id=$1 and donation_id=$2 and state='claimed'`,
+      refused: `update private.posted_refund_reservations set state='released'
+                where tenant_id=$1 and donation_id=$2 and state='held'`,
+    };
+
+    async function heldRefund(posted: boolean) {
+      await db.query("begin");
+
+      try {
+        const f = await kit.gift({ post: posted });
+        const dispute = reference("dp");
+
+        await (posted
+          ? reservePostedRefund(f)
+          : kit.service(
+              db,
+              "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
+              [f.A.tenant, f.id, randomUUID()],
+            ));
+        await kit.tell(f, dispute, "lost", 10_000, day(2));
+        await db.query("commit");
+
+        return { f, dispute };
+      } catch (error) {
+        await db.query("rollback");
+
+        throw error;
+      }
+    }
+
+    async function expectPostedReversal(f: Gift) {
+      await expect(shown(f)).resolves.toEqual(NOTHING);
+      expect((await kit.receipts(f)).at(-1)).toMatchObject({ total: 0 });
+    }
+
+    const expectVoided = (f: Gift) =>
+      expect(kit.stage(f)).resolves.toMatchObject({
+        status: "voided",
+      });
+
+    it.each([
+      ["failed", expectVoided],
+      ["withdrawn", expectVoided],
+      ["refused", expectPostedReversal],
+    ] as const)(
+      "serializes a %s refund with the gift, then takes the released money once",
+      async (transition, checkGift) => {
+        const { f, dispute } = await heldRefund(transition === "refused");
+        const args = [f.A.tenant, f.id];
+        const holder = new Client({ connectionString: ADMIN_URL });
+        await holder.connect();
+
+        try {
+          await inTx(holder, async () => {
+            const locked = await holder.query(
+              "select id from public.donations where tenant_id=$1 and id=$2 for no key update",
+              args,
+            );
+
+            const disputeLock = await holder.query(
+              "select id from public.gift_disputes where tenant_id=$1 and donation_id=$2 for update",
+              args,
+            );
+
+            expect(locked.rowCount).toBe(1);
+            expect(disputeLock.rowCount).toBe(1);
+            await inTx(db, async () => {
+              await db.query("set local statement_timeout = '3s'");
+
+              const attempt = db.query(release[transition], args);
+
+              await expect(attempt).rejects.toHaveProperty("code", "55P03");
+              await expect(attempt).rejects.toHaveProperty(
+                "where",
+                expect.stringContaining("return_refused_messages"),
+              );
+            });
+            await expect(kit.steps(f, dispute)).resolves.toMatchObject([
+              { kind: "lost", gift: 6500 },
+            ]);
+          });
+        } finally {
+          await holder.end();
+        }
+
+        await inTx(db, async () => {
+          const retry = () => db.query(release[transition], args);
+          expect((await retry()).rowCount).toBe(1);
+          expect((await retry()).rowCount).toBe(0);
+          await kit.checked();
+          await expect(kit.disputeRow(f, dispute)).resolves.toMatchObject({
+            gift: 10_000,
+          });
+          await expect(kit.steps(f, dispute)).resolves.toMatchObject([
+            { kind: "lost", gift: 6500 },
+            { kind: "lost_more", gift: 10_000 },
+          ]);
+          await checkGift(f);
+        });
+      },
+    );
+
     it("goes to the bank when the provider refuses staff's refund of a posted gift", () =>
       inTx(db, async () => {
         const f = await kit.gift({ post: true });
         const dispute = reference("dp");
-        await db.query(
-          "insert into private.staff_refund_activation(tenant_id) values($1)",
-          [f.A.tenant],
-        );
-        outcomeOf(
-          await asCaller(
-            db,
-            f.admin,
-            "select public.set_contribution_approval_policy('no_approval_required','{}','{}','Reviewed',true) r",
-          ),
-        );
-        outcomeOf(
-          await asCaller(
-            db,
-            f.admin,
-            "select public.request_gift_refund($1,3500,null,$2,'Asked by the donor',true) r",
-            [await kit.postedGift(f), randomUUID()],
-          ),
-        );
-
-        const [request] = await rows(
-          "select operation_id id from private.posted_refund_reservations where tenant_id=$1 and donation_id=$2",
-          [f.A.tenant, f.id],
-        );
-
+        const operation = await reservePostedRefund(f);
         await kit.tell(f, dispute, "lost", 10_000, day(2));
         await expect(kit.left(f)).resolves.toEqual([3500]);
 
         const claim = await kit.service(
           db,
           "select public.claim_provider_operation($1,900) r",
-          [request?.id],
+          [operation],
         );
 
         await expect(
@@ -481,7 +593,7 @@ describe.skipIf(!ADMIN_URL)(
             db,
             "select public.record_provider_operation_result($1,$2,$3) r",
             [
-              request?.id,
+              operation,
               claim.attempt,
               { result: "refused", error_code: "charge_already_refunded" },
             ],
@@ -489,6 +601,22 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ outcome: "refused" });
         await kit.checked();
 
+        const [cutoffs] = await rows(
+          `select (updated_at at time zone 'America/New_York')::date::text as morning,
+                  ((updated_at at time zone 'America/New_York')::date + 1)::text as tomorrow
+             from public.donation_saga_outbox
+            where tenant_id=$1 and id=$2 and status='refused'`,
+          [f.A.tenant, operation],
+        );
+
+        await expect(shown(f, readText(cutoffs?.morning))).resolves.toEqual({
+          ...NOTHING,
+          books: 3500,
+          cash: 3500,
+        });
+        await expect(shown(f, readText(cutoffs?.tomorrow))).resolves.toEqual(
+          NOTHING,
+        );
         await expect(shown(f)).resolves.toEqual(NOTHING);
         await expect(kit.disputeRow(f, dispute)).resolves.toMatchObject({
           gift: 10_000,

@@ -165,6 +165,7 @@ describe.skipIf(!ADMIN_URL)(
      * `principal-links` row is not under test here.
      */
     const strategy = createSupabaseAuthStrategy({
+      readWebsites: async () => [],
       createSupabaseClient: (url, key, options) =>
         createServerClient<Database>(url, key, {
           ...options,

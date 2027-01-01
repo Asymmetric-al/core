@@ -8,6 +8,7 @@ import type { PayloadRequest } from "payload";
 export const PRINCIPAL_LINKS_SLUG = "principal-links";
 
 export type CmsActor = {
+  siteId?: string | null;
   userId: string;
   tenantId: string;
   assignmentId: string;
@@ -81,6 +82,10 @@ export function getTenantContext(req: PayloadRequest): TenantContext {
   };
 }
 
+export function outsideWebsite(actor: CmsActor, siteId: string) {
+  return actor.siteId !== undefined && actor.siteId !== siteId;
+}
+
 export function readCmsActor(req: PayloadRequest): CmsActor | null {
   const user: unknown = req.user ?? null;
 
@@ -100,6 +105,9 @@ export function readCmsActor(req: PayloadRequest): CmsActor | null {
 
   return {
     userId: context.userId,
+    ...("siteId" in user
+      ? { siteId: isNonEmptyString(user.siteId) ? user.siteId : null }
+      : undefined),
     tenantId: context.tenantId,
     assignmentId: context.assignmentId,
     staffRole: context.staffRole,

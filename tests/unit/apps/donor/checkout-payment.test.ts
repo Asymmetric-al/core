@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { watchPayment } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-payment";
+import {
+  paymentCheck,
+  watchPayment,
+} from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-payment";
 import type { PaymentCheck } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-payment";
 import { confirmationWords } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
 import { createPaymentStateHandler } from "../../../../packages/api/src/donate/guest/payment-handler";
@@ -105,5 +108,41 @@ describe("checking collection", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(report).not.toHaveBeenCalled();
     expect(read).toHaveBeenCalledOnce();
+  });
+});
+
+describe("naming the payment to check", () => {
+  type Attempt = Pick<PaymentCheck, "key" | "target" | "monthly">;
+
+  it("names exactly one reference", () => {
+    expectTypeOf<Attempt & { intakeId: string }>().toExtend<PaymentCheck>();
+    expectTypeOf<
+      Attempt & { paymentIntentId: string }
+    >().toExtend<PaymentCheck>();
+    expectTypeOf<Attempt>().not.toExtend<PaymentCheck>();
+    expectTypeOf<
+      Attempt & { intakeId: string; paymentIntentId: string }
+    >().not.toExtend<PaymentCheck>();
+
+    const stored = {
+      key: check.key,
+      clientSecret: "pi_1_secret_abc",
+      account: "acct_1",
+      publishableKey: "pk_test_1",
+      target: check.target,
+    };
+
+    const attempt = { key: check.key, target: check.target, monthly: false };
+
+    expect(paymentCheck({ ...stored, intakeId: "i-1" }, "pi_1")).toEqual({
+      ...attempt,
+      intakeId: "i-1",
+    });
+    expect(paymentCheck(stored, "pi_1")).toEqual({
+      ...attempt,
+      paymentIntentId: "pi_1",
+    });
+    expect(paymentCheck(stored, "pi_1_secret_abc")).toBeNull();
+    expect(paymentCheck(stored)).toBeNull();
   });
 });

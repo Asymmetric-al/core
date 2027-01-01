@@ -23,10 +23,13 @@ import {
   chooseWebStudioOrganization,
   chooseWebStudioOrganizationToLoad,
 } from "./actions";
+import { WebsiteChooser } from "./website-chooser";
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Choose an organization" };
+export const metadata: Metadata = {
+  title: "Choose an organization or website",
+};
 
 type WebStudioOrganizationPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -71,6 +74,54 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
     return await redirectInTenant("/no-access");
   }
 
+  const refused = first(params[WEB_STUDIO_REFUSED_PARAM]) === "1";
+
+  if (first(params.website) === "1") {
+    const { decideWebStudioRequest } =
+      await import("@/src/cms/web-studio-access");
+
+    const { decision, siteId } = await decideWebStudioRequest();
+
+    if (decision?.kind !== "allow") {
+      return await redirectInTenant(
+        webStudioChooserAddress(next, { refused: true }),
+      );
+    }
+
+    const { assignment } = decision;
+
+    const organization = choices.organizations.find(
+      (entry) =>
+        entry.tenantId === assignment.tenantId &&
+        entry.options.some(
+          (option) => option.assignmentId === assignment.assignmentId,
+        ),
+    );
+
+    if (!organization) {
+      return await redirectInTenant(
+        webStudioChooserAddress(next, { refused: true }),
+      );
+    }
+
+    const { readServerWebsites } = await import("@/src/cms/website-directory");
+
+    return await bindSignedInDocument(
+      <WebsiteChooser
+        canSwitchOrganization={
+          choices.organizations.length > 1 || organization.options.length > 1
+        }
+        currentWebsite={siteId}
+        organization={organization.name}
+        tenantId={assignment.tenantId}
+        assignmentId={assignment.assignmentId}
+        next={next}
+        refused={refused}
+        websites={await readServerWebsites(assignment)}
+      />,
+    );
+  }
+
   // A link from Mission Control named this organization, and Web Studio
   // works in another or in none yet (JC3): offered first, and said why. Only
   // one the person holds a staff row in; the link chose nothing.
@@ -84,9 +135,6 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
   const organizations = cameFrom
     ? [cameFrom, ...choices.organizations.filter((o) => o !== cameFrom)]
     : choices.organizations;
-
-  // The action refused the last choice (council C11).
-  const refused = first(params[WEB_STUDIO_REFUSED_PARAM]) === "1";
 
   const choose: NonNullable<
     ComponentProps<typeof OrganizationChooser>["choose"]

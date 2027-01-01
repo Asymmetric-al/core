@@ -130,6 +130,47 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
     });
   });
 
+  it.each([true, false])(
+    "counts a ready answer that names a broken rule as an error (recorded: %s)",
+    async (recorded) => {
+      const store = storeOf({
+        [ONE]: told({ ...passed, recorded, faults: [FAULT] }),
+        [TWO]: told(passed),
+      });
+
+      await expect(checkPostedGifts(store)).resolves.toMatchObject({
+        recorded: 1,
+        unchanged: 0,
+        gifts: 3,
+        faults: [],
+        errors: [{ legalEntityId: ONE, code: "answer_unknown" }],
+        failed: "faults 0, errors 1",
+      });
+    },
+  );
+
+  it.each([{ faults: [] }, { faults: [FAULT] }])(
+    "leaves a withdrawn declaration withdrawn, with $faults.length faults",
+    async ({ faults }) => {
+      const store = storeOf({
+        [ONE]: told({
+          ...passed,
+          outcome: "withdrawn",
+          recorded: false,
+          faults,
+        }),
+      });
+
+      await expect(checkPostedGifts(store)).resolves.toMatchObject({
+        recorded: 0,
+        unchanged: 1,
+        faults: [],
+        errors: [],
+        failed: null,
+      });
+    },
+  );
+
   it("does not fail when a release was in the way", async () => {
     const store = storeOf({ [ONE]: refused("55P03"), [TWO]: told(passed) });
     await expect(checkPostedGifts(store)).resolves.toMatchObject({
@@ -350,10 +391,44 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
     ).not.toMatch(anyId);
   });
 
-  it("sends nothing after a good run", async () => {
+  it("reports a ready answer that names a broken rule, without passing the rule on", async () => {
+    const capture = vi.fn<Capture>();
+
+    const run = async () =>
+      await checkPostedGifts(
+        storeOf({ [ONE]: told({ ...passed, faults: [FAULT] }) }),
+      );
+
+    await expect(runContractTick(run, EVEN, capture)).rejects.toThrow(
+      /^giving_contract_check faults 0, errors 1$/u,
+    );
+
+    const reported = { due: 1, left: 0, faults: 0, errors: 1, rules: [] };
+    expect(capture.mock.calls).toEqual([
+      ["Giving contract check failed", "error", reported],
+    ]);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      [
+        "[giving-contract-check] run_failed",
+        {
+          failed: "faults 0, errors 1",
+          ...reported,
+          codes: ["answer_unknown"],
+        },
+      ],
+    ]);
+  });
+
+  it.each([
+    ["good", passed],
+    [
+      "withdrawn",
+      { ...passed, outcome: "withdrawn", recorded: false, faults: [FAULT] },
+    ],
+  ])("sends nothing after a %s run", async (_, answer) => {
     const capture = vi.fn<Capture>();
     await runContractTick(
-      async () => await checkPostedGifts(storeOf({ [ONE]: told(passed) })),
+      async () => await checkPostedGifts(storeOf({ [ONE]: told(answer) })),
       EVEN,
       capture,
     );
