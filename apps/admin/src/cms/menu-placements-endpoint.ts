@@ -13,8 +13,13 @@ import { idOf } from "./tenancy/reference-id";
 
 import type { PayloadRequest, Endpoint } from "payload";
 
-const id = z.guid().toLowerCase();
-const query = z.object({ siteId: id, pageId: id, menuId: id.optional() });
+const queryId = z.guid().toLowerCase();
+
+const query = z.object({
+  siteId: queryId,
+  pageId: queryId,
+  menuId: queryId.optional(),
+});
 
 const linkLabel = z
   .string()
