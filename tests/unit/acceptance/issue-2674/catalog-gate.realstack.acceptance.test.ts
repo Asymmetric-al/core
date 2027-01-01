@@ -561,7 +561,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       ],
     });
     expect(allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH))).toHaveLength(
-      14,
+      15,
     );
   });
 
@@ -667,6 +667,6 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     );
 
     expect(r.failures).toEqual([]);
-    expect(r.counts.anonAllowed).toBe(15);
+    expect(r.counts.anonAllowed).toBe(16);
   });
 });
