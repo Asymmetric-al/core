@@ -1823,6 +1823,7 @@ describe("#2566 a page that is left while it saves", () => {
         await finish();
 
         expect(alertText()).toMatch(EARLIER);
+        expect(alertText()).not.toContain(PAGE_WORDS.maybeLost);
         expect(asksToStay()).toBe(true);
       },
     );
@@ -1833,6 +1834,18 @@ describe("#2566 a page that is left while it saves", () => {
         const { client, finish } = await sends(choice, isSaved);
         await readsAgain(client, choice.readAgain);
         await finish();
+
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(false);
+      },
+    );
+
+    it.each(CHOICES)(
+      "says nothing of a choice about $what that was saved before the file was read again",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isSaved);
+        await finish();
+        await readsAgain(client, choice.readAgain);
 
         expect(alertText()).toBe("");
         expect(asksToStay()).toBe(false);
@@ -1877,22 +1890,53 @@ describe("#2566 a page that is left while it saves", () => {
       },
     );
 
-    it.each(CHOICES)(
-      "goes on listing a refused choice about $what after the same person signed in again",
-      async (choice) => {
-        await openUploadScope();
-        const { client, finish } = await sends(choice, isRefused);
-        await readsAgain(client, choice.readAgain);
-        always.set("GET", () => refuse("sign_in_needed"));
-        await readsAgain(client, view);
-        await finish();
-        expect(asksToStay()).toBe(true);
-        always.clear();
-        await press("Try again");
-        await pass(1000);
+    const signsOut = async (client: QueryClient) => {
+      always.set("GET", () => refuse("sign_in_needed"));
+      await readsAgain(client, view);
+    };
 
-        expect(listed()).toContain(choice.listed);
-        expect(alertText()).not.toContain(PAGE_WORDS.maybeLost);
+    const signsIn = async (shown = view) => {
+      view = shown;
+      always.clear();
+      await press("Try again");
+      await pass(1000);
+    };
+
+    it.each(ENDS)(
+      "says above after the sign-in whether a choice about $what that $how saved meanwhile may be lost",
+      async ({ choice, how, reply }) => {
+        await openUploadScope();
+        const { client, finish } = await sends(choice, reply);
+        await readsAgain(client, choice.readAgain);
+        await signsOut(client);
+        await finish();
+        await signsIn();
+
+        expect(listed()).toBe("");
+        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(
+          how === "isn't",
+        );
+        expect(asksToStay()).toBe(false);
+      },
+    );
+
+    it.each(ENDS)(
+      "says nothing after the sign-in of a choice about $what until it's known that it $how saved",
+      async ({ choice, how, reply }) => {
+        await openUploadScope();
+        const { client, finish } = await sends(choice, reply);
+        await readsAgain(client, choice.readAgain);
+        await signsOut(client);
+        await signsIn();
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(true);
+        await finish();
+
+        expect(listed()).toBe("");
+        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(
+          how === "isn't",
+        );
+        expect(asksToStay()).toBe(false);
       },
     );
 
@@ -1978,28 +2022,204 @@ describe("#2566 a page that is left while it saves", () => {
       },
     );
 
-    it("lists half-written text beside a column that was left out only after the answer", async () => {
-      const { client } = await open();
-      await choose("Mail", "Use as Email");
-      await press("Treat as blank");
-      fireEvent.change(screen.getByRole("textbox", { name: "Other text" }), {
-        target: { value: "none" },
+    const withoutColumns = (shown: ImportAnswer): ImportAnswer => ({
+      ...shown,
+      revision: 9,
+      prepared: shown.prepared && { ...shown.prepared, mapping: null },
+    });
+
+    it.each(
+      OF_COLUMNS.flatMap((choice) => [
+        { ...choice, how: "was read otherwise", between: choice.readAgain },
+        {
+          ...choice,
+          how: "had no columns",
+          between: withoutColumns(choice.shown),
+        },
+      ]),
+    )(
+      "goes on listing a refused choice about $what after the file $how for a while, and sends it by itself no more",
+      async (choice) => {
+        const { client, finish } = await sends(choice, isRefused);
+        await finish();
+        expect(listed()).toBe("");
+        await readsAgain(client, choice.between);
+        expect(listed()).toContain(choice.listed);
+        await readsAgain(client, { ...choice.shown, revision: 10 });
+        await pass(1000);
+
+        expect(listed()).toContain(choice.listed);
+        expect(saves()).toHaveLength(1);
+      },
+    );
+
+    it.each(OF_COLUMNS)(
+      "sends a refused choice about $what by itself no more after a sign-in, also when the file is read as before",
+      async (choice) => {
+        await openUploadScope();
+        const { client, finish } = await sends(choice, isRefused);
+        await readsAgain(client, choice.readAgain);
+        await finish();
+        expect(listed()).toContain(choice.listed);
+        await signsOut(client);
+        await signsIn({ ...choice.shown, revision: 10 });
+
+        expect(listed()).toContain(choice.listed);
+        expect(saves()).toHaveLength(1);
+
+        await press(COLUMN_WORDS.takeBack);
+        expect(listed()).toBe("");
+        expect(saves()).toHaveLength(2);
+      },
+    );
+
+    it.each(OF_COLUMNS)(
+      "sends a choice about $what by itself no more once the file was read otherwise after the sign-in",
+      async (choice) => {
+        await openUploadScope();
+        const { client, finish } = await sends(choice, isRefused);
+        await signsOut(client);
+        await finish();
+        await signsIn(choice.readAgain);
+        expect(listed()).toContain(choice.listed);
+        await readsAgain(client, { ...choice.shown, revision: 10 });
+        await pass(1000);
+
+        expect(listed()).toContain(choice.listed);
+        expect(saves()).toHaveLength(1);
+      },
+    );
+
+    it.each(OF_COLUMNS)(
+      "sends a choice about $what by itself no more when the file had no columns as the session ended",
+      async (choice) => {
+        await openUploadScope();
+        const { client, finish } = await sends(choice, isRefused);
+        await readsAgain(client, withoutColumns(choice.shown));
+        await finish();
+        await signsOut(client);
+        await signsIn({ ...choice.shown, revision: 10 });
+
+        expect(listed()).toContain(choice.listed);
+        expect(saves()).toHaveLength(1);
+      },
+    );
+
+    describe("with half-written text beside a column that was left out", () => {
+      const LEFT_TEXT = "Treat as blank: none";
+
+      const writesText = async (value = "none") => {
+        fireEvent.click(
+          within(card("Mail")).getByRole("button", { name: "Treat as blank" }),
+        );
+        await pass();
+        fireEvent.change(screen.getByRole("textbox", { name: "Other text" }), {
+          target: { value },
+        });
+        await pass();
+      };
+
+      const leavesText = async () => {
+        const { client } = await open();
+        await choose("Mail", "Use as Email");
+        await writesText();
+
+        const finish = slowly("PATCH columns", () =>
+          Response.json({ importId: ID, revision: 5 }),
+        );
+
+        await leaveOut("Mail");
+        expect(sentIn()).toEqual([
+          [3, [2]],
+          [4, [2]],
+        ]);
+        await readsAgain(client, withOtherRow(DRAFT));
+
+        return { client, finish };
+      };
+
+      it("lists the text at once, and goes on once the column is saved", async () => {
+        const { finish } = await leavesText();
+        expect(listed()).toContain(LEFT_TEXT);
+        await finish();
+
+        expect(listed()).toContain(LEFT_TEXT);
       });
 
-      const finish = slowly("PATCH columns", () =>
-        Response.json({ importId: ID, revision: 5 }),
-      );
+      it("goes on listing the text when the column is saved after another choice in the new file", async () => {
+        const { finish } = await leavesText();
+        await leaveOut("Given name");
+        await finish();
 
-      await leaveOut("Mail");
-      expect(sentIn()).toEqual([
-        [3, [2]],
-        [4, [2]],
-      ]);
-      await readsAgain(client, withOtherRow(DRAFT));
-      expect(listed()).toBe("");
-      await finish();
+        expect(listed()).toContain(LEFT_TEXT);
+        expect(listed()).not.toContain("Given name");
+      });
 
-      expect(listed()).toContain("Treat as blank: none");
+      it("goes on listing the text beside a later choice for its column when the file is read once more", async () => {
+        const { client, finish } = await leavesText();
+        await finish();
+        answerNext("PATCH columns", isRefused);
+        await choose("Mail", "Use as Email");
+        await readsAgain(client, { ...DRAFT, revision: 12 });
+
+        expect(listed()).toContain(`Mail: Email${LEFT_TEXT}`);
+      });
+
+      it("goes on listing the choice beside text that was written for its column later", async () => {
+        const { client } = await open(CHECKED);
+        await goTo("Columns");
+        answerNext("PATCH columns", isRefused);
+        await leaveOut("Mail");
+        await readsAgain(client, withOtherRow(CHECKED));
+        expect(listed()).toContain("Mail: Leave out");
+        await writesText();
+        await readsAgain(client, { ...CHECKED, revision: 12 });
+
+        expect(listed()).toContain(
+          `Mail: Leave out, ${NOT_NEEDED}${LEFT_TEXT}`,
+        );
+      });
+
+      it("lists the text that was written last for a column", async () => {
+        const { client } = await open(CHECKED);
+        await goTo("Columns");
+        await writesText("unknown");
+        await readsAgain(client, withOtherRow(CHECKED));
+        expect(listed()).toContain("Treat as blank: unknown");
+        await writesText();
+        await readsAgain(client, { ...CHECKED, revision: 12 });
+
+        expect(listed()).toContain(LEFT_TEXT);
+        expect(listed()).not.toContain("unknown");
+      });
+
+      it("leaves the text with its own column when the columns stand in another order", async () => {
+        const { client } = await open();
+        await choose("Mail", "Use as Email");
+        await writesText();
+        await readsAgain(
+          client,
+          draftAt(
+            9,
+            preparedWith({
+              headerRow: 2,
+              columns: [
+                column(1, "Given name", "first_name"),
+                column(2, "Orders", "notes"),
+                column(3, "Mail", "email"),
+              ],
+            }),
+          ),
+        );
+        expect(listed()).toContain(`Mail${LEFT_TEXT}`);
+        answerNext("PATCH columns", isRefused);
+        await leaveOut("Mail");
+        await leaveOut("Orders");
+        await readsAgain(client, { ...DRAFT, revision: 12 });
+
+        expect(listed()).toContain(`Mail${LEFT_TEXT}`);
+        expect(listed().split(LEFT_TEXT)).toHaveLength(2);
+      });
     });
 
     it("doesn't take a choice for the old file as somebody else's change in the new one", async () => {
@@ -2083,6 +2303,45 @@ describe("#2566 a page that is left while it saves", () => {
 
         expect(listed()).toContain("Row 2");
         expect(listed()).not.toContain("Semicolon");
+      });
+
+      it("lists the later one of two that aren't saved, whatever the person picks after them", async () => {
+        const client = new QueryClient();
+        await open(NO_COLUMNS, client);
+        view = withReading(4, 2);
+        await pick("Semicolon");
+        const finish = slowly(PICKS, isRefused);
+        await pick("Row 2");
+        await readsAgain(client, withReading(9, 3));
+        await pick("Tab");
+        expect(listed()).toContain("Semicolon");
+        await finish();
+
+        expect(listed()).toContain("Row 2");
+        expect(listed()).not.toContain("Semicolon");
+        expect(isPicked("Tab")).toBe(true);
+      });
+
+      it("lets the person use an older one again once the answer is there", async () => {
+        const client = new QueryClient();
+        await open(NO_COLUMNS, client);
+        view = withReading(4, 2);
+        await pick("Semicolon");
+
+        const finish = slowly(PICKS, () =>
+          Response.json({ importId: ID, revision: 5 }),
+        );
+
+        await pick("Row 2");
+        await readsAgain(client, withReading(9, 3));
+        await press(FILE_WORDS.takeBackChoice);
+        expect(listed()).toContain("Semicolon");
+        await finish();
+        await press(FILE_WORDS.takeBackChoice);
+
+        expect(listed()).toBe("");
+        expect(isPicked("Semicolon")).toBe(true);
+        expect(sentIn(PICKS).at(-1)).toEqual([9, { separator: ";" }]);
       });
     });
   });
@@ -2478,6 +2737,37 @@ describe("#2566 a draft while something happens in another tab", () => {
       expect(saves()).toHaveLength(4);
     },
   );
+
+  it("doesn't take the system a person named for somebody else's while they change its name", async () => {
+    const { client } = await open(WITH_SYSTEMS);
+    const answer = slowly("PATCH columns");
+    await pick(COLUMN_WORDS.anotherSource);
+
+    const name = screen.getByRole("textbox", {
+      name: COLUMN_WORDS.sourceName,
+    });
+
+    const typeName = async (value: string) => {
+      fireEvent.change(name, { target: { value } });
+      await pass();
+    };
+
+    await typeName("Card index");
+    fireEvent.blur(name);
+    await typeName("Card index of the shop");
+    await answer();
+    await readsAgain(client, view);
+    expect(alertText()).toBe("");
+    fireEvent.blur(name);
+    await pass(1000);
+
+    expect(saves().map(({ choices }) => choices?.source)).toEqual([
+      { name: "Card index" },
+      { name: "Card index of the shop" },
+    ]);
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
+  });
 
   it("doesn't send a system again that waited for another one when a colleague picked it too and took it back", async () => {
     const { client } = await open(WITH_SYSTEMS);

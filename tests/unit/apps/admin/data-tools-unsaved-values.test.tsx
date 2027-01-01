@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
+import { runDetached } from "../../../../apps/admin/lib/detached";
 import {
   QueryClient,
   QueryClientProvider,
@@ -259,6 +260,13 @@ const open = async (shown = view) => {
   await pass();
 
   return {
+    readsAgain: async (next: ImportAnswer) => {
+      view = next;
+      runDetached(
+        client.invalidateQueries({ queryKey: ["data-tools", "import", ID] }),
+      );
+      await pass();
+    },
     turn: async (state: "hidden" | "visible", hidden = view.hidden) => {
       rerender(page(state, hidden));
       await pass();
@@ -3166,6 +3174,152 @@ describe("#2566 a session that ends with a value or a column choice", () => {
     await press(SAVE_MINE);
     expect(sentModes()).toHaveLength(2);
     expect(alertText()).toBe("");
+  });
+
+  const ON_THEIR_WAY = [
+    {
+      what: "a value",
+      address: "PATCH values",
+      shown: TO_MATCH,
+      make: async () => {
+        await match("MTH", "Monthly");
+      },
+    },
+    {
+      what: "a column",
+      address: "POST mode",
+      shown: READY,
+      make: async () => {
+        await choose(ORDERS, "Ignore");
+      },
+    },
+  ].flatMap((choice) =>
+    (["before", "after"] as const).flatMap((when) =>
+      [false, true].flatMap((isAlone) => [
+        {
+          ...choice,
+          when,
+          isAlone,
+          beside: isAlone ? "alone" : "beside another one",
+          how: "is",
+          reply: () => Response.json({ importId: ID, revision: 8 }),
+        },
+        {
+          ...choice,
+          when,
+          isAlone,
+          beside: isAlone ? "alone" : "beside another one",
+          how: "isn't",
+          reply: () => refuse("changed_elsewhere"),
+        },
+      ]),
+    ),
+  );
+
+  const readOtherwise = (shown: ImportAnswer): ImportAnswer => ({
+    ...shown,
+    revision: 9,
+    prepared: {
+      ...PREPARED,
+      mapping: PREPARED.mapping && { ...PREPARED.mapping, headerRow: 2 },
+    },
+  });
+
+  const toldAbove = () =>
+    [PAGE_WORDS.maybeLost, NO_LONGER_FITS].filter((text) =>
+      alertText().includes(text),
+    );
+
+  it.each(ON_THEIR_WAY)(
+    "says above whether a choice about $what that $how saved may be lost when it was made $beside, the file was read again and its answer comes $when the sign-in",
+    async ({ address, shown, make, when, isAlone, how, reply }) => {
+      await openUploadScope();
+      const { readsAgain } = await open(shown);
+      const finish = slowly(address, reply);
+      await make();
+      expect(sent(address)).toHaveLength(1);
+
+      if (!isAlone) {
+        await goTo("Columns");
+        await leaveOut("Given name");
+      }
+
+      await readsAgain(readOtherwise(shown));
+      expect(toldAbove()).toEqual([]);
+      signOut();
+      await readsAgain(view);
+
+      const signIn = async () => {
+        await comeBack();
+        await pass(1000);
+      };
+
+      const [first, second] =
+        when === "before"
+          ? ([finish, signIn] as const)
+          : ([signIn, finish] as const);
+
+      await first();
+      const seen = when === "after" ? toldAbove() : [];
+      await second();
+
+      expect(seen).toEqual([]);
+      expect(toldAbove()).toEqual(how === "is" ? [] : [PAGE_WORDS.maybeLost]);
+      expect(asksToStay()).toBe(!isAlone);
+      expect(sent(address)).toHaveLength(1);
+    },
+  );
+
+  it.each(ON_THEIR_WAY.filter(({ when }) => when === "before"))(
+    "says once whether a choice about $what that $how saved may be lost when it was made $beside and the file was read again",
+    async ({ address, shown, make, isAlone, how, reply }) => {
+      const { readsAgain } = await open(shown);
+      const finish = slowly(address, reply);
+      await make();
+
+      if (!isAlone) {
+        await goTo("Columns");
+        await leaveOut("Given name");
+      }
+
+      await readsAgain(readOtherwise(shown));
+      expect(toldAbove()).toEqual([]);
+      await finish();
+
+      expect(toldAbove()).toEqual(how === "is" ? [] : [NO_LONGER_FITS]);
+      expect(asksToStay()).toBe(!isAlone);
+    },
+  );
+
+  it("says it once when the person opened a list of rows before the answer", async () => {
+    const { readsAgain } = await open(READY);
+    const finish = slowly("POST mode", () => refuse("changed_elsewhere"));
+    await choose(ORDERS, "Ignore");
+    await readsAgain(readOtherwise(READY));
+    fireEvent.click(screen.getByRole("link", { name: /^New/ }));
+    await pass();
+    await finish();
+
+    expect(toldAbove()).toEqual([NO_LONGER_FITS]);
+  });
+
+  it("says at its column only that a choice isn't saved when a value was saved before the session ended", async () => {
+    await openUploadScope();
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    await goTo("Columns");
+    const finish = slowly("PATCH columns", () => refuse("sign_in_needed"));
+    await leaveOut("Given name");
+    signOut();
+    await goTo("File");
+    await finish();
+    await comeBack();
+    await pass(1000);
+
+    expect(toldAbove()).toEqual([]);
+    expect(alertText()).toContain(
+      "Your choices on the Columns step aren't saved yet.",
+    );
   });
 
   it("shows and sends nothing of it when another person signs in", async () => {

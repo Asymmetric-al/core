@@ -868,7 +868,11 @@ function OpenImport({
 
     saves.offer(
       view.revision,
-      { draft: kept.state, picks: picks.picks },
+      {
+        draft: kept.state,
+        picks: picks.left,
+        staysBehind: kept.staysBehind || picks.staysBehind,
+      },
       choices,
       waits,
     );

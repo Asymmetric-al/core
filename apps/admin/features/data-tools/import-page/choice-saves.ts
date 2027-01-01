@@ -341,6 +341,7 @@ export const hasOpenWork = (choices: UnsavedChoices): boolean =>
   CHOICE_STEPS.some((step) => choices[step].hasWork);
 
 interface Offered extends OwnChoices {
+  readonly staysBehind: boolean;
   readonly choices: UnsavedChoices;
 }
 
@@ -421,6 +422,7 @@ export function useChoiceSaves({
   const [access] = useState(() => new AbortController());
   const isReplaced = useRef(false);
   const isTaken = useRef(false);
+  const staysBehind = useRef(false);
   const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
@@ -494,6 +496,7 @@ export function useChoiceSaves({
       }
 
       isReplaced.current = !current;
+      staysBehind.current = !current && offered.current?.staysBehind === true;
 
       if (!current && error && isWithdrawn(error)) {
         access.abort();
@@ -580,7 +583,9 @@ export function useChoiceSaves({
       save.setAside?.();
     }
 
-    if (isLeft.current && !isTaken.current) {
+    if (staysBehind.current) {
+      tellAbove(client, importId);
+    } else if (isLeft.current && !isTaken.current) {
       lose();
     }
   };
@@ -692,7 +697,7 @@ export function useChoiceSaves({
     },
     offer: (
       revision: number,
-      left: OwnChoices,
+      left: Omit<Offered, "choices">,
       choices: UnsavedChoices,
       waits: boolean,
     ) => {

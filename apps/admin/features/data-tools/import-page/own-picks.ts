@@ -168,6 +168,8 @@ export function useOwnPicks(
     setPicks((before) => before.filter(({ act }) => !acts.has(act)));
   };
 
+  const isBehind = (own: OwnPick) => isSent(own) && !fitting.includes(own);
+
   const known = fitting.filter(
     (own) => !unsaved.includes(own) && own.base?.shown !== ownState(own).shown,
   );
@@ -189,7 +191,8 @@ export function useOwnPicks(
   };
 
   return {
-    picks,
+    left: picks.filter((own) => !isBehind(own)),
+    staysBehind: picks.some(isBehind),
     named: unsaved.map((own) => named(view, own)),
     gone: open.filter((own) => !isSent(own) && !fitting.includes(own)),
     drop,
