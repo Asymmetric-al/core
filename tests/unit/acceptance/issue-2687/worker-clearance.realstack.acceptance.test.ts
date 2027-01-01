@@ -224,6 +224,9 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("erasing a worker ends grants and requests, removes their free text and keeps the read record", async () => {
+      await db.query(
+        "GRANT EXECUTE ON FUNCTION public.erase_person(uuid,uuid,uuid,text), tenant_guard.erase_person(uuid,uuid,uuid,text) TO authenticated",
+      );
       const live = grantId(await must(finance, calls.request(id.pK)));
       await must(admin, calls.decide(live, true));
       await revealed(finance);
