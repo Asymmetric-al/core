@@ -1038,7 +1038,7 @@ async function runChecks(options) {
           AND NOT has_table_privilege('cms_runtime', 'cms.library_folder_audit', 'DELETE')) AS folder_audit_grants,
         (has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'SELECT')
           AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'INSERT')
-          AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'DELETE')
           AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'UPDATE')
           AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'SELECT')
           AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'INSERT')
@@ -1076,7 +1076,7 @@ async function runChecks(options) {
       own,
     );
     record(
-      "cms_runtime can only read the migration ledger and append publication evidence. It cannot update receipts, folder history or checkpoints.",
+      "cms_runtime can only read the migration ledger and append publication evidence. It cannot update receipts, folder history or checkpoints, or delete page checkpoints directly.",
       own.tables > 0 &&
         own.runtime_rw_tables === own.tables - 5 &&
         own.receipt_grants &&
