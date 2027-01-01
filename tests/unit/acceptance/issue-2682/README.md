@@ -42,3 +42,27 @@ TENANT_GUARD_IT_ADMIN_DATABASE_URL=postgresql://… bunx vitest run tests/unit/a
 ```
 
 In CI the job `migrate-program-6` runs every file of this folder.
+
+## One gift through every surface
+
+The stories above use the database. One journey uses the product itself: it
+follows the same gift through the public website, the donor portal, Mission
+Control and the missionary workspace. It builds and starts the apps and answers
+for Stripe, Turnstile, Resend and DocRaptor on this machine. A request to any
+other outside address is refused.
+
+- The journey: [one-gift.journey.ts](../../../e2e/one-gift.journey.ts). Each
+  step goes on with the gift of the step before it, so they run in order.
+- Run it against a local Supabase stack that you can throw away. It leaves its
+  organizations there, because a posted gift cannot be deleted:
+  `node scripts/e2e/run-one-gift.mjs`.
+- `ONE_GIFT_REUSE_BUILDS=1` keeps the apps you built before.
+- The mail worker is killed after the provider took the message. The product
+  tries such a message again after ten minutes, so the journey moves
+  `claimed_at` back. That is the only clock it moves.
+- The worker leaves a new refund to its first sender for two minutes. The
+  database lets nobody move that clock, so the journey waits.
+- Use `ONE_GIFT_CHROME=1` to run headless with installed Chrome. CI uses
+  Playwright’s Chromium.
+- A skipped, filtered, repeated or missing case fails the run. In CI the job `local-supabase-journey` runs it,
+  and the required check `local-supabase-auth-mail-b` fails without it.
