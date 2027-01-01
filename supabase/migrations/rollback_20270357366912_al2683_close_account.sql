@@ -1,4 +1,4 @@
--- Down for 20270357366872_al2683_close_account.sql (AL-2683).
+-- Down for 20270357366912_al2683_close_account.sql (AL-2683).
 -- It stops once an account was closed: a closure can't be undone, and its owner's next
 -- call and the deletion of the login still need the record.
 

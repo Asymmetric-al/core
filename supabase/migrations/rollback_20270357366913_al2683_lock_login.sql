@@ -1,4 +1,4 @@
--- Down for 20270357366873_al2683_lock_login.sql (AL-2683).
+-- Down for 20270357366913_al2683_lock_login.sql (AL-2683).
 -- It stops while a lock is on record: the table is the record of who was locked and why,
 -- and a ban that is still owed would be lost with it. A ban at the auth server stays.
 

@@ -37,10 +37,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.close_account(uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366872.
+-- Version: 20270357366912.
 --
 -- Grants: docs/security/function-execute-grants/al-2683-identity-lifecycle.md.
--- Down: rollback_20270357366872_al2683_close_account.sql.
+-- Down: rollback_20270357366912_al2683_close_account.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

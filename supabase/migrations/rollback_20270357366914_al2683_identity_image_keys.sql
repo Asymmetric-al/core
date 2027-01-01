@@ -1,4 +1,4 @@
--- Down for 20270357366874_al2683_identity_image_keys.sql (AL-2683).
+-- Down for 20270357366914_al2683_identity_image_keys.sql (AL-2683).
 -- Stop the worker first. Keep the ledger, including every unfinished entry.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
