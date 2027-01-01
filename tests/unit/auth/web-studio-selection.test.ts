@@ -50,7 +50,7 @@ const B = row("00000000-0000-4000-8000-0000000000b1", TB);
 const DONOR_B = row("00000000-0000-4000-8000-0000000000b2", TB, "donor");
 
 describe("the signed cookie", () => {
-  it("round-trips the tenant and the assignment, and nothing else", async () => {
+  it("keeps the original tenant and assignment format when no website is selected", async () => {
     const value = await signWebStudioSelection(
       { tenantId: TA, assignmentId: A.assignmentId },
       SECRET,
@@ -63,6 +63,40 @@ describe("the signed cookie", () => {
       selection: { tenantId: TA, assignmentId: A.assignmentId },
     });
   });
+
+  it("keeps the chosen website with the membership, without adding an identity or granting another role", async () => {
+    const siteId = "00000000-0000-4000-8000-0000000000d1";
+    const selection = { tenantId: TA, assignmentId: A.assignmentId, siteId };
+    const value = await signWebStudioSelection(selection, SECRET);
+    expect(value.split(".")).toHaveLength(5);
+    expect(value).not.toContain(USER);
+
+    const cookie = await readWebStudioCookie(value, SECRET);
+    expect(cookie).toEqual({ kind: "selected", selection });
+
+    expect(webStudioResolveInput(cookie, TA)).toEqual({
+      ok: true,
+      roleClass: "staff",
+      proposedAssignmentId: A.assignmentId,
+      expectedTenantId: TA,
+    });
+
+    expect(webStudioResolveInput(cookie, TB)).toEqual({ ok: false });
+
+    await expect(
+      readWebStudioCookie(value.replace(siteId, TB), SECRET),
+    ).resolves.toEqual({ kind: "unusable" });
+  });
+
+  it.each(["", "site", "00000000-0000-4000-8000-0000000000D1"])(
+    "rejects an invalid website id %j instead of dropping the website",
+    async (siteId) => {
+      const selection = { tenantId: TA, assignmentId: A.assignmentId, siteId };
+      await expect(signWebStudioSelection(selection, SECRET)).rejects.toThrow(
+        /canonical/,
+      );
+    },
+  );
 
   it("reads a forged, altered or foreign-key value as unusable, never as a selection", async () => {
     const value = await signWebStudioSelection(

@@ -32,6 +32,7 @@ import {
   vi,
 } from "vitest";
 import {
+  asHumanCommitted,
   asHumanInTx,
   caller,
   humanContext,
@@ -328,6 +329,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "UPDATE public.tenants SET status = 'active' WHERE id = ANY($1)",
         [[active, held]],
+      );
+      await db.query(
+        "UPDATE public.support_inboxes SET inbound_address = $3 WHERE tenant_id = $1 AND id = $2",
+        [active, `inbox-${active}`, `reply@${active}.example`],
       );
       wire.dispatch.mockReset().mockResolvedValue({
         dispatched: true,
@@ -711,6 +716,10 @@ describe.skipIf(!ADMIN_URL)(
           [held, older[0].id],
         );
         await status(held, "suspended");
+        await db.query(
+          "UPDATE public.support_inboxes SET inbound_address = $3 WHERE tenant_id = $1 AND id = $2",
+          [active, `inbox-${active}`, `reply@${active}.example`],
+        );
         wire.dispatch.mockReset().mockResolvedValue({
           dispatched: true,
           eventIds: ["accepted"],
@@ -1101,6 +1110,72 @@ describe.skipIf(!ADMIN_URL)(
           expect(wire.body).toHaveBeenCalledOnce();
         } finally {
           await clearSupport(active);
+        }
+      }),
+    );
+
+    it(
+      "brings an email back that a saved route let go just before the organization was suspended",
+      tracked(async () => {
+        const { mail, router } = await routable(active);
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        const { staff, session } = await staffSummaries(mail.id);
+        await db.query(
+          "INSERT INTO public.support_agents(tenant_id,id,user_id,name,email) VALUES($1,$2,$3,'Agent',$4)",
+          [
+            active,
+            `agent-${staff.user}`,
+            staff.user,
+            `${staff.user}@example.org`,
+          ],
+        );
+        await client.rpc("inbound_email_ensure_routing_review", {
+          p_expected_tenant_id: active,
+          p_inbound_email_id: mail.id,
+          p_reason: "no_route",
+          p_candidate_inbox_ids: [],
+        });
+
+        const run = async (dispatchRequestId = original.dispatchRequestId) =>
+          (await work({ ...original, dispatchRequestId })).result;
+
+        try {
+          const saved = await session.rpc(
+            "support_save_inbound_route_and_resume",
+            {
+              p_tenant_id: active,
+              p_inbound_email_id: mail.id,
+              p_inbox_id: `inbox-${active}`,
+              p_scope: "recipient",
+              p_match_value: mail.recipient,
+            },
+          );
+
+          const resumed = readRowId(readRow(saved.data).primary_request);
+          await setDispatch(resumed, "dispatched");
+          await status(active, "suspended");
+          await expect(run()).resolves.toEqual({ superseded: true });
+          await expect(link(mail.id)).resolves.toBe(resumed);
+          await expect(run(resumed)).resolves.toEqual({ held: true });
+          await expect(link(mail.id)).resolves.toBeNull();
+          await scan();
+          expect(sent()).toHaveLength(1);
+
+          await status(active, "active");
+          await scan();
+          const resume = requiredFixture(sent()[1]);
+          await expect(link(mail.id)).resolves.toBe(resume.dispatchRequestId);
+          wire.route.mockImplementationOnce(router.routeInboundToSupportHub);
+          expect((await work(resume)).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+        } finally {
+          await clearSupport(active);
+          await db.query(
+            "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
+            [active],
+          );
         }
       }),
     );
@@ -2611,6 +2686,7 @@ describe.skipIf(!ADMIN_URL)(
           defaultFromName: "Team",
           encryptedApiKey: encryptResendApiKey("local-fixture"),
           apiKeyHint: "fixture",
+          apiKeyFingerprint: "0".repeat(64),
         });
 
         expect(saved.last_error).toBeNull();
@@ -2679,6 +2755,7 @@ describe.skipIf(!ADMIN_URL)(
           defaultFromName: "Team",
           encryptedApiKey: encryptResendApiKey("local-fixture"),
           apiKeyHint: "fixture",
+          apiKeyFingerprint: "0".repeat(64),
         });
 
         const proved = await recordVerifiedProviderFacts({
@@ -3357,9 +3434,12 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const original = requiredFixture(sent()[0]);
 
-        if (pending) {
-          await pendingReviewFor(original);
-        }
+        await (pending
+          ? pendingReviewFor(original)
+          : setDispatch(
+              requiredFixture(original.dispatchRequestId),
+              "dead_letter",
+            ));
 
         const { staff } = await staffSummaries(mail.id);
         const context = await humanContext(db, staff);
@@ -3513,8 +3593,47 @@ describe.skipIf(!ADMIN_URL)(
       return readRow(requests[0]);
     }
 
+    async function expectRouteStatus(
+      saved: Promise<unknown>,
+      expectedStatus: "conflict" | "saved",
+    ) {
+      await expect(saved).resolves.toMatchObject({ status: expectedStatus });
+    }
+
+    async function waitingMail() {
+      const other = await store(active);
+      await db.query(
+        "UPDATE public.email_inbound_messages SET body_retrieval_status = 'failed', body_retrieval_error = 'outage' WHERE id = $1",
+        [other.id],
+      );
+
+      return other;
+    }
+
+    async function adminRouteChange(
+      route: unknown,
+      inbox: string | null,
+      enabled: boolean | null = null,
+    ) {
+      const admin = await humanContext(db, await caller(db, active, "admin"));
+      await asHumanCommitted(
+        db,
+        admin,
+        "SELECT public.support_update_inbound_route($1, $2, $3, $4)",
+        [active, readText(route), inbox, enabled],
+      );
+    }
+
+    async function detachInboxAddress() {
+      await db.query(
+        "UPDATE public.support_inboxes SET inbound_address = $3 WHERE tenant_id = $1 AND id = $2",
+        [active, `inbox-${active}`, `direct@${active}.example`],
+      );
+    }
+
     async function sharedRoute() {
       const { mail, router } = await routable(active);
+      await detachInboxAddress();
       const { session, context } = await routingAgent(mail.id);
       const first = `inbox-${active}`;
       const second = `second-${active}`;
@@ -3597,7 +3716,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      const other = await store(active);
+      const other = await waitingMail();
 
       const disabled = await db.query(
         "INSERT INTO public.support_inbound_routes(tenant_id, scope, match_value, inbox_id, is_active, disabled_at) VALUES ($1, 'recipient', $2, $3, false, now()) RETURNING id",
@@ -3643,31 +3762,6 @@ describe.skipIf(!ADMIN_URL)(
       return { first, second, delivery, change, restore };
     }
 
-    async function saveBeforeAdminRedirect(
-      save: (inbox: string) => Promise<ReturnType<typeof readRow>>,
-      originalInbox: string,
-      redirectInbox: string,
-    ) {
-      const admin = await humanContext(db, await caller(db, active, "admin"));
-      await db.query("BEGIN");
-
-      try {
-        const saved = await save(originalInbox);
-        await asHumanInTx(
-          db,
-          admin,
-          "SELECT public.support_update_inbound_route($1, $2, $3, NULL)",
-          [active, saved.route_id, redirectInbox],
-        );
-        await db.query("COMMIT");
-
-        return saved;
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      }
-    }
-
     async function withdrawMessageAudit(emailId: string) {
       const removed = await db.query(
         `DELETE FROM public.support_audit_log
@@ -3684,7 +3778,7 @@ describe.skipIf(!ADMIN_URL)(
       "shared recipient",
       "return after an administrator redirect",
       "shared recipient after a redirect",
-      "return after another message moved the route",
+      "return after another message used the route",
       "return after handover removes the other message’s audit",
       "return after two other saves",
     ])(
@@ -3695,31 +3789,32 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await webhook(mail);
           await pendingReviewFor(requiredFixture(sent()[0]));
-
-          if (path === "shared recipient after a redirect") {
-            await save(second);
-          }
-
-          const adminRedirect =
-            path === "return after an administrator redirect";
-
-          const original = adminRedirect
-            ? await saveBeforeAdminRedirect(save, second, first)
-            : await save(path.startsWith("return after") ? second : first);
-
+          const returning = path.startsWith("return after");
+          const original = await save(returning ? second : first);
           await scan();
 
           const other =
-            path === "direct" || adminRedirect ? null : await store(active);
+            path === "direct" ||
+            path === "return after an administrator redirect"
+              ? null
+              : await waitingMail();
 
-          if (path.startsWith("return after") && other) {
-            await save(first, other.id);
+          if (returning) {
+            await adminRouteChange(original.route_id, first);
 
-            if (
-              path === "return after handover removes the other message’s audit"
-            ) {
-              await withdrawMessageAudit(other.id);
+            if (other) {
+              await expectRouteStatus(save(first, other.id), "saved");
+
+              if (
+                path ===
+                "return after handover removes the other message’s audit"
+              ) {
+                await withdrawMessageAudit(other.id);
+              }
             }
+          } else if (path === "shared recipient after a redirect") {
+            await adminRouteChange(original.route_id, second);
+            await adminRouteChange(original.route_id, first);
           }
 
           const old = requiredFixture(
@@ -3730,14 +3825,24 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           wire.decide.mockImplementationOnce(async () => {
+            await expect(save(second)).resolves.toMatchObject({
+              status: "conflict",
+              primary_request: null,
+            });
+            await adminRouteChange(original.route_id, second);
+
             if (
               other &&
-              path !== "return after another message moved the route"
+              path !== "return after another message used the route"
             ) {
-              await save(second, other.id);
+              const waiting = returning ? await waitingMail() : other;
+              await expectRouteStatus(save(second, waiting.id), "saved");
             }
 
-            await save(second);
+            const corrected = await save(second);
+            expect(readRow(corrected.primary_request).idempotency_key).toMatch(
+              /\/save-[a-f0-9-]+$/,
+            );
 
             return { kind: "inbox", inboxId: first, source: "saved_route" };
           });
@@ -3827,10 +3932,18 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          const other = await store(active);
+          const other = await waitingMail();
 
           wire.decide.mockImplementationOnce(async () => {
-            await save(second, other.id, redirect);
+            if (scope === redirect) {
+              await expectRouteStatus(
+                save(second, other.id, redirect),
+                "conflict",
+              );
+              await adminRouteChange(original.route_id, second);
+            }
+
+            await expectRouteStatus(save(second, other.id, redirect), "saved");
 
             return {
               kind: "inbox",
@@ -3959,20 +4072,22 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it(
-      "the same inbox keeps a stopped dispatch after another message moves the route away and back",
+      "the same inbox keeps a stopped dispatch after an administrator moves the route away and back",
       tracked(async () => {
         const { mail, first, second, save } = await sharedRoute();
-        const other = await store(active);
+        const other = await waitingMail();
 
         try {
           await webhook(mail);
           await pendingReviewFor(requiredFixture(sent()[0]));
 
-          const stopped = readRowId((await save(first)).primary_request);
+          const original = await save(first);
+          const stopped = readRowId(original.primary_request);
 
           await setDispatch(stopped, "dead_letter");
-          await save(second, other.id);
-          await save(first, other.id);
+          await adminRouteChange(original.route_id, second);
+          await expectRouteStatus(save(second, other.id), "saved");
+          await adminRouteChange(original.route_id, first);
 
           const repeated = await save(first);
 
@@ -4088,8 +4203,9 @@ describe.skipIf(!ADMIN_URL)(
       "a corrected route resumes a newly pending %s review exactly once",
       tracked(async (target) => {
         const { mail, router } = await routable(active);
+        await detachInboxAddress();
         const { session } = await routingAgent(mail.id);
-        const other = await store(active);
+        const other = await waitingMail();
         const second = `second-${active}`;
         await db.query(
           "INSERT INTO public.support_inboxes(tenant_id,id,name,inbound_address,from_address,from_name) VALUES($1,$2,'Second',$3,$4,'Team') ON CONFLICT DO NOTHING",
@@ -4123,26 +4239,19 @@ describe.skipIf(!ADMIN_URL)(
           await pendingReviewFor(requiredFixture(sent()[0]));
           const original = await save(mail.id, "recipient", `inbox-${active}`);
           await scan();
-          const alias = await save(mail.id, "alias", second);
-          await scan();
+          await expectRouteStatus(save(mail.id, "alias", second), "conflict");
+          await adminRouteChange(original.route_id, null, false);
 
-          const aliasEvent = requiredFixture(
+          const originalEvent = requiredFixture(
             sent().find(
               (event) =>
-                event.dispatchRequestId === readRowId(alias.primary_request),
+                event.dispatchRequestId === readRowId(original.primary_request),
             ),
           );
 
-          wire.decide.mockResolvedValueOnce({
-            kind: "review",
-            reason: "ambiguous",
-            candidateInboxIds: [`inbox-${active}`, second],
-          });
-          expect((await work(aliasEvent)).result).toMatchObject({
-            routing: { status: "review_pending" },
-          });
-
+          await pendingReviewFor(originalEvent);
           const primary = target === "primary" ? mail.id : other.id;
+          await adminRouteChange(original.route_id, second, true);
           const corrected = await save(primary, "recipient", second);
 
           const next =
@@ -4152,6 +4261,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(corrected.route_id).toBe(original.route_id);
           expect(readRowId(next)).not.toBe(readRowId(original.primary_request));
+          expect(readRow(next).idempotency_key).toMatch(/\/review-[a-f0-9-]+$/);
           const repeat = await save(mail.id, "recipient", second);
           expect(readRowId(repeat.primary_request)).toBe(readRowId(next));
           wire.dispatch.mockClear();
@@ -4184,7 +4294,7 @@ describe.skipIf(!ADMIN_URL)(
                      split_part(idempotency_key, '/review-', 1) || '/review-' || $5
                    ) AS other_review
               FROM public.workflow_dispatch_requests WHERE id = $1`,
-            [readRowId(next), held, other.id, alias.route_id, randomUUID()],
+            [readRowId(next), held, other.id, randomUUID(), randomUUID()],
           );
 
           expect(evidence.rows).toEqual([
@@ -4224,7 +4334,7 @@ describe.skipIf(!ADMIN_URL)(
       "a route batch started before a matched delivery still resumes its review",
       tracked(async () => {
         const { mail } = await routable(active);
-        const primary = await store(active);
+        const primary = await waitingMail();
         const { context } = await routingAgent(primary.id);
 
         try {
@@ -4804,7 +4914,16 @@ describe.skipIf(!ADMIN_URL)(
             data: { status: "not_needed" },
             error: null,
           });
-          await expect(link(mail.id)).resolves.toBe(id);
+          await expect(link(mail.id)).resolves.toBe(
+            readRowId(resumed.primary_request),
+          );
+          await expect(
+            client.rpc("inbound_email_dispatch_state", {
+              p_expected_tenant_id: active,
+              p_inbound_email_id: mail.id,
+              p_dispatch_request_id: id,
+            }),
+          ).resolves.toMatchObject({ data: { outcome: "superseded" } });
           expect((await read()).inboundRecovery?.issues).toEqual([]);
           await scan();
           const delivery = requiredFixture(sent()[1]);
@@ -4932,7 +5051,8 @@ describe.skipIf(!ADMIN_URL)(
       tracked(async () => {
         const { mail, router } = await routable(active);
         await webhook(mail);
-        await work(requiredFixture(sent()[0]));
+        await detachInboxAddress();
+        await pendingReviewFor(requiredFixture(sent()[0]));
         const { staff, session } = await staffSummaries(mail.id);
         await db.query(
           "INSERT INTO public.support_agents(tenant_id,id,user_id,name,email) VALUES($1,$2,$3,'Agent',$4)",
@@ -4968,6 +5088,10 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           const recipient = await save("recipient");
+          const route = readRow(recipient.context).resumedByRouteId;
+          await adminRouteChange(route, null, false);
+          await pendingReviewFor(recipient);
+          await adminRouteChange(route, null, true);
           const alias = await save("alias");
 
           const ids = [

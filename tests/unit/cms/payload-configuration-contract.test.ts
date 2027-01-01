@@ -31,6 +31,7 @@ afterAll(() => vi.unstubAllEnvs());
 const collectionContracts = [
   { slug: "site-presentations", versioned: false, authored: true },
   { slug: "pages", versioned: true, authored: true },
+  { slug: "page-orders", versioned: false, authored: true },
   { slug: "navigation", versioned: false, authored: true },
   { slug: "forms", versioned: false, authored: true },
   { slug: "media", versioned: false, authored: true },

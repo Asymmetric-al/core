@@ -1,3 +1,4 @@
+import { newPublicForm } from "@asym/lib/cms/public-form";
 import {
   existingPageText,
   textWithPageLink,
@@ -70,7 +71,7 @@ async function verifyDraftPublicationRow(publicationRow: Locator) {
     ).toBeVisible();
     await expect(
       publicationRow.getByText(
-        "The site can't show this until it is published.",
+        "The website can't show this until it is published.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -232,6 +233,137 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     ).toBeVisible();
   });
 
+  test("a service worker cannot use a listed Web Studio operation", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+
+    const response = await page.request.get(
+      `${adminBaseURL}/web-studio/api/pages`,
+      {
+        headers: { "service-worker": "script", ...NO_IDLE_CONNECTION },
+      },
+    );
+
+    expect(response.status()).toBe(403);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+  });
+
+  test("a provider sign-in view leads to Web Studio recovery", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    await page.goto(`${adminBaseURL}/web-studio/forgot`);
+    await expect(
+      page.getByRole("heading", { name: "This page isn’t here" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Back to Web Studio" }),
+    ).toHaveAttribute("href", "/web-studio");
+  });
+
+  test("the rows, total and bulk deletion use both bookmarked filter groups", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    const stamp = `groups-${Date.now()}`;
+    const match = `Both ${stamp}`;
+    const moved = `Moved ${stamp}`;
+    const changed = `Changed ${stamp}`;
+    const kept = `Kept ${stamp}`;
+    const first = `First ${stamp}`;
+    const second = `Second ${stamp}`;
+    const ids: string[] = [];
+    const api = `${adminBaseURL}/web-studio/api/forms`;
+
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
+
+    const site = await siteOf(page, adminBaseURL);
+
+    const remaining = z.object({
+      docs: z.array(z.object({ title: z.string() })),
+    });
+
+    try {
+      for (const title of [match, moved, kept, first, second]) {
+        const created = await page.request.post(api, {
+          headers,
+          data: { title, site, definition: newPublicForm("general_inquiry") },
+        });
+
+        expect(created.status()).toBe(201);
+        ids.push(String(createdPageSchema.parse(await created.json()).doc.id));
+      }
+
+      const query = new URLSearchParams({
+        "where[and][0][id][in]": ids.slice(0, 4).join(","),
+        "where[or][0][title][equals]": match,
+        "where[or][1][title][equals]": second,
+        "where[or][2][title][equals]": moved,
+        "where[or][3][title][equals]": kept,
+        sort: "title",
+      });
+
+      await page.goto(`${adminBaseURL}/web-studio/collections/forms?${query}`);
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${match}` }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${first}` }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${second}` }),
+      ).toHaveCount(0);
+      await expect(
+        page.locator('[data-slot="data-grid-panel-pagination"]'),
+      ).toContainText("1 - 3 of 3");
+      await page.getByRole("checkbox", { name: `Select ${match}` }).check();
+      await page.getByRole("checkbox", { name: `Select ${moved}` }).check();
+      await page
+        .locator("[data-web-studio-bulk-delete]")
+        .getByRole("button", { name: "Delete" })
+        .click();
+
+      await expect(page.getByText(/about to delete 2 forms/i)).toBeVisible();
+
+      const renamed = await page.request.patch(`${api}/${ids[1]}`, {
+        headers,
+        data: { title: changed },
+      });
+
+      expect(renamed.status()).toBe(200);
+
+      const deleted = page.waitForResponse(
+        (response) =>
+          response.request().method() === "DELETE" &&
+          response.url().startsWith(`${api}?`),
+      );
+
+      await page.getByRole("button", { name: "Confirm", exact: true }).click();
+      expect((await deleted).status()).toBe(200);
+
+      const result = await page.request.get(
+        `${api}?where[title][like]=${stamp}&sort=title`,
+        { headers },
+      );
+
+      const { docs } = remaining.parse(await result.json());
+      expect(docs.map((doc) => doc.title)).toEqual([
+        changed,
+        first,
+        kept,
+        second,
+      ]);
+    } finally {
+      for (const id of ids) {
+        await page.request.delete(`${api}/${id}`, { headers });
+      }
+    }
+  });
+
   test("Pages clears a saved draft grouping and sort while keeping the bookmarked title filter", async ({
     page,
   }) => {
@@ -317,6 +449,121 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     return draftPageSchema.parse(await read.json()).content;
   }
 
+  test("rich text checks a picture before it puts it in the draft", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Picture in text ${Date.now()}`,
+    );
+
+    try {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const editor = page.getByRole("textbox", { name: "Body text" });
+      await editor.click();
+      await page.keyboard.type("/relationship");
+      await page.getByText("Relationship", { exact: true }).last().click();
+      const drawer = page.getByRole("dialog").last();
+
+      const opener = drawer
+        .getByRole("table")
+        .locator("tbody tr")
+        .first()
+        .getByRole("button")
+        .first();
+
+      await opener.press("Enter");
+
+      const review = drawer.getByRole("region", {
+        name: "Where this picture may be shown",
+      });
+
+      await expect(review.getByRole("alert")).toContainText(
+        "We couldn’t check this picture.",
+      );
+      await expect(
+        review.getByRole("button", { name: "Use this picture" }),
+      ).toHaveCount(0);
+      await drawer
+        .getByRole("button", { name: "Cancel choice" })
+        .press("Enter");
+      await expect(drawer.getByRole("table")).toBeVisible();
+      await expect(opener).toBeFocused();
+      await expect(editor.locator("[data-lexical-decorator]")).toHaveCount(0);
+
+      const announcement = page.locator(
+        '[data-ui-sdk-announcer][aria-live="polite"]',
+      );
+
+      await expect(announcement).toHaveText("Choice cancelled.");
+
+      await page.route(
+        "**/web-studio/api/web-studio/media/answers",
+        async (route) => {
+          const body: unknown = route.request().postDataJSON();
+
+          const lookup = z
+            .object({
+              assetIds: z.tuple([z.guid()]),
+              siteId: z.guid(),
+            })
+            .safeParse(body);
+
+          if (!lookup.success) {
+            await route.fulfill({ status: 409 });
+
+            return;
+          }
+
+          await route.fulfill({
+            json: [
+              {
+                assetId: lookup.data.assetIds[0],
+                siteId: lookup.data.siteId,
+                website: "Harbor",
+                state: "allowed",
+                reason: "confirmed",
+                revision: 1,
+                source: "own",
+                safety: "no",
+                lastDay: null,
+              },
+            ],
+          });
+        },
+      );
+
+      await opener.press("Enter");
+      await review
+        .getByRole("button", { name: "Answer the questions" })
+        .press("Enter");
+      await review
+        .getByRole("radio", { name: "We were given permission to use it" })
+        .press("Space");
+      await review.getByRole("button", { name: "Save answers" }).press("Enter");
+      await expect(review.getByRole("alert")).toContainText(
+        "The answers changed.",
+      );
+      await expect(review.getByRole("alert")).toBeFocused();
+      await review
+        .getByRole("button", { name: "Cancel", exact: true })
+        .press("Enter");
+      await review
+        .getByRole("button", { name: "Use this picture" })
+        .press("Enter");
+      await expect(drawer).toBeHidden();
+      await expect(editor.locator("[data-lexical-decorator]")).toHaveCount(1);
+      await expect(editor).toBeFocused();
+      await expect(announcement).toHaveText("Picture added.");
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
   test("staff can still edit an existing page with a picture, a separator, a checklist and an automatic link", async ({
     page,
   }) => {
@@ -351,7 +598,29 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         },
       );
 
-      expect(saved.ok()).toBe(true);
+      expect(saved.status()).toBe(400);
+      expect(await saved.text()).toContain("We couldn’t check");
+
+      const fixture = new Client({
+        connectionString: process.env.DATABASE_URL,
+      });
+
+      await fixture.connect();
+
+      try {
+        const prior = [id, JSON.stringify(existingPageText(picture.id))];
+        await fixture.query(
+          "update cms.pages set content=$2 where id=$1",
+          prior,
+        );
+        await fixture.query(
+          "update cms._pages_v set version_content=$2 where parent_id=$1 and latest",
+          prior,
+        );
+      } finally {
+        await fixture.end();
+      }
+
       await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
       const editor = page.getByRole("textbox", { name: "Body text" });
       await expect(
@@ -952,6 +1221,23 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           Array,
         );
         await combobox.press("Escape");
+        const alt = "Local CMS Demo Image";
+        await combobox.fill(alt);
+        await expect(
+          page.getByRole("option", { name: alt }).first(),
+        ).toBeVisible();
+        await combobox.press("Enter");
+        await expect(page.locator(field).getByTitle(alt)).toHaveCount(0);
+        await expect(
+          page.getByRole("status").filter({ hasText: "Not on the page yet." }),
+        ).toContainText(alt);
+        await page
+          .getByRole("button", { name: "Cancel choice" })
+          .press("Enter");
+        await expect(combobox).toBeFocused();
+        await expect(
+          page.locator('[data-ui-sdk-announcer][aria-live="polite"]'),
+        ).toHaveText("Choice cancelled.");
       }
 
       const deleted = await page.evaluate(
@@ -1058,7 +1344,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         await expect(select).toBeChecked();
         await select.tap();
         await expect(select).not.toBeChecked();
-        const address = cards.getByText(slug, { exact: true });
+        const address = cards.getByText(`/${slug}`, { exact: true });
         await expect(address).toBeVisible();
         expect(
           await address.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
@@ -1098,7 +1384,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         expect
           .soft((await details.boundingBox())?.height)
           .toBeGreaterThanOrEqual(44);
-        const currentSlug = page.getByText(`/${slug}`, { exact: true });
+
+        const currentSlug = page
+          .getByText(`/${slug}`, { exact: true })
+          .filter({ visible: true });
+
         await expect(currentSlug).toBeVisible();
         expect
           .soft(
@@ -1146,7 +1436,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           .tap();
 
         const tableAddress = page
-          .getByText(slug, { exact: true })
+          .getByText(`/${slug}`, { exact: true })
           .filter({ visible: true })
           .first();
 
@@ -1294,6 +1584,20 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       .soft(inspector.getByRole("img", { name: "Image unavailable" }))
       .toBeVisible();
     await expect(page.getByLabel("Alt text").first()).toBeVisible();
+
+    const panel = page.getByRole("region", {
+      name: "Where this picture may be shown",
+    });
+
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("alert")).toContainText(
+      "We couldn’t check this picture.",
+    );
+    await expect(
+      panel.getByRole("button", { name: "Use this picture" }),
+    ).toHaveCount(0);
+    await panel.getByRole("button", { name: "Try again" }).press("Enter");
+    await expect(panel.getByRole("alert")).toBeVisible();
     expect(
       await inspector
         .locator("dd")

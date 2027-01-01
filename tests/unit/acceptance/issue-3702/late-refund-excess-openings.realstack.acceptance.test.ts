@@ -16,16 +16,18 @@ import {
   standing,
 } from "./accounting-periods-harness";
 import { addFund } from "./chart-of-accounts-harness";
+import { OPENING } from "./native-books-answers";
 import {
   FIRST_MOMENT,
   GIVEN,
   LAST_MOMENT_BEFORE,
   LATER,
-  OPENING,
   disputed,
   disputesKit,
 } from "./openings-disputes-harness";
 import { packageAt, saved } from "./openings-harness";
+
+const STILL_TO_COME = "2999-01-01";
 
 const REFUND = {
   at: "2025-08-01T12:00:00Z",
@@ -121,7 +123,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(fundsOf(f.gift)).resolves.toEqual(f.left(0, 0));
           await expect(f.review()).resolves.toEqual(before);
           await expect(f.balance(OPENING)).resolves.toEqual([{ cents: 0 }]);
-          await expect(f.balance("2027-01-01")).resolves.toEqual([
+          await expect(f.balance(STILL_TO_COME)).resolves.toEqual([
             { cents: 0 },
           ]);
         }),
@@ -223,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
           at: LATER,
         });
         await expectBooks(later);
-        await expect(booksOf(later, "2027-01-01")).resolves.toEqual(
+        await expect(booksOf(later, STILL_TO_COME)).resolves.toEqual(
           lines(6000, 4000),
         );
       }));
@@ -330,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(fundsOf(f.gift)).resolves.toEqual(f.left(6000, 4000));
         await expect(f.balance(OPENING)).resolves.toEqual([{ cents: 0 }]);
-        await expect(f.balance("2027-01-01")).resolves.toEqual([
+        await expect(f.balance(STILL_TO_COME)).resolves.toEqual([
           { cents: 10_000 },
         ]);
       }));

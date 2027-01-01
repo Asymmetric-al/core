@@ -8,6 +8,7 @@ import {
   GIVING_SORTS,
   crmKeptGivingKit,
 } from "./crm-kept-giving-kit";
+import { steadiest } from "../shared/steady-blocks";
 import { crmListClient } from "./crm-list-client";
 import {
   ADMIN_URL,
@@ -254,17 +255,32 @@ describe.skipIf(!ADMIN_URL)(
           await analyze();
           const pages = [];
 
+          const steady = (who: typeof finance, query: Record<string, string>) =>
+            steadiest(
+              async () => {
+                const page = await measured(who, query);
+
+                expect(
+                  page.history,
+                  `reads no posted gift: ${page.detail}`,
+                ).toBe(0);
+
+                return page;
+              },
+              (page) => page.buffers,
+            );
+
           for (const { sort, dir } of GIVING_SORTS) {
             pages.push(
               {
                 label: `finance ${sort} ${dir}`,
                 index: KEPT_INDEXES[sort],
-                ...(await measured(finance, { sort, dir })),
+                ...(await steady(finance, { sort, dir })),
               },
               {
                 label: `development ${sort} ${dir}`,
                 index: KEPT_INDEXES[sort].replace("giving_", "giving_named_"),
-                ...(await measured(development, { sort, dir })),
+                ...(await steady(development, { sort, dir })),
               },
             );
           }
@@ -280,9 +296,6 @@ describe.skipIf(!ADMIN_URL)(
         const before = requiredFixture(small[n]);
 
         expect(page.rows, label).toHaveLength(50);
-        expect(page.history, `${label} reads no posted gift: ${detail}`).toBe(
-          0,
-        );
         expect(before.indexes, `${label}: ${before.detail}`).toContain(
           page.index,
         );

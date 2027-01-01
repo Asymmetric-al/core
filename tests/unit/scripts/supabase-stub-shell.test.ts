@@ -109,9 +109,10 @@ describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
     return body.access_token;
   }
 
-  async function callShell(
+  async function callStaffRpc(
     token: string | null,
     headers: Record<string, string> = {},
+    websiteTenant?: string,
   ) {
     const reqHeaders = new Headers({
       "content-type": "application/json",
@@ -122,10 +123,16 @@ describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
       reqHeaders.set("authorization", `Bearer ${token}`);
     }
 
-    const res = await fetch(`${baseUrl}/rest/v1/rpc/current_tenant_shell`, {
+    const rpc = websiteTenant
+      ? "web_studio_active_sites"
+      : "current_tenant_shell";
+
+    const res = await fetch(`${baseUrl}/rest/v1/rpc/${rpc}`, {
       method: "POST",
       headers: reqHeaders,
-      body: "{}",
+      body: websiteTenant
+        ? JSON.stringify({ p_tenant_id: websiteTenant })
+        : "{}",
     });
 
     const body: unknown = await res.json();
@@ -154,6 +161,66 @@ describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
     );
   });
 
+  it("returns only the seeded websites of the selected staff membership", async () => {
+    const { demo, second } = fixtures.tenants;
+    const { memberships, userId } = fixtures.people.twoTenants;
+    const token = await signIn(userId);
+    const first = memberships.find((row) => row.tenantId === demo);
+    const other = memberships.find((row) => row.tenantId === second);
+    assert.isDefined(first);
+    assert.isDefined(other);
+
+    const selection = {
+      "x-asym-tenant": second,
+      "x-asym-assignment": other.id,
+    };
+
+    await expect(callStaffRpc(token, selection, second)).resolves.toEqual({
+      status: 200,
+      body: [
+        {
+          id: "5b53f899-8988-6455-fb3d-bb9fe896184c",
+          host: "harbor-light-mission.localhost",
+        },
+        { id: "fb579386-29aa-f665-03e5-84adfaaff133", host: null },
+      ],
+    });
+
+    await expect(
+      callStaffRpc(
+        token,
+        {
+          "x-asym-tenant": demo,
+          "x-asym-assignment": first.id,
+        },
+        demo,
+      ),
+    ).resolves.toEqual({
+      status: 200,
+      body: [
+        {
+          id: "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8",
+          host: "give-hope-demo.localhost",
+        },
+      ],
+    });
+
+    await expect(callStaffRpc(token, selection, demo)).resolves.toEqual({
+      status: 200,
+      body: null,
+    });
+    await expect(
+      callStaffRpc(
+        token,
+        { ...selection, "x-asym-assignment": first.id },
+        second,
+      ),
+    ).resolves.toEqual({ status: 200, body: null });
+    await expect(callStaffRpc(null, selection, second)).resolves.toMatchObject({
+      status: 403,
+    });
+  });
+
   it("current_tenant_shell answers only for an active staff selection matching x-asym-tenant and x-asym-assignment", async () => {
     const demoTenant = fixtures.tenants.demo;
     const secondTenant = fixtures.tenants.second;
@@ -164,7 +231,7 @@ describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
     const membership = fixtures.people.demoAdmin.memberships[0];
     assert.isDefined(membership);
 
-    const ok = await callShell(adminToken, {
+    const ok = await callStaffRpc(adminToken, {
       "x-asym-tenant": demoTenant,
       "x-asym-assignment": membership.id,
     });
@@ -183,17 +250,17 @@ describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
     const membership1 = fixtures.people.demoAdmin.memberships[0];
     assert.isDefined(membership1);
 
-    const wrongTenant = await callShell(adminToken, {
+    const wrongTenant = await callStaffRpc(adminToken, {
       "x-asym-tenant": secondTenant,
       "x-asym-assignment": membership1.id,
     });
 
     expect(wrongTenant).toEqual({ status: 200, body: [] });
 
-    const noHeader = await callShell(adminToken);
+    const noHeader = await callStaffRpc(adminToken);
     expect(noHeader).toEqual({ status: 200, body: [] });
 
-    const ambiguous = await callShell(twoRowsToken, {
+    const ambiguous = await callStaffRpc(twoRowsToken, {
       "x-asym-tenant": demoTenant,
     });
 
@@ -202,7 +269,7 @@ describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
     const membership2 = fixtures.people.twoRows.memberships[0];
     assert.isDefined(membership2);
 
-    const disambiguated = await callShell(twoRowsToken, {
+    const disambiguated = await callStaffRpc(twoRowsToken, {
       "x-asym-tenant": demoTenant,
       "x-asym-assignment": membership2.id,
     });
@@ -221,14 +288,14 @@ describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
     const membership3 = fixtures.people.missionary.memberships[0];
     assert.isDefined(membership3);
 
-    const nonStaff = await callShell(missionaryToken, {
+    const nonStaff = await callStaffRpc(missionaryToken, {
       "x-asym-tenant": demoTenant,
       "x-asym-assignment": membership3.id,
     });
 
     expect(nonStaff).toEqual({ status: 200, body: [] });
 
-    const anon = await callShell(null, { "x-asym-tenant": demoTenant });
+    const anon = await callStaffRpc(null, { "x-asym-tenant": demoTenant });
     expect(anon.status).toBe(403);
   });
 });

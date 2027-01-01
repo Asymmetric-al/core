@@ -31,6 +31,7 @@ import {
 } from "./tenancy/core-session";
 import { createWithReceipt } from "./tenancy/save-receipt";
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
+import { idOf } from "./tenancy/reference-id";
 import { normalizeWebAddressSegment as slugifySegment } from "./web-address";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
@@ -62,7 +63,7 @@ const bodySchema = z.object({
 type ParsedBody = z.infer<typeof bodySchema>;
 
 export const NO_PRESENTATION_MESSAGE =
-  "This organization has no Site in Web Studio yet, so pages cannot be created.";
+  "This organization has no website in Web Studio yet, so pages cannot be created.";
 
 const NO_SESSION_MESSAGE =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
@@ -99,7 +100,7 @@ async function chooseSite(
 
     return {
       ok: false,
-      response: jsonResponse({ error: "Choose a Site for this page." }, 400),
+      response: jsonResponse({ error: "Choose a website for this page." }, 400),
     };
   }
 
@@ -107,7 +108,10 @@ async function chooseSite(
     return {
       ok: false,
       response: jsonResponse(
-        { error: "Site is not in your organization" },
+        {
+          code: "website_unavailable",
+          error: "This website is unavailable. Choose another website.",
+        },
         403,
       ),
     };
@@ -228,7 +232,7 @@ async function resolveTarget(
         ok: false,
         response: jsonResponse(
           {
-            error: "A missionary page already exists for this missionary",
+            error: "This missionary already has a page on this website.",
             existingId: duplicate.id,
           },
           409,
@@ -267,7 +271,7 @@ async function resolveTarget(
       ok: false,
       response: jsonResponse(
         {
-          error: "A project page already exists for this fund",
+          error: "This fund already has a page on this website.",
           existingId: duplicate.id,
         },
         409,
@@ -303,7 +307,7 @@ const validationErrorDataSchema = z.object({
 
 type ValidationRefusalPayload = {
   error: string;
-  fieldErrors?: { slug: string[] };
+  fieldErrors?: { slug?: string[]; parentPage?: string[] };
 };
 
 function refusalResponse(cause: unknown): Response | null {
@@ -315,12 +319,19 @@ function refusalResponse(cause: unknown): Response | null {
       .filter((item) => item.path === "slug")
       .map((item) => item.message ?? "");
 
+    const parentPage = errors
+      .filter((item) => item.path === "parentPage")
+      .map((item) => item.message ?? "");
+
     const payload: ValidationRefusalPayload = {
       error: errors[0]?.message ?? cause.message,
     };
 
-    if (slug.length > 0) {
-      payload.fieldErrors = { slug };
+    if (slug.length > 0 || parentPage.length > 0) {
+      payload.fieldErrors = {
+        ...(slug.length > 0 ? { slug } : undefined),
+        ...(parentPage.length > 0 ? { parentPage } : undefined),
+      };
     }
 
     return jsonResponse(payload, 400);
@@ -424,8 +435,11 @@ async function copyDraft(
       })
     : [];
 
+  const parentPage = idOf(original.parentPage);
+
   return await saveDraft(req, {
     site,
+    ...(parentPage ? { parentPage } : undefined),
     family,
     slug,
     articleDate: parsed.articleDate,

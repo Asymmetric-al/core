@@ -12,6 +12,8 @@ import {
 } from "@asym/ui/components/shadcn/empty";
 import { LifeBuoy, RotateCcw } from "lucide-react";
 
+import { SetUpAddressLink } from "./address/SetUpAddressLink";
+
 interface SupportInboxEmptyStateProps {
   onResetFilters?: () => void;
   settingsHref?: string;
@@ -47,12 +49,15 @@ export function SupportInboxEmptyState({
       </EmptyHeader>
       <EmptyContent>
         {settingsHref ? (
-          <Link
-            href={settingsHref}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            Inbox settings
-          </Link>
+          <div className="flex flex-wrap justify-center gap-2">
+            <SetUpAddressLink />
+            <Link
+              href={settingsHref}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Inbox settings
+            </Link>
+          </div>
         ) : null}
         {onResetFilters ? (
           <Button

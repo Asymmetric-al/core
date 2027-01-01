@@ -188,22 +188,28 @@ describe("leaving a document", () => {
 });
 
 describe("copying a document", () => {
-  it("blocks a full-page menu while waiting and leaves its label after refusal", async () => {
+  it("omits Duplicate for menus, which are unique by purpose", async () => {
     await openStudioEditor({ collection: "navigation" });
-    const label = screen.getByRole("textbox", { name: /^Label/ });
+    const popup = await openOptions(screen);
+    expect(popup.querySelector("#action-duplicate")).toBeNull();
+  });
+
+  it("blocks a full-page form while waiting and leaves its title after refusal", async () => {
+    await openStudioEditor({ collection: "forms" });
+    const name = screen.getByRole("textbox", { name: /^Title/ });
     const slow = held();
 
-    type("label", "Keep my label");
+    type("title", "Keep my title");
     network.answers.push(slow.answer);
     await choose(screen, "duplicate");
     expect(network.saves).toHaveLength(0);
     fireEvent.click(question("Duplicate without saving changes"));
     await pass(100);
-    expect(label.closest("[inert]")).not.toBeNull();
+    expect(name.closest("[inert]")).not.toBeNull();
     slow.release(failed(403));
     await pass(200);
-    expect(label.closest("[inert]")).toBeNull();
-    expect(label).toHaveProperty("value", "Keep my label");
+    expect(name.closest("[inert]")).toBeNull();
+    expect(name).toHaveProperty("value", "Keep my title");
   });
 
   it("holds the original from the click until the copy opens", async () => {

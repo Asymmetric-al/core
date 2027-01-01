@@ -49,8 +49,18 @@ const trimRequest = vi.fn<typeof fetch>(async (input, init) => {
   }
 });
 
+const receivedMail = {
+  resumed: 0,
+  found: 0,
+  originals: 0,
+  lookups: 0,
+  failed: 0,
+  complete: true,
+};
+
 const dispatchRecoveryScan = createDispatchRecoveryScan({
   trimCredentials: state.trimCredentials,
+  recoverMail: async () => receivedMail,
   requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient: state.client,
   scan: state.scan,
@@ -116,6 +126,7 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
         skipped: 0,
       },
       refunds: { scanned: 0, adopted: 0, failed: 0, outcomes: [] },
+      receivedMail,
     });
   });
 

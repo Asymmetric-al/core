@@ -145,6 +145,7 @@ function binding(app: string): ServerBinding {
     env: playwrightServerEnv({
       ...env,
       OPERATIONS_NAMES: `localhost:${ADMIN_PORT}`,
+      SUPPORT_ADDRESS_SETUP_ENABLED: "true",
       UNSCANNED_FILE_UPLOADS_ENABLED: "true",
       SUPPORT_REPLY_SENDING_ENABLED: "true",
       RESEND_API_KEY: "re_fixture_not_a_key",
@@ -184,6 +185,7 @@ export default defineConfig({
     "**/auth-crm-duplicates.spec.ts",
     "**/auth-member-care.spec.ts",
     "**/auth-sealed-care.spec.ts",
+    "**/auth-support-address.spec.ts",
     "**/auth-support-reply.spec.ts",
     "**/auth-support-cover.spec.ts",
     "**/auth-support-request.spec.ts",

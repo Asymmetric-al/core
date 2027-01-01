@@ -1,4 +1,5 @@
-import { assert, describe, expect, it } from "vitest";
+import { contributionActionResultSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
+import { assert, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
@@ -181,4 +182,23 @@ describe("admin/contribution-operations route action-result projection", () => {
       defaultedCanonical.actionAvailability.map((entry) => entry.actionType),
     ).toContain("amount_correction");
   });
+});
+
+test.each([
+  [
+    { kind: "correction", id: "corr-1" },
+    { kind: "correction", id: "corr-1" },
+  ],
+  [{ kind: "a_later_kind", id: "corr-1" }, undefined],
+  [undefined, undefined],
+])("reads the reference %j of a finished action as %j", (reference, read) => {
+  const answer = contributionActionResultSchema.parse({
+    canonicalContribution: {},
+    reference,
+    auditEventId: "corr-1",
+    taskIds: [],
+  });
+
+  expect(answer.reference).toEqual(read);
+  expect(answer.auditEventId).toBe("corr-1");
 });

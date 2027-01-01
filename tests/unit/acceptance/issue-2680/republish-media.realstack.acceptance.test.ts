@@ -1,3 +1,4 @@
+import { confirmPicture } from "./picture-fixture";
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -64,6 +65,16 @@ describe.skipIf(!ADMIN_URL)(
                    1000, 10, 10, $3)`,
           [asset, id.TA, id.UST],
         );
+
+        const answer = await writeAs(
+          "authenticated",
+          publisher,
+          confirmPicture(id.TA, site, asset),
+        );
+
+        if (answer.code) {
+          throw new Error(answer.message);
+        }
       }
     }, 60_000);
 

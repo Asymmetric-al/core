@@ -2,7 +2,7 @@ import {
   BasePayload,
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import type { JsonBodyValue } from "../../../apps/admin/lib/value-guards";
 import type { Field } from "../../../apps/admin/node_modules/payload/dist/index.js";
@@ -286,9 +286,20 @@ describe("F1: a rich-text field is read as rich text because its configuration s
   });
 });
 
-type GuardDoc = { id: string; tenant: string; site?: string | { id: string } };
+type GuardDoc = {
+  id: string;
+  tenant: string;
+  alt?: string;
+  site?: string | { id: string };
+};
 
-const principal = { id: "u", collection: "principal-links" };
+const principal = {
+  id: "u",
+  collection: "principal-links",
+  tenantId: "00000000-0000-4000-8000-0000000000a1",
+  assignmentId: "a",
+  staffRole: "development",
+};
 
 async function readingAs(
   docs: GuardDoc[],
@@ -320,7 +331,7 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
   const tenant = "00000000-0000-4000-8000-0000000000a1";
 
   it("reads as the actor with overrideAccess: false and the actor as user", async () => {
-    const user = { id: "u", collection: "principal-links" };
+    const user = principal;
     const req = await readingAs([{ id: MEDIA, tenant }], user);
     const calls = vi.mocked(req.payload.find).mock.calls;
 
@@ -385,7 +396,7 @@ describe("the guard refuses a reference to another organization or another Site"
     expect(refusals).toEqual(
       refusedPaths.map((path) => ({
         path,
-        message: "Choose a page of this organization's Site.",
+        message: "Choose a page of this organization's website.",
       })),
     );
   });
@@ -394,7 +405,7 @@ describe("the guard refuses a reference to another organization or another Site"
     [
       "pages" as const,
       PAGE,
-      "A linked page was deleted or is not on this Site. Change the link.",
+      "A linked page was deleted or is not on this website. Change the link.",
     ],
     [
       "media" as const,
@@ -415,4 +426,50 @@ describe("the guard refuses a reference to another organization or another Site"
       ).resolves.toEqual([{ path, message }]);
     },
   );
+});
+
+test("keeps existing pictures while refusing an additional use by name with a next step, even inside text", async () => {
+  const tenant = "00000000-0000-4000-8000-0000000000a1";
+  const site = "00000000-0000-4000-8000-0000000000c1";
+
+  const previous: Reference = {
+    path: "layout.0.media",
+    relationTo: "media",
+    id: MEDIA,
+  };
+
+  const inserted: Reference = { ...previous, path: "content.root.children.0" };
+  const req = await readingAs([{ id: MEDIA, tenant, alt: "Garden, spring" }]);
+  const scope = { tenant, site, asActor: true, previousPictures: [previous] };
+
+  const check = vi
+    .fn()
+    .mockResolvedValue([
+      { assetId: MEDIA, state: "blocked", reason: "consent" },
+    ]);
+
+  await expect(checkReferences(req, [previous], scope, check)).resolves.toEqual(
+    [],
+  );
+  expect(check).not.toHaveBeenCalled();
+  await expect(
+    checkReferences(req, [previous, inserted], scope, check),
+  ).resolves.toEqual([
+    {
+      path: inserted.path,
+      label:
+        "“Garden spring” can’t be used here. We can’t check consent yet. Choose another picture.",
+      message:
+        "“Garden, spring” can’t be used here. We can’t check consent yet. Choose another picture.",
+    },
+  ]);
+  check.mockRejectedValueOnce(new Error("unavailable"));
+  await expect(
+    checkReferences(req, [previous, inserted], scope, check),
+  ).resolves.toMatchObject([
+    {
+      path: inserted.path,
+      message: "We couldn’t check “Garden, spring”. Try again.",
+    },
+  ]);
 });

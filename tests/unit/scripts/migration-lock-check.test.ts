@@ -91,6 +91,10 @@ describe("the large-table list", () => {
     "public.communication_event_relations",
     "public.imports_migration_deletion_log",
     "public.workflow_chunk_leases",
+    "public.media_uses",
+    "private.cms_media_site_uses",
+    "private.cms_media_release_answers",
+    "private.site_address_receipts",
   ];
 
   it("lists the growing private and authz tables and the gift, intake, payment, message and import tables", () => {
@@ -178,8 +182,6 @@ describe("the large-table list", () => {
     "public.donor_merge_redirects": "one row per merged-away donor",
     "public.legacy_account_invitations":
       "the invitations sent once to legacy donors, single use",
-    "public.media_uses":
-      "one row per image an approved update uses; the donor key is an avatar's owner",
     "private.party_kind_donor_exclusions":
       "at most one row per donor whose type or party changed after creation; never written on ordinary donor inserts",
     "private.posted_item_commands":

@@ -9,6 +9,7 @@ import {
 import * as React from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { SettingsPanel } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsPanel";
 import { SlaPolicyList } from "../../../../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyList";
 import {
   ConfirmProvider,
@@ -352,6 +353,67 @@ test("moves focus into the surrounding dialog after deleting its only row", asyn
     ),
   );
 });
+
+function OnlyQuestion({ late }: { late: boolean }) {
+  const confirm = useConfirm();
+  const [isOpen, setIsOpen] = React.useState(true);
+
+  const ask = async () => {
+    const isSure = await confirm({
+      title: "Let the mail in?",
+      confirmLabel: "Let it in",
+    });
+
+    if (isSure && late) {
+      setTimeout(() => setIsOpen(false), 50);
+    } else if (isSure) {
+      setIsOpen(false);
+    }
+  };
+
+  return (
+    <SettingsPanel title="Older mail">
+      {isOpen ? (
+        <button
+          type="button"
+          onClick={() => {
+            ask().catch(globalThis.reportError);
+          }}
+        >
+          Decide
+        </button>
+      ) : (
+        <p>It is on its way.</p>
+      )}
+    </SettingsPanel>
+  );
+}
+
+test.each([
+  ["before the dialog has closed", false],
+  ["just after the dialog has closed", true],
+])(
+  "moves focus to the heading when the section has nothing left to press: %s",
+  async (_when, late) => {
+    render(
+      <ConfirmProvider>
+        <OnlyQuestion late={late} />
+      </ConfirmProvider>,
+    );
+    const decide = screen.getByRole("button", { name: "Decide" });
+    decide.focus();
+    fireEvent.click(decide, { detail: 0 });
+    fireEvent.click(await screen.findByRole("button", { name: "Let it in" }));
+    await screen.findByText("It is on its way.");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Older mail" }),
+      ),
+    );
+  },
+);
 
 function RowWithUntabbableControls({ late }: { late: boolean }) {
   const confirm = useConfirm();

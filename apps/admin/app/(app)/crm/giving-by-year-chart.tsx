@@ -1,6 +1,9 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  contributionMajorUnits,
+  formatSharedContributionAmount,
+} from "@asym/api/admin/contribution-shared";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import {
   ChartContainer,
@@ -26,13 +29,16 @@ const givingConfig = {
 
 type ChartPoint = { label: string; amount: number };
 
-function compactCurrency(currencyCode: string) {
-  return new Intl.NumberFormat("en-US", {
+export function givingAxisFormatter(currencyCode: string) {
+  const compact = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: currencyCode,
     notation: "compact",
     maximumFractionDigits: 1,
   });
+
+  return (value: number) =>
+    compact.format(contributionMajorUnits(value, currencyCode));
 }
 
 const GivingBars = dynamic<{ data: ChartPoint[]; currencyCode: string }>(
@@ -47,7 +53,7 @@ const GivingBars = dynamic<{ data: ChartPoint[]; currencyCode: string }>(
       data: ChartPoint[];
       currencyCode: string;
     }) {
-      const compact = compactCurrency(currencyCode);
+      const tickFormatter = givingAxisFormatter(currencyCode);
 
       return (
         <ChartContainer config={givingConfig} layout="fill">
@@ -70,7 +76,7 @@ const GivingBars = dynamic<{ data: ChartPoint[]; currencyCode: string }>(
               axisLine={false}
               width={48}
               tickCount={3}
-              tickFormatter={(value: number) => compact.format(value / 100)}
+              tickFormatter={tickFormatter}
             />
             <ChartTooltip
               cursor={false}

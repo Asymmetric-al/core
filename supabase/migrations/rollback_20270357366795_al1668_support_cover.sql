@@ -5,6 +5,9 @@
 -- nothing else holds it as it is now. Give this release back its pages instead, or take the people
 -- out by hand once that is agreed; the lines in public.support_audit_log still say who they were.
 --
+-- It also refuses until the down file of 20270357366828 (AL-1806) has run: setting up the address of
+-- an inbox asks who works here through private.support_staff.
+--
 -- It drops the commands, the helpers and the empty table, and takes the two rights on
 -- public.support_agents back from tenant_guard. Nothing is lost. The Support agents that an
 -- administrator added stay, because conversations may be assigned to them; so do every assignment,
@@ -15,7 +18,11 @@
 -- scanned but the new table. Each wait ends after five seconds (55P03) and changes nothing: run the
 -- file again.
 --
--- Undo 20270357366802 and 20270357366801 (AL-2671) first where they are applied, then
+-- Order. Undo the files of AL-1806 first where they are applied, newest first, from 20270357366831
+-- to 20270357366820. Then undo 20270357366811: this file drops its function too, and running
+-- 20270357366795 again would bring back the older text without it.
+--
+-- After those, undo 20270357366802 and 20270357366801 (AL-2671) where they are applied, then
 -- 20270357366798, then 20270357366796, then this file. 20270357366801 changes
 -- private.support_person_name and private.support_staff in place: without that order its own down
 -- file fails, and running 20270357366795 again can show a protected worker's name or address. If
@@ -35,6 +42,10 @@ DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('tenant_guard.record_support_request(uuid, uuid, text, text, text, text, text, text, timestamptz, date)') IS NOT NULL THEN
     RAISE EXCEPTION 'al1668: roll back 20270357366796 first' USING ERRCODE = '55000';
+  END IF;
+
+  IF pg_catalog.to_regclass('private.support_address_setups') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1668: roll back 20270357366828 first' USING ERRCODE = '55000';
   END IF;
 
   IF EXISTS (SELECT FROM private.support_inbox_cover) THEN

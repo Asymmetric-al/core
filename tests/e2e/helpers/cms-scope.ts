@@ -23,6 +23,7 @@ import { lateInPlace } from "./late-parts";
 import { rawGet } from "./public-release";
 import {
   chooseNamedOrganization,
+  chooseWebsite,
   NO_IDLE_CONNECTION,
   webStudioScope,
   writeHeaders,
@@ -71,10 +72,39 @@ type Site = ReturnType<typeof scopeSites>["A1"];
 
 type Person = keyof typeof people;
 
+function websiteName({ host, siteId }: { host: string; siteId: string }) {
+  const position = siteId === CMS_SCOPE.sites.A2.siteId ? 2 : 1;
+
+  return new RegExp(`Site ${position}|${host.replaceAll(".", String.raw`\.`)}`);
+}
+
 export async function chooseStudio(page: Page, name: string) {
   await page.goto(`${adminBaseURL}/web-studio/organization?next=%2Fweb-studio`);
-  await chooseNamedOrganization(page, name);
+
+  if (name === "Harbor Light Mission") {
+    const { A1 } = CMS_SCOPE.sites;
+
+    await chooseNamedOrganization(page, name, {
+      whileChoosing: () =>
+        page
+          .getByRole("button", {
+            name: new RegExp(`^Open (?:${websiteName(A1).source})$`),
+          })
+          .click(),
+    });
+  } else {
+    await chooseNamedOrganization(page, name);
+  }
+
   await page.waitForURL((url) => url.pathname === "/web-studio");
+}
+
+export async function openWebsite(page: Page, site: Site) {
+  await chooseWebsite(page, adminBaseURL, websiteName(site));
+  expect(await webStudioScope(page)).toMatchObject({
+    tenant: site.tenantId,
+    website: site.siteId,
+  });
 }
 
 export async function signInToStudio(page: Page, person: Person) {
@@ -114,6 +144,11 @@ export async function signInToStudio(page: Page, person: Person) {
     await chooseStudio(page, "Harbor Light Mission");
   }
 
+  if (person === "staffA") {
+    await page.waitForURL((url) => url.pathname !== "/login");
+    await openWebsite(page, scopeSites().A1);
+  }
+
   await expect(
     page.getByTestId("web-studio-native-shell").filter({ visible: true }),
   ).toBeVisible();
@@ -126,17 +161,44 @@ const list = z.object({
   totalDocs: z.number(),
 });
 
-export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
-  const { tenantId } = sites[0];
+const placements = z.object({ menus: z.array(z.object({ id: z.guid() })) });
+
+function readPlacements(
+  page: Page,
+  { siteId, pageId }: { siteId: string; pageId: string },
+  menuId?: string,
+) {
+  const query = new URLSearchParams({ siteId, pageId });
+
+  if (menuId) {
+    query.set("menuId", menuId);
+  }
+
+  return page.request.get(`${api}/web-studio/menu-placements?${query}`, {
+    headers: NO_IDLE_CONNECTION,
+    maxRedirects: 0,
+  });
+}
+
+export async function expectOnlyScope(
+  page: Page,
+  selected: Site,
+  organization: Site[],
+) {
+  const { tenantId } = selected;
   const allSites = Object.values(scopeSites());
-  expect((await webStudioScope(page)).tenant).toBe(tenantId);
+  expect(await webStudioScope(page)).toMatchObject({
+    tenant: tenantId,
+    website: selected.siteId,
+  });
 
   for (const [collection, key] of [
     ["pages", "pageId"],
-    ["navigation", "menuId"],
     ["media", "mediaId"],
     ["site-presentations", "siteId"],
   ] as const) {
+    const sites = collection === "pages" ? [selected] : organization;
+
     const params = new URLSearchParams({
       depth: "0",
       draft: "true",
@@ -159,14 +221,27 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
         sites.map((site) => ({
           id: site[key],
           tenant: tenantId,
-          site: key === "pageId" || key === "menuId" ? site.siteId : undefined,
+          site: key === "pageId" ? site.siteId : undefined,
         })),
       ),
     );
     expect(result.docs).toHaveLength(sites.length);
   }
 
-  for (const site of sites) {
+  const menus = await readPlacements(page, selected);
+  expect(menus.status()).toBe(200);
+
+  const visible = new Set(
+    placements.parse(await menus.json()).menus.map((menu) => menu.id),
+  );
+
+  expect(
+    allSites.map((site) => site.menuId).filter((id) => visible.has(id)),
+  ).toEqual([selected.menuId]);
+
+  for (const site of organization) {
+    const inside = site.siteId === selected.siteId;
+
     const params = new URLSearchParams({
       depth: "0",
       draft: "true",
@@ -181,8 +256,10 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
 
     expect(response.status()).toBe(200);
     expect(list.parse(await response.json())).toEqual({
-      docs: [{ id: site.pageId, site: site.siteId, tenant: tenantId }],
-      totalDocs: 1,
+      docs: inside
+        ? [{ id: site.pageId, site: site.siteId, tenant: tenantId }]
+        : [],
+      totalDocs: inside ? 1 : 0,
     });
   }
 }
@@ -285,7 +362,10 @@ export async function openEditor(page: Page, site: Site) {
 
     await expect(page).toHaveURL(url);
     await expect(title).toBeEditable();
-    expect((await webStudioScope(page)).tenant).toBe(site.tenantId);
+    expect(await webStudioScope(page)).toMatchObject({
+      tenant: site.tenantId,
+      website: site.siteId,
+    });
   } finally {
     page.off("requestfailed", onRequestFailed);
     page.off("response", onResponse);
@@ -419,6 +499,32 @@ function requestPublish(
 }
 
 export async function publishInitial(page: Page, site: Site) {
+  const confirmed = await page.request.post(`${api}/web-studio/media/answers`, {
+    headers: {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    },
+    maxRedirects: 0,
+    data: {
+      action: "confirm",
+      siteId: site.siteId,
+      assetId: site.mediaId,
+      revision: 0,
+      source: "own",
+      safety: "no",
+      lastDay: null,
+    },
+  });
+
+  expect(confirmed.status(), await confirmed.text()).toBe(200);
+  expect(await confirmed.json()).toMatchObject({
+    siteId: site.siteId,
+    assetId: site.mediaId,
+    state: "allowed",
+    reason: "confirmed",
+    revision: 1,
+  });
+
   const current = await page.request.get(
     `${api}/pages/${site.pageId}?draft=true&depth=0`,
     { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
@@ -588,6 +694,21 @@ async function refusal(response: APIResponse, site: Site, status: number) {
   };
 }
 
+function publishRefusal(
+  headers: Record<string, string>,
+  attemptSiteId: string,
+) {
+  const selected = headers["x-asym-web-studio-site"];
+
+  if (!selected) {
+    return { status: 403, absentSiteId: randomUUID() };
+  }
+
+  return selected === attemptSiteId
+    ? { status: 404, absentSiteId: attemptSiteId }
+    : { status: 409, absentSiteId: randomUUID() };
+}
+
 async function expectPublishMatchesAbsent(
   other: Page,
   forbiddenSite: Site,
@@ -596,8 +717,9 @@ async function expectPublishMatchesAbsent(
   attemptVersionId: string,
   attemptSavedAt: string,
   headers: Record<string, string>,
-  status: number,
 ) {
+  const { status, absentSiteId } = publishRefusal(headers, attemptSiteId);
+
   const foreign = await requestPublish(
     other,
     { ...forbiddenSite, siteId: attemptSiteId, pageId: attemptPageId },
@@ -608,11 +730,15 @@ async function expectPublishMatchesAbsent(
 
   const absent = await requestPublish(
     other,
-    { ...forbiddenSite, siteId: randomUUID(), pageId: randomUUID() },
+    { ...forbiddenSite, siteId: absentSiteId, pageId: randomUUID() },
     headers,
     randomUUID(),
     ABSENT_SAVED_AT,
   );
+
+  expect(
+    foreign.headers()["x-asym-web-studio-refusal"] === "site_mismatch",
+  ).toBe(status === 409);
 
   expect(await refusal(foreign, forbiddenSite, status)).toEqual(
     await refusal(absent, forbiddenSite, status),
@@ -633,7 +759,6 @@ export async function expectSameAbsence(
 
   for (const [collection, id] of [
     ["pages", site.pageId],
-    ["navigation", site.menuId],
     ["media", site.mediaId],
   ] as const) {
     const open = (page: Page, docId: string) =>
@@ -648,6 +773,36 @@ export async function expectSameAbsence(
     const status = donor ? 403 : 404;
     expect(await refusal(await open(other, id), site, status)).toEqual(
       await refusal(await open(other, missing), site, status),
+    );
+  }
+
+  const ownMenu = await readPlacements(owner, site);
+  expect(ownMenu.status()).toBe(200);
+  expect(
+    placements.parse(await ownMenu.json()).menus.map((menu) => menu.id),
+  ).toContain(site.menuId);
+
+  const outside = donor ? 403 : 409;
+  const absent = { siteId: missing, pageId: missing };
+  expect(
+    await refusal(
+      await readPlacements(other, site, site.menuId),
+      site,
+      outside,
+    ),
+  ).toEqual(
+    await refusal(await readPlacements(other, absent, missing), site, outside),
+  );
+
+  if (ownSite) {
+    expect(
+      await refusal(
+        await readPlacements(other, ownSite, site.menuId),
+        site,
+        404,
+      ),
+    ).toEqual(
+      await refusal(await readPlacements(other, ownSite, missing), site, 404),
     );
   }
 
@@ -686,8 +841,6 @@ export async function expectSameAbsence(
     ? { origin: adminBaseURL }
     : await writeHeaders(other, adminBaseURL);
 
-  const publishStatus = donor ? 403 : 404;
-
   await expectPublishMatchesAbsent(
     other,
     site,
@@ -696,7 +849,6 @@ export async function expectSameAbsence(
     latest.id,
     latest.savedAt,
     headers,
-    publishStatus,
   );
 
   if (ownSite) {
@@ -708,7 +860,6 @@ export async function expectSameAbsence(
       latest.id,
       latest.savedAt,
       headers,
-      publishStatus,
     );
 
     const ownLatest = readLatestVersion(ownSite);
@@ -721,7 +872,6 @@ export async function expectSameAbsence(
       ownLatest.id,
       ownLatest.savedAt,
       headers,
-      publishStatus,
     );
   }
 
@@ -800,7 +950,6 @@ export async function expectWrongWebsite(
     sourceLatest.id,
     sourceLatest.savedAt,
     headers,
-    404,
   );
 
   await expectPublishMatchesAbsent(
@@ -811,7 +960,6 @@ export async function expectWrongWebsite(
     targetLatest.id,
     targetLatest.savedAt,
     headers,
-    404,
   );
 
   expect([storedState(source), storedState(target)]).toEqual(before);
@@ -841,10 +989,7 @@ export async function expectStaleTabRefused(
   expect(storedState(site)).toEqual(before);
 }
 
-const preferencesSchema = z.object({
-  docs: z.array(z.object({ key: z.string(), value: z.unknown() })),
-  hasNextPage: z.literal(false),
-});
+const preferenceKeys = z.array(z.string().regex(/^[\w-][\w.-]*$/));
 
 export async function expectNoCarryOver(
   page: Page,
@@ -882,22 +1027,29 @@ export async function expectNoCarryOver(
     }
   }
 
-  const preferences = await page.request.get(
-    `${api}/payload-preferences?limit=100&depth=0`,
-    { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
+  const storedKeys = preferenceKeys.parse(
+    queryJson(
+      "select coalesce(json_agg(distinct key),'[]') from cms.payload_preferences where key not like 'ws-activity.%'",
+    ),
   );
 
-  expect(preferences.status()).toBe(200);
-  const preferenceText = await preferences.text();
-  expect(preferenceText).not.toContain(title);
-  expect(preferenceText).not.toContain(fromSite.marker);
-  const parsedPreferences = preferencesSchema.parse(JSON.parse(preferenceText));
+  for (const key of new Set([
+    "pinned-documents",
+    "recently-viewed",
+    ...storedKeys,
+  ])) {
+    const preference = await page.request.get(
+      `${api}/payload-preferences/${key}`,
+      { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
+    );
 
-  const otherPreferences = parsedPreferences.docs.filter(
-    (doc) => doc.key !== "recently-viewed",
-  );
+    expect(preference.status(), key).toBe(200);
+    const text = await preference.text();
 
-  expect(JSON.stringify(otherPreferences)).not.toContain(fromSite.pageId);
+    for (const forbidden of [title, fromSite.marker, fromSite.pageId]) {
+      expect(text, key).not.toContain(forbidden);
+    }
+  }
 
   const browserStorage = JSON.stringify(
     await page.evaluate(() => [

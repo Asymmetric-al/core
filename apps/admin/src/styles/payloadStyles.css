@@ -383,6 +383,10 @@ html[data-theme="dark"] {
     display: contents;
   }
 
+  .doc-controls__controls {
+    overflow: visible;
+  }
+
   .doc-controls__before-meta {
     display: flex;
     grid-column: 1 / -1;

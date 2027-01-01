@@ -27,6 +27,10 @@ import {
   migrationBody,
 } from "../issue-2674/harness";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
+import {
+  RECEIVING_NEWEST_FIRST,
+  SAVED_ROUTES,
+} from "../issue-2681/support-address-migrations";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   PEOPLE,
@@ -74,7 +78,15 @@ const AFTER_REPLIES = [
   "20270357366795_al1668_support_cover.sql",
   "20270357366796_al1835_recorded_requests.sql",
   "20270357366798_al1668_unassigned_conversations.sql",
+  "20270357366811_al1668_cover_refuses_first.sql",
+  ...RECEIVING_NEWEST_FIRST.toReversed(),
 ];
+
+const undoing = (files: readonly string[]) =>
+  files
+    .toReversed()
+    .map((file) => migrationBody(`supabase/migrations/rollback_${file}`))
+    .join("\n");
 
 const DISPATCH_MIGRATIONS = [
   "20270357366679_al3339_inbound_dispatch_order.sql",
@@ -96,11 +108,7 @@ async function reapplyDispatch(db: Client) {
 async function rollBackLaterMigrations(db: Client) {
   await db.query(laterWorkflowReaders.back);
 
-  for (const file of AFTER_REPLIES.toReversed()) {
-    await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
-  }
-
-  await db.query(migrationBody(`supabase/migrations/rollback_${REPLIES}`));
+  await db.query(undoing([REPLIES, ...AFTER_REPLIES]));
   await db.query(migrationBody(`supabase/migrations/rollback_${CASE_FILES}`));
   await db.query(migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`));
 }
@@ -1931,7 +1939,7 @@ describe.skipIf(!ADMIN_URL)(
         await actAs(db, id, "AGENT");
 
         const found = await db.query(
-          "select id,from_email from public.email_inbound_messages where id=any($1::uuid[])",
+          "select id,body_retrieval_status from public.email_inbound_messages where id=any($1::uuid[])",
           [[privateMail, ordinary]],
         );
 
@@ -1946,7 +1954,7 @@ describe.skipIf(!ADMIN_URL)(
         await clearCaller(db);
 
         expect(found.rows).toEqual([
-          { id: ordinary, from_email: "other@outside.example.test" },
+          { id: ordinary, body_retrieval_status: status },
         ]);
         expect(allowed.rows).toEqual([{ id: ordinary }]);
         expect(otherTenant.rows).toEqual([]);
@@ -2372,12 +2380,23 @@ describe.skipIf(!ADMIN_URL)(
         await actAs(db, id, "AGENT");
 
         const visible = await db.query(
-          "select from_email, subject from public.email_inbound_messages where id = $1",
+          "select body_retrieval_status from public.email_inbound_messages where id = $1",
           [inbound],
         );
 
-        expect(visible.rows).toEqual([
-          { from_email: SENDER, subject: mail.subject },
+        expect(visible.rows).toEqual([{ body_retrieval_status: "available" }]);
+
+        await clearCaller(db);
+        const routed = await routeMail(db, tenant, inbound, mail);
+        await actAs(db, id, "AGENT");
+
+        const conversation = await db.query(
+          "select external_contact_email, subject from public.support_conversations where id = $1",
+          [readRow(routed.r).conversation_id],
+        );
+
+        expect(conversation.rows).toEqual([
+          { external_contact_email: SENDER, subject: mail.subject },
         ]);
       }));
 
@@ -2794,10 +2813,6 @@ describe.skipIf(!ADMIN_URL)(
 
       const back = migrationBody(ROLLBACK);
 
-      const laterBack = migrationBody(
-        `supabase/migrations/rollback_${REPLIES}`,
-      );
-
       await tx(async (tenant) => {
         await handedOver(tenant);
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
@@ -2807,7 +2822,18 @@ describe.skipIf(!ADMIN_URL)(
           message: "al2899: roll back 20270357366781 first",
         });
         await db.query("rollback to savepoint later_applied");
-        await db.query(laterBack);
+        await db.query(
+          undoing(
+            [REPLIES, ...AFTER_REPLIES].filter((file) => file !== SAVED_ROUTES),
+          ),
+        );
+        await db.query("savepoint saved_routes_applied");
+        await expect(db.query(back)).rejects.toMatchObject({
+          code: "55000",
+          message: "al2899: roll back 20270357366820 first",
+        });
+        await db.query("rollback to savepoint saved_routes_applied");
+        await db.query(undoing([SAVED_ROUTES]));
         await expect(db.query(back)).rejects.toMatchObject({
           code: "55000",
           message: "Withdrawn mail cannot be returned to ordinary routing",

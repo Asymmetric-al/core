@@ -94,7 +94,7 @@ beforeEach(() => {
       type: "Person",
       status: "Active",
       // Partner money arrives from the API as integer cents.
-      total_given: 20_050,
+      total_given: null,
       last_gift_date: null,
       last_gift_amount: null,
       frequency: "One-time",
@@ -118,6 +118,9 @@ beforeEach(() => {
       ],
       recurring_donations: [],
       has_active_pledge: false,
+      is_anonymous: false,
+      own_partner: true,
+      can_edit: true,
     },
   ];
   vi.stubGlobal(

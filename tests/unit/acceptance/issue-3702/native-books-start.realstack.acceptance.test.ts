@@ -52,6 +52,10 @@ import {
   LAST_OPENING,
   NEXT_OPENING,
   OPENING,
+  OPENING_MONTH,
+  dayAfter,
+  month,
+  opensIn,
 } from "./native-books-answers";
 import {
   BOOKS_CALLS,
@@ -179,8 +183,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(stored).toMatchObject({
           legal_entity_id: org.entity,
           preparation: 1,
-          fiscal_year_first_month: 1,
-          opening_date: OPENING,
+          ...opensIn(OPENING),
           attested_by: org.finance.user,
           attested_by_assignment_id: org.finance.assignment,
           command_id: args.p_command_id,
@@ -306,12 +309,12 @@ describe.skipIf(!ADMIN_URL)(
       ],
       [
         "a day inside the month",
-        { opening_date: OPENING.replace("-01-01", "-01-02") },
+        { opening_date: dayAfter(OPENING, 1) },
         "opening_date_not_fiscal_year_start",
       ],
       [
         "a month inside the fiscal year",
-        { fiscal_year_first_month: 7 },
+        { fiscal_year_first_month: (OPENING_MONTH % 12) + 1 },
         "opening_date_not_fiscal_year_start",
       ],
       [
@@ -364,21 +367,18 @@ describe.skipIf(!ADMIN_URL)(
     it("accepts a fiscal year that starts in another month and field offices in U.S. dollars", async () => {
       await inTx(db, async () => {
         const org = await startedOrg(db);
-        const opening = OPENING.replace("-01-01", "-07-01");
+        const answers = opensIn(month(-5, "UTC"));
         expect(
           (
             await prepare(db, org, {
-              fiscal_year_first_month: 7,
-              opening_date: opening,
+              ...answers,
               field_offices: "all_usd",
             })
           ).data,
         ).toMatchObject({ outcome: "applied" });
         await expect(
           rowsOf(db, PREPARATIONS, [org.tenant]),
-        ).resolves.toMatchObject([
-          { fiscal_year_first_month: 7, opening_date: opening },
-        ]);
+        ).resolves.toMatchObject([answers]);
       });
     });
 
@@ -428,7 +428,7 @@ describe.skipIf(!ADMIN_URL)(
           `INSERT INTO ${PREPARATIONS}
              (tenant_id, legal_entity_id, preparation, fiscal_year_first_month, opening_date, content,
               content_sha256, attested_at, attested_by, attested_by_assignment_id, command_id)
-           SELECT $1, $2, 1, 1, o.opening_date, o.content,
+           SELECT $1, $2, 1, $6, o.opening_date, o.content,
                   encode(sha256(convert_to(o.content, 'UTF8')), 'hex'), now() - interval '1 year', $4, $5,
                   gen_random_uuid()
              FROM private.native_books_opening($2, $3::jsonb) AS o`,
@@ -438,6 +438,7 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify({ ...ANSWERS, opening_date: LAST_OPENING }),
             org.finance.user,
             org.finance.assignment,
+            OPENING_MONTH,
           ],
         );
         await confirmNativePolicy(db, org);
@@ -746,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    const BEFORE = `${LAST_OPENING.slice(0, 4)}-12-31T23:00:00Z`;
+    const BEFORE = `${dayAfter(OPENING, -1)}T23:00:00Z`;
     const AFTER = `${OPENING}T09:00:00Z`;
 
     const startedInUtc = async () => {

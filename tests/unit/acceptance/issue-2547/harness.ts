@@ -68,6 +68,9 @@ export interface World {
   readonly requests: () => Promise<readonly RequestRow[]>;
   readonly leases: () => Promise<readonly LeaseRow[]>;
   readonly read: (query: URLSearchParams) => Promise<readonly RequestRow[]>;
+  readonly organizations?: (
+    id: string,
+  ) => Promise<readonly { status: string }[]>;
   readonly expireLeases: () => Promise<void>;
   readonly setDeadline: (
     requestId: string,
@@ -160,6 +163,18 @@ export function clientOf(world: World) {
           });
 
           return Response.json(added === undefined ? [] : [added]);
+        }
+
+        if (
+          request.method === "GET" &&
+          name === "tenants" &&
+          world.organizations
+        ) {
+          return Response.json(
+            await world.organizations(
+              searchParams.get("id")?.replace("eq.", "") ?? "",
+            ),
+          );
         }
 
         if (request.method !== "GET" || name !== "workflow_dispatch_requests") {

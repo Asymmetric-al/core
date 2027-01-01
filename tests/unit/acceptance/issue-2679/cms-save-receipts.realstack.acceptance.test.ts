@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { z } from "zod";
 
@@ -13,6 +22,7 @@ import {
 } from "./cms-harness";
 import { createRequests } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { readColumn, readText } from "../../../fixtures/pg-results";
+import { signInWithPicture } from "./core-picture-session";
 
 import type { CmsStack, Person } from "./cms-harness";
 
@@ -20,7 +30,6 @@ const LOADED = "x-asym-web-studio-loaded-at";
 const KEY = "x-asym-web-studio-save-key";
 const ACKNOWLEDGED = "x-asym-web-studio-acknowledged-at";
 const tenant = randomUUID();
-const site = randomUUID();
 
 describe("AL-1347 Web Studio save receipts", () => {
   it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
@@ -29,6 +38,7 @@ describe("AL-1347 Web Studio save receipts", () => {
 
   describe.skipIf(!ADMIN_URL)("through Payload REST and Postgres", () => {
     let s: CmsStack;
+    let site: string;
     let ana: Person;
     let ben: Person;
 
@@ -36,8 +46,13 @@ describe("AL-1347 Web Studio save receipts", () => {
       s = await bootCmsStack();
       ana = await s.person(tenant);
       ben = await s.person(tenant);
-      await s.site(tenant, site);
     }, 120_000);
+
+    beforeEach(async () => {
+      site = (await s.site(tenant)).id;
+      ana = { ...ana, selectedWebsite: site };
+      ben = { ...ben, selectedWebsite: site };
+    });
 
     afterAll(async () => {
       await s?.admin.query("delete from cms.save_receipts where tenant=$1", [
@@ -183,7 +198,74 @@ describe("AL-1347 Web Studio save receipts", () => {
       expect(documents.rows).toHaveLength(0);
     });
 
+    it.each(["menu", "template"])(
+      "only the original assignment and website can confirm a %s after a lost reply",
+      async (kind) => {
+        const key = randomUUID();
+        const otherWebsite = await s.site(tenant);
+        const otherRow = { ...ana, assignmentId: randomUUID() };
+        const fromTemplate = kind === "template";
+
+        const path = fromTemplate
+          ? "/web-studio/api/web-studio/create-from-template"
+          : "/web-studio/api/navigation";
+
+        const data = fromTemplate
+          ? {
+              starterKey: "standard",
+              site,
+              title: "About us",
+              slug: randomUUID(),
+            }
+          : menu();
+
+        const send = (user: Person, selectedWebsite = site, claim = site) =>
+          s.restAs(user, "POST", path, data, {
+            selectedWebsite,
+            headers: { [KEY]: key, "x-asym-web-studio-site": claim },
+          });
+
+        const first = await send(ana);
+        expect(first.status, JSON.stringify(first.json)).toBe(
+          fromTemplate ? 200 : 201,
+        );
+
+        const id = fromTemplate
+          ? readText(first.json?.id)
+          : docField(first, "id");
+
+        s.created.push([fromTemplate ? "pages" : "navigation", id]);
+
+        await expect(send(ana, otherWebsite.id)).resolves.toMatchObject({
+          status: 409,
+          refusal: "site_mismatch",
+        });
+
+        for (const result of [
+          await send(otherRow),
+          await send(ben),
+          await send(ana, otherWebsite.id, otherWebsite.id),
+        ]) {
+          expect(result.status).toBe(409);
+          expect(JSON.stringify(result)).not.toContain(id);
+        }
+
+        await expect(send(ana)).resolves.toEqual(first);
+        await expect(receipts(key)).resolves.toHaveLength(1);
+      },
+    );
+
     it("serializes ten callers and a second copy of the same menu", async () => {
+      const menus = async () => {
+        const result = await s.admin.query(
+          "select id from cms.navigation where tenant=$1",
+          [tenant],
+        );
+
+        return result.rows.map((row) => readText(readColumn(row, "id"))).sort();
+      };
+
+      const before = await menus();
       const key = randomUUID();
       const data = menu();
 
@@ -210,7 +292,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           ana,
           "POST",
           `/web-studio/api/navigation/${id}/duplicate?depth=0`,
-          { label: "Copy" },
+          { label: "Copy", purpose: "footer" },
           { headers: { [KEY]: copyKey } },
         );
 
@@ -221,12 +303,7 @@ describe("AL-1347 Web Studio save receipts", () => {
       expect(copiedId).not.toBe(id);
       await expect(copy()).resolves.toEqual(copied);
 
-      const rows = await s.admin.query(
-        "select id from cms.navigation where tenant=$1",
-        [tenant],
-      );
-
-      expect(rows.rows).toHaveLength(2);
+      await expect(menus()).resolves.toEqual([...before, id, copiedId].sort());
     });
 
     it.each(["pages", "autosave", "restore", "navigation", "media"] as const)(
@@ -727,6 +804,14 @@ describe("AL-1347 Web Studio save receipts", () => {
       const picture = await s.media(tenant);
       const images = [{ media: picture.id }, { media: picture.id }];
 
+      const core = await signInWithPicture(s, ana, {
+        siteId: site,
+        pictureId: picture.id,
+      });
+
+      onTestFinished(core.remove);
+      const { extraCookie } = core;
+
       const source = await s.page(tenant, site, {
         title: "Field report",
         summary: "Winter",
@@ -753,7 +838,23 @@ describe("AL-1347 Web Studio save receipts", () => {
         source: { id: source.id, updatedAt: original.updatedAt },
       };
 
-      const send = () => s.restAs(ana, "POST", templatePath, body, { headers });
+      await expect(
+        s.restAs(ana, "POST", templatePath, body, { extraCookie }),
+      ).resolves.toMatchObject({
+        status: 400,
+        json: {
+          error:
+            "“Alt” can’t be used here. Answer the questions in the media library.",
+        },
+      });
+      await expect(core.confirm()).resolves.toMatchObject({
+        status: 200,
+        json: { assetId: picture.id, revision: 1, state: "allowed" },
+      });
+
+      const send = () =>
+        s.restAs(ana, "POST", templatePath, body, { headers, extraCookie });
+
       const first = await send();
       expect(first.status, JSON.stringify(first.json)).toBe(200);
       const id = readText(first.json?.id);
@@ -789,10 +890,15 @@ describe("AL-1347 Web Studio save receipts", () => {
       const wrong = await s.person(randomUUID());
       const foreignSite = await s.site(wrong.tenantId);
       await expect(
-        s.restAs(wrong, "POST", templatePath, {
-          ...body,
-          site: foreignSite.id,
-        }),
+        s.restAs(
+          { ...wrong, selectedWebsite: foreignSite.id },
+          "POST",
+          templatePath,
+          {
+            ...body,
+            site: foreignSite.id,
+          },
+        ),
       ).resolves.toMatchObject({ status: 404 });
       await expect(
         s.restAs(ana, "POST", templatePath, {
@@ -975,6 +1081,15 @@ describe("AL-1347 Web Studio save receipts", () => {
         for (const value of [key, "bad"]) {
           await expect(
             s.restAs(ana, "POST", url, {}, { headers: { [KEY]: value } }),
+          ).resolves.toMatchObject({ status: 404 });
+          await expect(
+            s.providerRestAs(
+              ana,
+              "POST",
+              url,
+              {},
+              { headers: { [KEY]: value } },
+            ),
           ).resolves.toMatchObject({ status: 403 });
         }
       }
@@ -1022,21 +1137,25 @@ describe("AL-1347 Web Studio save receipts", () => {
       const doc = await s.page(tenant, site);
       const key = randomUUID();
 
-      for (const [path, value] of [
-        [`pages/${doc.id}?draft=true`, "bad"],
-        [`pages?draft=true&where[id][equals]=${doc.id}`, key],
-      ] as const) {
-        const answer = await s.restAs(
+      const bulk = `/web-studio/api/pages?draft=true&where[id][equals]=${doc.id}`;
+      const data = { title: "No" };
+      const keyed = { headers: { [KEY]: key } };
+
+      await expect(
+        s.restAs(
           ana,
           "PATCH",
-          `/web-studio/api/${path}`,
-          { title: "No" },
-          { headers: { [KEY]: value } },
-        );
-
-        expect(answer.status).toBe(400);
-      }
-
+          `/web-studio/api/pages/${doc.id}?draft=true`,
+          data,
+          { headers: { [KEY]: "bad" } },
+        ),
+      ).resolves.toMatchObject({ status: 400 });
+      await expect(
+        s.restAs(ana, "PATCH", bulk, data, keyed),
+      ).resolves.toMatchObject({ status: 404 });
+      await expect(
+        s.providerRestAs(ana, "PATCH", bulk, data, keyed),
+      ).resolves.toMatchObject({ status: 400 });
       await expect(versions(doc.id)).resolves.toHaveLength(1);
       await expect(receipts(key)).resolves.toHaveLength(0);
     });
@@ -1087,6 +1206,95 @@ describe("AL-1347 Web Studio save receipts", () => {
       },
     );
 
+    const FROM_TEMPLATE = "/web-studio/api/web-studio/create-from-template";
+
+    const coreSignIn = (person: Person) =>
+      `__Host-sb-example-auth-token=base64-${Buffer.from(
+        JSON.stringify({
+          access_token: "local",
+          refresh_token: "local",
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user: { id: person.id },
+        }),
+      ).toString("base64url")}`;
+
+    const subjectRow = (starterKey: string, id: string) =>
+      starterKey === "missionary-giving"
+        ? {
+            id,
+            public_name: "Welcome",
+            security_level: "standard",
+            security_level_source: "confirmed",
+          }
+        : {
+            id,
+            public_name: "Welcome",
+            public_description: null,
+            is_active: true,
+            missionary_id: null,
+            worker_security_level: null,
+            worker_security_level_source: null,
+          };
+
+    it.each([
+      [
+        "missionary-giving",
+        "missionaryId",
+        "This missionary already has a page on this website.",
+      ],
+      ["project", "fundId", "This fund already has a page on this website."],
+    ])(
+      "keeps one page from the %s template on each website",
+      async (starterKey, field, refusal) => {
+        const subject = randomUUID();
+        const otherWebsite = (await s.site(tenant)).id;
+
+        vi.stubGlobal("fetch", async () =>
+          Response.json([subjectRow(starterKey, subject)]),
+        );
+        onTestFinished(() => {
+          vi.unstubAllGlobals();
+        });
+
+        const create = (website: string) =>
+          s.restAs(
+            { ...ana, selectedWebsite: website },
+            "POST",
+            FROM_TEMPLATE,
+            { starterKey, site: website, [field]: subject },
+            {
+              headers: { [KEY]: randomUUID() },
+              extraCookie: coreSignIn(ana),
+            },
+          );
+
+        const first = await create(site);
+        const again = await create(site);
+        const elsewhere = await create(otherWebsite);
+
+        expect([first.status, again.status, elsewhere.status]).toEqual([
+          200, 409, 200,
+        ]);
+        const ids = [first, elsewhere].map(({ json }) => readText(json?.id));
+        s.created.push(...ids.map((id): [string, string] => ["pages", id]));
+        expect(again.json).toEqual({ error: refusal, existingId: ids[0] });
+
+        const pages = await s.admin.query<{ id: string; site_id: string }>(
+          "select id, site_id from cms.pages where id = any($1)",
+          [ids],
+        );
+
+        expect(
+          new Map(pages.rows.map(({ id, site_id }) => [id, site_id])),
+        ).toEqual(
+          new Map([
+            [ids[0], site],
+            [ids[1], otherWebsite],
+          ]),
+        );
+      },
+    );
+
     it.each(["standard", "missionary-giving", "project"])(
       "replays a %s template before checking for an existing subject",
       async (starterKey) => {
@@ -1102,46 +1310,14 @@ describe("AL-1347 Web Studio save receipts", () => {
           fundId: subject,
         };
 
-        const auth = Buffer.from(
-          JSON.stringify({
-            access_token: "local",
-            refresh_token: "local",
-            expires_at: Math.floor(Date.now() / 1000) + 3600,
-            user: { id: ana.id },
-          }),
-        ).toString("base64url");
-
         const send = () =>
-          s.restAs(
-            ana,
-            "POST",
-            "/web-studio/api/web-studio/create-from-template",
-            data,
-            {
-              headers: { [KEY]: key },
-              extraCookie: `__Host-sb-example-auth-token=base64-${auth}`,
-            },
-          );
+          s.restAs(ana, "POST", FROM_TEMPLATE, data, {
+            headers: { [KEY]: key },
+            extraCookie: coreSignIn(ana),
+          });
 
         const subjectRead = vi.fn(async () =>
-          Response.json([
-            starterKey === "missionary-giving"
-              ? {
-                  id: subject,
-                  public_name: "Welcome",
-                  security_level: "standard",
-                  security_level_source: "confirmed",
-                }
-              : {
-                  id: subject,
-                  public_name: "Welcome",
-                  public_description: null,
-                  is_active: true,
-                  missionary_id: null,
-                  worker_security_level: null,
-                  worker_security_level_source: null,
-                },
-          ]),
+          Response.json([subjectRow(starterKey, subject)]),
         );
 
         vi.stubGlobal("fetch", subjectRead);
@@ -1700,6 +1876,7 @@ describe("AL-1347 Web Studio save receipts", () => {
       const save = (saveKey: string) =>
         s.restAs(ana, "POST", "/web-studio/api/navigation", data, {
           headers: { [KEY]: saveKey },
+          selectedWebsite: data.site,
         });
 
       const original = await save(key);
@@ -1756,9 +1933,11 @@ describe("AL-1347 Web Studio save receipts", () => {
           )
         ).rows;
 
+      data.site = (await s.site(tenant)).id;
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
       await expect(counts()).resolves.toEqual([{ n: 5 }]);
       await expect(receipts(key)).resolves.toHaveLength(0);
+      data.site = (await s.site(tenant)).id;
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
       await expect(counts()).resolves.toEqual([{ n: 2 }]);
       await expect(receipts(recent)).resolves.toHaveLength(1);

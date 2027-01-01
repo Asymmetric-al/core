@@ -8,21 +8,23 @@ import {
   role,
   storeEvent,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { NEXT_OPENING, OPENING } from "./native-books-answers";
 import {
   APPLIED,
   CHANGED,
   FIRST_MOMENT,
   GIVEN,
   LAST_MOMENT_BEFORE,
-  OPENING,
   disputed,
+  midnightOf,
+  noonAfter,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import { changeOfGift, packageAt, saved, secondsAt } from "./openings-harness";
 import {
   PAID,
   REFUND,
   RETURNED,
-  YEAR,
   disputeCashKit,
 } from "./openings-dispute-cash-harness";
 
@@ -43,10 +45,8 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(() => db.end());
 
     describe("entries written before the decision date", () => {
-      const cutoff = `${YEAR + 1}-01-01`;
-      const midnight = `${cutoff}T05:00:00Z`;
-      const justBefore = `${cutoff}T04:59:59Z`;
-      const january2 = `${YEAR + 1}-01-02T12:00:00Z`;
+      const { before: justBefore, first: midnight } = midnightOf(NEXT_OPENING);
+      const nextDay = noonAfter(NEXT_OPENING, 1);
 
       async function postedGift() {
         const org = await ready();
@@ -64,7 +64,7 @@ describe.skipIf(!ADMIN_URL)(
                FROM unnest(ARRAY[$3::date, $3::date + 1, $3::date + 2]) AS day
               CROSS JOIN LATERAL private.accounting_gifts_left($1, $2, day, ARRAY[$4]::uuid[]) AS g
               ORDER BY day`,
-            [org.tenant, org.entity, cutoff, gift, stage.donation],
+            [org.tenant, org.entity, NEXT_OPENING, gift, stage.donation],
           );
         }
 
@@ -72,7 +72,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       it.each([
-        [january2, 6000, 6000],
+        [nextDay, 6000, 6000],
         [midnight, 6000, 10_000],
         [justBefore, 10_000, 10_000],
       ] as const)(
@@ -83,7 +83,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const loss = await giving.dispute(org, stage, {
               ...disputed(4000, "lost"),
-              at: `${YEAR}-12-20T12:00:00Z`,
+              at: noonAfter(NEXT_OPENING, -12),
             });
 
             expect(loss).toMatchObject(APPLIED);
@@ -97,7 +97,7 @@ describe.skipIf(!ADMIN_URL)(
             await expect(
               giving.dispute(org, stage, {
                 ...disputed(10_000),
-                at: `${YEAR}-12-27T12:00:00Z`,
+                at: noonAfter(NEXT_OPENING, -5),
               }),
             ).resolves.toMatchObject(APPLIED);
             await expect.soft(balances()).resolves.toEqual([
@@ -107,7 +107,7 @@ describe.skipIf(!ADMIN_URL)(
             ]);
 
             const preparation = await saved(db, org, [], {
-              answers: { opening_date: cutoff },
+              answers: { opening_date: NEXT_OPENING },
             });
 
             await expect(
@@ -149,7 +149,7 @@ describe.skipIf(!ADMIN_URL)(
           const { gift, balances } = await postedGift();
 
           await changeOfGift(db, gift, "dispute_reversal", -4000, justBefore);
-          await changeOfGift(db, gift, "dispute_reinstatement", 4000, january2);
+          await changeOfGift(db, gift, "dispute_reinstatement", 4000, nextDay);
           await expect(balances()).resolves.toEqual([
             { line: 6000, cash: 6000 },
             { line: 6000, cash: 6000 },
@@ -163,7 +163,7 @@ describe.skipIf(!ADMIN_URL)(
           const { org, stage, gift, balances } = await postedGift();
 
           await expect(
-            giving.refund(org, stage, { ...REFUND, at: january2 }),
+            giving.refund(org, stage, { ...REFUND, at: nextDay }),
           ).resolves.toMatchObject(APPLIED);
           await expect(
             giving.rows(
@@ -202,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
           async function loseThenWin() {
             const loss = await giving.dispute(org, stage, {
               ...disputed(4000, "lost"),
-              at: `${YEAR - 1}-12-15T12:00:00Z`,
+              at: noonFromOpening(-17),
             });
 
             expect(loss).toMatchObject(APPLIED);
@@ -253,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             giving.dispute(org, stage, {
               ...disputed(10_000),
-              at: `${YEAR - 1}-12-20T12:00:00Z`,
+              at: noonFromOpening(-12),
             }),
           ).resolves.toMatchObject(APPLIED);
 
@@ -420,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             giving.dispute(org, stage, {
               ...disputed(10_000),
-              at: `${YEAR - 1}-12-20T12:00:00Z`,
+              at: noonFromOpening(-12),
             }),
           ).resolves.toMatchObject({ outcome: "applied" });
           await expect(listed(org, [])).resolves.toMatchObject([
@@ -434,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
             giving.refund(org, payment, {
               ...REFUND,
               id,
-              at: `${YEAR - 1}-12-29T12:00:00Z`,
+              at: noonFromOpening(-3),
               ...change,
             }),
           ).resolves.toMatchObject({ outcome });

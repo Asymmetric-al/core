@@ -1,7 +1,7 @@
 import { ClipboardList, FileText, ImageIcon, LayoutList } from "lucide-react";
 
 import { isString } from "../../../../lib/value-guards";
-import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
+import { resolvePageAddress } from "../../../cms/page-address";
 import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
@@ -68,7 +68,7 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   media: {
     createLabel: "New media record",
     description:
-      "Alt text, credit and folder for the images used across the public site.",
+      "Alt text, credit and folder for the images used across the public website.",
     hasDrafts: false,
     hasVersions: false,
     icon: ImageIcon,
@@ -82,7 +82,7 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   },
   navigation: {
     createLabel: "New navigation",
-    description: "Menus and links for the public site.",
+    description: "Menus and links for the public website.",
     hasDrafts: false,
     hasVersions: false,
     icon: LayoutList,
@@ -97,7 +97,7 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   pages: {
     createLabel: "New page",
     createHref: "/web-studio/pages/new-from-template",
-    description: "Site pages with drafts and publishing.",
+    description: "Website pages with drafts and publishing.",
     hasDrafts: true,
     hasVersions: true,
     icon: FileText,
@@ -113,9 +113,18 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
         return null;
       }
 
-      const slug = isString(data?.slug) ? data.slug : "";
+      if (isString(data?.path) && data.path.startsWith("/")) {
+        return data.path;
+      }
 
-      return buildDonorPreviewPathForPageSlug(slug);
+      const address = resolvePageAddress(data);
+
+      const hasParent =
+        data?.parentPage !== null &&
+        data?.parentPage !== undefined &&
+        data?.parentPage !== "";
+
+      return address ?? (hasParent ? null : "/");
     },
     sectionLabel: "Pages",
     slug: "pages",
@@ -142,7 +151,7 @@ export const WEB_STUDIO_COLLECTION_GROUPS: readonly {
   },
   {
     id: "site",
-    label: "Site",
+    label: "Website",
     slugs: ["navigation", "media"],
   },
 ];

@@ -34,10 +34,6 @@ function documentTabFor(path: string): DocumentTabDefinition | undefined {
       };
     }
 
-    case "/api": {
-      return { href: "/api", label: () => "API" };
-    }
-
     default: {
       return undefined;
     }

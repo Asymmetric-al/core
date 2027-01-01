@@ -73,6 +73,8 @@ const ADDRESS_READERS = {
     "a donor login accepts no invitation",
   "private.revoke_invitation_on_issuer_cleared": "staff logins only",
   "private.revoke_invitations_on_admin_loss": "staff logins only",
+  "private.support_address_signs_in":
+    "finds a donor login by its mailbox, only for a person with access to the organization",
   "public.login_address_at": "answers with what the auth server knows",
   "public.login_ids_at_address": "finds a donor login by its mailbox",
   "public.reset_unconfirmed_login": "answers with what the auth server knows",

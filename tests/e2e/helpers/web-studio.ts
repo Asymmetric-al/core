@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import { Client } from "pg";
 import { z } from "zod";
 
-import { fixturePerson, organizationLabel } from "./tenant-address";
+import { fixturePerson, organizationLabel, TENANTS } from "./tenant-address";
 import { PAYLOAD_DB_FAILURE_NAMES } from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
@@ -134,6 +135,7 @@ export async function webStudioScope(page: Page) {
   return {
     tenant: await marker.getAttribute("data-web-studio-scope"),
     assignment: await marker.getAttribute("data-web-studio-assignment"),
+    website: await marker.getAttribute("data-web-studio-site"),
   };
 }
 
@@ -145,6 +147,9 @@ export async function writeHeaders(page: Page, origin: string) {
     origin: new URL(origin).origin,
     "x-asym-tenant": scope.tenant ?? "",
     "x-asym-assignment": scope.assignment ?? "",
+    ...(scope.website
+      ? { "x-asym-web-studio-site": scope.website }
+      : undefined),
   };
 }
 
@@ -400,7 +405,7 @@ export async function chooseNamedOrganization<
   Text extends Pick<Locator, "isVisible">,
 >(
   page: ChooserPage<Text>,
-  name: string,
+  name: string | RegExp,
   { whileChoosing }: OrganizationChoiceOptions = {},
 ) {
   const landing = watchLanding(page);
@@ -409,7 +414,9 @@ export async function chooseNamedOrganization<
     await page
       .getByRole("button", {
         // Named once, as every chooser option is (slice A, council A13).
-        name: new RegExp(`^Open ${escape(name)}$`),
+        name: new RegExp(
+          `^Open (?:${name instanceof RegExp ? name.source : escape(name)})$`,
+        ),
       })
       .click();
     await whileChoosing?.();
@@ -428,7 +435,41 @@ export async function chooseOrganization<
   tenantId: string,
   options: OrganizationChoiceOptions = {},
 ) {
-  await chooseNamedOrganization(page, organizationLabel(tenantId), options);
+  if (tenantId !== TENANTS.second) {
+    await chooseNamedOrganization(page, organizationLabel(tenantId), options);
+
+    return;
+  }
+
+  await chooseNamedOrganization(page, organizationLabel(tenantId), {
+    whileChoosing: async () => {
+      await options.whileChoosing?.();
+      await page
+        .getByRole("button", {
+          name: /^Open (?:Site 1|harbor-light-mission\.localhost)$/,
+        })
+        .click();
+    },
+  });
+}
+
+export async function chooseWebsite(
+  page: Page,
+  baseURL: string,
+  name: string | RegExp,
+) {
+  await page.goto(
+    `${baseURL}/web-studio/organization?next=%2Fweb-studio&website=1`,
+  );
+  await chooseNamedOrganization(page, name);
+}
+
+export async function chooseSecondWebsite(page: Page, baseURL: string) {
+  await chooseWebsite(page, baseURL, "Site 2");
+  await page
+    .locator("[data-web-studio-shell] > header")
+    .getByText("Site 2", { exact: true })
+    .waitFor();
 }
 
 /** Goes to the Web Studio chooser and picks an organization; lands on `next`. */
@@ -459,7 +500,7 @@ const EMPTY_RICH_TEXT = {
 const payloadIdSchema = z.union([z.string(), z.number()]);
 
 const siteDocsSchema = z.object({
-  docs: z.array(z.object({ id: payloadIdSchema })),
+  sites: z.array(z.object({ id: z.string().min(1) })).length(1),
 });
 
 const createdDocSchema = z.object({
@@ -499,20 +540,34 @@ export async function siteOf(
   headers?: Record<string, string>,
 ) {
   const body = await parseJson(
-    await page.request.get(
-      `${baseURL}/web-studio/api/site-presentations?limit=1&depth=0&sort=id`,
-      { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRetries: 1 },
-    ),
+    await page.request.get(`${baseURL}/web-studio/api/web-studio/sites`, {
+      headers: { ...headers, ...NO_IDLE_CONNECTION },
+      maxRetries: 1,
+    }),
     siteDocsSchema,
   );
 
-  const site = body.docs[0]?.id;
+  return z.string().min(1).parse(body.sites[0]?.id);
+}
 
-  if (site === undefined || site === "") {
-    throw new Error("The selected organization has no Site presentation.");
+export async function takeFooterPlace(client: Client) {
+  await client.query("select pg_catalog.pg_advisory_lock(1356)");
+}
+
+export async function holdFooterPlace() {
+  const connectionString =
+    process.env.PAYLOAD_DATABASE_URI || process.env.DATABASE_URL;
+
+  const client = connectionString
+    ? new Client({ connectionString })
+    : undefined;
+
+  if (client) {
+    await client.connect();
+    await takeFooterPlace(client);
   }
 
-  return String(site);
+  return client;
 }
 
 /** Creates a draft page through Payload's REST routes, as the page's own document would. */
@@ -520,6 +575,12 @@ export async function createDraftPage(
   page: Page,
   baseURL: string,
   title: string,
+  fields: {
+    layout?: {
+      blockType: "cards";
+      items: { title: string; text: string }[];
+    }[];
+  } = {},
 ) {
   const created = await parseJson(
     await page.request.post(`${baseURL}/web-studio/api/pages?draft=true`, {
@@ -534,6 +595,7 @@ export async function createDraftPage(
         family: "standard",
         _status: "draft",
         content: EMPTY_RICH_TEXT,
+        ...fields,
       },
     }),
     createdDocSchema,
@@ -614,7 +676,7 @@ export async function restTitles(
 export async function deleteDocument(
   page: Page,
   baseURL: string,
-  collection: "pages" | "navigation",
+  collection: "pages" | "navigation" | "forms",
   id: string,
   { maxRetries = 0 }: { maxRetries?: number } = {},
 ) {

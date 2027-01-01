@@ -366,6 +366,7 @@ test("the website and portal link stay available through a sign-in outage", asyn
   const dashboard = `${core}/donor-dashboard`;
   const session = "**/api/auth/session*";
   const checkRequests = watchSignIn(page);
+  await page.setViewportSize({ width: 1280, height: 600 });
   await releaseAbout(world, a);
   const before = await renderedPage(page, world, a);
   const released = await documentAnswer(world, a, publicHeaders(signedOut));

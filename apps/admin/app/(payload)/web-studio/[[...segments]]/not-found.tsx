@@ -1,27 +1,12 @@
-import config from "@payload-config";
-import { generatePageMetadata } from "@payloadcms/next/views";
 import { connection } from "next/server";
 
 import type { Metadata } from "next";
 
 import { WebStudioNotFoundView } from "@/src/cms-ui/web-studio/flows/WebStudioNotFoundView";
 
-type Args = {
-  params: Promise<{
-    segments: string[];
-  }>;
-  searchParams: Promise<{
-    [key: string]: string | string[];
-  }>;
-};
-
-export const generateMetadata = async ({
-  params,
-  searchParams,
-}: Args): Promise<Metadata> => {
-  await connection();
-
-  return await generatePageMetadata({ config, params, searchParams });
+export const metadata: Metadata = {
+  title: "Page not found",
+  robots: { index: false, follow: false },
 };
 
 const NotFound = async () => {

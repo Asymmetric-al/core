@@ -218,11 +218,11 @@ export function supportDesks(db: Client) {
     return id;
   }
 
-  async function holding(
+  async function holding<Result>(
     work: (
       holder: Client,
       waitedFor: (requests?: number) => Promise<void>,
-    ) => Promise<void>,
+    ) => Promise<Result>,
   ) {
     const holder = new Client({ connectionString: ADMIN_URL });
     await holder.connect();
@@ -234,7 +234,7 @@ export function supportDesks(db: Client) {
         (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0],
       );
 
-      await work(holder, async (requests = 1) => {
+      return await work(holder, async (requests = 1) => {
         for (;;) {
           const waiting = await db.query(
             "SELECT pid FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid))",

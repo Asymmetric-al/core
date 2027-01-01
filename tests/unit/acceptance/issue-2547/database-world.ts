@@ -214,6 +214,16 @@ export function databaseWorld(db: pg.Client, A: string, B: string) {
         requestRowSchema.parse(readColumn(row, "row")),
       );
     },
+    organizations: async (id) =>
+      z
+        .array(z.object({ status: z.string() }))
+        .parse(
+          (
+            await db.query("select status from public.tenants where id = $1", [
+              id,
+            ])
+          ).rows,
+        ),
     setDeadline: async (requestId, secondsAgo) => {
       await db.query(
         `update ${LEDGER} set lease_expires_at = now() - make_interval(secs => $2) where id = $1`,

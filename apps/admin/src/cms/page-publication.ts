@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { isCallable, isString } from "../../lib/value-guards";
 
+import { actorLatestPageVersions } from "./ports/actor-port";
 import { pageVersionSave } from "./stale-document";
 
 import type { CoreSession } from "./tenancy/core-session";
@@ -18,6 +19,7 @@ import type { PayloadRequest } from "payload";
 export type PagePublicationAnswer = {
   states: Record<string, PagePublicationState>;
   visibility: Record<string, PageVisibility>;
+  paths?: Record<string, string>;
 };
 
 const uuid = z.guid().toLowerCase();
@@ -29,7 +31,6 @@ const latestPageVersionSchema = z.object({
 
 async function readLatestPageVersions(
   req: PayloadRequest,
-  tenantId: string,
   ids: readonly string[],
 ): Promise<Map<string, { id: string; updatedAt: string }> | null> {
   if (!isCallable(req.payload?.findVersions)) {
@@ -37,23 +38,7 @@ async function readLatestPageVersions(
   }
 
   try {
-    const result = await req.payload.findVersions({
-      collection: "pages",
-      depth: 0,
-      limit: 0,
-      overrideAccess: false,
-      pagination: false,
-      req,
-      select: { parent: true, updatedAt: true, version: { updatedAt: true } },
-      user: req.user,
-      where: {
-        and: [
-          { parent: { in: [...ids] } },
-          { latest: { equals: true } },
-          { "version.tenant": { equals: tenantId } },
-        ],
-      },
-    });
+    const result = await actorLatestPageVersions(req, { ids });
 
     return new Map(
       result.docs.flatMap((doc) => {
@@ -86,13 +71,14 @@ export async function readPagePublication(
       docIds: input.ids,
       locale: input.locale,
     }),
-    readLatestPageVersions(req, input.tenantId, input.ids),
+    readLatestPageVersions(req, input.ids),
   ]);
 
   if (!heads.ok || !latest) {
     return null;
   }
 
+  const paths: Record<string, string> = {};
   const answer: PagePublicationAnswer = { states: {}, visibility: {} };
 
   for (const [id, version] of latest) {
@@ -101,7 +87,15 @@ export async function readPagePublication(
 
     if (head?.status === "live") {
       answer.visibility[id] = head.visibility;
+
+      if (head.path) {
+        paths[id] = head.path;
+      }
     }
+  }
+
+  if (Object.keys(paths).length > 0) {
+    answer.paths = paths;
   }
 
   return answer;

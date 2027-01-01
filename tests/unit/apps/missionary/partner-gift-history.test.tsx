@@ -89,7 +89,7 @@ const named: Row = {
   email: "rita@example.test",
   phone: "555-0100",
   location: "Fixture City",
-  total_given: 0,
+  total_given: null,
   first_gift_date: null,
   last_gift_date: null,
   last_gift_amount: null,
@@ -99,14 +99,17 @@ const named: Row = {
   donor_is_restricted_party: false,
   named_to_worker: true,
   has_active_pledge: false,
+  is_anonymous: false,
+  own_partner: true,
+  can_edit: true,
 };
 
 const givenTwice: Row = {
   ...named,
-  total_given: 9000,
+  total_given: null,
   first_gift_date: "2025-02-03",
   last_gift_date: "2026-12-10T00:00:00+00:00",
-  last_gift_amount: 5000,
+  last_gift_amount: null,
 };
 
 const hiddenFromWorker: Row = {

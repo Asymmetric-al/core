@@ -51,6 +51,8 @@ const FROZEN_WITHOUT_HISTORY = [
   ["newsletter_test", "newsletter_test", "login"],
   ["newsletter_confirmation", "newsletter_signup", "signup"],
   ["newsletter_reply_check", "newsletter_reply_check", "typed"],
+  ["reply_mailbox_check", "reply_mailbox_check", "typed"],
+  ["reply_route_check", "reply_route_check", "typed"],
 ];
 
 const HISTORY_NOT_DECIDED_YET = [
@@ -288,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
         ...readText(readRow(rows[0]).definition).matchAll(/'([a-z_]+)'::text/g),
       ].map((match) => match[1]);
 
-      expect(allowed).toHaveLength(21);
+      expect(allowed).toHaveLength(23);
       expect(
         new Set([
           ...OFFICIAL,

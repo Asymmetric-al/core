@@ -19,6 +19,10 @@ import { PATCH as taxTimeZone } from "../../../../packages/api/src/admin/payment
 import { POST as createSite } from "../../../../packages/api/src/admin/sites/settings";
 import { POST as siteStatus } from "../../../../packages/api/src/admin/sites/status";
 import { POST as siteBrand } from "../../../../packages/api/src/admin/sites/brand";
+import {
+  CHANGE as changeReceiving,
+  SAVE_KEY as saveReceivingKey,
+} from "../../../../packages/api/src/email/receiving/connection";
 
 const h = {
   user: "00000000-0000-0000-0000-000000000101",
@@ -59,6 +63,8 @@ const cases = [
   ["check", domains.checkPOST, {}],
   ["designate home", domains.homePOST, {}],
   ["activate", domains.activatePOST, {}],
+  ["receiving key", saveReceivingKey, {}],
+  ["receiving change", changeReceiving, {}],
 ] as const;
 
 beforeEach(() => {

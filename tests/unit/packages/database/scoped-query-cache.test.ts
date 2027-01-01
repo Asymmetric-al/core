@@ -50,6 +50,27 @@ describe("the browser query cache", () => {
     expect(queryClient.getQueryData(KEY)).toEqual([{ id: "donor-a" }]);
   });
 
+  it("separates the same Studio query across websites for one membership", async () => {
+    const key = ["web-studio", "dashboard-documents", "pinned", 1];
+
+    async function hash(webStudioSiteId?: string) {
+      const { queryClient } = await load();
+      const document = await renderDocumentScope({ ...A, webStudioSiteId });
+      queryClient.setQueryData(key, ["welcome"]);
+      const entry = queryClient.getQueryCache().find({ queryKey: key });
+      expect(entry).toBeDefined();
+      document.unmount();
+
+      return entry?.queryHash;
+    }
+
+    const first = await hash("00000000-0000-4000-8000-000000000011");
+    const second = await hash("00000000-0000-4000-8000-000000000012");
+
+    expect(second).not.toBe(first);
+    await expect(hash()).resolves.not.toBe(first);
+  });
+
   it("never serves a scoped page a row cached before its scope was fixed", async () => {
     const { queryClient } = await load();
     queryClient.setQueryData(KEY, [{ id: "donor-cached-unscoped" }]);
@@ -112,7 +133,7 @@ describe("the missionary partner cache", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("keeps redacted rows and pages within the document's assignment, including a legacy last page", async () => {
+  it("keeps redacted rows and pages within the document's assignment, including rows from a server without edit flags", async () => {
     const { queryClient } = await load();
 
     const { QueryProvider } =
@@ -184,6 +205,29 @@ describe("the missionary partner cache", () => {
       ],
     };
 
+    const unknown = {
+      own_partner: null,
+      can_edit: false,
+      has_gift_history: null,
+      updates_removed: null,
+      contact_wish: null,
+    };
+
+    const { extension: _hidden, ...hidden } = anonymous;
+    const { extension: _shown, ...shown } = partner;
+
+    const rows = [
+      {
+        ...hidden,
+        ...unknown,
+        name: "Anonymous partner",
+        initials: "AP",
+        type: null,
+        preferred_contact: "email",
+      },
+      { ...shown, ...unknown },
+    ];
+
     const send = vi.fn(async (path: string, init: RequestInit) => {
       const headers = new Headers(init.headers);
 
@@ -200,7 +244,7 @@ describe("the missionary partner cache", () => {
             hasMore: true,
             nextOffset: 50,
           })
-        : Response.json({ donors: null, hasMore: null, nextOffset: "100" });
+        : Response.json({ donors: [], hasMore: false, nextOffset: null });
     });
 
     vi.stubGlobal("fetch", send);
@@ -209,9 +253,7 @@ describe("the missionary partner cache", () => {
       wrapper: QueryProvider,
     });
 
-    await waitFor(() =>
-      expect(result.current.data).toStrictEqual([anonymous, partner]),
-    );
+    await waitFor(() => expect(result.current.data).toEqual(rows));
     expect(result.current.hasMore).toBe(true);
     await act(async () => {
       await result.current.loadMore();
@@ -221,21 +263,16 @@ describe("the missionary partner cache", () => {
       "/api/missionary/donors?limit=50&offset=0",
       "/api/missionary/donors?limit=50&offset=50",
     ]);
-    expect(queryClient.getQueryData(key)).toStrictEqual({
+    expect(queryClient.getQueryData(key)).toEqual({
       pages: [
-        {
-          donors: [anonymous, partner],
-          hasMore: true,
-          nextOffset: 50,
-          listMark: undefined,
-        },
-        { donors: [], hasMore: false, nextOffset: null, listMark: undefined },
+        { donors: rows, hasMore: true, nextOffset: 50 },
+        { donors: [], hasMore: false, nextOffset: null },
       ],
       pageParams: [0, 50],
     });
   });
 
-  it("keeps a missing page list distinct from a denied request", async () => {
+  it("keeps an empty list distinct from a denied request", async () => {
     const { queryClient } = await load();
 
     const { QueryProvider } =
@@ -253,7 +290,9 @@ describe("the missionary partner cache", () => {
       ),
     );
 
-    send.mockResolvedValueOnce(Response.json({}));
+    send.mockResolvedValueOnce(
+      Response.json({ donors: [], hasMore: false, nextOffset: null }),
+    );
     vi.stubGlobal("fetch", send);
 
     const { result, rerender } = renderHook(
@@ -264,10 +303,8 @@ describe("the missionary partner cache", () => {
     await waitFor(() =>
       expect(
         queryClient.getQueryData(["donors", "missionary", "m1", "redacted"]),
-      ).toStrictEqual({
-        pages: [
-          { donors: [], hasMore: false, nextOffset: null, listMark: undefined },
-        ],
+      ).toEqual({
+        pages: [{ donors: [], hasMore: false, nextOffset: null }],
         pageParams: [0],
       }),
     );

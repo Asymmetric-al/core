@@ -44,6 +44,7 @@ export function documentScopedQueryKeyHash(queryKey: QueryKey): string {
           person: scope.userId,
           tenant: scope.tenantId,
           assignment: scope.assignmentId,
+          website: scope.webStudioSiteId,
         }
       : null,
     ...queryKey,

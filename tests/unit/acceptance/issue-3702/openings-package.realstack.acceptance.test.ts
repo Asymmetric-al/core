@@ -23,7 +23,13 @@ import {
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
-import { LAST_OPENING, NEXT_OPENING, OPENING } from "./native-books-answers";
+import {
+  LAST_OPENING,
+  NEXT_OPENING,
+  OPENING,
+  dayAfter,
+  month,
+} from "./native-books-answers";
 import {
   DECISIONS,
   PREPARATIONS,
@@ -94,7 +100,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
   it("keeps the purpose of a dated opening restriction saved before the date-alone question", () =>
     inTx(db, async () => {
       const { org, fund } = await openingOrg(db);
-      const endsOn = "2040-01-01";
+      const endsOn = "2999-01-01";
 
       const preparation = await saved(db, org, [
         carried(RESTRICTED_NET_ASSETS, fund, -5000, {
@@ -210,7 +216,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
         against(RESTRICTED_NET_ASSETS, {
           purpose: "Wells",
           perpetual: true,
-          ends_on: "2040-01-01",
+          ends_on: "2999-01-01",
         }),
         [
           { reason: "perpetual_with_end", line: 2 },
@@ -219,7 +225,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       ],
       [
         "a restriction with a last day that does not say what the day does",
-        against(RESTRICTED_NET_ASSETS, { ...kindly, ends_on: "2040-01-01" }),
+        against(RESTRICTED_NET_ASSETS, { ...kindly, ends_on: "2999-01-01" }),
         [
           { reason: "date_effect_missing", line: 2 },
           { reason: "evidence_missing", line: 2 },
@@ -467,7 +473,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       });
     });
 
-    const LAST_DAY = `${LAST_OPENING.slice(0, 4)}-12-31T12:00:00Z`;
+    const LAST_DAY = `${dayAfter(OPENING, -1)}T12:00:00Z`;
 
     it("refuses more than what is left of the gift in that Fund (corrections by hand, as Giving dates them today)", async () => {
       await inTx(db, async () => {
@@ -814,7 +820,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
         await expect(on(LAST_OPENING)).resolves.toEqual(
           refused("opening_date_not_offered"),
         );
-        await expect(on("2026-07-01")).resolves.toMatchObject({
+        await expect(on(month(-1, "UTC"))).resolves.toMatchObject({
           outcome: "refused",
         });
         await expect(on(NEXT_OPENING)).resolves.toMatchObject({
@@ -841,7 +847,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       await inTx(db, async () => {
         const { org, fund } = await openingOrg(db);
         await giftToFund(db, org, fund, YEAR_BEFORE, 700);
-        await giftToFund(db, org, fund, "2025-12-31", 300);
+        await giftToFund(db, org, fund, dayAfter(OPENING, -1), 300);
         const preparation = await saved(db, org, []);
         const shown = await packageAt(db, org, preparation);
         expect(shown.gifts_before).toEqual([

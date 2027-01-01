@@ -1,9 +1,14 @@
 import { parseTenantAddress } from "@asym/auth/tenant-address";
+import { isWebStudioPagePath } from "@asym/auth/web-studio";
 import type { NextRequest } from "next/server";
 
 import { runProxy } from "./lib/proxy-pipeline";
 
 export async function proxy(request: NextRequest) {
+  if (isWebStudioPagePath(request.nextUrl.pathname)) {
+    request.headers.set("x-asym-web-studio-search", request.nextUrl.search);
+  }
+
   return await runProxy(request, parseTenantAddress);
 }
 

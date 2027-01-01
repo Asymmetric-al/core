@@ -280,8 +280,8 @@ describe.skipIf(!ADMIN_URL)(
           { p_ends_by: "purpose" },
           { ...WITH, p_ends_by: "soon" },
           { ...WITH, p_ends_by: "date" },
-          { ...WITH, p_ends_by: "purpose", p_ends_on: "2030-12-31" },
-          { ...WITH, p_ends_on: "2030-12-31" },
+          { ...WITH, p_ends_by: "purpose", p_ends_on: "2999-12-31" },
+          { ...WITH, p_ends_on: "2999-12-31" },
           { ...WITH, p_ends_by: "date", p_ends_on: "1899-12-31" },
         ]) {
           expect(
@@ -298,7 +298,7 @@ describe.skipIf(!ADMIN_URL)(
         const first: JsonObject = {
           ...WITH,
           p_ends_by: "purpose_and_date",
-          p_ends_on: "2030-12-31",
+          p_ends_on: "2999-12-31",
           p_command_id: command,
         };
 
@@ -310,7 +310,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         for (const extra of [
-          { p_ends_on: "2030-12-30" },
+          { p_ends_on: "2999-12-30" },
           { p_ends_by: "purpose", p_ends_on: null },
         ]) {
           await expect(
@@ -338,7 +338,7 @@ describe.skipIf(!ADMIN_URL)(
           set?.decisions.map((one) => [one.version, one.ends_by, one.ends_on]),
         ).toStrictEqual([
           [2, "never", null],
-          [1, "purpose_and_date", "2030-12-31"],
+          [1, "purpose_and_date", "2999-12-31"],
         ]);
       }));
 

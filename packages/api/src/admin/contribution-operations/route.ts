@@ -27,7 +27,11 @@ import { getContributionActionPolicy } from "./policy";
 import { loadContributionDetailFromSupabase } from "./store";
 import { CONTRIBUTION_ACTION_TYPES } from "./types";
 import type { ContributionCommand } from "./command";
-import type { ContributionActionResult, ContributionActionType } from "./types";
+import type {
+  ContributionActionReference,
+  ContributionActionResult,
+  ContributionActionType,
+} from "./types";
 import { projectContributionActionResultForViewer } from "./viewer-projection";
 import {
   LIVE_SOURCE_SURFACES,
@@ -196,6 +200,15 @@ function requireExpectedUpdatedAt(
   return expected;
 }
 
+function writtenRecord(
+  kind: ContributionActionReference["kind"],
+  id: string | null,
+): Pick<ContributionActionResult, "reference" | "auditEventId"> {
+  return id
+    ? { reference: { kind, id }, auditEventId: id }
+    : { auditEventId: "" };
+}
+
 interface ActionContext {
   body: ActionRequest;
   command: ContributionCommand;
@@ -307,7 +320,7 @@ async function approve(context: ActionContext): Promise<ActionOutcome> {
     status: 200,
     replay,
     result: {
-      auditEventId: asString(answer.posted_gift_id) ?? "",
+      ...writtenRecord("posted_gift", asString(answer.posted_gift_id)),
       idempotentReplay: replay,
       taskIds: [],
     },
@@ -362,7 +375,7 @@ async function relink(context: ActionContext): Promise<ActionOutcome> {
     status: 200,
     replay: false,
     result: {
-      auditEventId: correctionId ?? "",
+      ...writtenRecord("correction", correctionId),
       correctionId,
       taskIds: [],
     },
@@ -457,7 +470,7 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
     status: 202,
     replay,
     result: {
-      auditEventId: dispatchRequestId,
+      ...writtenRecord("receipt_request", dispatchRequestId),
       ...(current && {
         receiptRequest: {
           state: asString(current.state),

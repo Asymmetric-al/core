@@ -29,7 +29,10 @@ const TARGET_TABLES = [
   "media_rels",
   "navigation",
   "navigation_items",
+  "navigation_items_links",
   "navigation_rels",
+  "page_orders",
+  "page_orders_rels",
   "pages",
   "pages_rels",
   "payload_kv",
@@ -49,6 +52,7 @@ const TARGET_SEQUENCES = [
   "forms_rels_id_seq",
   "media_rels_id_seq",
   "navigation_rels_id_seq",
+  "page_orders_rels_id_seq",
   "pages_rels_id_seq",
   "payload_locked_documents_rels_id_seq",
   "payload_preferences_rels_id_seq",
@@ -58,6 +62,10 @@ const TARGET_SEQUENCES = [
 const TARGET_ENUMS = [
   "enum__pages_v_version_family",
   "enum__pages_v_version_status",
+  "enum_navigation_items_kind",
+  "enum_navigation_items_links_site_path",
+  "enum_navigation_items_site_path",
+  "enum_navigation_purpose",
   "enum_pages_family",
   "enum_pages_status",
 ];
@@ -536,6 +544,7 @@ describe.skipIf(!ADMIN_URL)(
         data: {
           site: SEED_SITE,
           label: "Seed menu",
+          purpose: "footer",
           items: [{ label: "Seed page", page: page.id }],
         },
       });

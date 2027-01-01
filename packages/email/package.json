@@ -12,6 +12,8 @@
     "./email-studio-types": "./email-studio-types.ts",
     "./email-builder-types": "./email-builder-types.ts",
     "./contribution-correction-tags": "./contribution-correction-tags.ts",
+    "./mailbox": "./mailbox.ts",
+    "./mail-origin": "./mail-origin.ts",
     "./merge-tags": "./merge-tags.ts",
     "./merge-tag-render": "./merge-tag-render.ts",
     "./message-document": "./message-document.ts",

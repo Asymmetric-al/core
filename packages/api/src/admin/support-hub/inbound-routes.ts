@@ -19,12 +19,30 @@ const saveRouteSchema = z
   })
   .strict();
 
+const NOTHING_SAVED = {
+  confirmation_required:
+    "A tenant-domain default route affects many future addresses and needs explicit confirmation.",
+  conflict:
+    "Another inbox already gets this mail, so nothing was saved. A tenant administrator can change that.",
+  reserved:
+    "A Support email setup already uses this address, so nothing was saved. A tenant administrator can change that setup.",
+  not_waiting:
+    "This email is not waiting for a route, so nothing was saved. Reload to see where it is.",
+} as const;
+
 const saveRouteCommandPayloadSchema = z.object({
-  status: z.enum(["saved", "confirmation_required"]),
+  status: z.enum([
+    "saved",
+    "confirmation_required",
+    "conflict",
+    "reserved",
+    "not_waiting",
+  ]),
   route_id: z.string().nullable().optional().default(null),
   primary_request: dispatchRowSchema.nullable().optional().default(null),
   resumed_requests: z.array(dispatchRowSchema).optional().default([]),
   resumed_pending_reviews: z.number().optional().default(0),
+  continuation_request: dispatchRowSchema.nullable().optional().default(null),
 });
 
 const finishDispatchPayloadSchema = z.object({
@@ -43,6 +61,14 @@ type RouteDispatchOutcome =
   | "already_dispatched"
   | "queued_for_recovery"
   | "dead_letter";
+
+interface SavedRouteAnswer {
+  status: "saved";
+  routeId: string | null;
+  dispatch: RouteDispatchOutcome | null;
+  resumedPendingReviews: number;
+  morePendingReviews?: true;
+}
 
 async function sendAndFinish(
   sessionClient: RequestSessionClient,
@@ -179,13 +205,14 @@ export const POST = withOperation(
 
     const result = parsedResult.data;
 
-    if (result.status === "confirmation_required") {
+    if (result.status !== "saved") {
+      const refusal = {
+        status: result.status,
+        error: NOTHING_SAVED[result.status],
+      };
+
       return NextResponse.json(
-        {
-          status: result.status,
-          error:
-            "A tenant-domain default route affects many future addresses and needs explicit confirmation.",
-        },
+        result.route_id ? { ...refusal, routeId: result.route_id } : refusal,
         { status: 409 },
       );
     }
@@ -202,13 +229,22 @@ export const POST = withOperation(
       await sendAndFinish(sessionClient, auth.tenantId, resumedRow);
     }
 
+    const answer: SavedRouteAnswer = {
+      status: "saved",
+      routeId: result.route_id,
+      dispatch,
+      resumedPendingReviews: result.resumed_pending_reviews ?? 0,
+    };
+
+    if (result.continuation_request) {
+      await dispatchInbound(result.continuation_request);
+      answer.morePendingReviews = true;
+    }
+
     if (dispatch === "dead_letter") {
       return NextResponse.json(
         {
-          status: "saved",
-          routeId: result.route_id,
-          dispatch,
-          resumedPendingReviews: result.resumed_pending_reviews ?? 0,
+          ...answer,
           error:
             "Inbound route saved, but the resume dispatch reached dead-letter status and requires operator intervention.",
         },
@@ -216,12 +252,7 @@ export const POST = withOperation(
       );
     }
 
-    return NextResponse.json({
-      status: "saved",
-      routeId: result.route_id,
-      dispatch,
-      resumedPendingReviews: result.resumed_pending_reviews ?? 0,
-    });
+    return NextResponse.json(answer);
   },
   { capability: "admin.dashboard.access" },
 );

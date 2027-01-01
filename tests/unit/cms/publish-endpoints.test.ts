@@ -2,6 +2,7 @@ import { readSitePageLinks } from "@asym/api/cms/publish/reads";
 import { PAGE_STARTERS } from "../../../apps/admin/src/cms/starters";
 import { randomUUID } from "node:crypto";
 
+import { PictureRefusalError } from "@asym/api/cms/publish/fulfil";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -11,7 +12,11 @@ import {
   BasePayload,
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
-import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
+import {
+  markWebStudioUnavailable,
+  readWebStudioRefusal,
+} from "../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { createPictureHandler } from "../../../apps/admin/src/cms/picture-endpoint";
 import { createPublishEndpoints } from "../../../apps/admin/src/cms/publish-endpoints";
 import {
   createFakeSupabaseClient,
@@ -28,6 +33,9 @@ type Reply = { data: unknown; error: unknown };
 
 const mocks = {
   links: vi.fn<(paths: string[]) => Record<string, string>>(),
+  unchangedParent: vi.fn<() => boolean>(),
+  redirects: vi.fn<() => Record<string, "repair" | "replacement">>(),
+  returning: vi.fn<(paths: string[]) => Record<string, "page" | "repair">>(),
   open: vi.fn<Ports["open"]>(),
   readPublishDocuments: vi.fn<Ports["read"]>(),
   fulfilSitePublish: vi.fn<Ports["fulfil"]>(),
@@ -46,6 +54,9 @@ const DOWN = () =>
 const {
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
+  webStudioAddressesEndpoint,
+  webStudioAddressTargetsEndpoint,
+  webStudioRepairEndpoint,
   webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
   webStudioPublishResultEndpoint,
@@ -79,11 +90,15 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     }
 
     if (command === "web_studio_page_links") {
+      const { p_paths: paths } = z
+        .object({ p_paths: z.array(z.string()) })
+        .parse(args);
+
       return Response.json({
-        unchangedParent: false,
-        links: mocks.links(
-          z.object({ p_paths: z.array(z.string()) }).parse(args).p_paths,
-        ),
+        unchangedParent: mocks.unchangedParent(),
+        links: mocks.links(paths),
+        redirects: mocks.redirects(),
+        returning: mocks.returning(paths),
       });
     }
 
@@ -137,9 +152,16 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     if (
       [
         "review_site_page_branch",
+        "read_cms_picture_uses",
+        "record_cms_picture_use",
         "request_site_publish",
         "read_site_publish_result",
         "withdraw_site_release",
+        "withdraw_site_page_to",
+        "repair_site_address",
+        "web_studio_old_addresses",
+        "web_studio_address_targets",
+        "web_studio_address_source",
         "web_studio_site_live_host",
         "web_studio_release_fund_unavailable",
         "web_studio_release_standing",
@@ -157,6 +179,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     init?.method === "GET" &&
     url.pathname === `/rest/v1/${command}` &&
     [
+      "media_uses",
       "site_release_heads",
       "site_releases",
       "publication_reach_defaults",
@@ -215,7 +238,9 @@ async function makeReq(
   url: string,
   method: "GET" | "POST",
   body?: unknown,
-  user: ReturnType<typeof makeUser> | null = makeUser(),
+  user:
+    | (ReturnType<typeof makeUser> & { siteId?: string | null })
+    | null = makeUser(),
 ) {
   const headers = new Headers({ cookie: "sb-token=1" });
   const init: RequestInit = { method, headers };
@@ -237,10 +262,60 @@ async function makeReq(
   });
 }
 
+const OTHER_PAGE = randomUUID();
+const LIVE_RELEASE = randomUUID();
+
+const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
+  mocks.livePages.mockReturnValue([{ doc_id: docId, path }]);
+  mocks.from.mockImplementation(async (_table, columns) => ({
+    data:
+      {
+        "doc_id,status,path,release_id,withdrawal_cause": [
+          {
+            doc_id: docId,
+            status: "live",
+            path,
+            release_id: LIVE_RELEASE,
+            withdrawal_cause: null,
+          },
+        ],
+        "id,reach,doc_version_id,doc_updated_at,published_at": [
+          {
+            id: LIVE_RELEASE,
+            reach: "listed",
+            doc_version_id: randomUUID(),
+            doc_updated_at: "2026-12-01T06:00:00.000Z",
+            published_at: "2026-12-01T06:00:00.000Z",
+          },
+        ],
+      }[columns.replaceAll(/\s/g, "")] ?? null,
+    error: null,
+  }));
+  mocks.rpc.mockImplementation(async (command) =>
+    command === "web_studio_release_standing" && served !== "down"
+      ? {
+          data: [
+            {
+              release_id: LIVE_RELEASE,
+              served,
+              fund_unavailable: false,
+              giving_list_empty: false,
+              subject_giving_off: false,
+            },
+          ],
+          error: null,
+        }
+      : { data: [], error: null },
+  );
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockReset();
   mocks.links.mockReturnValue({});
+  mocks.unchangedParent.mockReturnValue(false);
+  mocks.redirects.mockReturnValue({});
+  mocks.returning.mockReturnValue({});
   mocks.from.mockReset();
   mocks.readPublishDocuments.mockReset();
   mocks.fulfilSitePublish.mockReset();
@@ -262,6 +337,109 @@ beforeEach(() => {
 });
 
 describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
+  it.each([
+    [
+      webStudioPublishEndpoint,
+      {
+        siteId: SITE,
+        page: {
+          docId: PAGE_DOC,
+          versionId: PAGE_VER,
+          versionUpdatedAt: PAGE_SAVED_AT,
+        },
+        reach: "listed",
+      },
+    ],
+    [webStudioPublishResultEndpoint, { siteId: SITE, requestKey: INTENT }],
+    [
+      webStudioWithdrawEndpoint,
+      {
+        siteId: SITE,
+        docKind: "page",
+        docId: PAGE_DOC,
+        reason: "Event ended",
+        expectedReleaseId: PAGE_REL,
+      },
+    ],
+    [webStudioHeadsEndpoint, undefined],
+    [webStudioPageBranchEndpoint, undefined],
+  ] as const)(
+    "keeps %s on the chosen website (case %#)",
+    async (endpoint, body) => {
+      const url = new URL(`https://admin.test/web-studio/api${endpoint.path}`);
+
+      if (!body) {
+        url.search = new URLSearchParams({
+          siteId: SITE,
+          docKind: "page",
+          docId: PAGE_DOC,
+        }).toString();
+      }
+
+      mocks.open.mockResolvedValue(null);
+
+      for (const siteId of [randomUUID(), null]) {
+        const user = { ...makeUser(), siteId };
+        const req = await makeReq(url.href, body ? "POST" : "GET", body, user);
+        const response = await endpoint.handler(req);
+        expect(response.status).toBe(409);
+        expect(response.headers.get("x-asym-web-studio-refusal")).toBe(
+          "site_mismatch",
+        );
+      }
+
+      expect(mocks.open).not.toHaveBeenCalled();
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+      expect(mocks.actorFind).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["GET", webStudioAddressesEndpoint, { docId: PAGE_DOC }],
+    ["GET", webStudioAddressTargetsEndpoint, { search: "wel" }],
+    [
+      "POST",
+      webStudioRepairEndpoint,
+      {
+        path: "/old-page",
+        targetReleaseId: null,
+        revision: null,
+        requestKey: INTENT,
+      },
+    ],
+  ] as const)(
+    "refuses %s of old addresses for another website before a read or write (case %#)",
+    async (method, endpoint, fields) => {
+      const input = { siteId: SITE, ...fields };
+      const url = new URL(`https://admin.test/web-studio/api${endpoint.path}`);
+
+      if (method === "GET") {
+        url.search = new URLSearchParams(
+          Object.entries(input).map(([key, value]) => [key, String(value)]),
+        ).toString();
+      }
+
+      for (const siteId of [randomUUID(), null]) {
+        const response = await endpoint.handler(
+          await makeReq(
+            url.href,
+            method,
+            method === "POST" ? input : undefined,
+            { ...makeUser(), siteId },
+          ),
+        );
+
+        expect(response.status).toBe(409);
+        expect(response.headers.get("x-asym-web-studio-refusal")).toBe(
+          "site_mismatch",
+        );
+      }
+
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+
   it("refuses publish and withdraw when caller lacks web_studio.publish or session", async () => {
     const finance = makeUser("finance");
     await expect(
@@ -311,6 +489,418 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     ).rejects.toMatchObject({ name: "Forbidden" });
     expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { action: "confirm", source: "own", safety: "no", lastDay: null },
+    { action: "withdraw", reason: "safety" },
+  ])("hides a publisher’s $action action from an editor", async (answer) => {
+    const req = await makeReq(
+      "https://admin.test/web-studio/api/web-studio/media/answers",
+      "POST",
+      { siteId: SITE, assetId: randomUUID(), revision: 1, ...answer },
+      makeUser("finance"),
+    );
+
+    const handler = createPictureHandler(mocks.open);
+    const response = await handler(req);
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    await expect(response.json()).resolves.toEqual({
+      error: "This picture or website isn’t available.",
+    });
+    expect(mocks.open).toHaveBeenCalledWith(req);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 instead of 404 when Core is unreachable during a picture check", async () => {
+    const req = await makeReq(
+      "https://admin.test/web-studio/api/web-studio/media/answers",
+      "POST",
+      { siteId: SITE, assetIds: [randomUUID()] },
+    );
+
+    const open = vi.fn<Ports["open"]>(async (request) => {
+      markWebStudioUnavailable(request);
+
+      return null;
+    });
+
+    const response = await createPictureHandler(open)(req);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    await expect(response.json()).resolves.toEqual({
+      error: "We couldn’t check this picture. Try again.",
+    });
+    expect(open).toHaveBeenCalledWith(req);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  describe("the name of a website in the picture answers", () => {
+    const SECOND = randomUUID();
+    const PICTURE = randomUUID();
+
+    const use = (siteId: string, website: string) => ({
+      siteId,
+      website,
+      assetId: PICTURE,
+      revision: 1,
+      source: null,
+      safety: null,
+      lastDay: null,
+      state: "needs_review",
+      reason: "unanswered",
+    });
+
+    const ask = async (
+      body: JsonBodyObject,
+      websites: { id: string; label: string }[] | null,
+    ) => {
+      const req = await makeReq(
+        "https://admin.test/web-studio/api/web-studio/media/answers",
+        "POST",
+        body,
+      );
+
+      vi.spyOn(req.payload, "find").mockImplementation(
+        async ({ collection }) => {
+          const docs =
+            collection === "media"
+              ? [{ id: PICTURE }]
+              : [{ id: SITE }, { id: SECOND }];
+
+          return {
+            docs,
+            hasNextPage: false,
+            hasPrevPage: false,
+            limit: 0,
+            pagingCounter: 1,
+            totalDocs: docs.length,
+            totalPages: 1,
+          };
+        },
+      );
+
+      const handler = createPictureHandler(mocks.open, async () => websites);
+      const response = await handler(req);
+
+      const answer: unknown = await response.json();
+
+      return { status: response.status, body: answer };
+    };
+
+    const LABELS = [
+      { id: SITE, label: "www.hope.example" },
+      { id: SECOND, label: "Site 2" },
+    ];
+
+    it("is the one from the top bar, in the same order", async () => {
+      mocks.rpc.mockResolvedValue({
+        data: [use(SECOND, "Main"), use(SITE, "Partners")],
+        error: null,
+      });
+
+      await expect(
+        ask({ siteId: null, assetIds: [PICTURE] }, LABELS),
+      ).resolves.toEqual({
+        status: 200,
+        body: [use(SITE, "www.hope.example"), use(SECOND, "Site 2")],
+      });
+    });
+
+    it("stays the same after an answer was saved", async () => {
+      mocks.rpc.mockResolvedValue({ data: use(SECOND, "Main"), error: null });
+
+      await expect(
+        ask(
+          {
+            siteId: SECOND,
+            assetId: PICTURE,
+            revision: 1,
+            action: "save",
+            source: "own",
+            safety: "no",
+            lastDay: null,
+          },
+          LABELS,
+        ),
+      ).resolves.toEqual({ status: 200, body: use(SECOND, "Site 2") });
+      expect(mocks.rpc).toHaveBeenCalledWith(
+        "record_cms_picture_use",
+        expect.objectContaining({ p_site_id: SECOND }),
+      );
+    });
+
+    it.each([
+      ["the list of websites can't be read", null],
+      ["the list doesn't name this website", LABELS.slice(1)],
+    ])("is the stored one while %s", async (_, websites) => {
+      mocks.rpc.mockResolvedValue({ data: [use(SITE, "Main")], error: null });
+
+      await expect(
+        ask({ siteId: SITE, assetIds: [PICTURE] }, websites),
+      ).resolves.toEqual({ status: 200, body: [use(SITE, "Main")] });
+    });
+  });
+
+  it.each([
+    "visible",
+    "hidden",
+    "unknown",
+    "other site",
+    "stale path",
+    "new release",
+    "no page",
+    "no media",
+  ])(
+    "explains the picture blocking a branch review only to its editor (%s)",
+    async (scenario) => {
+      const assetId = randomUUID();
+      const release = scenario === "new release" ? randomUUID() : LIVE_RELEASE;
+      const oldPath = "/about/team";
+      const generic = "Check the pictures on this page before moving it.";
+      live(
+        scenario === "unknown" ? "down" : scenario !== "hidden",
+        OTHER_PAGE,
+        oldPath,
+      );
+
+      if (scenario === "other site") {
+        mocks.livePages.mockReturnValue([]);
+      }
+
+      const readTable = mocks.from.getMockImplementation();
+      const readRpc = mocks.rpc.getMockImplementation();
+
+      if (!readTable || !readRpc) {
+        throw new Error("Missing live page fixture");
+      }
+
+      mocks.rpc.mockImplementation(async (command, args) => {
+        if (command === "review_site_page_branch") {
+          return {
+            data: {
+              count: 1,
+              matches: 1,
+              tooLarge: false,
+              blockerCount: 1,
+              rootBlocker: null,
+              digest: "a".repeat(64),
+              rows: [
+                {
+                  pageId: OTHER_PAGE,
+                  title: "Team",
+                  oldPath,
+                  newPath: "/work/team",
+                  blocker: generic,
+                  pictureBlocked: true,
+                },
+              ],
+            },
+            error: null,
+          };
+        }
+
+        if (command === "read_cms_picture_uses") {
+          return {
+            data: [
+              {
+                siteId: SITE,
+                website: "Hope",
+                assetId,
+                revision: 2,
+                source: null,
+                safety: null,
+                lastDay: null,
+                state: "blocked",
+                reason: "withdrawn",
+              },
+            ],
+            error: null,
+          };
+        }
+
+        return await readRpc(command, args);
+      });
+
+      mocks.from.mockImplementation(async (table, columns) => {
+        if (table === "media_uses") {
+          return {
+            data: [{ release_id: release, asset_id: assetId }],
+            error: null,
+          };
+        }
+
+        if (columns.replaceAll(/\s/g, "") === "doc_id,release_id,path") {
+          return {
+            data: [
+              {
+                doc_id: OTHER_PAGE,
+                release_id: release,
+                path: scenario === "stale path" ? "/elsewhere" : oldPath,
+              },
+            ],
+            error: null,
+          };
+        }
+
+        return await readTable(table, columns);
+      });
+
+      mocks.actorFind.mockResolvedValueOnce([
+        { id: PAGE_DOC, site: SITE, slug: "work", title: "Work" },
+      ]);
+      mocks.actorFind.mockImplementation(async (_req, { collection }) => {
+        if (collection === "pages") {
+          return scenario === "no page" ? [] : [{ id: OTHER_PAGE, site: SITE }];
+        }
+
+        return collection === "media" && scenario !== "no media"
+          ? [{ id: assetId, alt: "Village well" }]
+          : [];
+      });
+
+      const response = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}`,
+          "GET",
+        ),
+      );
+
+      expect(response.status).toBe(200);
+      const payload: unknown = await response.json();
+      expect(payload).toMatchObject({
+        blockerCount: 1,
+        rows: [
+          {
+            pageId: OTHER_PAGE,
+            oldPath,
+            blocker:
+              scenario === "visible"
+                ? "“Village well” can’t be used here. Permission was withdrawn. Choose another picture."
+                : generic,
+          },
+        ],
+      });
+      expect(JSON.stringify(payload)).not.toContain(assetId);
+      expect(JSON.stringify(payload)).not.toContain(LIVE_RELEASE);
+      expect(JSON.stringify(payload)).not.toContain("pictureBlocked");
+
+      const pictureReads = mocks.rpc.mock.calls.filter(
+        ([command]) => command === "read_cms_picture_uses",
+      );
+
+      expect(pictureReads).toEqual(
+        scenario === "visible" || scenario === "no media"
+          ? [
+              [
+                "read_cms_picture_uses",
+                {
+                  p_tenant_id: TENANT,
+                  p_site_id: SITE,
+                  p_asset_ids: [assetId],
+                },
+              ],
+            ]
+          : [],
+      );
+    },
+  );
+
+  it.each([
+    "current",
+    "no media access",
+    "visible child",
+    "private child",
+    "unverified child",
+    "other site",
+    "unreadable child",
+    "unreadable child picture",
+  ])(
+    "only names a refused picture and page the publisher can see (%s)",
+    async (scenario) => {
+      const child =
+        scenario === "current" || scenario === "no media access"
+          ? undefined
+          : OTHER_PAGE;
+
+      if (child && scenario !== "other site") {
+        live(
+          scenario === "unverified child"
+            ? "down"
+            : scenario !== "private child",
+          child,
+          "/about/team",
+        );
+      }
+
+      const asset = randomUUID();
+      mocks.readPublishDocuments.mockResolvedValue({
+        ok: true as const,
+        pageVersion: {
+          id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
+          parent: PAGE_DOC,
+          version: {
+            id: PAGE_DOC,
+            tenant: TENANT,
+            site: SITE,
+            family: "standard",
+            title: "About",
+            slug: "about",
+            layout: [],
+          },
+        },
+        navigationDoc: null,
+        sitePageSubjects: new Map(),
+        sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+        mediaAltById: new Map<string, string>(),
+      });
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: { intent_id: INTENT, resolved_reach: "listed" },
+        error: null,
+      });
+      mocks.actorFind.mockImplementation(async (_req, { collection }) => {
+        if (collection === "pages" && scenario !== "unreadable child") {
+          return [{ id: OTHER_PAGE, site: SITE }];
+        }
+
+        return collection === "media" &&
+          scenario !== "no media access" &&
+          scenario !== "unreadable child picture"
+          ? [{ id: asset, alt: "Village well" }]
+          : [];
+      });
+      mocks.fulfilSitePublish.mockRejectedValueOnce(
+        new PictureRefusalError(asset, "consent", child),
+      );
+
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            reach: "listed",
+          },
+        ),
+      );
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      await expect(response.json()).resolves.toEqual(
+        scenario === "current" || scenario === "visible child"
+          ? {
+              code: "picture_not_allowed",
+              error: `${child ? "Check the page at /about/team. " : ""}“Village well” can’t be used here. We can’t check consent yet. Choose another picture.`,
+            }
+          : { error: "A picture is unavailable. Choose another picture." },
+      );
+    },
+  );
 
   it("refuses empty publish set or moved version before calling fulfilSitePublish", async () => {
     const empty = await webStudioPublishEndpoint.handler(
@@ -843,10 +1433,122 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
+  it.each<{
+    address: string;
+    links: Record<string, string>;
+    redirects: Record<string, "repair" | "replacement">;
+    returning: Record<string, "page" | "repair">;
+    published: string[];
+  }>([
+    {
+      address: "another page",
+      links: { "/camp": "/guide", "/cmap": "/guide" },
+      redirects: { "/camp": "replacement", "/cmap": "repair" },
+      returning: {},
+      published: ["/camp", "/cmap", "/new"],
+    },
+    {
+      address: "the returning page itself",
+      links: {},
+      redirects: {},
+      returning: { "/camp": "page", "/cmap": "repair" },
+      published: ["/about", "/cmap", "/new"],
+    },
+  ])(
+    "keeps a link as it was typed, on the page and in the menu, when it names a repaired address of $address",
+    async ({ links, redirects, returning, published }) => {
+      mocks.hosts.mockReturnValue(["hope.example"]);
+      mocks.siteOf.mockReturnValue(SITE);
+      mocks.links.mockReturnValue({ "/old": "/new", ...links });
+      mocks.redirects.mockReturnValue(redirects);
+      mocks.returning.mockReturnValue(returning);
+
+      const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+
+      mocks.readPublishDocuments.mockResolvedValue({
+        ok: true,
+        pageVersion: {
+          id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
+          parent: PAGE_DOC,
+          version: {
+            id: PAGE_DOC,
+            tenant: TENANT,
+            site: SITE,
+            family: "standard",
+            title: "About",
+            slug: "about",
+            layout: ["/camp", "/cmap", "/old"].map((buttonHref) => ({
+              blockType: "call-to-action",
+              headline: "Read more",
+              buttonLabel: "Open",
+              buttonHref,
+            })),
+          },
+        },
+        navigationDoc: {
+          id: NAV_DOC,
+          tenant: TENANT,
+          site: SITE,
+          label: "Main",
+          updatedAt: navUpdatedAt,
+          items: ["/camp", "/cmap", "/old"].map((path) => ({
+            label: path,
+            href: `https://hope.example${path}?from=${path.slice(1)}`,
+            openInNewTab: false,
+          })),
+        },
+        sitePageSubjects: new Map(),
+        sitePagePaths: new Map(),
+        mediaAltById: new Map(),
+      });
+      mocks.rpc.mockResolvedValueOnce({
+        data: { intent_id: INTENT, resolved_reach: "listed" },
+        error: null,
+      });
+      mocks.fulfilSitePublish.mockResolvedValueOnce({
+        tenantId: TENANT,
+        intentId: INTENT,
+        siteId: SITE,
+        pageReleaseId: PAGE_REL,
+        navigationReleaseId: NAV_REL,
+        pageHeadRevision: 1,
+        navigationHeadRevision: 1,
+        reach: "listed",
+        path: "/about",
+        alreadyFulfilled: false,
+      });
+
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+            reach: "listed",
+          },
+        ),
+      );
+
+      expect(response.status).toBe(200);
+      expect(mocks.fulfilSitePublish.mock.calls[0]?.[0]).toMatchObject({
+        pageBody: { blocks: published.map((buttonHref) => ({ buttonHref })) },
+        navigationBody: {
+          items: published.map((path, i) => ({
+            href: `https://hope.example${path}?from=${["camp", "cmap", "old"][i]}`,
+          })),
+        },
+      });
+    },
+  );
+
   it("looks up distinct old spellings in batches and keeps all matches", async () => {
-    const paths = Array.from({ length: 501 }, (_, i) => `/old-${i}`);
+    const paths = Array.from({ length: 502 }, (_, i) => `/old-${i}`);
+    mocks.returning.mockImplementation(([path = ""]) => ({ [path]: "page" }));
     mocks.links.mockImplementation((list) =>
-      Object.fromEntries(list.map((path) => [path, `/new${path}`])),
+      Object.fromEntries(list.slice(1).map((path) => [path, `/new${path}`])),
     );
 
     const result = await readSitePageLinks(
@@ -855,12 +1557,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     );
 
     expect(mocks.links.mock.calls.map(([list]) => list.length)).toEqual([
-      500, 1,
+      500, 2,
     ]);
     expect(result.links).toMatchObject({
       "/old-1": "/new/old-1",
-      "/old-500": "/new/old-500",
+      "/old-501": "/new/old-501",
     });
+    expect([...result.returning]).toEqual([
+      ["/old-0", "page"],
+      ["/old-500", "page"],
+    ]);
   });
 
   it("names the parent to publish first when reviewing a branch", async () => {
@@ -934,6 +1640,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it("publishes an atomic page + navigation set through request_site_publish then fulfilSitePublish", async () => {
     const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+    const todayPageId = randomUUID();
+
+    mocks.links.mockReturnValue({ "/previous": "/today" });
+    mocks.livePages.mockReturnValue([{ doc_id: todayPageId, path: "/today" }]);
 
     const readyRead = {
       ok: true as const,
@@ -957,7 +1667,20 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         site: SITE,
         label: "Primary",
         updatedAt: navUpdatedAt,
-        items: [{ label: "Home", page: PAGE_DOC, openInNewTab: false }],
+        items: [
+          { label: "Home", page: PAGE_DOC, openInNewTab: false },
+          {
+            kind: "group",
+            label: "Work",
+            links: [
+              {
+                label: "Today",
+                href: "https://hope.example/previous?news#work",
+              },
+              { label: "Other", href: "https://org-a.example/today" },
+            ],
+          },
+        ],
       },
       sitePageSubjects: new Map(),
       sitePagePaths: new Map([[PAGE_DOC, "/"]]),
@@ -1018,6 +1741,30 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         pageVersionId: PAGE_VER,
         pageVersionUpdatedAt: PAGE_SAVED_AT,
         navigationDocId: NAV_DOC,
+        navigationBody: {
+          schemaVersion: 2,
+          purpose: "primary",
+          label: "Primary",
+          items: [
+            { label: "Home", pageId: PAGE_DOC, href: "/", openInNewTab: false },
+            {
+              label: "Work",
+              items: [
+                {
+                  label: "Today",
+                  pageId: todayPageId,
+                  href: "https://hope.example/today?news#work",
+                  openInNewTab: false,
+                },
+                {
+                  label: "Other",
+                  href: "https://org-a.example/today",
+                  openInNewTab: false,
+                },
+              ],
+            },
+          ],
+        },
         navigationUpdatedAt: navUpdatedAt,
       }),
     );
@@ -1028,6 +1775,259 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       path: "/",
       reach: "listed",
     });
+  });
+
+  it("keeps history and search private and accepts only a reviewed exact path", async () => {
+    const base = "https://admin.test/web-studio/api/web-studio";
+    const query = `siteId=${SITE}&docId=${PAGE_DOC}`;
+    const key = randomUUID();
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: { rows: [], hidden: 1, more: false },
+      error: null,
+    });
+
+    const history = await webStudioAddressesEndpoint.handler(
+      await makeReq(`${base}/old-addresses?${query}`, "GET"),
+    );
+
+    expect(history.status).toBe(200);
+    expect(history.headers.get("cache-control")).toBe("private, no-store");
+    await expect(history.json()).resolves.toEqual({
+      rows: [],
+      hidden: 1,
+      more: false,
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: { pages: [], more: false },
+      error: null,
+    });
+
+    const search = await webStudioAddressTargetsEndpoint.handler(
+      await makeReq(`${base}/address-targets?${query}&search=wel`, "GET"),
+    );
+
+    expect(search.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenLastCalledWith("web_studio_address_targets", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_page_doc_id: PAGE_DOC,
+      p_search: "wel",
+      p_offset: 0,
+    });
+
+    const submit = async (path: string) =>
+      await webStudioRepairEndpoint.handler(
+        await makeReq(`${base}/repair-address`, "POST", {
+          siteId: SITE,
+          path,
+          targetReleaseId: PAGE_REL,
+          revision: null,
+          requestKey: key,
+        }),
+      );
+
+    for (const path of [
+      "/",
+      "/index/old",
+      "//host",
+      "/old?ref",
+      "/old#link",
+      "/workers/page",
+      "/admin",
+      "/give/team",
+      "/a/",
+      "/A",
+      "/a%20b",
+      "/a.b",
+    ]) {
+      expect((await submit(path)).status).toBe(400);
+    }
+
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    mocks.rpc.mockResolvedValueOnce({
+      data: { revision: key, current: false },
+      error: null,
+    });
+    const repaired = await submit("/old/page");
+    expect(repaired.status).toBe(200);
+    await expect(repaired.json()).resolves.toEqual({
+      revision: key,
+      current: false,
+    });
+    expect(mocks.rpc).toHaveBeenLastCalledWith("repair_site_address", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_path: "/old/page",
+      p_target_release_id: PAGE_REL,
+      p_revision: null,
+      p_request_key: key,
+    });
+  });
+
+  it.each([
+    [
+      "40001",
+      "destination_changed",
+      "The destination changed or is unavailable. Choose a listed page again.",
+    ],
+    [
+      "23505",
+      "address_reserved",
+      "“/camp” leads to “Summer guide”. Open that page and choose Change under Old web addresses.",
+    ],
+    [
+      "23505",
+      "address_reserved",
+      "This address is reserved. Choose another web address.",
+    ],
+  ])(
+    "keeps the repair action for %s %s without suggesting withdrawal (%s)",
+    async (code, hint, message) => {
+      mocks.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { code, hint, message },
+      });
+
+      const response = await webStudioRepairEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/repair-address",
+          "POST",
+          {
+            siteId: SITE,
+            path: "/camp",
+            targetReleaseId: PAGE_REL,
+            revision: null,
+            requestKey: randomUUID(),
+          },
+        ),
+      );
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toEqual({ error: message });
+    },
+  );
+
+  it("rejects a replacement on a publication receipt", async () => {
+    const response = await webStudioPublishResultEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish-result",
+        "POST",
+        {
+          siteId: SITE,
+          requestKey: PAGE_REL,
+          replacementReleaseId: randomUUID(),
+        },
+      ),
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "destination_changed",
+      "The destination changed or is unavailable. Choose another listed page or withdraw without a replacement.",
+    ],
+    [
+      "live_release_changed",
+      "The published version changed. Review it before continuing.",
+    ],
+  ])(
+    "preserves the withdrawal conflict %s for the editor",
+    async (hint, message) => {
+      mocks.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: "40001", hint, message: "This page changed." },
+      });
+
+      const response = await webStudioWithdrawEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/withdraw",
+          "POST",
+          {
+            siteId: SITE,
+            docKind: "page",
+            docId: PAGE_DOC,
+            reason: "Retired",
+            expectedReleaseId: PAGE_REL,
+            replacementReleaseId: randomUUID(),
+          },
+        ),
+      );
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        code: hint,
+        error: message,
+      });
+    },
+  );
+
+  it("withdraws to the exact replacement and checks that same choice after a lost reply", async () => {
+    const replacementReleaseId = randomUUID();
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        head_id: randomUUID(),
+        withdrawn_release_id: PAGE_REL,
+        head_revision: 2,
+        status: "withdrawn",
+      },
+      error: null,
+    });
+
+    const response = await webStudioWithdrawEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/withdraw",
+        "POST",
+        {
+          siteId: SITE,
+          docKind: "page",
+          docId: PAGE_DOC,
+          reason: "Retired",
+          expectedReleaseId: PAGE_REL,
+          replacementReleaseId,
+        },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith("withdraw_site_page_to", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_doc_id: PAGE_DOC,
+      p_reason: "Retired",
+      p_expected_release_id: PAGE_REL,
+      p_target_release_id: replacementReleaseId,
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        status: "withdrawn",
+        withdrawnReleaseId: PAGE_REL,
+        replaced: false,
+      },
+      error: null,
+    });
+
+    const check = await webStudioPublishResultEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish-result",
+        "POST",
+        {
+          siteId: SITE,
+          requestKey: PAGE_REL,
+          withdrawal: true,
+          replacementReleaseId,
+        },
+      ),
+    );
+
+    expect(check.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenLastCalledWith(
+      "read_site_publish_result",
+      expect.objectContaining({ p_request_fingerprint: replacementReleaseId }),
+    );
   });
 
   it("withdraw rejects invisible reason and calls withdraw_site_release on caller session", async () => {
@@ -1258,6 +2258,12 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         label: "Main Menu",
         updatedAt: "2026-12-01T07:00:00.000Z",
       },
+      {
+        id: NAV_REL,
+        purpose: "footer",
+        label: "Our resources",
+        updatedAt: "2026-12-02T07:00:00.000Z",
+      },
     ]);
 
     const findVersions = vi.fn().mockResolvedValue({
@@ -1347,8 +2353,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       siteNavigations: [
         {
           id: NAV_DOC,
-          label: "Main Menu",
+          label: "Main menu",
           updatedAt: "2026-12-01T07:00:00.000Z",
+        },
+        {
+          id: NAV_REL,
+          label: "Footer menu — Our resources",
+          updatedAt: "2026-12-02T07:00:00.000Z",
         },
       ],
     });
@@ -1761,8 +2772,6 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
 });
 
 describe("FR-80: before a publish, the heads answer names the pages this page links to that nobody can open", () => {
-  const OTHER_PAGE = randomUUID();
-
   const button = (href: string) => ({
     blockType: "call-to-action",
     headline: "Next",
@@ -1824,7 +2833,9 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
   it.each([
     ["standard", "/north/local", "local", false, false],
     ["standard", "/about", "about", false, false],
-    ["standard", "/about", "today", true, true],
+    ["standard", "/about", "today", true, true, true],
+    ["standard", "/worker-page", "today", true, false, false],
+    ["standard", "/unknown", "today", true, undefined, null],
     [null, "/about", "today", true, true],
     ["article", "/about", "today", true, true],
     ["standard", "/", "today", true, false],
@@ -1833,8 +2844,22 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     ["project", "/about", "today", true, false],
   ] as const)(
     "reports a changed address and whether old links can follow for %s from %s to %s",
-    async (family, path, slug, addressChanging, oldLinksCanFollow) => {
-      mocks.rpc.mockResolvedValue({ data: [], error: null });
+    async (
+      family,
+      path,
+      slug,
+      addressChanging,
+      oldLinksCanFollow,
+      ordinary = true,
+    ) => {
+      mocks.rpc.mockImplementation(async (name) => ({
+        data: name === "web_studio_address_source" ? ordinary : [],
+        error:
+          name === "web_studio_address_source" && ordinary === null
+            ? { code: "08006" }
+            : null,
+      }));
+
       mocks.from.mockImplementation(async (table) => ({
         data:
           table === "site_release_heads"
@@ -1857,18 +2882,185 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
         error: null,
       }));
 
-      await expect(
-        heads({
-          version: {
-            ...draft([], slug),
-            family,
-            parentPage: path === "/north/local" ? OTHER_PAGE : null,
-          },
-          keepAnswers: true,
-        }),
-      ).resolves.toMatchObject({ addressChanging, oldLinksCanFollow });
+      const answer = await heads({
+        version: {
+          ...draft([], slug),
+          family,
+          parentPage: path === "/north/local" ? OTHER_PAGE : null,
+        },
+        keepAnswers: true,
+      });
+
+      expect(answer.addressChanging).toBe(addressChanging);
+      expect(answer.oldLinksCanFollow).toBe(oldLinksCanFollow);
+      expect(answer.canReplace).toBe(
+        path === "/" ? false : (ordinary ?? undefined),
+      );
     },
   );
+
+  it("keeps a top-level address when the list of live link targets cannot be read", async () => {
+    mocks.livePages.mockReturnValue(null);
+    await expect(heads()).resolves.toMatchObject({
+      plannedPath: "/about",
+      missingPagePaths: null,
+    });
+  });
+
+  it("keeps a nested planned address when checking website links fails", async () => {
+    mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/north" }]);
+    mocks.hosts.mockReturnValue(null);
+    await expect(
+      heads({
+        version: {
+          ...draft([button("/give")], "team"),
+          parentPage: OTHER_PAGE,
+        },
+      }),
+    ).resolves.toMatchObject({
+      plannedPath: "/north/team",
+      missingPagePaths: null,
+    });
+  });
+
+  it.each([
+    [
+      "/give",
+      "giving",
+      "This web address is reserved. Publish “Giving” first.",
+    ],
+    [
+      "/give",
+      "give",
+      "This web address is reserved. Choose another address for this page.",
+    ],
+    [
+      "/a/b/c/d/e/f/g/h/i/give",
+      "give",
+      "This web address has too many parts. Publish “Giving” first.",
+    ],
+    [
+      `/${"a".repeat(80)}/${"b".repeat(80)}/${"c".repeat(34)}`,
+      "giving",
+      "This web address is too long. Publish “Giving” first.",
+    ],
+  ])(
+    "explains a refused address below %s with saved parent slug %s",
+    async (path, slug, message) => {
+      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path }]);
+      mocks.actorFind.mockImplementation(async (_req, { collection }) =>
+        collection === "pages"
+          ? [{ id: OTHER_PAGE, title: "Giving", slug, parentPage: null }]
+          : [],
+      );
+
+      const answer = await heads({
+        version: { ...draft([], "team"), parentPage: OTHER_PAGE },
+      });
+
+      expect(answer).toMatchObject({ addressBlockingMessage: message });
+      expect(answer).not.toHaveProperty("parentBlockingMessage");
+      expect(answer).not.toHaveProperty("plannedPath");
+    },
+  );
+
+  it.each([
+    [
+      "a page that isn’t live",
+      "/give",
+      "give",
+      "team",
+      "This web address is reserved. Publish “Giving” first.",
+    ],
+    [
+      "a page that isn’t live, and renamed",
+      "/give",
+      "giving",
+      "people",
+      "This web address is reserved. Publish “Giving” first.",
+    ],
+    [
+      "the withdrawn page it was published below",
+      "/north/give",
+      "give",
+      "a".repeat(81),
+      "This web address is too long. Choose another address for this page.",
+      true,
+    ],
+  ])(
+    "explains a refused address when the parent was placed below %s",
+    async (_place, path, parentSlug, slug, message, unchanged = false) => {
+      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path }]);
+      mocks.unchangedParent.mockReturnValue(unchanged);
+      mocks.actorFind.mockImplementation(async (_req, { collection }) =>
+        collection === "pages"
+          ? [
+              {
+                id: OTHER_PAGE,
+                title: "Giving",
+                slug: parentSlug,
+                parentPage: randomUUID(),
+              },
+            ]
+          : [],
+      );
+
+      await expect(
+        heads({ version: { ...draft([], slug), parentPage: OTHER_PAGE } }),
+      ).resolves.toMatchObject({ addressBlockingMessage: message });
+    },
+  );
+
+  it("advises another parent when a shorter address can’t remove a part", async () => {
+    const above = randomUUID();
+    mocks.livePages.mockReturnValue([
+      { doc_id: above, path: "/a/b/c/d/e/f/g/h/i" },
+      { doc_id: OTHER_PAGE, path: "/a/b/c/d/e/f/g/h/i/give" },
+    ]);
+    mocks.actorFind.mockImplementation(async (_req, { collection }) =>
+      collection === "pages"
+        ? [{ id: OTHER_PAGE, title: "Giving", slug: "give", parentPage: above }]
+        : [],
+    );
+
+    await expect(
+      heads({ version: { ...draft([], "team"), parentPage: OTHER_PAGE } }),
+    ).resolves.toMatchObject({
+      addressBlockingMessage:
+        "This web address has too many parts. Choose another parent page.",
+    });
+  });
+
+  it("keeps the reason for a refused address when the parent can’t be read", async () => {
+    mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/give" }]);
+    mocks.actorFind.mockImplementation(async (_req, { collection }) => {
+      if (collection === "pages") {
+        throw new Error("connection lost");
+      }
+
+      return [];
+    });
+
+    await expect(
+      heads({ version: { ...draft([], "team"), parentPage: OTHER_PAGE } }),
+    ).resolves.toMatchObject({
+      addressBlockingMessage:
+        "This web address is reserved. Choose another address for this page.",
+    });
+  });
+
+  it("distinguishes an unpublished parent from a failed address check", async () => {
+    const version = { ...draft([], "team"), parentPage: OTHER_PAGE };
+    mocks.actorFind.mockResolvedValue([{ id: OTHER_PAGE, title: "North" }]);
+    await expect(heads({ version })).resolves.toMatchObject({
+      parentBlockingMessage: "Publish “North” first.",
+    });
+    mocks.livePages.mockReturnValue(null);
+    const unknown = await heads({ version });
+    expect(unknown).not.toHaveProperty("parentBlockingMessage");
+    expect(unknown).not.toHaveProperty("addressBlockingMessage");
+    expect(unknown).not.toHaveProperty("plannedPath");
+  });
 
   it("lists each address once, sorted, and no longer once a page is live there", async () => {
     const version = draft([
@@ -1895,6 +3087,71 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       missingPagePaths: [],
     });
   });
+
+  it.each([
+    ["camp", "/camp", ["/no-page"]],
+    ["home", "/", ["/cmap", "/no-page"]],
+  ])(
+    "recognizes the earlier and repaired addresses of a page returning as %s and still flags missing links",
+    async (slug, plannedPath, missingPagePaths) => {
+      mocks.returning.mockReturnValue({
+        "/north/camp": "page",
+        "/cmap": "repair",
+      });
+
+      const version = draft(
+        ["/north/camp?day=one#map", "/cmap", "/no-page"].map(button),
+        slug,
+      );
+
+      await expect(heads({ version })).resolves.toMatchObject({
+        plannedPath,
+        missingPagePaths,
+      });
+    },
+  );
+
+  it("counts a replaced or repaired address as open, unless it would have to redirect to Home", async () => {
+    mocks.links.mockReturnValue({
+      "/camp": "/guide",
+      "/cmap": "/guide",
+      "/hmoe": "/",
+      "/start": "/",
+    });
+    mocks.redirects.mockReturnValue({
+      "/camp": "replacement",
+      "/cmap": "repair",
+      "/hmoe": "repair",
+      "/start": "replacement",
+    });
+
+    await expect(
+      heads({
+        version: draft(
+          ["/camp", "/cmap", "/hmoe", "/no-page", "/start"].map(button),
+        ),
+      }),
+    ).resolves.toMatchObject({
+      missingPagePaths: ["/hmoe", "/no-page", "/start"],
+    });
+  });
+
+  it.each([
+    ["/camp", "home", ["/cmap"]],
+    ["/", "camp", []],
+    ["/", "home", ["/cmap"]],
+  ])(
+    "checks a live page's own repaired address where the page will stand, from %s to %s",
+    async (current, slug, missingPagePaths) => {
+      mocks.livePages.mockReturnValue([{ doc_id: PAGE_DOC, path: current }]);
+      mocks.links.mockReturnValue({ "/cmap": current });
+      mocks.redirects.mockReturnValue({ "/cmap": "repair" });
+
+      await expect(
+        heads({ version: draft([button("/cmap")], slug) }),
+      ).resolves.toMatchObject({ missingPagePaths });
+    },
+  );
 
   it("names the missing page linked from a nested card", async () => {
     await expect(
@@ -2113,51 +3370,6 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
   );
 
   describe("AL-2671 FR-181: a linked page that is live but that visitors do not get", () => {
-    const LIVE_RELEASE = randomUUID();
-
-    const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
-      mocks.livePages.mockReturnValue([{ doc_id: docId, path }]);
-      mocks.from.mockImplementation(async (_table, columns) => ({
-        data:
-          {
-            "doc_id,status,release_id,withdrawal_cause": [
-              {
-                doc_id: docId,
-                status: "live",
-                release_id: LIVE_RELEASE,
-                withdrawal_cause: null,
-              },
-            ],
-            "id,reach,doc_version_id,doc_updated_at,published_at": [
-              {
-                id: LIVE_RELEASE,
-                reach: "listed",
-                doc_version_id: randomUUID(),
-                doc_updated_at: "2026-12-01T06:00:00.000Z",
-                published_at: "2026-12-01T06:00:00.000Z",
-              },
-            ],
-          }[columns.replaceAll(/\s/g, "")] ?? null,
-        error: null,
-      }));
-      mocks.rpc.mockImplementation(async (command) =>
-        command === "web_studio_release_standing" && served !== "down"
-          ? {
-              data: [
-                {
-                  release_id: LIVE_RELEASE,
-                  served,
-                  fund_unavailable: false,
-                  giving_list_empty: false,
-                  subject_giving_off: false,
-                },
-              ],
-              error: null,
-            }
-          : { data: [], error: null },
-      );
-    };
-
     const answer = async (href: string) =>
       await heads({ version: draft([button(href)]), keepAnswers: true });
 
@@ -2230,6 +3442,35 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
         where: {
           and: [{ id: { equals: PAGE_DOC } }, { site: { equals: SITE } }],
         },
+      });
+    });
+
+    it("warns about a page that was replaced, because a menu leaves it out until it returns", async () => {
+      mocks.links.mockReturnValue({
+        "/camp": "/guide",
+        "/cmap": "/guide",
+        "/hmoe": "/",
+      });
+      mocks.redirects.mockReturnValue({
+        "/camp": "replacement",
+        "/cmap": "repair",
+        "/hmoe": "repair",
+      });
+      mocks.livePages.mockReturnValue([
+        { doc_id: OTHER_PAGE, path: "/guide" },
+        { doc_id: randomUUID(), path: "/" },
+      ]);
+      menu([
+        { label: "Camp", href: "https://hope.example/camp" },
+        { label: "Dates", href: "https://hope.example/camp?day=one#map" },
+        { label: "Other", href: "https://hope.example/missing" },
+        { label: "Map", href: "https://hope.example/cmap" },
+        { label: "Start", href: "https://hope.example/hmoe" },
+      ]);
+
+      await expect(heads({ docKind: "navigation" })).resolves.toMatchObject({
+        missingPagePaths: ["/missing"],
+        replacedMenuPaths: ["/camp"],
       });
     });
 
@@ -2392,13 +3633,24 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
   });
 
-  it("lists the address this page leaves behind when its own address changes", async () => {
-    mocks.livePages.mockReturnValue([{ doc_id: PAGE_DOC, path: "/old" }]);
+  it.each([
+    { leaves: "/old", link: "/old", missing: [] },
+    { leaves: "/old", link: "/first", missing: [] },
+    { leaves: "/", link: "/", missing: ["/"] },
+  ])(
+    "AL-1356: a page that leaves $leaves takes its links to $link along, except links to Home",
+    async ({ leaves, link, missing }) => {
+      mocks.livePages.mockReturnValue([{ doc_id: PAGE_DOC, path: leaves }]);
+      mocks.links.mockReturnValue({ "/first": "/old" });
 
-    await expect(
-      heads({ version: draft([button("/old")], "new") }),
-    ).resolves.toMatchObject({ missingPagePaths: ["/old"] });
-  });
+      await expect(
+        heads({ version: draft([button(`${link}?day=one#map`)], "new") }),
+      ).resolves.toMatchObject({
+        plannedPath: "/new",
+        missingPagePaths: missing,
+      });
+    },
+  );
 
   it.each([
     [
@@ -2679,7 +3931,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
       visibility: { [LIVE]: "shown", [OLDER]: "shown", [LINKED]: "shown" },
     });
     expect(filters.site_release_heads).toBe(
-      "doc_id,status,release_id,withdrawal_cause",
+      "doc_id,status,path,release_id,withdrawal_cause",
     );
     expect(findVersions).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -155,7 +155,11 @@ describe("a finished provider request", () => {
       "a name that holds another mailbox",
       { to: "a@example.test, Foo <b@example.test>" },
     ],
-    ["a header outside the four", { headers: { "X-Other": "1" } }],
+    ["a header it does not know", { headers: { "X-Other": "1" } }],
+    [
+      "another word for an automatic message",
+      { headers: { "Auto-Submitted": "auto-replied" } },
+    ],
     ["a field it does not know", { cc: "x@example.test" }],
   ])("refuses %s", (_name, change) => {
     expect(

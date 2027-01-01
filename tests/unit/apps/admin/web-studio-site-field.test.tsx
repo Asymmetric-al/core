@@ -21,6 +21,7 @@ const OTHER_SITE = "7b2e4d3f-1e5c-4d9b-8f80-2c3d4e5f6071";
 const form = vi.hoisted(() => ({
   setValue: vi.fn<(value: unknown) => void>(),
   value: "" as string | undefined,
+  document: { collectionSlug: "pages", id: "page" },
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2671: The Site field reads one value from Payload's document form. Mounting that form would need Payload's server functions and a live document.
@@ -30,6 +31,7 @@ vi.mock(
     ...(await importOriginal<
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
+    useDocumentInfo: () => form.document,
     useConfig: () => ({
       config: { routes: { api: "/web-studio/api" }, serverURL: "" },
     }),
@@ -44,6 +46,7 @@ vi.mock(
 );
 
 afterEach(() => {
+  form.document = { collectionSlug: "pages", id: "page" };
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -67,7 +70,7 @@ function renderField(value: string | undefined, answer: () => Response) {
       <StudioSiteField
         field={{
           name: "site",
-          label: "Site",
+          label: "Website",
           relationTo: "site-presentations",
           required: true,
         }}
@@ -91,6 +94,21 @@ const sites =
     Response.json({ sites: list });
 
 describe("the Site of a page or menu in its document form", () => {
+  it("shows the saved website of a menu without offering to move it to a different website", async () => {
+    form.document = { collectionSlug: "navigation", id: "menu" };
+
+    const { view } = renderField(
+      SITE,
+      sites({ id: SITE, label: "Site 1" }, { id: OTHER_SITE, label: "Site 2" }),
+    );
+
+    await waitFor(() => {
+      expect(view.container.textContent).toContain("Site 1");
+    });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(form.setValue).not.toHaveBeenCalled();
+  });
+
   it("shows nothing when the organization has one Site, and leaves the stored Site alone", async () => {
     const { view, fetchMock, settled } = renderField(
       SITE,
@@ -115,7 +133,7 @@ describe("the Site of a page or menu in its document form", () => {
       ),
     );
 
-    const select = await screen.findByRole("combobox", { name: /^Site/ });
+    const select = await screen.findByRole("combobox", { name: /^Website/ });
     expect(view.container.textContent).toContain("give.example.org");
     expect(view.container.textContent).not.toContain(SITE);
     fireEvent.keyDown(select, { key: "ArrowDown", keyCode: 40 });
@@ -131,7 +149,7 @@ describe("the Site of a page or menu in its document form", () => {
   it("offers the only Site when the document has none yet", async () => {
     renderField(undefined, sites({ id: SITE, label: "Site 1" }));
     await expect(
-      screen.findByRole("combobox", { name: /^Site/ }),
+      screen.findByRole("combobox", { name: /^Website/ }),
     ).resolves.toBeTruthy();
   });
 
@@ -141,7 +159,7 @@ describe("the Site of a page or menu in its document form", () => {
     );
 
     await expect(
-      screen.findByText("Sites didn't load. Reload the page to try again."),
+      screen.findByText("Websites didn't load. Reload the page to try again."),
     ).resolves.toBeTruthy();
     expect(view.container.textContent).not.toContain(SITE);
   });
@@ -151,7 +169,7 @@ describe("the Site of a page or menu in its document form", () => {
 
     await expect(
       screen.findByText(
-        "This organization has no Site in Web Studio yet, so this cannot be saved.",
+        "This organization has no website in Web Studio yet, so this cannot be saved.",
       ),
     ).resolves.toBeTruthy();
   });
@@ -162,7 +180,7 @@ describe("the Site of a page or menu in its document form", () => {
       sites({ id: SITE, label: "Site 1" }),
     );
 
-    await screen.findByRole("combobox", { name: /^Site/ });
+    await screen.findByRole("combobox", { name: /^Website/ });
     expect(view.container.textContent).not.toContain(OTHER_SITE);
   });
 });

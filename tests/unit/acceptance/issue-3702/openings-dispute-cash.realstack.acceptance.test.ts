@@ -6,20 +6,20 @@ import {
   IN_MIGRATE_JOB,
   inTx,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { AFTER_NEXT_OPENING, OPENING, dayAfter } from "./native-books-answers";
 import {
   APPLIED,
   CHANGED,
   FIRST_MOMENT,
   GIVEN,
   LAST_MOMENT_BEFORE,
-  OPENING,
   disputed,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import {
   PAID,
   REFUND,
   RETURNED,
-  YEAR,
   disputeCashKit,
 } from "./openings-dispute-cash-harness";
 
@@ -104,7 +104,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             giving.dispute(org, stage, {
               ...disputed(10_000),
-              at: `${YEAR - 1}-12-20T12:00:00Z`,
+              at: noonFromOpening(-12),
             }),
           ).resolves.toMatchObject({ outcome: "applied" });
           await expect(listed(org, [])).resolves.toMatchObject([
@@ -203,7 +203,7 @@ describe.skipIf(!ADMIN_URL)(
             [org.tenant],
           );
 
-          const beforeReview = `${YEAR + 2}-01-01`;
+          const beforeReview = AFTER_NEXT_OPENING;
 
           const balance = (day: string) =>
             giving.rows(
@@ -251,7 +251,7 @@ describe.skipIf(!ADMIN_URL)(
     it("holds approval and reserves a legacy debit until its missing day is known", async () => {
       await inTx(db, async () => {
         const { balance } = await legacyDebit();
-        await expect(balance(`${YEAR + 2}-01-01`)).resolves.toEqual([
+        await expect(balance(AFTER_NEXT_OPENING)).resolves.toEqual([
           { cents: 6000, changed: true },
         ]);
       });
@@ -282,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
             .soft(balance(OPENING))
             .resolves.toEqual([{ cents: before, changed: true }]);
           await expect
-            .soft(balance(`${YEAR}-01-03`))
+            .soft(balance(dayAfter(OPENING, 2)))
             .resolves.toEqual([{ cents: after, changed: false }]);
           await expect(
             giving.rows(
@@ -350,9 +350,9 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toMatchObject({ outcome: "applied" });
           await expect.soft(balance(OPENING)).resolves.toEqual(before);
           await expect
-            .soft(balance(`${YEAR}-01-02`))
+            .soft(balance(dayAfter(OPENING, 1)))
             .resolves.toEqual([{ cents: 6000, changed: true }]);
-          await expect(balance(`${YEAR}-01-03`)).resolves.toEqual([
+          await expect(balance(dayAfter(OPENING, 2))).resolves.toEqual([
             { cents: 10_000, changed: false },
           ]);
           await expect
@@ -401,9 +401,9 @@ describe.skipIf(!ADMIN_URL)(
             .soft(balance(OPENING))
             .resolves.toEqual([{ cents: 6000, changed: true }]);
           await expect
-            .soft(balance(`${YEAR}-01-02`))
+            .soft(balance(dayAfter(OPENING, 1)))
             .resolves.toEqual([{ cents: 6000, changed: true }]);
-          await expect(balance(`${YEAR}-01-03`)).resolves.toEqual([
+          await expect(balance(dayAfter(OPENING, 2))).resolves.toEqual([
             { cents: 10_000, changed: false },
           ]);
           await expect
@@ -445,10 +445,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(balance(OPENING)).resolves.toEqual([
           { cents: 6000, changed: true },
         ]);
-        await expect(balance(`${YEAR}-01-03`)).resolves.toEqual([
+        await expect(balance(dayAfter(OPENING, 2))).resolves.toEqual([
           { cents: 10_000, changed: true },
         ]);
-        await expect(balance(`${YEAR}-01-04`)).resolves.toEqual([
+        await expect(balance(dayAfter(OPENING, 3))).resolves.toEqual([
           { cents: 6000, changed: false },
         ]);
       });
@@ -473,10 +473,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(balance(OPENING)).resolves.toEqual([
           { cents: 10_000, changed: true },
         ]);
-        await expect(balance(`${YEAR}-01-03`)).resolves.toEqual([
+        await expect(balance(dayAfter(OPENING, 2))).resolves.toEqual([
           { cents: 6000, changed: true },
         ]);
-        await expect(balance(`${YEAR}-01-04`)).resolves.toEqual([
+        await expect(balance(dayAfter(OPENING, 3))).resolves.toEqual([
           { cents: 10_000, changed: false },
         ]);
       });
@@ -527,14 +527,14 @@ describe.skipIf(!ADMIN_URL)(
 
           const loss = await giving.dispute(org, stage, {
             ...disputed(4000, "lost"),
-            at: `${YEAR - 1}-12-15T12:00:00Z`,
+            at: noonFromOpening(-17),
           });
 
           expect(loss).toMatchObject(APPLIED);
 
           const other = {
             ...disputed(10_000),
-            at: `${YEAR - 1}-12-20T12:00:00Z`,
+            at: noonFromOpening(-12),
           };
 
           const { id } = await giving.dispute(org, stage, other);

@@ -37,6 +37,7 @@ describe("#2579 leaving out held rows", () => {
       "import_review",
       "import_sweep",
       "import_legal_hold",
+      "support_route_resume",
     ]);
   });
 

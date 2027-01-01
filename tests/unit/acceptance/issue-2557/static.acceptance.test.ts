@@ -142,6 +142,7 @@ describe("#2557 the import job", () => {
       "import_review",
       "import_sweep",
       "import_legal_hold",
+      "support_route_resume",
     ]);
   });
 
