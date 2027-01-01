@@ -1245,6 +1245,90 @@ describe("PageStructureWorkspace", () => {
     };
   }
 
+  async function uncertainOrder(status: number) {
+    const reply = Promise.withResolvers<Response>();
+    const pending = await renderWithPageReload(PAGES, reply.promise);
+    await chooseAction("Who we are", "Move before…");
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: /Home/,
+      }),
+    );
+
+    if (status) {
+      reply.resolve(Response.json({}, { status }));
+    } else {
+      reply.reject(new TypeError("Lost reply"));
+    }
+
+    return pending;
+  }
+
+  it.each([0, 408, 425, 429, 500, 503])(
+    "recovers a saved order after an uncertain reply (%i)",
+    async (status) => {
+      const pending = await uncertainOrder(status);
+      await pending.finish(
+        ["p-who", "p-home", "p-about"].map((page, position) => ({
+          id: page,
+          page,
+          position,
+        })),
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-ui-sdk-announcer]")?.textContent,
+        ).toBe("“Who we are” moved before “Home”."),
+      );
+      expect(screen.getAllByRole("button", { name: /^Actions for/ })[0]).toBe(
+        screen.getByRole("button", { name: "Actions for Who we are" }),
+      );
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Actions for Who we are" }),
+      );
+    },
+  );
+
+  it("shows the current order after an uncertain reply with a different order", async () => {
+    const pending = await uncertainOrder(503);
+    await pending.finish(
+      ["p-about", "p-home", "p-who"].map((page, position) => ({
+        id: page,
+        page,
+        position,
+      })),
+    );
+    await screen.findByText(
+      "The new order wasn’t saved. This is the current order.",
+    );
+    expect(screen.getAllByRole("button", { name: /^Actions for/ })[0]).toBe(
+      screen.getByRole("button", { name: "Actions for About" }),
+    );
+  });
+
+  it("offers a focused retry if the read after an uncertain reply fails too", async () => {
+    const pending = await uncertainOrder(0);
+    pending.reload.resolve(Response.json({}, { status: 500 }));
+
+    const warning = await screen.findByText(
+      /The page order may be out of date/,
+    );
+
+    const alert = within(pending.container).getByRole("alert");
+    expect(alert.contains(warning)).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    const retry = within(alert).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    await screen.findByRole("searchbox");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("group", { name: "Page structure" }),
+      ),
+    );
+    expect(warning.isConnected).toBe(false);
+  });
+
   async function refuseReorder() {
     const pending = await renderWithPageReload();
     await chooseAction("Who we are", "Move up");

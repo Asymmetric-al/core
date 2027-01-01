@@ -989,6 +989,7 @@ function replacement({ levels }: ReturnType<typeof keyboardPlace>) {
 }
 
 type SiteNotices = {
+  orderUnconfirmed?: boolean;
   moveNotice?: MovePageResult | null;
   reorderError?: { message: string; readAt?: number } | null;
 };
@@ -1049,7 +1050,7 @@ export function PageStructureWorkspace() {
   const sitePages = useSitePages(activeSiteId);
   const siteOrders = useSitePageOrders(activeSiteId);
 
-  const { moveNotice, reorderError } =
+  const { moveNotice, reorderError, orderUnconfirmed } =
     (activeSiteId ? notices.get(activeSiteId) : undefined) ?? {};
 
   function updateNotices(change: SiteNotices) {
@@ -1069,6 +1070,10 @@ export function PageStructureWorkspace() {
     !siteOrders.isError &&
     !siteOrders.isFetching &&
     siteOrders.data !== undefined;
+
+  if (orderUnconfirmed && orderReady && sitePages.isSuccess && !reordering) {
+    updateNotices({ orderUnconfirmed: false });
+  }
 
   if (
     reorderError &&
@@ -1252,42 +1257,69 @@ export function PageStructureWorkspace() {
         },
       ).catch(() => null);
 
-      if (!response) {
-        updateNotices({
-          reorderError: {
-            message:
-              "Couldn’t save the new order. Check your connection and try again.",
-          },
-        });
+      const uncertain =
+        !response ||
+        [408, 425, 429].includes(response.status) ||
+        response.status >= 500;
 
-        return;
-      }
+      if (response && !response.ok && !uncertain) {
+        const parsed = reorderResponseSchema.safeParse(
+          await response.json().catch(() => null),
+        ).data;
 
-      const parsed = reorderResponseSchema.safeParse(
-        await response.json().catch(() => null),
-      ).data;
-
-      const sameSite = siteVisit.current?.id === activeSiteId;
-
-      if (!response.ok) {
         updateNotices({
           reorderError: {
             message: parsed?.error ?? "Couldn’t save the new order. Try again.",
           },
         });
 
-        if (response.status === 409 && sameSite) {
+        if (response.status === 409 && siteVisit.current?.id === activeSiteId) {
           await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
         }
 
         return;
       }
 
-      if (!sameSite) {
+      if (siteVisit.current?.id !== activeSiteId) {
         return;
       }
 
-      await siteOrders.refetch();
+      if (uncertain) {
+        const [pages, orders] = await Promise.all([
+          sitePages.refetch(),
+          siteOrders.refetch(),
+        ]);
+
+        if (!pages.isSuccess || !orders.isSuccess) {
+          updateNotices({ orderUnconfirmed: true });
+
+          return;
+        }
+
+        const current = new Set(
+          pages.data
+            .filter((entry) => entry.parentPage === parentId)
+            .map((entry) => entry.id),
+        );
+
+        if (
+          current.size !== nextOrder.length ||
+          nextOrder.some(
+            (id, index) =>
+              !current.has(id) || orders.data.get(id.toLowerCase()) !== index,
+          )
+        ) {
+          updateNotices({
+            reorderError: {
+              message: "The new order wasn’t saved. This is the current order.",
+            },
+          });
+
+          return;
+        }
+      } else {
+        await siteOrders.refetch();
+      }
 
       announceAction(
         direction === "up" || direction === "down"
@@ -1406,7 +1438,11 @@ export function PageStructureWorkspace() {
         <Alert variant="destructive" ref={loadErrorRef} tabIndex={-1}>
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>Couldn’t load the page structure.</span>
+              <span>
+                {orderUnconfirmed
+                  ? "Couldn’t check the saved order. The page order may be out of date."
+                  : "Couldn’t load the page structure."}
+              </span>
               <Button
                 type="button"
                 variant="outline"
