@@ -204,11 +204,12 @@ const receiptRefusal = z.object({
     .min(1),
 });
 
-export function checkedSaveReceipt(
+export function settlesRepeatedSave(
   response: Response,
   body: JsonBodyObject | null,
 ) {
   return (
+    response.status === 413 ||
     response.headers.get(WEB_STUDIO_RECEIPT_CHECKED_HEADER) === "1" ||
     receiptRefusal.safeParse(body).success ||
     (response.status === 400 && fieldRefusalSchema.safeParse(body).success)

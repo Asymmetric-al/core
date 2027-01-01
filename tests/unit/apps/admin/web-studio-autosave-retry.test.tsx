@@ -612,7 +612,6 @@ describe("FR-88: when a retry is sent", () => {
   it.each([
     [401, "Your session has ended."],
     [403, "You don't have access"],
-    [413, "too large"],
     [404, "no longer here"],
     [400, "refused"],
   ] as const)(
@@ -646,6 +645,44 @@ describe("FR-88: when a retry is sent", () => {
         network.saves[0]?.headers.get(KEY),
       );
       expect(fireEvent.click(previewLink())).toBe(true);
+    },
+  );
+
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
+    "sends shorter words after a 413 on the same %s bytes",
+    async (collection, fieldName, button) => {
+      await openStudioEditor({ collection });
+      const long = "a".repeat(4096);
+      network.answers.push(disconnected);
+      network.otherwise = (save) =>
+        save.bytes.length > 2048 ? failed(413)(save) : saved(save);
+
+      const send = async () => {
+        fireEvent.click(screen.getByRole("button", { name: button }));
+        await pass(1000);
+      };
+
+      type(fieldName, long);
+      await send();
+      await send();
+      expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+      expect(network.saves[1]?.headers.get(KEY)).toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(state().badge).toBe("Not saved");
+      expect(asksBeforeUnload()).toBe(true);
+      type(fieldName, "Short");
+      await send();
+      expect(network.saves).toHaveLength(3);
+      expect(network.saves[2]?.body[fieldName]).toBe("Short");
+      expect(network.saves[2]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(network.saves[2]?.headers.get(BASE)).toBe(OPENED);
+      expect(asksBeforeUnload()).toBe(false);
     },
   );
 

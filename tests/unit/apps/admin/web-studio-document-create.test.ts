@@ -517,7 +517,6 @@ describe("Web Studio create requests", () => {
   it.each([
     [403, "no_selection"],
     [403, null],
-    [413, null],
     [400, null],
     [404, null],
     [409, "scope_mismatch"],
@@ -574,29 +573,41 @@ describe("Web Studio create requests", () => {
     },
   );
 
-  it("keeps the key of a lost correction after a refusal before receipt lookup", async () => {
-    const { answer, calls, submit, loseAll, creates } = editor();
-    await loseAll();
-    answer
-      .mockResolvedValueOnce(success())
-      .mockRejectedValueOnce(new Error("Lost the correction"))
-      .mockResolvedValueOnce(new Response(null, { status: 413 }));
-    const sending = submit("Two");
-    await vi.waitFor(() => expect(calls.at(-1)?.method).toBe("PATCH"));
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect((await sending).status).toBe(413);
-    expect(creates.paused("/navigation")).toContain("too large");
-    answer.mockResolvedValueOnce(success()).mockResolvedValueOnce(success());
-    await submit("Three");
-    expect(calls.slice(-4).map(({ body }) => body)).toEqual([
-      '{"label":"Two"}',
-      '{"label":"Two"}',
-      '{"label":"Two"}',
-      '{"label":"Three"}',
-    ]);
-    expect(calls.at(-2)?.key).toBe(calls.at(-4)?.key);
-    expect(calls.at(-1)?.key).not.toBe(calls.at(-2)?.key);
-  });
+  it.each(["POST", "PATCH"])(
+    "sends shorter words after a 413 on the same %s bytes",
+    async (method) => {
+      const { answer, calls, submit, loseAll, creates } = editor();
+
+      if (method === "PATCH") {
+        await loseAll();
+        answer.mockResolvedValueOnce(success());
+      }
+
+      answer
+        .mockRejectedValueOnce(new Error("Lost reply"))
+        .mockImplementation(async () =>
+          (calls.at(-1)?.body.length ?? 0) > 2048
+            ? new Response(null, { status: 413 })
+            : success(),
+        );
+      const sending = submit("a".repeat(4096));
+      await vi.waitFor(() => expect(calls.at(-1)?.method).toBe(method));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await sending).status).toBe(413);
+      expect(creates.hasUnconfirmedCreate()).toBe(false);
+      expect(calls.at(-1)?.body).toBe(calls.at(-2)?.body);
+      expect(calls.at(-1)?.key).toBe(calls.at(-2)?.key);
+      const before = calls.length;
+      expect((await submit("Short")).ok).toBe(true);
+      expect(calls).toHaveLength(before + 1);
+      expect(calls.at(-1)).toMatchObject({
+        method,
+        body: '{"label":"Short"}',
+        loaded: method === "POST" ? null : updatedAt,
+      });
+      expect(calls.at(-1)?.key).not.toBe(calls.at(-2)?.key);
+    },
+  );
 
   it("keeps a JSON create through sign-in without showing a connection failure", async () => {
     const { creates, submit, calls, answer } = editor();

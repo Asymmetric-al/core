@@ -25,7 +25,7 @@ import {
 } from "./web-studio-loaded-save";
 import { isTextUnsent } from "./web-studio-open-text";
 import {
-  checkedSaveReceipt,
+  settlesRepeatedSave,
   ENDED_SCOPE,
   fieldRefusalSchema,
   holdSave,
@@ -243,7 +243,7 @@ function readAnswer(
       if (
         result.outcome.kind === "stopped" &&
         !stale &&
-        checkedSaveReceipt(response, isJsonBodyRecord(answer) ? answer : null)
+        settlesRepeatedSave(response, isJsonBodyRecord(answer) ? answer : null)
       ) {
         result = { ...result, acknowledged: true };
       }

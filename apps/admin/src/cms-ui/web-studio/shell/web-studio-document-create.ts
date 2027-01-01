@@ -13,7 +13,7 @@ import {
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { useOpenEditor } from "./web-studio-open-editors";
 import { rememberEditorFocus } from "./web-studio-open-created";
-import { checkedSaveReceipt } from "./web-studio-save-status";
+import { settlesRepeatedSave } from "./web-studio-save-status";
 import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
 import {
@@ -64,7 +64,7 @@ export function isDocumentCreate(method: string, pathname: string) {
   );
 }
 
-async function refusedAfterLookup(path: string, response: Response) {
+async function definiteRefusal(path: string, response: Response) {
   if (response.headers.has(WEB_STUDIO_REFUSAL_HEADER)) {
     return false;
   }
@@ -72,7 +72,7 @@ async function refusedAfterLookup(path: string, response: Response) {
   const { body } = await readJsonBody(response.clone());
 
   return (
-    checkedSaveReceipt(response, isJsonBodyRecord(body) ? body : null) ||
+    settlesRepeatedSave(response, isJsonBodyRecord(body) ? body : null) ||
     (path === TEMPLATE &&
       isJsonBodyRecord(body) &&
       (body.code === "website_unavailable" || response.status === 422))
@@ -82,9 +82,7 @@ async function refusedAfterLookup(path: string, response: Response) {
 function uncheckedMessage(status: number, created: boolean) {
   let reason = "The server refused the check.";
 
-  if (status === 413) {
-    reason = "The request is too large.";
-  } else if (status === 403) {
+  if (status === 403) {
     reason = "You don't have access.";
   }
 
@@ -182,7 +180,7 @@ export function createRequests() {
       if (
         !response.ok &&
         (retrying === command || answer.retried) &&
-        !(await refusedAfterLookup(path, response))
+        !(await definiteRefusal(path, response))
       ) {
         return unconfirmed(
           uncheckedMessage(response.status, Boolean(form.created)),
