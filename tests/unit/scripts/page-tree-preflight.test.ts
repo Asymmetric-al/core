@@ -122,9 +122,76 @@ test("does not map a menu with a conflicting released address, a foreign target 
     claims,
   });
 
-  expect(report.exitCode).toBe(1);
-  expect(report.blocking).toEqual([expect.objectContaining({ source: rival })]);
-  expect(report.unassigned).toHaveLength(2);
+  expect(report.exitCode).toBe(0);
+  expect(report.blocking).toHaveLength(0);
+  expect(report.unassigned).toHaveLength(3);
+});
+
+test.each([
+  { path: "/Visit Us", reason: "invalid address" },
+  { path: "/about/team", reason: "invalid address" },
+  { path: "//visit", reason: "invalid address" },
+  { path: "/login", reason: "reserved or source-owned route" },
+  { path: null, reason: "missing draft address" },
+])(
+  "lists an unusable flat draft at $path without relaxing the live address rules",
+  ({ path, reason }) => {
+    const report = reconcilePageTree({
+      ...inventory,
+      claims: [{ ...draft, path }],
+    });
+
+    expect(report.exitCode).toBe(0);
+    expect(report.unassigned).toEqual([
+      expect.objectContaining({
+        page,
+        reason,
+        path: path === "//visit" ? null : path,
+      }),
+    ]);
+
+    const live = { ...draft, path, kind: "release", live: true };
+
+    expect(
+      reconcilePageTree({
+        ...inventory,
+        total: 2,
+        claims: [draft, live],
+      }).exitCode,
+    ).toBe(path === "/about/team" ? 0 : 1);
+  },
+);
+
+test("only draft problems of a closed organization are advisory", () => {
+  const release = { ...draft, kind: "release", source: "release" };
+
+  const claims = [
+    { ...draft, currentPath: "/elsewhere" },
+    release,
+    { ...draft, page: rival, source: rival, path: "/other" },
+    { ...release, path: "/other", live: true },
+  ];
+
+  const input = { ...inventory, claims, total: claims.length, pages: 2 };
+  const closed = reconcilePageTree({ ...input, closedTenants: [tenant] });
+
+  expect(closed.exitCode).toBe(0);
+  expect(closed.unassigned).toEqual([
+    expect.objectContaining({ page, reason: "page has left this address" }),
+    expect.objectContaining({ page: rival, reason: "another page is live" }),
+  ]);
+  expect(reconcilePageTree(input).blocking).toHaveLength(2);
+
+  const badLive = { ...release, live: true, path: "/login" };
+
+  expect(
+    reconcilePageTree({
+      ...inventory,
+      closedTenants: [tenant],
+      claims: [draft, badLive],
+      total: 2,
+    }).blocking,
+  ).toEqual([expect.objectContaining({ kind: "release" })]);
 });
 
 test("does not assign a legacy claim with no declared owner to a draft with the same spelling", () => {

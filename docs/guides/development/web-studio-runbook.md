@@ -195,6 +195,13 @@ or an exact address on the list, ignoring queries and fragments. An
 editor check it separately. The check does not test where a visitor lands.
 External URLs and query strings stay out of the report.
 
+**Drafts with a missing, invalid or reserved address** appear in
+`unassigned` with the reason. They could not be published before the
+upgrade. Editors can correct them separately. Use the Page ID to find a
+draft if the report omits its address. Drafts in closed organizations
+never stop the upgrade. Their conflicts also appear in `unassigned`.
+Live releases still count in every organization.
+
 Compare `pages` with the Page count and `counts` by kind with the source
 inventory. The disposition counts in `totals` must sum to `totals.total` and
 the length of `claims`. Stop if the counts disagree.
@@ -216,7 +223,7 @@ the length of `claims`. Stop if the counts disagree.
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Competing drafts, another live owner or disputed history                                       | Keep the live owner's address. Have editors choose distinct unused addresses for competing drafts. If several pages held the address and none is live, leave it unused.                  |
 | Another page reserved the address, or this page already left it                                | Give the draft a fresh address or keep its current one. The head path takes precedence, then the last eligible release if the head has no path. Withdrawal does not free an old address. |
-| Missing, invalid or reserved address                                                           | Save a valid, unused flat address through the editor. Publish the correction if the bad address is live.                                                                                 |
+| Missing, invalid or reserved live address                                                      | Have the website owner publish a valid, unused address or withdraw the release. Escalate to the data owner if the organization is closed.                                                |
 | No declared legacy owner or conflicting destination                                            | Verify the website, exact path and Page ID in the input. Declare retirement only for a valid unused route that the website owner has retired.                                            |
 | Unknown website, wrong language or version from another website                                | Correct the input or have the data owner verify the organization, website and English page records. Resolve live releases in other languages before retrying.                            |
 | Missing page, missing or multiple latest versions, multiple live owners or unmatched live head | Have the data owner reconcile the page, versions and live release with the backup. Never pick a winner by age or ID.                                                                     |

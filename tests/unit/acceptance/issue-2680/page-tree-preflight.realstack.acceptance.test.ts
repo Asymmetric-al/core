@@ -217,6 +217,40 @@ test.skipIf(!ADMIN_URL)(
       );
 
       await db.query(
+        "insert into cms.site_presentations(id,tenant) values($1,$2)",
+        [id.sites.a3, tenant],
+      );
+
+      for (const [stored, latest] of [
+        ["home", "home"],
+        ["blank", ""],
+        ["absent", null],
+        ["current", "absent"],
+      ] as const) {
+        const page = randomUUID();
+
+        await db.query(
+          "insert into cms.pages(id,tenant,site_id,title,slug,family,_status) values($1,$2,$3,'Page',$4,'standard','draft')",
+          [page, tenant, id.sites.a3, stored],
+        );
+        await db.query(
+          "insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_slug,latest) values ($1,$2,$3,$4,true)",
+          [page, tenant, id.sites.a3, latest],
+        );
+      }
+
+      const competing = randomUUID();
+
+      await db.query(
+        "insert into cms.pages(id,tenant,site_id,title,slug,family,_status) values($1,$2,$3,'Page','other','standard','draft')",
+        [competing, closed, closedSite],
+      );
+      await db.query(
+        "insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_slug,latest) values ($1,$2,$3,'hidden',true)",
+        [competing, closed, closedSite],
+      );
+
+      await db.query(
         "insert into cms.navigation(id,tenant,site_id,label) values ($1,$2,$3,'Main')",
         [menu, tenant, site],
       );
@@ -291,6 +325,38 @@ test.skipIf(!ADMIN_URL)(
       const closedLinks = allClaims.filter(
         (row) => row.site === closedSite && row.kind === "literal",
       );
+
+      for (const page of [hidden, competing]) {
+        expect(report.unassigned).toContainEqual(
+          expect.objectContaining({
+            page,
+            kind: "draft",
+            reason: "competing drafts without a live owner",
+          }),
+        );
+      }
+
+      const incomplete = allClaims.filter((row) => row.site === id.sites.a3);
+
+      const missing = incomplete.filter(
+        (row) => row.reason === "missing draft address",
+      );
+
+      expect(missing).toHaveLength(2);
+
+      for (const row of missing) {
+        expect(row).toMatchObject({ path: null, disposition: "unassigned" });
+      }
+
+      for (const path of ["/", "/absent"]) {
+        expect(incomplete).toContainEqual(
+          expect.objectContaining({
+            kind: "draft",
+            path,
+            disposition: "mapped",
+          }),
+        );
+      }
 
       expect(closedLinks).toHaveLength(3);
       expect(closedLinks).toEqual(

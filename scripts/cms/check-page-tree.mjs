@@ -23,6 +23,7 @@ const scope = z.object({ tenant: z.guid(), site: z.guid() });
 const inventorySchema = z.object({
   treeInstalled: z.boolean(),
   sites: z.array(scope),
+  closedTenants: z.array(z.guid()).default([]),
   total: z.int().nonnegative(),
   pages: z.int().nonnegative(),
   claims: z.array(
@@ -217,7 +218,11 @@ function routeDisposition(row, routes, existingPages) {
     return retired("superseded stored spelling");
   }
 
-  const invalid = past ? unassigned : quarantine;
+  if (row.kind === "draft" && !row.path) {
+    return unassigned("missing draft address");
+  }
+
+  const invalid = past || row.kind === "draft" ? unassigned : quarantine;
 
   if (!validPath(row.path, row.kind === "draft")) {
     return invalid("invalid address");
@@ -324,6 +329,7 @@ export function reconcilePageTree(input, extra = []) {
       .map((row) => key(row, row.page)),
   );
 
+  const closedTenants = new Set(inventory.closedTenants);
   const routes = routeIndex(inventory.claims);
   const pages = new Set();
   const seenPages = new Set();
@@ -384,6 +390,16 @@ export function reconcilePageTree(input, extra = []) {
     }
 
     const result = routeDisposition(row, routes, existingPages);
+
+    if (
+      row.kind === "draft" &&
+      closedTenants.has(row.tenant) &&
+      result.disposition === "quarantined"
+    ) {
+      record(row, unassigned(result.reason));
+      continue;
+    }
+
     record(row, result);
 
     if (result.disposition === "mapped") {

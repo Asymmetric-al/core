@@ -1,7 +1,8 @@
 -- One snapshot of the flat schema. Do not rank multiple latest versions.
 WITH drafts AS (
-  SELECT p.id AS page, p.tenant, p.site_id AS site, p.slug AS stored,
-         v.id AS version, coalesce(v.version_slug, p.slug) AS slug,
+  SELECT p.id AS page, CASE WHEN p.id IS NULL THEN v.version_tenant ELSE p.tenant END AS tenant,
+         p.site_id AS site, p.slug AS stored, v.id AS version,
+         CASE WHEN v.id IS NULL THEN p.slug ELSE nullif(v.version_slug,'') END AS slug,
          CASE
            WHEN p.id IS NULL THEN 'missing page'
            WHEN v.id IS NULL THEN 'missing latest version'
@@ -9,8 +10,6 @@ WITH drafts AS (
            WHEN v.id IS NOT NULL AND (v.version_tenant IS DISTINCT FROM p.tenant
                                   OR v.version_site_id IS DISTINCT FROM p.site_id)
              THEN 'version belongs to another site'
-           WHEN (v.id IS NOT NULL AND v.version_slug IS NULL)
-                OR coalesce(v.version_slug,p.slug,'') = '' THEN 'missing draft address'
          END AS issue
     FROM cms.pages p
     FULL JOIN (SELECT * FROM cms._pages_v WHERE latest) v ON v.parent_id = p.id
@@ -97,6 +96,7 @@ SELECT jsonb_build_object(
         (attrelid = 'cms.pages'::regclass AND attname = 'parent_page_id')
         OR (attrelid = pg_catalog.to_regclass('public.publish_intents') AND attname = 'branch_digest')
       )),
+  'closedTenants', coalesce((SELECT jsonb_agg(id ORDER BY id) FROM public.tenants WHERE status = 'closed'), '[]'),
   'pages', (SELECT count(*) FROM cms.pages),
   'total', (SELECT count(*) FROM claims),
   'sites', coalesce((SELECT jsonb_agg(jsonb_build_object('tenant', tenant_id, 'site', id) ORDER BY id)
