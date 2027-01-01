@@ -374,6 +374,9 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
       "private.accounting_period_changes:period_start",
+    "check_accounting_books.after_entry_id": "private.accounting_entries",
+    "confirm_accounting_book_check.result_sha256":
+      "private.accounting_book_checks:content_sha256",
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
     "read_accounting_refund_review.after_refund_id": "recorded refund",
@@ -470,9 +473,14 @@ const NEW_ROW_ID = new Map(
       "private.bank_statement_withdrawals:command_id",
     "change_accounting_period.command_id":
       "private.accounting_period_changes:command_id",
+    "check_accounting_books.command_id":
+      "private.accounting_book_check_parts:command_id",
+    "confirm_accounting_book_check.command_id":
+      "private.accounting_book_checks:command_id",
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
     "post_accounting_entry.command_id": "private.accounting_entries:command_id",
+    "post_fund_transfer.command_id": "private.accounting_entries:command_id",
     "post_restriction_release.command_id":
       "private.accounting_entries:command_id",
     "review_restriction_evidence.command_id":
@@ -690,6 +698,7 @@ export function waitForOneDay(now: number, needed: number) {
 
 const VALUES_AT_THE_CALL = new Map<string, () => Json>(
   Object.entries({
+    "confirm_accounting_connection.first_day": firstOfNextMonth,
     "donor_annual_activity.year": thisYear,
     "missionary_giving_summary.month": today,
     "missionary_supporter_summary.month": today,
@@ -843,7 +852,12 @@ const VALUES = new Map<string, Json>(
     "change_accounting_account.number": "1000",
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
+    "check_accounting_books.expected_sequence": 1,
+    "confirm_accounting_book_check.expected_sequence": 1,
+    "confirm_accounting_book_check.looked_at_months": true,
+    "confirm_accounting_book_check.settled": false,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
+    "post_fund_transfer.preview_sha256": "a".repeat(64),
     "post_restriction_release.preview_sha256": "a".repeat(64),
     "read_accounting_restrictions.set_aside_skip": 0,
     "read_accounting_restrictions.skip": 0,
@@ -865,6 +879,7 @@ const VALUES = new Map<string, Json>(
     "consume_accounting_connection.provider": "quickbooks_online",
     "begin_accounting_connection.scopes": ["com.intuit.quickbooks.accounting"],
     "begin_accounting_connection.state_sha256": "a".repeat(64),
+    "begin_accounting_connection.replaces_sequence": 1,
     "reject_accounting_connection.reason": "declined",
     "cancel_recurring_staff.key": "sweep-cancel-key-0001",
     "close_monthly_follow_up.outcome": "dismissed",

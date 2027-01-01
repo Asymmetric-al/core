@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { NOTICE } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import AccountingPage from "../../../../../apps/admin/app/(app)/accounting/page-client";
 import {
   QueryClient,
@@ -26,6 +27,8 @@ import type {
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { BankEvidence } from "../../../../../packages/api/src/admin/accounting/bank-answer";
 import type { Payouts } from "../../../../../packages/api/src/admin/accounting/payouts-answer";
+
+import { HELD_BOOKS } from "./accounting-book-check-fixture";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
@@ -117,6 +120,10 @@ const answers = {
     Promise.resolve(
       Response.json({ state: "blocked", reason: "setup_not_started" }),
     ),
+  bookCheck: () =>
+    Promise.resolve(
+      Response.json({ state: "blocked", reason: "setup_not_started" }),
+    ),
   bank: () => Promise.resolve(bankWith([])),
   payouts: () => Promise.resolve(payoutsWith([])),
   write: () =>
@@ -167,6 +174,10 @@ function show() {
 
     if (url === `${URL}/policy`) {
       return await answers.policy();
+    }
+
+    if (url === `${URL}/book-check`) {
+      return await answers.bookCheck();
     }
 
     if (url.startsWith(`${URL}/bank?`)) {
@@ -422,6 +433,18 @@ describe("AL-1041: the Accounting page", () => {
       "Gifts your team released and posted to your books.",
     );
     expect(view.container.textContent).not.toMatch(/n’t posted/u);
+  });
+
+  it("shows the check of held books first, because nothing else opens them", async () => {
+    answers.read = () => Promise.resolve(Response.json(found(true)));
+    answers.bookCheck = () =>
+      Promise.resolve(Response.json({ state: "found", check: HELD_BOOKS }));
+    const view = show();
+    await view.findByText(NOTICE);
+    expect(view.getByRole("button", { name: "Check the books" })).toBeTruthy();
+    expect(view.getAllByRole("heading", { level: 2 })[0]?.textContent).toBe(
+      "Check these books",
+    );
   });
 
   it("says when it was checked and that it is a summary", async () => {

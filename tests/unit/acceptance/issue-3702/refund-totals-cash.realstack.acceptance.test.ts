@@ -11,7 +11,6 @@ import {
   windowEndsIn,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readRow } from "../issue-2681/postgres-result";
-import { sqlOf } from "./posted-gifts-harness";
 import { answerOf, reference } from "./settle-message-harness";
 
 import { AT, refundTotalKit } from "./refund-total-harness";
@@ -31,7 +30,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
     stop,
     ended,
     open,
-    migration,
+    downgrade,
     upgrade,
     refuseDowngrade,
   } = refundTotalKit();
@@ -566,9 +565,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
 
       it("keeps cash held for an older total when a duplicate supplies the charge after upgrade", () =>
         inTx(db, async () => {
-          await db.query(
-            `${sqlOf(`rollback_${migration}`)}\nRESET search_path;`,
-          );
+          await downgrade();
           const f = await charged({ post: true });
           const { operation, readAttempt } = await claimRefundRead(f, 4000);
           const { charge, ...paid } = paidRefund(f, reference("re"));
@@ -625,7 +622,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
         }));
 
       async function failedBeforeUpgrade() {
-        await db.query(`${sqlOf(`rollback_${migration}`)}\nRESET search_path;`);
+        await downgrade();
         const f = await charged({ post: true });
         const id = reference("re");
         await refund(f, id, "succeeded", 1);
@@ -721,9 +718,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
 
       it("keeps a pre-upgrade provider read without charge IDs held until the omitted refund fails", () =>
         inTx(db, async () => {
-          await db.query(
-            `${sqlOf(`rollback_${migration}`)}\nRESET search_path;`,
-          );
+          await downgrade();
           const f = await charged({ post: true });
           const { charge, ...paid } = paidRefund(f, reference("re"));
           const other = { ...paid, id: reference("re"), amount: 3000 };

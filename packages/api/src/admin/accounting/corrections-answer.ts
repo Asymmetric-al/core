@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { policyBlockSchema } from "./answer";
+import { bookHoldSchema, policyBlockSchema } from "./answer";
 
 export const CORRECTIONS_SOURCE = "corrections";
 
@@ -72,6 +72,7 @@ export const CORRECTION_REASONS = [
   "month_must_be_reopened",
   "own_month_takes_nothing",
   "own_month_takes_it",
+  ...bookHoldSchema.options,
 ] as const;
 
 export const correctionOutcomeSchema = z.object({

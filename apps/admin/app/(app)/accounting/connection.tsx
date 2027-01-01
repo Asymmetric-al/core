@@ -1,5 +1,6 @@
 "use client";
 
+import type { BookChanges } from "@asym/api/admin/accounting/book-changes-answer";
 import { CONNECTION_REFUSED } from "@asym/api/admin/accounting/connection-answer";
 import type {
   AccountingConnection,
@@ -20,8 +21,10 @@ import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import { isNotAllowed } from "./accounting-api";
+import { moveWords, plannedIn } from "./book-changes-words";
 import { NOT_ALLOWED } from "./books-words";
 import type { BooksInAsym } from "./books-words";
+import { ChangeOfBooks } from "./change-of-books";
 import { CONNECTION_QUERY_KEY, loadConnection } from "./connection-api";
 import type { ConfirmConnection, ConnectReturn } from "./connection-api";
 import { Problem, ReturnNotice } from "./connection-problem";
@@ -57,12 +60,24 @@ function beginWords(
 function confirmWords(
   error: Error | null,
   asked: ConfirmConnection | undefined,
-  { connection, canConnect }: AccountingConnection,
+  answer: AccountingConnection,
   blockedBy: BooksInAsym | null,
+  changes: BookChanges | undefined,
 ) {
   if (!error || !asked) {
     return null;
   }
+
+  if (asked.move) {
+    return moveWords(
+      error,
+      asked,
+      plannedIn(changes),
+      reviewOf(answer)?.attemptId === asked.attemptId,
+    );
+  }
+
+  const { connection, canConnect } = answer;
 
   const title = "The connection wasn’t made";
 
@@ -100,9 +115,13 @@ function confirmWords(
 const isAnswered = (
   { status, error, variables }: ReturnType<typeof useConfirmConnection>,
   attemptId: string | undefined,
+  outdated: boolean,
 ) =>
   variables?.attemptId === attemptId &&
-  (status === "success" || (status === "error" && !isUnknownOutcome(error)));
+  (status === "success" ||
+    (status === "error" &&
+      !isUnknownOutcome(error) &&
+      (outdated || !variables?.move)));
 
 function ConnectedUnseen({ provider }: { provider: ConnectionProvider }) {
   const { company } = PROVIDER_WORDS[provider];
@@ -124,8 +143,10 @@ function ConnectionContent({
   result,
   canManage,
   blockedBy,
+  changes,
   heading,
   choiceHeading,
+  moveHeading,
   onStep,
 }: {
   answer: AccountingConnection;
@@ -133,8 +154,10 @@ function ConnectionContent({
   result: ConnectReturn | null;
   canManage: boolean;
   blockedBy: BooksInAsym | null;
+  changes: BookChanges | undefined;
   heading: RefObject<HTMLHeadingElement | null>;
   choiceHeading: RefObject<HTMLHeadingElement | null>;
+  moveHeading: RefObject<HTMLHeadingElement | null>;
   onStep: () => void;
 }) {
   const begin = useBeginConnection(heading);
@@ -148,6 +171,7 @@ function ConnectionContent({
     confirm.variables,
     answer,
     blockedBy,
+    changes,
   );
 
   const hasProblem = [returned, begin.error, unconfirmed].some(Boolean);
@@ -156,7 +180,13 @@ function ConnectionContent({
   const start = (provider: ConnectionProvider) => {
     onStep();
     confirm.reset();
-    begin.mutate({ legalEntityId, provider });
+    begin.mutate({
+      legalEntityId,
+      provider,
+      replacesSequence: connection
+        ? (changes?.currentSequence ?? undefined)
+        : undefined,
+    });
   };
 
   const problems = hasProblem ? (
@@ -179,10 +209,69 @@ function ConnectionContent({
     </div>
   ) : null;
 
+  const review = reviewOf(answer);
+
+  const startButton = (provider: ConnectionProvider, words: string) => (
+    <Button
+      key={provider}
+      variant={review || answer.providers.length > 1 ? "outline" : "default"}
+      onClick={() => start(provider)}
+      aria-describedby={describedBy}
+      disabled={confirm.isPending || leaving}
+      focusableWhenDisabled
+    >
+      {leaving && begin.variables?.provider === provider
+        ? `Opening ${PROVIDER_WORDS[provider].place}…`
+        : words}
+    </Button>
+  );
+
+  const startButtons = (
+    <div className="flex flex-wrap gap-2">
+      {answer.providers.map((name) =>
+        startButton(name, `Sign in to ${PROVIDER_WORDS[name].place}`),
+      )}
+    </div>
+  );
+
+  const companyReview = review ? (
+    <CompanyReview
+      key={review.attemptId}
+      review={review}
+      replaced={
+        connection && changes ? { name: connection.companyName, changes } : null
+      }
+      legalEntityName={legalEntityName}
+      canManage={canManage}
+      connecting={confirm.isPending}
+      leaving={leaving}
+      describedBy={describedBy}
+      heading={choiceHeading}
+      onConnect={(company, move) => {
+        onStep();
+        begin.reset();
+        confirm.mutate({
+          legalEntityId,
+          provider: review.provider,
+          attemptId: review.attemptId,
+          company,
+          move,
+        });
+      }}
+    >
+      {startButton(review.provider, PROVIDER_WORDS[review.provider].startAgain)}
+      {answer.providers
+        .filter((name) => name !== review.provider)
+        .map((name) =>
+          startButton(name, `Use ${PROVIDER_WORDS[name].place} instead`),
+        )}
+    </CompanyReview>
+  ) : null;
+
   if (connection) {
     return (
       <>
-        {problems}
+        {changes ? null : problems}
         <CompanyDetails
           company={connection}
           legalEntityName={legalEntityName}
@@ -201,6 +290,19 @@ function ConnectionContent({
             the way you do today.
           </p>
         </div>
+        {changes ? (
+          <ChangeOfBooks
+            heading={moveHeading}
+            problems={problems}
+            changes={changes}
+            saved={confirm.isSuccess && confirm.variables.move !== undefined}
+            canConnect={answer.canConnect}
+            canManage={canManage}
+            reviewing={review !== null}
+          >
+            {companyReview ?? startButtons}
+          </ChangeOfBooks>
+        ) : null}
       </>
     );
   }
@@ -238,57 +340,11 @@ function ConnectionContent({
     );
   }
 
-  const review = reviewOf(answer);
-
-  const startButton = (provider: ConnectionProvider, words: string) => (
-    <Button
-      key={provider}
-      variant={review || answer.providers.length > 1 ? "outline" : "default"}
-      onClick={() => start(provider)}
-      aria-describedby={describedBy}
-      disabled={confirm.isPending || leaving}
-      focusableWhenDisabled
-    >
-      {leaving && begin.variables?.provider === provider
-        ? `Opening ${PROVIDER_WORDS[provider].place}…`
-        : words}
-    </Button>
-  );
-
-  if (review) {
-    const others = answer.providers.filter((name) => name !== review.provider);
-
+  if (companyReview) {
     return (
       <>
         {problems}
-        <CompanyReview
-          key={review.attemptId}
-          review={review}
-          legalEntityName={legalEntityName}
-          canManage={canManage}
-          connecting={confirm.isPending}
-          leaving={leaving}
-          describedBy={describedBy}
-          heading={choiceHeading}
-          onConnect={(company) => {
-            onStep();
-            begin.reset();
-            confirm.mutate({
-              legalEntityId,
-              provider: review.provider,
-              attemptId: review.attemptId,
-              company,
-            });
-          }}
-        >
-          {startButton(
-            review.provider,
-            PROVIDER_WORDS[review.provider].startAgain,
-          )}
-          {others.map((name) =>
-            startButton(name, `Use ${PROVIDER_WORDS[name].place} instead`),
-          )}
-        </CompanyReview>
+        {companyReview}
       </>
     );
   }
@@ -302,11 +358,7 @@ function ConnectionContent({
         {only && more.length === 0 ? PROVIDER_WORDS[only].how : EITHER_HOW}
       </p>
       {canManage ? (
-        <div className="flex flex-wrap gap-2">
-          {answer.providers.map((name) =>
-            startButton(name, `Sign in to ${PROVIDER_WORDS[name].place}`),
-          )}
-        </div>
+        startButtons
       ) : (
         <p className="text-sm text-muted-foreground">
           Finance staff and administrators of this organization can connect it.
@@ -351,17 +403,22 @@ function titleOf({
 export function ConnectionSection({
   canManage,
   blockedBy,
+  changes,
+  changesPending,
   result,
   onStep,
 }: {
   canManage: boolean;
   blockedBy: BooksInAsym | null;
+  changes: BookChanges | undefined;
+  changesPending: boolean;
   result: ConnectReturn | null;
   onStep: () => void;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
+  const moveHeading = useRef<HTMLHeadingElement>(null);
   const returned = useRef(result);
 
   const answer = useQuery({
@@ -370,19 +427,20 @@ export function ConnectionSection({
     retry: false,
   });
 
-  const confirm = useConfirmConnection(heading);
+  const confirm = useConfirmConnection(heading, moveHeading);
   const { data, isPending } = answer;
+  const settled = !isPending && !changesPending;
 
   useEffect(() => {
-    if (returned.current && !isPending) {
+    if (returned.current && settled) {
       const choice = mayHaveArrived(returned.current.result)
-        ? choiceHeading.current
+        ? (choiceHeading.current ?? moveHeading.current)
         : null;
 
       returned.current = null;
       (choice ?? heading.current)?.focus();
     }
-  }, [isPending]);
+  }, [settled]);
 
   if (data && data.state !== "found") {
     return result ? <ReturnNotice result={result} /> : null;
@@ -396,17 +454,23 @@ export function ConnectionSection({
   const read = data?.connection;
 
   const shown =
-    read && isAnswered(confirm, (read.candidate ?? read.choice)?.attemptId)
+    read &&
+    isAnswered(
+      confirm,
+      (read.candidate ?? read.choice)?.attemptId,
+      answer.isError,
+    )
       ? { ...read, candidate: null, choice: null }
       : read;
 
-  const justConnected =
+  const justDone =
     shown &&
     confirm.variables &&
     !confirm.isPending &&
-    !confirmWords(confirm.error, confirm.variables, shown, blockedBy)
-      ? shown.connection
-      : null;
+    !confirmWords(confirm.error, confirm.variables, shown, blockedBy, changes);
+
+  const justConnected =
+    justDone && !confirm.variables?.move ? shown.connection : null;
 
   const name = titleOf(shown ?? { providers: result ? [result.provider] : [] });
 
@@ -445,6 +509,7 @@ export function ConnectionSection({
         {justConnected
           ? `The ${PROVIDER_WORDS[justConnected.provider].company} was connected.`
           : null}
+        {justDone && confirm.variables?.move ? "The change is planned." : null}
       </p>
       {unloaded ? (
         <Problem title={unloaded.title}>{unloaded.description}</Problem>
@@ -474,8 +539,10 @@ export function ConnectionSection({
             result={result}
             canManage={canManage}
             blockedBy={blockedBy}
+            changes={changes}
             heading={heading}
             choiceHeading={choiceHeading}
+            moveHeading={moveHeading}
             onStep={onStep}
           />
         </div>

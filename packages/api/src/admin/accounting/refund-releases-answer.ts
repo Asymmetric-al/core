@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { policyBlockSchema } from "./answer";
+import { bookHoldSchema, policyBlockSchema } from "./answer";
 import { CORRECTION_TREATMENTS, REFUND_EVENTS } from "./corrections-answer";
 import { PERIOD_STATES } from "./periods-answer";
 import {
@@ -29,6 +29,7 @@ export type RefundState = (typeof REFUND_STATES)[number];
 
 export const REFUND_REASONS = [
   ...LEFT_OUT_REASONS,
+  ...bookHoldSchema.options,
   "gift_not_released",
   "gift_not_in_the_books",
   "refund_not_released",

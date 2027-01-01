@@ -598,6 +598,10 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   post_comments_for_reader: "comments on an update the caller may read",
   preview_recurring_pause:
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
+  read_accounting_book_changes:
+    "which books a legal entity has used or scheduled, who planned each change and why, and counts and sums of gifts, refunds, fees and payouts per set of books, never a donor or credential",
+  read_accounting_book_check:
+    "whether the books need a check after a restore and the entry IDs, dates, amounts and codes each check found, never donor or worker names",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_opening_package:
@@ -624,6 +628,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "an entry a person wrote for a legal entity's books, with its totals for each fund and why it would be refused, never a gift; it stores nothing",
   read_accounting_entries:
     "the dates, amounts and reasons of the entries in a legal entity's books, what each expense was for and in which region, who posted each, and the contribution ID and release of each that comes from a gift, never a donor's name",
+  preview_fund_transfer:
+    "a proposed transfer between two funds, its totals and reasons for refusal, without storing it or naming a gift",
   preview_restriction_release:
     "a release from a donor restriction that a person wrote, with its totals and why it would be refused, never a gift; it stores nothing",
   read_accounting_restrictions:
@@ -736,9 +742,13 @@ export const CHANGES_SOMETHING = {
   change_accounting_period:
     "soft closes or reopens a month of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
+  check_accounting_books:
+    "checks part of a legal entity's books after a restore",
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
   complete_eve_replay_artifact: REPLAY,
+  confirm_accounting_book_check:
+    "records the outcome of a check after a restore",
   confirm_accounting_connection:
     "makes an outside company the books of a legal entity",
   confirm_accounting_policy:
@@ -777,6 +787,8 @@ export const CHANGES_SOMETHING = {
   platform_eve_retention_release_artifact: REPLAY,
   post_accounting_entry:
     "posts an entry to a legal entity's books in Asym, once",
+  post_fund_transfer:
+    "posts a transfer between two funds to a legal entity's books once",
   post_restriction_release:
     "posts a release from a donor restriction to a legal entity's books, once",
   prepare_eve_replay_artifact: REPLAY,

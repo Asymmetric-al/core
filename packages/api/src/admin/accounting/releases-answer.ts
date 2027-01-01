@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 import {
+  BOOKS_HELD,
   BOOKS_REASON_LIMIT,
   POLICY_BLOCKED,
+  bookHoldSchema,
   policyBlockSchema,
 } from "./answer";
 import { REFUND_EVENTS, refundDatesSchema } from "./corrections-answer";
@@ -67,6 +69,7 @@ const releaseHoldSchema = z.enum([
   "entity_not_attributed",
   "evidence_stale",
   "books_not_native",
+  ...bookHoldSchema.options,
   "before_opening",
   "period_hard_closed",
   "period_soft_closed",
@@ -115,6 +118,7 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
     "Your gifts don’t name your legal entity yet. Asym has to add it.",
   evidence_stale:
     "Asym’s check of your gifts is out of date. Asym runs it again by itself. Contact Asym if you still see this tomorrow.",
+  ...BOOKS_HELD,
   books_not_native: "Asym doesn’t keep the books of this legal entity.",
   before_opening: "This month is before your books opened.",
   period_hard_closed:

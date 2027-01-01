@@ -13,6 +13,7 @@ export const ACCOUNT_CLASSES = [
   "revenue",
   "reduction_of_contributions",
   "reclassification",
+  "transfer",
   "expense",
 ] as const;
 

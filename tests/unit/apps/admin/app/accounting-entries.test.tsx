@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { WAITS } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import { Entries } from "../../../../../apps/admin/app/(app)/accounting/entries";
 import { EntryForm } from "../../../../../apps/admin/app/(app)/accounting/entry-form";
 import { amountsOf } from "../../../../../apps/admin/app/(app)/accounting/entries-words";
@@ -249,7 +250,22 @@ const periods = json({
   },
 });
 
+const bookCheck = (hold: "restore_check_due" | null) =>
+  json({
+    state: "found",
+    check: {
+      legalEntityId: ENTITY,
+      state: "native",
+      hold,
+      mayCheck: true,
+      progress: null,
+      result: null,
+      earlier: [],
+    },
+  });
+
 const answers = {
+  bookCheck: bookCheck(null),
   list: found(),
   entry: entry(),
   check: checked(),
@@ -266,6 +282,7 @@ let client: QueryClient;
 
 beforeEach(() => {
   Object.assign(answers, {
+    bookCheck: bookCheck(null),
     list: found(),
     entry: entry(),
     check: checked(),
@@ -283,6 +300,10 @@ beforeEach(() => {
 
     if (url.endsWith("/periods")) {
       return periods();
+    }
+
+    if (url.endsWith("/book-check")) {
+      return answers.bookCheck();
     }
 
     read(url);
@@ -561,6 +582,18 @@ describe("AL-3702: the entries of books kept in Asym", () => {
 });
 
 describe("AL-3702: an entry by hand", () => {
+  it("keeps the list readable and says why a new entry waits after a restore", async () => {
+    answers.bookCheck = bookCheck("restore_check_due");
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    const waits = await view.findByText(WAITS);
+    const button = view.getByRole("button", { name: "New entry" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-describedby")).toBe(waits.id);
+    fireEvent.click(button);
+    expect(view.queryByRole("form", { name: "New entry" })).toBeNull();
+  });
+
   it("says where gifts come from and what not to write, and offers the accounts an entry can use", async () => {
     const view = mount();
     await view.findByText("Rent for the office.");

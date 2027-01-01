@@ -14,6 +14,9 @@ const FILES = [
   "20270357366829_al1806_support_address_registration.sql",
   "20270357366830_al1806_support_address_custody.sql",
   "20270357366831_al1806_support_address_activation.sql",
+  "20270357366840_al3702_restore_check.sql",
+  "20270357366841_al3702_fund_transfers.sql",
+  "20270357366842_al1051_change_of_books.sql",
 ] as const;
 
 export type FieldFile = (typeof FILES)[number];

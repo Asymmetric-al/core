@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NOTICE } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import ReportsPage from "../../../../../apps/admin/app/(app)/accounting/reports/page-client";
 import {
   QueryClient,
@@ -30,12 +31,14 @@ import {
 import type { EntryDetail } from "../../../../../packages/api/src/admin/accounting/entries-answer";
 import { REPORT_REFUSED } from "../../../../../packages/api/src/admin/accounting/reports-answer";
 import type { AccountingReport } from "../../../../../packages/api/src/admin/accounting/reports-answer";
+import { HELD_BOOKS } from "./accounting-book-check-fixture";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
   ENTRY,
   GAPS,
   GENERAL,
   MONTHS,
+  MOVED,
   REFUND_LINES,
   REFUND_LINES_REST,
   REPORT,
@@ -122,6 +125,7 @@ const usual = {
         : REFUND_LINES,
     })(url)) satisfies Answer,
   entry: json({ entry: ENTRY_DETAIL }),
+  bookCheck: json({ state: "blocked", reason: "setup_not_started" }),
 };
 
 const answers = { ...usual };
@@ -140,6 +144,10 @@ const answerTo = (path: string): Answer => {
 
     case `${ROUTE}/reports`: {
       return answers.report;
+    }
+
+    case `${ROUTE}/book-check`: {
+      return answers.bookCheck;
     }
 
     case `${ROUTE}/reports/gaps`: {
@@ -291,6 +299,16 @@ const POSITION = "?report=financial-position&through=2026-03-01";
 const ACTIVITIES = "?report=activities&through=2026-03-01";
 
 describe("AL-3702: the reports of the books kept in Asym", () => {
+  it("says above a readable report that the books wait for a check", async () => {
+    answers.bookCheck = json({ state: "found", check: HELD_BOOKS });
+    const view = show();
+    await tableOf(view, /^Trial balance/u);
+    await view.findByText(NOTICE);
+    expect(
+      view.getByRole("link", { name: "Go to the check" }).getAttribute("href"),
+    ).toBe("/accounting");
+  });
+
   it("shows the trial balance, with earlier years on a line of their own", async () => {
     const view = show();
     const table = await tableOf(view, /^Trial balance/u);
@@ -537,6 +555,42 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       "$0.00",
       "$300.00",
       "$150.00",
+    ]);
+  });
+
+  it("shows money that moved between funds with each fund, and leaves the totals of the organization as they were", async () => {
+    const before = show(ACTIVITIES);
+    const totals = ["Total income", "Total expenses", "Change in net assets"];
+    const table = await tableOf(before, /^Activities/u);
+    const were = totals.map((row) => amounts(table, row));
+    cleanup();
+    client.clear();
+
+    answers.report = json({ state: "found", report: MOVED });
+    const view = show(ACTIVITIES);
+    const whole = await tableOf(view, /^Activities/u);
+    expect(totals.map((row) => amounts(whole, row))).toEqual(were);
+    expect(within(whole).queryByText(/Moved between/u)).toBeNull();
+
+    const funds = await tableOf(view, /^Each fund/u);
+
+    for (const [row, moved] of [
+      ["General", "minus $80.00"],
+      [/^A missionary’s fund/u, "$80.00"],
+      ["All funds", "$0.00"],
+    ] as const) {
+      expect(amounts(funds, row)[1], String(row)).toBe(moved);
+    }
+
+    cleanup();
+    client.clear();
+    const one = show(`${ACTIVITIES}&fund=${GENERAL}`);
+    const general = await tableOf(one, /^Activities.*General/u);
+    expect(within(general).getByText("Moved between funds")).toBeTruthy();
+    expect(amounts(general, /^4950 Moved between Funds/u)).toEqual([
+      "minus $80.00",
+      "$0.00",
+      "minus $80.00",
     ]);
   });
 

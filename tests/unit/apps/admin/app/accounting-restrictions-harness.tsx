@@ -28,6 +28,7 @@ import type {
   SetAside,
 } from "../../../../../packages/api/src/admin/accounting/restrictions-answer";
 import type { DonorTerms } from "../../../../../packages/api/src/admin/accounting/terms-answer";
+import { CHECKED_BOOKS } from "./accounting-book-check-fixture";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 
 configure({ asyncUtilTimeout: 10_000 });
@@ -327,6 +328,7 @@ export const asked = {
 };
 
 export const usual = {
+  bookCheck: json({ state: "found", check: CHECKED_BOOKS }),
   list: found(),
   terms: json({ state: "found", terms }),
   evidence: evidence(),
@@ -367,6 +369,10 @@ export function createRestrictionsHarness() {
 
     if (url.startsWith(ROUTE)) {
       return answers.list();
+    }
+
+    if (url.endsWith("/accounting/book-check")) {
+      return answers.bookCheck();
     }
 
     if (url.endsWith("/accounting/terms")) {

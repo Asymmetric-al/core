@@ -29,4 +29,22 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the facts behind the ledger", () => {
 
     expect(rows).toEqual([{ same_refund: true, different_return: true }]);
   });
+
+  it("preserves the original Fund through transfers and removes the prefix only on its return", async () => {
+    const { rows } = await db.query(
+      `WITH funds AS (SELECT gen_random_uuid() AS a, gen_random_uuid() AS b, gen_random_uuid() AS c),
+       moves AS (
+         SELECT *, private.native_moved_restriction(a, 'no_words_saved', b) AS key FROM funds
+       )
+       SELECT key = 'fund:' || a::text || ':no_words_saved' AS tagged,
+              private.native_moved_restriction(b, key, c) = key AS preserved,
+              private.native_moved_restriction(b, key, a) = 'no_words_saved' AS returned,
+              private.native_moved_restriction(a, 'opening:4', b) = 'opening:4' AS opening
+         FROM moves`,
+    );
+
+    expect(rows).toEqual([
+      { tagged: true, preserved: true, returned: true, opening: true },
+    ]);
+  });
 });

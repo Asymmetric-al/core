@@ -73,7 +73,11 @@ export function resultWords(
   const { place, company } = PROVIDER_WORDS[provider];
 
   if (mayHaveArrived(result)) {
-    if (answer !== NOT_LOADED && answer.connection) {
+    if (
+      answer !== NOT_LOADED &&
+      answer.connection &&
+      (result !== "unavailable" || answer.candidate || answer.choice)
+    ) {
       return null;
     }
 

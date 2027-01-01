@@ -86,6 +86,7 @@ export const ACCOUNT_ROLES = [
   "expense",
   "processor_fee",
   "dispute_fee",
+  "fund_transfer",
 ] as const;
 
 export type AccountRole = (typeof ACCOUNT_ROLES)[number];

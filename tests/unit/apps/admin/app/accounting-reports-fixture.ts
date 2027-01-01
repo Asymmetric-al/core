@@ -151,6 +151,25 @@ export const REPORT: AccountingReport = {
   ],
 };
 
+export const MOVED: AccountingReport = {
+  ...REPORT,
+  roles: [
+    ...REPORT.roles,
+    { accountRole: "fund_transfer", accountClass: "transfer" },
+  ],
+  accounts: [
+    ...REPORT.accounts,
+    account("fund_transfer", "4950", "Moved between Funds"),
+  ],
+  figures: [
+    ...REPORT.figures,
+    held("1000", GENERAL, [0, 0, 80]),
+    held("4950", GENERAL, [0, 80, 0], WITHOUT),
+    held("1000", WORKER, [0, 80, 0]),
+    held("4950", WORKER, [0, 0, 80], WITHOUT),
+  ],
+};
+
 export const GAPS: ReportGaps = {
   legalEntityId: ENTITY,
   entries: 9,

@@ -3,8 +3,14 @@ import { randomUUID } from "node:crypto";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { z } from "zod";
 
+import type {
+  BookChanges,
+  SetOfBooks,
+} from "../../packages/api/src/admin/accounting/book-changes-answer";
 import type { AccountingConnection } from "../../packages/api/src/admin/accounting/connection-answer";
+import { accountingBooksAnswerSchema } from "../../packages/api/src/admin/accounting/answer";
 import { correctionSetupAnswerSchema } from "../../packages/api/src/admin/accounting/corrections-answer";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import { PAYOUTS, placePayouts, removePayouts } from "./helpers/payouts";
@@ -549,6 +555,7 @@ function connectionStandIn({ id, name }: { id: string; name: string }) {
         ...company,
         attemptId: randomUUID(),
         expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+        replacesSequence: null,
       };
     },
     connect: (attemptId = connection.candidate?.attemptId ?? randomUUID()) => {
@@ -563,6 +570,119 @@ function connectionStandIn({ id, name }: { id: string; name: string }) {
     },
   };
 }
+
+function changeStandIn({ id, name }: { id: string; name: string }) {
+  const quickBooks = connectionStandIn({ id, name });
+  const attemptId = randomUUID();
+  quickBooks.connect(attemptId);
+  const { connection: answer } = quickBooks.answer();
+  const { connection: current } = answer;
+
+  if (!current) {
+    throw new Error("The stand-in has no connected company");
+  }
+
+  const company = {
+    provider: "xero",
+    environment: "production",
+    companyName: `${name} and its affiliated ministries in the upper valley and beyond`,
+    companyIdEnding: "33cc44dd",
+    country: "US",
+    currency: "USD",
+  } as const;
+
+  const dayFrom = (days: number) =>
+    new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+  const old: SetOfBooks = {
+    sequence: 1,
+    kind: "quickbooks_online",
+    state: "current",
+    firstDay: null,
+    untilDay: null,
+    reason: null,
+    decidedAt: current.connectedAt,
+    decidedByName: LONG_NAME,
+    company: current,
+    holds: [],
+  };
+
+  const changes: BookChanges = {
+    legalEntityId: id,
+    legalEntityName: name,
+    today: dayFrom(0),
+    timeZone: "America/New_York",
+    earliestDay: dayFrom(1),
+    latestDay: dayFrom(92),
+    currentSequence: 1,
+    refusal: null,
+    books: [old],
+    beforeBooks: [],
+    leftOut: [],
+  };
+
+  const held = (family: "gift" | "payout") => ({
+    family,
+    currency: "usd",
+    count: 3,
+    amount: 24_000,
+    lateCount: 0,
+    lateAmount: 0,
+  });
+
+  return {
+    changes: () => ({ state: "found", changes }),
+    connection: () => ({
+      state: "found",
+      connection: {
+        ...answer,
+        connection: current,
+        providers: ["quickbooks_online", "xero"],
+      },
+    }),
+    review: () => {
+      const { companyName, companyIdEnding, country, currency } = company;
+      answer.choice = {
+        provider: company.provider,
+        environment: company.environment,
+        attemptId: randomUUID(),
+        expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+        replacesSequence: 1,
+        companies: [
+          {
+            companyName,
+            companyIdEnding,
+            country,
+            currency,
+            candidateId: randomUUID(),
+          },
+        ],
+      };
+    },
+    plan: ({ firstDay, reason }: { firstDay: string; reason: string }) => {
+      answer.choice = null;
+      changes.refusal = "change_scheduled";
+      changes.books = [
+        {
+          ...old,
+          untilDay: firstDay,
+          holds: [held("gift"), held("payout")],
+        },
+        {
+          ...old,
+          sequence: 2,
+          kind: "xero",
+          state: "next",
+          firstDay,
+          reason,
+          company,
+        },
+      ];
+    },
+  };
+}
+
+const plannedMove = z.object({ firstDay: z.string(), reason: z.string() });
 
 const XERO_STAND_IN = "https://login.xero.com/identity/connect/authorize";
 
@@ -600,6 +720,7 @@ function xeroStandIn({ id, name }: { id: string; name: string }) {
         environment: "production",
         attemptId,
         expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+        replacesSequence: null,
         companies: [
           {
             ...shared,
@@ -1696,6 +1817,122 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       }),
     ]);
     await expectAccessible(page);
+  });
+
+  test("finance staff plan the move of their books to another company by keyboard, and see both sets of books", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+
+    const entity = await demoEntity();
+    const books = changeStandIn(entity);
+    const sent: { firstDay: string; reason: string }[] = [];
+    await page.route("**/api/admin/accounting/books", async (route) => {
+      const response = await route.fetch();
+      const real = accountingBooksAnswerSchema.parse(await response.json());
+
+      await route.fulfill({
+        response,
+        json:
+          real.state === "found"
+            ? {
+                ...real,
+                books: {
+                  ...real.books,
+                  state: "external",
+                  kind: "quickbooks_online",
+                  refusal: "external_books_current",
+                  preparations: [],
+                },
+              }
+            : real,
+      });
+    });
+    await page.route("**/api/admin/accounting/connection", (route) =>
+      route.fulfill({ json: books.connection() }),
+    );
+    await page.route("**/api/admin/accounting/connection/changes", (route) =>
+      route.fulfill({ json: books.changes() }),
+    );
+    await page.route("**/api/admin/accounting/connection/confirm", (route) => {
+      const { firstDay, reason } = plannedMove.parse(
+        route.request().postDataJSON(),
+      );
+
+      sent.push({ firstDay, reason });
+      books.plan({ firstDay, reason });
+
+      return route.fulfill({
+        json: {
+          outcome: "applied",
+          legalEntityId: entity.id,
+          connectionId: randomUUID(),
+        },
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const outside = page.getByRole("region", { name: "QuickBooks Online" });
+
+    const move = outside.getByRole("heading", {
+      name: "Move these books to another company",
+    });
+
+    await expect(
+      outside.getByRole("button", { name: "Sign in to Xero" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Your sets of books" }),
+    ).toHaveCount(0);
+    await capture(page, "change-offered", outside);
+
+    books.review();
+    await page.goto(`/${DEMO}/accounting?connect=review&provider=xero`);
+    await expect(move).toBeFocused();
+
+    const day = outside.getByLabel("First day of the new books");
+    const reason = outside.getByLabel("Why do the books move?");
+    const plan = outside.getByRole("button", { name: "Plan this change" });
+    await plan.press("Enter");
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveAccessibleDescription("Say why the books move.");
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expectNoSidewaysScroll(page);
+      await expectAccessible(page);
+    }
+
+    await capture(page, "change-review", outside);
+
+    const firstDay = await day.inputValue();
+    expect(firstDay).toMatch(/-01$/u);
+    await reason.fill("One set of books for all our ministries.");
+    await page.keyboard.press("Tab");
+    await expect(plan).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(move).toBeFocused();
+    await expect(outside.getByRole("button")).toHaveCount(0);
+    expect(sent).toEqual([
+      { firstDay, reason: "One set of books for all our ministries." },
+    ]);
+
+    const sets = page.getByRole("region", { name: "Your sets of books" });
+    await expect(sets.getByRole("listitem")).toHaveCount(2);
+    await expect(sets.getByText("Planned")).toBeVisible();
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expectNoSidewaysScroll(page);
+      await expectAccessible(page);
+    }
+
+    await capture(page, "sets-of-books", sets);
+    await capture(page, "change-planned", outside);
   });
 
   test("every message about a QuickBooks sign-in shows its whole title at 320 pixels", async ({

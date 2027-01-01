@@ -45,7 +45,7 @@ export const termsKeySchema = z
 export const restrictionKeySchema = z
   .string()
   .regex(
-    /^(?:(?:missionary:)?(?:no_words_saved|[0-9a-f]{64})|opening:[1-9]\d{0,8})$/u,
+    /^(?:(?:fund:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:)?(?:missionary:)?(?:no_words_saved|[0-9a-f]{64})|opening:[1-9]\d{0,8})$/u,
   );
 
 export const termsChoicesWithEndSchema = z.object({

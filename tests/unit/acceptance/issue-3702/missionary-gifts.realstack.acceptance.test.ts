@@ -1259,25 +1259,32 @@ describe.skipIf(!ADMIN_URL)(
 
       it("keeps what was decided before for a Fund, and refuses to go back once a gift toward a missionary was decided or booked", () =>
         inTx(db, async () => {
+          const missionary = sqlOf(MISSIONARY_MIGRATION);
+          const undo = sqlOf(`rollback_${MISSIONARY_MIGRATION}`);
+
           await db.query(withoutStatements);
           await db.query(down);
           const org = await keptBooks(db);
           await giftIn(db, org, -1);
           await decided(db, org, org.fund, NO_WORDS_TO_A_FUND);
           await settle(db);
-          await db.query(up);
+          await db.query(missionary);
           expect(included(await reviewOf(db, org))).toHaveLength(1);
 
           const { program, ada, org: mission } = await missionBooks(db);
           await giftIn(db, mission, -1, [{ amount: 100, missionary: ada }]);
           await decided(db, mission, program, NO_WORDS_TO_MISSIONARIES);
           await settle(db);
-          await expect(attempt(db, down)).resolves.toMatchObject({
+          await expect(attempt(db, undo)).resolves.toMatchObject({
             ok: false,
             code: "23514",
+            message:
+              "the books hold gifts, entries or decisions on gifts toward missionaries; repair forward instead",
           });
           await released(db, mission);
-          await expect(attempt(db, up)).resolves.toMatchObject({ ok: false });
+          await expect(attempt(db, missionary)).resolves.toMatchObject({
+            ok: false,
+          });
         }));
     });
   },

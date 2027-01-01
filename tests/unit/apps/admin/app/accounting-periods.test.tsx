@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { WAITS } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import { NOT_ALLOWED } from "../../../../../apps/admin/app/(app)/accounting/books-words";
 import { Periods } from "../../../../../apps/admin/app/(app)/accounting/periods";
 import {
@@ -102,7 +103,21 @@ const applied: Answer = json({
   revision: 2,
 });
 
-const answers = { read: found(), write: applied };
+const bookCheck = (hold: "restore_check_due" | null) =>
+  json({
+    state: "found",
+    check: {
+      legalEntityId: ENTITY,
+      state: "native",
+      hold,
+      mayCheck: true,
+      progress: null,
+      result: null,
+      earlier: [],
+    },
+  });
+
+const answers = { bookCheck: bookCheck(null), read: found(), write: applied };
 
 const sentSchema = z.looseObject({ commandId: z.uuid() });
 
@@ -131,13 +146,14 @@ let client: QueryClient;
 configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
+  answers.bookCheck = bookCheck(null);
   answers.read = found();
   answers.write = applied;
   sent.mockReset();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     if (init?.method !== "POST") {
-      return answers.read();
+      return url.endsWith("/book-check") ? answers.bookCheck() : answers.read();
     }
 
     sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
@@ -203,6 +219,22 @@ const closing = async () => {
 };
 
 describe("AL-3702: the periods of books kept in Asym", () => {
+  it("keeps the months readable and says why a change of a month waits after a restore", async () => {
+    answers.bookCheck = bookCheck("restore_check_due");
+    const view = await show();
+    const waits = await view.findByText(WAITS);
+
+    const button = view.getByRole("button", {
+      name: "Soft close February 2026",
+    });
+
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-describedby")).toBe(waits.id);
+    fireEvent.click(button);
+    expect(view.queryByLabelText(REASON)).toBeNull();
+    expect(rowOf(view, "January 2026").textContent).toContain("Soft closed");
+  });
+
   it("lists each month with its state, who changed it and why, and offers one next step", async () => {
     const view = await show();
     const list = view.getByRole("list", { name: /^Fiscal year from/u });

@@ -204,6 +204,7 @@ export const LEFT_OUT = {
       "accounting holds back a gift with a void or a write-off, whatever its amount",
     posted_gift_entries_tenant_id_fkey: ORGANIZATION,
     posted_gift_entries_pkey: IDENTIFIER,
+    posted_gift_entries_change_days: BOOKKEEPING,
     posted_gift_entries_donor_giving: BOOKKEEPING,
     posted_gift_entries_field_account: BOOKKEEPING,
     return_refused_messages_correction:
