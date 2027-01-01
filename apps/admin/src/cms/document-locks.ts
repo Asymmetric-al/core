@@ -5,13 +5,21 @@ import {
   readEditorCall,
 } from "./editor-calls";
 import { hasEditorLeftSince, lockEditorDeparture } from "./ports/service-port";
+import {
+  DOCUMENT_NAMES,
+  heldByAnother,
+  isSaveCheckedCollection,
+} from "./stale-document";
 import { idOf } from "./tenancy/reference-id";
+
+import { Locked } from "payload";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
 import type { EditedDocument } from "./ports/service-port";
 import type {
   Access,
+  AfterErrorHook,
   Collection,
   CollectionBeforeOperationHook,
   CollectionSlug,
@@ -278,6 +286,15 @@ async function releaseOwnLock(
     },
   });
 }
+
+export const answerHeldDocument: AfterErrorHook = ({ collection, error }) =>
+  error instanceof Locked && isSaveCheckedCollection(collection?.slug)
+    ? {
+        response: {
+          errors: [{ message: heldByAnother(DOCUMENT_NAMES[collection.slug]) }],
+        },
+      }
+    : undefined;
 
 const noLockWrite: Access = () => false;
 

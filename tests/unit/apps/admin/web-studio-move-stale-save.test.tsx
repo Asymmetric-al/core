@@ -204,8 +204,10 @@ describe("page moves through the Studio save wrapper", () => {
       Response.json({ errors: [error] }, { status }),
     );
 
+  const SERVER_WORDS = "The server's own words";
+
   const conflict = (code: "editing_moved" | "stale_document") => ({
-    message: "The server's own words",
+    message: SERVER_WORDS,
     data: {
       code,
       collection: "pages",
@@ -216,25 +218,13 @@ describe("page moves through the Studio save wrapper", () => {
   });
 
   it.each([
-    [
-      "I edit the page somewhere else",
-      409,
-      conflict("editing_moved"),
-      "You have this page open for editing somewhere else. Save and close it there, or open the page and take over editing.",
-    ],
-    [
-      "another person edits the page",
-      423,
-      {
-        message: `Document with ID ${PAGE_ID} is currently locked by another user and cannot be updated.`,
-      },
-      "Someone else is editing this page. Wait until they finish, then try again.",
-    ],
+    ["I edit the page somewhere else", 409, conflict("editing_moved")],
+    ["another person edits the page", 423, { message: SERVER_WORDS }],
   ])(
-    "says what to do when %s, without asking for a list reload",
-    async (_when, status, error, sentence) => {
+    "says what the server says when %s, without asking for a list reload",
+    async (_when, status, error) => {
       const { dialog, onMoved } = await moveToTopLevel(refused(status, error));
-      expect(dialog.getByRole("alert").textContent).toBe(sentence);
+      expect(dialog.getByRole("alert").textContent).toBe(SERVER_WORDS);
       expect(dialog.queryByRole("button", { name: "Reload list" })).toBeNull();
       expect(onMoved).not.toHaveBeenCalled();
     },

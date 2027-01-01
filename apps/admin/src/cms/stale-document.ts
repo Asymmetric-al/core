@@ -4,9 +4,6 @@ export const WEB_STUDIO_LOADED_AT_HEADER = "x-asym-web-studio-loaded-at";
 
 export const EDITING_MOVED_CODE = "editing_moved";
 
-export const PAGE_HELD_BY_ANOTHER =
-  "Someone else is editing this page. Wait until they finish, then try again.";
-
 export const PAGES_BUSY =
   "Somebody else is changing the page structure. Your text is still here. Try again.";
 
@@ -33,6 +30,9 @@ export const DOCUMENT_NAMES: Record<SaveCheckedCollection, string> = {
   navigation: "menu",
   pages: "page",
 };
+
+export const heldByAnother = (name: string) =>
+  `Someone else is editing this ${name}. Wait until they finish, then try again.`;
 
 export const openSomewhereElse = (name: string) =>
   `You have this ${name} open for editing somewhere else. Save and close it there, or open the ${name} and take over editing.`;

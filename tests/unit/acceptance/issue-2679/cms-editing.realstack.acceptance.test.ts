@@ -270,6 +270,35 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
     },
   );
 
+  it.each([
+    ["PATCH", "pages", "page"],
+    ["PATCH", "navigation", "menu"],
+    ["PATCH", "media", "image"],
+    ["PATCH", "forms", "form"],
+    ["DELETE", "forms", "form"],
+  ] as const)(
+    "answers a %s of a held %s document in plain words",
+    async (method, kind, name) => {
+      const { id } = await make[kind]();
+      await types(ana, kind, id, randomUUID());
+      const held = await rows(id);
+
+      await expect(
+        s.restAs(ben, method, `/web-studio/api/${kind}/${id}?depth=0`, {}),
+      ).resolves.toMatchObject({
+        status: 423,
+        json: {
+          errors: [
+            {
+              message: `Someone else is editing this ${name}. Wait until they finish, then try again.`,
+            },
+          ],
+        },
+      });
+      await expect(rows(id)).resolves.toEqual(held);
+    },
+  );
+
   it("counts the newest of two locks and leaves one after a takeover", async () => {
     const sam = await s.person(tenant);
     const { id } = await make.pages();

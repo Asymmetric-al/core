@@ -44,8 +44,8 @@ import {
   useSaveStatus,
 } from "../../shell/web-studio-save-status";
 import {
+  heldByAnother,
   openSomewhereElse,
-  PAGE_HELD_BY_ANOTHER,
   sameInstant,
   staleDocumentAnswer,
 } from "../../../../cms/stale-document";
@@ -220,7 +220,7 @@ async function restoreProblem(
   }
 
   if (response.status === 423) {
-    return menu ? "Someone else was editing this menu." : PAGE_HELD_BY_ANOTHER;
+    return menu ? "Someone else was editing this menu." : heldByAnother("page");
   }
 
   if (response.status === 409) {

@@ -26,10 +26,9 @@ import {
   pageAddressFromParts,
 } from "../../../../cms/page-address";
 import {
-  openSomewhereElse,
   sameInstant,
+  STALE_DOCUMENT_CODE,
   staleDocumentAnswer,
-  PAGE_HELD_BY_ANOTHER,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../../cms/stale-document";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
@@ -435,11 +434,7 @@ export function MovePageDialog({
     const conflict =
       response.status === 409 ? staleDocumentAnswer.parse(body) : null;
 
-    if (response.status === 423) {
-      setError(PAGE_HELD_BY_ANOTHER);
-    } else if (conflict?.code === "editing_moved") {
-      setError(openSomewhereElse("page"));
-    } else if (conflict) {
+    if (conflict?.code === STALE_DOCUMENT_CODE) {
       setStaleConflict(true);
       setError(SAVED_SINCE);
     } else {

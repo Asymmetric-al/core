@@ -2608,7 +2608,8 @@ test("@cms two editors of one organization on a document with no versions: the s
     expect(await save.json()).toEqual({
       errors: [
         {
-          message: `Document with ID ${id} is currently locked by another user and cannot be updated.`,
+          message:
+            "Someone else is editing this menu. Wait until they finish, then try again.",
         },
       ],
     });

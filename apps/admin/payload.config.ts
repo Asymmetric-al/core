@@ -20,7 +20,10 @@ import {
   webStudioFoldersCommandEndpoint,
   webStudioFoldersReadEndpoint,
 } from "./src/cms/folders/endpoints";
-import { keepDocumentLocksInOrganization } from "./src/cms/document-locks";
+import {
+  answerHeldDocument,
+  keepDocumentLocksInOrganization,
+} from "./src/cms/document-locks";
 import {
   webStudioEditingReadEndpoint,
   webStudioTakeoverEndpoint,
@@ -187,7 +190,7 @@ export default buildConfig({
     // A Web Studio REST call the strategy signed nobody in for is answered
     // with JSON that says why: 401 for an ended session, 409 for a page
     // opened for another organization (plan 5.2; auth/web-studio-refusal.ts).
-    afterError: [webStudioRefusalAfterError],
+    afterError: [webStudioRefusalAfterError, answerHeldDocument],
   },
   i18n: {
     translations: {
