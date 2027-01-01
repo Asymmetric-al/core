@@ -12,6 +12,7 @@
 --    200 messages whose address has to be proved again, 200 older messages in review and 200 addresses. Each
 --    organization gets its turn: first one message of each, then the second of each. looked_at says which
 --    messages had their turn, so the next ones come first.
+--    Both run with jit = off: compiling such a plan takes longer than the work itself.
 -- 4. Mail with an inbox is delivered also after its 14 days. That ends 14 days later, whatever holds it up.
 --
 -- Adds two columns to private.support_address_mail and two to public.support_inbound_routing_reviews. They have
@@ -258,7 +259,7 @@ COMMENT ON FUNCTION private.support_mail_places() IS
 REVOKE ALL ON FUNCTION private.support_mail_places() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.support_mail_due(p_limit integer, p_asked uuid[])
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' SET jit = off
 AS $$
 DECLARE
   v_limit CONSTANT integer := LEAST(GREATEST(COALESCE(p_limit, 500), 1), 500);
@@ -394,7 +395,7 @@ COMMENT ON FUNCTION public.support_mail_due(integer, uuid[]) IS
 REVOKE ALL ON FUNCTION public.support_mail_due(integer, uuid[]) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.expire_support_mail(p_limit integer)
-RETURNS integer LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+RETURNS integer LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' SET jit = off
 AS $$
 DECLARE
   v_limit CONSTANT integer := LEAST(GREATEST(COALESCE(p_limit, 1000), 1), 1000);
