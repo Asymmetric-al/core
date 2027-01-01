@@ -4,7 +4,6 @@ import { Client } from "pg";
 import { expect, test } from "vitest";
 import { z } from "zod";
 
-import { STARTER_SEEDS } from "../../../../apps/admin/src/cms/starters/catalog";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
   admissionIds,
@@ -132,36 +131,41 @@ test.skipIf(!ADMIN_URL)(
         [repaired, tenant, site, JSON.stringify([{ buttonHref: "/visit" }])],
       );
 
-      for (const starter of STARTER_SEEDS.filter(
-        ({ family }) => family === "project" || family === "missionary",
-      )) {
-        const page = randomUUID();
-        const layout = JSON.stringify(starter.layout());
+      const closed = randomUUID();
+      const closedSite = randomUUID();
+      const hidden = randomUUID();
 
-        const missionary =
-          starter.family === "missionary" ? randomUUID() : null;
-
-        const fund = starter.family === "project" ? randomUUID() : null;
-
-        const values = [
-          page,
-          tenant,
-          site,
-          starter.family,
-          layout,
-          missionary,
-          fund,
-        ];
-
-        await db.query(
-          "insert into cms.pages(id,tenant,site_id,title,slug,family,layout,missionary_id,fund_id,_status) values($1,$2,$3,'Page',$4::text,$4::text::cms.enum_pages_family,$5,$6,$7,'draft')",
-          values,
-        );
-        await db.query(
-          "insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_slug,version_family,version_layout,version_missionary_id,version_fund_id,latest) values ($1,$2,$3,$4::text,$4::text::cms.enum__pages_v_version_family,$5,$6,$7,true)",
-          values,
-        );
-      }
+      await db.query(
+        "insert into public.tenants(id, name, slug, status) values ($1, 'Closed', 'closed-' || $1::uuid::text, 'closed')",
+        [closed],
+      );
+      await db.query(
+        "insert into public.sites(id,tenant_id,name,is_default,status) values ($1,$2,'Closed',true,'active')",
+        [closedSite, closed],
+      );
+      await db.query(
+        "insert into cms.site_presentations(id,tenant) values($1,$2)",
+        [closedSite, closed],
+      );
+      await db.query(
+        "insert into cms.pages(id,tenant,site_id,title,slug,family,_status) values($1,$2,$3,'Hidden','hidden','standard','draft')",
+        [hidden, closed, closedSite],
+      );
+      await db.query(
+        "insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_slug,version_layout,version_content,latest) values ($1,$2,$3,'hidden',$4,$5,true)",
+        [
+          hidden,
+          closed,
+          closedSite,
+          JSON.stringify([
+            { primaryCtaHref: "" },
+            { buttonHref: "  " },
+            { href: "https://" },
+            { buttonHref: "/give" },
+          ]),
+          JSON.stringify({ url: "/gone" }),
+        ],
+      );
 
       await db.query(
         "insert into cms.navigation(id,tenant,site_id,label) values ($1,$2,$3,'Main')",
@@ -170,6 +174,11 @@ test.skipIf(!ADMIN_URL)(
       await db.query(
         "insert into cms.navigation_items(_parent_id,_order,id,label,page_id) values ($1,0,$2,'Visit',$3)",
         [menu, randomUUID(), third],
+      );
+
+      await db.query(
+        "insert into cms.navigation_items(_parent_id,_order,id,label,href) values ($1,1,$2,'Empty','  ')",
+        [menu, randomUUID()],
       );
 
       const rows = () =>
@@ -229,6 +238,19 @@ test.skipIf(!ADMIN_URL)(
         .parse(report.claims)
         .filter((row) => row.site === site);
 
+      const closedLinks = report.claims.filter(
+        (row) => row.site === closedSite && row.kind === "literal",
+      );
+
+      expect(closedLinks).toHaveLength(3);
+      expect(closedLinks).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: null, disposition: "unassigned" }),
+          expect.objectContaining({ path: "/give", disposition: "unassigned" }),
+          expect.objectContaining({ path: "/gone", disposition: "unassigned" }),
+        ]),
+      );
+      expect(claims.filter((row) => row.kind === "menu")).toHaveLength(1);
       expect(report.exitCode).toBe(1);
       expect(report.message).toContain("Stop");
       expect(report.blocking).toContainEqual(
@@ -238,7 +260,7 @@ test.skipIf(!ADMIN_URL)(
           reason: "missing latest version",
         }),
       );
-      expect(report.blocking).toContainEqual(
+      expect(report.unassigned).toContainEqual(
         expect.objectContaining({ site, path: "/missing", kind: "literal" }),
       );
       expect(report.unassigned).toContainEqual(
@@ -253,8 +275,7 @@ test.skipIf(!ADMIN_URL)(
           report.totals.external +
           report.totals.mail +
           report.totals.phone +
-          report.totals.fragment +
-          report.totals.screen,
+          report.totals.fragment,
       ).toBe(report.totals.total);
 
       expect(report.claims).toContainEqual(
@@ -263,8 +284,8 @@ test.skipIf(!ADMIN_URL)(
           source: `page:${repaired}:1`,
           kind: "literal",
           path: "/gone",
-          disposition: "retired",
-          reason: "superseded stored link",
+          disposition: "unassigned",
+          reason: "no page on this list has this address",
         }),
       );
       expect(report.blocking).not.toContainEqual(
@@ -279,20 +300,6 @@ test.skipIf(!ADMIN_URL)(
           disposition: "mapped",
           page: third,
         }),
-      );
-
-      const giving = claims.filter(
-        (row) => row.kind === "literal" && row.path === "/give",
-      );
-
-      expect(giving.filter((row) => row.disposition === "screen")).toHaveLength(
-        4,
-      );
-      expect(
-        giving.filter((row) => row.reason === "superseded stored link"),
-      ).toHaveLength(4);
-      expect(report.blocking).not.toContainEqual(
-        expect.objectContaining({ site, path: "/give" }),
       );
 
       const drafts = claims.filter(
@@ -326,7 +333,7 @@ test.skipIf(!ADMIN_URL)(
         expect.objectContaining({
           kind: "literal",
           path: "/common",
-          disposition: "quarantined",
+          disposition: "unassigned",
         }),
       );
       expect(claims).toContainEqual(

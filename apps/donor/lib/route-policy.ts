@@ -8,7 +8,7 @@ import {
   publicPageFirstSegment,
 } from "@asym/lib/cms/public-page";
 
-import { DONOR_CODE_ROUTE_PATHS } from "./code-route-paths";
+import { ACCOUNT_ADDRESS_PATH } from "./account-address";
 
 export const DONOR_ROUTED_FIRST_SEGMENTS = [
   ".well-known",
@@ -26,7 +26,28 @@ export const DONOR_ROUTED_FIRST_SEGMENTS = [
   "terms",
 ] as const;
 
-export { DONOR_CODE_ROUTE_PATHS } from "./code-route-paths";
+export const DONOR_CODE_ROUTE_PATHS = [
+  "/checkout",
+  "/cookies",
+  "/donor-dashboard",
+  "/donor-dashboard/feed",
+  "/donor-dashboard/history",
+  "/donor-dashboard/pledges",
+  "/donor-dashboard/settings",
+  "/donor-dashboard/wallet",
+  "/forgot-password",
+  ACCOUNT_ADDRESS_PATH,
+  "/forgot-password/callback",
+  "/forgot-password/reset",
+  "/help/about",
+  "/help/not-found",
+  "/help/site-not-found",
+  "/login",
+  "/no-access",
+  "/privacy",
+  "/register",
+  "/terms",
+] as const;
 
 export const DONOR_CODE_ROUTE_PREFIXES = ["/api/", "/auth/"] as const;
 

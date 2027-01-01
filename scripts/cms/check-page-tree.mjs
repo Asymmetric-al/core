@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 
-import { DONOR_CODE_ROUTE_PATHS } from "../../apps/donor/lib/code-route-paths.ts";
 import { budgetLimit } from "../../packages/lib/cms/capacity-profile.ts";
 import {
   DONOR_ROOT_STATIC_FILES,
@@ -9,7 +8,6 @@ import {
   hasReservedPagePrefix,
   isPublicSiteScreen,
   isReservedPublicPageSlug,
-  resolvePublicCmsCtaHref,
   sanitizePublicCmsHref,
 } from "../../packages/lib/cms/public-page.ts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
@@ -37,17 +35,7 @@ const inventorySchema = z.object({
       page: z.string().nullable(),
       path: z.string().nullable(),
       live: z.boolean(),
-      archived: z.boolean().default(false),
-      superseded: z.boolean().default(false),
       subjectKind: z.string().nullable().default("standard"),
-      cta: z
-        .object({
-          label: z.string().nullish(),
-          family: z.string().nullish(),
-          missionaryId: z.string().trim().pipe(z.guid()).nullish().catch(null),
-          fundId: z.string().trim().pipe(z.guid()).nullish().catch(null),
-        })
-        .nullish(),
       known: z.boolean(),
       issue: z.string().nullable(),
     }),
@@ -238,105 +226,67 @@ function routeDisposition(row, routes, existingPages) {
   return classifyRoute(row, routes.get(key(row, row.path)));
 }
 
-function referenceHref(row) {
-  if (row.kind === "legacy") {
-    return row.path;
+function legacyDisposition(row, sites, targets) {
+  if (!sites.has(key(row, null))) {
+    return quarantine("unknown site or locale");
   }
 
-  if (!row.cta) {
-    return sanitizePublicCmsHref(row.path);
-  }
-
-  const { family, label, missionaryId, fundId } = row.cta;
-
-  return resolvePublicCmsCtaHref({
-    rawHref: row.path,
-    pageType: family === "missionary" ? "missionary_giving" : family,
-    label,
-    missionaryId,
-    fundId,
-  });
-}
-
-function referenceDisposition(row, pages, targets) {
-  if (row.kind === "literal" && row.superseded) {
-    return retired("superseded stored link");
-  }
-
-  if (!row.known || row.locale !== "en" || row.issue) {
-    return quarantine(row.issue ?? "unknown site or locale");
-  }
-
-  const unresolved = row.archived && !row.live ? unassigned : quarantine;
-
-  const href = referenceHref(row);
-
-  const path = row.kind === "legacy" ? href : href?.split(/[?#]/u)[0];
-
-  if (row.kind === "menu" && row.page) {
-    const samePage = !row.path || targets.get(key(row, path)) === row.page;
-
-    return samePage && pages.has(key(row, row.page))
-      ? mapped("page reference", row.page)
-      : unresolved("unresolved menu page");
-  }
+  const owner = targets.get(key(row, row.path));
 
   if (
-    row.kind === "legacy" &&
     row.retired &&
     !row.page &&
+    !owner &&
     validPath(row.path, false) &&
-    !targets.has(key(row, row.path)) &&
     !reservedPath(row.path)
   ) {
     return retired("explicit retirement");
   }
 
-  if (row.kind === "legacy" && !row.page) {
+  if (!row.page) {
     return quarantine("no declared owner");
   }
 
-  if (row.kind !== "legacy" && href) {
-    if (href.startsWith("#")) {
-      return { disposition: "fragment", reason: "same page" };
-    }
+  return !row.retired && owner === row.page
+    ? mapped("exact address", owner)
+    : quarantine("unresolved or conflicting destination");
+}
 
-    if (!href.startsWith("/")) {
-      const { protocol } = new URL(href);
+function linkDisposition(row, pages, targets) {
+  const missing = unassigned("no page on this list has this address");
 
-      if (protocol === "mailto:") {
-        return { disposition: "mail", reason: "email address" };
-      }
-
-      if (protocol === "tel:") {
-        return { disposition: "phone", reason: "phone number" };
-      }
-
-      return { disposition: "external", reason: "external website" };
-    }
-
-    if (
-      reserved.includes(path) ||
-      isPublicSiteScreen(path) ||
-      DONOR_CODE_ROUTE_PATHS.includes(path.replace(/\/$/u, ""))
-    ) {
-      return { disposition: "screen", reason: "site destination" };
-    }
+  if (!row.known || row.issue) {
+    return missing;
   }
 
-  const owner = targets.get(key(row, path));
+  const href = sanitizePublicCmsHref(row.path);
+  const owner = href && targets.get(key(row, href.split(/[?#]/u)[0]));
 
-  if (!owner && !row.page && row.kind !== "legacy" && href?.startsWith("/#")) {
-    return unassigned(
-      "visitors get a not-found page because there is no home page",
-    );
+  if (row.kind === "menu" && row.page) {
+    return (!row.path || owner === row.page) && pages.has(key(row, row.page))
+      ? mapped("page reference", row.page)
+      : missing;
   }
 
-  if (!owner || row.retired || (row.page && row.page !== owner)) {
-    return unresolved("unresolved or conflicting destination");
+  if (href?.startsWith("#")) {
+    return { disposition: "fragment", reason: "same page" };
   }
 
-  return mapped("exact address", owner);
+  if (href && !href.startsWith("/")) {
+    const { protocol } = new URL(href);
+
+    if (protocol === "mailto:") {
+      return { disposition: "mail", reason: "email address" };
+    }
+
+    if (protocol === "tel:") {
+      return { disposition: "phone", reason: "phone number" };
+    }
+
+    return { disposition: "external", reason: "external website" };
+  }
+
+  return owner ? mapped("exact address", owner) : missing;
 }
 
 class UpgradeStartedError extends Error {
@@ -378,7 +328,6 @@ export function reconcilePageTree(input, extra = []) {
     mail: 0,
     phone: 0,
     fragment: 0,
-    screen: 0,
   };
 
   const counts = new Map();
@@ -433,18 +382,14 @@ export function reconcilePageTree(input, extra = []) {
     }
   }
 
+  for (const row of references) {
+    record(row, linkDisposition(row, pages, targets));
+  }
+
   const legacy = legacySchema.parse(extra);
 
   for (const row of legacy) {
-    references.push({
-      ...row,
-      kind: "legacy",
-      known: sites.has(key(row, null)),
-    });
-  }
-
-  for (const row of references) {
-    record(row, referenceDisposition(row, pages, targets));
+    record({ ...row, kind: "legacy" }, legacyDisposition(row, sites, targets));
   }
 
   const total =

@@ -1,1 +1,1 @@
-export { ACCOUNT_ADDRESS_PATH } from "./code-route-paths";
+export const ACCOUNT_ADDRESS_PATH = "/forgot-password/address";

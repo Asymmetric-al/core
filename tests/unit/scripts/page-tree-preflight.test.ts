@@ -123,7 +123,8 @@ test("does not map a menu with a conflicting released address, a foreign target 
   });
 
   expect(report.exitCode).toBe(1);
-  expect(report.totals.quarantined).toBe(3);
+  expect(report.blocking).toEqual([expect.objectContaining({ source: rival })]);
+  expect(report.unassigned).toHaveLength(2);
 });
 
 test("does not assign a legacy claim with no declared owner to a draft with the same spelling", () => {
@@ -196,7 +197,7 @@ test("accounts for non-page links and matches only the address of an internal pa
     mail: 1,
     phone: 1,
     fragment: 1,
-    screen: 2,
+    unassigned: 2,
   });
   expect(report.claims).toContainEqual(
     expect.objectContaining({ source: "5", page, disposition: "mapped" }),
@@ -205,61 +206,49 @@ test("accounts for non-page links and matches only the address of an internal pa
     expect.objectContaining({ source: "6", page, disposition: "mapped" }),
   );
   expect(JSON.stringify(report)).not.toContain("team@example.org");
-
-  claims.push({
-    ...draft,
-    kind: "literal",
-    path: "/nowhere?x",
-    source: "missing",
-    page: null,
-  });
-  expect(
-    reconcilePageTree({ ...inventory, claims, total: claims.length }).exitCode,
-  ).toBe(1);
 });
 
-test("lists disputed history and past release links separately from problems to resolve", () => {
-  const history = { ...draft, kind: "release", path: "/old" };
+test("lists unresolved links without stopping for their destination, source or scope", () => {
+  const link = { ...draft, kind: "literal", page: null };
 
-  const link = {
-    ...draft,
-    kind: "literal",
-    source: "release:old:1",
-    path: "/gone",
-    page: null,
-    archived: true,
-  };
-
-  const claims = [
-    draft,
-    { ...draft, page: rival, path: "/rival", source: rival },
-    history,
-    { ...history, source: "other release", page: rival },
-    link,
-    { ...link, kind: "menu", source: "release:old:2", page: other },
+  const paths = [
+    "/gone",
+    "visit",
+    "https://",
+    "/visit/",
+    "/vis%69t",
+    "/files/report.pdf",
+    "/api/media/1",
+    "/login",
+    "/donor-dashboard/history",
+    "/auth/example",
+    "/give",
   ];
 
-  const inspect = () =>
-    reconcilePageTree({ ...inventory, pages: 2, total: claims.length, claims });
+  const links = [
+    ...paths.map((path) => ({ ...link, path })),
+    { ...link, known: false },
+    { ...link, locale: "de" },
+    { ...link, kind: "menu", issue: "multiple menu targets", page },
+    { ...link, kind: "menu", path: "/missing", live: true },
+    { ...link, path: "/missing", live: true },
+  ];
 
-  const clear = inspect();
+  const claims = [draft, ...links];
 
-  expect(clear.exitCode).toBe(0);
-  expect(clear.unassigned).toHaveLength(4);
-  expect(clear.blocking).toHaveLength(0);
+  const report = reconcilePageTree({
+    ...inventory,
+    total: claims.length,
+    claims,
+  });
 
-  claims.push(
-    { ...link, archived: false, source: "version:1" },
-    { ...link, archived: false, kind: "menu", source: "current" },
-    { ...link, archived: false, live: true, source: "release:live:1" },
-    { ...link, known: false, source: "release:unknown:1" },
-  );
+  expect(report.exitCode).toBe(0);
+  expect(report.blocking).toHaveLength(0);
+  expect(report.unassigned).toHaveLength(links.length);
 
-  const blocked = inspect();
-
-  expect(blocked.exitCode).toBe(1);
-  expect(blocked.unassigned).toEqual(clear.unassigned);
-  expect(blocked.blocking).toHaveLength(4);
+  for (const row of report.unassigned) {
+    expect(row.reason).toBe("no page on this list has this address");
+  }
 });
 
 test.each([false, true])(
@@ -298,11 +287,11 @@ test.each([false, true])(
       total: withLink.length,
     });
 
-    expect(report.exitCode).toBe(1);
-    expect(report.blocking).toContainEqual(
+    expect(report.exitCode).toBe(live ? 1 : 0);
+    expect(report.unassigned).toContainEqual(
       expect.objectContaining({
         source: "link",
-        reason: "unresolved or conflicting destination",
+        reason: "no page on this list has this address",
       }),
     );
   },
@@ -328,7 +317,7 @@ test.each([false, true])(
     });
 
     expect(report.exitCode).toBe(1);
-    expect(report.blocking).toContainEqual(
+    expect(report.unassigned).toContainEqual(
       expect.objectContaining({ source: "link" }),
     );
     expect(report.unassigned).toContainEqual(
@@ -347,51 +336,6 @@ test.each([false, true])(
     );
   },
 );
-
-test("resolves giving buttons and existing nested screens without accepting unknown destinations", () => {
-  const link = { ...draft, kind: "literal", page: null, path: "/give" };
-  const project = { family: "project", label: "Give", fundId: rival };
-
-  const claims = [
-    draft,
-    { ...link, source: "project", cta: project },
-    {
-      ...link,
-      source: "worker",
-      path: "/give/",
-      cta: { family: "missionary", label: "Give", missionaryId: other },
-    },
-    { ...link, source: "account", path: "/donor-dashboard/history?from=page" },
-    { ...link, source: "password", path: "/forgot-password/reset" },
-  ];
-
-  const report = reconcilePageTree({
-    ...inventory,
-    claims,
-    total: claims.length,
-  });
-
-  expect(report.exitCode).toBe(0);
-  expect(report.totals.screen).toBe(4);
-  expect(JSON.stringify(report)).not.toContain(rival);
-
-  const broken = [
-    { ...link, source: "plain" },
-    { ...link, source: "other label", cta: { ...project, label: "Visit" } },
-    { ...link, source: "no fund", cta: { ...project, fundId: null } },
-    { ...link, source: "unknown", path: "/donor-dashboard/nowhere" },
-    { ...link, source: "missing", path: "/nowhere" },
-  ];
-
-  const blocked = reconcilePageTree({
-    ...inventory,
-    claims: [...claims, ...broken],
-    total: claims.length + broken.length,
-  });
-
-  expect(blocked.exitCode).toBe(1);
-  expect(blocked.blocking).toHaveLength(broken.length);
-});
 
 test("lists a home fragment without a home page and maps it once the home page exists", () => {
   const link = {
@@ -412,7 +356,7 @@ test("lists a home fragment without a home page and maps it once the home page e
   expect(report.unassigned).toEqual([
     expect.objectContaining({
       source: "starter",
-      reason: "visitors get a not-found page because there is no home page",
+      reason: "no page on this list has this address",
     }),
   ]);
 
@@ -429,7 +373,7 @@ test("lists a home fragment without a home page and maps it once the home page e
       claims: [draft, { ...link, path: "/" }],
       total: 2,
     }).exitCode,
-  ).toBe(1);
+  ).toBe(0);
 });
 
 test.each(["/operator", "/old address"])(
