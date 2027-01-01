@@ -645,6 +645,11 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     await expect(label(row(direct, "Our letters"))).toBeVisible();
     await expect(label(row(direct, "Legal"))).toHaveCount(0);
     expect(await storedMenuItems(footer)).toEqual(saved);
+    await expect(
+      row(direct, "Our letters").getByText(`${title} · /letters-${stamp}`, {
+        exact: true,
+      }),
+    ).toBeVisible();
     await button(direct, "Menu history").press("Enter");
     const history = direct.getByRole("dialog", { name: "Menu history" });
     await direct.route(
@@ -661,6 +666,9 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     const comparison = direct.getByRole("dialog", { name: "Compare versions" });
     await expect(comparison.getByRole("alert")).toContainText("list of pages");
     await button(comparison, "Try again").press("Enter");
+    await expect(
+      comparison.getByRole("heading", { name: "Selected version" }),
+    ).toBeFocused();
     await expect(button(comparison, "Try again")).toHaveCount(0);
     await expect(comparison).toContainText(title);
     await expect(comparison).toContainText("Our letters");

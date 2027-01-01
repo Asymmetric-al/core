@@ -1,6 +1,8 @@
 "use client";
 
 import { MENU_NAMES, SITE_DESTINATIONS } from "@asym/lib/cms/public-menu";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
@@ -572,7 +574,10 @@ export function usePageComparison(
     ...comparison,
     menu,
     loading: menu && pages.isLoading ? "Loading page details…" : null,
-    retryPages: pages.isError ? () => runDetached(pages.refetch()) : null,
+    pageError: pages.error,
+    loadingPages: pages.isFetching,
+    keptPages: Boolean(pages.data),
+    retryPages: pages.refetch,
   };
 }
 
@@ -581,18 +586,47 @@ export function ComparisonGuide({
 }: {
   text: ReturnType<typeof usePageComparison>;
 }) {
+  const announce = useStatusAnnouncer();
+
+  const { failureView, retry, retrying, error, failedRetries } = useLoadRetry({
+    error: text.pageError,
+    loading: text.loadingPages,
+    onRetry: async () => {
+      const result = await text.retryPages();
+
+      if (!result.isError) {
+        announce("Page details loaded.");
+      }
+
+      return result;
+    },
+    landing: (from) => from?.querySelector("h3"),
+  });
+
   return (
     <>
-      {text.retryPages ? (
-        <div className="col-span-full flex flex-wrap items-center gap-2">
-          <p role="alert">We couldn’t load the list of pages.</p>
+      {error ? (
+        <div
+          ref={failureView}
+          className="col-span-full flex flex-wrap items-center gap-2"
+        >
+          {retrying ? null : (
+            <p key={failedRetries} role="alert">
+              {text.keptPages
+                ? "The list of pages may be out of date."
+                : "We couldn’t load the list of pages."}
+            </p>
+          )}
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={text.retryPages}
+            onClick={retry}
+            disabled={retrying}
+            focusableWhenDisabled
+            aria-busy={retrying}
           >
-            Try again
+            {retrying ? "Loading page details…" : "Try again"}
           </Button>
         </div>
       ) : null}

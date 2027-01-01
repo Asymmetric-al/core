@@ -433,6 +433,7 @@ describe("The changes a restore would make", () => {
   it("looks up the parent titles when only the address part stays the same", async () => {
     const north = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const south = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    let first = true;
 
     window.fetch = async (input, init) => {
       const url = new URL(
@@ -444,6 +445,12 @@ describe("The changes a restore would make", () => {
         url.pathname.endsWith("/pages") &&
         url.searchParams.get("where[site][equals]") === SITE
       ) {
+        if (first) {
+          first = false;
+
+          return new Response(null, { status: 503 });
+        }
+
         return Response.json({
           docs: [
             { id: north, title: "North" },
@@ -464,6 +471,13 @@ describe("The changes a restore would make", () => {
       { ...page, parentPage: south },
     );
     await pass(100);
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    await pass(200);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Selected version" }),
+    );
     const earlier = columnText("Selected version");
     const current = columnText("Current draft");
 
@@ -1800,8 +1814,12 @@ test.each([
   },
 );
 
-async function compareMenuPages(firstList?: Promise<Response>) {
-  let first = true;
+async function compareMenuPages(
+  firstList?: Promise<Response>,
+  next: Promise<Response>[] = [],
+  unsaved = false,
+) {
+  const answers = firstList ? [firstList, ...next] : next;
   window.fetch = async (input, init) => {
     const url = new URL(
       input instanceof Request ? input.url : input,
@@ -1812,10 +1830,10 @@ async function compareMenuPages(firstList?: Promise<Response>) {
       url.pathname.endsWith("/pages") &&
       url.searchParams.get("where[site][equals]") === SITE
     ) {
-      if (first && firstList) {
-        first = false;
+      const answer = answers.shift();
 
-        return await firstList;
+      if (answer) {
+        return await answer;
       }
 
       return Response.json({
@@ -1874,11 +1892,99 @@ async function compareMenuPages(firstList?: Promise<Response>) {
         })
       : null;
   await openStudioEditor({ collection: "navigation" });
-  fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
-  await pass(100);
-  fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
+
+  if (unsaved) {
+    type("label", "Unsaved menu");
+    await pass(100);
+    act(() =>
+      refuseLoadedSave(loadedSaveKey("navigation", DOC), {
+        ...stale,
+        collection: "navigation",
+      }),
+    );
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+  } else {
+    fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
+  }
+
   await pass(200);
 }
+
+test.each([true, false])(
+  "keeps focus while retrying page details in a menu comparison with unsaved changes %s",
+  async (unsaved) => {
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    await compareMenuPages(first.promise, [second.promise], unsaved);
+    expect(columnText("Current draft")).toContain("Loading page details");
+    first.resolve(new Response(null, { status: 503 }));
+    await pass(150);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("alert").textContent).toContain("list of pages");
+    const button = dialog.getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    await pass(100);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(dialog.queryByRole("alert")).toBeNull();
+    fireEvent.click(button);
+    second.resolve(new Response(null, { status: 503 }));
+    await pass(150);
+    expect(dialog.getByRole("alert").textContent).toContain("list of pages");
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    await pass(1400);
+    expect(columnText("Current draft")).toContain(
+      "Write to us (/team/contact)",
+    );
+    expect(document.activeElement).toBe(
+      dialog.getByRole("heading", {
+        name: unsaved ? "Started from" : "Selected version",
+      }),
+    );
+    expect(
+      document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
+    ).toContain("Page details loaded");
+  },
+);
+
+test("keeps the names and one retry while refreshing cached page details", async () => {
+  const heldList = Promise.withResolvers<Response>();
+  await compareMenuPages(
+    Promise.resolve(
+      Response.json({
+        docs: [{ id: VERSION, title: "Old team", slug: "team" }],
+      }),
+    ),
+    [Promise.resolve(new Response(null, { status: 503 })), heldList.promise],
+  );
+  window.dispatchEvent(new Event("offline"));
+  window.dispatchEvent(new Event("online"));
+  await pass(300);
+  const dialog = within(screen.getByRole("dialog"));
+  expect(columnText("Current draft")).toContain("Old team");
+  expect(dialog.getByRole("alert").textContent).toContain("out of date");
+  const button = dialog.getByRole("button", { name: "Try again" });
+  button.focus();
+  fireEvent.click(button);
+  await pass(100);
+  fireEvent.click(button);
+  await pass(100);
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  expect(columnText("Current draft")).toContain("Old team");
+  const copy = dialog.getByRole("button", { name: "Copy Current draft" });
+  copy.focus();
+  heldList.resolve(
+    Response.json({ docs: [{ id: VERSION, title: "New team", slug: "team" }] }),
+  );
+  await pass(200);
+  expect(document.activeElement).toBe(copy);
+  expect(columnText("Current draft")).toContain("New team");
+});
 
 test("shows loading while menu page destinations are pending", async () => {
   const pending = Promise.withResolvers<Response>();
