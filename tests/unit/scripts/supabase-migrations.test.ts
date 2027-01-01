@@ -652,6 +652,10 @@ if (sql.startsWith("-- migration-target-locale-probe:v1")) {
   console.log(mode === "code-point" ? "c||en_US.utf8|en_US.utf8" : "i|en-US|en_US.UTF-8|en_US.UTF-8");
   process.exit(0);
 }
+if (sql.includes("pg_get_functiondef(p.oid)") && mode === "report") {
+  console.log(JSON.stringify({ schema: "private", name: "test", identity: "private.test()", owner: "postgres", acl: [], definition: "CREATE FUNCTION private.test()" }));
+  process.exit(0);
+}
 if (mode === "query-failure") {
   console.error("Injected census query failure"); process.exit(9);
 }
@@ -764,6 +768,32 @@ describe(suite, () => {
 
     return baseline;
   }
+
+  it.skipIf(process.platform === "win32")(
+    "writes review files only on request and only after all gates pass",
+    () => {
+      const temporary = mkdtempSync(path.join(os.tmpdir(), "routine-replay-"));
+
+      roots.push(temporary);
+
+      const output = path.join(temporary, "routines");
+      const env = { MIGRATION_ROUTINE_REPORT_DIR: output };
+      const failed = runVerifier("invalid-index", undefined, false, env);
+
+      expect(failed.status).toBe(3);
+      expect(existsSync(output)).toBe(false);
+
+      const success = runVerifier("report", undefined, false, env);
+
+      expect(success.status, success.stderr).toBe(0);
+      expect(readdirSync(output)).toHaveLength(1);
+      expect(success.stdout).not.toContain("CREATE FUNCTION private.test()");
+      expect(cleanReplay().stdout).not.toContain(
+        "installed routine definitions",
+      );
+    },
+    VERIFIER_RUN_LIMIT.timeout,
+  );
 
   it.skipIf(process.platform === "win32")(
     "refuses a forward file that can change error handling for later files via a psql meta-command",
