@@ -159,7 +159,11 @@ function blockDescription(node: JsonBodyObject) {
   }
 }
 
-function words(value: JsonBodyValue, identify: Identify): string {
+function words(
+  value: JsonBodyValue,
+  identify: Identify,
+  plain = false,
+): string {
   if (value === null || value === undefined) {
     return "";
   }
@@ -176,12 +180,16 @@ function words(value: JsonBodyValue, identify: Identify): string {
 
   if (isJsonBodyArray(value)) {
     return value
-      .map((item) => words(item, identify))
+      .map((item) => words(item, identify, plain))
       .filter(Boolean)
       .join("\n");
   }
 
   if (value.type === "text" && isString(value.text)) {
+    if (plain) {
+      return value.text;
+    }
+
     const mask = isNumber(value.format) ? value.format : 0;
     const formats = textFormats.filter((_, bit) => (mask & (2 ** bit)) !== 0);
 
@@ -191,11 +199,11 @@ function words(value: JsonBodyValue, identify: Identify): string {
   }
 
   if (value.type === "horizontalrule") {
-    return "Divider";
+    return plain ? "" : "Divider";
   }
 
   if (value.type === "tab") {
-    return "Tab";
+    return plain ? "\t" : "Tab";
   }
 
   if (value.type === "linebreak") {
@@ -211,7 +219,7 @@ function words(value: JsonBodyValue, identify: Identify): string {
 
   if (isJsonBodyArray(value.children)) {
     const content = value.children
-      .map((item) => words(item, identify))
+      .map((item) => words(item, identify, plain))
       .join(value.type === "root" || value.type === "list" ? "\n" : "");
 
     if (value.type === "video") {
@@ -231,7 +239,12 @@ function words(value: JsonBodyValue, identify: Identify): string {
         .join("\n");
     }
 
-    const link = words(value.fields ?? value.url ?? null, identify);
+    const link = words(value.fields ?? value.url ?? null, identify, plain);
+    const text = [content, link].filter(Boolean).join(" ");
+
+    if (plain) {
+      return text;
+    }
 
     const heading =
       value.type === "heading" &&
@@ -253,13 +266,7 @@ function words(value: JsonBodyValue, identify: Identify): string {
         ? `Indent level ${value.indent}`
         : null;
 
-    return [
-      heading,
-      blockDescription(value),
-      indent,
-      alignment,
-      [content, link].filter(Boolean).join(" "),
-    ]
+    return [heading, blockDescription(value), indent, alignment, text]
       .filter(Boolean)
       .join(" · ");
   }
@@ -281,7 +288,7 @@ function words(value: JsonBodyValue, identify: Identify): string {
         return setting("Open in a new tab", field);
       }
 
-      return words(field, identify);
+      return words(field, identify, plain);
     })
     .filter(Boolean)
     .join("\n");
@@ -344,6 +351,7 @@ function comparisonText(
   input: PageInput,
   identify: Identify,
   parent: ComparisonParent | undefined,
+  plain = false,
 ) {
   const parsed = pageText.safeParse(input);
 
@@ -363,7 +371,9 @@ function comparisonText(
 
     const heading = `Section ${index + 1} · ${type ?? "Unrecognized section"}`;
 
-    return [heading, words(section, identify)].filter(Boolean).join("\n");
+    return [heading, words(section, identify, plain)]
+      .filter(Boolean)
+      .join("\n");
   });
 
   return [
@@ -381,7 +391,7 @@ function comparisonText(
         "Use body text when there are no sections",
         page.legacyContentFallback,
       ),
-    words(page.content, identify),
+    words(page.content, identify, plain),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -407,6 +417,11 @@ export function comparePages(
 
   return {
     original,
+    copy: {
+      original: () => comparisonText(base, identify, before, true),
+      current: () => comparisonText(current, identify, now, true),
+      local: () => comparisonText(unsaved, identify, pending, true),
+    },
     current: remote,
     local,
     hasReferences: references.size > 0,
@@ -513,6 +528,11 @@ function compareMenus(
 
   return {
     original,
+    copy: {
+      original: () => original,
+      current: () => remote,
+      local: () => local,
+    },
     local,
     current: remote,
     hasReferences: references.size > 0,
@@ -561,17 +581,19 @@ function selectCopy(text: HTMLTextAreaElement | null) {
 export function PageColumn({
   heading,
   text,
+  copyText,
   loading = false,
 }: {
   heading: string;
   text: string | null;
+  copyText: () => string | null;
   loading?: boolean;
 }) {
   const [feedback, setFeedback] = useState<"copied" | "manual" | null>(null);
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text ?? "");
+      await navigator.clipboard.writeText(copyText() ?? "");
       setFeedback("copied");
     } catch {
       setFeedback("manual");
@@ -607,7 +629,7 @@ export function PageColumn({
               readOnly
               ref={selectCopy}
               aria-label={heading}
-              value={text}
+              value={copyText() ?? ""}
             />
           ) : (
             <p className="select-text text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">

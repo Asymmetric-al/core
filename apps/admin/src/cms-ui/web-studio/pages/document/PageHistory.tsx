@@ -463,8 +463,16 @@ function History({
         <SavedEntry item={chosen} />
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           {text.hasReferences ? <ReferenceGuide /> : null}
-          <PageColumn heading="Selected version" text={text.original} />
-          <PageColumn heading="Current draft" text={text.current} />
+          <PageColumn
+            heading="Selected version"
+            text={text.original}
+            copyText={text.copy.original}
+          />
+          <PageColumn
+            heading="Current draft"
+            text={text.current}
+            copyText={text.copy.current}
+          />
         </div>
         {chosen.current ? null : (
           <RestoreDraft

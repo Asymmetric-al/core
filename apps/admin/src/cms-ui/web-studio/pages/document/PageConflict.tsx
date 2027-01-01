@@ -81,13 +81,22 @@ function ConflictColumns({ id, collection }: Draft) {
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-3">
       {text.hasReferences ? <ReferenceGuide /> : null}
-      <PageColumn heading="Started from" text={text.original} />
+      <PageColumn
+        heading="Started from"
+        text={text.original}
+        copyText={text.copy.original}
+      />
       <PageColumn
         heading="Current draft"
         loading={current.isPending}
         text={text.current}
+        copyText={text.copy.current}
       />
-      <PageColumn heading="Your unsaved work" text={text.local} />
+      <PageColumn
+        heading="Your unsaved work"
+        text={text.local}
+        copyText={text.copy.local}
+      />
     </div>
   );
 }

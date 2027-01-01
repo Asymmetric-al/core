@@ -584,6 +584,47 @@ describe("The changes a restore would make", () => {
     expect(now).toContain("Use body text when there are no sections — No");
   });
 
+  it("copies partly formatted words without inserting display markers", async () => {
+    const content = {
+      root: {
+        type: "root",
+        children: [
+          {
+            type: "heading",
+            tag: "h2",
+            children: [{ type: "text", text: "Welcome" }],
+          },
+          {
+            type: "paragraph",
+            indent: 1,
+            children: [
+              { type: "text", text: "hel" },
+              { type: "text", text: "lo", format: 1 },
+            ],
+          },
+          {
+            type: "quote",
+            children: [{ type: "text", text: "[Bold: literal]" }],
+          },
+        ],
+      },
+    };
+
+    await compare(OPENED, { content });
+    expect(columnText("Selected version")).toContain("hel[Bold: lo]");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy Selected version" }),
+    );
+    await pass(50);
+    const copy = screen.getByRole("textbox", { name: "Selected version" });
+
+    if (!(copy instanceof HTMLTextAreaElement)) {
+      throw new TypeError("Expected copyable text");
+    }
+
+    expect(copy.value).toBe("Earlier\n\nWelcome\nhello\n[Bold: literal]");
+  });
+
   it("offers the entire comparison text for keyboard copying when clipboard access fails", async () => {
     await compare(OPENED, { layout: [{ blockType: "form", form: VERSION }] });
     fireEvent.click(
@@ -1267,6 +1308,8 @@ test("shows where formatting ends inside a sentence", () => {
     rich("Give today", ""),
   );
 
+  const conflict = comparePages(null, null, rich("Give", " today"));
+  expect(conflict.copy.local()).toBe("Give today");
   expect(comparison.original).toBe("[Bold: Give] today");
   expect(comparison.current).toBe("[Bold: Give today]");
 });
