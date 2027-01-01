@@ -4,12 +4,7 @@ import {
   EDITOR_LEFT_HEADER,
   readEditorCall,
 } from "./editor-calls";
-import {
-  hasEditorLeftSince,
-  lockEditorDeparture,
-  readEditorGeneration,
-  transferEditorLease,
-} from "./ports/service-port";
+import { hasEditorLeftSince, lockEditorDeparture } from "./ports/service-port";
 import { idOf } from "./tenancy/reference-id";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
@@ -18,8 +13,6 @@ import type { EditedDocument } from "./ports/service-port";
 import type {
   Access,
   Collection,
-  CollectionAfterReadHook,
-  CollectionBeforeChangeHook,
   CollectionBeforeOperationHook,
   CollectionSlug,
   PayloadRequest,
@@ -27,63 +20,9 @@ import type {
   Where,
 } from "payload";
 
-/**
- * Document locks inside one organization (AL-2675, WP2b slice C; council C3
- * and round 2 CR2).
- *
- * Payload's lock is the only thing that stops two editors overwriting each
- * other: a REST save passes `overrideLock: false`, and a live lock held by
- * someone else refuses it (`payload/dist/utilities/checkDocumentLockStatus.js`,
- * which reads the lock table directly). Collections that autosave never run
- * the stale-data check, and navigation and missionary profiles keep no
- * versions, so without locks the last writer would win silently.
- *
- * In Payload 4.0.0-beta.9 two paths let a staff member of one organization
- * lock another organization's document, and C3 closed both:
- *
- * - the `form-state` server function checks only admin access, then, asked
- *   for a document's lock status, reads the live lock as the person and
- *   writes one with `req.payload.db.create` for any document id
- *   (`@payloadcms/ui/dist/utilities/handleFormStateLocking.js`);
- * - the lock collection grants create, read, update and delete to every
- *   signed-in user (`payload/dist/locked-documents/config.js`), over REST and
- *   GraphQL alike.
- *
- * Round 2 keeps them closed and gives locks back inside the organization:
- *
- * - Web Studio's `form-state` asks for lock status only for a document the
- *   person can read, under their own access, in the organization they
- *   selected (`withOrganizationLocks`);
- * - the lock collection admits no create (Payload writes its locks through
- *   `req.payload.db`), and reads, takes over or releases only lock rows whose
- *   document the person can read in that organization
- *   (`lockAccessInOrganization`). A take-over hands the lock to the person
- *   taking over and never moves it to another document (`lockHeldByCaller`).
- *
- * Every read of a lock goes through that access: Payload's edit view and
- * take-over (REST), `getIsLocked`, `form-state`'s own read and the lock
- * status of a list (`find` with `includeLockStatus`) all read with
- * `overrideAccess: false`. "The organization" is the selected tenant
- * itself, not only what read access admits, so even a super administrator,
- * whom read access lets see every tenant, locks only in the one selected.
- * A `principal-links` row carries no organization at all, so a lock is
- * placed by its document, never by its holder.
- */
 export const LOCKED_DOCUMENTS_SLUG = "payload-locked-documents";
 
 type Id = number | string;
-
-type Relation =
-  | { relationTo?: string; value?: JsonBodyValue }
-  | null
-  | undefined;
-
-type LockedDocumentData = {
-  id: Id;
-  document?: Relation;
-  globalSlug?: string;
-  user?: { relationTo: string; value: Id };
-};
 
 function documentKey({ id }: { readonly id: Id }): string {
   return String(id);
@@ -340,83 +279,7 @@ async function releaseOwnLock(
   });
 }
 
-/** No lock is created through the API: Payload writes its locks itself. */
-export const noLockCreate: Access = () => false;
-
-/**
- * A lock written through the API (Payload's take-over) is held by the person
- * writing it, and stays on its own document: the body can neither hand it to
- * someone else nor move it to another document.
- */
-export const lockHeldByCaller: CollectionBeforeChangeHook<
-  LockedDocumentData
-> = ({ data, operation, req }) => {
-  if (!req.user) {
-    return data;
-  }
-
-  const next: Partial<LockedDocumentData> = {
-    ...data,
-    user: { relationTo: req.user.collection, value: req.user.id },
-  };
-
-  if (operation === "update") {
-    // Payload keeps the stored value of a field the update leaves out.
-    delete next.document;
-    delete next.globalSlug;
-  }
-
-  return next;
-};
-
-function lockedDraft(doc: LockedDocumentData) {
-  const collection = doc.document?.relationTo;
-  const id = idOf(doc.document?.value);
-
-  if (!id || (collection !== "pages" && collection !== "navigation")) {
-    return null;
-  }
-
-  return { collection, id } as const;
-}
-
-const checkpointTransfer: CollectionBeforeChangeHook<
-  LockedDocumentData
-> = async ({ data, operation, originalDoc, req }) => {
-  if (operation === "update" && originalDoc && req.user) {
-    const document = lockedDraft(originalDoc);
-
-    if (document) {
-      req.context.studioTransfer = await transferEditorLease(
-        req,
-        document,
-        String(originalDoc.id),
-        String(originalDoc.user?.value),
-      );
-    }
-  }
-
-  return data;
-};
-
-const lockGeneration: CollectionAfterReadHook<LockedDocumentData> = async ({
-  doc,
-  req,
-}) => {
-  const document = lockedDraft(doc);
-
-  if (!document || req.payloadAPI !== "REST" || !req.user) {
-    return doc;
-  }
-
-  const transfer = req.context.studioTransfer;
-
-  const lease = isNumber(transfer)
-    ? { editorGeneration: transfer, anotherTab: false }
-    : await readEditorGeneration(req, document, String(doc.id));
-
-  return { ...doc, ...lease };
-};
+const noLockWrite: Access = () => false;
 
 type FormStateLockArgs = {
   req?: PayloadRequest;
@@ -489,19 +352,13 @@ export function keepDocumentLocksInOrganization(
 
   locks.access = {
     ...locks.access,
-    create: noLockCreate,
+    create: noLockWrite,
     read: lockAccessInOrganization,
-    update: lockAccessInOrganization,
+    update: noLockWrite,
     delete: ownLockInOrganization,
   };
   locks.hooks = {
     ...locks.hooks,
-    beforeChange: [
-      ...(locks.hooks?.beforeChange ?? []),
-      checkpointTransfer,
-      lockHeldByCaller,
-    ],
-    afterRead: [...(locks.hooks?.afterRead ?? []), lockGeneration],
     beforeOperation: [
       ...(locks.hooks?.beforeOperation ?? []),
       hideFromOpeningEditor,

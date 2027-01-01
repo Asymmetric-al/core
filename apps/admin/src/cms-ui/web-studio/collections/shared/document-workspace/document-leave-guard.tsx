@@ -159,34 +159,6 @@ export function DocumentLeaveGuard({
   );
 
   useEffect(() => {
-    if (!shouldAsk || topModalSlug(modalState) !== "document-take-over") {
-      return () => undefined;
-    }
-
-    const confirmExit = (event: MouseEvent) => {
-      const action =
-        event.target instanceof Element
-          ? event.target.closest<HTMLButtonElement>(
-              "#document-take-over-confirm",
-            )
-          : null;
-
-      if (action) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        askBeforeLeaving(() => {
-          window.removeEventListener("click", confirmExit, true);
-          action.click();
-        });
-      }
-    };
-
-    window.addEventListener("click", confirmExit, true);
-
-    return () => window.removeEventListener("click", confirmExit, true);
-  }, [askBeforeLeaving, modalState, shouldAsk]);
-
-  useEffect(() => {
     if (!isTopDrawer) {
       return () => undefined;
     }

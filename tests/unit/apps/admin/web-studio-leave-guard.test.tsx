@@ -253,20 +253,21 @@ describe("FR-88: leaving a page with unsaved text", () => {
   });
 });
 
-test("raises no prompt for the one reload the stale notice begins, and asks again after it, because Reload is itself the choice to leave", async () => {
+test("asks before the Reload of the stale notice, because the typed words would be gone", async () => {
   await openStudioEditor();
   network.answers.push(stale);
   type("title", "One");
   await pass(3000);
-  expect(asksBeforeUnload()).toBe(true);
 
-  const prompts: boolean[] = [];
+  let asks = false;
+
   act(() => {
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-    prompts.push(asksBeforeUnload(), asksBeforeUnload());
+    asks = asksBeforeUnload();
   });
 
-  expect(prompts).toEqual([false, true]);
+  expect(asks).toBe(true);
+  expect(field("title").value).toBe("One");
 });
 
 test("keeps the answer of a good save out of the question", async () => {

@@ -21,7 +21,6 @@ import {
   RouterAdapterContext,
   useDocumentDrawer,
   useDocumentDrawerContext,
-  useDocumentInfo,
   useForm,
   useFormModified,
   useServerFunctions,
@@ -38,6 +37,7 @@ import {
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
 import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
 import { CreateRetryEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/CreateRetryEditView";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
@@ -355,11 +355,13 @@ function studioNetwork() {
       const headers = new Headers(init?.headers ?? request?.headers);
 
       const { editing } = formStateServer;
-      const isLock = pathname.includes(LOCKS_PATH);
+
+      const isAboutEditing =
+        pathname.includes(LOCKS_PATH) || pathname.endsWith(EDITING_PATH);
 
       if (
         /\/api\/(forms|pages|navigation)(\/|$)/.test(pathname) ||
-        (editing && (isLock || /\/api\/media(\/|$)/.test(pathname)))
+        (editing && (isAboutEditing || /\/api\/media(\/|$)/.test(pathname)))
       ) {
         const save: Save = {
           ...(await readBody(
@@ -376,7 +378,8 @@ function studioNetwork() {
 
         if (
           method === "GET" ||
-          (editing && (isLock || headers.has("x-payload-http-method-override")))
+          (editing &&
+            (isAboutEditing || headers.has("x-payload-http-method-override")))
         ) {
           return (await editing?.answer(save)) ?? Response.json({ docs: [] });
         }
@@ -465,7 +468,7 @@ export async function closeStudio() {
   formStateServer.load = undefined;
   router.refresh.mockReset();
   refusedFields.clear();
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(10_000);
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -587,7 +590,6 @@ const openForm: OpenForm = { current: null };
 export const modifiedSeen: boolean[] = [];
 
 function FormReader() {
-  const { currentEditor } = useDocumentInfo();
   const form = useForm();
   const modified = useFormModified();
   const { onDuplicate } = useDocumentDrawerContext();
@@ -601,7 +603,7 @@ function FormReader() {
     modifiedSeen.push(modified);
   }, [modified]);
 
-  return <span hidden data-holder={currentEditor?.id} />;
+  return null;
 }
 
 export function payloadForm(): PayloadForm {
@@ -640,6 +642,8 @@ type PageData = {
 type EditorOptions = {
   id?: string;
   autosaved?: boolean;
+  beside?: EditorOptions;
+  canSave?: boolean;
   collection?: EditedCollection;
   dataId?: string;
   fields?: FormState;
@@ -647,9 +651,6 @@ type EditorOptions = {
   isTakenOut?: boolean;
   isNew?: boolean;
   isPublished?: boolean;
-  lockedBy?: string;
-  lockedAt?: number;
-  locking?: boolean;
   pageData?: PageData;
   payloadOnly?: boolean;
   search?: string;
@@ -719,14 +720,13 @@ const namesNoEditor = Object.fromEntries([["currentEditor", undefined]]);
 
 function Editor({
   autosaved = false,
+  canSave = true,
   collection = "pages",
   fields,
   id = DOC,
   dataId = id,
   isNew = false,
   isPublished = false,
-  lockedBy,
-  lockedAt = 0,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
@@ -734,7 +734,6 @@ function Editor({
   versionView,
 }: EditorOptions) {
   const StudioEditView = EDIT_VIEWS[collection];
-  const isHeldElsewhere = lockedBy !== undefined && lockedBy !== PERSON;
 
   const { document, initialState } = useMemo(() => {
     const values = Object.fromEntries(
@@ -800,21 +799,17 @@ function Editor({
         <DocumentInfoProvider
           id={isNew ? undefined : id}
           collectionSlug={collection}
-          currentEditor={
-            isHeldElsewhere
-              ? { ...studioUser(), id: lockedBy, email: "river@example.org" }
-              : studioUser()
-          }
-          {...(formStateServer.editing && !isHeldElsewhere && namesNoEditor)}
+          currentEditor={studioUser()}
+          {...(formStateServer.editing && namesNoEditor)}
           docPermissions={ALL_ALLOWED}
           hasPublishedDoc={isPublished}
           hasPublishPermission
-          hasSavePermission
+          hasSavePermission={canSave}
           {...(isNew ? payloadCreateProps : { initialData: document })}
           initialState={initialState}
           isEditing={!isNew}
-          isLocked={isHeldElsewhere}
-          lastUpdateTime={lockedAt}
+          isLocked={false}
+          lastUpdateTime={0}
           mostRecentVersionIsAutosaved={autosaved}
           redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
           unpublishedVersionCount={0}
@@ -960,14 +955,20 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   });
 
   const studio = ({
+    beside,
     isLeft = false,
     isTakenOut = false,
     ...shown
   }: EditorOptions) => {
-    const editor = isTakenOut ? null : (
-      <Activity mode={isLeft ? "hidden" : "visible"}>
-        <Editor {...shown} />
-      </Activity>
+    const editor = (
+      <>
+        {isTakenOut ? null : (
+          <Activity mode={isLeft ? "hidden" : "visible"}>
+            <Editor {...shown} />
+          </Activity>
+        )}
+        {beside ? <Editor {...beside} /> : null}
+      </>
     );
 
     return (
@@ -976,7 +977,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
           data={{
             clientConfig:
               formStateServer.config ??
-              (shown.locking ? clientConfig : unlockedClient),
+              (formStateServer.editing ? clientConfig : unlockedClient),
             dateFNSKey: "en-US",
             dir: "ltr",
             fallbackLang: "en",
@@ -1052,11 +1053,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
       await show({ isLeft: true });
       await show({ isTakenOut: true });
     },
-    pageDataArrives: (
-      pageData: PageData,
-      lock?: Pick<EditorOptions, "lockedBy" | "lockedAt">,
-    ) => show({ pageData, ...lock }),
-    unlock: () => show({ lockedBy: undefined }),
+    pageDataArrives: (pageData: PageData) => show({ pageData }),
     returnTo: (pageData = shown.pageData) =>
       show({ isLeft: false, isTakenOut: false, pageData }),
   };

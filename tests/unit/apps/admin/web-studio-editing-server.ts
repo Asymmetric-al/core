@@ -1,4 +1,6 @@
 import {
+  EDITING_PATH,
+  editingAnswer,
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
   LOCK_GENERATION_HEADER,
@@ -10,6 +12,7 @@ import {
 } from "../../../../apps/admin/src/cms/stale-document";
 
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+import type { Editing } from "../../../../apps/admin/src/cms/editor-calls";
 
 export type EditedCollection = "forms" | "media" | "navigation" | "pages";
 
@@ -38,7 +41,7 @@ type LockRow = {
 };
 
 type Lease = {
-  readonly actor: string;
+  readonly actor: Person;
   readonly generation: number;
   readonly lock: string;
   readonly session: string;
@@ -58,6 +61,12 @@ export const LOCKS_PATH = "/payload-locked-documents";
 
 const LOCK_MS = 300_000;
 const THIS_TAB = "this-tab";
+
+const shownBefore = editingAnswer.pick({
+  generation: true,
+  holder: true,
+  savedAt: true,
+});
 
 const keyOf = (collection: string, id: string) => `${collection}/${id}`;
 
@@ -142,7 +151,7 @@ export function startEditingServer(me: Person) {
 
       if (!lease) {
         leases.set(key, {
-          actor: person.id,
+          actor: person,
           generation: 0,
           lock: own.id,
           session,
@@ -177,14 +186,14 @@ export function startEditingServer(me: Person) {
     const lease = liveLease(key);
 
     const isMine =
-      lease?.actor === person.id &&
+      lease?.actor.id === person.id &&
       lease.session === session &&
       (lease.generation === 0 || generation === String(lease.generation));
 
     const moved = lease && !isMine;
 
     if (moved && (collection === "navigation" || !stale)) {
-      return lease.actor === person.id
+      return lease.actor.id === person.id
         ? refused(409, "APIError", { ...details, code: EDITING_MOVED_CODE })
         : refused(423, "Locked");
     }
@@ -228,69 +237,75 @@ export function startEditingServer(me: Person) {
     });
   }
 
-  const shownRow = (row: LockRow, { person, session }: Session) => {
-    const lease = leases.get(row.key);
-    const own = lease?.lock === row.id ? lease : undefined;
-    const [relationTo, value] = row.key.split("/");
+  function editingNow(key: string, { person, session }: Session): Editing {
+    const lease = liveLease(key);
+    const row = activeRow(key);
 
-    return {
-      id: row.id,
-      document: { relationTo, value },
-      updatedAt: instant(row.updatedAt),
-      user: { relationTo: "users", value: row.holder.id },
-      ...(keepsSessions(row.key) && {
-        anotherTab: Boolean(
-          own &&
-          own.until > now() &&
-          own.actor === person.id &&
-          own.session !== session,
-        ),
-        editorGeneration: own?.generation ?? 0,
-      }),
-    };
-  };
+    const editors = [
+      ...(lease ? [{ at: lease.until - LOCK_MS, person: lease.actor }] : []),
+      ...(row ? [{ at: row.updatedAt, person: row.holder }] : []),
+    ];
 
-  function transfer(
-    row: LockRow | undefined,
-    by: Session,
-    { generation, loadedAt }: Pick<SaveRequest, "generation" | "loadedAt">,
-  ): Response {
-    if (!row) {
-      return refused(404, "NotFound");
+    const other = editors.find((editor) => editor.person.id !== person.id);
+    const shown = other ?? editors[0];
+    let state: Editing["state"] = "nobody";
+
+    if (other) {
+      state = "another";
+    } else if (shown) {
+      state = lease && lease.session !== session ? "another_tab" : "mine";
     }
 
-    const lease = leases.get(row.key);
-    const current = lease?.lock === row.id ? lease : undefined;
+    return {
+      state,
+      holder: shown?.person.id ?? null,
+      email: shown?.person.email ?? null,
+      generation: leases.get(key)?.generation ?? 0,
+      lastActivity: shown ? instant(shown.at) : null,
+      savedAt: instant(document(key).savedAt),
+    };
+  }
 
-    if (keepsSessions(row.key)) {
-      if (
-        activeRow(row.key)?.id !== row.id ||
-        loadedAt !== instant(document(row.key).savedAt) ||
-        generation !== String(current?.generation ?? 0) ||
-        (current?.actor === by.person.id && current.session === by.session)
-      ) {
-        return refused(409, "APIError");
-      }
+  function takeOver(
+    key: string,
+    by: Session,
+    shown: Pick<Editing, "generation" | "holder" | "savedAt">,
+  ): Response {
+    const before = editingNow(key, by);
 
-      leases.set(row.key, {
-        actor: by.person.id,
-        generation: (lease?.generation ?? 0) + 1,
-        lock: row.id,
+    if (
+      before.state === "mine" ||
+      before.state === "nobody" ||
+      before.holder !== shown.holder ||
+      before.generation !== shown.generation ||
+      before.savedAt !== shown.savedAt
+    ) {
+      return refused(409, "APIError");
+    }
+
+    for (const row of rowsOf(key)) {
+      rows.delete(row.id);
+    }
+
+    const { id } = addRow(key, by.person, now());
+
+    if (keepsSessions(key)) {
+      leases.set(key, {
+        actor: by.person,
+        generation: before.generation + 1,
+        lock: id,
         session: by.session,
         until: now() + LOCK_MS,
       });
     }
 
-    const taken = { ...row, holder: by.person, updatedAt: now() };
-    rows.set(row.id, taken);
-
-    return Response.json({ doc: shownRow(taken, by), message: "Updated." });
+    return Response.json(editingNow(key, by));
   }
 
   function release(key: string, { person, session }: Session) {
     const lease = liveLease(key);
 
-    if (lease?.actor === person.id) {
+    if (lease?.actor.id === person.id) {
       if (lease.session !== session) {
         return;
       }
@@ -310,38 +325,43 @@ export function startEditingServer(me: Person) {
     session: headers.has(EDITOR_CALL_HEADER) ? THIS_TAB : "no-tab",
   });
 
-  function serveLocks({ headers, method, url }: EditorRequest): Response {
+  function serveRelease({ headers, method, url }: EditorRequest): Response {
     const address = new URL(url, "http://localhost");
-    const by = calledFrom(headers);
-    const lock = address.pathname.split(`${LOCKS_PATH}/`)[1];
-
-    if (method === "PATCH" && lock) {
-      return transfer(rows.get(lock), by, {
-        generation: headers.get(LOCK_GENERATION_HEADER),
-        loadedAt: headers.get(WEB_STUDIO_LOADED_AT_HEADER),
-      });
-    }
-
     const collection = askedFor(address, "document.relationTo");
     const id = askedFor(address, "document.value");
 
-    if (lock || !collection || !id) {
+    if (method !== "DELETE" || !collection || !id) {
       return refused(404, "NotFound");
     }
 
-    const key = keyOf(collection, id);
-
-    if (method === "DELETE") {
-      if (headers.has(EDITOR_LEFT_HEADER)) {
-        release(key, { person: me, session: THIS_TAB });
-      }
-
-      return Response.json({ docs: [], errors: [] });
+    if (headers.has(EDITOR_LEFT_HEADER)) {
+      release(keyOf(collection, id), { person: me, session: THIS_TAB });
     }
 
-    const docs = rowsOf(key).map((row) => shownRow(row, by));
+    return Response.json({ docs: [], errors: [] });
+  }
 
-    return Response.json({ docs, totalDocs: docs.length });
+  function serveEditing({
+    body,
+    headers,
+    method,
+    url,
+  }: EditorRequest): Response {
+    const asked = new URL(url, "http://localhost").searchParams;
+    const by = calledFrom(headers);
+
+    return method === "POST"
+      ? takeOver(
+          keyOf(String(body.collection), String(body.id)),
+          by,
+          shownBefore.parse(body),
+        )
+      : Response.json(
+          editingNow(
+            keyOf(asked.get("collection") ?? "", asked.get("id") ?? ""),
+            by,
+          ),
+        );
   }
 
   function serveDocument(request: EditorRequest): Response | null {
@@ -372,9 +392,15 @@ export function startEditingServer(me: Person) {
   }
 
   async function answer(request: EditorRequest): Promise<Response | null> {
-    const isLock = request.url.includes(LOCKS_PATH);
+    const serve = () => {
+      if (request.url.includes(LOCKS_PATH)) {
+        return serveRelease(request);
+      }
 
-    const serve = () => (isLock ? serveLocks(request) : serveDocument(request));
+      return request.url.includes(EDITING_PATH)
+        ? serveEditing(request)
+        : serveDocument(request);
+    };
 
     requests.push(request);
 
@@ -410,18 +436,7 @@ export function startEditingServer(me: Person) {
           values,
         });
       },
-      takesOver: () => {
-        const row = activeRow(key);
-
-        return transfer(row, by, {
-          generation: String(
-            row && leases.get(key)?.lock === row.id
-              ? leases.get(key)?.generation
-              : 0,
-          ),
-          loadedAt: instant(document(key).savedAt),
-        });
-      },
+      takesOver: () => takeOver(key, by, editingNow(key, by)),
       types: () => {
         checkForm(key, by);
       },

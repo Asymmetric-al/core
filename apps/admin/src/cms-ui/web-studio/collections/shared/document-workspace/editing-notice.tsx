@@ -1,0 +1,358 @@
+"use client";
+
+import { reloadDocument } from "@asym/database/document-reload";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { focusIsLost, focusOn, useFocusHandoff } from "@asym/ui/hooks";
+import {
+  useDocumentDrawerContext,
+  useDocumentInfo,
+  useForm,
+  useFormModified,
+  useRouter,
+} from "@payloadcms/ui";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { runDetached } from "../../../../../../lib/detached";
+import {
+  DOCUMENT_NAMES,
+  isSavedLater,
+} from "../../../../../cms/stale-document";
+import { PageConflict } from "../../../pages/document/PageConflict";
+import { ViewerDate } from "../../../shell/viewer-date";
+import {
+  EDITING_TIME_LIMIT_MS,
+  lookAtEditing,
+  takeOverEditing,
+} from "../../../shell/web-studio-editing";
+import {
+  afterPendingSave,
+  hasTaken,
+  isElsewhere,
+  loadedSaveKey,
+  readLoadedSave,
+  resumeEditing,
+} from "../../../shell/web-studio-loaded-save";
+import { runWithin } from "../../../shell/web-studio-save-request";
+import { useEditingLook } from "./use-editing-look";
+
+import type { Editing } from "../../../../../cms/editor-calls";
+import type { EditedDocument } from "../../../shell/web-studio-editing";
+import type { LoadedSave } from "../../../shell/web-studio-loaded-save";
+import type { DocumentText } from "./document-page-data";
+import type { RefObject } from "react";
+
+type Attempt = {
+  readonly busy: string | null;
+  readonly editing: Editing | null;
+  readonly problem: string;
+};
+
+const MOST_TRIES = 3;
+const LOST = "We couldn’t confirm the change. Try again.";
+const FIRST_FIELD = 'input:is([name="title"], [name="label"], [name="alt"])';
+const TIME = { hour: "numeric", minute: "2-digit" } as const;
+
+const isSameEditor = (first: Editing | null, second: Editing | null) =>
+  first?.state === second?.state && first?.holder === second?.holder;
+
+function whoEdits(editing: Editing | null, name: string) {
+  if (!editing || editing.state === "another") {
+    return `${editing?.email ?? "Someone else"} is editing this ${name}.`;
+  }
+
+  return editing.state === "another_tab"
+    ? `You’re editing this ${name} in another tab.`
+    : `Nobody else is editing this ${name} now.`;
+}
+
+function whatHappens(editing: Editing | null, canTakeOver: boolean) {
+  if (editing && !isElsewhere(editing)) {
+    return [];
+  }
+
+  if (editing?.state === "another_tab") {
+    return canTakeOver
+      ? ["If you take over, that tab can no longer save."]
+      : [];
+  }
+
+  return [
+    "You can read it here.",
+    ...(canTakeOver ? ["If you take over, they can no longer save."] : []),
+  ];
+}
+
+function whatIsUnsaved(hasWords: boolean, mustReload: boolean) {
+  if (mustReload) {
+    return hasWords
+      ? [
+          "A newer version was saved. Compare or copy your changes, then reload.",
+        ]
+      : ["A newer version was saved. Reload to edit it."];
+  }
+
+  return hasWords
+    ? ["Your unsaved changes are still here, in this tab only."]
+    : [];
+}
+
+export function EditingNotice({
+  edited,
+  loaded,
+  place,
+  savesByItself,
+  textRef,
+}: {
+  edited: EditedDocument;
+  loaded: LoadedSave | null;
+  place: HTMLElement | null;
+  savesByItself: boolean;
+  textRef: RefObject<DocumentText>;
+}) {
+  const { formRef, submit } = useForm();
+  const hasWords = useFormModified();
+  const { hasSavePermission, setDocumentIsLocked } = useDocumentInfo();
+  const isInDrawer = Boolean(useDocumentDrawerContext().drawerSlug);
+  const router = useRouter();
+  const announce = useStatusAnnouncer();
+  const textId = useId();
+  const notice = useRef<HTMLDivElement>(null);
+  const hasKeyboard = useRef(false);
+  const said = useRef("");
+  const leaving = useRef<AbortController>(null);
+
+  const [attempt, setAttempt] = useState<Attempt>({
+    busy: null,
+    editing: null,
+    problem: "",
+  });
+
+  const isTaking = attempt.busy !== null;
+  const hasFailed = useEditingLook({ edited, isTaking, loaded, savesByItself });
+
+  const name = DOCUMENT_NAMES[edited.collection];
+  const key = loadedSaveKey(edited.collection, edited.id);
+  const isHeld = loaded?.isHeld ?? false;
+  const editing = loaded?.editing ?? null;
+  const isSettled = editing !== null || hasFailed;
+  const isFree = editing !== null && !isElsewhere(editing);
+
+  const mustReload =
+    (hasWords || isInDrawer) &&
+    isSavedLater(editing?.savedAt, loaded?.loadedAt);
+
+  const canTakeOver = Boolean(hasSavePermission) && !mustReload;
+  const who = whoEdits(editing, name);
+
+  const more = [
+    ...(editing === null && hasFailed
+      ? ["We’ll check who it is again in 30 seconds."]
+      : []),
+    ...whatHappens(editing, canTakeOver),
+    ...whatIsUnsaved(hasWords, mustReload),
+  ].join(" ");
+
+  const text = `${who} ${more}`.trim();
+
+  const frame = useFocusHandoff(
+    () =>
+      !isTaking &&
+      focusOn(formRef.current?.querySelector<HTMLElement>(FIRST_FIELD)),
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    leaving.current = controller;
+
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const follow = ({ target }: FocusEvent) => {
+      hasKeyboard.current =
+        target instanceof Node &&
+        [formRef.current, notice.current].some((part) =>
+          part?.contains(target),
+        );
+    };
+
+    document.addEventListener("focusin", follow);
+
+    return () => document.removeEventListener("focusin", follow);
+  }, [formRef]);
+
+  useEffect(() => {
+    if (!isHeld) {
+      said.current = "";
+
+      return;
+    }
+
+    if (!isSettled || isTaking || said.current === text) {
+      return;
+    }
+
+    said.current = text;
+
+    if (
+      hasKeyboard.current &&
+      (focusIsLost() || formRef.current?.contains(document.activeElement))
+    ) {
+      focusOn(notice.current);
+    } else {
+      announce(text);
+    }
+  }, [announce, formRef, isHeld, isSettled, isTaking, text]);
+
+  if (!isHeld || !place) {
+    return null;
+  }
+
+  async function transfer(signal: AbortSignal): Promise<string> {
+    let problem = LOST;
+
+    for (let tries = 0; tries < MOST_TRIES; tries += 1) {
+      const now = await lookAtEditing(edited, signal);
+      const loadedAt = readLoadedSave(key)?.loadedAt;
+
+      if (!now) {
+        return LOST;
+      }
+
+      if (
+        (isSavedLater(now.savedAt, loadedAt) &&
+          (textRef.current.isModified || isInDrawer)) ||
+        (editing && isElsewhere(now) && !isSameEditor(now, editing))
+      ) {
+        return "";
+      }
+
+      let mine: Editing | "changed" | null = now;
+
+      if (isElsewhere(now)) {
+        setDocumentIsLocked?.(true);
+        mine = await takeOverEditing(edited, now, signal);
+      }
+
+      if (mine && mine !== "changed") {
+        if (isSavedLater(mine.savedAt, loadedAt)) {
+          router.refresh();
+
+          if (!(await hasTaken(key, mine.savedAt, signal))) {
+            return LOST;
+          }
+        }
+
+        resumeEditing(key, mine);
+
+        return "";
+      }
+
+      problem = mine
+        ? `${now.email ?? "Someone else"} is saving right now. Try again in a moment.`
+        : LOST;
+    }
+
+    return problem;
+  }
+
+  async function takeOver() {
+    const signal = leaving.current?.signal;
+    const busy = isFree ? "Checking…" : "Taking over…";
+    setAttempt({ busy, editing, problem: "" });
+    announce(busy);
+
+    const problem =
+      (await runWithin(signal, EDITING_TIME_LIMIT_MS, (limit) =>
+        afterPendingSave(key, () => transfer(limit)),
+      )) ?? LOST;
+
+    const isMine = () => readLoadedSave(key)?.isHeld === false;
+
+    if (
+      isMine() &&
+      edited.collection === "navigation" &&
+      textRef.current.isModified
+    ) {
+      await submit({ disableSuccessStatus: true });
+    }
+
+    setAttempt({
+      busy: null,
+      editing: readLoadedSave(key)?.editing ?? null,
+      problem: signal?.aborted ? "" : problem,
+    });
+
+    if (signal?.aborted) {
+      return;
+    }
+
+    if (problem) {
+      announce(problem);
+    } else if (isMine()) {
+      announce(`You can edit this ${name} now.`);
+    }
+  }
+
+  const problem = isSameEditor(attempt.editing, editing) ? attempt.problem : "";
+
+  return createPortal(
+    <div ref={frame}>
+      <Alert
+        ref={notice}
+        variant="warning"
+        role="group"
+        tabIndex={-1}
+        aria-labelledby={textId}
+      >
+        <AlertDescription>
+          <p id={textId}>
+            {who}
+            {editing?.state === "another" && editing.lastActivity ? (
+              <>
+                {" "}
+                Last activity:{" "}
+                <ViewerDate value={editing.lastActivity} options={TIME} />.
+              </>
+            ) : null}
+            {more ? ` ${more}` : null}
+            {problem ? ` ${problem}` : null}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
+            {canTakeOver ? (
+              <Button
+                type="button"
+                size="sm"
+                focusableWhenDisabled
+                aria-busy={isTaking}
+                disabled={isTaking}
+                onClick={({ currentTarget }) => {
+                  currentTarget.focus();
+                  runDetached(takeOver());
+                }}
+              >
+                {attempt.busy ??
+                  (isFree ? "Continue editing" : "Take over editing")}
+              </Button>
+            ) : null}
+            {hasWords ? <PageConflict {...edited} /> : null}
+            {mustReload ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={reloadDocument}
+              >
+                Reload
+              </Button>
+            ) : null}
+          </div>
+        </AlertDescription>
+      </Alert>
+    </div>,
+    place,
+  );
+}

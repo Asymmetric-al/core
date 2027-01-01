@@ -60,6 +60,10 @@ const refused = [
     operation: "GET /payload-preferences",
   },
   {
+    reason: "One route says who is editing",
+    operation: "GET /payload-locked-documents",
+  },
+  {
     reason: "The account action resets settings together",
     operation: "DELETE /payload-preferences/:key",
   },
@@ -98,12 +102,8 @@ const refused = [
     "POST /",
     "GET /:id",
     "PATCH /",
+    "PATCH /:id",
   ]),
-  ...refuse(
-    "Only locks can change editor",
-    internal.filter((slug) => slug !== "payload-locked-documents"),
-    ["PATCH /:id"],
-  ),
   ...refuse(
     "System records cannot be copied",
     internal.filter((slug) => slug !== "principal-links"),

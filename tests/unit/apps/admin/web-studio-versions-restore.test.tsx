@@ -12,6 +12,7 @@ import {
   loadedSaveKey,
   refuseLoadedSave,
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
+import { startEditingServer } from "./web-studio-editing-server";
 import {
   asksBeforeUnload,
   closeStudio,
@@ -19,7 +20,6 @@ import {
   disconnected,
   field,
   formStateServer,
-  router,
   saved,
   state,
   type,
@@ -40,7 +40,15 @@ const OLDER = "2026-12-01T07:00:00.000Z";
 const NEWER = "2026-12-01T09:00:00.000Z";
 const UNCONFIRMED = /choose restore as a new draft again/i;
 
+const ME = { id: PERSON, email: "editor@example.org" };
+
+const RIVER = {
+  id: "00000000-0000-4000-8000-0000000000c2",
+  email: "river@example.org",
+};
+
 let network: ReturnType<typeof connectStudio>;
+let editing: ReturnType<typeof startEditingServer>;
 
 beforeEach(() => {
   network = connectStudio();
@@ -744,106 +752,6 @@ test("matches the same reference across all three drafts even while the current 
   expect(JSON.stringify(complete)).not.toContain(VERSION);
 });
 
-function expectReadableField(name: string) {
-  const control = field(name);
-  expect(control.closest("[inert]")).toBeNull();
-  expect(control.matches(":disabled")).toBe(false);
-  expect(control.readOnly).toBe(true);
-  expect(control.tabIndex).toBe(0);
-  control.focus();
-  expect(document.activeElement).toBe(control);
-  control.select();
-  expect(control.selectionStart).toBe(0);
-  expect(control.selectionEnd).toBe(control.value.length);
-}
-
-test("exposes the title and body for copying while blocking changes to text and sections", async () => {
-  const lock = {
-    id: VERSION,
-    document: { relationTo: "pages", value: DOC },
-    editorGeneration: 1,
-    anotherTab: true,
-  };
-
-  network.session = (pathname) =>
-    pathname.endsWith("/payload-locked-documents")
-      ? Response.json({ docs: [lock] })
-      : null;
-  let changes = 0;
-
-  await openStudioEditor({
-    summaryField: (
-      <>
-        <div
-          role="textbox"
-          aria-label="Body"
-          contentEditable
-          suppressContentEditableWarning
-          data-lexical-editor="true"
-        >
-          A paragraph to copy
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            changes += 1;
-          }}
-        >
-          Add Layout section
-        </button>
-      </>
-    ),
-  });
-
-  await pass(200);
-  expect(screen.getByRole("textbox", { name: /^Title/ })).toBe(field("title"));
-  expectReadableField("title");
-  const body = screen.getByRole("textbox", { name: "Body" });
-  expect(body.getAttribute("contenteditable")).toBe("false");
-  expect(body.getAttribute("aria-readonly")).toBe("true");
-  expect(body.textContent).toBe("A paragraph to copy");
-  body.focus();
-  expect(document.activeElement).toBe(body);
-  const add = screen.getByRole("button", { name: "Add Layout section" });
-  expect(add.matches(":disabled")).toBe(true);
-  fireEvent.click(add);
-  expect(changes).toBe(0);
-  type("title", "Unwanted");
-  await pass(3500);
-  expect(field("title").value).toBe("The title");
-  expect(network.saves).toHaveLength(0);
-});
-
-test("checks for the other editing tab again when a newer menu is loaded in place", async () => {
-  let heldElsewhere = false;
-
-  const lock = {
-    id: VERSION,
-    document: { relationTo: "navigation", value: DOC },
-    editorGeneration: 1,
-    anotherTab: true,
-  };
-
-  network.session = (pathname) =>
-    pathname.endsWith("/payload-locked-documents")
-      ? Response.json({ docs: heldElsewhere ? [lock] : [] })
-      : null;
-
-  const { pageDataArrives } = await openStudioEditor({
-    collection: "navigation",
-  });
-
-  expect(field("label").matches(":disabled")).toBe(false);
-  heldElsewhere = true;
-  await pageDataArrives({ updatedAt: NEWER, values: { label: "New menu" } });
-  await pass(200);
-  expect(field("label").value).toBe("New menu");
-  expect(
-    screen.getByRole("button", { name: "Take over editing" }),
-  ).toBeTruthy();
-  expectReadableField("label");
-});
-
 test("records takeover announcements and only open alert dialogs", async () => {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("role", "alertdialog");
@@ -870,528 +778,14 @@ test("records takeover announcements and only open alert dialogs", async () => {
   }
 });
 
-test("keeps keyboard focus while taking over and announces the first editable field", async () => {
-  const path = "/web-studio/api/payload-locked-documents";
-
-  const lock = {
-    id: VERSION,
-    document: { relationTo: "pages", value: DOC },
-    editorGeneration: 1,
-    anotherTab: true,
-  };
-
-  const reply = Promise.withResolvers<Response>();
-
-  network.session = (pathname) => {
-    if (pathname === path) {
-      return Response.json({ docs: [lock] });
-    }
-
-    return pathname === `${path}/${VERSION}` ? reply.promise : null;
-  };
-
-  await openStudioEditor();
-  await pass(100);
-  const button = screen.getByRole("button", { name: "Take over editing" });
-  button.focus();
-  fireEvent.click(button);
-  await pass(100);
-  expect(button.matches(":disabled")).toBe(false);
-  expect(document.activeElement).toBe(button);
-  reply.resolve(
-    Response.json({ doc: { ...lock, editorGeneration: 2, anotherTab: false } }),
-  );
-  await pass(1400);
-  expect(document.activeElement).toBe(field("title"));
-  expect(
-    document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
-  ).toContain("You can edit this draft now.");
-});
-
-const otherHolder = () => ({ lockedBy: VERSION, lockedAt: Date.now() });
-
-async function viewReadOnly() {
-  fireEvent.click(screen.getByRole("button", { name: /view read.only/i }));
-  await pass(150);
-}
-
-async function displacedEditor(
-  collection: "pages" | "navigation",
-  sentRequest: boolean,
-) {
-  const editor = await openStudioEditor({ collection, locking: true });
-  const name = collection === "pages" ? "title" : "label";
-
-  if (sentRequest) {
-    network.answers.push(failed(423));
-    type(name, "Keep my words here");
-    await pass(3500);
-    await editor.pageDataArrives({}, otherHolder());
-  } else {
-    formStateServer.answer = async () => ({
-      lockedState: {
-        user: { id: VERSION, email: "river@example.org" },
-        lastEditedAt: new Date().toISOString(),
-      },
-      state: {},
-    });
-    type(name, "Keep my words here");
-    await pass(900);
-  }
-
-  expect(screen.getByText("Editing taken over")).toBeTruthy();
-
-  return editor;
-}
-
-test.each([
-  ["pages", "title", OPENED, true],
-  ["pages", "title", NEWER, false],
-  ["navigation", "label", OPENED, false],
-  ["navigation", "label", NEWER, false],
-] as const)(
-  "keeps displaced %s %s for copying after the lock refresh at %s",
-  async (collection, name, updatedAt, sentRequest) => {
-    const editor = await displacedEditor(collection, sentRequest);
-    const current = updatedAt === OPENED ? `The ${name}` : "New draft";
-    network.session = (pathname) =>
-      pathname.endsWith("-history")
-        ? Response.json({ current: { [name]: current, updatedAt } })
-        : null;
-    await viewReadOnly();
-    await editor.pageDataArrives(
-      { updatedAt, values: { [name]: current } },
-      otherHolder(),
-    );
-    await pass(3500);
-    expect(field(name).value).toBe("Keep my words here");
-    expectReadableField(name);
-    expect(network.saves).toHaveLength(Number(sentRequest));
-    expect(document.querySelector("header h1 + span")?.textContent).not.toBe(
-      "Saved",
-    );
-    expect(screen.getByText(/river@example.org is editing/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
-    await pass(250);
-    expect(columnText("Started from")).toContain(`The ${name}`);
-    expect(columnText("Current draft")).toContain(current);
-    expect(columnText("Your unsaved work")).toContain("Keep my words here");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy Your unsaved work" }),
-    );
-    await pass(100);
-    const copy = screen.getByRole("textbox", { name: "Your unsaved work" });
-    expect(copy).toHaveProperty(
-      "value",
-      expect.stringContaining("Keep my words here"),
-    );
-    expect(document.activeElement).toBe(copy);
-  },
-);
-
 test("offers comparison as soon as a save is refused as locked", async () => {
-  await openStudioEditor({ locking: true });
+  await openStudioEditor();
   network.answers.push(failed(423));
   type("title", "Before the refusal");
   await pass(3500);
   expect(network.saves).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
   expect(state().autosave[0]).toBe("Stopped");
-});
-
-test("keeps displaced text when the page data gives the first lock warning", async () => {
-  const editor = await openStudioEditor({ locking: true });
-  type("title", "Before the debounce");
-  await editor.pageDataArrives(
-    { updatedAt: NEWER, values: { title: "Other draft" } },
-    otherHolder(),
-  );
-  await viewReadOnly();
-  await pass(3500);
-  expect(field("title").value).toBe("Before the debounce");
-  expect(state().autosave[0]).toBe("Stopped");
-  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
-  expect(network.saves).toHaveLength(0);
-});
-
-test("guards displaced text on the way back to the dashboard", async () => {
-  await displacedEditor("pages", false);
-  fireEvent.click(screen.getByRole("button", { name: /back to dashboard/i }));
-  await pass(150);
-  expect(router.push).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: /stay on this page/i }));
-  await pass(150);
-  await viewReadOnly();
-  expect(field("title").value).toBe("Keep my words here");
-  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
-});
-
-async function takePageBack(refresh: "before" | "after", updatedAt = OPENED) {
-  const editor = await openStudioEditor({ locking: true });
-  const stateReply = Promise.withResolvers<undefined>();
-  formStateServer.answer = async () => {
-    await stateReply.promise;
-
-    return {
-      state: {},
-      lockedState: {
-        user: { id: VERSION, email: "river@example.org" },
-        lastEditedAt: new Date().toISOString(),
-      },
-    };
-  };
-
-  network.answers.push(failed(423));
-  type("title", "My displaced words");
-  await pass(3500);
-  expect(network.saves).toHaveLength(1);
-  stateReply.resolve(undefined);
-  await pass(150);
-  await viewReadOnly();
-  formStateServer.answer = null;
-
-  if (refresh === "before") {
-    await editor.pageDataArrives(
-      {
-        updatedAt,
-        values: { title: updatedAt === OPENED ? "The title" : "Another draft" },
-      },
-      otherHolder(),
-    );
-  }
-
-  const lock = {
-    id: VERSION,
-    document: { relationTo: "pages", value: DOC },
-    user: { value: VERSION },
-    editorGeneration: 1,
-    anotherTab: false,
-  };
-
-  const path = "/web-studio/api/payload-locked-documents";
-  const compared: (string | null)[] = [];
-  network.session = (pathname, headers) => {
-    if (pathname === path) {
-      return Response.json({ docs: [lock] });
-    }
-
-    if (pathname === `${path}/${VERSION}`) {
-      const expected = headers.get("x-asym-web-studio-loaded-at");
-      compared.push(expected);
-
-      return expected === updatedAt
-        ? Response.json({
-            doc: { ...lock, user: { value: PERSON }, editorGeneration: 2 },
-          })
-        : Response.json({}, { status: 409 });
-    }
-
-    return null;
-  };
-
-  fireEvent.click(screen.getByRole("button", { name: /^Take over$/i }));
-  await pass(150);
-  expect(compared).toEqual([OPENED]);
-
-  return editor;
-}
-
-test.each(["before", "after"] as const)(
-  "autosaves the retained words when page data arrives %s taking back",
-  async (refresh) => {
-    const editor = await takePageBack(refresh);
-    expect(field("title").value).toBe("My displaced words");
-    await editor.pageDataArrives(
-      {},
-      { lockedBy: PERSON, lockedAt: Date.now() },
-    );
-    expect(field("title").value).toBe("My displaced words");
-    expect(field("title").matches(":disabled")).toBe(false);
-    await pass(4000);
-    expect(network.saves.map(({ body }) => body.title)).toEqual([
-      "My displaced words",
-      "My displaced words",
-    ]);
-    expect(network.saves[1]?.url).toContain("autosave=true");
-    expect(
-      network.saves[1]?.headers.get("x-asym-web-studio-lock-generation"),
-    ).toBe("2");
-    expect(screen.queryByText(/Someone else is editing/)).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Compare changes" }),
-    ).toBeNull();
-    expect(state().autosave[0]).toBe("Saved");
-  },
-);
-
-test("keeps the comparison when a newer save prevents taking back", async () => {
-  await takePageBack("before", NEWER);
-  await pass(4000);
-  expect(field("title").value).toBe("My displaced words");
-  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
-  expect(network.saves).toHaveLength(1);
-});
-
-test("omits the other-tab takeover when the lock has since changed hands", async () => {
-  await openStudioEditor();
-  network.session = (pathname) =>
-    pathname.endsWith("/payload-locked-documents")
-      ? Response.json({
-          docs: [
-            {
-              id: VERSION,
-              document: { relationTo: "pages", value: DOC },
-              user: { value: VERSION },
-              editorGeneration: 2,
-              anotherTab: false,
-            },
-          ],
-        })
-      : null;
-  network.answers.push(
-    failed(409, {
-      errors: [
-        {
-          message: "Editing moved",
-          data: { ...stale, code: "editing_moved", savedAt: OPENED },
-        },
-      ],
-    }),
-  );
-  type("title", "Before the next transfer");
-  await pass(3500);
-  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
-  expect(
-    screen.queryByRole("button", { name: "Take over editing" }),
-  ).toBeNull();
-  expect(screen.queryByText(/You’re editing in another tab/)).toBeNull();
-  expect(screen.queryByText(/Editing moved to another tab/)).toBeNull();
-});
-
-test("keeps displaced words read-only for comparison and a deliberate return", async () => {
-  const path = "/web-studio/api/payload-locked-documents";
-
-  const lock = {
-    id: VERSION,
-    document: { relationTo: "pages", value: DOC },
-    editorGeneration: 1,
-    anotherTab: true,
-  };
-
-  await openStudioEditor();
-  await pass(100);
-
-  network.session = (pathname) => {
-    if (pathname === path) {
-      return Response.json({ docs: [lock] });
-    }
-
-    if (pathname === `${path}/${VERSION}`) {
-      return Response.json({
-        doc: { ...lock, editorGeneration: 2, anotherTab: false },
-      });
-    }
-
-    return null;
-  };
-
-  network.answers.push(
-    failed(409, {
-      errors: [
-        {
-          message: "Editing moved",
-          data: { ...stale, code: "editing_moved", savedAt: OPENED },
-        },
-      ],
-    }),
-  );
-  type("title", "Keep these words");
-  await pass(3500);
-  expect(network.saves).toHaveLength(1);
-  expect(screen.getByText(/Editing moved to another tab/)).toBeTruthy();
-  expect(screen.queryAllByText(/saved somewhere else/)).toHaveLength(0);
-  expectReadableField("title");
-  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
-  await pass(150);
-  expect(field("title").matches(":disabled")).toBe(false);
-  expect(field("title").readOnly).toBe(false);
-  expect(field("title").value).toBe("Keep these words");
-  expect(screen.queryAllByText(/Editing moved to another tab/)).toHaveLength(0);
-  await pass(3500);
-  expect(network.saves.map(({ body }) => body.title)).toEqual([
-    "Keep these words",
-    "Keep these words",
-  ]);
-  expect(network.saves[1]?.url).toContain("autosave=true");
-});
-
-test.each([
-  ["pages", "title", "refused"],
-  ["pages", "title", "offline"],
-  ["pages", "title", "lost list"],
-  ["pages", "title", "refused list"],
-  ["pages", "title", "empty list"],
-  ["pages", "title", "unreadable"],
-  ["pages", "title", "different document"],
-  ["forms", "title", "offline"],
-  ["media", "alt", "refused"],
-  ["navigation", "label", "refused list"],
-] as const)(
-  "keeps the locked %s %s read-only when takeover is %s",
-  async (collection, name, answer) => {
-    const path = "/web-studio/api/payload-locked-documents";
-
-    const lock = {
-      id: VERSION,
-      document: { relationTo: collection, value: DOC },
-      editorGeneration:
-        collection === "pages" || collection === "navigation" ? 1 : undefined,
-      anotherTab: false,
-    };
-
-    let patches = 0;
-
-    network.session = (pathname) => {
-      if (pathname === path) {
-        if (answer === "lost list") {
-          throw new TypeError("Disconnected");
-        }
-
-        if (answer === "refused list") {
-          return Response.json({}, { status: 500 });
-        }
-
-        return Response.json({ docs: answer === "empty list" ? [] : [lock] });
-      }
-
-      if (pathname === `${path}/${VERSION}`) {
-        patches += 1;
-
-        if (answer === "offline") {
-          throw new TypeError("Disconnected");
-        }
-
-        if (answer === "unreadable") {
-          return new Response("unreadable");
-        }
-
-        if (answer === "different document") {
-          return Response.json({
-            doc: {
-              ...lock,
-              editorGeneration: 2,
-              document: { relationTo: collection, value: VERSION },
-            },
-          });
-        }
-
-        return Response.json({}, { status: 409 });
-      }
-
-      return null;
-    };
-
-    const editor = await openStudioEditor({
-      collection,
-      ...otherHolder(),
-      locking: true,
-    });
-
-    await pass(100);
-    fireEvent.click(screen.getByRole("button", { name: /^Take over$/i }));
-    await pass(150);
-    expect(patches).toBe(answer.endsWith("list") ? 0 : 1);
-    expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
-    expectReadableField(name);
-    await editor.pageDataArrives({}, otherHolder());
-    await pass(250);
-    expect(screen.queryByText("Editing taken over")).toBeNull();
-    expect(
-      document.querySelector("[data-holder]")?.getAttribute("data-holder"),
-    ).toBe(VERSION);
-    expect(
-      screen.getByRole("button", { name: "Reload" }).closest("[inert]"),
-    ).toBeNull();
-    expectReadableField(name);
-    type(name, "Still waiting");
-    await pass(3500);
-    expect(network.saves).toHaveLength(0);
-  },
-);
-
-test.each([undefined, PERSON])(
-  "offers a separate editing tab a deliberate takeover and keeps the draft available on refusal with initial lock %s",
-  async (lockedBy) => {
-    const path = "/web-studio/api/payload-locked-documents";
-
-    const lock = {
-      id: VERSION,
-      document: { relationTo: "pages", value: DOC },
-      editorGeneration: 1,
-      anotherTab: true,
-    };
-
-    network.session = (pathname) => {
-      if (pathname === path) {
-        return Response.json({ docs: [lock] });
-      }
-
-      return pathname === `${path}/${VERSION}`
-        ? Response.json({}, { status: 409 })
-        : null;
-    };
-
-    await openStudioEditor({ lockedBy });
-    await pass(50);
-    fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
-    await pass(50);
-    expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
-    expectReadableField("title");
-    type("title", "Refused");
-    await pass(3500);
-    expect(network.saves).toHaveLength(0);
-  },
-);
-
-test("sends the reviewed draft and the tab's new generation only after takeover succeeds", async () => {
-  await openStudioEditor();
-
-  const lock = {
-    id: VERSION,
-    document: { relationTo: "pages", value: DOC },
-    editorGeneration: 3,
-  };
-
-  const path = "/web-studio/api/payload-locked-documents";
-  const sentHeaders: Headers[] = [];
-  network.session = (pathname, headers) => {
-    if (pathname === path) {
-      return Response.json({ docs: [lock] });
-    }
-
-    if (pathname === `${path}/${VERSION}`) {
-      sentHeaders.push(headers);
-
-      return Response.json({ doc: { ...lock, editorGeneration: 4 } });
-    }
-
-    return null;
-  };
-
-  await window.fetch(path);
-  await window.fetch(`${path}/${VERSION}`, { method: "PATCH" });
-  const transfer = sentHeaders[0];
-  expect(transfer?.get("x-asym-web-studio-loaded-at")).toBe(OPENED);
-  expect(transfer?.get("x-asym-web-studio-lock-generation")).toBe("3");
-  await restore();
-  const command = network.saves[0]?.headers;
-  expect(command?.get("x-asym-web-studio-lock-generation")).toBe("4");
-  const session = transfer?.get("x-asym-web-studio-editor-call")?.split(":")[0];
-  expect(session).toBeTruthy();
-  expect(command?.get("x-asym-web-studio-editor-call")?.split(":")[0]).toBe(
-    session,
-  );
 });
 
 function menuAnswers(version = VERSION, updatedAt = OPENED) {
@@ -1487,13 +881,6 @@ test("explains a newer save and offers recovery inside the menu comparison", asy
   ).toBeNull();
 });
 
-const menuLock = {
-  id: VERSION,
-  document: { relationTo: "navigation", value: DOC },
-  editorGeneration: 1,
-  anotherTab: true,
-};
-
 const movedMenu = failed(409, {
   errors: [
     {
@@ -1525,108 +912,13 @@ async function expectMenuBlocked(reason: RegExp) {
   ).toBe("true");
 }
 
-test.each(["empty", "unavailable", "own tab"])(
-  "announces a menu restore refused after editing moved with an %s lock list",
-  async (list) => {
-    const dialog = await openMenuVersion();
-    network.session = () =>
-      Response.json(
-        { docs: list === "own tab" ? [menuLock] : [] },
-        { status: list === "unavailable" ? 503 : 200 },
-      );
-    network.answers.push(movedMenu);
-    await restoreMenu();
-    const warning = dialog.getByRole("alert");
-    expect(warning.textContent).toContain("another tab");
-    const button = list === "own tab" ? "Take over editing" : "Reload";
-    expect(warning.textContent?.toLowerCase()).toContain(button.toLowerCase());
-    expect(dialog.queryByText(/another editor/i)).toBeNull();
-    expect(network.saves).toHaveLength(1);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    await pass(150);
-    expect(screen.getByRole("button", { name: button })).toBeTruthy();
-  },
-);
-
-test.each(["locked", "moved"])(
-  "explains that another person holds a menu after Save reports %s",
-  async (answer) => {
-    menuAnswers();
-    await openStudioEditor({ collection: "navigation", locking: true });
-    const history = network.session;
-    network.session = (pathname, headers) =>
-      pathname.endsWith("/payload-locked-documents")
-        ? Response.json({
-            docs: [
-              { ...menuLock, anotherTab: false, user: { value: VERSION } },
-            ],
-          })
-        : history(pathname, headers);
-    type("label", "My menu");
-    await pass(100);
-    network.answers.push(answer === "locked" ? failed(423) : movedMenu);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await pass(350);
-    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
-    await expectMenuBlocked(/another editor.*reload/i);
-  },
-);
-
-test.each([
-  "existing menu lock",
-  "refused menu takeover",
-  "lost menu takeover",
-])("explains the %s in the same person's other tab", async (scenario) => {
+test("explains why menu restore waits for unsaved changes", async () => {
   menuAnswers();
-  const history = network.session;
-  network.session = (pathname, headers) => {
-    if (pathname.endsWith("/payload-locked-documents")) {
-      return Response.json({ docs: [menuLock] });
-    }
-
-    if (pathname.endsWith(`/payload-locked-documents/${VERSION}`)) {
-      if (scenario === "lost menu takeover") {
-        throw new TypeError("Disconnected");
-      }
-
-      return Response.json({}, { status: 409 });
-    }
-
-    return history(pathname, headers);
-  };
-
   await openStudioEditor({ collection: "navigation" });
-  await pass(100);
-
-  if (scenario === "existing menu lock") {
-    await expectMenuBlocked(/another tab.*take over editing/i);
-
-    return;
-  }
-
-  fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
-  await pass(150);
-  expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
-  await expectMenuBlocked(/couldn’t confirm.*reload/i);
+  type("label", "My menu");
+  await expectMenuBlocked(/unsaved changes/i);
+  expect(network.saves).toHaveLength(0);
 });
-
-test.each(["another editor", "unsaved changes"])(
-  "explains why menu restore waits for %s",
-  async (reason) => {
-    menuAnswers();
-    await openStudioEditor({
-      collection: "navigation",
-      lockedBy: reason === "another editor" ? VERSION : undefined,
-    });
-
-    if (reason === "unsaved changes") {
-      type("label", "My menu");
-    }
-
-    await expectMenuBlocked(new RegExp(reason, "i"));
-    expect(network.saves).toHaveLength(0);
-  },
-);
 
 test.each([true, false])(
   "keeps words typed during a held restore with a queued save %s",
@@ -1677,7 +969,7 @@ test.each([true, false])(
 test.each([
   [400, "can no longer be restored"],
   [404, "version is no longer available"],
-  [423, "Someone else is editing this menu"],
+  [423, "Someone else was editing this menu"],
 ] as const)(
   "keeps refusal %i readable when menu history closed before the answer",
   async (status, message) => {
@@ -1804,7 +1096,7 @@ async function leaveDuringRestore(typing = false) {
 
   if (typing) {
     type("label", "Writing before I left");
-    await pass(100);
+    await pass(500);
   }
 
   await editor.leave();
@@ -1815,8 +1107,8 @@ async function leaveDuringRestore(typing = false) {
 test.each([
   [400, "can no longer be restored"],
   [404, "version is no longer available"],
-  [423, "Someone else is editing this menu"],
-  [409, "Editing moved to another tab"],
+  [423, "Someone else was editing this menu"],
+  [409, "You were editing this menu in another tab"],
 ] as const)(
   "reports a refused restore %i on returning to a menu",
   async (status, reason) => {
@@ -1919,36 +1211,141 @@ test.each(["on return", "before the refusal", "after the refusal"])(
   },
 );
 
-test("retires reload advice after taking over the same menu version", async () => {
-  const { editor, gate } = await leaveDuringRestore();
-  gate.release(movedMenu);
-  await pass(150);
-  const history = network.session;
+describe("menu history while somebody else edits the menu", () => {
+  const others = [
+    ["another person", RIVER, "Someone else was editing this menu."],
+    ["my other tab", ME, "You were editing this menu in another tab."],
+  ] as const;
 
-  network.session = (pathname, headers) => {
-    if (pathname.endsWith("/payload-locked-documents")) {
-      return Response.json({ docs: [menuLock] });
-    }
+  const refusal = (reason: string) => `“Old menu” wasn’t restored. ${reason}`;
+  const button = (name: string) => screen.getByRole("button", { name });
+  const notice = () => screen.queryByRole("group", { name: /editing this/ });
 
-    if (pathname.endsWith(`/payload-locked-documents/${VERSION}`)) {
-      return Response.json({
-        doc: { ...menuLock, editorGeneration: 2, anotherTab: false },
+  const edits = (person: typeof ME) =>
+    editing.somebody(person, "navigation", DOC);
+
+  beforeEach(() => {
+    editing = startEditingServer(ME);
+    editing.store("navigation", DOC, { label: "The label" }, OPENED);
+    formStateServer.editing = editing;
+    network.otherwise = async (request) =>
+      (await editing.answer(request)) ?? saved(request);
+    menuAnswers();
+  });
+
+  it.each(others)("offers no restore while %s holds it", async (_who, by) => {
+    edits(by).types();
+    await openStudioEditor({ collection: "navigation" });
+    await expectMenuBlocked(/You can only read this menu right now/);
+    expect(network.saves).toEqual([]);
+  });
+
+  it.each(others)(
+    "says in the window that %s came first, and offers the takeover behind it",
+    async (_who, by, reason) => {
+      await openStudioEditor({ collection: "navigation" });
+      const dialog = await chooseMenuVersion();
+      edits(by).types();
+      await restoreMenu();
+      expect(pageAlerts()).toEqual([reason]);
+      expect(dialog.queryByRole("button", { name: "Reload" })).toBeNull();
+      expect(network.saves).toHaveLength(1);
+      await closeMenuHistory();
+      expect(button("Take over editing")).toBeTruthy();
+      expect(pageAlerts()).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["still edits", others[0], (): void => undefined],
+    ["has left", others[0], () => edits(RIVER).leaves()],
+    ["ran out of time", others[0], () => editing.runsOut("navigation", DOC)],
+    ["is my own tab", others[1], (): void => undefined],
+  ] as const)(
+    "keeps a refusal that came while I was away when the other one %s",
+    async (_now, [, by, reason], then) => {
+      const { editor, gate } = await leaveDuringRestore();
+      editing.somebody(by, "navigation", DOC, "over-there").types();
+      gate.release(network.otherwise);
+      await pass(200);
+      then();
+      editor.arrives({
+        beside: { collection: "navigation", id: VERSION },
+        isLeft: true,
       });
-    }
+      await pass(1500);
+      expect(pageAlerts()).toEqual([]);
+      editor.arrives({ beside: undefined });
+      await editor.returnTo();
+      await pass(1500);
+      expect(pageAlerts()).toEqual([refusal(reason)]);
 
-    return history(pathname, headers);
-  };
+      const dialog = await chooseMenuVersion();
+      expect(dialog.getByRole("alert").textContent).toBe(reason);
+      await closeMenuHistory();
+      await editor.leave();
+      await editor.returnTo();
+      await pass(1500);
+      expect(pageAlerts()).toEqual([]);
+      expect(network.saves).toHaveLength(1);
+    },
+  );
 
-  await editor.returnTo();
-  await pass(200);
-  expect(pageAlerts().join(" ")).toContain("Old menu");
-  fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
-  await pass(200);
-  expect(field("label").readOnly).toBe(false);
-  expect(
-    screen.queryByRole("button", { name: "Take over editing" }),
-  ).toBeNull();
-  await expectRestoreAvailable();
+  it.each([false, true])(
+    "keeps the words I typed during a refused restore with a return %s",
+    async (away) => {
+      const { editor, gate } = await leaveDuringRestore(true);
+
+      if (!away) {
+        await editor.returnTo();
+      }
+
+      expect(edits(ME).takesOver().ok).toBe(true);
+      gate.release(network.otherwise);
+      await pass(200);
+
+      if (away) {
+        await editor.returnTo();
+      }
+
+      await pass(1500);
+      expect(field("label").value).toBe("Writing before I left");
+      expect(pageAlerts()).toEqual([refusal(others[1][2])]);
+      expect(notice()?.textContent).toContain("Your unsaved changes are still");
+      expect(asksBeforeUnload()).toBe(true);
+      fireEvent.click(button("Compare changes"));
+      await pass(150);
+      expect(columnText("Your unsaved work")).toContain(
+        "Writing before I left",
+      );
+    },
+  );
+
+  it.each(others)("restores once I took over from %s", async (_who, by) => {
+    const { editor, gate } = await leaveDuringRestore();
+    edits(by).types();
+    gate.release(network.otherwise);
+    await pass(200);
+    await editor.returnTo();
+    await pass(1500);
+    fireEvent.click(button("Take over editing"));
+    await pass(1500);
+    expect(notice()).toBeNull();
+    await expectRestoreAvailable();
+    await chooseMenuVersion();
+    const reload = vi.fn<() => void>();
+    vi.stubGlobal(
+      "location",
+      Object.assign(new URL(window.location.href), { reload }),
+    );
+    await restoreMenu();
+    expect(
+      network.saves.at(-1)?.headers.get("x-asym-web-studio-lock-generation"),
+    ).toBe("1");
+    expect(editing.read("navigation", DOC).updatedAt).not.toBe(OPENED);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(pageAlerts()).toEqual([]);
+  });
 });
 
 test("drops the lost restore warning when the next save confirms the restore", async () => {
@@ -1991,14 +1388,9 @@ test("shows one newer menu notice after both restore and save are refused", asyn
   expect(dialog.getAllByRole("button", { name: "Reload" })).toHaveLength(1);
 });
 
-test.each([
-  ["stale_document", false],
-  ["editing_moved", false],
-  ["stale_document", true],
-  ["editing_moved", true],
-] as const)(
-  "keeps typing available to compare and asks before reloading after %s with a return %s",
-  async (code, away) => {
+test.each([false, true])(
+  "keeps typing available to compare and asks before reloading after a newer save with a return %s",
+  async (away) => {
     menuAnswers();
     const editor = await openStudioEditor({ collection: "navigation" });
     await chooseMenuVersion();
@@ -2013,7 +1405,7 @@ test.each([
       await editor.leave();
     }
 
-    gate.release(code === "editing_moved" ? movedMenu : staleMenu);
+    gate.release(staleMenu);
     await pass(200);
 
     if (away) {
@@ -2022,9 +1414,7 @@ test.each([
     }
 
     expect(field("label").value).toBe("Words during restore");
-    expect(pageAlerts().join(" ")).toMatch(
-      /unsaved changes|copy anything you want to keep/i,
-    );
+    expect(pageAlerts().join(" ")).toMatch(/copy anything you want to keep/i);
     expect(asksBeforeUnload()).toBe(true);
     const reload = vi.fn<() => boolean>(() => asksBeforeUnload());
     vi.stubGlobal(
@@ -2099,7 +1489,7 @@ test("returns to the original saved status when the server refuses both restores
   const dialog = await chooseMenuVersion();
   await restoreMenu();
   expect(dialog.getByRole("alert").textContent).toContain(
-    "Someone else is editing",
+    "Someone else was editing",
   );
   expect(network.saves.map(({ body }) => body.restoreVersion)).toEqual([
     VERSION,
@@ -2134,7 +1524,7 @@ test.each([404, 400, 423])(
     expect(field("label").value).toBe("Keep this menu");
     expect(
       screen.queryByText(
-        /Your latest changes are not saved|Someone else is editing|check your connection/i,
+        /Your latest changes are not saved|Someone else was editing|check your connection/i,
       ),
     ).toBeNull();
     expect(readSaveStatus(loadedSaveKey("navigation", DOC))?.outcome.kind).toBe(
@@ -2203,11 +1593,11 @@ test("clears a late restore refusal only when the next menu save succeeds", asyn
   await pass(100);
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await pass(100);
-  expect(screen.getByText(/Someone else is editing this menu/)).toBeTruthy();
+  expect(screen.getByText(/Someone else was editing this menu/)).toBeTruthy();
   saving.release(saved);
   await pass(250);
   expect(state().badge).toBe("Saved");
-  expect(screen.queryByText(/Someone else is editing this menu/)).toBeNull();
+  expect(screen.queryByText(/Someone else was editing this menu/)).toBeNull();
 });
 
 test.each([400, 404, 423])(
@@ -2232,7 +1622,7 @@ test.each([400, 404, 423])(
 test.each([
   [400, "Link 1.1 “About”"],
   [404, "version is no longer available"],
-  [423, "Someone else is editing this menu"],
+  [423, "Someone else was editing this menu"],
 ] as const)(
   "explains restore refusal %i without changing the open menu status",
   async (status, reason) => {

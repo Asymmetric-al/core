@@ -26,11 +26,7 @@ const PAGE_ID = "11111111-1111-4111-8111-111111111111";
 function StaleBannerProbe() {
   const stale = useStaleDocument();
 
-  return (
-    <p data-testid="stale-state">
-      {stale && stale.code !== "locked" ? stale.savedAt : "none"}
-    </p>
-  );
+  return <p data-testid="stale-state">{stale ? stale.savedAt : "none"}</p>;
 }
 
 function renderStudio(fetchMock: typeof fetch, children: ReactNode) {

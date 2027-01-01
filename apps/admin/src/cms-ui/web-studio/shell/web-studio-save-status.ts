@@ -24,8 +24,7 @@ export type SaveStopReason =
   | "fields"
   | WebStudioRefusal
   | "access"
-  | "locked"
-  | "moved"
+  | "held"
   | "missing"
   | "refused"
   | "session"
@@ -178,10 +177,10 @@ const decided = (
 
 export const LOST_ANSWER = decided(retrying("connection"), { isUnknown: true });
 
-export const MOVED_SAVE = decided({
+export const HELD_SAVE = decided({
   kind: "stopped",
   noticed: true,
-  reason: "moved",
+  reason: "held",
 });
 
 export const STALE_SAVE = decided({
@@ -214,7 +213,6 @@ const STOP_REASONS = new Map<number, SaveStopReason>([
   [404, "missing"],
   [410, "missing"],
   [413, "too_large"],
-  [423, "locked"],
 ]);
 
 export function saveStopReason(status: number): SaveStopReason {

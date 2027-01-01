@@ -116,22 +116,10 @@ export const WEB_STUDIO_OPERATIONS = [
   operation("GET", "/media/:id", "media", "Reload a picture"),
   operation("PATCH", "/media/:id", "media", "Save picture details"),
   operation(
-    "GET",
-    "/payload-locked-documents",
-    "payload-locked-documents",
-    "Check an editing lock",
-  ),
-  operation(
     "DELETE",
     "/payload-locked-documents",
     "payload-locked-documents",
     "Release the editor's locks",
-  ),
-  operation(
-    "PATCH",
-    "/payload-locked-documents/:id",
-    "payload-locked-documents",
-    "Take over editing",
   ),
   operation(
     "DELETE",

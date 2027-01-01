@@ -1,8 +1,6 @@
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
-import { handleFormStateLocking } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
-import { withOrganizationLocks } from "../../../../apps/admin/src/cms/document-locks";
 import { loadWithLimits } from "../../../fixtures/cms-capacity";
 import {
   readColumn,
@@ -10,6 +8,7 @@ import {
   readRowId,
   readText,
 } from "../../../fixtures/pg-results";
+import { editingCalls } from "./support/editing-calls";
 
 import type { PgQueryPool } from "../../../../apps/admin/src/cms/ports/service-port";
 import type { HistorySelection } from "../../../../apps/admin/src/cms/ports/page-history-port";
@@ -135,25 +134,18 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     );
 
   const editorCall = "x-asym-web-studio-editor-call";
-  const generationHeader = "x-asym-web-studio-lock-generation";
 
-  async function enterPage(person: Person, id: string, tab: string) {
-    const check = withOrganizationLocks(
-      async (
-        args: Parameters<typeof handleFormStateLocking>[0] & {
-          returnLockStatus: boolean;
-        },
-      ) => (args.returnLockStatus ? await handleFormStateLocking(args) : null),
+  const { seenBy, takeOver, types } = editingCalls(() => s);
+
+  const enterPage = (person: Person, id: string, tab: string) =>
+    types(person, "pages", id, tab);
+
+  const dropLocks = (id: string) =>
+    s.admin.query(
+      `delete from cms.payload_locked_documents where id in (
+         select parent_id from cms.payload_locked_documents_rels where $1 in (pages_id,navigation_id))`,
+      [id],
     );
-
-    return await check({
-      req: await s.reqFor(person, new Headers({ [editorCall]: `${tab}:1` })),
-      collectionSlug: "pages",
-      id,
-      returnLockStatus: true,
-      updateLastEdited: true,
-    });
-  }
 
   async function waitForBlock(depth: number) {
     const deadline = Date.now() + 5000;
@@ -183,19 +175,8 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
   it("orders a single page deletion and a takeover waiting for the same page", async () => {
     const { id } = await s.page(tenant, site);
-    const tab = randomUUID();
-    const { saved } = await latest(id);
-    await enterPage(ana, id, tab);
-
-    const lock = readRowId(
-      (
-        await s.admin.query(
-          "select parent_id as id from cms.payload_locked_documents_rels where pages_id=$1",
-          [id],
-        )
-      ).rows[0],
-    );
-
+    await enterPage(ana, id, randomUUID());
+    const shown = await seenBy(ben, "pages", id);
     await s.admin.query("begin");
 
     try {
@@ -211,27 +192,12 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
       await waitForBlock(1);
 
-      const taking = s.restAs(
-        ben,
-        "PATCH",
-        `/web-studio/api/payload-locked-documents/${lock}`,
-        {},
-        {
-          headers: {
-            [editorCall]: `${randomUUID()}:2`,
-            [loaded]: saved.toISOString(),
-            [generationHeader]: "0",
-          },
-        },
-      );
-
+      const taking = takeOver(ben, "pages", id, shown);
       await waitForBlock(2);
       await s.admin.query("commit");
       const [, refused] = await Promise.all([deleting, taking]);
       expect(refused.status, JSON.stringify(refused.json)).toBe(409);
-      expect(JSON.stringify(refused.json)).toContain(
-        "Reload before taking over",
-      );
+      expect(JSON.stringify(refused.json)).toContain("Editing changed");
 
       const remaining = await s.admin.query(
         "select 1 from cms.pages where id=$1",
@@ -249,6 +215,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     const tab = randomUUID();
     const { saved } = await latest(id);
     await enterPage(ana, id, tab);
+    const shown = await seenBy(ben, "pages", id);
 
     const lock = readRowId(
       (
@@ -286,20 +253,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
       await waitForBlock(1);
 
-      const taking = s.restAs(
-        ben,
-        "PATCH",
-        `/web-studio/api/payload-locked-documents/${lock}`,
-        {},
-        {
-          headers: {
-            [editorCall]: `${randomUUID()}:2`,
-            [loaded]: saved.toISOString(),
-            [generationHeader]: "0",
-          },
-        },
-      );
-
+      const taking = takeOver(ben, "pages", id, shown);
       await waitForBlock(2);
       await s.admin.query("select pg_advisory_unlock(hashtext($1))", [id]);
       const answers = await Promise.all([writing, taking]);
@@ -395,16 +349,9 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
     expect(reply.status, JSON.stringify(reply.json)).toBe(200);
 
-    const locks = await s.restAs(
-      ana,
-      "GET",
-      `/web-studio/api/payload-locked-documents?depth=0&where[document.value][equals]=${id}`,
-      undefined,
-      { headers: { [editorCall]: `${randomUUID()}:1` } },
-    );
-
-    expect(locks.json).toMatchObject({
-      docs: [{ anotherTab: true, editorGeneration: 0 }],
+    await expect(seenBy(ana, "pages", id)).resolves.toMatchObject({
+      generation: 0,
+      state: "another_tab",
     });
   });
 
@@ -415,34 +362,11 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       const current = await save(ana, id, "Before transfer");
       const editor = who === "same person" ? ana : ben;
       const tab = randomUUID();
+      await enterPage(ana, id, randomUUID());
+      const shown = await seenBy(editor, "pages", id, tab);
 
-      const lockId = readRowId(
-        await s.payload.db.create({
-          collection: "payload-locked-documents",
-          data: {
-            document: { relationTo: "pages", value: id },
-            user: { relationTo: "principal-links", value: ana.id },
-          },
-          req: await s.reqFor(ana),
-        }),
-      );
-
-      const path = `/web-studio/api/payload-locked-documents/${lockId}`;
-
-      const transfer = (generation: number, saved = current.saved) =>
-        s.restAs(
-          editor,
-          "PATCH",
-          path,
-          {},
-          {
-            headers: {
-              [loaded]: saved.toISOString(),
-              "x-asym-web-studio-editor-call": `${tab}:2`,
-              "x-asym-web-studio-lock-generation": String(generation),
-            },
-          },
-        );
+      const transfer = (savedAt = shown.savedAt) =>
+        takeOver(editor, "pages", id, { ...shown, savedAt }, tab);
 
       const state = async () =>
         (
@@ -453,8 +377,9 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
           }>(
             `select v.autosave, c.actor, u.principal_links_id as holder
        from cms._pages_v v left join cms.page_checkpoints c on c.version_id=v.id and c.cause='taken_over'
-       cross join cms.payload_locked_documents_rels u where v.id=$1 and u.parent_id=$2 and u.path='user'`,
-            [current.id, lockId],
+       join cms.payload_locked_documents_rels d on d.pages_id=v.parent_id
+       join cms.payload_locked_documents_rels u on u.parent_id=d.parent_id and u.path='user' where v.id=$1`,
+            [current.id],
           )
         ).rows;
 
@@ -462,14 +387,15 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       const trigger = `stop_${randomUUID().replaceAll("-", "")}`;
 
       try {
-        await expect(transfer(0, new Date(0))).resolves.toMatchObject({
-          status: 409,
-        });
+        await expect(
+          transfer(new Date(0).toISOString()),
+        ).resolves.toMatchObject({ status: 409 });
         await expect(state()).resolves.toEqual(before);
 
         for (const target of [
           `insert on cms.page_checkpoints for each row when (new.page_id='${id}' and new.cause='taken_over')`,
-          `insert on cms.payload_kv for each row when (new.key='studio-lease:pages:${id}')`,
+          `insert on cms.payload_locked_documents_rels for each row when (new.pages_id='${id}')`,
+          `update on cms.payload_kv for each row when (new.key='studio-lease:pages:${id}')`,
         ]) {
           await s.admin
             .query(`create function cms.${trigger}() returns trigger language plpgsql as $$
@@ -477,7 +403,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
           create trigger ${trigger} after ${target} execute function cms.${trigger}()`);
 
           try {
-            await expect(transfer(0)).resolves.toMatchObject({ status: 500 });
+            await expect(transfer()).resolves.toMatchObject({ status: 500 });
           } finally {
             await s.admin.query(`drop function cms.${trigger}() cascade`);
           }
@@ -485,23 +411,19 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
           await expect(state()).resolves.toEqual(before);
         }
 
-        const accepted = await transfer(0);
+        const accepted = await transfer();
         expect(accepted.status, JSON.stringify(accepted.json)).toBe(200);
-        expect(accepted.json).toMatchObject({ doc: { editorGeneration: 1 } });
+        expect(accepted.json).toMatchObject({ generation: 1, state: "mine" });
         await expect(state()).resolves.toEqual([
           { autosave: false, actor: editor.id, holder: editor.id },
         ]);
-        await expect(transfer(0)).resolves.toMatchObject({ status: 409 });
+        await expect(transfer()).resolves.toMatchObject({ status: 409 });
         const locks = `/web-studio/api/payload-locked-documents?depth=0&where[document.value][equals]=${id}&where[document.relationTo][equals]=pages&where[user.value][equals]=${editor.id}`;
         const leftTab = randomUUID();
 
-        const otherTab = await s.restAs(editor, "GET", locks, undefined, {
-          headers: { "x-asym-web-studio-editor-call": `${leftTab}:1` },
-        });
-
-        expect(otherTab.json).toMatchObject({
-          docs: [{ id: lockId, editorGeneration: 1, anotherTab: true }],
-        });
+        await expect(
+          seenBy(editor, "pages", id, leftTab),
+        ).resolves.toMatchObject({ generation: 1, state: "another_tab" });
         await s.restAs(editor, "DELETE", locks, undefined, {
           headers: { "x-asym-web-studio-editor-left": `${leftTab}:2` },
         });
@@ -549,14 +471,11 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
           { autosave: false, actor: editor.id, holder: editor.id },
         ]);
 
-        const open = await s.restAs(ana, "GET", locks, undefined, {
-          headers: { [editorCall]: `${returning}:2` },
-        });
+        const open = await seenBy(ana, "pages", id, returning);
 
-        expect(open.json).toMatchObject({
-          docs: [
-            { id: lockId, editorGeneration: 1, anotherTab: editor === ana },
-          ],
+        expect(open).toMatchObject({
+          generation: 1,
+          state: editor === ana ? "another_tab" : "another",
         });
 
         const response =
@@ -564,19 +483,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
             ? await s.restAs(ben, "DELETE", locks, undefined, {
                 headers: { "x-asym-web-studio-editor-left": `${tab}:4` },
               })
-            : await s.restAs(
-                ana,
-                "PATCH",
-                path,
-                {},
-                {
-                  headers: {
-                    [editorCall]: `${returning}:3`,
-                    [loaded]: newest.saved.toISOString(),
-                    [generationHeader]: "1",
-                  },
-                },
-              );
+            : await takeOver(ana, "pages", id, open, returning);
 
         expect(response.status, JSON.stringify(response.json)).toBe(200);
 
@@ -584,10 +491,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
           await save(ana, id, "Next writer");
         }
       } finally {
-        await s.admin.query(
-          "delete from cms.payload_locked_documents where id=$1",
-          [lockId],
-        );
+        await dropLocks(id);
       }
     },
   );
@@ -948,42 +852,18 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
     expect(receipts.rows).toEqual([{ operation: "restore" }]);
 
-    const lockId = readRowId(
-      await s.payload.db.create({
-        collection: "payload-locked-documents",
-        data: {
-          document: { relationTo: "navigation", value: menu.id },
-          user: { relationTo: "principal-links", value: ben.id },
-        },
-        req: await s.reqFor(ben),
-      }),
-    );
+    await types(ben, "navigation", menu.id, randomUUID());
 
     try {
-      const transfer = await s.restAs(
-        ana,
-        "PATCH",
-        `/web-studio/api/payload-locked-documents/${lockId}`,
-        {},
-        {
-          headers: {
-            [loaded]: readText(readColumn(after.json, "current", "updatedAt")),
-            "x-asym-web-studio-editor-call": `${randomUUID()}:1`,
-            "x-asym-web-studio-lock-generation": "0",
-          },
-        },
-      );
-
+      const shown = await seenBy(ana, "navigation", menu.id);
+      const transfer = await takeOver(ana, "navigation", menu.id, shown);
       expect(transfer.status).toBe(200);
       const changed = await s.restAs(ana, "GET", history);
       expect(readColumn(readHistoryEntries(changed.json)[0], "cause")).toBe(
         "Before you took over",
       );
     } finally {
-      await s.admin.query(
-        "delete from cms.payload_locked_documents where id=$1",
-        [lockId],
-      );
+      await dropLocks(menu.id);
     }
   });
 

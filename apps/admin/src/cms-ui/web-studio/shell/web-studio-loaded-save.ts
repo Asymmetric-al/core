@@ -2,18 +2,19 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { runDetached } from "../../../../lib/detached";
 import {
+  isSavedLater,
   readInstant,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../cms/stale-document";
 import { useOpenEditor } from "./web-studio-open-editors";
 import {
-  readFinalRefusal,
   readSaveStatus,
   showMenuRestore,
   resetSaveStatus,
   settleSave,
 } from "./web-studio-save-status";
 
+import type { Editing } from "../../../cms/editor-calls";
 import type {
   SaveCheckedCollection,
   StaleDocument,
@@ -25,6 +26,7 @@ import type { RefObject } from "react";
 
 type DelayedAnswer = {
   attempt: number;
+  isHeld: boolean;
   key: string;
   result: SaveResult;
   savedAt: string | null;
@@ -32,25 +34,27 @@ type DelayedAnswer = {
   stale: StaleDocument | null;
 };
 
-type LockedDraft = {
-  code: "locked";
-  collection: "pages" | "navigation";
-  id: string;
-  editor: string | null;
-  acknowledgedAt?: never;
-};
-
-type ChangeNotice = StaleDocument | LockedDraft;
-
 export type LoadedSave = {
-  readonly takeoverFailed?: boolean;
-  readonly conflict: ChangeNotice | null;
+  readonly conflict: StaleDocument | null;
+  readonly editing: Editing | null;
+  readonly isHeld: boolean;
+  readonly refusals: number;
   readonly original?: Data | null;
   readonly loadedAt: string | null;
   readonly owner: symbol | null;
   readonly seen: ReadonlySet<number>;
   readonly requests?: EditorRequests;
   readonly whileAway?: RefObject<DelayedAnswer | null>;
+};
+
+const NEVER_LOADED: LoadedSave = {
+  conflict: null,
+  editing: null,
+  isHeld: false,
+  refusals: 0,
+  loadedAt: null,
+  owner: null,
+  seen: new Set(),
 };
 
 const loadedSaves = new Map<string, LoadedSave>();
@@ -62,6 +66,8 @@ const pendingSaves = new Map<
 
 const listeners = new Set<() => void>();
 
+const editingTurns = new Map<string, number>();
+
 function publish(key: string, next: LoadedSave | null) {
   if (next) {
     loadedSaves.set(key, next);
@@ -71,38 +77,6 @@ function publish(key: string, next: LoadedSave | null) {
 
   for (const listener of listeners) {
     listener();
-  }
-}
-
-export function resumeEditing(key: string) {
-  const result = readSaveStatus(key)?.menuRestore;
-
-  if (result !== "restored" && result?.reloadFrom) {
-    showMenuRestore(key, { ...result, message: null, reloadFrom: undefined });
-  }
-
-  const current = loadedSaves.get(key);
-
-  const stopped = readFinalRefusal(key)?.outcome;
-
-  if (
-    current &&
-    (current.conflict?.code === "editing_moved" ||
-      current.conflict?.code === "locked" ||
-      (!current.conflict &&
-        stopped?.kind === "stopped" &&
-        stopped.reason === "locked"))
-  ) {
-    publish(key, { ...current, conflict: null });
-    resetSaveStatus(key);
-  }
-}
-
-export function refuseTakeover(key: string) {
-  const current = loadedSaves.get(key);
-
-  if (current) {
-    publish(key, { ...current, takeoverFailed: true });
   }
 }
 
@@ -121,32 +95,91 @@ export function loadedSaveKey(
   return `${collection}/${id.toLowerCase()}`;
 }
 
-export function holdLockedDraft(
-  draft: LockedDraft,
-  original: Data | null,
-  loadedAt: string | null,
-) {
-  const key = loadedSaveKey(draft.collection, draft.id);
-  const current = loadedSaves.get(key);
+export function readLoadedSave(key: string): LoadedSave | null {
+  return loadedSaves.get(key) ?? null;
+}
+
+export const readEditingTurn = (key: string): number | undefined =>
+  editingTurns.get(key);
+
+export const isElsewhere = ({ state }: Editing): boolean =>
+  state === "another" || state === "another_tab";
+
+function keepTurn(key: string, { generation, state }: Editing) {
+  if (state === "mine") {
+    editingTurns.set(key, generation);
+  }
+}
+
+export function noteEditing(
+  key: string,
+  asked: LoadedSave | null,
+  editing: Editing,
+): void {
+  const current = readLoadedSave(key);
 
   if (
     !current ||
-    (current.conflict?.code === "locked" &&
-      (!draft.editor || draft.editor === current.conflict.editor))
+    current.refusals !== asked?.refusals ||
+    current.isHeld !== asked.isHeld
   ) {
     return;
   }
 
+  keepTurn(key, editing);
   publish(key, {
     ...current,
-    original: original ?? current.original,
-    loadedAt: loadedAt ?? current.loadedAt,
-    conflict: draft,
+    editing,
+    isHeld: current.isHeld || isElsewhere(editing),
   });
 }
 
-export function readLoadedSave(key: string): LoadedSave | null {
-  return loadedSaves.get(key) ?? null;
+export function refuseEditing(key: string, holds: boolean): void {
+  const current = readLoadedSave(key);
+
+  if (current) {
+    publish(key, {
+      ...current,
+      editing: holds && !current.isHeld ? null : current.editing,
+      isHeld: holds || current.isHeld,
+      refusals: current.refusals + 1,
+    });
+  }
+}
+
+export function resumeEditing(key: string, editing: Editing): void {
+  const current = readLoadedSave(key);
+
+  if (current) {
+    keepTurn(key, editing);
+    publish(key, { ...current, conflict: null, editing, isHeld: false });
+    resetSaveStatus(key, Boolean(current.requests?.unconfirmed));
+  }
+}
+
+export function hasTaken(
+  key: string,
+  savedAt: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let stop = (): void => undefined;
+
+    const finish = (taken: boolean) => {
+      stop();
+      resolve(taken);
+    };
+
+    const check = () => {
+      if (!isSavedLater(savedAt, readLoadedSave(key)?.loadedAt)) {
+        finish(true);
+      }
+    };
+
+    stop = subscribe(check);
+    signal.addEventListener("abort", () => finish(false), { once: true });
+    check();
+  });
 }
 
 const isAwaitedSince = (
@@ -207,13 +240,7 @@ function openLoadedSave(
     requests.unconfirmed !== null &&
     !isOutdatedRestore(requests.unconfirmed, savedAt);
 
-  if (
-    isSameForm &&
-    (current.conflict?.code === "locked" ||
-      current.takeoverFailed ||
-      current.seen.has(instant) ||
-      mustAsk)
-  ) {
+  if (isSameForm && (current.seen.has(instant) || mustAsk)) {
     return;
   }
 
@@ -222,6 +249,7 @@ function openLoadedSave(
   }
 
   publish(key, {
+    ...(isSameForm ? current : NEVER_LOADED),
     conflict: null,
     original,
     loadedAt: savedAt,
@@ -315,17 +343,8 @@ export function passOverPageData(
 }
 
 export function refuseLoadedSave(key: string, conflict: StaleDocument): void {
-  const current = readLoadedSave(key);
-
-  publish(key, {
-    conflict,
-    original: current?.original,
-    loadedAt: current?.loadedAt ?? null,
-    owner: current?.owner ?? null,
-    seen: current?.seen ?? new Set(),
-    whileAway: current?.whileAway,
-    requests: current?.requests,
-  });
+  const current = readLoadedSave(key) ?? NEVER_LOADED;
+  publish(key, { ...current, conflict, refusals: current.refusals + 1 });
 }
 
 export function resumeSave(key: string, hasTypedText: boolean): string | null {
@@ -344,6 +363,10 @@ export function resumeSave(key: string, hasTypedText: boolean): string | null {
 
   if (answer.stale) {
     refuseLoadedSave(key, answer.stale);
+  }
+
+  if (answer.isHeld) {
+    refuseEditing(key, true);
   }
 
   settleSave(
@@ -393,6 +416,14 @@ const openRequests = (key: string | null): OpenRequests => ({
   requests: { active: null, unconfirmed: null },
 });
 
+export function useLoadedSaveOf(key: string | null): LoadedSave | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => (key ? readLoadedSave(key) : null),
+    () => null,
+  );
+}
+
 export function useLoadedSave(
   collection: SaveCheckedCollection | null,
   id: string | null,
@@ -426,16 +457,12 @@ export function useLoadedSave(
     [key, owner],
   );
 
-  return useSyncExternalStore(
-    subscribe,
-    () => (key ? readLoadedSave(key) : null),
-    () => null,
-  );
+  return useLoadedSaveOf(key);
 }
 
-function firstConflict(): ChangeNotice | null {
-  for (const { conflict } of loadedSaves.values()) {
-    if (conflict) {
+function firstConflict(): StaleDocument | null {
+  for (const { conflict, isHeld } of loadedSaves.values()) {
+    if (conflict && !isHeld) {
       return conflict;
     }
   }
@@ -443,6 +470,6 @@ function firstConflict(): ChangeNotice | null {
   return null;
 }
 
-export function useStaleDocument(): ChangeNotice | null {
+export function useStaleDocument(): StaleDocument | null {
   return useSyncExternalStore(subscribe, firstConflict, () => null);
 }

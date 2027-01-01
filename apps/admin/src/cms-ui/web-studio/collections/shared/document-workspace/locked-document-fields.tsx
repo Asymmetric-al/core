@@ -83,12 +83,10 @@ export function LockedDocumentFields({
   children,
   collection,
   readOnly,
-  onClickCapture,
 }: {
   children: ReactNode;
   collection: string;
   readOnly: boolean;
-  onClickCapture: MouseEventHandler;
 }) {
   const { config } = useConfig();
   const ref = useRef<HTMLFieldSetElement>(null);
@@ -133,11 +131,7 @@ export function LockedDocumentFields({
       event.target.closest('button:disabled, [role="button"]')
     ) {
       blockChange(event);
-
-      return;
     }
-
-    onClickCapture(event);
   };
 
   return (

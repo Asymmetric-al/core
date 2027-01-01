@@ -174,6 +174,8 @@ function menuLinkProblem(
 const NEWER_MENU =
   "A newer version of this menu was saved. Reload before restoring.";
 
+const MENU_MOVED = "You were editing this menu in another tab.";
+
 function ReloadMenu() {
   return (
     <Button type="button" variant="outline" onClick={reloadDocument}>
@@ -188,10 +190,13 @@ async function restoreProblem(
   selected: Selection,
   { busy, unconfirmed }: { busy: boolean; unconfirmed: boolean },
 ) {
+  const refused =
+    response.status === 423 ? "held" : saveStopReason(response.status);
+
   const message = saveAdvice({
     action: "restore",
     atRisk: false,
-    reason: busy ? "server" : saveStopReason(response.status),
+    reason: busy ? "server" : refused,
     unconfirmed,
   });
 
@@ -215,7 +220,7 @@ async function restoreProblem(
 
   if (response.status === 423) {
     return menu
-      ? "Someone else is editing this menu. Wait until they finish, then try again."
+      ? "Someone else was editing this menu."
       : "Someone else is editing this page. Wait until they finish, then try again.";
   }
 
@@ -225,9 +230,7 @@ async function restoreProblem(
     );
 
     if (conflict?.code === "editing_moved") {
-      return menu
-        ? "Editing moved to another tab. Reload before restoring a version."
-        : PAGE_OPEN_IN_ANOTHER_TAB;
+      return menu ? MENU_MOVED : PAGE_OPEN_IN_ANOTHER_TAB;
     }
 
     return menu && conflict?.code === "stale_document"
@@ -341,13 +344,22 @@ function RestoreDraft({
           (menu ||
             !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave))
         ) {
-          report(
-            await restoreProblem(response, Boolean(menu), selected, {
+          const problem = await restoreProblem(
+            response,
+            Boolean(menu),
+            selected,
+            {
               busy: result?.outcome.kind === "retrying",
               unconfirmed: Boolean(result?.hasUnconfirmedSave),
-            }),
+            },
+          );
+
+          report(
+            problem,
             saveRetryDelay(response.status, response.headers) !== null,
-            response.status === 409 ? savedAt : undefined,
+            response.status === 409 && problem !== MENU_MOVED
+              ? savedAt
+              : undefined,
           );
         }
 
@@ -873,38 +885,20 @@ export function PageHistory() {
 
 type MenuStatus = {
   id: string;
-  conflict?: "locked" | "editing_moved" | "stale_document";
-  takeoverFailed?: boolean;
-  otherTab: "takeover" | "reload" | null;
-  locked: boolean;
+  hasNewer: boolean;
+  isHeld: boolean;
   formDisabled: boolean;
   modified: boolean;
   saving: boolean;
 };
 
 function menuAdvice(status: MenuStatus) {
-  if (status.takeoverFailed) {
-    return "We couldn’t confirm who is editing this menu. Close this window and reload before restoring a version.";
+  if (status.isHeld) {
+    return "You can only read this menu right now. Close this window to see why.";
   }
 
-  if (status.conflict === "locked") {
-    return "Another editor is working on this menu. Compare your changes before you reload.";
-  }
-
-  if (status.locked) {
-    return "Another editor is working on this menu. Wait until they finish before restoring a version.";
-  }
-
-  if (status.conflict === "stale_document") {
+  if (status.hasNewer) {
     return "Compare your changes before reloading.";
-  }
-
-  if (status.otherTab === "takeover") {
-    return "You’re editing this menu in another tab. Close this window and take over editing to restore a version here.";
-  }
-
-  if (status.conflict === "editing_moved" || status.otherTab) {
-    return "Editing moved to another tab. Close this window and reload before restoring a version.";
   }
 
   if (status.saving) {
@@ -936,11 +930,8 @@ export function MenuHistory(status: MenuStatus) {
       ? (problem.message ?? `“${problem.title}” wasn’t restored.`)
       : undefined;
 
-  const [openedWithConflict, setOpenedWithConflict] = useState(false);
-  const moved = !openedWithConflict && status.conflict === "editing_moved";
-
   const recovery =
-    restored && status.modified && !status.conflict ? (
+    restored && status.modified && !status.isHeld && !status.hasNewer ? (
       <div role="alert" className="flex flex-wrap items-center gap-2">
         <p>
           The menu was restored as a draft. Your unsaved changes are still here.
@@ -970,9 +961,7 @@ export function MenuHistory(status: MenuStatus) {
       onOpenChange={(next) => {
         setOpen(next);
 
-        if (next) {
-          setOpenedWithConflict(Boolean(status.conflict));
-        } else {
+        if (!next) {
           setVersion(undefined);
 
           if (
@@ -1008,16 +997,12 @@ export function MenuHistory(status: MenuStatus) {
             {version ? "Compare versions" : "Menu history"}
           </DialogTitle>
           <DialogDescription>
-            {(!moved &&
-              !recovery &&
-              status.conflict !== "stale_document" &&
-              advice) ||
+            {(!recovery && !status.hasNewer && advice) ||
               "Restoring a version creates a private draft. Visitors will still see the published menu."}
           </DialogDescription>
         </DialogHeader>
         {recovery}
-        {moved ? <p role="alert">{advice}</p> : null}
-        {status.conflict === "stale_document" ? (
+        {status.hasNewer ? (
           <div role="alert" className="flex flex-wrap items-center gap-2">
             <p>{NEWER_MENU}</p>
             <PageConflict id={id} collection="navigation" />
@@ -1030,8 +1015,7 @@ export function MenuHistory(status: MenuStatus) {
           actions={{
             select: setVersion,
             problem:
-              selectedProblem === NEWER_MENU &&
-              status.conflict === "stale_document"
+              selectedProblem === NEWER_MENU && status.hasNewer
                 ? undefined
                 : selectedProblem,
             problemRef,

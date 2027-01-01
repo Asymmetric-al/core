@@ -23,6 +23,7 @@ import {
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { createPayloadRequest } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { isPlainObject } from "../../../../apps/admin/lib/value-guards";
+import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
 import { createMenuPlacementsEndpoint } from "../../../../apps/admin/src/cms/menu-placements-endpoint";
 import {
   createLink,
@@ -30,11 +31,13 @@ import {
 } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/menu-editor";
 import { NavigationItemsField } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationItemsField";
 import { fakePayload } from "./web-studio-dashboard-payload";
+import { startEditingServer } from "./web-studio-editing-server";
 import {
   closeStudio,
   connectStudio,
   DOC,
   failed,
+  formStateServer,
   openStudioEditor,
   OPENED,
   pass,
@@ -213,7 +216,7 @@ const link = (
   ...target,
 });
 
-async function openMenu(search: string, rows: MenuRow[], lockedBy?: string) {
+async function openMenu(search: string, rows: MenuRow[]) {
   server.rows = rows;
 
   const value = (text: string) => ({
@@ -251,7 +254,6 @@ async function openMenu(search: string, rows: MenuRow[], lockedBy?: string) {
   const editor = await openStudioEditor({
     collection: "navigation",
     fields: fieldsWithRows(fields, rows),
-    lockedBy,
     search,
   });
 
@@ -408,11 +410,29 @@ describe("arriving in the menu editor from a page", () => {
   });
 
   it("says why nothing was added while a colleague edits the menu, and adds the page once the menu is free", async () => {
-    const menu = await openMenu(
-      `addPage=${PAGE}`,
-      [link("a", "Privacy")],
-      COLLEAGUE,
+    const editing = startEditingServer({
+      id: PERSON,
+      email: "editor@example.org",
+    });
+
+    const colleague = editing.somebody(
+      { id: COLLEAGUE, email: "river@example.org" },
+      "navigation",
+      DOC,
     );
+
+    formStateServer.editing = editing;
+    editing.store("navigation", DOC, {}, OPENED);
+    colleague.types();
+    editing.meet("GET", EDITING_PATH, async (serve) => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 2000);
+      });
+
+      return serve();
+    });
+    await openMenu(`addPage=${PAGE}`, [link("a", "Privacy")]);
+    await pass(2000);
 
     expect(labels()).toEqual(["Privacy"]);
     expect(
@@ -420,7 +440,11 @@ describe("arriving in the menu editor from a page", () => {
         "Somebody else is editing this menu, so this page isn’t in it yet.",
       ),
     ).toBeTruthy();
-    await menu.unlock();
+    expect(window.location.search).toBe(`?addPage=${PAGE}`);
+
+    colleague.leaves();
+    await pass(31_000);
+    fireEvent.click(screen.getByRole("button", { name: "Continue editing" }));
     await pass(500);
     expect(labels()).toEqual(["Privacy", "Team"]);
     expect(screen.queryByText(/Somebody else is editing/)).toBeNull();

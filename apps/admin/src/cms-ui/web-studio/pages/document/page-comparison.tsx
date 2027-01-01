@@ -296,6 +296,37 @@ function words(
     .join("\n");
 }
 
+const written = new Set([
+  "alt",
+  "choices",
+  "confirmation",
+  "credit",
+  "definition",
+  "folder",
+  "help",
+  "introduction",
+  "label",
+  "questions",
+  "submitLabel",
+  "title",
+]);
+
+export function writtenText(value: JsonBodyValue): string {
+  if (isString(value)) {
+    return value;
+  }
+
+  const parts = isJsonBodyRecord(value)
+    ? Object.entries(value).flatMap(([key, part]) =>
+        written.has(key) ? [part] : [],
+      )
+    : value;
+
+  return isJsonBodyArray(parts)
+    ? parts.map(writtenText).filter(Boolean).join("\n")
+    : "";
+}
+
 type PageInput = Data | null | undefined;
 
 type ComparisonParent = { id: string | undefined; title: string | undefined };

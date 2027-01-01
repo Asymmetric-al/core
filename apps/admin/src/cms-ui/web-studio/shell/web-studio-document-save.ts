@@ -10,6 +10,7 @@ import { getDataFromFormState } from "payload/shared";
 import { z } from "zod";
 
 import {
+  EDITING_MOVED_CODE,
   isSaveCheckedCollection,
   staleDocumentAnswer,
   readInstant,
@@ -23,6 +24,7 @@ import {
   isOutdatedRestore,
   loadedSaveKey,
   readLoadedSave,
+  refuseEditing,
   refuseLoadedSave,
 } from "./web-studio-loaded-save";
 import { comparableText, isTextUnsent } from "./web-studio-open-text";
@@ -31,10 +33,10 @@ import {
   dismissRestoreRefusal,
   ENDED_SCOPE,
   fieldRefusalSchema,
+  HELD_SAVE,
   holdSave,
   LOST_ANSWER,
   MISSED_SESSION,
-  MOVED_SAVE,
   readFinalRefusal,
   readSaveResult,
   refuseSave,
@@ -246,24 +248,30 @@ function readAnswer(
         return null;
       }
 
-      const stale =
+      const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
+
+      const conflict =
         response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
+
+      const isHeld =
+        conflict?.code === EDITING_MOVED_CODE ||
+        (response.status === 423 && !refusal);
+
+      const stale = isHeld ? null : conflict;
 
       const fieldErrors =
         response.status === 400
           ? fieldRefusalSchema.safeParse(answer).data?.errors
           : undefined;
 
-      let result = stale
+      const answered = stale
         ? {
-            ...(stale.code === "editing_moved" ? MOVED_SAVE : STALE_SAVE),
+            ...STALE_SAVE,
             acknowledged: readInstant(stale.acknowledgedAt) !== null,
           }
-        : readSaveResult(
-            response,
-            fieldErrors !== undefined,
-            response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
-          );
+        : readSaveResult(response, fieldErrors !== undefined, refusal);
+
+      let result = isHeld ? HELD_SAVE : answered;
 
       if (
         result.outcome.kind === "stopped" &&
@@ -273,7 +281,15 @@ function readAnswer(
         result = { ...result, acknowledged: true };
       }
 
-      return { response, answer, fieldErrors, savedAt, stale, result };
+      return {
+        response,
+        answer,
+        fieldErrors,
+        isHeld,
+        savedAt,
+        stale,
+        result,
+      };
     },
   );
 }
@@ -419,8 +435,8 @@ export function sendDocumentSave(
       return skippedSave();
     }
 
-    if (loaded?.conflict?.code === "editing_moved") {
-      settle(MOVED_SAVE);
+    if (loaded?.isHeld) {
+      settle(HELD_SAVE);
 
       return skippedSave();
     }
@@ -529,16 +545,19 @@ export function sendDocumentSave(
         onAccepted();
       }
 
+      const isHeld = read?.isHeld ?? false;
+
       const restoreRefused =
         command.menuRestore &&
         read &&
-        [400, 404, 423].includes(read.response.status) &&
+        (isHeld || [400, 404].includes(read.response.status)) &&
         !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
 
       if (!isOpen()) {
         if (loaded?.whileAway && (!restoreRefused || !replayedRestore)) {
           loaded.whileAway.current = {
             attempt,
+            isHeld,
             key,
             result:
               replayedRestore && savedAt
@@ -590,15 +609,22 @@ export function sendDocumentSave(
         continue;
       }
 
+      const isPageRestore = command.request.method === "POST";
+      const isRestore = isPageRestore || command.menuRestore;
+
+      if (isHeld) {
+        refuseEditing(key, !isRestore);
+      }
+
       if (
         read &&
-        stale &&
-        !stale.acknowledgedAt &&
-        ((command.request.method === "POST" && stale.collection === "pages") ||
-          (command.menuRestore &&
-            !replayedRestore &&
-            stale.code === "stale_document" &&
-            !needsMenuComparison(key, command, stale.savedAt)))
+        ((isHeld && isRestore) ||
+          (stale &&
+            !stale.acknowledgedAt &&
+            (isPageRestore ||
+              (command.menuRestore &&
+                !replayedRestore &&
+                !needsMenuComparison(key, command, stale.savedAt)))))
       ) {
         dismissRestoreRefusal(key, attempt);
 
@@ -623,7 +649,7 @@ export function sendDocumentSave(
 
       const { answer, response } = read;
 
-      if (announced && !response.ok) {
+      if ((isHeld && sentForm) || (announced && !response.ok)) {
         return withoutMessage(response, read.fieldErrors);
       }
 

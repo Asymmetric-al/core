@@ -1,54 +1,9 @@
-import { useAuth, useDocumentInfo } from "@payloadcms/ui";
-import { extractID, formatAdminURL } from "payload/shared";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { formatAdminURL } from "payload/shared";
+import { useEffect, useState } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 
 import type { WebStudioCollectionConfig } from "../../config";
-import type { User } from "payload";
-
-type DocumentLock = ReturnType<
-  typeof useDocumentInfo
->["documentLockState"]["current"];
-
-function isOwnLockWithoutEditor(
-  currentEditor: User | null | undefined,
-  lock: DocumentLock,
-  userId: string | number,
-): boolean {
-  if (currentEditor || !lock?.isLocked) {
-    return false;
-  }
-
-  return extractID(lock.user) === userId;
-}
-
-function useTakenOverLock() {
-  const { user } = useAuth();
-
-  const {
-    currentEditor,
-    documentLockState,
-    setCurrentEditor,
-    setDocumentIsLocked,
-  } = useDocumentInfo();
-
-  useLayoutEffect(() => {
-    if (
-      user &&
-      isOwnLockWithoutEditor(currentEditor, documentLockState.current, user.id)
-    ) {
-      setCurrentEditor?.(user);
-      setDocumentIsLocked?.(true);
-    }
-  }, [
-    currentEditor,
-    documentLockState,
-    setCurrentEditor,
-    setDocumentIsLocked,
-    user,
-  ]);
-}
 
 function useHolderUntilLeft(
   documentId: string | null,
@@ -77,7 +32,6 @@ export function useDocumentLockRelease({
   documentId: string | null;
   holder: string | number | null;
 }) {
-  useTakenOverLock();
   const releaseFor = useHolderUntilLeft(documentId, holder);
 
   useEffect(() => {

@@ -27,6 +27,13 @@ export const SAVE_CHECKED_COLLECTIONS = [
 
 export type SaveCheckedCollection = (typeof SAVE_CHECKED_COLLECTIONS)[number];
 
+export const DOCUMENT_NAMES: Record<SaveCheckedCollection, string> = {
+  forms: "form",
+  media: "image",
+  navigation: "menu",
+  pages: "page",
+};
+
 export function isSaveCheckedCollection(
   value: unknown,
 ): value is SaveCheckedCollection {
@@ -76,6 +83,15 @@ export function sameInstant(
   const leftInstant = readInstant(left);
 
   return leftInstant !== null && leftInstant === readInstant(right);
+}
+
+export function isSavedLater(
+  first: string | null | undefined,
+  second: string | null | undefined,
+): boolean {
+  const [firstAt, secondAt] = [readInstant(first), readInstant(second)];
+
+  return firstAt !== null && secondAt !== null && firstAt > secondAt;
 }
 
 const savedAtValue = z

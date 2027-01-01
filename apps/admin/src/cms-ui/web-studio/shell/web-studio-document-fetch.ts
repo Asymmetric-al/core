@@ -21,15 +21,7 @@ import {
   watchSessionEnd,
 } from "@asym/database/session-hold";
 
-import { readJsonBody } from "@asym/lib/http/fetch-result";
-import { z } from "zod";
-import {
-  loadedSaveKey,
-  readLoadedSave,
-  refuseTakeover,
-  resumeEditing,
-} from "./web-studio-loaded-save";
-import { WEB_STUDIO_LOADED_AT_HEADER } from "../../../cms/stale-document";
+import { readEditingTurn, readLoadedSave } from "./web-studio-loaded-save";
 import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
 import {
@@ -42,6 +34,7 @@ import {
 } from "../../../cms/auth/web-studio-refusal";
 import {
   countEditorCalls,
+  EDITING_PATH,
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
   LOCK_GENERATION_HEADER,
@@ -172,8 +165,8 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   ).toUpperCase();
 }
 
-const KEPT_BY_PAYLOAD =
-  /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
+const NOT_A_CHANGE =
+  /\/(?:payload-locked-documents|payload-preferences|web-studio\/editing)(?:\/|$)/;
 
 const ANSWERS_ANYBODY =
   /\/(?:access|payload-preferences|principal-links)(?:\/|$)/;
@@ -207,7 +200,7 @@ function isPersonsChange(
     method !== "GET" &&
     method !== "HEAD" &&
     !headers.has("x-payload-http-method-override") &&
-    !KEPT_BY_PAYLOAD.test(pathname)
+    !NOT_A_CHANGE.test(pathname)
   );
 }
 
@@ -245,103 +238,6 @@ function noticeRefusedServerFunction(
     });
 }
 
-const lockReference = z.union([
-  z.guid(),
-  z.object({ id: z.guid() }).transform(({ id }) => id),
-]);
-
-export const documentLock = z.object({
-  id: z.guid(),
-  document: z.object({
-    relationTo: z.enum(["pages", "navigation", "forms", "media"]),
-    value: lockReference,
-  }),
-  user: z.object({ value: lockReference }).optional(),
-  editorGeneration: z.int().nonnegative().optional(),
-  anotherTab: z.boolean().optional(),
-});
-
-const editingLock = documentLock.required({ editorGeneration: true });
-
-const editingLocks = z.object({ docs: z.array(z.unknown()) });
-const transferredLock = z.object({ doc: editingLock });
-
-function trackEditorLocks() {
-  const reviewed = new Map<string, { key: string; generation: number }>();
-  const acquired = new Map<string, number>();
-
-  return {
-    prepare(
-      headers: Headers,
-      lockId: string | undefined,
-      key: string | undefined,
-    ) {
-      const lock = lockId ? reviewed.get(lockId) : undefined;
-
-      if (lock) {
-        const loaded = readLoadedSave(lock.key);
-
-        if (loaded?.loadedAt && loaded.conflict?.code !== "stale_document") {
-          headers.set(WEB_STUDIO_LOADED_AT_HEADER, loaded.loadedAt);
-          headers.set(LOCK_GENERATION_HEADER, String(lock.generation));
-        }
-      } else if (key && acquired.has(key)) {
-        headers.set(LOCK_GENERATION_HEADER, String(acquired.get(key)));
-      }
-    },
-    failed(lockId: string | undefined) {
-      const lock = lockId ? reviewed.get(lockId) : undefined;
-
-      if (lock) {
-        refuseTakeover(lock.key);
-      }
-    },
-    async remember(response: Response, lockId: string | undefined) {
-      if (!response.ok) {
-        this.failed(lockId);
-
-        return;
-      }
-
-      const { body } = await readJsonBody(response.clone());
-
-      if (lockId) {
-        const transfer = transferredLock.safeParse(body).data?.doc;
-        const lock = reviewed.get(lockId);
-
-        if (
-          transfer?.id === lockId &&
-          lock &&
-          loadedSaveKey(
-            transfer.document.relationTo,
-            transfer.document.value,
-          ) === lock.key &&
-          transfer.editorGeneration > lock.generation &&
-          !transfer.anotherTab
-        ) {
-          acquired.set(lock.key, transfer.editorGeneration);
-          resumeEditing(lock.key);
-        } else {
-          this.failed(lockId);
-        }
-
-        return;
-      }
-
-      for (const value of editingLocks.safeParse(body).data?.docs ?? []) {
-        const row = editingLock.safeParse(value).data;
-
-        if (row) {
-          reviewed.set(row.id, {
-            key: loadedSaveKey(row.document.relationTo, row.document.value),
-            generation: row.editorGeneration,
-          });
-        }
-      }
-    },
-  };
-}
-
 export function installWebStudioDocumentFetch(
   target: WrappableWindow = window,
 ): void {
@@ -351,7 +247,6 @@ export function installWebStudioDocumentFetch(
 
   const original = target.fetch.bind(target);
   const editorCalls = countEditorCalls();
-  const locks = trackEditorLocks();
   let isClosing = false;
 
   target.addEventListener("pagehide", ({ persisted }) => {
@@ -467,17 +362,14 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    const lockId =
-      method === "PATCH"
-        ? /\/payload-locked-documents\/([^/]+)$/.exec(pathname)?.[1]
-        : undefined;
-
-    const checksLock =
-      method === "GET" && pathname.endsWith("/payload-locked-documents");
-
-    if (lockId || save || checksLock) {
+    if (save || pathname.endsWith(EDITING_PATH)) {
       headers.set(EDITOR_CALL_HEADER, editorCall());
-      locks.prepare(headers, lockId, save?.key);
+    }
+
+    const turn = save ? readEditingTurn(save.key) : undefined;
+
+    if (turn !== undefined) {
+      headers.set(LOCK_GENERATION_HEADER, String(turn));
     }
 
     const isRelease = leavesWithThePage(method, pathname, init);
@@ -494,24 +386,10 @@ export function installWebStudioDocumentFetch(
 
     const sendOther = async () => {
       if (!isCreate) {
-        const response = (isRelease ? call.send : send)(input, {
+        return await (isRelease ? call.send : send)(input, {
           ...init,
           headers,
         });
-
-        if (checksLock || lockId) {
-          try {
-            const answer = await response;
-            await locks.remember(answer, lockId);
-
-            return answer;
-          } catch (error) {
-            locks.failed(lockId);
-            throw error;
-          }
-        }
-
-        return await response;
       }
 
       return await sendDocumentCreate({
@@ -523,9 +401,7 @@ export function installWebStudioDocumentFetch(
       });
     };
 
-    const opened = save && readLoadedSave(save.key);
-
-    if (opened?.takeoverFailed || opened?.conflict?.code === "locked") {
+    if (save && readLoadedSave(save.key)?.isHeld) {
       return Promise.resolve(Response.json({ errors: [] }, { status: 409 }));
     }
 

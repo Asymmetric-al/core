@@ -25,9 +25,30 @@ import {
   PageColumn,
   usePageComparison,
   ComparisonGuide,
+  writtenText,
 } from "./page-comparison";
 
-type Draft = { id: string; collection: "pages" | "navigation" };
+import type { SaveCheckedCollection } from "../../../../cms/stale-document";
+
+type Draft = { id: string; collection: SaveCheckedCollection };
+
+const unsavedWork = (key: string) =>
+  getDataFromFormState(readForm(key) ?? {}, true);
+
+function WrittenText({ id, collection }: Draft) {
+  const [text] = useState(() =>
+    writtenText(unsavedWork(loadedSaveKey(collection, id))),
+  );
+
+  return (
+    <PageColumn
+      heading="Your unsaved work"
+      loading={null}
+      text={text}
+      copyText={() => text}
+    />
+  );
+}
 
 function ConflictColumns({ id, collection }: Draft) {
   const menu = collection === "navigation";
@@ -43,7 +64,7 @@ function ConflictColumns({ id, collection }: Draft) {
 
     return {
       original,
-      unsaved: getDataFromFormState(readForm(key) ?? {}, true),
+      unsaved: unsavedWork(key),
     };
   });
 
@@ -108,6 +129,11 @@ export function PageConflict({ id, collection }: Draft) {
     return null;
   }
 
+  const Comparison =
+    collection === "pages" || collection === "navigation"
+      ? ConflictColumns
+      : WrittenText;
+
   return (
     <Dialog>
       <DialogTrigger
@@ -125,7 +151,7 @@ export function PageConflict({ id, collection }: Draft) {
             be saved automatically.
           </DialogDescription>
         </DialogHeader>
-        <ConflictColumns id={id} collection={collection} />
+        <Comparison id={id} collection={collection} />
       </DialogContent>
     </Dialog>
   );

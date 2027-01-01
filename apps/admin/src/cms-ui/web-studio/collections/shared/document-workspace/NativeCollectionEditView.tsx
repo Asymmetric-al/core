@@ -37,7 +37,6 @@ import {
   useLivePreviewContext,
   usePreferences,
 } from "@payloadcms/ui";
-import { getDataFromFormState } from "payload/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
 import {
@@ -65,9 +64,8 @@ import { DocumentLeaveGuard } from "./document-leave-guard";
 import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { MenuHistory } from "../../../pages/document/PageHistory";
+import { EditingNotice } from "./editing-notice";
 import { LockedDocumentFields } from "./locked-document-fields";
-import type { OtherTabAction } from "./other-editing-tab";
-import { OtherEditingTab, useDocumentTakeover } from "./other-editing-tab";
 import { OldAddresses } from "./old-addresses";
 import {
   DocumentPageData,
@@ -87,7 +85,6 @@ import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
   documentIdFromData,
-  isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
   needsFixes,
@@ -118,9 +115,9 @@ import {
   useCreateProblem,
 } from "../../../shell/web-studio-document-create";
 import {
-  holdLockedDraft,
   loadedSaveKey,
   useLoadedSave,
+  useLoadedSaveOf,
   useStaleDocument,
 } from "../../../shell/web-studio-loaded-save";
 import {
@@ -927,10 +924,8 @@ function NoPayloadPublishButton() {
  * nothing in Payload's bar.
  */
 function NativeDocumentFormBridge({
-  lockTarget,
-  otherTab,
-  setReadOnly,
   documentTextRef,
+  editingTarget,
   model,
   previewSupported,
   publishTarget,
@@ -943,10 +938,8 @@ function NativeDocumentFormBridge({
   stripStateTarget,
   studioConfig,
 }: {
-  lockTarget: HTMLDivElement | null;
-  otherTab: OtherTabAction;
-  setReadOnly: (value: OtherTabAction) => void;
   documentTextRef: RefObject<DocumentText>;
+  editingTarget: HTMLDivElement | null;
   model: NativeCollectionEditModel;
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
@@ -960,13 +953,10 @@ function NativeDocumentFormBridge({
   studioConfig: WebStudioCollectionConfig;
 }) {
   const {
-    currentEditor,
-    docConfig,
     data,
     documentIsLocked,
     hasPublishedDoc,
     id,
-    initialData,
     isInitializing: documentIsInitializing,
     isTrashed,
     mostRecentVersionIsAutosaved,
@@ -1009,12 +999,6 @@ function NativeDocumentFormBridge({
     : null;
 
   const documentId = documentIdFromData(documentData);
-
-  const openedAt =
-    isJsonBodyRecord(initialData) && isString(initialData.updatedAt)
-      ? initialData.updatedAt
-      : null;
-
   const { disabled: formDisabled, setDisabled } = useForm();
 
   useLayoutEffect(() => {
@@ -1048,84 +1032,20 @@ function NativeDocumentFormBridge({
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
-  const isLockedByAnother = isLockedByAnotherEditor({
-    currentEditor,
-    documentIsLocked: documentId !== null && Boolean(documentIsLocked),
-    userId: user?.id,
-  });
-
-  const outcome = saveStatus?.outcome;
-
-  const locked =
-    isLockedByAnother ||
-    (docConfig?.lockDocuments !== false &&
-      outcome?.kind === "stopped" &&
-      outcome.reason === "locked");
-
-  const editorName =
-    isLockedByAnother && !isString(currentEditor) && !isNumber(currentEditor)
-      ? (currentEditor?.email ?? null)
-      : null;
-
-  useEffect(() => {
-    if (
-      !modified ||
-      !locked ||
-      !documentId ||
-      (saveCheckedSlug !== "pages" && saveCheckedSlug !== "navigation")
-    ) {
-      return;
-    }
-
-    const { stored } = documentTextRef.current;
-    holdLockedDraft(
-      {
-        code: "locked",
-        collection: saveCheckedSlug,
-        id: documentId,
-        editor: editorName,
-      },
-      stored ? getDataFromFormState(stored.fields, true) : null,
-      stored?.savedAt ?? null,
-    );
-  }, [
-    modified,
-    locked,
-    documentId,
-    saveCheckedSlug,
-    documentTextRef,
-    editorName,
-  ]);
-
-  const heldByAnother = loadedSave?.conflict?.code === "locked";
-
-  useLayoutEffect(() => {
-    if (!heldByAnother) {
-      return () => undefined;
-    }
-
-    setDisabled(true);
-
-    return () => setDisabled(false);
-  }, [heldByAnother, setDisabled]);
+  const isHeld = loadedSave?.isHeld ?? false;
 
   useDocumentLockRelease({
     apiRoute: releaseHead.apiRoute,
     collection: studioConfig.slug,
     documentId,
-    holder:
-      (documentIsLocked || modified) && !isLockedByAnother && user
-        ? user.id
-        : null,
+    holder: user && (documentIsLocked || modified) ? user.id : null,
   });
 
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
   const saveState = {
     isValid: !hasInvalidFields,
-    saveOutcome: heldByAnother
-      ? ({ kind: "stopped", reason: "locked", noticed: true } as const)
-      : outcome,
+    saveOutcome: saveStatus?.outcome,
     submitted,
   };
 
@@ -1140,7 +1060,7 @@ function NativeDocumentFormBridge({
     currentUpdatedAt: updatedAt,
     currentVersionId: openVersionId,
     documentId,
-    documentIsLocked: documentId !== null && isLockedByAnother,
+    isHeld,
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),
@@ -1150,7 +1070,7 @@ function NativeDocumentFormBridge({
     previewURL: model.authenticatedPreviewURL,
     processing: processing || documentIsInitializing || formInitializing,
     saveOutcomeUnknown: saveStatus?.isOutcomeUnknown,
-    saveRefused: loadedSave?.conflict?.code === "stale_document",
+    saveRefused: Boolean(loadedSave?.conflict),
     status: documentData?._status,
     unpublishedVersionCount,
     uploadStatus,
@@ -1200,24 +1120,16 @@ function NativeDocumentFormBridge({
 
   return (
     <>
-      {documentId &&
-      ((isPublishableCollection && !isLockedByAnother) ||
-        loadedSave?.takeoverFailed) &&
-      !isCreateForm(id) &&
-      lockTarget
-        ? createPortal(
-            <OtherEditingTab
-              setReadOnly={setReadOnly}
-              failed={loadedSave?.takeoverFailed}
-              displaced={loadedSave?.conflict?.code === "editing_moved"}
-              key={`${documentId}/${openedAt ?? ""}`}
-              openedAt={openedAt}
-              id={documentId}
-              collection={studioConfig.slug}
-            />,
-            lockTarget,
-          )
-        : null}
+      {saveCheckedSlug && documentId && !isCreateForm(id) ? (
+        <EditingNotice
+          key={documentId}
+          edited={{ collection: saveCheckedSlug, id: documentId }}
+          loaded={loadedSave}
+          place={editingTarget}
+          savesByItself={studioConfig.hasDrafts}
+          textRef={documentTextRef}
+        />
+      ) : null}
       <DocumentTextRecord
         isSending={
           processing ||
@@ -1239,12 +1151,13 @@ function NativeDocumentFormBridge({
         <DocumentSaveAnnouncer
           adviceTarget={adviceTarget}
           isPaused={needsFixes(saveState)}
-          status={saveStatus}
+          status={isHeld ? null : saveStatus}
         />
       ) : null}
       {studioConfig.hasDrafts && documentId && saveKey && saveStatus ? (
         <AutosaveRetry
           address={`/${studioConfig.slug}/${documentId}`}
+          isHeld={isHeld}
           saveKey={saveKey}
           status={saveStatus}
         />
@@ -1257,10 +1170,8 @@ function NativeDocumentFormBridge({
             <MenuHistory
               key={documentId}
               id={documentId}
-              conflict={loadedSave?.conflict?.code}
-              takeoverFailed={loadedSave?.takeoverFailed}
-              otherTab={otherTab}
-              locked={isLockedByAnother}
+              hasNewer={Boolean(loadedSave?.conflict) && !isHeld}
+              isHeld={isHeld}
               formDisabled={formDisabled}
               modified={modified}
               saving={
@@ -1348,8 +1259,6 @@ function NativeCollectionEditor({
 
   const {
     collectionSlug,
-    currentEditor,
-    documentIsLocked,
     data,
     docPermissions,
     hasSavePermission,
@@ -1382,9 +1291,9 @@ function NativeCollectionEditor({
     null,
   );
 
-  const [lockTarget, setLockTarget] = useState<HTMLDivElement | null>(null);
-  const [otherTab, setReadOnly] = useState<OtherTabAction>(null);
-  const takeover = useDocumentTakeover();
+  const [editingTarget, setEditingTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
 
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
     null,
@@ -1392,20 +1301,15 @@ function NativeCollectionEditor({
 
   usePopupTriggerRoles(payloadEditRoot);
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
-  const conflict = useStaleDocument();
-  const isStale = conflict !== null;
+  const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
 
-  const readOnly =
-    otherTab !== null ||
-    (conflict?.code === "locked" &&
-      conflict.id === documentId &&
-      conflict.collection === studioCollection) ||
-    isLockedByAnotherEditor({
-      currentEditor,
-      documentIsLocked: documentId !== null && Boolean(documentIsLocked),
-      userId: user?.id,
-    });
+  const isHeld =
+    useLoadedSaveOf(
+      documentId && isSaveCheckedCollection(studioCollection)
+        ? loadedSaveKey(studioCollection, documentId)
+        : null,
+    )?.isHeld ?? false;
 
   useLayoutEffect(() => {
     if (studioCollection !== "media" && isCreateForm(id) && documentId) {
@@ -1603,7 +1507,7 @@ function NativeCollectionEditor({
             </Alert>
           ) : null}
 
-          <div className="contents" ref={setLockTarget} />
+          <div className="contents" ref={setEditingTarget} />
           {documentSummary}
           <NativeDocumentWorkspaceSettingsDialog
             open={settingsOpen}
@@ -1639,16 +1543,14 @@ function NativeCollectionEditor({
               className={cn(
                 "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
                 (copying || opening) && "opacity-50",
-                isStale && "[&_.autosave]:hidden",
+                (isStale || isHeld) && "[&_.autosave]:hidden",
               )}
             >
               <LockedDocumentFields
-                onClickCapture={takeover.capture}
-                readOnly={readOnly}
+                readOnly={isHeld}
                 collection={studioCollection}
               >
                 <DefaultEditView
-                  key={takeover.taken}
                   {...props}
                   SaveButton={
                     !isCreateForm(id) && collectionSlug === "navigation" ? (
@@ -1672,11 +1574,9 @@ function NativeCollectionEditor({
                   }
                   BeforeDocumentControls={
                     <NativeDocumentFormBridge
-                      lockTarget={lockTarget}
-                      otherTab={otherTab}
-                      setReadOnly={setReadOnly}
                       adviceTarget={adviceTarget}
                       documentTextRef={documentTextRef}
+                      editingTarget={editingTarget}
                       model={model}
                       previewSupported={previewSupported}
                       publishTarget={publishTarget}
@@ -1699,10 +1599,7 @@ function NativeCollectionEditor({
                   UnpublishButton={<NoPayloadPublishButton />}
                 />
               </LockedDocumentFields>
-              <DocumentPageData
-                textRef={documentTextRef}
-                takeover={takeover.taken}
-              />
+              <DocumentPageData textRef={documentTextRef} />
               {documentPanel}
             </div>
             {workspace.inspectorOpen ? (

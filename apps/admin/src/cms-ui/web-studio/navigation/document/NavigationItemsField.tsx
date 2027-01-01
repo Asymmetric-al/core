@@ -25,7 +25,6 @@ import { Label } from "@asym/ui/components/shadcn/label";
 import { cn } from "@asym/ui/lib/utils";
 import {
   useAllFormFields,
-  useAuth,
   useDocumentInfo,
   useForm,
   useFormInitializing,
@@ -52,7 +51,10 @@ import {
 
 import { isJsonBodyArray, isString } from "../../../../../lib/value-guards";
 import { sameInstant } from "../../../../cms/stale-document";
-import { isLockedByAnotherEditor } from "../../collections/shared/document-workspace/editor-state";
+import {
+  loadedSaveKey,
+  useLoadedSaveOf,
+} from "../../shell/web-studio-loaded-save";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
 import { usePagePublication } from "../../collections/shared/list-workspace/page-publication";
 import {
@@ -69,6 +71,7 @@ import { MenuDestination } from "./MenuDestination";
 import { FROM_MENU, useMenuPlacements } from "./menu-placements";
 import { useMenuPages } from "./use-menu-pages";
 import { UndoRemoval } from "../../collections/shared/document-workspace/UndoRemoval";
+import { useIsAskingWhoEdits } from "../../collections/shared/document-workspace/use-editing-look";
 
 import type { MenuAction, MenuGroup, MenuRow } from "./menu-editor";
 import { Link, useSearchParams } from "../../routing";
@@ -312,23 +315,23 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const [fields, dispatch] = useAllFormFields();
   const form = useForm();
 
-  const { data, id, currentEditor, documentIsLocked, hasSavePermission } =
-    useDocumentInfo();
-
-  const { user } = useAuth();
+  const { data, id, hasSavePermission } = useDocumentInfo();
   const initializing = useFormInitializing();
   const modified = useFormModified();
   const processing = useFormProcessing();
 
-  const locked = isLockedByAnotherEditor({
-    currentEditor,
-    documentIsLocked: Boolean(documentIsLocked),
-    userId: user?.id,
-  });
+  const menu = {
+    collection: "navigation",
+    id: isString(id) ? id : "",
+  } as const;
+
+  const loaded = useLoadedSaveOf(loadedSaveKey(menu.collection, menu.id));
+  const isAsking = useIsAskingWhoEdits(menu, loaded);
+  const locked = loaded?.isHeld ?? false;
 
   const disabled =
     readOnly ||
-    (isString(id) && locked) ||
+    locked ||
     form.disabled ||
     !hasSavePermission ||
     processing ||
@@ -413,7 +416,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const shortcut = usePageShortcut(
     isString(id) ? id : undefined,
     site,
-    { ready: !disabled, locked },
+    { ready: !disabled && !isAsking, locked },
     (target, { linkId, add: append }) => {
       const chosen = target.menus[0];
 

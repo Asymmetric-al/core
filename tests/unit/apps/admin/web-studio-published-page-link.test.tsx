@@ -26,6 +26,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { shownAlerts } from "../../helpers/shown-alerts";
+import { answerWhoEdits } from "./web-studio-who-edits";
 
 import type { usePreferences } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import type { ComponentProps, ReactNode } from "react";
@@ -111,7 +112,7 @@ vi.mock(
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,
     useAllFormFields: () => [fixture.fields],
-    useForm: () => ({ isValid: true }),
+    useForm: () => ({ formRef: { current: null }, isValid: true }),
     useFormFields: (select: (context: [object]) => boolean) =>
       select([fixture.fields]),
     useRouter: () => fixture.router,
@@ -169,11 +170,10 @@ beforeEach(() => {
     throw new Error("Unexpected additional head request");
   });
   vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
-    if (
-      path.startsWith("/web-studio/api/payload-locked-documents?") &&
-      (init?.method ?? "GET") === "GET"
-    ) {
-      return Promise.resolve(Response.json({ docs: [] }));
+    const whoEdits = answerWhoEdits(path);
+
+    if (whoEdits) {
+      return Promise.resolve(whoEdits);
     }
 
     if (

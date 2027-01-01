@@ -25,7 +25,6 @@ import {
   readEditorCall,
 } from "../editor-calls";
 import {
-  readInstant,
   WEB_STUDIO_LOADED_AT_HEADER,
   EDITING_MOVED_CODE,
   EDITING_MOVED_MESSAGE,
@@ -1625,30 +1624,6 @@ export async function hasEditorLeftSince(
   return departed;
 }
 
-export async function readEditorGeneration(
-  req: PayloadRequest,
-  document: LockedDraft,
-  lock: string,
-) {
-  const lease = leaseSchema
-    .nullish()
-    .parse(await req.payload.kv.get(leaseKey(document)));
-
-  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
-
-  return {
-    editorGeneration: lease?.lock === lock ? lease.generation : 0,
-    anotherTab: Boolean(
-      call &&
-      lease?.lock === lock &&
-      lease.until > Date.now() &&
-      lease.actor === req.user?.id &&
-      lease.session &&
-      lease.session !== call.page,
-    ),
-  };
-}
-
 const editingRow = z.object({
   saved_at: z.number(),
   holder: z.guid().nullable(),
@@ -1729,37 +1704,6 @@ export async function readEditing(
   return await editingNow(req.payload.db.drizzle, req, document);
 }
 
-async function activeLease(db: WriteSession["db"], document: LockedDraft) {
-  const result = await db.execute(sql`
-    select l.id, u.principal_links_id as holder, k.data
-    from cms.payload_locked_documents l
-    join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
-    join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
-    left join cms.payload_kv k on k.key=${leaseKey(document)}
-    where ${document.collection === "pages" ? sql`d.pages_id` : sql`d.navigation_id`}=${document.id}
-      and l.updated_at > clock_timestamp()-make_interval(secs=>${EDITING_SECONDS})
-    limit 2`);
-
-  if (result.rows.length > 1) {
-    throw new APIError("Editing changed. Reload before continuing.", 409);
-  }
-
-  const row = result.rows[0];
-
-  if (!row) {
-    return null;
-  }
-
-  const previous = leaseSchema.nullish().parse(row.data);
-
-  return {
-    lock: row.id,
-    holder: row.holder,
-    previous,
-    lease: previous?.lock === row.id ? previous : null,
-  };
-}
-
 async function sealDraft(
   db: WriteSession["db"],
   actor: CmsActor,
@@ -1821,6 +1765,10 @@ export async function takeOverEditing(
 ): Promise<Editing> {
   const actor = readEditingActor(req);
   const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+
+  const hasLeft =
+    !call || (await hasEditorLeftSince(req, document, call, "start"));
+
   const { db } = await saveTransaction(req);
   await lockEditingRows(db, document);
   const isHere = await lockNewestSave(req, document.collection, document.id);
@@ -1828,7 +1776,7 @@ export async function takeOverEditing(
 
   if (
     !actor ||
-    !call ||
+    hasLeft ||
     !now ||
     now.state === "mine" ||
     now.state === "nobody" ||
@@ -1867,52 +1815,6 @@ export async function takeOverEditing(
   }
 
   return taken;
-}
-
-export async function transferEditorLease(
-  req: PayloadRequest,
-  document: LockedDraft,
-  lock: string,
-  holder: string,
-) {
-  const actor = readEditingActor(req);
-  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
-  const { db } = await saveTransaction(req);
-  await lockEditingRows(db, document);
-  const savedAt = await lockNewestSave(req, document.collection, document.id);
-  const current = await activeLease(db, document);
-
-  if (
-    !actor ||
-    savedAt === null ||
-    !current ||
-    current.lock !== lock ||
-    current.holder !== holder ||
-    (req.payloadAPI === "REST" &&
-      (!call ||
-        readInstant(req.headers.get(WEB_STUDIO_LOADED_AT_HEADER)) !== savedAt ||
-        req.headers.get(LOCK_GENERATION_HEADER) !==
-          String(current.lease?.generation ?? 0))) ||
-    (call &&
-      current.lease?.session === call.page &&
-      current.lease.actor === actor.userId)
-  ) {
-    throw new APIError("Editing changed. Reload before taking over.", 409);
-  }
-
-  await sealDraft(db, actor, document, new Date(savedAt).toISOString());
-
-  const lease = leaseSchema.parse({
-    lock,
-    actor: actor.userId,
-    session: call?.page ?? null,
-    until: Date.now() + EDITING_SECONDS * 1000,
-    generation: (current.previous?.generation ?? 0) + 1,
-  });
-
-  await putLease(db, document, lease);
-
-  return lease.generation;
 }
 
 export async function checkEditorLease(

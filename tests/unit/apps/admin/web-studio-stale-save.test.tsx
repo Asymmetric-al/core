@@ -29,6 +29,7 @@ import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-
 import { PageMenus } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/MenuPositions";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { findShownAlert, shownAlerts } from "../../helpers/shown-alerts";
+import { answerWhoEdits } from "./web-studio-who-edits";
 
 import type { ReactNode } from "react";
 
@@ -129,7 +130,11 @@ vi.mock(
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useAllFormFields: () => [fixture.fields],
-    useForm: () => ({ getData: () => fixture.fields, isValid: true }),
+    useForm: () => ({
+      formRef: { current: null },
+      getData: () => fixture.fields,
+      isValid: true,
+    }),
     useFormFields: (select: (context: [object]) => boolean) =>
       select([fixture.fields]),
     useRouter: () => fixture.router,
@@ -209,11 +214,10 @@ async function network(
 
   const { pathname, search } = new URL(request.url);
 
-  if (
-    pathname === "/web-studio/api/payload-locked-documents" &&
-    request.method === "GET"
-  ) {
-    return Response.json({ docs: [] });
+  const whoEdits = answerWhoEdits(request.url);
+
+  if (whoEdits) {
+    return whoEdits;
   }
 
   if (pathname === "/web-studio/api/web-studio/heads") {

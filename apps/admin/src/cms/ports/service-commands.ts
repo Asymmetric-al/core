@@ -423,31 +423,6 @@ export const SERVICE_COMMANDS = {
     expiry: request,
     callers: ["folders/base-filter"],
   }),
-  readEditorGeneration: command({
-    purpose: "Identify the current editor generation",
-    collection: "payload-kv",
-    scope: "One accessible editing lock",
-    effect: "read",
-    input: "One document and lock ID.",
-    expectedState: "The editor can read the lock.",
-    repeat: "Read only",
-    retry: retryRead,
-    expiry: request,
-    callers: ["document-locks"],
-  }),
-  transferEditorLease: command({
-    purpose: "Seal the draft and transfer editing",
-    collection:
-      "pages, navigation, page_checkpoints, menu_checkpoints, payload-kv, payload-locked-documents",
-    scope: "Editing actor and the selected document",
-    effect: "write",
-    input: "One lock, its holder and the reviewed draft.",
-    expectedState: "The owner, generation and saved time match.",
-    repeat: "A displaced generation cannot transfer again.",
-    retry: "Recheck the lock and review the draft again.",
-    expiry: transaction,
-    callers: ["document-locks"],
-  }),
   readEditing: command({
     purpose: "Say who is editing a document",
     collection:

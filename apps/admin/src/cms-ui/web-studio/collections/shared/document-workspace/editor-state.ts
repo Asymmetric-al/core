@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import { isNumber, isString } from "../../../../../../lib/value-guards";
 import {
   describeSaveProblem,
@@ -45,8 +43,8 @@ export type NativeDocumentPrimaryStateInput = {
   coreHead?: CoreReleaseHeadState | null;
   coreHeadStatus?: CoreReleaseHeadStatus;
   documentId: string | null;
-  documentIsLocked: boolean;
   hasDrafts: boolean;
+  isHeld: boolean;
   isTrashed: boolean;
   isValid: boolean;
   modified: boolean;
@@ -85,41 +83,6 @@ type NativeDocumentStateItemsInput = NativeDocumentPrimaryStateInput & {
   previewURL: string | null;
   unpublishedVersionCount: number;
 };
-
-const primitiveIdSchema = z.union([z.string(), z.number()]);
-
-const editorIdentitySchema = z.union([
-  primitiveIdSchema,
-  z.object({ id: primitiveIdSchema }),
-]);
-
-export function isLockedByAnotherEditor({
-  currentEditor,
-  documentIsLocked,
-  userId,
-}: {
-  currentEditor: unknown;
-  documentIsLocked: boolean;
-  userId: unknown;
-}): boolean {
-  if (!documentIsLocked || !currentEditor) {
-    return false;
-  }
-
-  const parsedEditor = editorIdentitySchema.safeParse(currentEditor);
-  const parsedUser = primitiveIdSchema.safeParse(userId);
-
-  if (!parsedEditor.success || !parsedUser.success) {
-    return true;
-  }
-
-  const editorId =
-    isString(parsedEditor.data) || isNumber(parsedEditor.data)
-      ? parsedEditor.data
-      : parsedEditor.data.id;
-
-  return String(editorId) !== String(parsedUser.data);
-}
 
 type PublicVersion = "newer" | "older" | "same";
 
@@ -420,6 +383,15 @@ function describeFailingSave(input: SaveStateInput) {
   });
 }
 
+function describeHeldSave({ modified, saveOutcomeUnknown }: SaveStateInput) {
+  return describeSaveProblem({
+    action: "save",
+    reason: "held",
+    unconfirmed: Boolean(saveOutcomeUnknown),
+    atRisk: modified,
+  });
+}
+
 function resolveAutosaveState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
@@ -428,6 +400,14 @@ function resolveAutosaveState(
       description: "Autosave is not configured for this collection.",
       label: "Off",
       tone: "muted",
+    };
+  }
+
+  if (input.isHeld) {
+    return {
+      description: describeHeldSave(input).description,
+      label: "Stopped",
+      tone: input.modified || input.saveOutcomeUnknown ? "danger" : "muted",
     };
   }
 
@@ -534,6 +514,14 @@ export function resolveNativeDocumentPrimaryState(
     return { description, label, tone: "danger" };
   }
 
+  if (input.isHeld) {
+    const { description, label } = describeHeldSave(input);
+
+    return input.modified || input.saveOutcomeUnknown
+      ? { description, label, tone: "danger" }
+      : { description, label: "Locked", tone: "warning" };
+  }
+
   const stopped = describeStoppedSave(input);
 
   if (stopped) {
@@ -544,14 +532,6 @@ export function resolveNativeDocumentPrimaryState(
           : stopped.description,
       label: stopped.label,
       tone: "danger",
-    };
-  }
-
-  if (input.documentIsLocked) {
-    return {
-      description: "Another editor is active on this document.",
-      label: "Locked",
-      tone: "warning",
     };
   }
 

@@ -77,7 +77,6 @@ describe("FR-88: what one answer means", () => {
     ],
     [418, plain, { kind: "stopped", noticed: false, reason: "refused" }, false],
     [422, field, { kind: "stopped", noticed: false, reason: "refused" }, false],
-    [423, plain, { kind: "stopped", noticed: false, reason: "locked" }, false],
     [425, plain, { kind: "retrying", cause: "server" }, false],
     [429, plain, { kind: "retrying", cause: "server" }, false],
     [500, plain, { kind: "retrying", cause: "server" }, true],

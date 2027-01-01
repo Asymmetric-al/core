@@ -95,7 +95,7 @@ describe("FR-186: an autosave queued after returning to a page with an unanswere
         body: JSON.stringify(payloadForm().getData()),
       });
 
-      retry.release(failed(423));
+      retry.release(failed(413));
       expect((await manual).ok).toBe(true);
     });
 

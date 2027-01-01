@@ -3,23 +3,20 @@ import { newPublicForm } from "@asym/lib/cms/public-form";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { handleFormStateLocking } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
-import { withOrganizationLocks } from "../../../../apps/admin/src/cms/document-locks";
 import { editingAnswer } from "../../../../apps/admin/src/cms/editor-calls";
+import { editingCalls } from "./support/editing-calls";
 
-import type { Editing } from "../../../../apps/admin/src/cms/editor-calls";
 import type { CmsStack, Person } from "./cms-harness";
+import type { EditedKind } from "./support/editing-calls";
 
 const tenant = randomUUID();
 const site = randomUUID();
 const otherSite = randomUUID();
-const call = "x-asym-web-studio-editor-call";
 
 const KINDS = ["pages", "navigation", "media", "forms"] as const;
 
-type Kind = (typeof KINDS)[number];
-
-const keepsSessions = (kind: Kind) => kind === "pages" || kind === "navigation";
+const keepsSessions = (kind: EditedKind) =>
+  kind === "pages" || kind === "navigation";
 
 const addressOf = ({ id }: Person) => `${id}@e2e.asym.local`;
 
@@ -32,7 +29,7 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
   let ana: Person;
   let ben: Person;
 
-  const make: Record<Kind, () => Promise<{ id: string }>> = {
+  const make: Record<EditedKind, () => Promise<{ id: string }>> = {
     forms: async () => {
       const form = await s.service.serviceCreate(s.payload, {
         collection: "forms",
@@ -73,69 +70,10 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
     await s?.cleanup();
   });
 
-  const address = "/web-studio/api/web-studio/editing";
-
-  const ask = async (
-    person: Person,
-    kind: Kind,
-    id: string,
-    tab: string = randomUUID(),
-  ) =>
-    await s.restAs(
-      person,
-      "GET",
-      `${address}?collection=${kind}&id=${id}`,
-      undefined,
-      { headers: { [call]: `${tab}:1` } },
-    );
+  const { ask, leaves, seenBy, takeOver, types } = editingCalls(() => s);
 
   const signIn = async (person: Person) =>
     await ask(person, "pages", randomUUID());
-
-  const seenBy = async (
-    person: Person,
-    kind: Kind,
-    id: string,
-    tab?: string,
-  ): Promise<Editing> => {
-    const { json, status } = await ask(person, kind, id, tab);
-    expect(status, JSON.stringify(json)).toBe(200);
-
-    return editingAnswer.parse(json);
-  };
-
-  const takeOver = async (
-    person: Person,
-    kind: Kind,
-    id: string,
-    { generation, holder, savedAt }: Editing,
-    tab: string = randomUUID(),
-  ) =>
-    await s.restAs(
-      person,
-      "POST",
-      address,
-      { collection: kind, id, generation, holder, savedAt },
-      { headers: { [call]: `${tab}:2` } },
-    );
-
-  const types = async (person: Person, kind: Kind, id: string, tab: string) => {
-    const check = withOrganizationLocks(
-      async (
-        args: Parameters<typeof handleFormStateLocking>[0] & {
-          returnLockStatus: boolean;
-        },
-      ) => (args.returnLockStatus ? await handleFormStateLocking(args) : null),
-    );
-
-    await check({
-      req: await s.reqFor(person, new Headers({ [call]: `${tab}:1` })),
-      collectionSlug: kind,
-      id,
-      returnLockStatus: true,
-      updateLastEdited: true,
-    });
-  };
 
   const locks = `select l.id, l.updated_at as at, u.principal_links_id as holder
     from cms.payload_locked_documents l
@@ -277,6 +215,36 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
 
       await expect(rows(id)).resolves.toEqual(held);
       await expect(seenBy(ben, kind, id)).resolves.toEqual(shown);
+    },
+  );
+
+  it.each(KINDS)(
+    "hands a %s document over to an open tab only",
+    async (kind) => {
+      const { id } = await make[kind]();
+      await types(ana, kind, id, randomUUID());
+      const shown = await seenBy(ben, kind, id);
+      const held = await rows(id);
+
+      const closed = randomUUID();
+      await leaves(ben, kind, id, closed, 3);
+      await expect(
+        takeOver(ben, kind, id, shown, closed),
+      ).resolves.toMatchObject({ status: 409 });
+      await expect(rows(id)).resolves.toEqual(held);
+
+      const returned = randomUUID();
+      await leaves(ben, kind, id, returned, 1);
+      await expect(
+        takeOver(ben, kind, id, shown, returned),
+      ).resolves.toMatchObject({ status: 200 });
+      await leaves(ben, kind, id, returned, 1);
+      expect((await rows(id)).map(({ holder }) => holder)).toEqual([ben.id]);
+      await expect(seenBy(ben, kind, id, returned)).resolves.toMatchObject({
+        state: "mine",
+      });
+      await leaves(ben, kind, id, returned, 3);
+      await expect(rows(id)).resolves.toEqual([]);
     },
   );
 

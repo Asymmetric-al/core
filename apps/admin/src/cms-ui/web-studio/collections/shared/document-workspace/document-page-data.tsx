@@ -4,16 +4,10 @@ import {
   useForm,
   useFormModified,
 } from "@payloadcms/ui";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useReducer,
-} from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useReducer } from "react";
 import { z } from "zod";
 
-import { readInstant } from "../../../../../cms/stale-document";
+import { isSavedLater } from "../../../../../cms/stale-document";
 import {
   isAnswerAwaited,
   passOverPageData,
@@ -58,12 +52,6 @@ const pageSavedAtSchema = z
   .nullable()
   .catch(null);
 
-function isSavedLater(first: string | null, second: string | null): boolean {
-  const [firstAt, secondAt] = [readInstant(first), readInstant(second)];
-
-  return firstAt !== null && secondAt !== null && firstAt > secondAt;
-}
-
 function asFirstValues(fields: FormState): FormState {
   return Object.fromEntries(
     Object.entries(fields).map(([path, field]) => [
@@ -89,23 +77,13 @@ export function DocumentTextRecord({
   const modified = useFormModified();
 
   useEffect(() => {
-    const { form, hasLeft, stored, typed } = textRef.current;
-
-    const remounted =
-      !modified &&
-      typed !== null &&
-      saveKey !== null &&
-      saveKey === textRef.current.saveKey &&
-      form?.setModified !== setModified;
-
+    const { hasLeft, typed } = textRef.current;
     const now = { fields, isSending, savedAt };
     const unsaved = hasLeft && typed?.isSending ? typed : now;
-    const nextTyped = modified ? unsaved : null;
 
     textRef.current = {
       ...textRef.current,
-      stored: modified || remounted ? stored : now,
-      typed: remounted ? typed : nextTyped,
+      ...(modified ? { typed: unsaved } : { stored: now, typed: null }),
       form: { dispatchFields, setModified },
       isModified: modified,
       saveKey,
@@ -126,9 +104,7 @@ export function DocumentTextRecord({
 
 export function DocumentPageData({
   textRef,
-  takeover,
 }: {
-  takeover: number;
   textRef: RefObject<DocumentText>;
 }): null {
   const {
@@ -144,11 +120,7 @@ export function DocumentPageData({
   const savedTexts = useSavedTexts();
   const [, runEffectsNow] = useReducer((runs: number) => runs + 1, 0);
 
-  const pageData = useMemo(
-    () =>
-      isInitializing || !initialState ? undefined : { initialState, takeover },
-    [initialState, isInitializing, takeover],
-  );
+  const pageData = isInitializing ? undefined : initialState;
 
   const settle = useEffectEvent(() => {
     const { form, hasAgreedToReload, hasLeft, saveKey, ...last } =
