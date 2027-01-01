@@ -15,6 +15,9 @@
 -- scanned but the new table. Each wait ends after five seconds (55P03) and changes nothing: run the
 -- file again.
 --
+-- Undo 20270357366811 before anything else: this file drops its function too, and running
+-- 20270357366795 again would bring back the older text without it.
+--
 -- Undo 20270357366802 and 20270357366801 (AL-2671) first where they are applied, then
 -- 20270357366798, then 20270357366796, then this file. 20270357366801 changes
 -- private.support_person_name and private.support_staff in place: without that order its own down

@@ -74,6 +74,7 @@ const AFTER_REPLIES = [
   "20270357366795_al1668_support_cover.sql",
   "20270357366796_al1835_recorded_requests.sql",
   "20270357366798_al1668_unassigned_conversations.sql",
+  "20270357366811_al1668_cover_refuses_first.sql",
 ];
 
 const DISPATCH_MIGRATIONS = [
