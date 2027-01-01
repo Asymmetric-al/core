@@ -335,11 +335,22 @@ test("@cms a lost reply cannot publish twice or replace another publisher's work
 
     const beforeReload = connection.reads;
     await page.reload();
-    await expect(retry).toBeVisible({ timeout: 90_000 });
+
+    const checkAgain = page.getByRole("button", {
+      name: "Check again",
+      exact: true,
+    });
+
+    await expect(checkAgain).toBeVisible({ timeout: 90_000 });
+    await expect(
+      page.getByText(
+        "We couldn't confirm this publication. Check again in a moment. The request can take up to five minutes.",
+      ),
+    ).toBeVisible();
     expect(connection.reads).toBe(beforeReload + 1);
     await capture(page, info, "reload");
     connection.setOffline(false);
-    await retry.click();
+    await checkAgain.click();
     await expect(status).toBeVisible();
     expect(sent).toHaveLength(6);
     await capture(page, info, "recovered");
