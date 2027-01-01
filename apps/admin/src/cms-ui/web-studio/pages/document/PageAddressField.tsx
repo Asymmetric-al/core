@@ -8,6 +8,7 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import {
   useDocumentInfo,
@@ -20,6 +21,7 @@ import {
   useContext,
   useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -36,7 +38,7 @@ import {
 import { usePagePublication } from "../../collections/shared/list-workspace/page-publication";
 import { ParentPagePicker } from "../shared/ParentPagePicker";
 import { describePageAddressChange } from "../shared/page-tree-model";
-import { useSitePages } from "../shared/use-site-pages";
+import { recheckParentAddress, useSitePages } from "../shared/use-site-pages";
 
 import type { SitePageSummary } from "../shared/page-tree-model";
 import type { TextFieldClientProps } from "payload";
@@ -104,6 +106,7 @@ export type PageAddressControlProps = {
   pagesLoading?: boolean;
   pagesError?: string | null;
   onRetryPages?: () => void;
+  onRetryAddress?: Parameters<typeof useLoadRetry>[0]["onRetry"];
   slugError?: string;
   parentError?: string;
   onParentPickerOpenChange?: (open: boolean) => void;
@@ -130,6 +133,7 @@ export function PageAddressControl({
   pagesLoading = false,
   pagesError = null,
   onRetryPages,
+  onRetryAddress,
   slugError,
   parentError,
   onParentPickerOpenChange,
@@ -176,6 +180,16 @@ export function PageAddressControl({
     ],
   );
 
+  const slugInput = useRef<HTMLInputElement>(null);
+
+  const { failureView, ...addressCheck } = useLoadRetry({
+    error: summary.unavailable,
+    loading: summary.loading,
+    onRetry: onRetryAddress,
+    landing: () => slugInput.current,
+    resetKey: parentPage,
+  });
+
   const slugDescribedBy = slugError
     ? `${slugNoteId} ${slugErrorId}`
     : slugNoteId;
@@ -214,6 +228,7 @@ export function PageAddressControl({
       <Field data-invalid={Boolean(slugError) || undefined}>
         <FieldLabel htmlFor={slugId}>Address part</FieldLabel>
         <Input
+          ref={slugInput}
           id={slugId}
           name={slugName}
           value={slug}
@@ -226,16 +241,19 @@ export function PageAddressControl({
         <FieldDescription id={slugNoteId}>
           <span className="wrap-anywhere">{summary.summaryText}</span>
         </FieldDescription>
-        {summary.unavailable && onRetryPages ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={onRetryPages}
-          >
-            Try again
-          </Button>
+        {addressCheck.error && onRetryAddress ? (
+          <div ref={failureView}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={addressCheck.retrying}
+              focusableWhenDisabled
+              onClick={addressCheck.retry}
+            >
+              {addressCheck.retrying ? "Checking…" : "Try again"}
+            </Button>
+          </div>
         ) : null}
         <FieldError id={slugErrorId}>{slugError}</FieldError>
       </Field>
@@ -327,6 +345,9 @@ export function PageAddressField({
               sitePages.isError ? "Couldn’t load the website’s pages." : null
             }
             onRetryPages={() => runDetached(sitePages.refetch())}
+            onRetryAddress={() =>
+              recheckParentAddress(sitePages, parentPublication)
+            }
             slugError={slugField.showError ? slugField.errorMessage : undefined}
             parentError={
               parentField.showError ? parentField.errorMessage : undefined
