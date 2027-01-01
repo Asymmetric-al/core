@@ -170,6 +170,11 @@ export function MenuPositions({
         const { id, purpose, draftPlaces, label } = position;
         const name = MENU_NAMES[purpose];
         const [draftPlace] = draftPlaces;
+
+        const hasHome =
+          draftPlaces.some((place) => place.home) ||
+          position.livePlaces?.some((place) => place.home);
+
         const action = draftPlace ? "Show in the menu" : "Add to a menu";
 
         const request = new URLSearchParams(
@@ -197,16 +202,19 @@ export function MenuPositions({
                   </>
                 )}
               </p>
-              <Link
-                id={actionId(id)}
-                className={buttonVariants({ size: "sm", variant: "outline" })}
-                href={`/web-studio/collections/navigation/${id}?${request}`}
-                aria-label={`${action} — ${title}`}
-                onClick={() => rememberMenu(id)}
-              >
-                {action}
-              </Link>
+              {(!hasHome || draftPlace) && (
+                <Link
+                  id={actionId(id)}
+                  className={buttonVariants({ size: "sm", variant: "outline" })}
+                  href={`/web-studio/collections/navigation/${id}?${request}`}
+                  aria-label={`${action} — ${title}`}
+                  onClick={() => rememberMenu(id)}
+                >
+                  {action}
+                </Link>
+              )}
             </div>
+            {hasHome && <p>The Home link in this menu opens this page.</p>}
             {trails.map(
               (trail) =>
                 trail.places.length > 0 && (

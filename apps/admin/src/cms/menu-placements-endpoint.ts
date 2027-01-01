@@ -2,6 +2,7 @@ import type { JsonBodyObject } from "../../lib/value-guards";
 import {
   readLinksToPage,
   readLiveMenuPlacements,
+  readMenuPageHead,
 } from "@asym/api/cms/publish/reads";
 import { z } from "zod";
 
@@ -11,7 +12,7 @@ import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { openCoreSession } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
-import type { PayloadRequest, Endpoint } from "payload";
+import type { Endpoint } from "payload";
 
 const queryId = z.guid().toLowerCase();
 
@@ -31,6 +32,7 @@ const link = z.object({
   label: linkLabel,
   page: z.guid().nullish(),
   href: z.string().trim().nullish(),
+  sitePath: z.string().nullish(),
 });
 
 const items = z
@@ -50,11 +52,13 @@ const menu = z.object({
   items,
 });
 
-async function live(req: PayloadRequest, siteId: string, pageId: string) {
-  const session = await openCoreSession(req);
+type Session = ReturnType<typeof openCoreSession>;
+
+async function head(pending: Session, siteId: string, pageId: string) {
+  const session = await pending;
 
   return session
-    ? await readLiveMenuPlacements(session.client, {
+    ? await readMenuPageHead(session.client, {
         tenantId: session.tenantId,
         siteId,
         pageId,
@@ -62,13 +66,31 @@ async function live(req: PayloadRequest, siteId: string, pageId: string) {
     : null;
 }
 
+async function live(
+  pending: Session,
+  siteId: string,
+  pageId: string,
+  home: boolean,
+) {
+  const session = await pending;
+
+  return session
+    ? await readLiveMenuPlacements(session.client, {
+        tenantId: session.tenantId,
+        siteId,
+        pageId,
+        home,
+      })
+    : null;
+}
+
 async function typed(
-  req: PayloadRequest,
+  pending: Session,
   siteId: string,
   pageId: string,
   hrefs: string[],
 ) {
-  const session = await openCoreSession(req);
+  const session = await pending;
 
   return session
     ? await readLinksToPage(session.client, {
@@ -80,7 +102,7 @@ async function typed(
     : null;
 }
 
-const ports = { live, typed, find: actorFind };
+const ports = { head, live, typed, find: actorFind };
 
 function answer(body: JsonBodyObject, status = 200) {
   return Response.json(body, {
@@ -91,6 +113,7 @@ function answer(body: JsonBodyObject, status = 200) {
 
 export function createMenuPlacementsEndpoint({
   find,
+  head: readHead,
   live: readLive,
   typed: readTyped,
 }: typeof ports): Endpoint {
@@ -165,19 +188,39 @@ export function createMenuPlacementsEndpoint({
 
       const typedLinks = [...new Set(drafts.flatMap(({ hrefs }) => hrefs))];
 
+      const session = openCoreSession(req).catch(() => null);
+
+      const pageHead = await readHead(session, siteId, pageId).catch(
+        () => null,
+      );
+
+      const home = pageHead?.status === "live" && pageHead.path === "/";
+
       const [liveMenus, addresses] = await Promise.all([
-        menuId ? null : readLive(req, siteId, pageId).catch(() => null),
+        menuId
+          ? null
+          : readLive(session, siteId, pageId, home).catch(() => null),
         typedLinks.length
-          ? readTyped(req, siteId, pageId, typedLinks).catch(() => null)
+          ? readTyped(session, siteId, pageId, typedLinks).catch(() => null)
           : null,
       ]);
 
       const menus = drafts.map(({ summary, links, hrefs }) => {
-        const draftPlaces = links
-          .filter(({ page: chosen, href }) =>
-            chosen ? chosen === pageId : Boolean(href && addresses?.has(href)),
-          )
-          .map(({ id, group, label }) => ({ id, group, label }));
+        const draftPlaces = links.flatMap(
+          ({ page: chosen, href, sitePath, id, group, label }) => {
+            const place = { id, group, label };
+
+            if (!chosen && home && (sitePath === "/" || href === "/")) {
+              return [{ ...place, home: true }];
+            }
+
+            return (
+              chosen ? chosen === pageId : Boolean(href && addresses?.has(href))
+            )
+              ? [place]
+              : [];
+          },
+        );
 
         const livePlaces = liveMenus
           ? (liveMenus.find((item) => item.menuId === summary.id)?.places ?? [])

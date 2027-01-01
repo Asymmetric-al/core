@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   readLinksToPage,
+  readMenuPageHead,
   readLiveMenuPlacements,
 } from "@asym/api/cms/publish/reads";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -11,7 +12,11 @@ import {
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { createMenuPlacementsEndpoint } from "../../../apps/admin/src/cms/menu-placements-endpoint";
-import { createFakeSupabaseClient } from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import type { JsonBodyObject } from "../../../apps/admin/lib/value-guards";
 
@@ -67,6 +72,7 @@ const footer = {
 type Ports = Parameters<typeof createMenuPlacementsEndpoint>[0];
 
 const ports = {
+  head: vi.fn<Ports["head"]>(),
   find: vi.fn<Ports["find"]>(),
   live: vi.fn<Ports["live"]>(),
   typed: vi.fn<Ports["typed"]>(),
@@ -99,6 +105,7 @@ async function read(
 }
 
 beforeEach(() => {
+  ports.head.mockReset().mockResolvedValue({ status: "live", path: "/team" });
   ports.find
     .mockReset()
     .mockImplementation(async (_req, options) =>
@@ -158,6 +165,93 @@ test("compares the two readable menu drafts with live links by page identity, in
     }),
   );
   expect(ports.typed).not.toHaveBeenCalled();
+});
+
+test("identifies Home in a group on the current home page and when reopening the draft", async () => {
+  ports.head.mockResolvedValue({ status: "live", path: "/" });
+  const items = [{ id: "group", label: "Visit", links: [main.items[0]] }];
+
+  for (const params of [undefined, { menuId }]) {
+    ports.find
+      .mockResolvedValueOnce([page])
+      .mockResolvedValueOnce([{ ...main, items }]);
+    await expect((await read(params)).json()).resolves.toMatchObject({
+      menus: [
+        {
+          draft: true,
+          draftPlaces: [
+            { id: "home", group: "Visit", label: "Home", home: true },
+          ],
+        },
+      ],
+    });
+  }
+});
+
+test("uses the selected website’s live page and the Home links visitors see in each menu", async () => {
+  const scope = { tenantId, siteId, pageId };
+
+  const base = {
+    tenant_id: tenantId,
+    site_id: siteId,
+    locale: "en",
+    status: "live",
+  };
+
+  const current = { ...base, doc_kind: "page", doc_id: pageId, path: "/" };
+
+  const nav = {
+    ...base,
+    doc_kind: "navigation",
+    doc_id: menuId,
+    menu_purpose: "primary",
+  };
+
+  const tables = strictTableClient({
+    site_release_heads: [
+      current,
+      { ...current, tenant_id: randomUUID(), path: "/away" },
+      nav,
+      { ...nav, doc_id: otherMenu, site_id: randomUUID() },
+    ],
+  });
+
+  const client = createFakeSupabaseClient(async (input) => {
+    if (
+      postgrestRequestUrl(input).pathname.endsWith("/web_studio_site_live_host")
+    ) {
+      return Response.json([{ host: "hope.example" }]);
+    }
+
+    return Response.json([
+      {
+        site_id: siteId,
+        navigation: {
+          items: [
+            {
+              label: "Visit",
+              items: [
+                { label: "Welcome", href: "/" },
+                { label: "Again", href: "/" },
+              ],
+            },
+            { label: "People", href: "/team" },
+          ],
+        },
+      },
+    ]);
+  });
+
+  Object.assign(client, { from: (table: string) => tables.from(table) });
+  await expect(readMenuPageHead(client, scope)).resolves.toMatchObject({
+    status: "live",
+    path: "/",
+  });
+  await expect(
+    readLiveMenuPlacements(client, { ...scope, home: true }),
+  ).resolves.toEqual([
+    { menuId, places: [{ group: "Visit", label: "Welcome", home: true }] },
+  ]);
 });
 
 const chosen = { id: "chosen", label: "Chosen", page: pageId, href: "/stale" };

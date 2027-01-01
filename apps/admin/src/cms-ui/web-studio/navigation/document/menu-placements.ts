@@ -10,7 +10,11 @@ export const MENU_PLACEMENTS_QUERY_KEY = [
 
 export const FROM_MENU = "fromMenu";
 
-const place = z.object({ group: z.string().nullable(), label: z.string() });
+const place = z.object({
+  group: z.string().nullable(),
+  label: z.string(),
+  home: z.boolean().optional(),
+});
 
 const menu = z.object({
   id: z.guid(),

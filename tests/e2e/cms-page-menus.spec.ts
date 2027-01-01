@@ -47,7 +47,7 @@ type Write = {
   items?: Item[];
 };
 
-type Place = { group: string | null; label: string };
+type Place = { group: string | null; label: string; home?: boolean };
 
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
@@ -290,6 +290,27 @@ async function saveTogether(tabs: readonly Page[], menu: string) {
 }
 
 test.describe.configure({ mode: "default" });
+
+test("@cms the Home link opens the current home page even when it is only in the live menu", async ({
+  page,
+}) => {
+  await withFixtures(page, async ({ stamp, newPage, newMenu }) => {
+    const pageId = await newPage(`Welcome ${stamp}`, `welcome-${stamp}`);
+
+    const menuId = await newMenu("primary", [
+      { kind: "link", label: "Privacy", sitePath: "/privacy" },
+    ]);
+
+    await showLive(page, {
+      [menuId]: [{ group: null, label: "Welcome", home: true }],
+    });
+    await page.goto(pageAddress(pageId));
+    await expect(
+      card(page).getByText("The Home link in this menu opens this page."),
+    ).toBeVisible();
+    await expect(action(page, "Add to a menu — Main menu")).toHaveCount(0);
+  });
+});
 
 for (const width of [390, 1440]) {
   test(`@cms staff see where a page stands, open the one menu draft and return to the same action by keyboard at ${width}px`, async ({

@@ -73,6 +73,8 @@ const page = {
 };
 
 type Server = {
+  home: boolean;
+  liveHome: boolean;
   status: number;
   updatedAt: string;
   rows: MenuRow[];
@@ -80,6 +82,8 @@ type Server = {
 };
 
 const working: Server = {
+  home: false,
+  liveHome: false,
   status: 200,
   updatedAt: OPENED,
   rows: [],
@@ -90,7 +94,16 @@ const server = { ...working };
 const { payload } = await fakePayload();
 
 const placements = createMenuPlacementsEndpoint({
-  live: async () => [],
+  head: async () => ({ status: "live", path: server.home ? "/" : "/team" }),
+  live: async () =>
+    server.liveHome
+      ? [
+          {
+            menuId: DOC,
+            places: [{ group: null, label: "Welcome", home: true }],
+          },
+        ]
+      : [],
   typed: async () => server.addresses,
   find: async (_req, { collection }) =>
     collection === "pages"
@@ -138,6 +151,7 @@ beforeEach(() => {
     if (pathname.endsWith("/web-studio/page-publication")) {
       return Response.json({
         states: { [PAGE]: "public" },
+        paths: { [PAGE]: server.home ? "/" : "/team" },
         visibility: { [PAGE]: "shown" },
       });
     }
@@ -217,6 +231,32 @@ const labels = () =>
 
 const wayBack = () =>
   screen.queryByRole<HTMLAnchorElement>("link", { name: /^Back to/ });
+
+test.each(["draft", "live"])(
+  "explains the %s Home link on the page currently at /",
+  async (where) => {
+    server.home = true;
+    server.liveHome = where === "live";
+    server.rows = [
+      where === "draft"
+        ? link("a", "Welcome", { sitePath: "/" })
+        : link("b", "Privacy"),
+    ];
+    await openStudioEditor({ id: PAGE });
+
+    const card = screen.getByRole("region", {
+      name: "Where visitors find this page",
+    });
+
+    expect(card.textContent).toContain(
+      "The Home link in this menu opens this page.",
+    );
+    expect(card.textContent).not.toMatch(
+      /No link to this page was found|Add to a menu/,
+    );
+    expect(within(card).getByText("Welcome")).toBeTruthy();
+  },
+);
 
 test("shows the label for a typed link with a query on the page card", async () => {
   const href = `${TYPED}?from=River%20Sparrow`;

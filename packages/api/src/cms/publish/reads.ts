@@ -501,7 +501,73 @@ export async function readLinksToPage(
     : null;
 }
 
-export type MenuPlace = { group: string | null; label: string };
+export type MenuPlace = { group: string | null; label: string; home?: boolean };
+
+type MenuPage = { tenantId: string; siteId: string; pageId: string };
+
+export async function readMenuPageHead(
+  client: PublishReadClient,
+  input: MenuPage,
+) {
+  const { data, error } = await client
+    .from("site_release_heads")
+    .select("status, path")
+    .eq("tenant_id", input.tenantId)
+    .eq("site_id", input.siteId)
+    .eq("doc_kind", "page")
+    .eq("doc_id", input.pageId)
+    .eq("locale", "en")
+    .maybeSingle();
+
+  return error ? null : data;
+}
+
+const homeLink = z.object({ href: z.literal("/") });
+const footerBody = z.object({ footer: z.json() });
+
+async function homeMenuPlacements(client: PublishReadClient, input: MenuPage) {
+  const host = await readSiteLiveHost(client, input);
+
+  if (!host.ok || !host.host) {
+    return null;
+  }
+
+  const [heads, site] = await Promise.all([
+    client
+      .from("site_release_heads")
+      .select("doc_id, menu_purpose")
+      .eq("tenant_id", input.tenantId)
+      .eq("site_id", input.siteId)
+      .eq("doc_kind", "navigation")
+      .eq("locale", "en")
+      .eq("status", "live"),
+    client
+      .rpc("read_public_site", { p_host: host.host })
+      .setHeader("x-asym-live-fund-links", "1"),
+  ]);
+
+  const row = site.data?.[0];
+
+  if (heads.error || site.error || !row || row.site_id !== input.siteId) {
+    return null;
+  }
+
+  const footer = footerBody.safeParse(row.navigation).data?.footer;
+
+  return heads.data.map(({ doc_id, menu_purpose }) => {
+    const purpose = menu_purpose === "footer" ? "footer" : "primary";
+    const body = purpose === "footer" ? (footer ?? null) : row.navigation;
+    const places: MenuPlace[] = [];
+
+    menuOf(body, host.host ?? "", purpose, (source, place) => {
+      if (homeLink.safeParse(source).success) {
+        places.push({ ...place, home: true });
+      }
+    });
+
+    return { menuId: doc_id, places };
+  });
+}
 
 const liveMenuAnswer = z.array(
   z.object({
@@ -515,8 +581,12 @@ const linkToThePage = z.object({ placement: z.literal(true) });
 
 export async function readLiveMenuPlacements(
   client: PublishReadClient,
-  input: { tenantId: string; siteId: string; pageId: string },
+  input: MenuPage & { home?: boolean },
 ): Promise<{ menuId: string; places: MenuPlace[] }[] | null> {
+  if (input.home) {
+    return await homeMenuPlacements(client, input);
+  }
+
   const { data, error } = await client
     .rpc("web_studio_menu_placements", {
       p_tenant_id: input.tenantId,

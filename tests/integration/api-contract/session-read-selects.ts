@@ -89,6 +89,22 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
   },
   {
     file: "packages/api/src/cms/publish/reads.ts",
+    table: "site_release_heads",
+    match: "status, path, withdrawal_cause",
+    whole: true,
+    reason:
+      "Web Studio checks the page's current address and withdrawal on the editor's session. The service role cannot read release heads.",
+  },
+  {
+    file: "packages/api/src/cms/publish/reads.ts",
+    table: "site_release_heads",
+    match: "doc_id, menu_purpose",
+    whole: true,
+    reason:
+      "Web Studio matches public Home links to the website's live menus on the editor's session. The service role cannot read release heads.",
+  },
+  {
+    file: "packages/api/src/cms/publish/reads.ts",
     table: "media_uses",
     match: "release_id, asset_id",
     whole: true,
