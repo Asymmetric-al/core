@@ -584,6 +584,34 @@ describe("FR-88: what a screen reader hears", () => {
     },
   );
 
+  it("announces the last of three quick menu failures and then the recovery", async () => {
+    await openStudioEditor({ collection: "navigation" });
+    type("label", "Updated menu");
+    const save = screen.getByRole("button", { name: "Save" });
+    network.answers.push(disconnected, disconnected, failed(503), saved);
+    const heard = observeAnnouncements();
+
+    for (const delay of [300, 300, 2200]) {
+      fireEvent.click(save);
+      await pass(delay);
+    }
+
+    expect(network.saves).toHaveLength(3);
+
+    const lastFailure =
+      "We couldn’t confirm the save. The server is busy. Save the menu again in a moment.";
+
+    expect(heard.messages.at(-1)).toBe(lastFailure);
+    expect(statusRegion()?.textContent).toBe(lastFailure);
+    const before = heard.messages.length;
+    fireEvent.click(save);
+    await pass(2500);
+    heard.disconnect();
+    expect(network.saves).toHaveLength(4);
+    expect(heard.messages.slice(before)).toEqual([SAVED]);
+    expect(statusRegion()?.textContent).toBe(SAVED);
+  });
+
   it("cancels menu advice when a website refusal arrives before it can be read", async () => {
     await openStudioEditor({ collection: "navigation" });
     type("label", "Footer");
