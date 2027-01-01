@@ -4,7 +4,8 @@
 -- tenant_guard.lift_worker_restriction, replaced with the same signature, owner
 -- and grants. It now refuses to lower a level, or to end the do-not-publish
 -- that a country hold set, unless lower_worker_protection recorded the
--- agreement in the same transaction. Ending any other do-not-publish and
+-- agreement in the same transaction. The hold is worker_countries.hold_level,
+-- not an open review, so a new country or policy does not end it. Ending any other do-not-publish and
 -- confirming the same level work as before.
 --
 -- The running release calls this command to lower a level. Until its page asks
@@ -119,9 +120,9 @@ BEGIN
   IF ((p_security_level IS NOT NULL
        AND private.security_level_rank(p_security_level) < private.security_level_rank(v_party.security_level))
       OR (p_clear_do_not_publish AND v_party.do_not_publish AND EXISTS (
-            SELECT 1 FROM private.country_risk_reviews AS v
-             WHERE v.tenant_id = v_ctx.tenant_id AND v.party_id = v_party.id
-               AND v.kind = 'alias_required' AND v.closed_at IS NULL)))
+            SELECT 1 FROM private.worker_countries AS h
+             WHERE h.tenant_id = v_ctx.tenant_id AND h.party_id = v_party.id
+               AND h.hold_level IS NOT NULL)))
      AND NOT EXISTS (
        SELECT 1 FROM private.worker_lowering_consents AS c
         WHERE c.tenant_id = v_ctx.tenant_id
@@ -177,7 +178,7 @@ BEGIN
 END;
 $function$;
 COMMENT ON FUNCTION tenant_guard.lift_worker_restriction(uuid,uuid,text,boolean,text) IS
-  'Human command (plan 5.4, AL-2678): lowers a worker''s level or clears do-not-publish. Needs safety.restrict_publication and a reason. Since AL-2687 it lowers a level only for lower_worker_protection.';
+  'Human command (plan 5.4, AL-2678): lowers a worker''s level or clears do-not-publish. Needs safety.restrict_publication and a reason. Since AL-2687 it lowers a level, or ends a country hold, only for lower_worker_protection.';
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

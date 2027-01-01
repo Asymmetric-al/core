@@ -105,6 +105,8 @@ export function countryRiskCalls(db: pg.Client, id: ClearanceIds) {
       `lift_worker_restriction('${id.TA}', '${party}', ${text(level)}, ${publish}, 'Came home')`,
     restrict: (party: string, level: string, alias: string | null = null) =>
       `restrict_worker_publication('${id.TA}', '${party}', '${level}', ${text(alias)}, null, 'Staff decision')`,
+    hide: (party: string) =>
+      `restrict_worker_publication('${id.TA}', '${party}', null, null, true, 'Staff decision')`,
     keep: (review: string) =>
       `keep_country_risk_review('${review}', 'We looked at it together')`,
   };

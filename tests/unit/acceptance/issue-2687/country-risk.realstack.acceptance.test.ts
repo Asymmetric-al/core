@@ -42,6 +42,8 @@ const RAISED = {
   hidden: false,
 };
 
+const HELD = { level: "sensitive", source: "country_default", hidden: true };
+
 const UNTOUCHED = {
   level: "standard",
   source: "unreviewed_default",
@@ -212,6 +214,173 @@ describe.skipIf(!ADMIN_URL)(
         level: "high_risk",
         hidden: true,
       });
+    });
+
+    const hold = async () => {
+      await db.query(
+        "update public.parties set public_alias = null where id = $1",
+        [id.pMA],
+      );
+      await must(admin, calls.setCountry(id.pMA, "QM"));
+      await must(
+        admin,
+        calls.setPolicy([{ country_code: "QM", level: "restricted" }]),
+      );
+      await expect(workerState(db, id.pMA)).resolves.toEqual(HELD);
+    };
+
+    const liftNeedsAgreement = async () => {
+      await refused(
+        admin,
+        calls.lift(id.pMA, null, true),
+        "55000",
+        "agreement",
+      );
+      await expect(workerState(db, id.pMA)).resolves.toMatchObject({
+        hidden: true,
+      });
+    };
+
+    const endHoldWithAgreement = async () => {
+      await must(
+        admin,
+        calls.lower(id.pMA, "sensitive", "sensitive", { publish: true }),
+      );
+      await expect(workerState(db, id.pMA)).resolves.toMatchObject({
+        hidden: false,
+      });
+      await expect(
+        rows(
+          "select clears_do_not_publish from private.worker_lowering_consents where tenant_id = $1",
+        ),
+      ).resolves.toEqual([{ clears_do_not_publish: true }]);
+    };
+
+    it("keeps a country hold when staff without clearance move the worker to an unlisted country, until the worker agrees", async () => {
+      await hold();
+      await must(admin, calls.setRole("tenant_admin", false));
+      await must(admin, calls.setCountry(id.pMA, "QN"));
+      await expect(openReviews(db, id.pMA)).resolves.toMatchObject([
+        { kind: "country_lowered" },
+      ]);
+
+      await liftNeedsAgreement();
+      await expect(
+        rows(
+          "select 1 from private.worker_lowering_consents where tenant_id = $1",
+        ),
+      ).resolves.toEqual([]);
+
+      await must(admin, calls.setRole("tenant_admin", true));
+      await endHoldWithAgreement();
+    });
+
+    it.each([
+      ["cleared", null],
+      ["lowered", "standard"],
+      ["lowered to the worker's own level", "sensitive"],
+    ])(
+      "keeps a country hold when the country's level is %s, also once the review is kept, until the worker agrees",
+      async (_, level) => {
+        await hold();
+        await must(admin, calls.setPolicy([{ country_code: "QM", level }], 1));
+        await liftNeedsAgreement();
+
+        await must(admin, calls.keep(await reviewOf(id.pMA)));
+        await expect(openReviews(db, id.pMA)).resolves.toEqual([]);
+        await liftNeedsAgreement();
+
+        await endHoldWithAgreement();
+      },
+    );
+
+    it("keeps a country hold that asked for High risk when a safer country asks for less, until the worker reaches High risk", async () => {
+      await hold();
+      await must(
+        admin,
+        calls.setPolicy(
+          [
+            { country_code: "QM", level: "high_risk" },
+            { country_code: "QN", level: "restricted" },
+          ],
+          1,
+        ),
+      );
+      await must(admin, calls.setCountry(id.pMA, "QN"));
+      await must(admin, calls.restrict(id.pMA, "restricted", "Juniper"));
+      await liftNeedsAgreement();
+
+      await must(admin, calls.restrict(id.pMA, "high_risk"));
+      await must(admin, calls.lift(id.pMA, null, true));
+      await expect(workerState(db, id.pMA)).resolves.toMatchObject({
+        level: "high_risk",
+        hidden: false,
+      });
+    });
+
+    it("does not end a country hold for an alias alone, or for an agreement that leaves the worker hidden", async () => {
+      await hold();
+      await must(admin, calls.setCountry(id.pMA, "QN"));
+      await must(admin, calls.restrict(id.pMA, "sensitive", "Juniper"));
+      await liftNeedsAgreement();
+      await must(admin, calls.lower(id.pMA, "sensitive", "standard"));
+      await liftNeedsAgreement();
+      await expect(workerState(db, id.pMA)).resolves.toMatchObject({
+        level: "standard",
+        hidden: true,
+      });
+    });
+
+    it("asks for no agreement to end a do not publish that the country policy did not set", async () => {
+      await raiseA();
+      await must(
+        admin,
+        calls.setPolicy([{ country_code: "QM", level: null }], 1),
+      );
+      await expect(openReviews(db, id.pMA)).resolves.toMatchObject([
+        { kind: "country_lowered" },
+      ]);
+
+      for (const party of [id.pMA, id.pM2]) {
+        await must(admin, calls.hide(party));
+        await expect(workerState(db, party)).resolves.toMatchObject({
+          hidden: true,
+        });
+        await must(admin, calls.lift(party, null, true));
+        await expect(workerState(db, party)).resolves.toMatchObject({
+          hidden: false,
+        });
+      }
+    });
+
+    it("asks for no agreement to end a later do not publish once a country hold has ended", async () => {
+      await hold();
+      await endHoldWithAgreement();
+      await must(admin, calls.hide(id.pMA));
+      await must(admin, calls.lift(id.pMA, null, true));
+      await expect(workerState(db, id.pMA)).resolves.toMatchObject({
+        hidden: false,
+      });
+    });
+
+    it("tells staff who may restrict publication, without clearance, whether a country hold is in force, and nobody else", async () => {
+      const held = (party: string) => `worker_has_country_hold('${party}')`;
+      await hold();
+      await must(admin, calls.setRole("tenant_admin", false));
+      await must(admin, calls.setCountry(id.pMA, "QN"));
+
+      await expect(must(admin, held(id.pMA))).resolves.toBe(true);
+      await must(admin, calls.hide(id.pM2));
+      await expect(must(admin, held(id.pM2))).resolves.toBe(false);
+
+      for (const who of [finance, hr, care, donor, missionary]) {
+        await refused(who, held(id.pMA), "42501");
+      }
+
+      await refused(adminB, held(id.pMA), "P0002");
+      await must(admin, calls.setRole("tenant_admin", true));
+      await endHoldWithAgreement();
+      await expect(must(admin, held(id.pMA))).resolves.toBe(false);
     });
 
     it("keeps what a person decided: a safer level stays, and a less safe one stays but asks for a look", async () => {

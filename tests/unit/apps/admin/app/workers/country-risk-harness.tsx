@@ -31,6 +31,9 @@ export const RISK = "/api/admin/worker-country-risk";
 export const NOTICE =
   "Forward exposure removed. Previously sent emails, issued receipts, and past exports are **not** retracted by this action.";
 
+export const NOT_RECALLED =
+  "Emails already sent, receipts already issued and exports already completed cannot be recalled.";
+
 export type Sent = { method: string; path: string; body: unknown };
 
 type Reply = { status: number; body: unknown };

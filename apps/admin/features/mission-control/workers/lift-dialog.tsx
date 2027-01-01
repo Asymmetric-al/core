@@ -13,7 +13,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useId, useState } from "react";
 
-import { useCountryRisk, useLowerWorker } from "./country-risk-api";
+import { useLowerWorker } from "./country-risk-api";
 import {
   ActionDialog,
   CHANGE_UNKNOWN_TITLE,
@@ -155,7 +155,6 @@ export function LiftDialog({
   const id = useId();
   const dialog = useCommandDialog(worker, read);
   const lower = useLowerWorker(worker.partyId);
-  const risk = useCountryRisk(dialog.open && worker.doNotPublish);
 
   const levels = SECURITY_LEVELS.slice(
     0,
@@ -178,13 +177,7 @@ export function LiftDialog({
   const [agreement, setAgreement] = useState(NO_AGREEMENT);
   const clears = clear && worker.doNotPublish;
 
-  const countryHold =
-    risk.data?.reviews.open.some(
-      (review) =>
-        review.party_id === worker.partyId && review.kind === "alias_required",
-    ) === true;
-
-  const needsAgreement = level !== null || (clears && countryHold);
+  const needsAgreement = level !== null || (clears && worker.countryHold);
   const clearError = levels.length === 0 ? dialog.fields.errors.level : null;
 
   const openChange = (next: boolean) => {

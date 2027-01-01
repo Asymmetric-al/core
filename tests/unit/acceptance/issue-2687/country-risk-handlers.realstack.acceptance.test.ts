@@ -37,6 +37,8 @@ import {
   POST_READ_COUNTRY as readCountry,
   PUT_COUNTRY as setCountry,
 } from "../../../../packages/api/src/admin/worker-country-risk/workers";
+import { POST_LIFT as lift } from "../../../../packages/api/src/admin/workers/commands";
+import { GET_RECORD as readWorker } from "../../../../packages/api/src/admin/workers/read";
 import { readRow } from "../../../fixtures/pg-results";
 
 import type { JsonObject } from "@asym/database/types";
@@ -304,6 +306,50 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({ status: 409 });
     });
 
+    it("tells staff without clearance that a country hold is in force after the worker moved, and refuses to lift it without the agreement", async () => {
+      await db.query(
+        "update public.parties set public_alias = null where id = $1",
+        [id.pMA],
+      );
+      await raise();
+      await db.query(
+        "insert into authz.security_clearance_roles (tenant_id, role_key, holds, changed_at, changed_by) values ($1, 'tenant_admin', false, now(), $2)",
+        [id.TA, id.US],
+      );
+      await expect(send("admin", readPolicy)).resolves.toMatchObject({
+        status: 403,
+      });
+      await send("admin", setCountry, {
+        params: party,
+        body: { countryCode: "NO", reason: "Moved again" },
+      });
+
+      const params = { assignmentId: id.mA };
+      const record = await send("admin", readWorker, { params });
+      expect(record).toMatchObject({
+        status: 200,
+        answer: { worker: { doNotPublish: true, countryHold: true } },
+      });
+      expect(JSON.stringify(record.answer)).not.toMatch(/"(?:AQ|NO)"/u);
+
+      await expect(
+        send("admin", lift, {
+          params,
+          body: { clearDoNotPublish: true, reason: "Came home" },
+        }),
+      ).resolves.toMatchObject({
+        status: 409,
+        answer: { code: "WORKER_CONSENT_REQUIRED" },
+      });
+      await expect(workerState(db, id.pMA)).resolves.toMatchObject({
+        hidden: true,
+      });
+
+      const other = await send("finance", readWorker, { params });
+      expect(other.status).toBe(200);
+      expect(readRow(other.answer.worker)).not.toHaveProperty("countryHold");
+    });
+
     it("opens a worker's country only to clearance, and creates a worker who is protected from the start", async () => {
       await raise();
       const body = { reason: "Visa paperwork" };
@@ -346,7 +392,16 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses what is not a country, a stale sign-in, and everybody without the right to change safety", async () => {
-      for (const code of ["ZZ", "EU", "UK", "aq", "Antarctica"]) {
+      for (const code of [
+        "ZZ",
+        "EU",
+        "UK",
+        "YU",
+        "SU",
+        "AN",
+        "aq",
+        "Antarctica",
+      ]) {
         await expect(
           send("admin", setPolicy, { body: policy(code, "restricted") }),
           code,

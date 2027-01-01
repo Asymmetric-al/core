@@ -13,6 +13,7 @@ import {
   useFieldErrors,
   useLatchedSubmit,
 } from "./worker-dialogs";
+import { NOT_RECALLED } from "./worker-display";
 import { LEVEL_LABELS } from "./workers-api";
 import type { Worker } from "./workers-api";
 
@@ -59,7 +60,7 @@ function RecordCountryDialog({ worker }: { worker: Worker }) {
       description={
         saved
           ? undefined
-          : "Your country-risk policy applies at once. It can raise this worker and take their live pages down. It never lowers them. The country recorded before, if any, is replaced."
+          : `Your country-risk policy applies at once. It can raise this worker and take their live public pages down. ${NOT_RECALLED} It never lowers them. The country recorded before, if any, is replaced.`
       }
       submitLabel={latch.pending ? "Saving…" : "Record country"}
       latch={latch}

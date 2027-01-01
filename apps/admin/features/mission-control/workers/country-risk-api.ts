@@ -131,12 +131,11 @@ function useCommand<Body, Answer>(run: (body: Body) => Promise<Answer>) {
   });
 }
 
-export function useCountryRisk(enabled = true) {
+export function useCountryRisk() {
   return useQuery({
     staleTime: 0,
     refetchOnWindowFocus: true,
     queryKey: COUNTRY_RISK_QUERY_KEY,
-    enabled,
     queryFn: () =>
       readRoute(() => ownApiFetch(BASE), countryRiskAnswerSchema, {
         refused: "Couldn’t load the country-risk policy.",

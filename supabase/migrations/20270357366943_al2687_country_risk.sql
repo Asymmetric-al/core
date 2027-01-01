@@ -13,6 +13,11 @@
 -- 3. private.worker_countries: the country a worker is assessed by. It is
 --    locked-room data: read only through read_worker_country, which writes the
 --    sensitive-read row, and named in no audit_logs row and in no review.
+--    hold_level says that the policy hid this worker for want of an alias, and
+--    which level it asked for. It is a fact of its own, not a reading of the
+--    open reviews: another country, a safer policy or a kept review leaves it.
+--    It ends when the worker is at that level, which needs the alias, or when
+--    the do-not-publish ends, which then needs the worker's agreement.
 -- 4. private.country_risk_reviews: what a person still has to decide.
 --      country_lowered       the country is now safer than the worker's level
 --      manual_below_country  staff chose a level that is less safe
@@ -120,18 +125,22 @@ CREATE TABLE private.worker_countries (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   party_id UUID NOT NULL,
   country_code TEXT NOT NULL,
+  hold_level TEXT,
   set_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   set_by UUID NOT NULL REFERENCES auth.users (id) ON DELETE RESTRICT,
   PRIMARY KEY (tenant_id, party_id),
   CONSTRAINT worker_countries_party_same_tenant_fk
     FOREIGN KEY (tenant_id, party_id)
     REFERENCES public.parties (tenant_id, id) ON DELETE RESTRICT,
-  CONSTRAINT worker_countries_country_check CHECK (country_code ~ '^[A-Z]{2}$')
+  CONSTRAINT worker_countries_country_check CHECK (country_code ~ '^[A-Z]{2}$'),
+  CONSTRAINT worker_countries_hold_check CHECK (hold_level IN ('restricted', 'high_risk'))
 );
 CREATE INDEX worker_countries_country_idx ON private.worker_countries (tenant_id, country_code);
 CREATE INDEX worker_countries_set_by_idx ON private.worker_countries (set_by);
 COMMENT ON TABLE private.worker_countries IS
   'The country a worker''s protection is assessed by (AL-2687). Locked-room data like party_restricted.real_country, which stays free text.';
+COMMENT ON COLUMN private.worker_countries.hold_level IS
+  'Set while the country-risk policy hides this worker for want of a public alias: the highest level it asked for since (AL-2687). Only the worker''s agreement, or reaching that level, ends it.';
 
 CREATE TABLE private.country_risk_reviews (
   id UUID NOT NULL DEFAULT pg_catalog.gen_random_uuid(),
@@ -275,7 +284,7 @@ CREATE POLICY tenant_guard_isolation ON private.worker_countries
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 GRANT SELECT, INSERT ON TABLE private.worker_countries TO tenant_guard;
-GRANT UPDATE (country_code, set_at, set_by) ON TABLE private.worker_countries TO tenant_guard;
+GRANT UPDATE (country_code, hold_level, set_at, set_by) ON TABLE private.worker_countries TO tenant_guard;
 
 ALTER TABLE private.country_risk_reviews OWNER TO postgres;
 ALTER TABLE private.country_risk_reviews ENABLE ROW LEVEL SECURITY;
@@ -374,6 +383,39 @@ CREATE TRIGGER parties_settle_country_risk_reviews
     OR NEW.security_level_source IS DISTINCT FROM OLD.security_level_source
   )
   EXECUTE FUNCTION private.settle_country_risk_reviews();
+
+-- lift_worker_restriction is the only command that clears do_not_publish, and
+-- it refuses a held worker without the worker's agreement.
+CREATE FUNCTION private.end_worker_country_hold()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  UPDATE private.worker_countries AS c
+     SET hold_level = NULL
+   WHERE c.tenant_id = NEW.tenant_id
+     AND c.party_id = NEW.id
+     AND c.hold_level IS NOT NULL
+     AND (
+       NOT NEW.do_not_publish
+       OR private.security_level_rank(NEW.security_level) >= private.security_level_rank(c.hold_level)
+     );
+  RETURN NULL;
+END;
+$$;
+COMMENT ON FUNCTION private.end_worker_country_hold() IS
+  'Ends a country hold once the worker has the level it asked for, which needs an alias, or may be published again (AL-2687).';
+ALTER FUNCTION private.end_worker_country_hold() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.end_worker_country_hold()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER parties_end_worker_country_hold
+  AFTER UPDATE OF security_level, do_not_publish ON public.parties
+  FOR EACH ROW
+  WHEN (
+    NEW.security_level IS DISTINCT FROM OLD.security_level
+    OR (OLD.do_not_publish AND NOT NEW.do_not_publish)
+  )
+  EXECUTE FUNCTION private.end_worker_country_hold();
 
 CREATE FUNCTION private.erase_worker_country_risk()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -501,11 +543,7 @@ BEGIN
            private.security_level_rank(p.security_level) AS place,
            COALESCE(r.level, 'standard') AS country_level,
            private.security_level_rank(COALESCE(r.level, 'standard')) AS country_place,
-           EXISTS (
-             SELECT 1 FROM private.country_risk_reviews AS v
-              WHERE v.tenant_id = p.tenant_id AND v.party_id = p.id
-                AND v.kind = 'alias_required' AND v.closed_at IS NULL
-           ) AS held
+           c.hold_level IS NOT NULL AS held
       FROM private.worker_countries AS c
       JOIN public.parties AS p ON p.tenant_id = c.tenant_id AND p.id = c.party_id
       LEFT JOIN private.current_country_risk(p_tenant_id) AS r ON r.country_code = c.country_code
@@ -549,6 +587,14 @@ BEGIN
       v_kind := 'country_lowered';
     END IF;
 
+    IF v_kind = 'alias_required' THEN
+      UPDATE private.worker_countries AS c
+         SET hold_level = v_worker.country_level
+       WHERE c.tenant_id = p_tenant_id AND c.party_id = v_worker.id
+         AND (c.hold_level IS NULL
+              OR private.security_level_rank(c.hold_level) < v_worker.country_place);
+    END IF;
+
     UPDATE private.country_risk_reviews AS v
        SET closed_at = pg_catalog.clock_timestamp(), closed_by = tenant_guard.caller_id(), closure = 'superseded'
      WHERE v.tenant_id = p_tenant_id AND v.party_id = v_worker.id
@@ -570,7 +616,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION tenant_guard.apply_country_risk(UUID, UUID[], TEXT) IS
-  'Holds these workers against the policy that counts now (AL-2687, Phase 10 A2). Raises a level nobody decided, hides a worker who lacks the alias, and leaves every other difference as a review. Never lowers.';
+  'Holds these workers against the policy that counts now (AL-2687, Phase 10 A2). Raises a level nobody decided, hides a worker who lacks the alias, and leaves every other difference as a review. Never lowers, and never ends a country hold.';
 ALTER FUNCTION tenant_guard.apply_country_risk(UUID, UUID[], TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.apply_country_risk(UUID, UUID[], TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -970,6 +1016,35 @@ REVOKE ALL ON FUNCTION tenant_guard.read_worker_country(UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.read_worker_country(UUID, UUID, TEXT) TO authenticated;
 
+CREATE FUNCTION tenant_guard.worker_has_country_hold(
+  p_tenant_id UUID,
+  p_party_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'safety.restrict_publication');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'safety.restrict_publication');
+  IF NOT EXISTS (
+    SELECT 1 FROM public.missionaries AS m WHERE m.tenant_id = v_ctx.tenant_id AND m.party_id = p_party_id
+  ) THEN
+    RAISE EXCEPTION 'No worker with that id in this organization' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN EXISTS (
+    SELECT 1 FROM private.worker_countries AS c
+     WHERE c.tenant_id = v_ctx.tenant_id AND c.party_id = p_party_id AND c.hold_level IS NOT NULL
+  );
+END;
+$$;
+COMMENT ON FUNCTION tenant_guard.worker_has_country_hold(UUID, UUID) IS
+  'Whether ending this worker''s do-not-publish needs their agreement, because the country-risk policy set it (AL-2687). For safety.restrict_publication, without Security Clearance: yes or no, and neither the country nor its level.';
+REVOKE ALL ON FUNCTION tenant_guard.worker_has_country_hold(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.worker_has_country_hold(UUID, UUID) TO authenticated;
+
 CREATE FUNCTION tenant_guard.create_worker_in_country(
   p_tenant_id UUID,
   p_display_name TEXT,
@@ -1091,9 +1166,8 @@ BEGIN
     RAISE EXCEPTION 'The level changed since it was read' USING ERRCODE = '55000', HINT = 'WORKER_LEVEL_CHANGED';
   END IF;
   v_held := EXISTS (
-    SELECT 1 FROM private.country_risk_reviews AS v
-     WHERE v.tenant_id = v_ctx.tenant_id AND v.party_id = p_party_id
-       AND v.kind = 'alias_required' AND v.closed_at IS NULL
+    SELECT 1 FROM private.worker_countries AS c
+     WHERE c.tenant_id = v_ctx.tenant_id AND c.party_id = p_party_id AND c.hold_level IS NOT NULL
   );
   IF private.security_level_rank(p_security_level) > private.security_level_rank(v_level)
      OR (p_security_level = v_level AND NOT (v_held AND p_clear_do_not_publish)) THEN
@@ -1177,7 +1251,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION tenant_guard.keep_country_risk_review(UUID, UUID, TEXT) IS
-  'Human command (AL-2687): Security Clearance keeps a worker''s level as it is, with a note. Changes no level. A missing alias cannot be kept.';
+  'Human command (AL-2687): Security Clearance keeps a worker''s level as it is, with a note. Changes no level and ends no country hold. A missing alias cannot be kept.';
 REVOKE ALL ON FUNCTION tenant_guard.keep_country_risk_review(UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.keep_country_risk_review(UUID, UUID, TEXT) TO authenticated;
@@ -1262,6 +1336,20 @@ COMMENT ON FUNCTION public.read_worker_country(UUID, TEXT) IS
 ALTER FUNCTION public.read_worker_country(UUID, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.read_worker_country(UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.read_worker_country(UUID, TEXT) TO authenticated;
+
+CREATE FUNCTION public.worker_has_country_hold(
+  p_party_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.worker_has_country_hold(authz.current_tenant_id(), p_party_id);
+$$;
+COMMENT ON FUNCTION public.worker_has_country_hold(UUID) IS
+  'Wrapper of tenant_guard.worker_has_country_hold for the Data API (AL-2687). Runs as the caller; EXECUTE for authenticated only.';
+ALTER FUNCTION public.worker_has_country_hold(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.worker_has_country_hold(UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.worker_has_country_hold(UUID) TO authenticated;
 
 CREATE FUNCTION public.create_worker_in_country(
   p_display_name TEXT,

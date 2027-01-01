@@ -17,21 +17,30 @@ Both commands need `safety.restrict_publication`, Security Clearance held throug
 
 ## What happens to workers
 
+The countries that staff can choose are the 249 officially assigned ISO 3166-1 alpha-2 codes, written out as `COUNTRY_CODES` in `contract.ts`. They are not read from `Intl`, because Node, Bun and Safari give different answers and some accept retired codes. Codes that ISO has not assigned, such as `UK`, `XK` and the retired `YU`, `SU` and `AN`, are refused.
+
 Staff record a country for each worker (`set_worker_country`, or `create_worker_in_country` for a new worker). Nobody has one until then. `read_country_risk` counts the workers without a country and the workers whose country is not listed.
 
-| The worker                                                         | What the policy does                                                                |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Nobody decided their level, and the country asks for more          | Raises them. Live pages and the approved profile come down in the same transaction. |
-| The same, but the level needs a public alias that they do not have | Makes them at least sensitive, hides them, and opens an `alias_required` review.    |
-| Staff chose a level that is as safe or safer                       | Nothing.                                                                            |
-| Staff chose a level that is less safe                              | Keeps it, and opens a `manual_below_country` review.                                |
-| The policy raised them, and the country is now safer               | Keeps their level, and opens a `country_lowered` review.                            |
+| The worker                                                         | What the policy does                                                                              |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Nobody decided their level, and the country asks for more          | Raises them. Live pages and the approved profile come down in the same transaction.               |
+| The same, but the level needs a public alias that they do not have | Makes them at least sensitive, hides them (a country hold), and opens an `alias_required` review. |
+| Staff chose a level that is as safe or safer                       | Nothing.                                                                                          |
+| Staff chose a level that is less safe                              | Keeps it, and opens a `manual_below_country` review.                                              |
+| The policy raised them, and the country is now safer               | Keeps their level, and opens a `country_lowered` review.                                          |
 
-Sent email, issued receipts and past exports are not taken back. The handlers return that notice whenever a worker was raised or hidden.
+Sent email, issued receipts and past exports are not taken back. Mission Control says so before staff save a policy, a country or a restriction, and the handlers return that notice whenever a worker was raised or hidden.
+
+A country hold is a fact of its own, in `private.worker_countries.hold_level`, and not a reading of the open reviews. The column keeps the highest level that the policy asked for since the hold began. The hold ends in two ways only:
+
+- The worker agrees, and staff record that with `lower_worker_protection` when they clear the do-not-publish.
+- The worker has the level in `hold_level`. That level needs a public alias that the alias rule accepts. Do-not-publish stays on until staff clear it, and that then needs no agreement.
+
+Another country, a lower or cleared country level, and a kept review do not end it. A do-not-publish that the policy did not set is no country hold, and staff clear it without an agreement. `worker_has_country_hold` answers yes or no to staff with `safety.restrict_publication`. It needs no Security Clearance, and it names neither the country nor the level. The worker page uses it to ask for the agreement.
 
 ## Lowering a worker
 
-`lower_worker_protection` is the only way to lower a level, or to end the hiding that a missing alias caused. It needs `safety.restrict_publication`, Security Clearance held through a role, a fresh sign-in, the level that the person was looking at, a reason, the date on which the worker agreed, and where that agreement is recorded.
+`lower_worker_protection` is the only way to lower a level, or to end a country hold. It needs `safety.restrict_publication`, Security Clearance held through a role, a fresh sign-in, the level that the person was looking at, a reason, the date on which the worker agreed, and where that agreement is recorded.
 
 The record says what staff wrote down. It is not proof from the worker. Lowering restores no page and no profile. Emergency and requested access open one identity and give no right to change a policy, a country or a level.
 
@@ -50,6 +59,6 @@ A list is rows in `private.platform_country_risk_seed`, added by a migration aft
 ## Release order
 
 1. `20270357366943_al2687_country_risk.sql` adds tables and commands. It changes no existing command.
-2. `20270357366944_al2687_country_risk_lowering.sql` makes `lift_worker_restriction` refuse a lowering without a recorded agreement. Release it together with the worker page that calls `lower_worker_protection`. On an older page, staff who lower a level get a general failure, and the worker stays protected.
+2. `20270357366944_al2687_country_risk_lowering.sql` makes `lift_worker_restriction` refuse a lowering without a recorded agreement. Release it together with the worker page that calls `lower_worker_protection`. On an older page, staff who lower a level or end a country hold get a general failure, and the worker stays protected.
 
 To go back, run the two `rollback_` files in the opposite order. The first file's rollback refuses once a list, a policy, a worker's country, a review or an agreement is on record.

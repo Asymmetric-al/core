@@ -157,15 +157,84 @@ describe("AL-2687: lowering a worker's protection", () => {
     ).resolves.toBeTruthy();
   });
 
+  it.each([
+    [
+      "without Security Clearance",
+      { status: 403, body: { error: "This needs Security Clearance." } },
+    ],
+    [
+      "past the 200 reviews that the policy page lists",
+      {
+        status: 200,
+        body: riskOf({
+          reviews: {
+            count: 201,
+            open: Array.from({ length: 200 }, (_, index) =>
+              reviewOf({
+                id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+                party_id: TENANT,
+                kind: "alias_required",
+              }),
+            ),
+          },
+        }),
+      },
+    ],
+  ])(
+    "asks for the agreement to end a country hold %s",
+    async (_label, risk) => {
+      api.worker = workerOf({ doNotPublish: true, countryHold: true });
+      api.risk = risk;
+      show(<WorkerRecord />);
+      const dialog = await openDialog(LIFT);
+      fireEvent.click(
+        within(dialog).getByRole("checkbox", { name: "Clear do not publish" }),
+      );
+      expect(within(dialog).getByLabelText(AGREED)).toBeTruthy();
+      expect(within(dialog).getByLabelText(EVIDENCE)).toBeTruthy();
+      type(dialog, "Reason", "Worker asked");
+      press(dialog, "Lift restriction");
+      await within(dialog).findByText("Say when the worker agreed.");
+      expect(api.sent).toEqual([]);
+      expect(api.riskReads).toBe(0);
+    },
+  );
+
+  it("shows the agreement fields when a hold began after the worker was read", async () => {
+    api.worker = workerOf({ doNotPublish: true, countryHold: false });
+    api.answer = () => {
+      api.worker = workerOf({ doNotPublish: true, countryHold: true });
+
+      return {
+        status: 409,
+        body: {
+          code: "WORKER_CONSENT_REQUIRED",
+          error: "Record the worker's agreement first.",
+        },
+      };
+    };
+
+    show(<WorkerRecord />);
+    const dialog = await openDialog(LIFT);
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Clear do not publish" }),
+    );
+    type(dialog, "Reason", "Worker asked");
+    press(dialog, "Lift restriction");
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Record the worker's agreement first.",
+    );
+    await within(dialog).findByLabelText(AGREED);
+  });
+
   it("ends an ordinary do not publish on the lift route, with no agreement and no level", async () => {
-    api.worker = workerOf({ doNotPublish: true });
+    api.worker = workerOf({ doNotPublish: true, countryHold: false });
     api.answer = () => ({
       status: 200,
       body: { worker: workerOf({ doNotPublish: false }) },
     });
     show(<WorkerRecord />);
     const dialog = await openDialog(LIFT);
-    await waitFor(() => expect(api.riskReads).toBe(1));
     fireEvent.click(
       within(dialog).getByRole("checkbox", { name: "Clear do not publish" }),
     );
@@ -187,12 +256,7 @@ describe("AL-2687: lowering a worker's protection", () => {
       securityLevel: "sensitive",
       securityLevelSource: "country_default",
       doNotPublish: true,
-    });
-    api.risk.body = riskOf({
-      reviews: {
-        count: 1,
-        open: [reviewOf({ kind: "alias_required", do_not_publish: true })],
-      },
+      countryHold: true,
     });
     api.answer = () => ({ status: 200, body: lowered() });
     show(<WorkerRecord />);

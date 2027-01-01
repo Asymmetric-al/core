@@ -1,31 +1,23 @@
 "use client";
 
-import { isCountryCode } from "@asym/api/admin/worker-country-risk/contract";
+import { COUNTRY_CODES } from "@asym/api/admin/worker-country-risk/contract";
 import {
   Field,
   FieldDescription,
   FieldError,
+  FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import type { SearchableSelectOption } from "@asym/ui/components/shadcn/searchable-select";
-
-const LETTERS = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z".split(
-  " ",
-);
 
 const regions = new Intl.DisplayNames("en", { type: "region" });
 
 export const countryName = (code: string) => regions.of(code) ?? code;
 
-const COUNTRY_ITEMS = LETTERS.flatMap((first) =>
-  LETTERS.flatMap((second) => {
-    const code = `${first}${second}`;
-
-    return isCountryCode(code)
-      ? [{ value: code, label: countryName(code) }]
-      : [];
-  }),
-).sort((left, right) => left.label.localeCompare(right.label, "en"));
+const COUNTRY_ITEMS = COUNTRY_CODES.map((code) => ({
+  value: code,
+  label: countryName(code),
+})).sort((left, right) => left.label.localeCompare(right.label, "en"));
 
 export function ChoiceField({
   id,
@@ -57,10 +49,10 @@ export function ChoiceField({
 
   return (
     <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <SearchableSelect
         id={id}
-        label={label}
-        labelClassName="text-sm font-medium"
+        aria-label={label}
         items={items}
         value={value}
         onValueChange={onChange}

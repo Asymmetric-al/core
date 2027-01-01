@@ -31149,6 +31149,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      worker_has_country_hold: {
+        Args: { p_party_id: string | null };
+        Returns: boolean;
+      };
       worker_records: {
         Args: { p_assignment_id?: string | null };
         Returns: {

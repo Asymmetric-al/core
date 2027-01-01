@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   ASSIGNMENT,
   NOTICE,
+  NOT_RECALLED,
   REVIEW,
   RISK,
   openDialog,
@@ -111,6 +112,29 @@ describe("AL-2687: the country-risk policy page", () => {
       screen.queryByRole("button", { name: "Set country levels" }),
     ).toBeNull();
   });
+
+  it.each(["Set country levels", "Change the level of Norway", "Adopt list-2"])(
+    "%s says before saving that live pages come down and what cannot be recalled",
+    async (name) => {
+      api.risk.body = riskOf({
+        seeds: [
+          {
+            seed_version: "list-2",
+            source_ref: "Ratified list",
+            effective_at: "2026-12-01T00:00:00+00:00",
+            countries: 5,
+          },
+        ],
+      });
+      show(<CountryRiskPage />);
+      const dialog = await openDialog(name);
+      expect(dialog.textContent).toContain(
+        "takes their live public pages down at once",
+      );
+      expect(dialog.textContent).toContain(NOT_RECALLED);
+      expect(api.sent).toEqual([]);
+    },
+  );
 
   it("marks each missing entry and sends nothing", async () => {
     show(<CountryRiskPage />);

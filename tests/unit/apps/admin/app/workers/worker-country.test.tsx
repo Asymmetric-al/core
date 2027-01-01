@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   NOTICE,
+  NOT_RECALLED,
   PARTY,
   RISK,
   TENANT,
@@ -57,6 +58,20 @@ async function record() {
 }
 
 describe("AL-2687: the country a worker is assessed by", () => {
+  it.each([
+    [RECORD, "take their live public pages down"],
+    ["Restrict Worker Kestrel", "Live pages that name this worker"],
+  ])(
+    "%s says before saving that live pages come down and what cannot be recalled",
+    async (name, pages) => {
+      show(<WorkerRecord />);
+      const dialog = await openDialog(name);
+      expect(dialog.textContent).toContain(pages);
+      expect(dialog.textContent).toContain(NOT_RECALLED);
+      expect(api.sent).toEqual([]);
+    },
+  );
+
   it("needs a country and a reason before it sends", async () => {
     show(<WorkerRecord />);
     const dialog = await openDialog(RECORD);

@@ -449,6 +449,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "keep_country_risk_review.review_id": "private.country_risk_reviews",
     "lower_worker_protection.party_id": "guarded worker",
     "read_worker_country.party_id": "private.worker_countries:party_id",
+    "worker_has_country_hold.party_id": "private.worker_countries:party_id",
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
     "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",

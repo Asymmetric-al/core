@@ -129,8 +129,10 @@ function PolicyTable({
       <TableBody>
         {policy.countries.map((entry) => (
           <TableRow key={entry.country_code}>
-            <TableCell className="font-medium">
-              {countryName(entry.country_code)}
+            <TableCell>
+              <span className="font-medium">
+                {countryName(entry.country_code)}
+              </span>
             </TableCell>
             <TableCell>{LEVEL_LABELS[entry.level]}</TableCell>
             <TableCell>
@@ -141,8 +143,10 @@ function PolicyTable({
                 </span>
               ) : null}
             </TableCell>
-            <TableCell className="whitespace-normal wrap-anywhere">
-              {entry.source_ref}
+            <TableCell>
+              <div className="wrap-anywhere whitespace-normal">
+                {entry.source_ref}
+              </div>
             </TableCell>
             <TableCell>{format.formatDate(entry.effective_at)}</TableCell>
             {canChange ? (

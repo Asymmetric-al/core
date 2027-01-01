@@ -35,6 +35,7 @@ import {
   TextField,
   useLatchedSubmit,
 } from "./worker-dialogs";
+import { NOT_RECALLED } from "./worker-display";
 import { LEVEL_LABELS, SECURITY_LEVELS } from "./workers-api";
 import type { SecurityLevel } from "./workers-api";
 
@@ -43,8 +44,7 @@ const SOURCE_MAX = 200;
 const NOTE_MAX = 1000;
 const COUNTRIES_MAX = 300;
 
-const POLICY_EFFECT =
-  "A higher level raises workers in that country whose level nobody decided, and takes their live pages down at once. A lower level lowers nobody: it opens a review.";
+const POLICY_EFFECT = `A higher level raises workers in that country whose level nobody decided, and takes their live public pages down at once. ${NOT_RECALLED} A lower level lowers nobody: it opens a review.`;
 
 const LEVEL_ITEMS = SECURITY_LEVELS.map((level) => ({
   value: level,
