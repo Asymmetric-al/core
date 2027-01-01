@@ -6,6 +6,11 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
+import {
+  answerForUnpublishedPages,
+  asksForPlacements,
+  placementsForUnpublishedPage,
+} from "./helpers/menu-placements";
 import { TENANTS } from "./helpers/tenant-address";
 import {
   chooseSecondWebsite,
@@ -23,10 +28,6 @@ const root = `${adminBaseURL}/web-studio`;
 const menuAddress = (id: string) => `${root}/collections/navigation/${id}`;
 const pageAddress = (id: string) => `${root}/collections/pages/${id}`;
 const created = z.object({ doc: z.object({ id: z.guid() }) });
-
-const positions = z
-  .object({ menus: z.array(z.object({ id: z.guid() }).loose()) })
-  .loose();
 
 type Item = {
   kind: "link" | "group";
@@ -187,6 +188,7 @@ async function withFixtures(
   await db.connect();
 
   try {
+    await answerForUnpublishedPages(page);
     await openStudio(page);
     const site = await siteOf(page, adminBaseURL);
 
@@ -241,12 +243,10 @@ async function withFixtures(
 
 async function showLive(page: Page, live: Record<string, Place[]>) {
   await page.route(
-    (url) =>
-      url.pathname.endsWith("/web-studio/menu-placements") &&
-      !url.searchParams.has("menuId"),
+    (url) => asksForPlacements(url) && !url.searchParams.has("menuId"),
     async (route) => {
       const response = await route.fetch();
-      const body = positions.parse(await response.json());
+      const body = await placementsForUnpublishedPage(response);
 
       for (const menu of body.menus) {
         const places = live[menu.id] ?? [];

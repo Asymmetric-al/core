@@ -7,6 +7,11 @@ import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { waitForHydratedControl } from "./helpers/auth-mail";
+import {
+  answerForUnpublishedPages,
+  asksForPlacements,
+  placementsForUnpublishedPage,
+} from "./helpers/menu-placements";
 import { TENANTS } from "./helpers/tenant-address";
 import {
   chooseSecondWebsite,
@@ -18,38 +23,11 @@ import {
 } from "./helpers/web-studio";
 import { storedMenuItems } from "./helpers/web-studio-records";
 
-import type {
-  APIResponse,
-  Browser,
-  Locator,
-  Page,
-  TestInfo,
-} from "@playwright/test";
+import type { Browser, Locator, Page, TestInfo } from "@playwright/test";
 
 const root = `${adminBaseURL}/web-studio`;
 const menus = `${root}/collections/navigation`;
 const created = z.object({ doc: z.object({ id: z.guid() }) });
-
-const placement = z
-  .object({
-    id: z.guid(),
-    live: z.boolean().nullable(),
-    draft: z.boolean().nullable(),
-    draftPlaces: z.array(z.json()),
-  })
-  .loose();
-
-const positions = z.object({ menus: z.array(placement) }).loose();
-
-async function placementsForUnpublishedPage(response: APIResponse) {
-  const body = positions.parse(await response.json());
-
-  for (const menu of body.menus) {
-    menu.draft ??= menu.draftPlaces.length > 0;
-  }
-
-  return body;
-}
 
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
@@ -265,27 +243,15 @@ async function checkRefusedShortcuts(
   const shortcut = (id: string) => `${menus}/${id}?addPage=${pageId}`;
 
   const request = (url: URL) =>
-    url.pathname.endsWith("/web-studio/menu-placements") &&
-    url.searchParams.get("menuId") === footer;
+    asksForPlacements(url) && url.searchParams.get("menuId") === footer;
 
-  await page.route(
-    (url) =>
-      url.pathname.endsWith("/web-studio/menu-placements") &&
-      url.searchParams.get("pageId") === pageId &&
-      url.searchParams.get("menuId") === main,
-    async (route) => {
-      const response = await route.fetch();
-      const json = await placementsForUnpublishedPage(response);
-      await route.fulfill({ response, json });
-    },
-  );
   await page.goto(shortcut(main));
   await expect(builder(page).getByText(/This menu is full/)).toBeVisible();
   await expect(row(page, title)).toHaveCount(0);
 
   await page.route(request, async (route) => {
     const response = await route.fetch();
-    const data = positions.parse(await response.json());
+    const data = await placementsForUnpublishedPage(response);
     expect(data.menus.map(({ id }) => id)).toEqual([footer]);
     await route.fulfill({
       response,
@@ -334,6 +300,7 @@ async function checkLockedShortcut(
       .poll(async () => {
         const locks = await page.request.get(
           `${root}/api/payload-locked-documents?where[document.value][equals]=${footer}&where[document.relationTo][equals]=navigation`,
+          { headers: NO_IDLE_CONNECTION },
         );
 
         return z
@@ -346,8 +313,7 @@ async function checkLockedShortcut(
       const url = new URL(response.url());
 
       return (
-        url.pathname.endsWith("/web-studio/menu-placements") &&
-        url.searchParams.get("menuId") === footer
+        asksForPlacements(url) && url.searchParams.get("menuId") === footer
       );
     });
 
@@ -446,12 +412,11 @@ for (const width of [390, 820, 1440]) {
       await capture(page, info, "footer", 'fieldset[aria-label="Menu items"]');
       const footer = await saveNew(page);
 
+      await answerForUnpublishedPages(page);
       await checkLockedShortcut(browser, page, { footer, pageId, title });
       await checkRefusedShortcuts(page, { main, footer, pageId, title });
       await page.route(
-        (url) =>
-          url.pathname.endsWith("/web-studio/menu-placements") &&
-          !url.searchParams.has("menuId"),
+        (url) => asksForPlacements(url) && !url.searchParams.has("menuId"),
         async (route) => {
           const response = await route.fetch();
           const body = await placementsForUnpublishedPage(response);
