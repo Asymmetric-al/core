@@ -592,9 +592,12 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
     await withFixture(async (f, connections) => {
       const db = connections[2];
 
-      const migration = (prefix: string) =>
+      const migration = (
+        prefix: string,
+        name = "20270357366917_al1354_large_moves",
+      ) =>
         readFileSync(
-          `supabase/migrations/${prefix}20270357366917_al1354_large_moves.sql`,
+          `supabase/migrations/${prefix}${name}.sql`,
           "utf-8",
         ).replaceAll(/^(BEGIN|COMMIT);$/gm, "");
 
@@ -622,8 +625,14 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await db.query("begin");
       await db.query("set local search_path = ''");
       const before = await schema();
+      const treeBudget = "20270357366918_al1416_folder_budget";
+
+      await db.query(migration("rollback_", treeBudget));
+      const previous = await schema();
       await db.query(migration("rollback_"));
       await db.query(migration(""));
+      await expect(schema()).resolves.toEqual(previous);
+      await db.query(migration("", treeBudget));
       await expect(schema()).resolves.toEqual(before);
       await db.query("rollback");
       const root = await publishPage(db, f, "about");

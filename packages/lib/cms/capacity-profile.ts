@@ -560,6 +560,15 @@ const budgets = {
     owner: "packages/api/src/cms/publish/page-history.ts",
     basis: inherited("AL-1349"),
   },
+  "folder.treeRows": {
+    lane: "staff",
+    unit: "folders",
+    limit: 300,
+    owner: "apps/admin/src/cms/folders/folder-store.ts",
+    basis: decided(
+      "AL-1416: keep the complete tree within the 300-folder library fixture",
+    ),
+  },
   "folder.depth": {
     lane: "staff",
     unit: "levels",
@@ -1138,7 +1147,7 @@ export const REQUIRED_CELLS: Readonly<Record<Lane, readonly string[]>> = {
 };
 
 export const CAPACITY_PROFILE = {
-  version: 2,
+  version: 3,
   budgets,
   cohorts: {
     minimum: unmeasured,

@@ -20,6 +20,8 @@ The lanes keep different kinds of work apart, so that one cannot be used to excu
 
 Web Studio reads the page tree in batches of up to `studio.listRows` rows, stopping at `studio.sitePages` pages per website. The same page limit applies when someone reorders a whole level.
 
+Web Studio reads up to `folder.treeRows` folders per website and checks for one extra row. At the limit, staff can still use the complete tree and remove folders. If a larger tree already exists, Web Studio asks staff to contact support and refuses to show or change a partial tree.
+
 The profile also sets how long to keep page history, how many items can move together between folders, and how much work each dashboard, menu preview, address search and picture check can request.
 
 A website or an organization cannot change a limit. The list names no hosting provider. Provider limits, plans and costs belong to task 9.2 of the `add-web-studio-cms` change.

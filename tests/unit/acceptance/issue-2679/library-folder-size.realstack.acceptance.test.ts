@@ -119,6 +119,49 @@ describe.skipIf(!ADMIN_URL)(
       await expect(readingQueries(large)).resolves.toBe(few);
     });
 
+    it("refuses a larger tree instead of returning a partial list or changing it", async () => {
+      const { siteId, folderIds } = await seedLibrary({
+        ...LARGE,
+        folders: 301,
+        filed: 1,
+        unfiled: 1,
+      });
+
+      const answer = await folders.read(editor, `siteId=${siteId}`);
+      expect(answer.status).toBe(409);
+      expect(answer.json).toEqual({
+        code: "folder_limit",
+        error:
+          "This website has too many folders to show them all. Ask support for help.",
+      });
+
+      const preview = await folders.send(editor, {
+        action: "previewRemove",
+        siteId,
+        folderId: folderIds[0],
+      });
+
+      expect(preview.status).toBe(409);
+      expect(preview.json).toEqual(answer.json);
+    });
+
+    it("keeps the last complete tree usable when another folder would exceed the limit", async () => {
+      const { siteId } = large;
+
+      const answer = await folders.send(editor, {
+        action: "create",
+        siteId,
+        requestKey: randomUUID(),
+        name: "More",
+        parentId: null,
+      });
+
+      expect(answer.status).toBe(409);
+      expect(answer.json).toMatchObject({ code: "folder_limit" });
+      const read = await folders.read(editor, `siteId=${siteId}`);
+      expect(foldersStateSchema.parse(read.json).folders).toHaveLength(300);
+    });
+
     it.each(["an open folder", "Unfiled"])(
       "narrows the list to %s with as many queries among 2,000 pages as among 25",
       async (view) => {

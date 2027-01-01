@@ -29,9 +29,11 @@ import {
   FOLDER_NOT_FOUND,
   FolderWriteConflictError,
   SITE_NOT_FOUND,
+  refuseCommand,
 } from "./command-outcome";
 import { withFolderCommandContext } from "./command-token";
 import {
+  MAX_SITE_FOLDERS,
   readPageFolders,
   readSiteFolders,
   readSitePages,
@@ -405,6 +407,12 @@ function logFolderAction(
   });
 }
 
+const treeTooLarge = refuseCommand(409, {
+  code: "folder_limit",
+  error:
+    "This website has too many folders to show them all. Ask support for help.",
+});
+
 export async function readFoldersState(
   req: PayloadRequest,
   input: {
@@ -481,6 +489,11 @@ export async function readFoldersState(
 
   return await withFolderCommandContext(req, actor, async () => {
     const folders = await readSiteFolders(req, siteId);
+
+    if (!folders) {
+      return treeTooLarge.response;
+    }
+
     const pages = await readSitePages(req, siteId, normalizedPageIds);
     const folderByPage = await readPageFolders(req, siteId, normalizedPageIds);
     const placements: Record<string, string | null> = {};
@@ -537,16 +550,16 @@ async function runFolderCommand(
     if (command.action === "previewRemove") {
       await lockFolderTree(req, { tenant, site: siteId });
 
-      const preview = await withFolderCommandContext(
-        req,
-        actor,
-        async () =>
-          await planFolderRemoval(
-            req,
-            siteId,
-            command.folderId,
-            await readSiteFolders(req, siteId),
-          ),
+      const folders = await withFolderCommandContext(req, actor, () =>
+        readSiteFolders(req, siteId),
+      );
+
+      if (!folders) {
+        return await abort(treeTooLarge.response);
+      }
+
+      const preview = await withFolderCommandContext(req, actor, () =>
+        planFolderRemoval(req, siteId, command.folderId, folders),
       );
 
       if (!preview) {
@@ -618,6 +631,11 @@ async function runFolderCommand(
       actor,
       async (): Promise<FolderCommandOutcome> => {
         const folders = await readSiteFolders(req, siteId);
+
+        if (!folders) {
+          return treeTooLarge;
+        }
+
         const now = new Date().toISOString();
 
         const scope: FolderCommandScope = {
@@ -690,6 +708,14 @@ async function runFolderCommand(
                   },
                 },
               };
+            }
+
+            if (folders.length >= MAX_SITE_FOLDERS) {
+              return refuseCommand(409, {
+                code: "folder_limit",
+                error:
+                  "This website has reached its folder limit. Remove a folder before creating another.",
+              });
             }
 
             const created = await actorCreate(req, {
