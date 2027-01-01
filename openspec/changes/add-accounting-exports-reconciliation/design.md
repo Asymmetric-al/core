@@ -265,9 +265,11 @@ expense, genuine unpaid obligation, correction or reversal derived from its
 original recipe, and exceptional accountant adjustment. Guided defaults are
 online fund summary, offline gift detail, and approved-expense approved-line
 detail; any other grain requires current destination capability and Certified
-Execution Envelope proof. QBO `JournalEntry` and Xero `ManualJournal` belong
-only to the explicit exceptional accountant-adjustment family and never rescue
-an unsupported or failed ordinary recipe.
+Execution Envelope proof. QBO `JournalEntry` and Xero `ManualJournal` at fund
+summary are the certified standard recipe for online processor settlement
+([ADR-0248](../../../docs/adr/0248-journal-entries-are-the-standard-recipe-for-online-giving.md)).
+The exceptional accountant-adjustment family may use the same objects and stays
+separate. They never rescue an unsupported or failed recipe.
 
 Expense admission is discriminated by closed source-family. Snapshot-rooted
 handoffs carry one Approved Expense Snapshot, while payment-rooted handoffs

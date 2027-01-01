@@ -126,8 +126,9 @@
       supported source-purpose family; guided online fund-summary, offline
       gift-detail, and approved-expense approved-line-detail defaults; envelope-
       gated alternate grains; original-recipe-derived corrections/reversals;
-      and JournalEntry/ManualJournal limited to explicit exceptional accountant
-      adjustments with no fallback use.
+      balanced JournalEntry/ManualJournal as the recipe for online giving, with
+      its rules on entries, months, and payouts (ADR-0248); and the accountant's
+      exceptional adjustment as its own family, with no fallback use.
 - [ ] 3.3 Add Accounting Reporting Targets, Designation Mapping Versions,
       exact-once resolution, grouped-coverage proof, Mapping Coverage
       Manifests, and drift detection. - Built with #1055 for Core's own ledger: mapping versions, exact-once

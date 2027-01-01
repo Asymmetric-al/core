@@ -401,7 +401,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-324b94771c
 
 Each configured Legal Entity and QuickBooks Online or Xero destination MUST have exactly one active, prospective, versioned **Posting Profile bundle** before source-purpose work can be admitted. A release for Core's own ledger has no Posting Profile.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-87b1f995c01fb5642eee` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-9c2c40427487d6594443` MUST apply without exception.
 
 #### Scenario: Staff choose a goal-led posting grain
 
@@ -470,17 +470,111 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-87b1f995c0
   correction, or reversal cannot compile through its certified recipe
 - WHEN delivery planning evaluates the unsupported or failed recipe
 - THEN the affected work is blocked with a typed cause
-- AND QBO `JournalEntry` or Xero `ManualJournal` is not selected as a fallback
+- AND no other provider object, QBO `JournalEntry` and Xero `ManualJournal`
+  included, is selected as a fallback
 
 #### Scenario: An accountant creates an exceptional adjustment
 
 - GIVEN an authorized accountant selects the exceptional accountant-adjustment
   source-purpose family under a certified provider plan
 - WHEN the bundle compiles that adjustment
-- THEN QBO `JournalEntry` or Xero `ManualJournal` may be used as the explicit
-  exceptional recipe
+- THEN QBO `JournalEntry` or Xero `ManualJournal` may be used for it
 - AND the adjustment remains distinguishable from every ordinary source-
   purpose recipe
+
+### Requirement: Online Giving Is Sent As Balanced Journal Entries
+
+Online giving at fund summary, its standard grain, MUST go to QuickBooks Online as balanced `JournalEntry` objects and to Xero as balanced `ManualJournal` objects. Gifts, refunds and disputes, and processor fees MUST each have one summary entry for each release and calendar month, against the clearing account **Stripe balance**, a current asset. Gifts MUST be gross for each Fund, and fees MUST be their own expense. This MUST NOT decide the recipe for offline deposits or expenses.
+
+#### Scenario: A release holds gifts, a refund and fees of one month
+
+- GIVEN one release of October with gifts of 100.00 to Fund A and 50.00 to Fund
+  B, a refund of 20.00 from Fund A, and processor fees of 4.65
+- WHEN its entries are compiled
+- THEN the gift entry debits Stripe balance 150.00 and credits Fund A 100.00 and
+  Fund B 50.00
+- AND the refund entry debits Fund A 20.00 and credits Stripe balance 20.00
+- AND the fee entry debits processing expense 4.65 and credits Stripe balance
+  4.65
+- AND each entry balances and equals its part of the Canonical Accounting Effect
+
+#### Scenario: Online giving cannot be compiled
+
+- GIVEN a Fund in the release has no account in the destination
+- WHEN delivery planning runs
+- THEN the work waits with a typed reason and nothing is sent
+- AND Core does not send it as a sales receipt, a deposit, or an exceptional
+  adjustment
+
+#### Scenario: An offline deposit is ready
+
+- GIVEN an offline Deposit Group has no certified recipe for the destination
+- WHEN delivery planning runs
+- THEN it waits with a typed reason
+- AND the journal recipe for online giving is not used for it
+
+### Requirement: An Online Giving Entry Covers One Month And Names Its Release
+
+A summary entry for online giving MUST NOT cover two calendar months. Its date MUST be the last day of its month that the release covers. Every entry MUST name its release, month, and number in QBO `DocNumber` or Xero `Narration` and link to the release in Core, and it MUST NOT hold a donor's name. Work with more lines than the certified limit MUST be split by whole Funds before the plan is frozen, and each part MUST balance by itself.
+
+#### Scenario: Gifts of two months are compiled
+
+- GIVEN eligible gifts from 30 October to 2 November
+- WHEN their entries are compiled
+- THEN one gift entry covers 30 and 31 October and is dated 31 October
+- AND another covers 1 and 2 November and is dated 2 November
+
+#### Scenario: An entry would have too many lines
+
+- GIVEN a gift entry has more lines than the certified limit
+- WHEN its plan is compiled
+- THEN it becomes several numbered entries, and no Fund is divided between them
+- AND each entry balances by itself, and together they equal the whole
+
+#### Scenario: A bookkeeper opens an entry
+
+- WHEN a bookkeeper reads a delivered entry in QuickBooks Online or Xero
+- THEN its number or narration names the release, the month, and the entry's
+  number, and a link leads to the release in Core
+- AND no field holds a donor's name
+
+### Requirement: Each Payout Is Booked Once And Meets The Bank Line
+
+For QuickBooks Online, Core MUST send one entry for each payout that debits the real bank account and credits Stripe balance, with the amount and the day of the bank line. It MUST NOT add payouts together. A failed payout MUST be its own entry the other way. For Xero, Core MUST NOT send an entry for a payout. Setup MUST name the bookkeeper's bank line, coded to Stripe balance, as the posting owner of payouts.
+
+#### Scenario: Two payouts reach the bank on one day in QuickBooks Online
+
+- GIVEN payouts of 500.00 and 300.00 reach the bank on 3 November
+- WHEN their entries are compiled
+- THEN there is one entry of 500.00 and one of 300.00, both dated 3 November
+- AND each debits the real bank account and credits Stripe balance
+
+#### Scenario: A payout fails
+
+- GIVEN a payout of 500.00 has its entry in QuickBooks Online
+- WHEN the bank returns the money
+- THEN a new entry debits Stripe balance 500.00 and credits the bank account
+- AND the first entry does not change
+
+#### Scenario: A payout reaches the bank of a Xero organization
+
+- GIVEN setup names the bank line as the posting owner of payouts
+- WHEN a payout of 500.00 reaches the bank on 3 November
+- THEN Core sends no entry for it
+- AND the month's page lists an expected deposit of 500.00 on 3 November
+
+#### Scenario: Setup for Xero names no owner for payouts
+
+- WHEN staff activate online giving for Xero without naming the bank line as the
+  posting owner of payouts
+- THEN activation is blocked with that reason
+
+#### Scenario: A payout crosses the end of a month
+
+- GIVEN gifts of October are still in Stripe balance when October ends
+- WHEN staff open the page for October
+- THEN it shows the amount that Stripe balance should hold on 31 October
+- AND no entry moves that amount to another account
 
 ### Requirement: D6 Every Source Allocation Resolves Exactly Once Through Exact Or Proved Grouped Mapping
 

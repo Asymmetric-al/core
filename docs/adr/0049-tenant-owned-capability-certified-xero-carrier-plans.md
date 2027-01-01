@@ -1,6 +1,7 @@
 # ADR-0049: Tenant-owned, capability-certified Xero Carrier Plans
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D8)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D8; amended 2027-01-01 by
+[ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -11,9 +12,10 @@ Xero provides no universal nonprofit fund field. Accounts affect the general
 ledger, Tracking Categories provide at most two active segment dimensions,
 Items and Contacts have product/service and counterparty meaning, Projects is a
 separate contact-linked product, and Manual Journals cannot use bank or other
-reserved Accounts. Xero's Profit and Loss API also has a hard 200-column limit
-for requested Tracking combinations, while the public Accounting API cannot
-reconcile bank-statement lines.
+reserved Accounts. Xero's Profit and Loss API also has a hard limit of 1,000
+tracking columns, while the public Accounting API cannot reconcile bank-statement
+lines. _(Corrected 2027-01-01. This record said 200. The limit has been 1,000 since
+15 June 2026, by [Xero's changelog](https://developer.xero.com/changelog).)_
 
 Missions organizations legitimately arrange their Xero books differently. A
 Tracking-only mandate would commandeer scarce tenant-owned dimensions and fail
@@ -59,14 +61,21 @@ may support a provider-native recipe only for its genuine meaning; neither is a
 general fund carrier. Xero Projects is unavailable as a general carrier and
 may appear only after one exact D5 recipe separately proves its accounting
 linkage, scope, relationships, currency behavior, write/readback, effect
-equivalence, and reporting. Manual Journal remains the exceptional
-accountant-adjustment recipe and never becomes a carrier or failure fallback.
+equivalence, and reporting. Manual Journal never becomes a carrier or failure
+fallback.
+
+**Amendment, 2027-01-01 ([ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md)).**
+For online giving `ManualJournal` is the certified standard recipe. Before, it was the
+exceptional accountant-adjustment recipe only, and that family stays separate. Core
+sends no journal for a payout: the bookkeeper's bank line, coded to the clearing
+account, is its entry. A journal line has no place for an Item or a Contact, so a plan
+that relies on them needs another carrier for online giving.
 
 Each plan exposes a derived **Xero Tracking Budget**: active and archived
 category and option counts, current role usage, the provider's recommended
 option envelope, and exact one- and two-category report-column projections.
 The approximately 100-option guidance is a warning, not an invented hard
-limit. The 200-column Profit and Loss limit blocks only a plan that promises
+limit. The 1,000-column Profit and Loss limit blocks only a plan that promises
 the impossible affected report; valid split-report or Asym-detail arrangements
 remain tenant-confirmable.
 

@@ -46,6 +46,7 @@ immutable Accounting Release.
 - [ADR-0059 - Accounting-ready expense handoff](../../adr/0059-accounting-ready-expense-handoff.md)
 - [ADR-0060 - Processor-cost attribution policy](../../adr/0060-processor-cost-attribution-policy.md)
 - [ADR-0061 - Local-currency-first, proof-gated multicurrency](../../adr/0061-local-currency-first-proof-gated-multicurrency.md)
+- [ADR-0248 - Journal entries are the standard recipe for online giving](../../adr/0248-journal-entries-are-the-standard-recipe-for-online-giving.md)
 
 **Program-order gate:** Phase 20 may build its own inert contract, policy,
 mapping, destination, provider-adapter, and evidence foundations before every
@@ -556,9 +557,12 @@ to gift detail, and approved expenses to approved-line detail. Staff may
 choose another certified grain for a source-purpose family only inside the
 current capability and Certified Execution Envelope.
 
-QBO `JournalEntry` or Xero `ManualJournal` is an exceptional
-accountant-adjustment recipe only. Neither is a fallback for an unsupported
-source purpose, capability, mapping, or provider-native operation.
+A balanced QBO `JournalEntry` or Xero `ManualJournal` at fund summary is the
+certified standard recipe for online giving
+([ADR-0248](../../adr/0248-journal-entries-are-the-standard-recipe-for-online-giving.md),
+2027-01-01). The exceptional accountant adjustment may use the same objects and
+stays its own family. Neither object is a fallback for an unsupported source
+purpose, capability, mapping, or provider-native operation.
 
 The common setup is goal-based and starts from how the tenant already tracks
 funds. Tenants may select bounded supported outcomes but cannot author
@@ -671,9 +675,9 @@ provider-native recipe needs one. Provider defaults such as date, tax, or cash-
 basis presentation are always explicit in the compiled plan rather than
 silently accepted.
 
-`ManualJournal` is an exceptional accountant-adjustment recipe, never a
-fallback. Baseline operation cannot depend on optional Journals access. A
-nontrivial Account or Tracking rename requires **Confirm same meaning** or a
+`ManualJournal` is the standard recipe for online giving (ADR-0248) and may serve
+the exceptional accountant adjustment. It is never a fallback. Baseline operation
+cannot depend on optional Journals access. A nontrivial Account or Tracking rename requires **Confirm same meaning** or a
 prospective rebind; delete-and-recreate never inherits identity.
 
 ### 10. Capability certificates and drift
