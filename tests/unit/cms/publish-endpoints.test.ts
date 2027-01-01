@@ -1575,6 +1575,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         reach: "listed",
         path: "/about",
         alreadyFulfilled: false,
+        code: "published",
       });
 
       const response = await webStudioPublishEndpoint.handler(
