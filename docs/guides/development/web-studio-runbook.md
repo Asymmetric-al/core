@@ -130,7 +130,9 @@ delete the folder. The next run gives both roles new passwords.
    existing long missionary-giving version-table/index/constraint names.
 2. Pause CMS writes and uploads. Keep public readers available only through the
    existing authorized serializer boundary. Drain in-flight CMS writes before
-   capturing the final pre-cutover preservation checks.
+   capturing the final pre-cutover preservation checks. For an existing flat
+   page store, complete the [page inventory](#page-inventory-before-the-tree-upgrade)
+   before either the Core address backfill or Payload migration.
 3. Run the committed migration runner; on a hosted database, that is the
    release job ([`docs/ops/release-job.md`](../../ops/release-job.md)). A
    fresh database first applies
@@ -148,6 +150,61 @@ delete the folder. The next run gives both roles new passwords.
    hashes, both public serializers, tenant denials and authenticated editor,
    upload, draft/publish and preview behavior. Resume writes only after the
    selected application revision and migrated schema pass these checks.
+
+#### Page inventory before the tree upgrade
+
+For #1354 and #1355 run this check while writes are paused, before Core
+`20270357366769` and `20270357366793` and before Payload
+`20261229_030000_page_tree`. Rehearse on the restored backup first. A clean
+install without a CMS store has no old claims to migrate. An installation
+with the tree column already present is outside this check.
+
+Use the [release job](../../ops/release-job.md) environment for the verified
+target. The operator needs the release database read across both schemas.
+Neither Payload role can see all these rows. Supply `RELEASE_ENVIRONMENT`,
+`RELEASE_SUPABASE_PROJECT_REF`, `RELEASE_DATABASE_URL` and the project's
+`RELEASE_DATABASE_SSL_CA` through the approved environment. Only a local
+rehearsal sets `RELEASE_ALLOW_LOOPBACK_DATABASE=1`. Keep the input and report
+in a private directory outside source control.
+
+Inventory every additional static or legacy route outside Postgres in a JSON
+array. Each entry needs `tenant` and `site` UUIDs, `locale` set to `en`, a
+non-sensitive source identifier in `source`, an exact `path`, the expected
+Page UUID in `page` and `retired` set to false. For deliberate retirement
+supply null for `page` and true for `retired`. Use an empty array only after
+verifying there are no additional routes.
+
+```sh
+umask 077
+node scripts/cms/check-page-tree.mjs "$inventory" > "$report"
+```
+
+The read-only snapshot lists every flat Page and its latest claim, replaced
+stored spellings, release history, reserved routes, literal links in stored
+pages, latest versions and releases, and draft and released menu references.
+A link source includes its document or release and occurrence. Full external
+URLs and query strings stay out of the report. Matching is exact within each
+tenant, website and locale. A mapped claim records ownership for review and
+grants no permission to serve or redirect it.
+
+- Exit 0 means all claims reconciled. Compare `pages` with the Page count and
+  `counts` by kind against the source inventory. Require mapped plus retired
+  plus quarantined to equal `totals.total` and the number of claims.
+- Exit 1 means stop. Review every quarantined source with its owner. If two
+  drafts claim one address with no live owner, both need review. Resolve draft
+  names and links through the owning editor, never by row age or ID. Escalate
+  disputed history to the release owner and leave it unassigned. Do not edit
+  releases or choose a redirect. Repeat the paused check after any correction.
+- Exit 2 means the inventory could not be proved. Check the target, read
+  privileges, migration state and input file. An incomplete report cannot
+  authorize an upgrade.
+
+Keep writes paused through the release job. Compare resulting addresses and
+menu destinations with the saved report before resuming writes. If they
+disagree, stop and use the release recovery procedure. The tree rollback
+does not undo renamed addresses.
+
+#### Reversing the media upgrade
 
 On a database marked `disposable`, before new media/storage metadata has been
 written, the guarded down migration can reverse the qualified batch while writes

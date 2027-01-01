@@ -1,0 +1,388 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+
+import { budgetLimit } from "../../packages/lib/cms/capacity-profile.ts";
+import {
+  DONOR_ROOT_STATIC_FILES,
+  PERMANENT_PUBLIC_PAGE_SEGMENTS,
+  hasReservedPagePrefix,
+  isPublicSiteScreen,
+  isReservedPublicPageSlug,
+} from "../../packages/lib/cms/public-page.ts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { queryJson } from "../release/lib/postgres.mjs";
+import {
+  assertTarget,
+  readReleaseSettings,
+  withDatabaseCaFile,
+} from "../release/release-database.mjs";
+
+const scope = z.object({ tenant: z.guid(), site: z.guid() });
+
+const inventorySchema = z.object({
+  treeInstalled: z.boolean(),
+  sites: z.array(scope),
+  total: z.int().nonnegative(),
+  pages: z.int().nonnegative(),
+  claims: z.array(
+    z.object({
+      tenant: z.string().nullable(),
+      site: z.string().nullable(),
+      locale: z.string(),
+      kind: z.enum(["draft", "stored", "release", "head", "menu", "literal"]),
+      source: z.string(),
+      page: z.string().nullable(),
+      path: z.string().nullable(),
+      live: z.boolean(),
+      known: z.boolean(),
+      issue: z.string().nullable(),
+    }),
+  ),
+});
+
+const legacySchema = z.array(
+  scope
+    .extend({
+      locale: z.literal("en"),
+      source: z.string().min(1),
+      path: z.string().min(1),
+      page: z.guid().nullable(),
+      retired: z.boolean(),
+    })
+    .strict(),
+);
+
+const reserved = [
+  ...PERMANENT_PUBLIC_PAGE_SEGMENTS,
+  ...DONOR_ROOT_STATIC_FILES,
+  "index",
+].map((name) => `/${name}`);
+
+function key(row, value) {
+  return JSON.stringify([row.tenant, row.site, row.locale, value]);
+}
+
+function validPath(path, draft) {
+  if (path === "/") {
+    return true;
+  }
+
+  if (
+    !path?.startsWith("/") ||
+    path.length - 1 > budgetLimit("page.addressCharacters")
+  ) {
+    return false;
+  }
+
+  const parts = path.slice(1).split("/");
+
+  return (
+    parts.length <= (draft ? 1 : budgetLimit("page.addressParts")) &&
+    parts.every(
+      (part) =>
+        part.length <= budgetLimit("page.addressPartCharacters") &&
+        /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(part),
+    )
+  );
+}
+
+function reservedPath(path) {
+  return (
+    path !== "/" &&
+    (reserved.includes(path) ||
+      isPublicSiteScreen(path) ||
+      isReservedPublicPageSlug(path.slice(1)) ||
+      hasReservedPagePrefix(path.slice(1)))
+  );
+}
+
+function routeIndex(rows) {
+  const routes = new Map();
+
+  for (const row of rows) {
+    if (row.kind !== "draft" && row.kind !== "release") {
+      continue;
+    }
+
+    const address = key(row, row.path);
+
+    const route = routes.get(address) ?? {
+      drafts: new Set(),
+      history: new Set(),
+      live: new Set(),
+    };
+
+    if (row.live) {
+      route.live.add(row.page);
+    }
+
+    if (row.kind === "draft") {
+      route.drafts.add(row.page);
+    } else {
+      route.history.add(row.page);
+    }
+
+    routes.set(address, route);
+  }
+
+  return routes;
+}
+
+function quarantine(reason) {
+  return { disposition: "quarantined", reason };
+}
+
+function mapped(reason, page) {
+  return { disposition: "mapped", reason, page };
+}
+
+function retired(reason) {
+  return { disposition: "retired", reason };
+}
+
+function classifyRoute(row, route) {
+  if (reservedPath(row.path)) {
+    return quarantine("reserved or source-owned route");
+  }
+
+  if (route.live.size > 1) {
+    return quarantine("multiple live owners");
+  }
+
+  if (route.live.size === 1) {
+    if (!route.live.has(row.page)) {
+      return row.kind === "release"
+        ? retired("another page is live")
+        : quarantine("another page is live");
+    }
+
+    return mapped("live owner", row.page);
+  }
+
+  if (row.kind === "draft" && route.drafts.size > 1) {
+    return quarantine("competing drafts without a live owner");
+  }
+
+  if (route.history.size > 1) {
+    return quarantine("disputed history");
+  }
+
+  if (
+    row.kind === "draft" &&
+    route.history.size &&
+    !route.history.has(row.page)
+  ) {
+    return quarantine("reserved by another page's history");
+  }
+
+  return mapped(
+    row.kind === "draft" ? "draft address" : "same-page history",
+    row.page,
+  );
+}
+
+function routeDisposition(row, routes) {
+  if (!row.known || row.locale !== "en" || row.issue) {
+    return quarantine(row.issue ?? "unknown site or locale");
+  }
+
+  if (row.kind === "stored") {
+    return retired("superseded stored spelling");
+  }
+
+  if (!validPath(row.path, row.kind === "draft")) {
+    return quarantine("invalid address");
+  }
+
+  return classifyRoute(row, routes.get(key(row, row.path)));
+}
+
+function referenceDisposition(row, pages, targets) {
+  if (!row.known || row.locale !== "en" || row.issue) {
+    return quarantine(row.issue ?? "unknown site or locale");
+  }
+
+  if (row.kind === "menu" && row.page) {
+    const samePage = !row.path || targets.get(key(row, row.path)) === row.page;
+
+    return samePage && pages.has(key(row, row.page))
+      ? mapped("page reference", row.page)
+      : quarantine("unresolved menu page");
+  }
+
+  if (
+    row.kind === "legacy" &&
+    row.retired &&
+    !row.page &&
+    validPath(row.path, false) &&
+    !targets.has(key(row, row.path)) &&
+    !reservedPath(row.path)
+  ) {
+    return retired("explicit retirement");
+  }
+
+  if (row.kind === "legacy" && !row.page) {
+    return quarantine("no declared owner");
+  }
+
+  if (
+    row.path &&
+    (reserved.includes(row.path) || isPublicSiteScreen(row.path)) &&
+    row.kind !== "legacy"
+  ) {
+    return mapped("site destination", null);
+  }
+
+  const owner = targets.get(key(row, row.path));
+
+  if (!owner || row.retired || (row.page && row.page !== owner)) {
+    return quarantine("unresolved or conflicting destination");
+  }
+
+  return mapped("exact address", owner);
+}
+
+export function reconcilePageTree(input, extra = []) {
+  const inventory = inventorySchema.parse(input);
+
+  if (inventory.treeInstalled || inventory.total !== inventory.claims.length) {
+    throw new Error("Expected the complete flat page inventory.");
+  }
+
+  const routes = routeIndex(inventory.claims);
+  const pages = new Set();
+  const seenPages = new Set();
+  const targets = new Map();
+  const claims = [];
+  const references = [];
+  const totals = { mapped: 0, retired: 0, quarantined: 0, total: 0 };
+  const counts = new Map();
+
+  function record(row, result) {
+    const { tenant, site, locale, kind, source, page, path } = row;
+
+    claims.push({
+      tenant,
+      site,
+      locale,
+      kind,
+      source,
+      page,
+      path: path?.startsWith("/") ? path.split(/[?#]/u)[0] : null,
+      ...result,
+    });
+    totals[result.disposition] += 1;
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+
+  const sites = new Set();
+
+  for (const site of inventory.sites) {
+    const row = { ...site, locale: "en", kind: "reserved" };
+    sites.add(key(row, null));
+
+    for (const path of reserved) {
+      record({ ...row, source: path, path }, mapped("reserved route", null));
+    }
+  }
+
+  for (const row of inventory.claims) {
+    if (row.kind === "menu" || row.kind === "literal") {
+      references.push(row);
+      continue;
+    }
+
+    if (row.kind === "draft" && row.page) {
+      seenPages.add(row.page);
+    }
+
+    const result = routeDisposition(row, routes);
+    record(row, result);
+
+    if (result.disposition === "mapped") {
+      targets.set(key(row, row.path), row.page);
+
+      if (row.kind === "draft") {
+        pages.add(key(row, row.page));
+      }
+    }
+  }
+
+  const legacy = legacySchema.parse(extra);
+
+  for (const row of legacy) {
+    references.push({
+      ...row,
+      kind: "legacy",
+      known: sites.has(key(row, null)),
+    });
+  }
+
+  for (const row of references) {
+    record(row, referenceDisposition(row, pages, targets));
+  }
+
+  totals.total =
+    inventory.total + legacy.length + inventory.sites.length * reserved.length;
+
+  if (
+    seenPages.size !== inventory.pages ||
+    totals.total !== claims.length ||
+    totals.total !== totals.mapped + totals.retired + totals.quarantined
+  ) {
+    throw new Error("The inventory does not reconcile.");
+  }
+
+  const blocked = totals.quarantined > 0;
+
+  return {
+    exitCode: blocked ? 1 : 0,
+    message: blocked
+      ? "Stop. Resolve the quarantined claims before migrating."
+      : "All claims accounted for.",
+    pages: inventory.pages,
+    counts: Object.fromEntries(counts),
+    totals,
+    claims,
+  };
+}
+
+function checkPageTree() {
+  const settings = readReleaseSettings();
+  assertTarget(settings);
+  const legacy = JSON.parse(readFileSync(process.argv[2], "utf-8"));
+
+  const query = readFileSync(
+    new URL("lib/page-tree-claims.sql", import.meta.url),
+    "utf-8",
+  );
+
+  const connection = withDatabaseCaFile(settings);
+
+  try {
+    const inventory = queryJson({
+      databaseUrl: connection.settings.databaseUrl,
+      sql: `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+           SET LOCAL row_security = off;
+           ${query}
+           ROLLBACK;`,
+    });
+
+    return reconcilePageTree(inventory, legacy);
+  } finally {
+    connection.remove();
+  }
+}
+
+if (invokedDirectly(import.meta.url)) {
+  try {
+    const report = checkPageTree();
+    process.stdout.write(`${JSON.stringify(report)}\n`);
+    process.exitCode = report.exitCode;
+  } catch {
+    process.stderr.write(
+      "Could not verify the page inventory. Check the release target, flat schema, read access and legacy route file. Stop before migrating.\n",
+    );
+    process.exitCode = 2;
+  }
+}

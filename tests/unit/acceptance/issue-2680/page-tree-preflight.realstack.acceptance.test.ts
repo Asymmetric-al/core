@@ -1,0 +1,208 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Client } from "pg";
+import { expect, test } from "vitest";
+import { z } from "zod";
+
+import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import {
+  admissionIds,
+  insertRelease,
+  seedAdmission,
+} from "./public-admission-fixture";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+test.skipIf(!ADMIN_URL)(
+  "the pre-tree inventory reconciles competing drafts, menu links, literal links and disputed history without writing",
+  async () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    const id = admissionIds();
+    const site = id.sites.a;
+    const tenant = id.TA;
+    const one = randomUUID();
+    const two = randomUUID();
+    const third = randomUUID();
+    const menu = randomUUID();
+
+    await db.connect();
+    await db.query("begin");
+
+    try {
+      const migration = readFileSync(
+        "apps/admin/src/migrations/20261229_030000_page_tree.ts",
+        "utf-8",
+      );
+
+      const down = [...migration.matchAll(/execute\(sql`([\s\S]+?)`\)/g)].at(
+        1,
+      )?.[1];
+
+      await db.query(z.string().parse(down));
+      await seedAdmission(db, id);
+      await db.query(
+        "insert into cms.site_presentations(id,tenant) values($1,$2)",
+        [site, tenant],
+      );
+
+      await db.query(
+        "drop trigger check_site_page_address on public.site_release_heads; drop trigger record_site_page_address on public.site_release_heads",
+      );
+
+      for (const path of ["/first", "/second"]) {
+        const release = await insertRelease(db, id, {
+          tenant,
+          site,
+          kind: "page",
+          path: "/old-place",
+        });
+
+        const page = await db.query<{ doc_id: string }>(
+          "select doc_id from public.site_releases where id=$1",
+          [release],
+        );
+
+        await insertRelease(db, id, {
+          tenant,
+          site,
+          kind: "page",
+          path,
+          pageId: z.guid().parse(page.rows[0]?.doc_id),
+        });
+      }
+
+      for (const [page, slug] of [
+        [one, "common"],
+        [two, "other"],
+        [third, "visit"],
+      ] as const) {
+        await db.query(
+          "insert into cms.pages(id,tenant,site_id,title,slug,family,_status) values($1,$2,$3,'Page',$4,'standard','draft')",
+          [page, tenant, site, slug],
+        );
+        await db.query(
+          "insert into cms._pages_v(parent_id,version_tenant,version_site_id,version_slug,version_layout,latest) values ($1,$2,$3,$4,$5,true)",
+          [
+            page,
+            tenant,
+            site,
+            page === third ? slug : "common",
+            page === third
+              ? JSON.stringify([
+                  {
+                    items: [
+                      { buttonHref: "/common" },
+                      { buttonHref: "/visit" },
+                    ],
+                  },
+                ])
+              : null,
+          ],
+        );
+      }
+
+      await db.query(
+        "insert into cms.navigation(id,tenant,site_id,label) values ($1,$2,$3,'Main')",
+        [menu, tenant, site],
+      );
+      await db.query(
+        "insert into cms.navigation_items(_parent_id,_order,id,label,page_id) values ($1,0,$2,'Visit',$3)",
+        [menu, randomUUID(), third],
+      );
+
+      const rows = () =>
+        db.query(
+          "select parent_id,version_slug,xmin::text from cms._pages_v where version_site_id=$1 order by parent_id",
+          [site],
+        );
+
+      const before = await rows();
+      const sql = readFileSync("scripts/cms/lib/page-tree-claims.sql", "utf-8");
+
+      const { reconcilePageTree } =
+        await import("../../../../scripts/cms/check-page-tree.mjs");
+
+      const result = await db.query<{ inventory: unknown }>(sql);
+      const report = reconcilePageTree(result.rows[0]?.inventory);
+
+      const claims = z
+        .array(
+          z.object({
+            site: z.string(),
+            kind: z.string(),
+            path: z.string().nullable(),
+            disposition: z.string(),
+            reason: z.string(),
+            page: z.string().nullable(),
+          }),
+        )
+        .parse(report.claims)
+        .filter((row) => row.site === site);
+
+      expect(report.exitCode).toBe(1);
+      expect(report.message).toContain("Stop");
+      expect(report.totals.total).toBe(report.claims.length);
+      expect(
+        report.totals.mapped +
+          report.totals.retired +
+          report.totals.quarantined,
+      ).toBe(report.totals.total);
+
+      const drafts = claims.filter(
+        (row) => row.kind === "draft" && row.path === "/common",
+      );
+
+      expect(drafts).toHaveLength(2);
+      expect(drafts).toEqual([
+        expect.objectContaining({
+          disposition: "quarantined",
+          reason: "competing drafts without a live owner",
+        }),
+        expect.objectContaining({
+          disposition: "quarantined",
+          reason: "competing drafts without a live owner",
+        }),
+      ]);
+      expect(claims.filter((row) => row.path === "/old-place")).toEqual([
+        expect.objectContaining({
+          kind: "release",
+          disposition: "quarantined",
+          reason: "disputed history",
+        }),
+        expect.objectContaining({
+          kind: "release",
+          disposition: "quarantined",
+          reason: "disputed history",
+        }),
+      ]);
+      expect(claims).toContainEqual(
+        expect.objectContaining({
+          kind: "literal",
+          path: "/common",
+          disposition: "quarantined",
+        }),
+      );
+      expect(claims).toContainEqual(
+        expect.objectContaining({
+          kind: "literal",
+          path: "/visit",
+          disposition: "mapped",
+          page: third,
+        }),
+      );
+      expect(claims).toContainEqual(
+        expect.objectContaining({
+          kind: "menu",
+          disposition: "mapped",
+          page: third,
+        }),
+      );
+      expect((await rows()).rows).toEqual(before.rows);
+    } finally {
+      await db.query("rollback");
+      await db.end();
+    }
+  },
+);

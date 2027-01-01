@@ -1,0 +1,161 @@
+import { spawnSync } from "node:child_process";
+import { expect, test } from "vitest";
+import { reconcilePageTree } from "../../../scripts/cms/check-page-tree.mjs";
+
+test("stops before connecting if no release target was supplied", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["scripts/cms/check-page-tree.mjs"],
+    {
+      env: { PATH: process.env.PATH },
+      encoding: "utf-8",
+    },
+  );
+
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain("Could not verify the page inventory");
+  expect(result.stdout).toBe("");
+});
+
+const tenant = "00000000-0000-4000-8000-000000000001";
+const site = "00000000-0000-4000-8000-000000000002";
+const other = "00000000-0000-4000-8000-000000000003";
+const page = "00000000-0000-4000-8000-000000000004";
+const rival = "00000000-0000-4000-8000-000000000005";
+
+const draft = {
+  tenant,
+  site,
+  locale: "en",
+  kind: "draft",
+  path: "/visit",
+  page,
+  source: page,
+  issue: null,
+  known: true,
+  live: false,
+};
+
+const inventory = {
+  sites: [
+    { tenant, site },
+    { tenant, site: other },
+  ],
+  treeInstalled: false,
+  pages: 1,
+  total: 1,
+  claims: [draft],
+};
+
+test("reconciles scoped ownership and explicit retirements without an inferred cross-site owner", () => {
+  const claims = [
+    draft,
+    { ...draft, site: other, page: rival, source: rival },
+    { ...draft, kind: "literal", page: null, source: "link" },
+  ];
+
+  const report = reconcilePageTree(
+    { ...inventory, pages: 2, total: claims.length, claims },
+    [
+      {
+        tenant,
+        site,
+        locale: "en",
+        source: "static",
+        path: "/archive",
+        page: null,
+        retired: true,
+      },
+    ],
+  );
+
+  expect(report.exitCode).toBe(0);
+  expect(report.totals.retired).toBe(1);
+  expect(report.totals.quarantined).toBe(0);
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({ source: "link", page, disposition: "mapped" }),
+  );
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({
+      kind: "reserved",
+      site,
+      path: "/api",
+      disposition: "mapped",
+    }),
+  );
+});
+
+test("keeps the live owner's exact claim, even when a different draft held the address first", () => {
+  const claims = [
+    { ...draft, page: rival, source: rival },
+    draft,
+    { ...draft, kind: "release", live: true, source: "live" },
+  ];
+
+  const report = reconcilePageTree({
+    ...inventory,
+    pages: 2,
+    total: claims.length,
+    claims,
+  });
+
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({ source: rival, disposition: "quarantined" }),
+  );
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({ source: page, disposition: "mapped" }),
+  );
+});
+
+test("does not map a menu with a conflicting released address, a foreign target or a reserved page", () => {
+  const claims = [
+    draft,
+    { ...draft, kind: "menu", source: "link", path: "/somewhere-else" },
+    { ...draft, kind: "menu", source: "foreign", site: other, path: null },
+    { ...draft, source: rival, page: rival, path: "/login" },
+  ];
+
+  const report = reconcilePageTree({
+    ...inventory,
+    pages: 2,
+    total: claims.length,
+    claims,
+  });
+
+  expect(report.exitCode).toBe(1);
+  expect(report.totals.quarantined).toBe(3);
+});
+
+test("does not assign a legacy claim with no declared owner to a draft with the same spelling", () => {
+  const report = reconcilePageTree(inventory, [
+    {
+      tenant,
+      site,
+      locale: "en",
+      source: "unresolved",
+      path: "/visit",
+      page: null,
+      retired: false,
+    },
+  ]);
+
+  expect(report.exitCode).toBe(1);
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({
+      source: "unresolved",
+      disposition: "quarantined",
+    }),
+  );
+});
+
+test("stops on the wrong schema, a missing page or incomplete claim count", () => {
+  expect(() =>
+    reconcilePageTree({ ...inventory, treeInstalled: true }),
+  ).toThrow("Expected the complete flat page inventory.");
+  expect(() => reconcilePageTree({ ...inventory, total: 2 })).toThrow(
+    "Expected the complete flat page inventory.",
+  );
+  expect(() => reconcilePageTree({ ...inventory, pages: 2 })).toThrow(
+    "The inventory does not reconcile.",
+  );
+});

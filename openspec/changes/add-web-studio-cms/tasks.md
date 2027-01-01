@@ -81,6 +81,9 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       descendant qualification without request-time descendant writes.
 - [ ] 3.3 Add permanent same-Page predecessor reservations and direct current-
       route resolution without chains or mutable request-time traversal.
+      Before upgrading a flat store, reconcile routes, references and release
+      history by tenant, website and locale with the read-only page inventory.
+      Quarantine disputed claims and stop before migration.
 - [ ] 3.4 Add the one exact historical-path repair lane with stable same-Site/
       locale ordinary target identity, strict conflict proof, and no patterns,
       external targets, query transforms, priorities or schedules.
