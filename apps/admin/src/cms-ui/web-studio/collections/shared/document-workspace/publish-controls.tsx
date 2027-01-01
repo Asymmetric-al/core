@@ -30,6 +30,7 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { Globe, Undo2 } from "lucide-react";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
@@ -96,6 +97,7 @@ export type DocumentPublishControlsProps = {
   publishNotice: ReturnType<typeof createPublishNotice>;
   parentBlockingMessage?: string | null;
   onAccessDenied?: () => void;
+  onCheckAddress: () => Promise<{ isError: boolean }>;
   onChanged: () => void;
 };
 
@@ -316,6 +318,7 @@ function ScopedPublishControls({
   publishNotice,
   parentBlockingMessage,
   onAccessDenied,
+  onCheckAddress,
   onChanged,
 }: DocumentPublishControlsProps & { scope: string }) {
   const contextParentBlocker = useContext(DocumentParentBlocker);
@@ -606,12 +609,14 @@ function ScopedPublishControls({
       ? headState.addressBlockingMessage
       : undefined;
 
+  const draftParentBlocker =
+    headState.head === null
+      ? (parentBlockingMessage ?? contextParentBlocker ?? null)
+      : null;
+
   const parentBlocker =
     docKind === "page" && !hasPlannedAddress && !addressBlocker
-      ? (headState.parentBlockingMessage ??
-        parentBlockingMessage ??
-        contextParentBlocker ??
-        null)
+      ? (headState.parentBlockingMessage ?? draftParentBlocker)
       : null;
 
   const addressUnavailable =
@@ -620,6 +625,18 @@ function ScopedPublishControls({
     !hasPlannedAddress &&
     !addressBlocker &&
     parentBlocker === null;
+
+  const publishTitle = useRef<HTMLHeadingElement>(null);
+  const checkButton = useRef<HTMLButtonElement>(null);
+
+  const { failureView, ...addressCheck } = useLoadRetry({
+    error: addressUnavailable,
+    loading: false,
+    onRetry: onCheckAddress,
+    retryRef: checkButton,
+    landing: () => publishTitle.current,
+    resetKey: publishOpen,
+  });
 
   const isAddressChangingLive =
     docKind === "page" &&
@@ -1096,7 +1113,7 @@ function ScopedPublishControls({
             className="flex flex-col gap-4"
           >
             <DialogHeader>
-              <DialogTitle>
+              <DialogTitle ref={publishTitle} tabIndex={-1}>
                 {docKind === "page" ? "Publish page" : "Publish navigation"}
               </DialogTitle>
               <DialogDescription>
@@ -1147,19 +1164,25 @@ function ScopedPublishControls({
                 <AlertDescription>{addressBlocker}</AlertDescription>
               </Alert>
             ) : null}
-            {addressUnavailable ? (
-              <Alert variant="destructive">
-                <AlertTitle>
-                  We couldn’t check this page’s web address.
-                </AlertTitle>
+            {addressCheck.error ? (
+              <Alert variant="destructive" role="group" ref={failureView}>
                 <AlertDescription>
+                  <p key={addressCheck.failedRetries} role="alert">
+                    We couldn’t check this page’s web address.
+                  </p>
+                  <span className="sr-only" role="status">
+                    {addressCheck.retrying ? "Checking…" : null}
+                  </span>
                   <Button
+                    ref={checkButton}
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={onChanged}
+                    disabled={addressCheck.retrying}
+                    focusableWhenDisabled
+                    onClick={addressCheck.retry}
                   >
-                    Try again
+                    {addressCheck.retrying ? "Checking…" : "Check again"}
                   </Button>
                 </AlertDescription>
               </Alert>

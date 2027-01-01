@@ -1115,6 +1115,7 @@ function NativeDocumentFormBridge({
               docId={publishDocId}
               siteId={publishSiteId}
               locale={releaseHead.locale}
+              onCheckAddress={releaseHead.refetch}
               onAccessDenied={releaseHead.forgetConfirmed}
               publishNotice={releaseHead.publishNotice}
               latestVersionId={publishHeadData.latestVersionId}

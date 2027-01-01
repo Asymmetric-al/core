@@ -169,6 +169,7 @@ function releaseControls(
       navigationUpdatedAt={null}
       modified={false}
       headState={releaseHead.data}
+      onCheckAddress={releaseHead.refetch}
       onChanged={() => {
         runDetached(releaseHead.refetch());
       }}
@@ -185,11 +186,22 @@ const ASSET_ID = "55555555-5555-4555-8555-555555555555";
 const fetchMock = vi.fn<typeof fetch>();
 
 function StandalonePublishControls(
-  props: Omit<DocumentPublishControlsProps, "publishNotice">,
+  props: Omit<
+    DocumentPublishControlsProps,
+    "publishNotice" | "onCheckAddress"
+  > & {
+    onCheckAddress?: DocumentPublishControlsProps["onCheckAddress"];
+  },
 ) {
   const [publishNotice] = useState(createPublishNotice);
 
-  return <DocumentPublishControls {...props} publishNotice={publishNotice} />;
+  return (
+    <DocumentPublishControls
+      onCheckAddress={vi.fn<DocumentPublishControlsProps["onCheckAddress"]>()}
+      {...props}
+      publishNotice={publishNotice}
+    />
+  );
 }
 
 async function openPageWithMenu() {
@@ -1146,6 +1158,7 @@ describe("Web Studio publish recovery", () => {
             navigationUpdatedAt={null}
             modified={false}
             headState={releaseHead.data}
+            onCheckAddress={releaseHead.refetch}
             onAccessDenied={releaseHead.forgetConfirmed}
             onChanged={() => {
               runDetached(releaseHead.refetch());
@@ -3249,6 +3262,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
                     navigationUpdatedAt={null}
                     modified={modified}
                     headState={liveHead}
+                    onCheckAddress={vi.fn<
+                      DocumentPublishControlsProps["onCheckAddress"]
+                    >()}
                     onChanged={onChanged}
                   />,
                   publishTarget,
@@ -3586,7 +3602,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
 
     function livePageProps({
-      onChanged = vi.fn<() => void>(),
+      onCheckAddress = vi.fn<DocumentPublishControlsProps["onCheckAddress"]>(),
+      browserParent,
+      serverParent,
       plannedPath = "/who-we-are",
       addressBlockingMessage,
       orgDefaultReach = "listed",
@@ -3594,7 +3612,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       addressChanging = true,
       oldLinksCanFollow = true,
     }: {
-      onChanged?: () => void;
+      onCheckAddress?: DocumentPublishControlsProps["onCheckAddress"];
+      browserParent?: string;
+      serverParent?: string;
       plannedPath?: string | null;
       addressBlockingMessage?: string;
       orgDefaultReach?: "listed" | "link_only" | null;
@@ -3614,7 +3634,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           navigationUpdatedAt={null}
           pageUpdatedAt="2026-12-01T07:00:00.000Z"
           modified={false}
+          parentBlockingMessage={browserParent ?? null}
           headState={releaseHeadPayload.parse({
+            parentBlockingMessage: serverParent,
             addressBlockingMessage,
             siteHost: "hope.example",
             canPublish: true,
@@ -3640,7 +3662,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             },
             siteNavigations: [],
           })}
-          onChanged={onChanged}
+          onCheckAddress={onCheckAddress}
+          onChanged={vi.fn<() => void>()}
         />
       );
     }
@@ -3859,13 +3882,76 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       ).toHaveProperty("disabled", true);
     });
 
+    it("keeps focus while checking and announces another failed address check", async () => {
+      const pending = Promise.withResolvers<{ isError: boolean }>();
+      const onCheckAddress = vi.fn(() => pending.promise);
+
+      render(livePageProps({ plannedPath: null, onCheckAddress }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const failure = dialog.getByRole("alert");
+      const retry = dialog.getByRole("button", { name: /^(Try|Check) again$/ });
+      retry.focus();
+      fireEvent.click(retry);
+
+      expect(dialog.getByRole("status").textContent).toBe("Checking…");
+      expect(dialog.getByRole("button", { name: "Checking…" })).toBe(retry);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(retry);
+      fireEvent.click(retry);
+      expect(onCheckAddress).toHaveBeenCalledOnce();
+
+      pending.resolve({ isError: false });
+      await dialog.findByRole("button", { name: "Check again" });
+      const repeated = dialog.getByRole("alert");
+      expect(repeated).not.toBe(failure);
+      expect(repeated.textContent).toContain(
+        "We couldn’t check this page’s web address.",
+      );
+      expect(document.activeElement).toBe(retry);
+    });
+
+    it.each(["live", "withdrawn"] as const)(
+      "uses only the server’s parent message for a %s page",
+      async (status) => {
+        const props = {
+          status,
+          plannedPath: null,
+          browserParent: "Publish “Old parent” first.",
+        };
+
+        const view = render(livePageProps(props));
+
+        fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+        const dialog = within(await screen.findByRole("dialog"));
+
+        expect(dialog.queryByText(props.browserParent)).toBeNull();
+        expect(
+          dialog.getByText("We couldn’t check this page’s web address."),
+        ).toBeTruthy();
+        expect(
+          dialog.getByRole("button", { name: "Check again" }),
+        ).toBeTruthy();
+
+        const serverParent = "Publish “Current parent” first.";
+        view.rerender(livePageProps({ ...props, serverParent }));
+        expect(dialog.getByText(serverParent)).toBeTruthy();
+        expect(
+          dialog.queryByRole("button", { name: "Check again" }),
+        ).toBeNull();
+        expect(
+          dialog.getByRole("button", { name: "Publish now" }),
+        ).toHaveProperty("disabled", true);
+      },
+    );
+
     it.each(["live", "withdrawn"] as const)(
       "checks the address again before publishing a %s page",
       async (status) => {
-        const onChanged = vi.fn<() => void>();
+        const onCheckAddress = vi.fn(async () => ({ isError: false }));
 
         const view = render(
-          livePageProps({ status, plannedPath: null, onChanged }),
+          livePageProps({ status, plannedPath: null, onCheckAddress }),
         );
 
         fireEvent.click(screen.getByRole("button", { name: "Publish" }));
@@ -3876,14 +3962,19 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         expect(
           dialog.getByRole("button", { name: "Publish now" }),
         ).toHaveProperty("disabled", true);
-        fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
-        expect(onChanged).toHaveBeenCalledOnce();
+        const retry = dialog.getByRole("button", { name: "Check again" });
+        retry.focus();
+        fireEvent.click(retry);
+        expect(onCheckAddress).toHaveBeenCalledOnce();
         expect(fetchMock).not.toHaveBeenCalled();
         fetchMock.mockResolvedValueOnce(
           reviewAnswer({ title: "Recovered team", count: 1 }),
         );
         view.rerender(livePageProps({ status }));
         await dialog.findByText("Recovered team");
+        expect(document.activeElement).toBe(
+          dialog.getByRole("heading", { name: "Publish page" }),
+        );
         expect(
           dialog.getByRole("button", { name: /^Publish and change/ }),
         ).toHaveProperty("disabled", false);
