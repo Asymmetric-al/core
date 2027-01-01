@@ -262,6 +262,8 @@ describe.skipIf(!ADMIN_URL)(
         });
         await db.query("rollback to savepoint still_kept");
 
+        await db.query("set constraints all immediate");
+
         for (const file of ADDRESS_SETUP_NEWEST_FIRST) {
           await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
         }

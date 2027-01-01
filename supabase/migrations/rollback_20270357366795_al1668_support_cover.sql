@@ -40,13 +40,13 @@ BEGIN
     RAISE EXCEPTION 'al1668: roll back 20270357366796 first' USING ERRCODE = '55000';
   END IF;
 
+  IF pg_catalog.to_regclass('private.support_address_setups') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1668: roll back 20270357366828 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT FROM private.support_inbox_cover) THEN
     RAISE EXCEPTION 'support_cover_still_exists' USING ERRCODE = '55000',
       HINT = 'Give this release back its pages, or delete the rows of private.support_inbox_cover once that is agreed. public.support_audit_log still says who they were.';
-  END IF;
-
-  IF pg_catalog.to_regclass('private.support_address_setups') IS NOT NULL THEN
-    RAISE EXCEPTION 'al1668: roll back 20270357366828 first' USING ERRCODE = '55000';
   END IF;
 END;
 $$;
