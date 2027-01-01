@@ -24,6 +24,7 @@ import type { DraftLink } from "@asym/lib/cms/public-menu";
 import {
   checkMenu,
   MAX_MENU_ITEMS,
+  PAGE_DELETED,
   WRITE_VISIBLE_TEXT,
 } from "@asym/lib/cms/public-menu";
 import { FORM_PUBLICATION_REFUSAL } from "./form-placement";
@@ -1049,6 +1050,10 @@ type PublishedMenuLink = {
   prominent?: true;
 };
 
+type PublishedMenuItem =
+  | PublishedMenuLink
+  | { label: string; items: PublishedMenuLink[] };
+
 export function serializeNavigationForPublish(
   doc: JsonBodyObject,
   sitePagePaths: ReadonlyMap<string, string>,
@@ -1056,6 +1061,7 @@ export function serializeNavigationForPublish(
   ownHosts?: ReadonlySet<string>,
   siteHosts: ReadonlySet<string> = ownHosts ?? new Set(),
   oldLinks: ReadonlyMap<string, string> = new Map(),
+  use: "publish" | "preview" = "publish",
 ): SerializedNavigationPublish {
   const label = optionalText(doc.label);
 
@@ -1081,7 +1087,9 @@ export function serializeNavigationForPublish(
     isString(doc.id) ? doc.items : undefined,
   );
 
-  const [problem] = checked.problems;
+  const problem = checked.problems.find(
+    ({ message }) => use === "publish" || message !== PAGE_DELETED,
+  );
 
   if (problem) {
     throw new Error(
@@ -1093,7 +1101,7 @@ export function serializeNavigationForPublish(
 
   const seen = new Set<string>();
 
-  function serializeLink(item: DraftLink) {
+  function serializeLink(item: DraftLink): PublishedMenuLink[] {
     const sourceLabel = `Navigation item "${item.label}"`;
     const moved = item.href ? oldLinks.get(item.href) : undefined;
 
@@ -1102,6 +1110,10 @@ export function serializeNavigationForPublish(
       : (moved ?? item.href);
 
     if (!href) {
+      if (use === "preview") {
+        return [];
+      }
+
       throw new Error(
         `${item.position}: ${sourceLabel} links to a page that is not live.`,
       );
@@ -1109,7 +1121,7 @@ export function serializeNavigationForPublish(
 
     const address = readPublicLinkAddress(href);
 
-    if (!item.prominent && address) {
+    if (use === "publish" && !item.prominent && address) {
       if (seen.has(address)) {
         throw new Error(
           `${sourceLabel} repeats a destination. Remove one link.`,
@@ -1159,12 +1171,12 @@ export function serializeNavigationForPublish(
       link.prominent = true;
     }
 
-    return link;
+    return [link];
   }
 
-  const items = checked.items.map((item) =>
+  const items = checked.items.flatMap<PublishedMenuItem>((item) =>
     "items" in item
-      ? { label: item.label, items: item.items.map(serializeLink) }
+      ? [{ label: item.label, items: item.items.flatMap(serializeLink) }]
       : serializeLink(item),
   );
 

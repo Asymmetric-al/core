@@ -61,6 +61,7 @@ export async function readSavedMenu(
       ownHosts,
       linkedHosts.siteHosts,
       oldMenuLinks,
+      "preview",
     );
 
     return { status: "ready", siteId, body };

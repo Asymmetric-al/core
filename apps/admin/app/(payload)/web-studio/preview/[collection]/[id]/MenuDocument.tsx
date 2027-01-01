@@ -11,6 +11,20 @@ import type { SavedMenuPreview } from "@/src/cms/preview/saved-menu";
 
 const column = "mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6";
 
+function aboutPreview(preview: SavedMenuPreview): string {
+  const saved = "This preview is not public. It uses the last saved menu.";
+
+  if (preview.status !== "ready") {
+    return saved;
+  }
+
+  const ready = `${saved} Links to pages visitors can’t see are left out.`;
+
+  return preview.items.length === 0
+    ? ready
+    : `${ready} You can check the addresses below without opening the links.`;
+}
+
 function MenuContents({ preview }: { preview: SavedMenuPreview }) {
   if (preview.status !== "ready") {
     return (
@@ -19,7 +33,7 @@ function MenuContents({ preview }: { preview: SavedMenuPreview }) {
           <AlertTitle>Preview unavailable</AlertTitle>
           <AlertDescription>
             {preview.status === "invalid"
-              ? "Check the links in this menu. Make sure each page is live, then save and try again."
+              ? "Check the links in this menu, then save and try again."
               : "We couldn’t check which links visitors can see. Try again in a moment."}
           </AlertDescription>
         </Alert>
@@ -97,11 +111,7 @@ export function MenuDocument({
         </header>
         <Alert variant="info" role="note">
           <AlertTitle>Private preview</AlertTitle>
-          <AlertDescription>
-            This shows the last saved menu with the pages visitors can see now.
-            You can open groups and check the addresses below. Links stay on
-            this screen.
-          </AlertDescription>
+          <AlertDescription>{aboutPreview(preview)}</AlertDescription>
         </Alert>
       </div>
       <MenuContents preview={preview} />

@@ -78,6 +78,9 @@ export function isSafeExternalHref(href: string): boolean {
 
 export const WRITE_VISIBLE_TEXT = "Write the text visitors see.";
 
+export const PAGE_DELETED =
+  "This page was deleted. Choose another one or remove this link.";
+
 function menuLabelProblem(label: string): string | null {
   if (shownText(label, MAX_LABEL) !== null) {
     return null;
@@ -275,7 +278,7 @@ export function checkMenu(
       return problem(
         field ?? "page",
         !field && id && row.page === null && savedWithoutPage(savedItems, id)
-          ? "This page was deleted. Choose another one or remove this link."
+          ? PAGE_DELETED
           : "Choose one page, website destination or web address.",
       );
     }

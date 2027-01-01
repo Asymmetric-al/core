@@ -65,12 +65,67 @@ const menu = {
   items: [{ id: "a", label: "Our team", href: `https://${host}/about/team` }],
 };
 
-test("doesn’t prepare a menu while the website behind a typed address can’t be confirmed", async () => {
-  const read = async (changed: JsonBodyObject = {}) =>
-    await readSavedMenu(await request(), core(changed), menu);
+const read = async (
+  changed: JsonBodyObject = {},
+  items: JsonBodyObject[] = menu.items,
+) => await readSavedMenu(await request(), core(changed), { ...menu, items });
 
+test("doesn’t prepare a menu while the website behind a typed address can’t be confirmed", async () => {
   await expect(read()).resolves.toMatchObject({ status: "ready" });
   await expect(read({ admit_public_request_v2: null })).resolves.toEqual({
     status: "unavailable",
+  });
+});
+
+test("leaves out a link whose page isn’t live or was deleted, and still refuses a menu with a mistake", async () => {
+  const gone = { id: "b", label: "Summer camp", page: randomUUID() };
+  const deleted = { id: "g", label: "Winter camp", page: null };
+
+  const camps = {
+    id: "c",
+    kind: "group",
+    label: "Camps",
+    links: [
+      { ...gone, id: "d", page: randomUUID() },
+      { ...deleted, id: "h" },
+    ],
+  };
+
+  const team = { id: "e", label: "Our team", page: pageId };
+
+  const shown = {
+    label: "Our team",
+    href: "/about/team",
+    pageId,
+    openInNewTab: false,
+  };
+
+  await expect(read({}, [gone, deleted, camps, team])).resolves.toMatchObject({
+    status: "ready",
+    body: { items: [{ label: "Camps", items: [] }, shown] },
+  });
+
+  for (const only of [gone, deleted]) {
+    await expect(read({}, [only])).resolves.toMatchObject({
+      status: "ready",
+      body: { items: [] },
+    });
+  }
+
+  await expect(
+    read({}, [gone, { id: "f", label: "Unfinished" }]),
+  ).resolves.toEqual({ status: "invalid" });
+});
+
+test("keeps every link after a page in the menu became the home page", async () => {
+  await expect(
+    read({ web_studio_live_site_pages: [{ doc_id: pageId, path: "/" }] }, [
+      { id: "b", label: "Home", sitePath: "/" },
+      { id: "c", label: "Welcome", page: pageId },
+      { id: "d", label: "Privacy", sitePath: "/privacy" },
+    ]),
+  ).resolves.toMatchObject({
+    status: "ready",
+    body: { items: [{ href: "/" }, { href: "/" }, { href: "/privacy" }] },
   });
 });

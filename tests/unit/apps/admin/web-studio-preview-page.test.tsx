@@ -637,11 +637,15 @@ describe("Web Studio private menu preview", () => {
 
     const { rerender } = render(await previewMenu());
     expect(screen.getByText(/won’t see any links/)).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toMatch(/left out\.$/);
     expect(screen.queryByText("Teach with us")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     menuRead = async () => Response.json(null);
     rerender(await previewMenu());
     expect(screen.getByRole("alert").textContent).toMatch(/couldn’t check/i);
+    expect(screen.getByRole("note").textContent).toMatch(
+      /^Private preview.*not public.*last saved menu\.$/,
+    );
     expect(screen.queryByText(/won’t see any links/)).toBeNull();
     expect(screen.queryByText("Teach with us")).toBeNull();
   });
@@ -714,14 +718,44 @@ describe("Web Studio private menu preview", () => {
     ).toBe(`/web-studio/collections/navigation/${RELEASE}`);
   });
 
-  it("prompts the editor to check the draft when a managed page is no longer live", async () => {
+  it("shows the other links when a managed page is no longer live", async () => {
     fixture.findByID.mockResolvedValue({
       ...savedMenu,
-      items: [{ kind: "link", label: "Gone", page: USER }],
+      items: [
+        { kind: "link", label: "Gone", page: USER },
+        { id: "deleted", kind: "link", label: "Deleted", page: null },
+        ...savedMenu.items,
+      ],
+    });
+    menuRead = async (request) => {
+      const { p_body: menu } = z
+        .object({ p_body: z.json() })
+        .parse(await request.json());
+
+      return Response.json({
+        name: "Alpha Mission",
+        host: "give.alpha.example",
+        menu,
+      });
+    };
+
+    render(await previewMenu());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("note").textContent).toMatch(
+      /pages visitors can’t see are left out.*below/,
+    );
+    expect(screen.getByText("Our work › Teach with us")).toBeTruthy();
+    expect(screen.queryByText("Gone")).toBeNull();
+  });
+
+  it("prompts the editor to check a draft with an unfinished link", async () => {
+    fixture.findByID.mockResolvedValue({
+      ...savedMenu,
+      items: [...savedMenu.items, { kind: "link", label: "Unfinished" }],
     });
     render(await previewMenu());
     expect(screen.getByRole("alert").textContent).toMatch(/check the links/i);
-    expect(screen.queryByText("Gone")).toBeNull();
+    expect(screen.queryByText("Unfinished")).toBeNull();
   });
 });
 
