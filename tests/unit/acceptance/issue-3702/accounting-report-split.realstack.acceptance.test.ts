@@ -86,8 +86,9 @@ const GAP_MONTHS = [
 ] as const;
 
 const comparable = (data: unknown) => {
-  const { fees_not_released: _countedLater, ...answer } =
-    data === null ? {} : readRow(data);
+  const answer = data === null ? {} : { ...readRow(data) };
+  delete answer.fees_not_released;
+  delete answer.payouts_not_released;
 
   return Array.isArray(answer.figures)
     ? {
