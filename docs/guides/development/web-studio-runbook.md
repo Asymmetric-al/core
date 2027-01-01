@@ -156,8 +156,8 @@ delete the folder. The next run gives both roles new passwords.
 For #1354 and #1355 run this check while writes are paused, before Core
 `20270357366769` and `20270357366793` and before Payload
 `20261229_030000_page_tree`. Rehearse on the restored backup first. A clean
-install without a CMS store has no old claims to migrate. An installation
-with the tree column already present is outside this check.
+install without a CMS store has no old claims to migrate. The check exits 2 if either Core step or the Payload tree column is already
+in place. Use the saved report or rehearse on a pre-upgrade backup.
 
 Use the [release job](../../ops/release-job.md) environment for the verified
 target. The operator needs the release database read across both schemas.

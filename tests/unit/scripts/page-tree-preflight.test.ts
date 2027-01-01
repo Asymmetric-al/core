@@ -151,7 +151,7 @@ test("does not assign a legacy claim with no declared owner to a draft with the 
 test("stops on the wrong schema, a missing page or incomplete claim count", () => {
   expect(() =>
     reconcilePageTree({ ...inventory, treeInstalled: true }),
-  ).toThrow("Expected the complete flat page inventory.");
+  ).toThrow("The page tree upgrade has already started.");
   expect(() => reconcilePageTree({ ...inventory, total: 2 })).toThrow(
     "Expected the complete flat page inventory.",
   );

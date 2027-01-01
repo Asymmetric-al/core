@@ -284,10 +284,20 @@ function referenceDisposition(row, pages, targets) {
   return mapped("exact address", owner);
 }
 
+class UpgradeStartedError extends Error {
+  name = "UpgradeStartedError";
+}
+
 export function reconcilePageTree(input, extra = []) {
   const inventory = inventorySchema.parse(input);
 
-  if (inventory.treeInstalled || inventory.total !== inventory.claims.length) {
+  if (inventory.treeInstalled) {
+    throw new UpgradeStartedError(
+      "The page tree upgrade has already started. Run the check on a backup from before the first Core migration.",
+    );
+  }
+
+  if (inventory.total !== inventory.claims.length) {
     throw new Error("Expected the complete flat page inventory.");
   }
 
@@ -441,9 +451,11 @@ if (invokedDirectly(import.meta.url)) {
     const report = checkPageTree();
     process.stdout.write(`${JSON.stringify(report)}\n`);
     process.exitCode = report.exitCode;
-  } catch {
+  } catch (error) {
     process.stderr.write(
-      "Could not verify the page inventory. Check the release target, flat schema, read access and legacy route file. Stop before migrating.\n",
+      error instanceof UpgradeStartedError
+        ? `${error.message}\n`
+        : "Could not verify the page inventory. Check the release target, flat schema, read access and legacy route file. Stop before migrating.\n",
     );
     process.exitCode = 2;
   }

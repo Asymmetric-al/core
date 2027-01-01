@@ -72,8 +72,12 @@ WITH drafts AS (
     FROM claims c LEFT JOIN public.sites s ON s.id = c.site AND s.tenant_id::text = c.tenant
 )
 SELECT jsonb_build_object(
-  'treeInstalled', EXISTS (SELECT FROM pg_catalog.pg_attribute
-    WHERE attrelid = 'cms.pages'::regclass AND attname = 'parent_page_id' AND NOT attisdropped),
+  'treeInstalled', pg_catalog.to_regclass('private.site_page_addresses') IS NOT NULL
+    OR EXISTS (SELECT FROM pg_catalog.pg_attribute
+      WHERE NOT attisdropped AND (
+        (attrelid = 'cms.pages'::regclass AND attname = 'parent_page_id')
+        OR (attrelid = pg_catalog.to_regclass('public.publish_intents') AND attname = 'branch_digest')
+      )),
   'pages', (SELECT count(*) FROM cms.pages),
   'total', (SELECT count(*) FROM claims),
   'sites', coalesce((SELECT jsonb_agg(jsonb_build_object('tenant', tenant_id, 'site', id) ORDER BY id)

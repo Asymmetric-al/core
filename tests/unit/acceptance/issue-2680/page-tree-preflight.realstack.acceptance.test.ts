@@ -137,6 +137,23 @@ test.skipIf(!ADMIN_URL)(
       const { reconcilePageTree } =
         await import("../../../../scripts/cms/check-page-tree.mjs");
 
+      const checkInstalled = async () => {
+        const installed = await db.query<{ inventory: unknown }>(sql);
+
+        expect(() => reconcilePageTree(installed.rows[0]?.inventory)).toThrow(
+          "The page tree upgrade has already started.",
+        );
+      };
+
+      await checkInstalled();
+      await db.query(
+        "alter table private.site_page_addresses rename to saved_page_addresses",
+      );
+      await checkInstalled();
+      await db.query(
+        "alter table public.publish_intents rename column branch_digest to saved_branch_digest",
+      );
+
       const result = await db.query<{ inventory: unknown }>(sql);
       const report = reconcilePageTree(result.rows[0]?.inventory);
 
