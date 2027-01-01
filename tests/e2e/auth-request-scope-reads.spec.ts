@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 
@@ -27,6 +27,7 @@ import {
 } from "./helpers/request-scope-reads";
 import type { Fixtures, Person, PageRead } from "./helpers/request-scope-reads";
 import { chooseNamedOrganization } from "./helpers/web-studio";
+import { test } from "./helpers/window-test";
 
 /**
  * The first release's reads against the second release's policies (WP2b,

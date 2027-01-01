@@ -579,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
           const cost = await spent(db, books, relief, 5000, month(-3));
           await expect(
             refusalFor(books, wells, [{ entry: cost, cents: 1050 }], {
-              entry_date: month(1),
+              entry_date: month(1, "UTC"),
             }),
           ).resolves.toStrictEqual([{ reason: "date_in_future" }]);
           expect(org.tenant).toBeTruthy();

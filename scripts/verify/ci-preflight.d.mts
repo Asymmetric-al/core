@@ -36,6 +36,7 @@ export declare function getFastStages(options: {
   root?: string;
   exists?: (file: string) => boolean;
   typecheckPilot?: boolean;
+  affectedBase?: string;
 }): Stage[];
 
 export declare function getPreflightStages(options?: {
