@@ -34,6 +34,7 @@ function ColumnChoice({
   mode,
   clearLost,
   clearWaits,
+  clearHeldBy,
   onChoose,
   onClear,
 }: {
@@ -42,6 +43,7 @@ function ColumnChoice({
   mode: ColumnMode;
   clearLost: string | undefined;
   clearWaits: boolean;
+  clearHeldBy: string | undefined;
   onChoose: ((mode: ColumnMode) => void) | undefined;
   onClear: ((press: ClearPress) => void) | undefined;
 }) {
@@ -159,6 +161,7 @@ function ColumnChoice({
             clear={clear}
             lost={clearLost}
             waits={clearWaits}
+            heldBy={clearHeldBy}
             onPress={onClear}
           />
         )}
@@ -183,6 +186,10 @@ export function ColumnModes({
   const id = useId();
   const columns = view.columnModes ?? [];
 
+  const isHeld =
+    clears.held !== undefined &&
+    columns.some(({ clear }) => (clear?.may.length ?? 0) > 0);
+
   const modeShown = (each: ModeColumn): ColumnMode =>
     modesOf(each).find((mode) => mode === chosen.get(each.column)) ?? each.mode;
 
@@ -205,6 +212,7 @@ export function ColumnModes({
       ) ? (
         <p className="text-muted-foreground">{CLEAR_WORDS.hint}</p>
       ) : null}
+      {isHeld ? <p id={`${id}-held`}>{clears.held}</p> : null}
       <ul className="flex flex-col">
         {columns.map((each) => (
           <ColumnChoice
@@ -214,6 +222,7 @@ export function ColumnModes({
             mode={modeShown(each)}
             clearLost={clears.unsaved(each)}
             clearWaits={clears.waits}
+            clearHeldBy={isHeld ? `${id}-held` : undefined}
             onChoose={
               isOpen
                 ? (mode) => {

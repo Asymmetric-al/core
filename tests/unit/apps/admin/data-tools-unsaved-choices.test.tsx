@@ -23,7 +23,10 @@ import type {
   ImportAnswer,
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
-import { PAGE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  COLUMN_WORDS,
+  PAGE_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
 import {
   answerSave,
@@ -34,7 +37,7 @@ import {
 } from "./draft-saves-fixture";
 import type { DraftSave } from "./draft-saves-fixture";
 import { openUploadScope, readFile } from "./file-fixture";
-import { ID, importWith, refuse } from "./review-page-fixture";
+import { ID, importWith, namesOfChanges, refuse } from "./review-page-fixture";
 
 declare const jsdom: JSDOM;
 
@@ -167,6 +170,40 @@ const CORRECTED = withPlan(
   draftAt(6, preparedWith({ columns: USED, hasEdits: true })),
 );
 
+const withAnswerFor = (
+  asks: Partial<Prepared["fields"][number]>,
+  more: Partial<Prepared> = {},
+): ImportAnswer =>
+  draftAt(3, {
+    ...preparedWith({
+      columns: [
+        column(1, "Given name", "first_name", {
+          field: "first_name",
+          chosen: true,
+        }),
+        column(2, "Other", "other", { field: "other", chosen: true }),
+      ],
+    }),
+    fields: [
+      field("first_name", "First name"),
+      { ...field("other", "Other"), ...asks },
+    ],
+    ...more,
+  });
+
+const WITH_IDS = withAnswerFor(
+  { kind: "source_id" },
+  {
+    sources: {
+      fields: ["other"],
+      known: [{ id: OTHER_ID, label: "Old donor list" }],
+      chosen: null,
+    },
+  },
+);
+
+const WITH_ADDRESSES = withAnswerFor({ address: true });
+
 type Reply = (usual: () => Response) => Promise<Response> | Response;
 
 let view: ImportAnswer;
@@ -184,28 +221,31 @@ const pass = async (ms = 50) => {
 const open = async (shown = view, client = new QueryClient()) => {
   view = shown;
 
-  const page = (mode: "hidden" | "visible", hidden: boolean) => (
-    <Activity mode={mode}>
-      <NuqsTestingAdapter>
-        <QueryClientProvider client={client}>
-          <ImportSteps importId={view.id} hidden={hidden} />
-        </QueryClientProvider>
-      </NuqsTestingAdapter>
-    </Activity>
+  const contentOf = ({ id, hidden }: Pick<ImportAnswer, "hidden" | "id">) => (
+    <NuqsTestingAdapter>
+      <QueryClientProvider client={client}>
+        <ImportSteps importId={id} hidden={hidden} />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   );
 
-  const { rerender } = render(page("visible", shown.hidden));
+  const content = contentOf(shown);
+  const { rerender } = render(<Activity>{content}</Activity>);
   await pass();
 
   return {
     client,
     turn: async (mode: "hidden" | "visible", hidden = shown.hidden) => {
-      rerender(page(mode, hidden));
+      rerender(
+        <Activity mode={mode}>
+          {hidden === shown.hidden ? content : contentOf({ ...shown, hidden })}
+        </Activity>,
+      );
       await pass();
     },
     switchTo: async (next: ImportAnswer) => {
       view = next;
-      rerender(page("visible", next.hidden));
+      rerender(<Activity>{contentOf(next)}</Activity>);
       await pass();
     },
   };
@@ -855,6 +895,101 @@ describe("#2566 choices on two steps", () => {
     });
   });
 
+  describe.each(["at once", "after a while"] as const)(
+    "when the person gave it up on another page before its answer, and comes back %s",
+    (how) => {
+      const givesUp = async (
+        first: Awaited<ReturnType<typeof open>>,
+        answer: () => Promise<void>,
+      ) => {
+        await first.turn("hidden");
+        const second = await open(view, first.client);
+        await answer();
+        await pass(6000);
+        await press(PAGE_WORDS.goOn);
+        const before = askedFor("PATCH columns").length;
+
+        if (how === "at once") {
+          await first.turn("visible");
+          await second.turn("hidden");
+        } else {
+          await second.turn("hidden");
+          await first.turn("visible");
+        }
+
+        await pass(3000);
+        expect(askedFor("PATCH columns")).toHaveLength(before);
+        expect(alertText()).toBe("");
+      };
+
+      it("a refused column isn't shown or waited for any more", async () => {
+        const first = await open(CHECKED);
+        await goTo("Columns");
+        const answer = slowly("PATCH columns", () => refuse("column_refused"));
+        await leaveOut("Mail");
+        await givesUp(first, answer);
+
+        expect(isChosen("Mail", "Leave out")).toBe(false);
+        await goTo("Review and import");
+        expect(button(CONFIRM)?.getAttribute("aria-disabled")).not.toBe("true");
+      });
+
+      it("a column that was to be saved again isn't sent any more", async () => {
+        const first = await open();
+        answerNext("PATCH columns", ...repeated(lost, 4));
+        await choose("Mail", "Use as Email");
+        await pass(4000);
+        const read = slowly("GET");
+        await press(SAVE_MINE);
+        await givesUp(first, read);
+
+        expect(isChosen("Mail", "Use as Email")).toBe(false);
+        expect(theirMail()?.field).toBeNull();
+      });
+
+      it("the second choice for a column isn't asked about any more", async () => {
+        const first = await open();
+        const answer = slowly("PATCH columns");
+        answerNext("PATCH columns", ...repeated(lost, 4));
+        await choose("Mail", "Use as Email");
+        await leaveOut("Mail");
+        await givesUp(first, answer);
+
+        expect(isChosen("Mail", "Use as Email")).toBe(true);
+      });
+
+      it.each([
+        ["the system of the IDs", WITH_IDS, "Old donor list"],
+        ["the addresses", WITH_ADDRESSES, COLUMN_WORDS.fromService],
+      ])(
+        "a refused answer about %s isn't kept any more",
+        async (_about, shown, given) => {
+          const first = await open(shown);
+
+          const answer = slowly("PATCH columns", () =>
+            refuse("column_refused"),
+          );
+
+          await pick(given);
+          await givesUp(first, answer);
+
+          expect(isPicked(given)).toBe(false);
+        },
+      );
+
+      it("a refused row isn't picked any more", async () => {
+        const first = await open();
+        await goTo("File");
+        const answer = slowly(PICKS, () => refuse("request_refused"));
+        await pick("Row 2");
+        await givesUp(first, answer);
+
+        expect(isPicked("Row 1")).toBe(true);
+        expect(button(SAVE_MINE)).toBeNull();
+      });
+    },
+  );
+
   it("the File step only says that choices on Columns wait, and leads there", async () => {
     await refusedMail();
     await goTo("File");
@@ -1262,13 +1397,7 @@ describe("#2566 what is remembered of a change on its way", () => {
     await choose("Given name", "Use as First name");
     await choose("Mail", "Use as Email");
 
-    const names = () =>
-      JSON.stringify(
-        client
-          .getMutationCache()
-          .getAll()
-          .map(({ state }) => [state.status, state.variables]),
-      );
+    const names = () => namesOfChanges(client);
 
     const answer = slowly("PATCH columns");
     await write(TYPED);
@@ -1627,7 +1756,7 @@ describe("#2566 a draft while something happens in another tab", () => {
 
     expect(screen.queryByRole("group", { name: "Mail" })).toBeNull();
     expect(alertText().trim()).toBe(
-      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.lookAgain}${PAGE_WORDS.goOn}`,
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.afterStart}${PAGE_WORDS.goOn}`,
     );
     expect(asksToStay()).toBe(false);
 

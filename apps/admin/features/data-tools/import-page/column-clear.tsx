@@ -103,6 +103,7 @@ export function ColumnClear({
   clear: { isOn, may, note: known, since, values, words },
   lost,
   waits,
+  heldBy,
   onPress,
 }: {
   id: string;
@@ -110,6 +111,7 @@ export function ColumnClear({
   clear: Clear;
   lost: string | undefined;
   waits: boolean;
+  heldBy: string | undefined;
   onPress: ((press: ClearPress) => void) | undefined;
 }) {
   const announce = useStatusAnnouncer();
@@ -124,6 +126,7 @@ export function ColumnClear({
 
   const describedBy =
     [
+      ...(heldBy === undefined ? [] : [heldBy]),
       ...(isOn ? [`${id}-cleared`] : []),
       ...(words ? [`${id}-clear-words`] : []),
       ...(note ? [`${id}-clear-note`] : []),

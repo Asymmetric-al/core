@@ -147,12 +147,14 @@ export type CorrectionDraft = ReturnType<typeof useCorrectionDraft>;
 export function UnsavedCorrection({
   draft,
   dismiss,
+  isChanging,
   latest,
   retry,
   busy,
 }: {
   draft: Draft;
   dismiss: () => void;
+  isChanging: boolean;
   latest?: string | undefined;
   retry?: () => void;
   busy?: boolean;
@@ -178,12 +180,25 @@ export function UnsavedCorrection({
       </dl>
       {retry === undefined ? <p>{CORRECTION_WORDS.copyYourValue}</p> : null}
       <div className="flex flex-wrap gap-2">
-        {retry && latest !== draft.value ? (
-          <Button type="button" disabled={busy} onClick={retry}>
+        {retry ? (
+          <Button
+            type="button"
+            aria-disabled={busy ? true : undefined}
+            onClick={retry}
+          >
             {CORRECTION_WORDS.saveYours}
           </Button>
         ) : null}
-        <Button type="button" variant="outline" onClick={dismiss}>
+        <Button
+          type="button"
+          variant="outline"
+          aria-disabled={isChanging ? true : undefined}
+          onClick={() => {
+            if (!isChanging) {
+              dismiss();
+            }
+          }}
+        >
           {CORRECTION_WORDS.dismissYours}
         </Button>
       </div>

@@ -383,6 +383,7 @@ export function ReviewStep({
           correction={correction}
           refresh={refresh}
           isRefreshed={isRefreshed}
+          isChanging={busy}
           onRowAccess={onRowAccess}
         />
       )}

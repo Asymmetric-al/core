@@ -4,7 +4,7 @@ import type {
 } from "@asym/api/admin/imports-migration/import-answers";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 
 import { changedAt, importScope, isOutOfDate, refusalOf } from "./import-api";
 import { keepSavedIn, useLostChanges } from "./own-changes";
@@ -30,9 +30,21 @@ const CHANGES_THE_PAGE: ReadonlySet<string | undefined> = new Set([
   "check_out_of_date",
 ]);
 
+export class Content {
+  readonly #text: string;
+
+  constructor(text: string) {
+    this.#text = text;
+  }
+
+  isSameAs(other: Content | undefined): boolean {
+    return other !== undefined && this.#text === other.#text;
+  }
+}
+
 interface Named {
   readonly same: string;
-  readonly content?: () => string;
+  readonly content?: Content;
 }
 
 export interface ImportChange<
@@ -59,10 +71,25 @@ interface Sent<Answer extends SavedAnswer> {
 }
 
 const isRepeat = (asked: Named, before: Named): boolean =>
-  asked.same === before.same && asked.content?.() === before.content?.();
+  asked.same === before.same &&
+  (asked.content === undefined
+    ? before.content === undefined
+    : asked.content.isSameAs(before.content));
 
 export const isConfirm = ({ same }: Named): boolean =>
   same.startsWith("confirm/");
+
+const isDenied = (error: Error): boolean =>
+  refusalOf(error)?.code === "access_refused";
+
+const endsAccess = (
+  error: Error,
+  {
+    isForColumn,
+    requiresRun,
+  }: Pick<ImportChange, "isForColumn" | "requiresRun">,
+): boolean =>
+  isWithdrawn(error) && !((isForColumn || requiresRun) && isDenied(error));
 
 export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
@@ -75,65 +102,65 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onRowAccess,
   onRunRefused,
   comesBack = false,
+  movesUp = false,
+  hasUnsaved,
   isShown,
   isPartly,
-  onLost,
+  onLetGo,
 }: {
   importId?: string;
   onSaved?: (
     saved: Answer,
     asked: ImportChange<Answer>,
   ) => Promise<void> | void;
-  onOutOfDate?: () => Promise<void>;
-  onFailed?: () => void;
+  onOutOfDate?: (error: Error) => Promise<void>;
+  onFailed?: (asked: ImportChange<Answer>) => void;
   onRowAccess?: (current: boolean, error?: Error | null) => void;
   onRunRefused?: () => void;
   comesBack?: boolean;
+  movesUp?: boolean;
+  hasUnsaved?: () => boolean;
   isShown?: () => boolean;
   isPartly?: (saved: Answer) => boolean;
-  onLost?: () => void;
+  onLetGo?: () => void;
 }) {
   const client = useQueryClient();
 
   const known = useRef<Sent<Answer>>(null);
+  const isOnItsWay = useRef(false);
+  const isUnanswered = useRef(false);
+
+  const letGo = () => {
+    isUnanswered.current = false;
+    onLetGo?.();
+  };
 
   const { isLeft, lose } = useLostChanges(importId, {
     comesBack,
+    hasUnsaved: () => isUnanswered.current || hasUnsaved?.() === true,
     letGo: () => {
-      change.reset();
+      letGo();
+
+      if (!isOnItsWay.current) {
+        change.reset();
+      }
     },
   });
 
-  const tellAbove = (asked: ImportChange<Answer>): boolean => {
-    if (!isLeft.current && isShown?.() !== false) {
-      return false;
-    }
-
-    lose(isConfirm(asked));
-    onLost?.();
-
-    return true;
-  };
-
-  const answerTo = async (
-    error: Error,
-    { isForColumn, requiresRun, refreshOnRefusal }: ImportChange<Answer>,
-  ) => {
+  const answerTo = async (error: Error, asked: ImportChange<Answer>) => {
     const partlySaved = (known.current?.ids.length ?? 0) > 1;
 
     if (!isUnknownOutcome(error)) {
       known.current = null;
     }
 
-    const isDenied = refusalOf(error)?.code === "access_refused";
-
-    if (requiresRun && isDenied && onRunRefused) {
-      onRunRefused();
+    if (asked.requiresRun && isDenied(error)) {
+      onRunRefused?.();
 
       return;
     }
 
-    if (isWithdrawn(error) && onRowAccess && !(isForColumn && isDenied)) {
+    if (onRowAccess && endsAccess(error, asked)) {
       onRowAccess(false, error);
 
       return;
@@ -141,7 +168,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
 
     if (
       isLeft.current ||
-      (refreshOnRefusal && refusalOf(error) !== undefined) ||
+      (asked.refreshOnRefusal && refusalOf(error) !== undefined) ||
       changedAt(error) !== undefined ||
       partlySaved ||
       known.current?.request.resume ||
@@ -149,9 +176,9 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
       isOutOfDate(error) ||
       CHANGES_THE_PAGE.has(refusalOf(error)?.code)
     ) {
-      await onOutOfDate?.();
+      await onOutOfDate?.(error);
     } else {
-      onFailed?.();
+      onFailed?.(asked);
     }
   };
 
@@ -174,30 +201,58 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
+    onMutate: () => {
+      isOnItsWay.current = true;
+      isUnanswered.current = false;
+    },
     onError: async (error, asked) => {
       const isKept =
         asked.losesNothing === true || asked.keep?.(error) === true;
 
       await answerTo(error, asked);
 
-      if (!isKept && !tellAbove(asked)) {
+      if (isKept) {
+        return;
+      }
+
+      if (!isLeft.current) {
+        isUnanswered.current = movesUp;
         asked.onUnsaved?.(error);
+
+        return;
+      }
+
+      if (!endsAccess(error, asked)) {
+        lose(isConfirm(asked));
       }
     },
     onSuccess: async (saved, asked) => {
       known.current = null;
       await onSaved?.(saved, asked);
 
-      if (isPartly?.(saved) === true) {
-        tellAbove(asked);
+      if (
+        isPartly?.(saved) === true &&
+        (isLeft.current || isShown?.() === false)
+      ) {
+        lose();
+        onLetGo?.();
       }
     },
     onSettled: (saved) => {
+      isOnItsWay.current = false;
+
       if (importId !== undefined && saved !== undefined) {
         keepSavedIn(client, importId, saved.revision);
       }
     },
   });
 
-  return change;
+  const { reset: clear } = change;
+
+  const reset = useCallback(() => {
+    isUnanswered.current = false;
+    clear();
+  }, [clear]);
+
+  return { ...change, reset, lose };
 }

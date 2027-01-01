@@ -3,6 +3,7 @@ import { MODE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { isDocumentScopeRetired } from "@asym/database/document-scope";
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -28,12 +29,12 @@ import type {
   OwnPick,
   SentChoices,
 } from "./kept-step";
-import { useLostChanges } from "./own-changes";
+import { keepAccess, useLostChanges } from "./own-changes";
 import type { OwnPicks } from "./own-picks";
 import { isWithdrawn } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
-import { useImportChange } from "./use-import-change";
+import { Content, useImportChange } from "./use-import-change";
 
 import {
   isUnknownOutcome,
@@ -392,6 +393,7 @@ export function useChoiceSaves({
   const sending = useRef<Promise<void>>(null);
   const rest = useRef<readonly ChoiceSave[]>([]);
   const offered = useRef<Offered>(null);
+  const client = useQueryClient();
   const [access] = useState(() => new AbortController());
   const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
@@ -424,10 +426,12 @@ export function useChoiceSaves({
 
   const { isLeft, lose, comeBack } = useLostChanges(importId, {
     isThere: isOpen,
-    access: access.signal,
     hasUnsaved: () => unsent().length > 0,
     letGo: () => {
-      for (const each of unsent()) {
+      const dropped = unsent();
+      offered.current = null;
+
+      for (const each of dropped) {
         each.drop();
       }
     },
@@ -437,11 +441,12 @@ export function useChoiceSaves({
     (current: boolean, error?: Error | null) => {
       if (!current && isWithdrawn(error ?? null)) {
         access.abort();
+        keepAccess(client, importId, false);
       }
 
       onRowAccess(current, error, leftOf(offered.current));
     },
-    [access, onRowAccess],
+    [access, client, importId, onRowAccess],
   );
 
   const { isPending, mutateAsync } = useImportChange({
@@ -491,7 +496,7 @@ export function useChoiceSaves({
     try {
       const answer = await mutateAsync({
         same: `choice/${expectedRevision}`,
-        content: () => save.same,
+        content: new Content(save.same),
         isForColumn: save.sent.pick !== undefined,
         losesNothing: true,
         carryOut: async (operationId) => {
@@ -557,7 +562,7 @@ export function useChoiceSaves({
 
       setHasSaved(false);
 
-      if (isLeft.current) {
+      if (isLeft.current && !access.signal.aborted) {
         lose();
       }
 
@@ -609,7 +614,11 @@ export function useChoiceSaves({
       }
 
       offered.current = { ...left, choices };
-      rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);
+
+      if (!isLeft.current) {
+        rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);
+      }
+
       setAsks(isUnsaved(choices));
 
       for (const step of CHOICE_STEPS) {

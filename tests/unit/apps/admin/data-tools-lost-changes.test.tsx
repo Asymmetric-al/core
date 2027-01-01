@@ -14,10 +14,15 @@ import {
   CLEAR_NOTES,
   COLUMN_WORDS,
   CORRECTION_WORDS,
+  MODE_NAMES,
   MODE_WORDS,
   PAGE_WORDS,
+  REVIEW_WORDS,
+  SHARED_ADDRESS_WORDS,
   STEP_WORDS,
+  unsavedEdit,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { changedBy, TOO_LATE } from "./draft-saves-fixture";
 import {
   answer,
@@ -40,6 +45,7 @@ import {
   refuse,
   reviewServer,
   saved,
+  SEARCH,
   startReadingAgain,
   surnameRow,
   SURNAMES,
@@ -121,6 +127,13 @@ const refusedAt = (address: string, revision = 9) =>
     return refuse("changed_elsewhere");
   });
 
+const started = (revision: number) =>
+  viewAt(revision, {
+    confirm: null,
+    confirmed: true,
+    status: { code: "importing", label: "Importing" },
+  });
+
 const modes = () => screen.getByRole("region", { name: MODE_WORDS.heading });
 
 const clearButton = () =>
@@ -172,6 +185,32 @@ const goBack = async (
   }
 };
 
+const goneAfterReturn = async (page: Page) => {
+  const records: MutationRecord[] = [];
+
+  const observer = new MutationObserver((found) => {
+    records.push(...found);
+  });
+
+  observer.observe(document.body, {
+    attributeFilter: ["style"],
+    childList: true,
+    subtree: true,
+  });
+  await page.turn("visible");
+  await pass(1000);
+  observer.disconnect();
+  const shownAt = records.findIndex(({ type }) => type === "attributes");
+  expect(shownAt).toBeGreaterThan(-1);
+
+  return records
+    .slice(shownAt)
+    .flatMap(({ removedNodes }) =>
+      [...removedNodes].map(({ textContent }) => textContent),
+    )
+    .join(" ");
+};
+
 const notice = () =>
   screen
     .queryByRole("button", { name: PAGE_WORDS.goOn })
@@ -187,12 +226,14 @@ const isWaiting = (element: HTMLElement) =>
 
 const waitsWithConfirm = () => isWaiting(button(CONFIRM));
 
-const reasonAtConfirm = () =>
-  button(CONFIRM)
+const reasonAt = (element: HTMLElement) =>
+  element
     .getAttribute("aria-describedby")
     ?.split(" ")
     .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
-    .join(" ");
+    .join(" ") ?? "";
+
+const reasonAtConfirm = () => reasonAt(button(CONFIRM));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -306,6 +347,31 @@ describe("#2575 a change that isn't saved after its page was left", () => {
     expect(notice()).not.toBeNull();
     await goTo("Review");
     expect(waitsWithConfirm()).toBe(true);
+  });
+
+  it("says it of a Confirm that was refused for the right to run", async () => {
+    const finish = answersLater("POST confirm", () => refuse("access_refused"));
+    await openReview(server);
+    await confirm();
+    cleanup();
+    await mountReview(server);
+    await finish();
+
+    expect(notice()).not.toBeNull();
+  });
+
+  it("says nothing of a Confirm that had already told the person so", async () => {
+    server.on("POST confirm", () => refuse("changed_elsewhere"));
+    const page = await openReview(server);
+    await confirm();
+    expect(alerts()).toHaveLength(1);
+    expect(notice()).toBeNull();
+    await page.turn("hidden");
+    await page.turn("visible");
+    await pass(1000);
+
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
   });
 
   it("still says so to a person who comes back much later", async () => {
@@ -647,6 +713,46 @@ describe("#2575 a choice that wasn't saved before its page was left", () => {
       await goBack(first, second, how);
       expect(alerts()).toEqual([]);
     });
+
+    it("isn't told again once the import was started on the other page", async () => {
+      const first = await isRefused();
+      const second = await openBeside(first);
+      await press(button(PAGE_WORDS.goOn));
+      server.on("POST confirm", () => {
+        server.shows(started(10));
+
+        return answer({ ...saved(10), started: true });
+      });
+      await confirm();
+      await pass(3000);
+      expect(alerts()).toEqual([]);
+      await goBack(second, first, how);
+      await pass(3000);
+
+      expect(alerts()).toEqual([]);
+    });
+  });
+
+  it("isn't told again after a short look at its own page, which hadn't read the import yet", async () => {
+    const first = await isRefused();
+    const second = await openBeside(first);
+    await press(button(PAGE_WORDS.goOn));
+    const reached = Promise.withResolvers<null>();
+    server.on("GET", async () => {
+      await reached.promise;
+
+      return answer(viewAt(9));
+    });
+    await second.turn("hidden");
+    await first.turn("visible");
+    await first.turn("hidden");
+    server.shows(viewAt(9));
+    await second.turn("visible");
+    reached.resolve(null);
+    await pass(3000);
+
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
   });
 });
 
@@ -724,6 +830,19 @@ describe("#2575 a waiting choice that the person answered on another page", () =
   );
 });
 
+const ROW_DECISION = "Somebody else decided this row";
+
+const DECISION_ANSWERS = {
+  "is refused": () => refuse("changed_elsewhere"),
+  "gets no answer": () => refuse("temporarily_unavailable"),
+  "comes after another one": () =>
+    refuse("changed_elsewhere", {
+      ...CHOICES.leave_out,
+      id: 8,
+      yours: false,
+    }),
+};
+
 describe("#2561 a decision that isn't saved while its rows aren't shown", () => {
   const elsewhere = {
     "on another step": {
@@ -744,29 +863,13 @@ describe("#2561 a decision that isn't saved while its rows aren't shown", () => 
     },
   };
 
-  const theirs = {
-    choice: "leave_out",
-    label: "Leave out",
-    id: 8,
-    at: "2027-01-01T08:00:00.000Z",
-    yours: false,
-  } as const;
-
-  const answers = {
-    "is refused": () => refuse("changed_elsewhere"),
-    "gets no answer": () => refuse("temporarily_unavailable"),
-    "comes after another one": () => refuse("changed_elsewhere", theirs),
-  };
-
-  const ROW_DECISION = "Somebody else decided this row";
-
   const decide = async () => {
     await press(choiceIn(3, CHOICES.add_as_new.label));
   };
 
   it.each(
     Object.entries(elsewhere).flatMap(([where, moves]) =>
-      Object.entries(answers).map(
+      Object.entries(DECISION_ANSWERS).map(
         ([what, reply]) => [what, where, reply, moves] as const,
       ),
     ),
@@ -892,6 +995,817 @@ describe("#2561 a decision that isn't saved while its rows aren't shown", () => 
   });
 });
 
+describe("#2561 a decision whose row is out of sight", () => {
+  const ADDED = "?group=new";
+
+  const addedRow = (row: number) =>
+    waitingRow(row, {
+      group: "new",
+      decision: { ...CHOICES.add_as_new, id: 6 },
+    });
+
+  const ready = (changes: Partial<ImportAnswer> = {}) =>
+    importWith({ new: 2, left_out: 1 }, { confirm: CONFIRM, ...changes });
+
+  const search = async (words: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: SEARCH }), {
+      target: { value: words },
+    });
+    await pass(1000);
+    await pass();
+  };
+
+  const showMore = async () => {
+    await press(button("Show more rows"));
+  };
+
+  const leaveOut = async (row: number) => {
+    await press(choiceIn(row, CHOICES.leave_out.label));
+  };
+
+  const showRows = () => {
+    server.shows(ready());
+    server.on("GET rows", ({ query, search: words }) =>
+      answer(
+        pageOf(
+          [addedRow(5), addedRow(9)].filter(
+            ({ row, group }) =>
+              group === query.group &&
+              (words === null || words === `row${row}`),
+          ),
+        ),
+      ),
+    );
+  };
+
+  const showPages = () => {
+    server.shows(ready());
+    server.on("GET rows", ({ query }) =>
+      answer(
+        query.afterRow === "0" && query.group === "new"
+          ? pageOf([addedRow(2)], { nextAfterRow: 4 })
+          : pageOf(query.group === "new" ? [addedRow(5)] : []),
+      ),
+    );
+  };
+
+  const decidesLater = (reply: () => Response) => {
+    const reached = Promise.withResolvers<null>();
+    server.on("POST decisions", async () => {
+      await reached.promise;
+
+      return reply();
+    });
+
+    return async () => {
+      reached.resolve(null);
+      await pass(8000);
+    };
+  };
+
+  const expectToldAbove = async () => {
+    expect(alerts()).toEqual([notice()]);
+    expect(document.body.textContent).not.toContain(ROW_DECISION);
+    expect(waitsWithConfirm()).toBe(true);
+    await confirm();
+    expect(server.askedFor("POST confirm")).toEqual([]);
+
+    await press(button(PAGE_WORDS.goOn));
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
+  };
+
+  it.each(Object.entries(DECISION_ANSWERS))(
+    "is told above when it %s while a search hides the row",
+    async (_what, reply) => {
+      showRows();
+      const finish = decidesLater(reply);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      await search("row9");
+      expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+      expect(alerts()).toEqual([]);
+      await finish();
+
+      await expectToldAbove();
+    },
+  );
+
+  it.each([
+    ["is refused", DECISION_ANSWERS["is refused"]],
+    ["gets no answer", DECISION_ANSWERS["gets no answer"]],
+  ])(
+    "is told above when it %s and the row isn't loaded any more",
+    async (_what, reply) => {
+      showPages();
+      const finish = decidesLater(reply);
+      await openReview(server, ADDED);
+      await showMore();
+      await leaveOut(5);
+      await press(link(/^Left out/));
+      await press(link(/^New/));
+      expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+      await finish();
+
+      await expectToldAbove();
+    },
+  );
+
+  it("is told above when it gets no answer and a colleague decided the row meanwhile", async () => {
+    server.on("GET rows", () => answer(pageOf([waitingRow(5)])));
+    server.shows(importWith({ needs_decision: 1, new: 1 }));
+    const finish = decidesLater(DECISION_ANSWERS["gets no answer"]);
+    await openReview(server, DECIDING);
+    await press(choiceIn(5, CHOICES.add_as_new.label));
+    server.on("GET rows", () => answer(pageOf([])));
+    server.shows(ready({ revision: 8 }));
+    await finish();
+    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+
+    await expectToldAbove();
+  });
+
+  const keepIt = "This person keeps the address";
+
+  const sharing = {
+    ...addedRow(5),
+    sharedAddress: {
+      state: "open" as const,
+      summary: "Rows 5 and 9 have the same email address.",
+      seen: 7,
+      ownGroup: "new" as const,
+      firstRows: [5, 9],
+      holderRow: null,
+      yours: false,
+      action: keepIt,
+    },
+  };
+
+  it("is told above when nobody knows who keeps an address and a search hides the row", async () => {
+    server.shows(ready());
+    server.on("GET rows", ({ search: words }) =>
+      answer(pageOf(words === null ? [sharing] : [addedRow(9)])),
+    );
+    const finish = decidesLater(DECISION_ANSWERS["gets no answer"]);
+    await openReview(server, ADDED);
+    await press(choiceIn(5, keepIt));
+    await search("row9");
+    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+    await finish();
+
+    await expectToldAbove();
+  });
+
+  it("says so at the row when nobody knows who keeps an address that somebody else had decided", async () => {
+    server.shows(ready());
+    server.on("GET rows", () => answer(pageOf([sharing])));
+    server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+    await openReview(server, ADDED);
+    await press(choiceIn(5, keepIt));
+    expect(document.body.textContent).toContain(SHARED_ADDRESS_WORDS.changed);
+    expect(alerts()).toEqual([]);
+
+    server.on("POST decisions", DECISION_ANSWERS["gets no answer"]);
+    await press(choiceIn(5, keepIt));
+    await pass(8000);
+
+    expect(alerts()).toHaveLength(1);
+    expect(alerts()[0]?.textContent).toContain(PAGE_WORDS.notKnown);
+  });
+
+  it.each(Object.entries(DECISION_ANSWERS))(
+    "moves above when a search hides the row after it was told that the decision %s",
+    async (_what, reply) => {
+      showRows();
+      server.on("POST decisions", reply);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      await pass(8000);
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+      await search("row9");
+
+      await expectToldAbove();
+    },
+  );
+
+  it.each(Object.entries(DECISION_ANSWERS))(
+    "stays at its row, and only there, under a search that finds the row after the decision %s",
+    async (_what, reply) => {
+      showRows();
+      server.on("POST decisions", reply);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      await pass(8000);
+      const [told] = alerts();
+      const found = Promise.withResolvers<null>();
+      server.on("GET rows", async () => {
+        await found.promise;
+
+        return answer(pageOf([addedRow(5)]));
+      });
+      await search("row5");
+      expect(alerts().map(({ textContent }) => textContent)).toEqual([
+        told?.textContent,
+      ]);
+      found.resolve(null);
+      await pass();
+
+      expect(alerts().map(({ textContent }) => textContent)).toEqual([
+        told?.textContent,
+      ]);
+      expect(notice()).toBeNull();
+    },
+  );
+
+  const closing = {
+    "another step": async () => {
+      await goTo("Columns");
+      await goTo("Review");
+    },
+    "another group": async () => {
+      await press(link(/^Left out/));
+      await press(link(/^New/));
+    },
+  };
+
+  it.each(
+    Object.entries(closing).flatMap(([where, close]) =>
+      Object.entries(DECISION_ANSWERS).map(([what, reply]) => ({
+        what,
+        where,
+        reply,
+        close,
+      })),
+    ),
+  )(
+    "moves above when the person looks at $where after the decision $what",
+    async ({ reply, close }) => {
+      showRows();
+      server.on("POST decisions", reply);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      await pass(8000);
+      expect(notice()).toBeNull();
+      await close();
+
+      await expectToldAbove();
+    },
+  );
+
+  it("moves above when the person decides another row first", async () => {
+    showRows();
+    server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+    await openReview(server, ADDED);
+    await leaveOut(5);
+    expect(notice()).toBeNull();
+    server.on("POST decisions", () => answer(decided({ revision: 7 })));
+    await leaveOut(9);
+
+    await expectToldAbove();
+  });
+
+  describe("when a row that somebody else decided is decided again", () => {
+    const decideAgain = async (reply: () => Response) => {
+      showRows();
+      server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+      const page = await openReview(server, ADDED);
+      await leaveOut(5);
+      expect(document.body.textContent).toContain(ROW_DECISION);
+      const finish = decidesLater(reply);
+      await press(choiceIn(5, CHOICES.add_as_new.label));
+
+      return { page, finish };
+    };
+
+    const endings = [
+      ["is told once if it isn't saved", DECISION_ANSWERS["is refused"], 1],
+      ["isn't told if it is saved", () => answer(decided({ revision: 7 })), 0],
+    ] as const;
+
+    it.each(endings)(
+      "%s while a search hides the row",
+      async (_what, reply, told) => {
+        const { finish } = await decideAgain(reply);
+        await search("row9");
+        expect(alerts()).toEqual([]);
+        await finish();
+
+        expect(alerts()).toHaveLength(told);
+        expect(alerts()).toEqual(told === 0 ? [] : [notice()]);
+      },
+    );
+
+    it.each(endings)(
+      "%s after the person left the page",
+      async (_what, reply, told) => {
+        const { page, finish } = await decideAgain(reply);
+        await page.turn("hidden");
+        await finish();
+        await page.turn("visible");
+        await pass(1000);
+
+        expect(alerts()).toHaveLength(told);
+        expect(alerts()).toEqual(told === 0 ? [] : [notice()]);
+      },
+    );
+  });
+
+  describe("for a whole reason", () => {
+    const decideReason = async (offer: string, label: string) => {
+      await press(button(offer));
+      await press(
+        within(screen.getByRole("alertdialog")).getByRole("button", {
+          name: label,
+        }),
+      );
+    };
+
+    const addAll = async () => {
+      await decideReason(
+        "Add as a new person: 240 rows",
+        CHOICES.add_as_new.label,
+      );
+    };
+
+    const isRefused = async () => {
+      server.on("GET rows", () =>
+        answer(pageOf([waitingRow(3)], { reasons: REASONS })),
+      );
+      server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+      await openReview(server, DECIDING);
+      await addAll();
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+      server.on("POST decisions", () =>
+        answer(decided({ decided: 240, revision: 7 })),
+      );
+    };
+
+    it("moves above when the person decides another reason first", async () => {
+      await isRefused();
+      await decideReason("Leave out: 3 rows", CHOICES.leave_out.label);
+
+      expect(alerts()).toEqual([notice()]);
+    });
+
+    it("is told no more once the same reason is decided", async () => {
+      await isRefused();
+      await addAll();
+
+      expect(alerts()).toEqual([]);
+    });
+  });
+
+  it("is told no more once the same row is decided", async () => {
+    showRows();
+    server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+    await openReview(server, ADDED);
+    await leaveOut(5);
+    expect(alerts()).toHaveLength(1);
+    server.on("POST decisions", () => answer(decided({ revision: 7 })));
+    await leaveOut(5);
+
+    expect(alerts()).toEqual([]);
+    expect(waitsWithConfirm()).toBe(false);
+  });
+
+  it("is still told after the person keeps a colleague's decision for another row", async () => {
+    showRows();
+    server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+    await openReview(server, ADDED);
+    await leaveOut(5);
+    server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+    await leaveOut(9);
+    expect(alerts()).toHaveLength(2);
+    await press(choiceIn(5, "Keep this decision"));
+
+    expect(alerts()).toHaveLength(1);
+    expect(notice()).toBeNull();
+    expect(alerts()[0]?.textContent).not.toContain(ROW_DECISION);
+  });
+
+  const replacedBy = {
+    "a new check": ready({
+      revision: 9,
+      plan: { revision: 3, rows: 3, new: 2, updates: 0, needsFixing: 0 },
+    }),
+    "a colleague's start": ready({
+      revision: 9,
+      confirm: null,
+      confirmed: true,
+      status: { code: "importing", label: "Importing" },
+    }),
+  };
+
+  it.each(
+    Object.entries(replacedBy).flatMap(([by, view]) =>
+      Object.entries(DECISION_ANSWERS).map(([what, reply]) => ({
+        what,
+        by,
+        view,
+        reply,
+      })),
+    ),
+  )(
+    "is told above when it $what and $by closes its rows",
+    async ({ view, reply }) => {
+      showRows();
+      server.on("POST decisions", () => {
+        server.shows(view);
+
+        return reply();
+      });
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      await pass(8000);
+
+      expect(alerts()).toEqual([notice()]);
+      expect(document.body.textContent).not.toContain(ROW_DECISION);
+    },
+  );
+
+  describe("when its values are hidden now", () => {
+    const VALUE = "row5@example.org";
+
+    const HIDDEN = {
+      GET: () => answer(ready({ hidden: true })),
+      "GET rows": () =>
+        answer(
+          pageOf(
+            [5, 9].map((row) => ({ ...addedRow(row), cells: null })),
+            { hidden: true },
+          ),
+        ),
+    };
+
+    const hidesValues = async (last: keyof typeof HIDDEN) => {
+      const isRead = Promise.withResolvers<null>();
+      server.on("GET", HIDDEN.GET);
+      server.on("GET rows", HIDDEN["GET rows"]);
+      server.on(last, async () => {
+        await isRead.promise;
+
+        return HIDDEN[last]();
+      });
+      await readAgain();
+
+      return async () => {
+        isRead.resolve(null);
+        await pass(1000);
+      };
+    };
+
+    const isHidden = () =>
+      screen.queryByRole("textbox", { name: SEARCH }) === null;
+
+    it.each([
+      ["the rows", "GET"],
+      ["the import", "GET rows"],
+    ] as const)(
+      "is told above, without its values, when %s can be read first",
+      async (_first, last) => {
+        showRows();
+        server.on(
+          "POST decisions",
+          DECISION_ANSWERS["comes after another one"],
+        );
+
+        const seen: {
+          readonly isHidden: boolean;
+          readonly hasValue: boolean;
+        }[] = [];
+
+        await openReview(server, ADDED, false, () => {
+          seen.push({
+            isHidden: isHidden(),
+            hasValue: document.body.textContent.includes(VALUE),
+          });
+        });
+        await leaveOut(5);
+        expect(document.body.textContent).toContain(ROW_DECISION);
+        expect(seen.at(-1)).toEqual({ isHidden: false, hasValue: true });
+        const finish = await hidesValues(last);
+        await finish();
+
+        expect(screen.getByRole("heading", { name: "Row 5" })).toBeTruthy();
+        expect(alerts()).toEqual([notice()]);
+        expect(document.body.textContent).not.toContain(ROW_DECISION);
+        expect(seen.at(-1)).toEqual({ isHidden: true, hasValue: false });
+        expect(seen).not.toContainEqual({ isHidden: true, hasValue: true });
+      },
+    );
+
+    it("leaves the message about another row where it stands", async () => {
+      showRows();
+      server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+      await leaveOut(9);
+      const [told] = alerts();
+      expect(alerts()).toHaveLength(2);
+      expect(told?.textContent).not.toContain(ROW_DECISION);
+      const finish = await hidesValues("GET rows");
+      await finish();
+
+      expect(alerts()).toHaveLength(2);
+      expect(alerts()).toContain(notice());
+      expect(alerts().map(({ textContent }) => textContent)).toContain(
+        told?.textContent,
+      );
+    });
+
+    it("is shown without them also while it is decided again", async () => {
+      showRows();
+      server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      const decide = decidesLater(DECISION_ANSWERS["is refused"]);
+      await press(choiceIn(5, CHOICES.add_as_new.label));
+      expect(document.body.textContent).toContain(VALUE);
+      const finish = await hidesValues("GET rows");
+      expect(isHidden()).toBe(true);
+      await finish();
+      expect(screen.getByRole("heading", { name: "Row 5" })).toBeTruthy();
+      expect(document.body.textContent).not.toContain(VALUE);
+      await decide();
+
+      expect(alerts()).toHaveLength(1);
+      expect(document.body.textContent).not.toContain(VALUE);
+    });
+  });
+
+  it("is told once, and only above, to a person who leaves the page and comes back", async () => {
+    showRows();
+    server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+    const page = await openReview(server, ADDED);
+    await leaveOut(5);
+    expect(notice()).toBeNull();
+    await page.turn("hidden");
+    await page.turn("visible");
+    await pass(1000);
+
+    await expectToldAbove();
+  });
+
+  it("is told once, and only above, also when its page comes back at once", async () => {
+    showRows();
+    server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+    const first = await openReview(server, ADDED);
+    await leaveOut(5);
+    expect(document.body.textContent).toContain(ROW_DECISION);
+    const second = await openBeside(first, ADDED);
+    await goBack(second, first, "at once");
+
+    await expectToldAbove();
+  });
+
+  it.each([
+    [
+      "kept the colleague's decision",
+      async () => {
+        await press(choiceIn(5, "Keep this decision"));
+      },
+    ],
+    [
+      "went on with what is saved",
+      async () => {
+        await search("row9");
+        await press(button(PAGE_WORDS.goOn));
+      },
+    ],
+  ])(
+    "isn't told after the page was left once the person %s",
+    async (_what, answerIt) => {
+      showRows();
+      server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+      const page = await openReview(server, ADDED);
+      await leaveOut(5);
+      expect(document.body.textContent).toContain(ROW_DECISION);
+      await answerIt();
+      expect(alerts()).toEqual([]);
+      await page.turn("hidden");
+      await page.turn("visible");
+      await pass(1000);
+
+      expect(alerts()).toEqual([]);
+      expect(waitsWithConfirm()).toBe(false);
+    },
+  );
+
+  it.each(Object.entries(DECISION_ANSWERS))(
+    "is told on a page opened again when its own was closed after the decision %s",
+    async (_what, reply) => {
+      showRows();
+      server.on("POST decisions", reply);
+      await openReview(server, ADDED);
+      await leaveOut(5);
+      await pass(8000);
+      expect(notice()).toBeNull();
+      cleanup();
+      await mountReview(server, ADDED);
+
+      await expectToldAbove();
+    },
+  );
+
+  it("is told on a page opened again, also when another row was decided before its own was closed", async () => {
+    showRows();
+    server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+    await openReview(server, ADDED);
+    await leaveOut(5);
+    server.on("POST decisions", () => answer(decided({ revision: 7 })));
+    await leaveOut(9);
+    expect(document.body.textContent).toContain(ROW_DECISION);
+    expect(notice()).toBeNull();
+    cleanup();
+    await mountReview(server, ADDED);
+
+    await expectToldAbove();
+  });
+
+  it.each(WAYS_BACK)(
+    "is told apart from one that was on its way when the page was left, and comes back %s",
+    async (how) => {
+      showRows();
+      server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+      const first = await openReview(server, ADDED);
+      await leaveOut(5);
+      const finish = decidesLater(DECISION_ANSWERS["is refused"]);
+      await leaveOut(9);
+      const second = await openBeside(first, ADDED);
+      await press(button(PAGE_WORDS.goOn));
+      await goBack(second, first, how);
+      expect(alerts()).toEqual([]);
+      await finish();
+
+      expect(alerts()).toHaveLength(1);
+    },
+  );
+
+  it("isn't told again when its page is left a second time", async () => {
+    showRows();
+    server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+    const first = await openReview(server, ADDED);
+    await leaveOut(5);
+    const second = await openBeside(first, ADDED);
+    await press(button(PAGE_WORDS.goOn));
+    await goBack(second, first, "at once");
+    await openBeside(first, ADDED);
+
+    expect(alerts()).toEqual([]);
+  });
+
+  it("stays at its row while the rows of every reason are read, when values are hidden", async () => {
+    const rows = () =>
+      answer(
+        pageOf([waitingRow(3, { cells: null })], {
+          hidden: true,
+          reasons: REASONS,
+        }),
+      );
+
+    server.shows(
+      importWith(
+        { needs_decision: 1, new: 1 },
+        { confirm: CONFIRM, hidden: true },
+      ),
+    );
+    server.on("GET rows", rows);
+    server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+    await openReview(server, `${DECIDING}&reason=related`, true);
+    await press(choiceIn(3, CHOICES.add_as_new.label));
+    const told = alerts().map(({ textContent }) => textContent);
+    expect(told).toHaveLength(1);
+    expect(notice()).toBeNull();
+    const finish = answersLater("GET rows", rows);
+    await press(button(REVIEW_WORDS.everyReason));
+    expect(screen.queryByRole("heading", { name: "Row 3" })).toBeNull();
+    await finish();
+
+    expect(alerts().map(({ textContent }) => textContent)).toEqual(told);
+    expect(notice()).toBeNull();
+  });
+
+  it.each(["before", "after"] as const)(
+    "isn't shown at its row again, not even for a moment, when it was refused %s the page was left",
+    async (when) => {
+      showRows();
+      const finish = decidesLater(DECISION_ANSWERS["is refused"]);
+      const page = await openReview(server, ADDED);
+      await leaveOut(5);
+
+      if (when === "before") {
+        await finish();
+      }
+
+      await page.turn("hidden");
+      await finish();
+      const gone = await goneAfterReturn(page);
+
+      expect(gone).not.toContain(OUTCOMES.changed_elsewhere.reason);
+      await expectToldAbove();
+    },
+  );
+});
+
+describe("#2567 an edit that isn't saved and whose rows are gone", () => {
+  const showsFixing = (changes: Partial<ImportAnswer> = {}) => {
+    server.shows(importWith({ needs_fixing: 1, new: 1 }, changes));
+  };
+
+  const replies = {
+    "is refused": () => refuse("changed_elsewhere"),
+    "gets no answer": async () =>
+      await Promise.reject(new TypeError("Failed to fetch")),
+  };
+
+  const closedBy = {
+    "a new check": {
+      revision: 9,
+      confirm: CONFIRM,
+      groups: groupsOf({ new: 2 }),
+      plan: { revision: 3, rows: 2, new: 2, updates: 0, needsFixing: 0 },
+    },
+    "a colleague's start": {
+      revision: 9,
+      confirmed: true,
+      status: { code: "importing", label: "Importing" },
+    },
+  } satisfies Record<string, Partial<ImportAnswer>>;
+
+  it.each(
+    Object.entries(closedBy).flatMap(([by, changes]) =>
+      Object.entries(replies).map(([what, reply]) => ({
+        what,
+        by,
+        changes,
+        reply,
+      })),
+    ),
+  )(
+    "is told above when it $what and $by closes them",
+    async ({ changes, reply }) => {
+      showsFixing();
+      server.on("POST edits", async () => {
+        showsFixing(changes);
+
+        return await reply();
+      });
+      await openReview(server, FIXING);
+      await leaveRowOut();
+      await pass(8000);
+      await readAgain();
+
+      expect(alerts()).toEqual([notice()]);
+    },
+  );
+
+  it.each(Object.entries(replies))(
+    "moves above when the person closes them after the edit %s",
+    async (_what, reply) => {
+      showsFixing();
+      server.on("POST edits", reply);
+      await openReview(server, FIXING);
+      await leaveRowOut();
+      await pass(8000);
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+      await press(link(/^New/));
+
+      expect(alerts()).toEqual([notice()]);
+      await press(link(/^Needs fixing/));
+      expect(alerts()).toEqual([notice()]);
+    },
+  );
+
+  it.each([
+    ["isn't saved", () => refuse("changed_elsewhere"), 1],
+    [
+      "is saved",
+      () => Response.json({ ...saved(8), operationRevision: 8, changed: 1 }),
+      0,
+    ],
+  ])(
+    "is still waited for when a colleague starts the import, and told if it %s",
+    async (_what, reply, told) => {
+      showsFixing();
+      const finish = answersLater("POST edits", reply);
+      await openReview(server, FIXING);
+      await leaveRowOut();
+      showsFixing(closedBy["a colleague's start"]);
+      await readAgain();
+      expect(alerts()).toEqual([]);
+      await finish();
+      await pass(2000);
+
+      expect(alerts()).toHaveLength(told);
+      expect(notice() === null).toBe(told === 0);
+    },
+  );
+});
+
 describe("#2567 a correction that lost to a colleague's", () => {
   const MINE = "Chen";
   const WAITS = CORRECTION_WORDS.finishFirst;
@@ -906,20 +1820,28 @@ describe("#2567 a correction that lost to a colleague's", () => {
       ...changes,
     });
 
-  const checkedAgain = (revision: number) =>
+  const checkedAgain = (
+    revision: number,
+    changes: Partial<ImportAnswer> = {},
+  ) =>
     corrected(revision, {
       plan: { revision: 3, rows: 2, new: 2, updates: 0, needsFixing: 0 },
+      ...changes,
     });
 
-  const isKept = () => screen.queryByText(MINE) !== null;
+  const isKept = () => screen.queryByText(unsavedEdit(4, 2)) !== null;
 
-  const corrects = async (after = corrected(8)) => {
+  const showsSurname = (value: string | null) => {
+    server.on("GET rows", () => answer(pageOf([surnameRow(4, value)])));
+  };
+
+  const corrects = async (after = corrected(8), theirs = "Reyes") => {
     server.shows(corrected(7));
-    server.on("GET rows", () => answer(pageOf([surnameRow(4, "Old")])));
+    showsSurname("Old");
 
     const lose = answersLater("POST edits", () => {
       server.shows(after);
-      server.on("GET rows", () => answer(pageOf([surnameRow(4, "Reyes")])));
+      showsSurname(theirs);
 
       return changedBy(TOO_LATE);
     });
@@ -930,42 +1852,309 @@ describe("#2567 a correction that lost to a colleague's", () => {
     return { page, lose };
   };
 
+  const fixed = (revision: number) =>
+    Response.json({
+      ...saved(revision),
+      operationRevision: revision,
+      changed: 1,
+    });
+
+  const clears = () => within(modes()).getAllByRole("button");
+
+  it("holds Confirm until the person answers it, after a colleague checked the rows again", async () => {
+    const { lose } = await corrects(checkedAgain(10));
+    await lose();
+    expect(isKept()).toBe(true);
+    expect(notice()).toBeNull();
+    expect(reasonAtConfirm()).toContain(WAITS);
+    await confirm();
+    expect(server.askedFor("POST confirm")).toEqual([]);
+
+    await press(button(CORRECTION_WORDS.dismissYours));
+    expect(isKept()).toBe(false);
+    expect(waitsWithConfirm()).toBe(false);
+  });
+
+  const NEEDS_CHECK = corrected(8, {
+    confirm: null,
+    plan: {
+      revision: 2,
+      rows: 2,
+      new: 1,
+      updates: 0,
+      needsFixing: 1,
+      needsCheck: true,
+    },
+  });
+
+  const DUE = checkedAgain(10, {
+    confirm: null,
+    columnModes: COLUMNS.map((column) => ({
+      ...column,
+      clear: {
+        isOn: true,
+        isConfirmed: false,
+        values: 3,
+        since: 5,
+        words: "3 stored values would be cleared.",
+        note: null,
+        may: ["confirm", "take_back"],
+      },
+    })),
+  });
+
   it.each([
-    ["in the same check", corrected(8)],
-    ["after a colleague checked the rows again", checkedAgain(10)],
+    ["a Clear that can be chosen", NEEDS_CHECK, 1],
+    ["a Clear that is due", DUE, 2],
   ])(
-    "holds Confirm and each Clear until the person answers it, %s",
-    async (_when, after) => {
+    "holds %s until the person answers it, and says why",
+    async (_what, after, buttons) => {
       const { lose } = await corrects(after);
       await lose();
-      expect(isKept()).toBe(true);
-      expect(notice()).toBeNull();
-      expect(reasonAtConfirm()).toContain(WAITS);
-      expect(isWaiting(clearButton())).toBe(true);
-      await confirm();
-      await clear();
-      expect(server.askedFor("POST confirm")).toEqual([]);
+      expect(clears()).toHaveLength(buttons);
+
+      for (const each of clears()) {
+        expect(isWaiting(each)).toBe(true);
+        expect(reasonAt(each)).toContain(WAITS);
+        fireEvent.click(each);
+      }
+
+      await pass();
+      expect(screen.getAllByText(WAITS)).toHaveLength(1);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(server.askedFor("POST clear")).toEqual([]);
 
       await press(button(CORRECTION_WORDS.dismissYours));
-      expect(isKept()).toBe(false);
-      expect(waitsWithConfirm()).toBe(false);
-      expect(isWaiting(clearButton())).toBe(false);
+      expect(clears().filter(isWaiting)).toEqual([]);
+      expect(screen.queryByText(WAITS)).toBeNull();
     },
   );
 
-  it("frees Confirm once the person saved their own value", async () => {
-    const { lose } = await corrects();
+  it("gives no reason among the columns while no Clear is offered", async () => {
+    const { lose } = await corrects({
+      ...NEEDS_CHECK,
+      columnModes: COLUMNS.map((column) => ({ ...column, clear: null })),
+    });
+
+    await lose();
+
+    expect(isKept()).toBe(true);
+    expect(within(modes()).queryByText(WAITS)).toBeNull();
+  });
+
+  it("frees each Clear once the person saved their own value", async () => {
+    const { lose } = await corrects(NEEDS_CHECK);
     await lose();
     server.on("POST edits", () => {
-      server.shows(corrected(9));
+      server.shows({ ...NEEDS_CHECK, revision: 9 });
 
-      return Response.json({ ...saved(9), operationRevision: 9, changed: 1 });
+      return fixed(9);
     });
     await press(button(CORRECTION_WORDS.saveYours));
 
     expect(isKept()).toBe(false);
-    expect(waitsWithConfirm()).toBe(false);
+    expect(clears().filter(isWaiting)).toEqual([]);
+  });
+
+  it("isn't asked about when a colleague saved the same value first", async () => {
+    const { lose } = await corrects(NEEDS_CHECK, MINE);
+    await lose();
+
+    expect(screen.getByRole("gridcell", { name: MINE })).toBeDefined();
+    expect(isKept()).toBe(false);
+    expect(alerts()).toEqual([]);
+    expect(clears().filter(isWaiting)).toEqual([]);
+  });
+
+  it("isn't asked about any more once the page shows that the next try was saved after all", async () => {
+    const { lose } = await corrects(NEEDS_CHECK);
+    await lose();
+    server.on("POST edits", async () => {
+      server.shows({ ...NEEDS_CHECK, revision: 9 });
+      showsSurname(MINE);
+
+      return await Promise.reject(new TypeError("Failed to fetch"));
+    });
+    await press(button(CORRECTION_WORDS.saveYours));
+    await readAgain();
+    expect(isKept()).toBe(true);
+    await pass(8000);
+
+    expect(server.askedFor("POST edits")).toHaveLength(5);
+    expect(screen.getByRole("gridcell", { name: MINE })).toBeDefined();
+    expect(isKept()).toBe(false);
+    expect(alerts()).toEqual([]);
+    expect(clears().filter(isWaiting)).toEqual([]);
+  });
+
+  describe("while the next try is on its way", () => {
+    const savesLater = async () => {
+      const { lose } = await corrects();
+      await lose();
+
+      const finish = answersLater("POST edits", () => {
+        server.shows(corrected(9));
+        showsSurname("Ortiz");
+
+        return changedBy(TOO_LATE);
+      });
+
+      await press(button(CORRECTION_WORDS.saveYours));
+
+      return finish;
+    };
+
+    const reopening = {
+      "at its place": async () => {
+        await pass();
+      },
+      "with its rows closed": async () => {
+        await press(link(/^New/));
+      },
+      "with its rows opened again": async () => {
+        await press(link(/^New/));
+        await press(link(/^Needs fixing/));
+      },
+    };
+
+    it.each(Object.entries(reopening))(
+      "can't be dismissed, %s",
+      async (_where, reopen) => {
+        const finish = await savesLater();
+        await reopen();
+        const dismiss = button(CORRECTION_WORDS.dismissYours);
+        expect(isWaiting(dismiss)).toBe(true);
+        await press(dismiss);
+        expect(isKept()).toBe(true);
+        expect(document.activeElement).toBe(dismiss);
+
+        await finish();
+        await pass(1000);
+        expect(isKept()).toBe(true);
+        expect(notice()).toBeNull();
+        await press(button(CORRECTION_WORDS.dismissYours));
+        expect(isKept()).toBe(false);
+        expect(alerts()).toEqual([]);
+      },
+    );
+
+    it("isn't sent a second time", async () => {
+      const finish = await savesLater();
+      await press(link(/^New/));
+      await press(link(/^Needs fixing/));
+      const again = button(CORRECTION_WORDS.saveYours);
+      expect(isWaiting(again)).toBe(true);
+      await press(again);
+      expect(server.askedFor("POST edits")).toHaveLength(2);
+      await finish();
+
+      expect(isWaiting(button(CORRECTION_WORDS.saveYours))).toBe(false);
+    });
+  });
+
+  it.each([
+    ["is refused", () => changedBy(TOO_LATE), true],
+    ["is saved", () => fixed(8), false],
+  ])(
+    "waits for an earlier one on its way, also when the rows were opened again, until it %s",
+    async (_what, reply, keeps) => {
+      const second = surnameRow(5, "Ann");
+      server.shows(corrected(7));
+      server.on("GET rows", () =>
+        answer(pageOf([surnameRow(4, "Old"), second])),
+      );
+
+      const finish = answersLater("POST edits", () => {
+        server.shows(corrected(8));
+        server.on("GET rows", () =>
+          answer(pageOf([surnameRow(4, keeps ? "Reyes" : MINE), second])),
+        );
+
+        return reply();
+      });
+
+      await openReview(server, FIXING);
+      await correctSurname("Old", MINE);
+      await press(link(/^New/));
+      await press(link(/^Needs fixing/));
+
+      const open = () => {
+        fireEvent.keyDown(screen.getByRole("gridcell", { name: "Ann" }), {
+          key: "Enter",
+        });
+      };
+
+      open();
+      expect(
+        screen.queryByRole("textbox", { name: /^Last name, row/u }),
+      ).toBeNull();
+      await press(button("Leave out row 5"));
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+      await finish();
+      await pass(1000);
+
+      expect(isKept()).toBe(keeps);
+      open();
+      expect(
+        screen.queryByRole("textbox", { name: /^Last name, row/u }) === null,
+      ).toBe(keeps);
+    },
+  );
+
+  describe("leaves the keyboard where the person can go on", () => {
+    const dismiss = async () => {
+      await press(button(CORRECTION_WORDS.dismissYours));
+    };
+
+    it("after the person dismissed it among its rows", async () => {
+      const { lose } = await corrects();
+      await lose();
+      await dismiss();
+
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { level: 4, name: "Needs fixing" }),
+      );
+    });
+
+    it("after the person saved their own value", async () => {
+      const { lose } = await corrects();
+      await lose();
+      server.on("POST edits", () => {
+        server.shows(corrected(9));
+
+        return fixed(9);
+      });
+      await press(button(CORRECTION_WORDS.saveYours));
+
+      expect(isKept()).toBe(false);
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { level: 4, name: "Needs fixing" }),
+      );
+    });
+
+    it("after the person dismissed it with its rows closed", async () => {
+      const { lose } = await corrects();
+      await lose();
+      await press(link(/^New/));
+      await dismiss();
+
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { level: 3, name: "Review and import" }),
+      );
+    });
+
+    it("but doesn't take it from a person who is somewhere else", async () => {
+      const { lose } = await corrects(NEEDS_CHECK);
+      await lose();
+      const field = screen.getByRole("textbox", { name: SEARCH });
+      field.focus();
+      showsSurname(MINE);
+      server.shows({ ...NEEDS_CHECK, revision: 9 });
+      await readAgain();
+
+      expect(isKept()).toBe(false);
+      expect(document.activeElement).toBe(field);
+    });
   });
 
   it("is asked about once when its rows were closed meanwhile", async () => {
@@ -1135,6 +2324,25 @@ describe("#2567 a correction that lost to a colleague's", () => {
     },
   );
 
+  it("is told once when the import is the first to say that values are hidden", async () => {
+    const { lose } = await corrects();
+    await lose();
+    server.shows(corrected(9, { hidden: true }));
+
+    const finish = answersLater("GET rows", () =>
+      answer(pageOf([surnameRow(4, null)], { hidden: true })),
+    );
+
+    await readAgain();
+    expect(isKept()).toBe(false);
+    expect(alerts()).toEqual([notice()]);
+    await finish();
+    await finish();
+
+    expect(screen.queryByRole("textbox", { name: SEARCH })).toBeNull();
+    expect(alerts()).toEqual([notice()]);
+  });
+
   it("is told when values are hidden while its rows are closed", async () => {
     const { lose } = await corrects();
     await lose();
@@ -1163,7 +2371,7 @@ describe("#2567 a correction that lost to a colleague's", () => {
       server.shows(corrected(9, ANEW));
     },
     "whose newest value is withheld": () => {
-      server.on("GET rows", () => answer(pageOf([surnameRow(4, null)])));
+      showsSurname(null);
     },
   };
 
@@ -1202,6 +2410,21 @@ describe("#2567 a correction that lost to a colleague's", () => {
     });
   });
 
+  it.each(["access_refused", "sign_in_needed"] as const)(
+    "is told to nobody when the next try is refused with %s, and the import can still be read",
+    async (code) => {
+      const { lose } = await corrects();
+      await lose();
+      server.on("POST edits", () => refuse(code));
+      await press(button(CORRECTION_WORDS.saveYours));
+      await pass(2000);
+
+      expect(isKept()).toBe(false);
+      expect(notice()).toBeNull();
+      expect(waitsWithConfirm()).toBe(false);
+    },
+  );
+
   it("is told to nobody who may not see the rows any more", async () => {
     const { lose } = await corrects();
     await lose();
@@ -1216,14 +2439,90 @@ describe("#2567 a correction that lost to a colleague's", () => {
   });
 });
 
-describe("#2575 a colleague who starts the import", () => {
-  const started = (revision: number) =>
-    viewAt(revision, {
-      confirm: null,
-      confirmed: true,
-      status: { code: "importing", label: "Importing" },
-    });
+describe("#2561 a message that stands among its rows when access ends", () => {
+  const decides = async () => {
+    await openReview(server, DECIDING);
+    await press(choiceIn(3, CHOICES.leave_out.label));
+  };
 
+  const standing = {
+    "a refused decision": async () => {
+      server.on("POST decisions", DECISION_ANSWERS["is refused"]);
+      await decides();
+    },
+    "a decision that comes after another one": async () => {
+      server.on("POST decisions", DECISION_ANSWERS["comes after another one"]);
+      await decides();
+    },
+    "a refused edit": async () => {
+      server.on("POST edits", () => refuse("changed_elsewhere"));
+      await openReview(server, FIXING);
+      await leaveRowOut();
+    },
+  };
+
+  const ROWS = pageOf([waitingRow(3)]);
+
+  it.each(
+    Object.entries(standing).flatMap(([what, stand]) =>
+      (["GET", "GET rows"] as const).map((refused) => ({
+        what,
+        stand,
+        refused,
+      })),
+    ),
+  )(
+    "is told to nobody after $what and a refused $refused",
+    async ({ stand, refused }) => {
+      await stand();
+      await pass(2000);
+      expect(alerts()).toHaveLength(1);
+      expect(notice()).toBeNull();
+      server.on(refused, () => refuse("access_refused"));
+      await readAgain();
+      await pass(2000);
+      server.shows(viewAt(9));
+      server.on("GET rows", () => answer(ROWS));
+      await press(button(PAGE_WORDS.tryAgain));
+      await pass(1000);
+
+      expect(waitsWithConfirm()).toBe(false);
+      expect(alerts()).toEqual([]);
+    },
+  );
+
+  it("is told about a change that fails while the import can't be read again", async () => {
+    const finish = answersLater(
+      "POST decisions",
+      DECISION_ANSWERS["is refused"],
+    );
+
+    await decides();
+    await goTo("Columns");
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    await readAgain();
+    expect(document.body.textContent).toContain(PAGE_WORDS.notRefreshed);
+    expect(notice()).toBeNull();
+    await finish();
+
+    expect(notice()).not.toBeNull();
+  });
+
+  it("is told about a change that fails after the person may see the import again", async () => {
+    const finish = refusedAt("POST decisions", 10);
+    await decides();
+    server.on("GET", () => refuse("access_refused"));
+    await readAgain();
+    server.shows(viewAt(9));
+    await press(button(PAGE_WORDS.tryAgain));
+    expect(notice()).toBeNull();
+    await finish();
+
+    expect(alerts()).toEqual([notice()]);
+  });
+});
+
+describe("#2575 a colleague who starts the import", () => {
   it("doesn't take away the word that a choice wasn't saved", async () => {
     server.on("POST mode", () => refuse("changed_elsewhere"));
     const page = await openReview(server);
@@ -1239,6 +2538,90 @@ describe("#2575 a colleague who starts the import", () => {
     await press(button(PAGE_WORDS.goOn));
     await readAgain();
     expect(alerts()).toEqual([]);
+  });
+
+  it("changes what the person can still do about it", async () => {
+    server.on("POST mode", () => refuse("changed_elsewhere"));
+    const page = await openReview(server);
+    await ignore();
+    await page.turn("hidden");
+    await mountReview(server);
+    expect(notice()?.textContent).toContain(PAGE_WORDS.lookAgain);
+    server.shows(started(8));
+    await readAgain();
+
+    expect(notice()?.textContent).toBe(
+      [PAGE_WORDS.maybeLost, PAGE_WORDS.afterStart, PAGE_WORDS.goOn].join(""),
+    );
+  });
+
+  describe("while a second choice waits for the first", () => {
+    const NOTES = COLUMNS.map((each) => ({
+      ...each,
+      column: 3,
+      header: "Notes",
+      label: "Comment",
+    }));
+
+    const modeOf = (name: string) =>
+      within(modes()).getByRole("radiogroup", { name });
+
+    const picks = async (name: string, mode: "fill_empty" | "ignore") => {
+      await press(
+        within(modeOf(name)).getByRole("radio", { name: MODE_NAMES[mode] }),
+      );
+    };
+
+    const chooses = async (
+      again: () => Promise<void>,
+      reply: () => Response,
+    ) => {
+      server.shows(viewAt(7, { columnModes: [...COLUMNS, ...NOTES] }));
+      const finish = answersLater("POST mode", reply);
+      await openReview(server);
+      await picks(COMPANY, "ignore");
+      await again();
+      expect(server.askedFor("POST mode")).toHaveLength(1);
+
+      return finish;
+    };
+
+    const waiting = {
+      "for another column": async () => {
+        await picks("Notes Use as Comment", "ignore");
+      },
+      "for the same column": async () => {
+        await picks(COMPANY, "fill_empty");
+      },
+    };
+
+    it.each(Object.entries(waiting))(
+      "says that the one %s may not be saved",
+      async (_what, again) => {
+        const finish = await chooses(again, () => answer(saved(8)));
+        server.shows(started(9));
+        await readAgain();
+        expect(alerts()).toEqual([]);
+        server.on("POST mode", () => refuse("changed_elsewhere"));
+        await finish();
+        await pass(6000);
+
+        expect(alerts()).toEqual([notice()]);
+      },
+    );
+
+    it("says it once when neither of them is saved", async () => {
+      const finish = await chooses(waiting["for another column"], () =>
+        refuse("changed_elsewhere"),
+      );
+
+      server.shows(started(9));
+      await readAgain();
+      await finish();
+      await pass(6000);
+
+      expect(alerts()).toEqual([notice()]);
+    });
   });
 
   it.each([

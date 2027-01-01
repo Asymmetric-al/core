@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { Activity } from "react";
+import { Activity, Profiler } from "react";
 import { vi } from "vitest";
 import { z } from "zod";
 
@@ -361,48 +361,46 @@ export const mountReview = async (
   server: ReviewServer,
   search = "",
   hidden = false,
+  onCommit?: () => void,
 ) => {
   const client = getQueryClient();
 
-  const page = (isHidden: boolean, mode: "hidden" | "visible" = "visible") => (
-    <Activity mode={mode}>
-      <NuqsTestingAdapter
-        searchParams={search}
-        hasMemory
-        onUrlUpdate={({ queryString }) => {
-          server.addresses.push(queryString);
-        }}
-      >
-        <QueryClientProvider client={client}>
+  const contentOf = (isHidden: boolean) => (
+    <NuqsTestingAdapter
+      searchParams={search}
+      hasMemory
+      onUrlUpdate={({ queryString }) => {
+        server.addresses.push(queryString);
+      }}
+    >
+      <QueryClientProvider client={client}>
+        <Profiler id="review" onRender={() => onCommit?.()}>
           <ImportSteps importId={ID} hidden={isHidden} />
-        </QueryClientProvider>
-      </NuqsTestingAdapter>
-    </Activity>
+        </Profiler>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   );
 
-  const { rerender } = render(page(hidden));
+  const content = contentOf(hidden);
+  const { rerender } = render(<Activity>{content}</Activity>);
   await pass();
 
   return {
     hide: async (isHidden: boolean) => {
-      rerender(page(isHidden));
+      rerender(<Activity>{contentOf(isHidden)}</Activity>);
       await pass();
     },
     turn: async (mode: "hidden" | "visible") => {
-      rerender(page(hidden, mode));
+      rerender(<Activity mode={mode}>{content}</Activity>);
       await pass();
     },
   };
 };
 
-export const openReview = async (
-  server: ReviewServer,
-  search = "",
-  hidden = false,
-) => {
+export const openReview = async (...given: Parameters<typeof mountReview>) => {
   getQueryClient().clear();
 
-  return await mountReview(server, search, hidden);
+  return await mountReview(...given);
 };
 
 export const startReadingAgain = () => {
@@ -434,12 +432,21 @@ export const correctSurname = async (from: string, to: string) => {
   await pass();
 };
 
-export const namesOfChanges = () =>
+type Json = z.output<ReturnType<typeof z.json>>;
+
+const tellsText = (value: Json | (() => string)): value is () => string =>
+  typeof value === "function" && value.length === 0;
+
+const asRead = (_key: string, value: Json | (() => string)): Json =>
+  tellsText(value) ? value() : value;
+
+export const namesOfChanges = (client = getQueryClient()) =>
   JSON.stringify(
-    getQueryClient()
+    client
       .getMutationCache()
       .getAll()
-      .map(({ state }) => state.variables),
+      .map(({ state }) => [state.status, state.variables]),
+    asRead,
   );
 
 export const rowNamed = (row: number): HTMLElement => {

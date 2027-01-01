@@ -6,6 +6,7 @@ import type {
 } from "@asym/api/admin/imports-migration/import-answers";
 import {
   ARRIVED_BEFORE_CANCEL,
+  CANCEL_TOO_LATE,
   COLUMN_WORDS,
   CORRECTION_WORDS,
   FILE_WORDS,
@@ -24,7 +25,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryFunctionContext } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -86,7 +87,12 @@ import {
   optionColumns,
 } from "./kept-step";
 import type { KeptColumns, KeptStep, OwnPick, Place } from "./kept-step";
-import { forgetLost, showsOwnChanges, useOwnChanges } from "./own-changes";
+import {
+  forgetLost,
+  keepAccess,
+  showsOwnChanges,
+  useOwnChanges,
+} from "./own-changes";
 import { useOwnPicks } from "./own-picks";
 import type { OwnPicks } from "./own-picks";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
@@ -574,6 +580,14 @@ function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
   return { replaced, checkedAgain: known.unasked };
 }
 
+const isStillOffered = (same: string, view: ImportAnswer): boolean => {
+  const [asked, wish] = same.split("/");
+
+  return asked === "discard"
+    ? view.mayDiscard === true
+    : asked === "run" && wish !== "resume" && view.end !== null;
+};
+
 const messageAt = ({ view, turn }: Awaited<ReturnType<typeof readInTurn>>) => ({
   turn,
   status: view.status.code,
@@ -697,6 +711,11 @@ function OpenImport({
     },
     onOutOfDate: async () => {
       setMessage(await messageAfterRefresh());
+    },
+    onFailed: ({ same }) => {
+      if (isStillOffered(same, view)) {
+        setMessage(messageAt({ view, turn }));
+      }
     },
   });
 
@@ -1177,11 +1196,8 @@ function OpenImport({
 
   const clears = useColumnClears({
     view,
-    waits:
-      waits ||
-      ownChanges.isChanging ||
-      unsavedOnReview !== undefined ||
-      draft !== undefined,
+    waits: waits || ownChanges.isChanging || unsavedOnReview !== undefined,
+    held: draft === undefined ? undefined : CORRECTION_WORDS.finishFirst,
     told: shownError === null ? undefined : lastAsked,
     save: async (asked, onSuccess) => {
       forgetNews();
@@ -1206,16 +1222,27 @@ function OpenImport({
 
   const showsResults = shown === "results" && plan !== null;
 
+  const isTooLate =
+    isUnknownOutcome(currentError) &&
+    lastAsked?.startsWith("run/cancel/") === true &&
+    view.end?.wish === "stop";
+
+  const said: News = isTooLate
+    ? CANCEL_TOO_LATE
+    : {
+        happened: changeProblem(currentError),
+        nextStep:
+          outOfDate && prepared === null
+            ? REVIEW_WORDS.askToCheck
+            : latestShown(currentError, isRefreshed),
+      };
+
   const problem = (
     <Problem
       ref={reason}
       error={shownError}
-      otherwise={changeProblem(currentError)}
-      nextStep={
-        outOfDate && prepared === null
-          ? REVIEW_WORDS.askToCheck
-          : latestShown(currentError, isRefreshed)
-      }
+      otherwise={said.happened}
+      nextStep={said.nextStep}
     >
       <RefusedNames error={currentError} mapping={prepared?.mapping} />
     </Problem>
@@ -1259,7 +1286,12 @@ function OpenImport({
           <Notice key={happened} title={happened} nextStep={nextStep} />
         ))}
         {ownChanges.isLost ? (
-          <Notice title={PAGE_WORDS.maybeLost} nextStep={PAGE_WORDS.lookAgain}>
+          <Notice
+            title={PAGE_WORDS.maybeLost}
+            nextStep={
+              view.confirmed ? PAGE_WORDS.afterStart : PAGE_WORDS.lookAgain
+            }
+          >
             <Button
               type="button"
               variant="outline"
@@ -1384,7 +1416,14 @@ function OpenImport({
           <p className="text-sm font-medium">{STEP_WORDS.confirmed}</p>
         ) : null}
         {current && shown === "review" && draft && !inGrid ? (
-          <UnsavedCorrection draft={draft} dismiss={correction.dismiss} />
+          <UnsavedCorrection
+            draft={draft}
+            isChanging={ownChanges.isChanging}
+            dismiss={() => {
+              correction.dismiss();
+              goToHeading();
+            }}
+          />
         ) : null}
         {shown === "review" && check !== null ? (
           <CheckStatus
@@ -1519,6 +1558,24 @@ function clearImport(
   }
 }
 
+async function readWithAccess(
+  importId: string,
+  { client, signal }: Pick<QueryFunctionContext, "client" | "signal">,
+) {
+  try {
+    const read = await readInTurn(importId, signal);
+    keepAccess(client, importId, true);
+
+    return read;
+  } catch (error) {
+    if (error instanceof Error && isWithdrawn(error)) {
+      keepAccess(client, importId, false);
+    }
+
+    throw error;
+  }
+}
+
 function CurrentImport({
   importId,
   hidden,
@@ -1550,7 +1607,7 @@ function CurrentImport({
     queryKey: importKey(importId, hidden),
     meta: { importSummary: true },
     refetchOnMount: "always",
-    queryFn: async ({ signal }) => await readInTurn(importId, signal),
+    queryFn: async (context) => await readWithAccess(importId, context),
     retry: askForImportAgain,
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),

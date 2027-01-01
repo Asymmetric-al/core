@@ -22,10 +22,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { RenamedBy } from "../components/renamed-by";
-import { importKey, renameImport } from "./import-api";
+import { importKey, isOutOfDate, renameImport } from "./import-api";
 import type { readInTurn } from "./import-turns";
 import { latestShown, Problem, SubmitButton } from "./parts";
-import { changeProblem, useImportChange } from "./use-import-change";
+import { isWithdrawn } from "./polling";
+import { changeProblem, Content, useImportChange } from "./use-import-change";
 
 const problemOf = (name: string): string | undefined => {
   if (name === "") {
@@ -38,6 +39,7 @@ const problemOf = (name: string): string | undefined => {
 interface Draft {
   readonly text: string;
   readonly version: number;
+  readonly isBehind?: boolean;
 }
 
 function NameForm({
@@ -150,6 +152,10 @@ export function ImportName({
   const focusOn = isOpen ? "form" : closed;
   const shownName = hidden ? null : (view?.name ?? name);
 
+  if (isOpen && draft.isBehind === true && draft.version !== version) {
+    setDraft({ text: draft.text, version });
+  }
+
   useEffect(() => {
     if (isOpening.current) {
       isOpening.current = false;
@@ -167,7 +173,7 @@ export function ImportName({
     await client.invalidateQueries({ queryKey, exact: true });
 
     return client.getQueryData<Awaited<ReturnType<typeof readInTurn>>>(queryKey)
-      ?.view.rename?.version;
+      ?.view;
   };
 
   const change = useImportChange({
@@ -179,13 +185,18 @@ export function ImportName({
       announce("");
       announce(NAME_WORDS.saved);
     },
-    onOutOfDate: async () => {
+    onOutOfDate: async (error) => {
       const latest = await readLatest();
+      const isOver = latest === undefined ? isWithdrawn(error) : !latest.rename;
 
       setDraft((written) =>
-        written === undefined || latest === undefined
+        written === undefined || isOver
           ? undefined
-          : { ...written, version: latest },
+          : {
+              text: written.text,
+              version: latest?.rename?.version ?? written.version,
+              isBehind: latest === undefined && isOutOfDate(error),
+            },
       );
     },
   });
@@ -247,7 +258,7 @@ export function ImportName({
           onSave={(given) => {
             change.mutate({
               same: `name/${draft.version}`,
-              content: () => given,
+              content: new Content(given),
               carryOut: async (operationId) =>
                 await renameImport(importId, {
                   operationId: operationId(0),

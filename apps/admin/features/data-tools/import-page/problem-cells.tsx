@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { RefObject } from "react";
 import { z } from "zod";
 
 import { UnsavedCorrection } from "./correction-draft";
@@ -41,7 +42,7 @@ import { changedAt, editRows, refusalOf } from "./import-api";
 import type { ReviewRow, RowEdit, RowGroup } from "./import-api";
 import { Cells } from "./row-values";
 import { Notice, Problem, TryAgain } from "./parts";
-import { changeProblem, useImportChange } from "./use-import-change";
+import { changeProblem, Content, useImportChange } from "./use-import-change";
 
 type Result = Awaited<ReturnType<typeof editRows>>;
 
@@ -75,6 +76,8 @@ export function useRowEdits({
   rows,
   correction,
   group,
+  heading,
+  isChanging,
   onRowAccess,
 }: {
   view: ImportAnswer;
@@ -84,6 +87,8 @@ export function useRowEdits({
   rows: readonly ReviewRow[];
   correction: CorrectionDraft;
   group: RowGroup;
+  heading: RefObject<HTMLHeadingElement | null>;
+  isChanging: boolean;
   onRowAccess: (current: boolean) => void;
 }) {
   const announce = useStatusAnnouncer();
@@ -109,18 +114,12 @@ export function useRowEdits({
     onSaved: (result) => (result.preview ? undefined : refresh()),
     onOutOfDate: refresh,
     onRowAccess,
+    movesUp: true,
   });
 
   const planRevision = view.plan?.revision ?? 0;
   const waiting = done !== undefined && done.revision > view.revision;
-  const busy = change.isPending || !current || waiting || !editable;
-  const { reset, isIdle } = change;
-
-  useEffect(() => {
-    if (!editable && !isIdle) {
-      reset();
-    }
-  }, [editable, isIdle, reset]);
+  const busy = isChanging || !current || waiting || !editable;
 
   if (!editable && (preview || done)) {
     setPreview(undefined);
@@ -140,7 +139,7 @@ export function useRowEdits({
     const expectedRevision = view.revision;
     change.mutate({
       same: `edit/${expectedRevision}/${planRevision}`,
-      content: () => JSON.stringify(request),
+      content: new Content(JSON.stringify(request)),
       losesNothing: request.action === "replace" && request.preview,
       keep: (error) => {
         const isKept =
@@ -231,7 +230,39 @@ export function useRowEdits({
       ? (winner?.value ?? undefined)
       : undefined;
 
+  const isSavedAnyway =
+    draft !== undefined && latest === draft.value && !isChanging;
+
+  const onSavedAnyway = useEffectEvent(dismiss);
+
+  useLayoutEffect(() => {
+    if (isSavedAnyway) {
+      onSavedAnyway();
+    }
+  }, [isSavedAnyway]);
+
   const undo = done?.undo;
+
+  const isAsking =
+    editable &&
+    !withheld &&
+    draft?.planRevision === planRevision &&
+    group === "needs_fixing" &&
+    (view.plan?.needsFixing ?? 0) > 0;
+
+  const wasAsking = useRef(isAsking);
+
+  useEffect(() => {
+    if (
+      wasAsking.current &&
+      !isAsking &&
+      document.activeElement === document.body
+    ) {
+      heading.current?.focus();
+    }
+
+    wasAsking.current = isAsking;
+  }, [heading, isAsking]);
 
   const feedback = (
     <>
@@ -251,15 +282,11 @@ export function useRowEdits({
       >
         <TryAgain query={{ refetch: refresh }} />
       </Problem>
-      {editable &&
-      !withheld &&
-      draft &&
-      draft.planRevision === planRevision &&
-      group === "needs_fixing" &&
-      (view.plan?.needsFixing ?? 0) > 0 ? (
+      {draft && isAsking ? (
         <UnsavedCorrection
           draft={draft}
           busy={busy}
+          isChanging={isChanging}
           latest={latest}
           retry={
             latest === undefined

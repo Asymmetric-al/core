@@ -556,11 +556,159 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
   const notice = () => screen.queryByRole("button", { name: PAGE_WORDS.goOn });
 
   const alerts = () =>
-    screen.queryAllByRole("alert").map(({ textContent }) => textContent);
+    screen
+      .queryAllByRole("alert")
+      .map(({ textContent }) => textContent)
+      .filter((text) => text !== "");
 
   const shown = (mode: "hidden" | "visible") => (
     <Activity mode={mode}>{page(false, OLD_NAME)}</Activity>
   );
+
+  describe("with no other page of the import open", () => {
+    const leaves = async (reply: () => Promise<Response> | Response) => {
+      const reached = Promise.withResolvers<null>();
+      server.on("POST name", async () => {
+        await reached.promise;
+
+        return await reply();
+      });
+      getQueryClient().clear();
+      const { rerender } = render(shown("visible"));
+      await pass();
+      await press(button(RENAME));
+      await save(NEW_NAME);
+      rerender(shown("hidden"));
+      await pass();
+      reached.resolve(null);
+      await pass(8000);
+      rerender(shown("visible"));
+      await pass(2000);
+    };
+
+    const savesNow = async (version: number) => {
+      server.on("POST name", () => {
+        server.shows(named(NEW_NAME, version + 1));
+
+        return answer(saved(7));
+      });
+      await press(button("Save name"));
+      expect(sentNames().at(-1)).toMatchObject({
+        expectedVersion: version,
+        name: NEW_NAME,
+      });
+      expect(title().textContent).toBe(NEW_NAME);
+      expect(noForm()).toBeNull();
+    };
+
+    it.each([
+      [
+        "the connection failed",
+        async () => await Promise.reject(new TypeError("offline")),
+      ],
+      ["the server was busy", () => refuse("temporarily_unavailable")],
+    ])(
+      "keeps what was typed, and asks again with the same operation, after %s",
+      async (_why, reply) => {
+        await leaves(reply);
+
+        expect(field().value).toBe(NEW_NAME);
+        expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
+        await savesNow(0);
+        expect(
+          new Set(sentNames().map(({ operationId }) => operationId)).size,
+        ).toBe(1);
+      },
+    );
+
+    it("asks for the same change again when the lost answer had saved the name", async () => {
+      await leaves(async () => {
+        server.shows(named(NEW_NAME, 1));
+
+        return await Promise.reject(new TypeError("offline"));
+      });
+
+      expect(title().textContent).toBe(NEW_NAME);
+      await savesNow(0);
+      expect(
+        new Set(sentNames().map(({ operationId }) => operationId)).size,
+      ).toBe(1);
+    });
+
+    it("keeps what was typed beside the name that somebody else gave first", async () => {
+      await leaves(() => {
+        server.shows(named(THEIR_NAME, 1));
+
+        return refuse("changed_elsewhere");
+      });
+
+      expect(title().textContent).toBe(THEIR_NAME);
+      expect(field().value).toBe(NEW_NAME);
+      expect(alerts()).toEqual([
+        `${OUTCOMES.changed_elsewhere.reason}${PAGE_WORDS.showsLatest}`,
+      ]);
+      await savesNow(1);
+    });
+
+    it("doesn't save over a name that arrives while the person looks at it", async () => {
+      await leaves(() => {
+        server.shows(named(THEIR_NAME, 1));
+
+        return refuse("changed_elsewhere");
+      });
+      server.shows(named(OTHER_NAME, 2));
+      await readAgain();
+      expect(title().textContent).toBe(OTHER_NAME);
+      await press(button("Save name"));
+
+      expect(sentNames().at(-1)).toMatchObject({ expectedVersion: 1 });
+    });
+
+    it.each(["access_refused", "sign_in_needed", "import_not_found"] as const)(
+      "keeps nothing of it after %s",
+      async (code) => {
+        await leaves(() => refuse(code));
+
+        expect(noForm()).toBeNull();
+        expect(document.documentElement.outerHTML).not.toContain(NEW_NAME);
+      },
+    );
+  });
+
+  it.each(["access_refused", "sign_in_needed", "import_not_found"] as const)(
+    "isn't told on a page opened again after %s",
+    async (code) => {
+      const reply = Promise.withResolvers<Response>();
+      server.on("POST name", async () => await reply.promise);
+      await open();
+      await press(button(RENAME));
+      await save(NEW_NAME);
+      cleanup();
+      reply.resolve(refuse(code));
+      await pass();
+      render(page(false, OLD_NAME));
+      await pass();
+
+      expect(title().textContent).toBe(OLD_NAME);
+      expect(notice()).toBeNull();
+    },
+  );
+
+  it("isn't told on a page opened again when its own had said so", async () => {
+    server.on("POST name", () => refuse("changed_elsewhere"));
+    await open();
+    await press(button(RENAME));
+    await save(NEW_NAME);
+    expect(document.body.textContent).toContain(
+      OUTCOMES.changed_elsewhere.reason,
+    );
+    cleanup();
+    render(page(false, OLD_NAME));
+    await pass();
+
+    expect(title().textContent).toBe(OLD_NAME);
+    expect(notice()).toBeNull();
+  });
 
   const losesName = async () => {
     const reply = Promise.withResolvers<Response>();

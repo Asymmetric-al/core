@@ -18,9 +18,10 @@ interface LostChange {
 interface OwnChanges {
   readonly savedIn: number;
   readonly lost: readonly LostChange[];
+  readonly hasAccess: boolean;
 }
 
-const NONE: OwnChanges = { savedIn: 0, lost: [] };
+const NONE: OwnChanges = { savedIn: 0, lost: [], hasAccess: true };
 
 const keyOf = (importId: string) =>
   ["data-tools", "own-changes", importId] as const;
@@ -49,14 +50,26 @@ export const keepSavedIn = (
   keep(client, importId, { savedIn: Math.max(savedIn, revision) });
 };
 
+export const keepAccess = (
+  client: QueryClient,
+  importId: string,
+  hasAccess: boolean,
+) => {
+  if (known(client, importId).hasAccess !== hasAccess) {
+    keep(client, importId, { hasAccess });
+  }
+};
+
 const keepLost = (
   client: QueryClient,
   importId: string,
   change: LostChange,
 ) => {
-  const { lost } = known(client, importId);
+  const { lost, hasAccess } = known(client, importId);
 
-  keep(client, importId, { lost: [...lost, change] });
+  if (hasAccess) {
+    keep(client, importId, { lost: [...lost, change] });
+  }
 };
 
 const takeBack = (
@@ -83,21 +96,20 @@ export const forgetLost = (client: QueryClient, importId: string) => {
 interface Place {
   readonly isThere?: boolean;
   readonly comesBack?: boolean;
-  readonly access?: AbortSignal;
   readonly hasUnsaved?: () => boolean;
   readonly letGo: () => void;
 }
 
 export function useLostChanges(
   importId: string | undefined,
-  { isThere = true, comesBack = true, access, hasUnsaved, letGo }: Place,
+  { isThere = true, comesBack = true, hasUnsaved, letGo }: Place,
 ) {
   const client = useQueryClient();
   const isLeft = useRef(false);
   const own = useRef<readonly string[]>([]);
 
   const lose = (isConfirm = false) => {
-    if (importId === undefined || access?.aborted === true) {
+    if (importId === undefined) {
       return;
     }
 
@@ -142,6 +154,10 @@ export function useLostChanges(
 
     if (hasUnsaved?.() === true) {
       lose();
+
+      if (!comesBack) {
+        letGo();
+      }
     }
   });
 

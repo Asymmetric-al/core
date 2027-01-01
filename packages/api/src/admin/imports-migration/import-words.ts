@@ -488,6 +488,11 @@ export const END_WORDS = {
   },
 } as const;
 
+export const CANCEL_TOO_LATE = {
+  happened: "This import has started saving rows.",
+  nextStep: "You can still stop it.",
+} as const;
+
 export const resumeNote = (remaining: number): string =>
   `${remaining === 1 ? "1 row" : `${whole(remaining)} rows`} left. You’ll import ${remaining === 1 ? "it" : "them"} under your name.`;
 
@@ -1168,6 +1173,8 @@ export const PAGE_WORDS = {
   saved: "Your change is saved. This page will show what comes next.",
   maybeLost: "A change you made may not be saved.",
   lookAgain: "Look at this import, and make the change again if it's missing.",
+  afterStart:
+    "This import has started. If your change is missing, make it on this page or on the saved record.",
   goOn: "Go on with what is saved",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;

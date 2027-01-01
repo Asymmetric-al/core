@@ -43,6 +43,7 @@ import { ResetEdits, Choice, SubmitButton } from "./parts";
 import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
 import { NotSaved } from "./unsaved-notice";
+import { Content } from "./use-import-change";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -423,7 +424,7 @@ export function ColumnsStep({
 
     change({
       same: "columns",
-      content: () =>
+      content: new Content(
         JSON.stringify([
           view.id,
           mapping.fileId,
@@ -434,6 +435,7 @@ export function ColumnsStep({
           addressService,
           remembered,
         ]),
+      ),
       resume: true,
       carryOut: async (operationId) => {
         const importId = view.id;

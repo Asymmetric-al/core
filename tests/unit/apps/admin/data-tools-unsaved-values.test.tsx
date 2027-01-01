@@ -3066,6 +3066,37 @@ describe("#2566 discarding a draft", () => {
       expect(sent("POST discard")).toEqual([]);
     });
 
+    const discardUnanswered = async (meanwhile: ImportAnswer) => {
+      const answer = slowly("POST discard", lost);
+      answerNext("POST discard", lost, lost, lost);
+      await press("Discard draft");
+      view = meanwhile;
+      await pass(5000);
+      expect(alertText()).toBe("");
+      await answer();
+      await pass(8000);
+      expect(sent("POST discard")).toHaveLength(4);
+    };
+
+    it("says that no answer came, also when a colleague changed the draft meanwhile", async () => {
+      await discardUnanswered({ ...READY, revision: 8, mayDiscard: true });
+
+      expect(alertText()).toContain(NO_ANSWER);
+      expect(isHeld("Discard draft")).toBe(false);
+    });
+
+    it("leaves it at the status when a colleague started the import meanwhile", async () => {
+      await discardUnanswered({
+        ...READY,
+        revision: 8,
+        confirmed: true,
+        mayDiscard: false,
+      });
+
+      expect(alertText()).toBe("");
+      expect(button("Discard draft")).toBeNull();
+    });
+
     it("gives the focus back when discarding is refused", async () => {
       answerNext(
         "POST discard",

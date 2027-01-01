@@ -49,6 +49,7 @@ const isAtStake = (
 
 export interface ColumnClears {
   readonly waits: boolean;
+  readonly held: string | undefined;
   readonly unsaved: (column: ModeColumn) => string | undefined;
   readonly press: (column: ModeColumn, press: ClearPress) => void;
 }
@@ -56,11 +57,13 @@ export interface ColumnClears {
 export function useColumnClears({
   view,
   waits,
+  held,
   told,
   save,
 }: {
   view: ImportAnswer;
   waits: boolean;
+  held: string | undefined;
   told: string | undefined;
   save: (asked: ImportChange, onSaved: () => void) => Promise<SavedAnswer>;
 }): ColumnClears {
@@ -101,7 +104,8 @@ export function useColumnClears({
   };
 
   return {
-    waits,
+    waits: waits || held !== undefined,
+    held,
     unsaved: (shown) => {
       const own = unsaved.find(
         (each) => !ended.includes(each) && isAtStake(shown, each),

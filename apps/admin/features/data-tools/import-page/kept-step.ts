@@ -669,7 +669,7 @@ function useRowPick(
       setOwn(undefined);
     },
     drop: (sent: OwnRow) => {
-      setOwn((before) => (before === sent ? undefined : before));
+      setOwn((before) => (before?.act === sent.act ? undefined : before));
     },
   };
 }
@@ -960,12 +960,18 @@ function useColumnDraft(
         ...before,
         columns: new Map(
           [...before.columns].filter(
-            ([column, own]) => finished.columns.get(column)?.own !== own,
+            ([column, own]) =>
+              finished.columns.get(column)?.own.act !== own.act,
           ),
         ),
-        source: before.source === finished.source ? undefined : before.source,
+        source:
+          before.source?.act === finished.source?.act
+            ? undefined
+            : before.source,
         address:
-          before.address === finished.address ? undefined : before.address,
+          before.address?.act === finished.address?.act
+            ? undefined
+            : before.address,
       }));
     },
     takeNewest: () => {
