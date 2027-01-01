@@ -1410,6 +1410,47 @@ test("explains a newer save and offers recovery inside the menu comparison", asy
   expect(screen.getByRole("dialog", { name: "Compare changes" })).toBeTruthy();
 });
 
+test("announces a menu restore refused because editing moved to another tab", async () => {
+  const dialog = await openMenuVersion();
+  network.answers.push(
+    failed(409, {
+      errors: [
+        {
+          message: "Editing moved",
+          data: {
+            ...stale,
+            collection: "navigation",
+            code: "editing_moved",
+            savedAt: OPENED,
+          },
+        },
+      ],
+    }),
+  );
+  await restoreMenu();
+  const warning = dialog.getByRole("alert");
+  expect(warning.textContent).toContain("another tab");
+  expect(warning.textContent).toMatch(/close .*take over editing/i);
+  expect(dialog.queryByText(/another editor/i)).toBeNull();
+  expect(network.saves).toHaveLength(1);
+});
+
+test("explains an existing menu lock in the same person's other tab", async () => {
+  menuAnswers();
+  const history = network.session;
+  network.session = (pathname, headers) =>
+    pathname.endsWith("/payload-locked-documents")
+      ? Response.json({ docs: [{ id: VERSION, anotherTab: true }] })
+      : history(pathname, headers);
+  await openStudioEditor({ collection: "navigation" });
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+  await pass(100);
+  const dialog = screen.getByRole("dialog", { name: "Menu history" });
+  expect(dialog.textContent).toContain("another tab");
+  expect(dialog.textContent).not.toMatch(/another editor/i);
+});
+
 test.each(["another editor", "unsaved changes"])(
   "explains why menu restore waits for %s",
   async (reason) => {

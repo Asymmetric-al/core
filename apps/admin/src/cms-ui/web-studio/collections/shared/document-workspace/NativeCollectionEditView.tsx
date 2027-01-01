@@ -927,6 +927,7 @@ function NoPayloadPublishButton() {
  */
 function NativeDocumentFormBridge({
   lockTarget,
+  readOnly,
   setReadOnly,
   documentTextRef,
   model,
@@ -942,6 +943,7 @@ function NativeDocumentFormBridge({
   studioConfig,
 }: {
   lockTarget: HTMLDivElement | null;
+  readOnly: boolean;
   setReadOnly: (value: boolean) => void;
   documentTextRef: RefObject<DocumentText>;
   model: NativeCollectionEditModel;
@@ -1255,9 +1257,12 @@ function NativeDocumentFormBridge({
               key={documentId}
               id={documentId}
               conflict={loadedSave?.conflict?.code === "stale_document"}
+              otherTab={
+                loadedSave?.conflict?.code === "editing_moved" ||
+                (readOnly && !isLockedByAnother && !loadedSave?.takeoverFailed)
+              }
               locked={
                 isLockedByAnother ||
-                loadedSave?.conflict?.code === "editing_moved" ||
                 formDisabled ||
                 Boolean(loadedSave?.takeoverFailed)
               }
@@ -1672,6 +1677,7 @@ function NativeCollectionEditor({
                   BeforeDocumentControls={
                     <NativeDocumentFormBridge
                       lockTarget={lockTarget}
+                      readOnly={readOnly}
                       setReadOnly={setReadOnly}
                       adviceTarget={adviceTarget}
                       documentTextRef={documentTextRef}

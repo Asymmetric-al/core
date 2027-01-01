@@ -591,14 +591,30 @@ export function PageHistory() {
 type MenuStatus = {
   id: string;
   conflict: boolean;
+  otherTab: boolean;
   locked: boolean;
   modified: boolean;
   saving: boolean;
 };
 
-function menuAdvice({ conflict, locked, saving, modified }: MenuStatus) {
+function menuAdvice({
+  conflict,
+  otherTab,
+  locked,
+  saving,
+  modified,
+}: MenuStatus) {
   if (conflict) {
     return "Compare your changes before reloading.";
+  }
+
+  if (otherTab) {
+    return (
+      <span role="alert">
+        You’re editing this menu in another tab. Close this window and take over
+        editing to restore a version here.
+      </span>
+    );
   }
 
   if (saving) {
@@ -618,7 +634,7 @@ function menuAdvice({ conflict, locked, saving, modified }: MenuStatus) {
 
 export function MenuHistory(status: MenuStatus) {
   const { id, conflict, locked, saving, modified } = status;
-  const disabled = locked || modified || saving || conflict;
+  const disabled = status.otherTab || locked || modified || saving || conflict;
   const [version, setVersion] = useState<string>();
 
   return (
