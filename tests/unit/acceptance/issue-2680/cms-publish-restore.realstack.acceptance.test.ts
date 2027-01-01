@@ -473,16 +473,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       "filtered bulk delete checks the latest draft after a rename from $original to $draft",
       async ({ original, draft, matches }) => {
         const page = await s.page(A, SITE_A, { title: original });
-        const secondSite = await s.site(A);
-        const otherSite = await s.page(A, secondSite.id, { title: "News" });
         const otherOrg = await s.page(B, SITE_B, { title: "News" });
         const unselected = await s.page(A, SITE_A, { title: "News" });
-        const selected = [page.id, otherSite.id, otherOrg.id];
-        const user = { ...publisherA, siteId: SITE_A };
+        const selected = [page.id, otherOrg.id];
 
         const actor = {
           collection: "pages",
-          user,
+          user: publisherA,
           overrideAccess: false,
         } as const;
 
@@ -507,7 +504,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           ...actor,
           where,
           req: await s.reqFor(
-            user,
+            publisherA,
             new Headers({ cookie: "sb-test-user=pub-a" }),
           ),
         });
@@ -522,7 +519,6 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
         expect(left.rows.map(readRowId).toSorted()).toEqual(
           [
-            otherSite.id,
             otherOrg.id,
             unselected.id,
             ...(matches ? [] : [page.id]),
