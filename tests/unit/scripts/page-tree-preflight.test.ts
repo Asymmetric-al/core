@@ -574,3 +574,28 @@ test("lists past releases in other languages only for known websites and stops f
   expect(inspect(true, true).exitCode).toBe(1);
   expect(inspect(false, false).exitCode).toBe(1);
 });
+
+test("prints only local paths in the inventory and its summary lists", () => {
+  const claims = [
+    draft,
+    { ...draft, kind: "menu", path: "//example.org/visit", page: null },
+    { ...draft, kind: "literal", path: "/\\example.org/visit", page: null },
+    { ...draft, kind: "literal", path: "/visit?from=menu#team", page: null },
+  ];
+
+  const report = reconcilePageTree({
+    ...inventory,
+    claims,
+    total: claims.length,
+  });
+
+  expect(report.exitCode).toBe(0);
+  expect(JSON.stringify(report)).not.toContain("example.org");
+  expect(report.unassigned).toEqual([
+    expect.objectContaining({ kind: "menu", path: null }),
+    expect.objectContaining({ kind: "literal", path: null }),
+  ]);
+  expect(report.claims).toContainEqual(
+    expect.objectContaining({ kind: "literal", path: "/visit", page }),
+  );
+});

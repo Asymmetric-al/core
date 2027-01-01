@@ -345,7 +345,8 @@ export function reconcilePageTree(input, extra = []) {
   const counts = new Map();
 
   function record(row, result) {
-    const { tenant, site, locale, kind, source, page, path } = row;
+    const { tenant, site, locale, kind, source, page } = row;
+    const path = sanitizePublicCmsHref(row.path);
 
     claims.push({
       tenant,
