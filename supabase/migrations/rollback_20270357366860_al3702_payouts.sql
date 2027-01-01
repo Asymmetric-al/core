@@ -390,6 +390,19 @@ $new$,
 $old$),
       ('tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid,jsonb,jsonb,jsonb)', 5,
        $new$  IF v_holds = 'payouts' THEN
+    -- No record of the processor comes in between what a payout is shared by and its entry. The
+    -- next payout takes what is recorded after it as told later.
+    PERFORM 1
+       FROM private.settlement_accounts AS a
+      WHERE a.tenant_id = v_ctx.tenant_id
+        AND a.legal_entity_id = v_entity
+        AND EXISTS (
+          SELECT 1 FROM private.processor_payouts AS p
+           WHERE p.settlement_account_id = a.id
+             AND private.accounting_payout_fact_id(a.id, p.payout_id, 'payout_left') = ANY (v_ids))
+      ORDER BY a.id
+        FOR SHARE;
+
     SELECT * INTO v_candidate
       FROM private.accounting_payout_candidate(
         v_ctx.tenant_id, v_entity, v_ctx, NULL, NULL, v_ids, p_payouts ->> 'treatment', v_reason);
