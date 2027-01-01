@@ -1672,6 +1672,10 @@ describe("a members write whose outcome is unknown is never offered again until 
         return await write.answer();
       }
 
+      if (url === withAppBasePath("/api/admin/worker-clearance")) {
+        return Response.json({ error: "Unavailable" }, { status: 503 });
+      }
+
       if (url.startsWith("/api/admin/members/invitations")) {
         reads.invitations += 1;
 
@@ -1825,6 +1829,10 @@ describe("a members write whose outcome is unknown is never offered again until 
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
         if (path === url && init?.method === "POST") {
           return await cutOff();
+        }
+
+        if (path === withAppBasePath("/api/admin/worker-clearance")) {
+          return Response.json({ error: "Unavailable" }, { status: 503 });
         }
 
         const read = path.startsWith("/api/admin/members/invitations")
@@ -3311,7 +3319,7 @@ describe("Security clearance in Members", () => {
 
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
     expect(
-      page.queryByRole("button", { name: "Review security clearance" }),
+      page.queryByRole("heading", { name: "Security clearance" }),
     ).toBeNull();
     expect(
       fetchMock.mock.calls.some(([path]) => path.includes("worker-clearance")),
@@ -3336,10 +3344,10 @@ describe("Security clearance in Members", () => {
     );
 
     const page = show();
-    expect(read).not.toHaveBeenCalled();
-    fireEvent.click(
-      await page.findByRole("button", { name: "Review security clearance" }),
-    );
+    await expect(
+      page.findByText("1 member with clearance through a role"),
+    ).resolves.toBeTruthy();
+    expect(read).toHaveBeenCalledOnce();
     fireEvent.click(
       await page.findByRole("button", { name: "Give clearance to Finance" }),
     );
@@ -3395,9 +3403,6 @@ describe("Security clearance in Members", () => {
     );
 
     const page = show();
-    fireEvent.click(
-      await page.findByRole("button", { name: "Review security clearance" }),
-    );
     fireEvent.click(
       await page.findByRole("button", {
         name: "Remove clearance from Finance",

@@ -5,6 +5,7 @@ import {
   emergencyBodySchema,
   identityAccessAnswerSchema,
   reviewBodySchema,
+  sensitiveReadsAnswerSchema,
   startedEmergencySchema,
   startedRequestSchema,
 } from "@asym/api/admin/worker-clearance/contract";
@@ -16,16 +17,47 @@ import { readRoute, writeRoute } from "../route-answer";
 const base = "/api/admin/worker-clearance";
 const access = `${base}/access`;
 
-export async function readAccess(partyId: string) {
+export async function readAccess(partyId: string | null) {
   return await readRoute(
     () =>
-      ownApiFetch(`${access}?partyId=${encodeURIComponent(partyId)}`, {
-        cache: "no-store",
-      }),
+      ownApiFetch(
+        partyId === null
+          ? access
+          : `${access}?partyId=${encodeURIComponent(partyId)}`,
+        { cache: "no-store" },
+      ),
     identityAccessAnswerSchema,
     {
       refused: "You can’t review this access.",
       unread: "Couldn’t confirm access. Check again before making changes.",
+    },
+  );
+}
+
+export async function readSensitiveReads(
+  grantId: string | null,
+  after: { read_at: string; id: string } | null,
+) {
+  const query = new URLSearchParams({ category: "security" });
+
+  if (grantId !== null) {
+    query.set("grantId", grantId);
+  }
+
+  if (after !== null) {
+    query.set("beforeAt", after.read_at);
+    query.set("beforeId", after.id);
+  }
+
+  return await readRoute(
+    () => ownApiFetch(`${base}/audit?${query}`, { cache: "no-store" }),
+    sensitiveReadsAnswerSchema.refine(
+      ({ reads }) =>
+        grantId === null || reads.every((read) => read.grant_id === grantId),
+    ),
+    {
+      refused: "You can’t see these reads.",
+      unread: "Couldn’t load the reads.",
     },
   );
 }

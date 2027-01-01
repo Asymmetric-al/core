@@ -11,33 +11,21 @@ import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useId, useRef, useState } from "react";
-import { z } from "zod";
+import { useId, useState } from "react";
 
-import {
-  askForAccess,
-  decideAccess,
-  endAccess,
-  openEmergency,
-  readAccess,
-  reviewEmergency,
-} from "./identity-access-api";
+import { ACCESS_SECTIONS, AccessQueueSection } from "./access-queue";
+import type { AccessActions } from "./access-queue";
+import { askForAccess, endAccess, openEmergency } from "./identity-access-api";
+import { useIdentityAccess } from "./use-identity-access";
 import { RevealDialog } from "./worker-dialogs";
 import type { Worker } from "./workers-api";
-import { isUnknownOutcome } from "../route-answer";
-
-type Entry = NonNullable<IdentityAccess["queue"]>["requests"][number];
-
-type Change = (send: () => Promise<void>, notice: string) => void;
-
-type Actions = { pending: boolean; change: Change };
 
 function RequestAccess({
   partyId,
   pending,
   change,
   waiting,
-}: Actions & { partyId: string; waiting: boolean }) {
+}: AccessActions & { partyId: string; waiting: boolean }) {
   const id = useId();
   const [days, setDays] = useState("7");
   const [reason, setReason] = useState("");
@@ -150,118 +138,16 @@ function RequestAccess({
   );
 }
 
-function GrantReview({
-  entry,
-  pending,
-  change,
-  section,
-}: Actions & { entry: Entry; section: "requests" | "reviews" | "live" }) {
-  const [note, setNote] = useState("");
-  const id = useId();
-  const days = entry.requested_days;
-
-  const duration =
-    days === null
-      ? "until revoked"
-      : `for ${days} ${days === 1 ? "day" : "days"}`;
-
-  return (
-    <li className="flex flex-col gap-2 py-3">
-      <p className="font-medium">
-        {entry.person_name ?? "Staff member"} ·{" "}
-        {new Date(entry.requested_at).toLocaleString()}
-      </p>
-      <p className="wrap-anywhere">{entry.reason}</p>
-      {entry.own ? <p>Someone else must review your access.</p> : null}
-      {section === "requests" && !entry.own ? (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            disabled={pending || !entry.person_name}
-            onClick={() =>
-              change(
-                () => decideAccess(entry.id, { allow: true, days }),
-                "Request approved.",
-              )
-            }
-          >
-            Approve {duration}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={() =>
-              change(
-                () => decideAccess(entry.id, { allow: false }),
-                "Request declined.",
-              )
-            }
-          >
-            Decline
-          </Button>
-        </div>
-      ) : null}
-      {section === "live" ? (
-        <>
-          <p>
-            {entry.expires_at
-              ? `Ends ${new Date(entry.expires_at).toLocaleString()}`
-              : "Until revoked"}{" "}
-            · Reads: {entry.reads}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="self-start"
-            disabled={pending}
-            onClick={() => change(() => endAccess(entry.id), "Access ended.")}
-          >
-            End access
-          </Button>
-        </>
-      ) : null}
-      {section === "reviews" && !entry.own ? (
-        <>
-          <p>Reads during emergency access: {entry.reads}</p>
-          <Label htmlFor={id}>Review note</Label>
-          <Textarea
-            id={id}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            disabled={pending}
-            maxLength={IDENTITY_TEXT_LIMIT}
-          />
-          <Button
-            type="button"
-            disabled={pending || !note.trim()}
-            className="self-start"
-            onClick={() =>
-              change(() => reviewEmergency(entry.id, note), "Review recorded.")
-            }
-          >
-            Record review
-          </Button>
-        </>
-      ) : null}
-    </li>
-  );
-}
-
-const titles = {
-  requests: "Access requests",
-  live: "Active grants",
-  reviews: "Emergency reviews",
-} as const;
-
-const sections = ["requests", "live", "reviews"] as const;
-
 function AccessStatus({
   current,
   worker,
   showReveal,
   ...actions
-}: Actions & { current: IdentityAccess; worker: Worker; showReveal: boolean }) {
+}: AccessActions & {
+  current: IdentityAccess;
+  worker: Worker;
+  showReveal: boolean;
+}) {
   const mine = current.own.filter((entry) => entry.party_id === worker.partyId);
   const grant = mine.find((entry) => entry.state === "granted");
   const request = mine.find((entry) => entry.state === "requested");
@@ -283,6 +169,7 @@ function AccessStatus({
       ) : null}
       {!current.clearance && !grant ? (
         <RequestAccess
+          key={request?.id ?? "new"}
           partyId={worker.partyId}
           waiting={Boolean(request)}
           {...actions}
@@ -308,25 +195,19 @@ function AccessStatus({
           </Button>
         ))}
       {queue
-        ? sections.map((key) => {
-            const entries = queue[key].filter(
+        ? ACCESS_SECTIONS.map((section) => {
+            const entries = queue[section].filter(
               (entry) => entry.party_id === worker.partyId,
             );
 
-            return entries.length ? (
-              <section key={key}>
-                <h3 className="font-medium">{titles[key]}</h3>
-                <ul className="divide-y">
-                  {entries.map((entry) => (
-                    <GrantReview
-                      entry={entry}
-                      section={key}
-                      key={entry.id}
-                      {...actions}
-                    />
-                  ))}
-                </ul>
-              </section>
+            return entries.length > 0 ? (
+              <AccessQueueSection
+                key={section}
+                section={section}
+                entries={entries}
+                total={queue.counts[section]}
+                {...actions}
+              />
             ) : null;
           })
         : null}
@@ -342,57 +223,10 @@ export function WorkerIdentityAccess({
   showReveal: boolean;
 }) {
   const id = useId();
-  const [current, setCurrent] = useState<IdentityAccess | null>(null);
-  const [notice, setNotice] = useState("");
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState("");
-  const busy = useRef(false);
 
-  async function read() {
-    setCurrent(null);
-
-    try {
-      setCurrent(await readAccess(worker.partyId));
-    } catch {
-      setFailure("Couldn’t confirm access. Check again before making changes.");
-    }
-  }
-
-  async function run(send?: () => Promise<void>, message = "") {
-    if (busy.current) {
-      return;
-    }
-
-    busy.current = true;
-    setPending(true);
-    setFailure("");
-    setNotice("");
-
-    try {
-      if (send) {
-        await send();
-        setNotice(message);
-      }
-
-      await read();
-    } catch (error) {
-      if (isUnknownOutcome(error)) {
-        setNotice(
-          "Couldn’t confirm the change. Check the current access before trying again.",
-        );
-        await read();
-      } else if (error instanceof z.ZodError) {
-        setFailure(error.issues[0]?.message ?? "Check your entries.");
-      } else {
-        setFailure(
-          error instanceof Error ? error.message : "Couldn’t change access.",
-        );
-      }
-    } finally {
-      setPending(false);
-      busy.current = false;
-    }
-  }
+  const { current, failure, hide, notice, pending, run } = useIdentityAccess(
+    worker.partyId,
+  );
 
   return (
     <section
@@ -436,11 +270,7 @@ export function WorkerIdentityAccess({
             type="button"
             variant="outline"
             disabled={pending}
-            onClick={() => {
-              setCurrent(null);
-              setNotice("");
-              setFailure("");
-            }}
+            onClick={hide}
           >
             Hide access details
           </Button>

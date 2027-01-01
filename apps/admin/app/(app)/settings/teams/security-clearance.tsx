@@ -8,8 +8,9 @@ import {
   IDENTITY_TEXT_LIMIT,
 } from "@asym/api/admin/worker-clearance/contract";
 import type { SecurityClearance } from "@asym/api/admin/worker-clearance/contract";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Dialog,
   DialogContent,
@@ -20,7 +21,7 @@ import {
 } from "@asym/ui/components/shadcn/dialog";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { SubmitEvent } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
@@ -199,32 +200,41 @@ function ChangeClearance({
 }
 
 type Load =
-  | { state: "closed" | "loading" | "failed" }
+  | { state: "loading" | "failed" }
   | { state: "ready"; value: SecurityClearance };
+
+async function loadRoles(): Promise<Load> {
+  try {
+    const value = await readRoute(
+      () => ownApiFetch(path, { cache: "no-store" }),
+      currentRoles,
+      { refused: missing, unread: missing },
+    );
+
+    return { state: "ready", value };
+  } catch {
+    return { state: "failed" };
+  }
+}
 
 export function SecurityClearanceSection() {
   const heading = useId();
-  const [load, setLoad] = useState<Load>({ state: "closed" });
+  const [load, setLoad] = useState<Load>({ state: "loading" });
   const [editing, setEditing] = useState<Role | null>(null);
   const [notice, setNotice] = useState("");
+
+  const read = () => loadRoles().then((answer) => setLoad(answer));
 
   async function reload(message: string) {
     setEditing(null);
     setNotice(message);
     setLoad({ state: "loading" });
-
-    try {
-      const value = await readRoute(
-        () => ownApiFetch(path, { cache: "no-store" }),
-        currentRoles,
-        { refused: missing, unread: missing },
-      );
-
-      setLoad({ state: "ready", value });
-    } catch {
-      setLoad({ state: "failed" });
-    }
+    await read();
   }
+
+  const begin = useEffectEvent(() => runDetached(read()));
+
+  useEffect(() => begin(), []);
 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
@@ -277,18 +287,22 @@ export function SecurityClearanceSection() {
           ))}
         </ul>
       ) : null}
-      {load.state === "loading" ? null : (
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          className="self-start"
           variant="outline"
+          disabled={load.state === "loading"}
           onClick={() => runDetached(reload(""))}
         >
-          {load.state === "closed"
-            ? "Review security clearance"
-            : "Reload security clearance"}
+          Reload security clearance
         </Button>
-      )}
+        <ButtonLink
+          variant="outline"
+          render={<Link href="/settings/security" />}
+        >
+          Open security queue
+        </ButtonLink>
+      </div>
       {editing ? (
         <ChangeClearance
           row={editing}

@@ -2019,6 +2019,8 @@ describe("Access to a worker’s protected identity", () => {
     const request = {
       id: item.id,
       party_id: item.party_id,
+      assignment_id: current.assignmentId,
+      worker_label: current.displayName,
       user_id: item.user_id,
       person_name: item.person_name,
       own,
