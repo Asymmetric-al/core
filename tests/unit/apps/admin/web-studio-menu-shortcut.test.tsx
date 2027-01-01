@@ -218,10 +218,12 @@ const labels = () =>
 const wayBack = () =>
   screen.queryByRole<HTMLAnchorElement>("link", { name: /^Back to/ });
 
-test("reports no match on the page card when the check omits the only typed address", async () => {
+test("shows the label for a typed link with a query on the page card", async () => {
+  const href = `${TYPED}?from=River%20Sparrow`;
+  server.addresses = new Set([href]);
   server.rows = [
     link("a", "Team visit", {
-      href: `${TYPED}?from=River%20Sparrow`,
+      href,
       sitePath: null,
     }),
   ];
@@ -231,12 +233,9 @@ test("reports no match on the page card when the check omits the only typed addr
     name: "Where visitors find this page",
   });
 
-  expect(
-    within(card).getByText("No link to this page was found in a menu."),
-  ).toBeTruthy();
-  expect(card.textContent).not.toMatch(
-    /Not in a menu|withheld|restricted|River|Sparrow|Team visit/i,
-  );
+  expect(within(card).getByText("Team visit")).toBeTruthy();
+  expect(within(card).getByText("Show in the menu")).toBeTruthy();
+  expect(card.textContent).not.toMatch(/River|Sparrow/);
 });
 
 describe("arriving in the menu editor from a page", () => {

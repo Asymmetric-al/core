@@ -1078,7 +1078,7 @@ const SERVES_NO_WORKER_NAME = {
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
   "public.web_studio_links_to_page(uuid,uuid,uuid,text[])":
-    "the editor's own links to one page, screened for withheld names, covered by issue-2680/menu-preview.realstack",
+    "the editor's own links to one page, with matching stored former paths screened for withheld names, covered by issue-2680/menu-preview.realstack",
   "public.web_studio_menu_placements(uuid,uuid,uuid)":
     "the visitor menus that link to the page, with every link to a withheld or unlisted page removed, covered by issue-2680/menu-placements.realstack",
   "public.web_studio_menu_preview(uuid,uuid,jsonb)":

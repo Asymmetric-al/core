@@ -92,6 +92,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $links$
 DECLARE
   menu public.site_releases;
+  live_path text;
   names text[];
 BEGIN
   IF pg_catalog.cardinality(p_hrefs) > 500 OR NOT EXISTS (
@@ -102,12 +103,12 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  IF NOT EXISTS (
-    SELECT FROM public.site_release_heads
-     WHERE tenant_id = p_tenant_id AND site_id = p_site_id AND locale = 'en'
-       AND doc_kind = 'page' AND doc_id = p_page_doc_id
-       AND (status = 'live' OR (status = 'withdrawn' AND withdrawal_cause = 'manual'))
-  ) THEN
+  SELECT CASE WHEN status = 'live' THEN path END INTO live_path
+    FROM public.site_release_heads
+   WHERE tenant_id = p_tenant_id AND site_id = p_site_id AND locale = 'en'
+     AND doc_kind = 'page' AND doc_id = p_page_doc_id
+     AND (status = 'live' OR (status = 'withdrawn' AND withdrawal_cause = 'manual'));
+  IF NOT FOUND THEN
     RETURN '{}';
   END IF;
 
@@ -117,14 +118,31 @@ BEGIN
   names := private.withheld_folded_names_for_parties(p_tenant_id, NULL);
 
   RETURN ARRAY(
-    SELECT link.href
-      FROM pg_catalog.unnest(p_hrefs) AS link(href)
-     WHERE (private.menu_link_page(menu, pg_catalog.jsonb_build_object('href', link.href))).page_id = p_page_doc_id
-       AND (pg_catalog.cardinality(names) = 0 OR NOT EXISTS (
-         SELECT FROM private.screened_address_lines(link.href) AS l(line)
-         CROSS JOIN pg_catalog.unnest(names) AS n(pattern)
-          WHERE pg_catalog.strpos(l.line, n.pattern) > 0
-       ))
+    WITH matched AS MATERIALIZED (
+      SELECT link.href, link.position, former.path
+        FROM pg_catalog.unnest(p_hrefs) WITH ORDINALITY AS link(href, position)
+       CROSS JOIN LATERAL (
+         SELECT candidate AS path
+           FROM private.extract_core_links_from_body(
+                  p_tenant_id, pg_catalog.jsonb_build_object('href', link.href)) AS links
+          CROSS JOIN LATERAL pg_catalog.unnest(links.page_paths) AS candidate
+          ORDER BY pg_catalog.char_length(candidate) DESC LIMIT 1
+       ) AS destination
+       LEFT JOIN LATERAL (
+         SELECT r.path FROM public.site_releases AS r
+          WHERE r.tenant_id = p_tenant_id AND r.site_id = p_site_id AND r.locale = 'en'
+            AND r.doc_kind = 'page' AND r.doc_id = p_page_doc_id
+            AND r.path = destination.path AND r.path IS DISTINCT FROM live_path
+          LIMIT 1
+       ) AS former ON true
+       WHERE (private.menu_link_page(menu, pg_catalog.jsonb_build_object('href', link.href))).page_id = p_page_doc_id
+    )
+    SELECT m.href FROM matched AS m
+     WHERE m.path IS NULL OR pg_catalog.cardinality(names) = 0 OR NOT EXISTS (
+       SELECT FROM private.screened_address_lines(m.path) AS l(line)
+        WHERE EXISTS (SELECT FROM pg_catalog.unnest(names) AS n(pattern) WHERE pg_catalog.strpos(l.line, n.pattern) > 0)
+     )
+     ORDER BY m.position
   );
 END;
 $links$;

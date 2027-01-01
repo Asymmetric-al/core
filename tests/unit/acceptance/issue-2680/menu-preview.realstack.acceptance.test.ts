@@ -781,7 +781,7 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
     }
   });
 
-  it("leaves out only the typed address that contains a withheld name", async () => {
+  it("returns each typed link to the live address with its query intact", async () => {
     const address = addressOf("/about/team?from=River%20Sparrow");
     const hrefs = ["/about/team", address];
 
@@ -794,12 +794,37 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
     await setWorker("do_not_publish = true");
     await expect(draftLinks(team, hrefs)).resolves.toMatchObject({
       code: null,
-      rows: [{ answer: ["/about/team"] }],
+      rows: [{ answer: hrefs }],
     });
     await expect(draftLinks(team, [address])).resolves.toMatchObject({
       code: null,
-      rows: [{ answer: [] }],
+      rows: [{ answer: [address] }],
     });
+  });
+
+  it("screens the stored former path and keeps the current address", async () => {
+    await setWorker(`display_name = 'River Sparrow', ${release}`);
+    const path = "/river-sparrow";
+    const pageId = await showPage(path);
+    const hrefs = [path, addressOf(`${path}?from=menu`), "/people"];
+
+    await showPage("/people", { pageId });
+    await expect(draftLinks(pageId, hrefs)).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: hrefs }],
+    });
+
+    await setWorker("do_not_publish = true");
+    await expect(draftLinks(pageId, hrefs)).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: ["/people"] }],
+    });
+    await expect(draftLinks(pageId, [path, "/nowhere"])).resolves.toMatchObject(
+      {
+        code: null,
+        rows: [{ answer: [] }],
+      },
+    );
   });
 
   it("finds the page behind each typed address of a draft by the same rule as the public menu", async () => {
