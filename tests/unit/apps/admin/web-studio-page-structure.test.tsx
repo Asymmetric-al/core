@@ -1412,6 +1412,30 @@ describe("PageStructureWorkspace", () => {
     },
   );
 
+  it("cancels the frame from Dismiss before a replacement workspace mounts", async () => {
+    const pending = await renderWithPageReload();
+    await moveTeam();
+    await pending.finish();
+    const frames = controlFrames();
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    dismiss.focus();
+    frames.hold(true);
+    fireEvent.click(dismiss);
+    cleanup();
+    render(
+      <PageStructureList
+        pages={PAGES}
+        positions={new Map()}
+        onMovePage={vi.fn<() => void>()}
+        onReorder={vi.fn<() => void>()}
+      />,
+    );
+    frames.hold(false);
+    frames.draw();
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("retires a refusal when the same website is read again without a new change", async () => {
     const pending = await refuseReorder();
     await pending.finish();

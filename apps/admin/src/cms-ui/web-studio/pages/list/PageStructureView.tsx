@@ -1129,7 +1129,7 @@ export function PageStructureWorkspace() {
   useLayoutEffect(() => {
     const lost = place.current;
 
-    if (!lost || !focusIsLost()) {
+    if (!lost) {
       return () => undefined;
     }
 
