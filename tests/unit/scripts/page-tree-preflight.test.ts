@@ -113,6 +113,7 @@ test("does not map a menu with a conflicting released address, a foreign target 
     { ...draft, kind: "menu", source: "link", path: "/somewhere-else" },
     { ...draft, kind: "menu", source: "foreign", site: other, path: null },
     { ...draft, source: rival, page: rival, path: "/login" },
+    { ...draft, kind: "menu", page: rival, source: "reserved", path: null },
   ];
 
   const report = reconcilePageTree({
@@ -124,7 +125,13 @@ test("does not map a menu with a conflicting released address, a foreign target 
 
   expect(report.exitCode).toBe(0);
   expect(report.blocking).toHaveLength(0);
-  expect(report.unassigned).toHaveLength(3);
+  expect(report.unassigned).toHaveLength(4);
+  expect(report.unassigned).toContainEqual(
+    expect.objectContaining({
+      source: "reserved",
+      reason: "not matched to one page on this list",
+    }),
+  );
 });
 
 test.each([
@@ -315,7 +322,7 @@ test("lists unresolved links without stopping for their destination, source or s
 
   for (const row of report.unassigned) {
     expect(row).toMatchObject({
-      reason: "no page on this list has this address",
+      reason: "not matched to one page on this list",
     });
   }
 });
@@ -360,7 +367,7 @@ test.each([false, true])(
     expect(report.unassigned).toContainEqual(
       expect.objectContaining({
         source: "link",
-        reason: "no page on this list has this address",
+        reason: "not matched to one page on this list",
       }),
     );
   },
@@ -425,7 +432,7 @@ test("lists a home fragment without a home page and maps it once the home page e
   expect(report.unassigned).toEqual([
     expect.objectContaining({
       source: "starter",
-      reason: "no page on this list has this address",
+      reason: "not matched to one page on this list",
     }),
   ]);
 

@@ -270,7 +270,7 @@ function legacyDisposition(row, sites, targets) {
 }
 
 function linkDisposition(row, pages, targets) {
-  const missing = unassigned("no page on this list has this address");
+  const missing = unassigned("not matched to one page on this list");
 
   if (!row.known || row.issue) {
     return missing;

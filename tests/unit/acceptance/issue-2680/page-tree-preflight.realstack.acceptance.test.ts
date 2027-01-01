@@ -415,7 +415,7 @@ test.skipIf(!ADMIN_URL)(
           kind: "literal",
           path: "/gone",
           disposition: "unassigned",
-          reason: "no page on this list has this address",
+          reason: "not matched to one page on this list",
         }),
       );
       expect(report.blocking).not.toContainEqual(
@@ -464,6 +464,7 @@ test.skipIf(!ADMIN_URL)(
           kind: "literal",
           path: "/common",
           disposition: "unassigned",
+          reason: "not matched to one page on this list",
         }),
       );
       expect(claims).toContainEqual(
