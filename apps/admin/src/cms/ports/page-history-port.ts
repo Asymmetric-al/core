@@ -167,6 +167,12 @@ export type HistorySelection = {
   before?: [string, string] | undefined;
 };
 
+function historyLimit(version?: string) {
+  const size = z.int().positive().parse(SERVICE_LIMITS.historyPageSize);
+
+  return version ? 1 : size;
+}
+
 const historyRows = z.array(
   z.object({
     updated_at: z.date(),
@@ -239,7 +245,7 @@ export async function pageHistoryRows(
       selection?.version ?? null,
       selection?.before?.[0] ?? null,
       selection?.before?.[1] ?? null,
-      selection ? SERVICE_LIMITS.historyPageSize : null,
+      historyLimit(selection?.version),
     ],
   );
 
@@ -312,7 +318,6 @@ export async function menuHistoryRows(
   selection: HistorySelection = {},
 ) {
   const { version, before } = selection;
-  const limit = z.int().positive().parse(SERVICE_LIMITS.historyPageSize);
 
   const { rows } = await pool.query(
     `with times as materialized (
@@ -356,7 +361,7 @@ export async function menuHistoryRows(
       version ?? null,
       before?.[0] ?? null,
       before?.[1] ?? null,
-      version ? 1 : limit,
+      historyLimit(version),
     ],
   );
 

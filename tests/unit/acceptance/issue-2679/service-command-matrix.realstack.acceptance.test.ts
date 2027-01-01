@@ -737,9 +737,24 @@ async function history() {
   await expect(s.service.pageNeedsPruning(s.payload, scope)).resolves.toBe(
     true,
   );
-  await expect(
-    s.service.readPageHistory(s.payload, scope),
-  ).resolves.toHaveLength(351);
+  expect(before).toHaveLength(351);
+  const first = await s.service.readPageHistory(s.payload, scope);
+  expect(first).toHaveLength(20);
+  const end = first?.at(-1);
+
+  if (!end) {
+    throw new Error("Expected the first window of page history");
+  }
+
+  const next = await s.service.readPageHistory(s.payload, scope, undefined, {
+    before: [end.updated_at.toISOString(), end.id],
+  });
+
+  expect(next).toHaveLength(20);
+  expect(next?.[0]?.id).toBe(end.previous);
+  expect(
+    new Set([...(first ?? []), ...(next ?? [])].map((row) => row.id)).size,
+  ).toBe(40);
   await prune(other);
 
   const denied = await s.restAs(

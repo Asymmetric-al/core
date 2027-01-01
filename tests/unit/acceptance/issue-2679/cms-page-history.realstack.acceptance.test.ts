@@ -1,6 +1,6 @@
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import { isString } from "../../../../apps/admin/lib/value-guards";
 import { handleFormStateLocking } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
 import { withOrganizationLocks } from "../../../../apps/admin/src/cms/document-locks";
@@ -938,6 +938,41 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         by: null,
       }),
     );
+  });
+
+  it("checks publication times against the profile before serializing them", async () => {
+    const { readPageHistory } = await loadWithLimits(
+      [
+        ["history.pageRows", 2],
+        ["history.protectedVersions", 2],
+      ],
+      () => import("../../../../apps/admin/src/cms/ports/service-port"),
+    );
+
+    const { id } = await s.page(tenant, site);
+    const scope = { pageId: id, tenantId: tenant, siteId: site };
+
+    await s.admin.query(
+      `insert into cms._pages_v (parent_id, version_tenant, version_site_id, version_title, updated_at)
+       select $1, $2, $3, 'Save ' || i, now() - i * interval '1 minute' from generate_series(1,3) i`,
+      [id, tenant, site],
+    );
+
+    const times = new Map([
+      [randomUUID(), Date.now()],
+      [randomUUID(), Date.now()],
+    ]);
+
+    await expect(
+      readPageHistory(s.payload, scope, times, {}),
+    ).resolves.toHaveLength(2);
+
+    times.set(randomUUID(), Date.now());
+    const iterate = vi.spyOn(times, Symbol.iterator);
+    await expect(
+      readPageHistory(s.payload, scope, times),
+    ).rejects.toMatchObject({ name: "ZodError" });
+    expect(iterate).not.toHaveBeenCalled();
   });
 
   it("uses the profile for both cleanup decisions, the checkpoint age and each deletion batch", async () => {

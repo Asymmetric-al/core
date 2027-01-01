@@ -1907,6 +1907,7 @@ export async function readPageHistory(
   publishedThrough?: ReadonlyMap<string, number>,
   selection?: HistorySelection,
 ) {
+  protectionCount.parse(publishedThrough?.size ?? 0);
   const pool = readPayloadPgPool(payload);
 
   return pool

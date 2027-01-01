@@ -569,7 +569,7 @@ export const SERVICE_COMMANDS = {
     collection: "pages, page_checkpoints",
     scope: "Organization and Site of a page the editor can read",
     effect: "read",
-    input: `One page ID, published times and an optional selection of one version or up to ${SERVICE_LIMITS.historyPageSize} entries before a version.`,
+    input: `One page ID, up to ${SERVICE_LIMITS.protectedVersions} publication times and either one version ID or up to ${SERVICE_LIMITS.historyPageSize} entries, optionally before a saved time and version ID.`,
     expectedState: "The editor can read the page on this website.",
     repeat: "Read only",
     retry: retryRead,
