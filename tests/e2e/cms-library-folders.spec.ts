@@ -345,6 +345,29 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(tick(page, title)).toBeVisible();
   });
 
+  test("names the folder in the preview when the list still has the old name", async ({
+    page,
+    library,
+  }) => {
+    const folder = await library.addFolder(`Spring ${library.tag}`);
+    const updated = `Winter ${library.tag}`;
+    await library.open();
+    const actions = actionsFor(folderColumn(page), folder.name);
+    await expect(actions).toBeVisible();
+    await library.renameAsColleague(folder, updated);
+    await chooseFromMenu(page, actions, "Remove folder");
+
+    const dialog = page.getByRole("alertdialog", {
+      name: `Remove “${updated}”?`,
+    });
+
+    await expect(dialog.getByRole("status")).toContainText(
+      `“${folder.name}” is now called “${updated}”.`,
+    );
+    await dialog.getByRole("button", { name: "Remove folder" }).press("Enter");
+    await expect(resultLine(page)).toHaveText(`Removed folder “${updated}”.`);
+  });
+
   test("asks again before moving items to a renamed parent", async ({
     page,
     library,

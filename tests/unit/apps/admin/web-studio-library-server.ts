@@ -440,6 +440,7 @@ export function createLibraryServer(start: {
     requests,
     sites: start.sites,
     commands,
+    generation: () => generation,
     respond,
   };
 }

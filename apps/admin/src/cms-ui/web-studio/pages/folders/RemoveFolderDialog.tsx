@@ -27,7 +27,6 @@ import type { RemovePreviewResponse } from "./folder-api";
 import { FolderCommandMessages } from "./folder-dialog-parts";
 import type { FolderDialogProps } from "./folder-dialog-parts";
 import { useFolderCommand } from "./use-folder-command";
-import { useFolderNow } from "./use-folder-now";
 
 function useRemovalPreview(siteId: string, folderId: string) {
   const {
@@ -96,19 +95,39 @@ export function RemoveFolderDialog({
   onRemoved: (folder: { name: string; aboveId: string | null }) => void;
 }) {
   const command = useFolderCommand(library.refresh);
-  const folder = useFolderNow(library, folderId);
+  const [opened] = useState(() => library.tree.byId.get(folderId));
   const { plan, ...preview } = useRemovalPreview(siteId, folderId);
   const [hasChanged, setHasChanged] = useState(false);
-  const isGone = folder.now === undefined && !command.failure?.retryable;
-  const isBlocked = isGone || plan?.canRemove === false;
 
-  const changes =
-    hasChanged && !isGone
-      ? [FOLDERS_CHANGED, ...folder.changes]
-      : folder.changes;
+  const isGone =
+    preview.failure?.status === 404 ||
+    (!library.tree.byId.has(folderId) && !command.failure?.retryable);
+
+  const isBlocked = isGone || plan?.canRemove === false;
+  const changes: string[] = [];
+
+  if (isGone) {
+    changes.push("This folder is no longer there.");
+  } else {
+    if (hasChanged) {
+      changes.push(FOLDERS_CHANGED);
+    }
+
+    if (plan && opened && plan.folder.name !== opened.name) {
+      changes.push(`“${opened.name}” is now called “${plan.folder.name}”.`);
+    }
+
+    if (plan && opened && plan.folder.parentId !== opened.parentId) {
+      changes.push(
+        plan.destination.name
+          ? `This folder is now inside “${plan.destination.name}”.`
+          : "This folder is now at the top level.",
+      );
+    }
+  }
 
   async function remove() {
-    if (!plan) {
+    if (!plan || isBlocked || command.isSending) {
       return;
     }
 
@@ -146,7 +165,11 @@ export function RemoveFolderDialog({
       <AlertDialogContent scrollable finalFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            <span className="wrap-anywhere">Remove “{folder.name}”?</span>
+            <span className="wrap-anywhere">
+              {plan && !isGone
+                ? `Remove “${plan.folder.name}”?`
+                : "Remove folder?"}
+            </span>
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview.isLoading ? "Checking what is inside this folder…" : null}
