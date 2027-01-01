@@ -26,6 +26,7 @@ import {
 import { isTextUnsent } from "./web-studio-open-text";
 import {
   settlesRepeatedSave,
+  dismissRestoreRefusal,
   ENDED_SCOPE,
   fieldRefusalSchema,
   holdSave,
@@ -509,7 +510,16 @@ export function sendDocumentSave(
         refuseLoadedSave(key, stale);
       }
 
-      settle(result);
+      if (
+        command.menuRestore &&
+        read &&
+        [400, 404, 423].includes(read.response.status) &&
+        !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
+      ) {
+        dismissRestoreRefusal(key, attempt);
+      } else {
+        settle(result);
+      }
 
       if (!read) {
         return failedAnswer(

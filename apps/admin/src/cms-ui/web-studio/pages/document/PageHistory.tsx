@@ -111,17 +111,55 @@ const refusal = z.object({
   errors: z.array(
     z.object({
       data: z
-        .object({ errors: z.array(z.object({ message: z.string() })) })
+        .object({
+          errors: z.array(
+            z.object({ message: z.string(), path: z.string().optional() }),
+          ),
+        })
         .nullish(),
     }),
   ),
 });
 
+const linkLabel = z.object({ label: z.string().trim().min(1).optional() });
+
+const menuLinks = z.object({
+  items: z.array(linkLabel.extend({ links: z.array(linkLabel).nullish() })),
+});
+
+type Selection = NonNullable<z.infer<typeof historyAnswer>["selected"]>;
+
+function menuLinkProblem(
+  selected: Selection,
+  path: string | undefined,
+  message: string | undefined,
+) {
+  const match = /^items\.(\d+)(?:\.links\.(\d+))?(?:\.|$)/.exec(path ?? "");
+
+  if (!match) {
+    return (
+      message ?? "This version contains a link that can no longer be restored."
+    );
+  }
+
+  const index = Number(match[1]);
+  const child = match[2] === undefined ? null : Number(match[2]);
+  const item = menuLinks.safeParse(selected).data?.items[index];
+  const link = child === null ? item : item?.links?.[child];
+
+  const position =
+    child === null ? String(index + 1) : `${index + 1}.${child + 1}`;
+
+  const name = link?.label ? ` “${link.label}”` : "";
+
+  return `Link ${position}${name} prevents this restore. ${message ?? "Its destination is no longer available."}`;
+}
+
 async function restoreProblem(
   response: Response,
   menu: boolean,
-  unconfirmed: boolean,
-  busy: boolean,
+  selected: Selection,
+  { busy, unconfirmed }: { busy: boolean; unconfirmed: boolean },
 ) {
   const message = saveAdvice({
     action: "restore",
@@ -136,7 +174,12 @@ async function restoreProblem(
 
   if (response.status === 400) {
     const result = refusal.safeParse((await readJsonBody(response)).body);
-    const field = result.data?.errors[0]?.data?.errors[0]?.message;
+    const issue = result.data?.errors[0]?.data?.errors[0];
+    const field = issue?.message;
+
+    if (menu) {
+      return menuLinkProblem(selected, issue?.path, field);
+    }
 
     return field === MISSING_FORM
       ? field
@@ -169,6 +212,7 @@ function focusReload(button: HTMLButtonElement | null) {
 }
 
 function RestoreDraft({
+  selected,
   id,
   version,
   savedAt,
@@ -176,6 +220,7 @@ function RestoreDraft({
   disabled,
 }: {
   menu: boolean;
+  selected: Selection;
   disabled: boolean;
   id: string;
   version: string;
@@ -230,12 +275,10 @@ function RestoreDraft({
             !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave))
         ) {
           setError(
-            await restoreProblem(
-              response,
-              menu,
-              Boolean(result?.hasUnconfirmedSave),
-              result?.outcome.kind === "retrying",
-            ),
+            await restoreProblem(response, menu, selected, {
+              busy: result?.outcome.kind === "retrying",
+              unconfirmed: Boolean(result?.hasUnconfirmedSave),
+            }),
           );
         }
 
@@ -424,6 +467,7 @@ function History({
         </div>
         {chosen.current ? null : (
           <RestoreDraft
+            selected={selected}
             menu={menu}
             disabled={disabled}
             key={version}

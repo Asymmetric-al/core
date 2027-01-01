@@ -466,6 +466,23 @@ export function settleSave(
   );
 }
 
+export function dismissRestoreRefusal(key: string, attempt: number) {
+  const current = statuses.get(key);
+
+  if (!current) {
+    return;
+  }
+
+  const inFlight = new Map(current.inFlight);
+  inFlight.delete(attempt);
+
+  const prior = current.hasUnconfirmedSave
+    ? { ...NEVER_SAVED, attempt: current.attempt, decidedBy: attempt }
+    : current;
+
+  publish(key, { ...prior, inFlight });
+}
+
 export function settleEarlierSave(key: string): void {
   const current = statuses.get(key);
 

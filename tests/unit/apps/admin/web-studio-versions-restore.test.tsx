@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { comparePages } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/page-comparison";
+import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 import { PageHistory } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PageHistory";
 import {
   loadedSaveKey,
@@ -1027,6 +1028,41 @@ test("resolves an unconfirmed menu restore before accepting more edits", async (
   expect(field("label").value).toBe("An unsent menu");
   expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
 });
+
+test.each([
+  [400, "Link 1.1 “About”"],
+  [404, "version is no longer available"],
+  [423, "Someone else is editing this menu"],
+] as const)(
+  "explains restore refusal %i without changing the open menu status",
+  async (status, reason) => {
+    const dialog = await openMenuVersion();
+    const key = loadedSaveKey("navigation", DOC);
+    const before = readSaveStatus(key)?.outcome;
+    network.answers.push(
+      failed(status, {
+        errors: [
+          {
+            message: "Invalid",
+            data: {
+              errors: [
+                {
+                  path: "items.0.links.0.page",
+                  message: "Choose an available page.",
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    await restoreMenu();
+    const alert = dialog.getByRole("alert");
+    expect(alert.textContent).toContain(reason);
+    expect(readSaveStatus(key)?.outcome).toEqual(before);
+    expect(readSaveStatus(key)?.inFlight.size).toBe(0);
+  },
+);
 
 test("opens menu history, compares ordered links and restores through one checked save", async () => {
   menuAnswers();
