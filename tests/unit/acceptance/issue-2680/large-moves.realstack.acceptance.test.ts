@@ -759,7 +759,9 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await db.query(claimSql({ host, site: f.site, tenant: f.tenant }));
       const root = await publishPage(db, f, "about");
       await seedChildren(db, f, 2000);
+      const reviewStart = performance.now();
       const review = await reviewBranch(db, f, root, "/work");
+      const reviewMs = Math.round(performance.now() - reviewStart);
       expect(review).toMatchObject({
         count: 1001,
         matches: 1001,
@@ -768,9 +770,29 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
         prepared: 0,
       });
       const { digest } = progress.parse(review);
-      let prepared = await step(writer, f, root, digest, 0, "page", 100);
-      expect(prepared).toBeGreaterThan(0);
-      expect(prepared).toBeLessThan(2000);
+      const batches: number[] = [];
+      const startingPeakKiB = process.resourceUsage().maxRSS;
+
+      const prepare = async (client: Client, from: number) => {
+        const start = performance.now();
+
+        const next = await step(
+          client,
+          f,
+          root,
+          digest,
+          from,
+          from === 0 ? "page" : "",
+          from === 0 ? 100 : 0,
+        );
+
+        batches.push(Math.round(performance.now() - start));
+        expect(next - from).toBe(250);
+
+        return next;
+      };
+
+      let prepared = await prepare(writer, 0);
       await expect(step(db, f, root, digest, 0, "page", 100)).resolves.toBe(
         prepared,
       );
@@ -783,10 +805,10 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       });
 
       while (prepared < 2000) {
-        const next = await step(db, f, root, digest, prepared);
-        expect(next).toBeGreaterThan(prepared);
-        prepared = next;
+        prepared = await prepare(db, prepared);
       }
+
+      expect(batches).toHaveLength(8);
 
       const original = await db.query(
         "select release_id from public.site_release_heads where site_id=$1 and doc_id=$2",
@@ -806,7 +828,9 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
         confirmation: { key: randomUUID(), release },
       };
 
+      const requestStart = performance.now();
       const intentId = await requestIntent(writer, f, request);
+      const requestMs = Math.round(performance.now() - requestStart);
 
       const move = {
         ...request,
@@ -833,6 +857,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
 
       await expect(read()).resolves.toBe(0);
       await beginAsService(writer);
+      const activationStart = performance.now();
       const publishing = fulfilQuery(writer, move);
       const completion = new AbortController();
 
@@ -846,8 +871,20 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
 
       try {
         await publishing;
+        const fulfilMs = Math.round(performance.now() - activationStart);
         await expect(read()).resolves.toBe(0);
+        const commitStart = performance.now();
         await writer.query("commit");
+        console.info("Branch move", {
+          batches,
+          startingPeakKiB,
+          reviewMs,
+          requestMs,
+          activationMs: Math.round(performance.now() - activationStart),
+          fulfilMs,
+          commitMs: Math.round(performance.now() - commitStart),
+          nodePeakKiB: process.resourceUsage().maxRSS,
+        });
       } finally {
         completion.abort();
         await visiting;
