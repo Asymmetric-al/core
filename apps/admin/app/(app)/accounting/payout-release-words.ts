@@ -1,0 +1,434 @@
+import type {
+  BalanceRule,
+  LatePayout,
+  MovementWait,
+  PayoutReview,
+  PayoutWait,
+  ReviewedPayout,
+} from "@asym/api/admin/accounting/payout-releases-answer";
+import type {
+  PayoutEvent,
+  PayoutTotals,
+} from "@asym/api/admin/accounting/processor-payouts";
+import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
+
+import { inDollars } from "./amounts";
+import {
+  DATE_TO_COME,
+  NEEDS_SUPPORT,
+  NOT_RECORDED_YET,
+  READS_AGAIN,
+  lateMonthWords,
+} from "./evidence-words";
+import { REASONS } from "./settlements/payout-words";
+
+import type { EvidenceNames } from "./evidence-words";
+import type { ListedGift } from "./release-lines";
+import type { LeftOutWords } from "./release-words";
+
+export const PAYOUTS: EvidenceNames = { one: "payout", many: "payouts" };
+
+export const DESTINATIONS_TITLE = "Where your payouts go";
+
+export const bankName = ({
+  label,
+  last4,
+}: {
+  label: string;
+  last4: string | null;
+}) => (last4 === null ? label : `${label} (ends in ${last4})`);
+
+const SENT: Record<PayoutEvent, string> = {
+  payout_left: "Payout left your payment processor",
+  payout_arrived: "Payout arrived at your bank",
+  payout_returned: "Payout came back to your payment processor",
+};
+
+const TAKEN: Record<PayoutEvent, string> = {
+  payout_left: "Your payment processor started to take money from your bank",
+  payout_arrived: "Your bank paid your payment processor",
+  payout_returned: "Your bank didn’t pay your payment processor",
+};
+
+export const payoutName = ({
+  event,
+  amount,
+}: {
+  event: PayoutEvent;
+  amount: number;
+}) => (amount < 0 ? TAKEN : SENT)[event];
+
+export const payoutsCounted = (count: number) =>
+  count === 1 ? "1 payout" : `${count.toLocaleString("en-US")} payouts`;
+
+export const stepsCounted = (count: number) =>
+  count === 1
+    ? "1 payout step"
+    : `${count.toLocaleString("en-US")} payout steps`;
+
+export const payoutTotalsInWords = ({
+  left,
+  arrived,
+  returned,
+}: PayoutTotals) =>
+  [
+    { tally: left, does: "left your payment processor" },
+    { tally: arrived, does: "arrived at your bank" },
+    { tally: returned, does: "came back" },
+  ]
+    .flatMap(({ tally: { payouts, amount }, does }) =>
+      payouts === 0
+        ? []
+        : [`${payoutsCounted(payouts)} ${does}, ${inDollars(amount)}`],
+    )
+    .join("; ");
+
+type Moved = Pick<ReviewedPayout, "event" | "amount">;
+
+export function payoutsInWords(steps: readonly Moved[]) {
+  const tallyOf = (asked: PayoutEvent) => {
+    const some = steps.filter(({ event }) => event === asked);
+
+    return {
+      payouts: some.length,
+      amount: some.reduce((sum, { amount }) => sum + amount, 0),
+    };
+  };
+
+  return payoutTotalsInWords({
+    left: tallyOf("payout_left"),
+    arrived: tallyOf("payout_arrived"),
+    returned: tallyOf("payout_returned"),
+  });
+}
+
+const WAITS: Record<
+  Exclude<PayoutWait, "bank_balance_reconciled">,
+  LeftOutWords
+> = {
+  original_not_released: {
+    title: "The payout it takes back isn’t released yet",
+    who: "Release that payout first.",
+  },
+  payout_gone: {
+    title: "The payment processor no longer knows this payout",
+    who: "Contact support if your bank received it.",
+  },
+  payout_not_read: {
+    title: "Asym hasn’t read what is in this payout yet",
+    who: READS_AGAIN,
+  },
+  payout_waiting: {
+    title: "The payment processor hasn’t finished its list for this payout",
+    who: "Asym reads it when it’s ready.",
+  },
+  payout_differs: {
+    title: "Its transactions don’t add up to the payout",
+    who: READS_AGAIN,
+  },
+  payout_unknown_kind: {
+    title: "It holds a kind of transaction Asym doesn’t know yet",
+    who: NEEDS_SUPPORT,
+  },
+  movements_waiting: {
+    title: "Not everything in this payout is in your books yet",
+    who: "It comes in once all of these are settled.",
+  },
+  balance_not_read: {
+    title:
+      "Asym hasn’t read your payment processor’s transactions up to this payout yet",
+    who: READS_AGAIN,
+  },
+  balance_differs: {
+    title:
+      "This payout isn’t what your books say your payment processor held for you",
+    who: "First release every fee, refund and dispute that still waits. Asym never fills in a difference, so contact support if it stays.",
+  },
+  opening_holds_less: {
+    title:
+      "It holds money from before your books opened, and your opening balances hold less than that",
+    who: "Asym never fills in a difference. Contact support.",
+  },
+  payout_crosses_the_opening: {
+    title:
+      "It had arrived at your bank before your books opened, and came back after that",
+    who: NOT_RECORDED_YET,
+  },
+  payout_not_left: {
+    title: "The step before it isn’t released yet",
+    who: "First release that this payout left your payment processor.",
+  },
+  destination_missing: {
+    title: "The payment processor doesn’t say which bank account it went to",
+    who: READS_AGAIN,
+  },
+  destination_not_linked: {
+    title: "Nobody has said which bank account it went to",
+    who: `Your team chooses it under “${DESTINATIONS_TITLE}”.`,
+  },
+  bank_not_in_books: {
+    title: "Its bank account has no account in your books",
+    who: "Your team chooses one under “Bank reconciliation”.",
+  },
+  bank_account_retired: {
+    title: "The account of its bank account is retired",
+    who: "Your team chooses another one under “Bank reconciliation”.",
+  },
+  bank_money_moved: {
+    title:
+      "The account it had arrived in is retired and no longer holds this money",
+    who: "Your team reverses the entry that moved the money out of it, under “Entries”.",
+  },
+  return_not_read: {
+    title: "Asym hasn’t read yet how the money came back",
+    who: READS_AGAIN,
+  },
+  amount_differs: {
+    title: "What your books hold for it isn’t the payout’s amount",
+    who: "Asym never fills in a difference. Contact support.",
+  },
+  too_many_funds: {
+    title: "It holds money of more than 500 funds",
+    who: "Asym can’t record it yet. Contact support.",
+  },
+};
+
+export const LATE_PAYOUT_WORDS: Record<LatePayout, LeftOutWords> = {
+  ...lateMonthWords(PAYOUTS),
+  payout_date_not_usable: DATE_TO_COME,
+};
+
+const isWait = (
+  reason: ReviewedPayout["reason"],
+): reason is keyof typeof WAITS =>
+  reason !== null && Object.hasOwn(WAITS, reason);
+
+const SHARED: Record<BalanceRule, (held: string) => string> = {
+  shared: (held) =>
+    `Your payment processor doesn’t say which gifts are in this payout. It held ${held} for you in your books then, so each fund that had money there gives its part of it.`,
+  swept: () =>
+    "This payout takes everything your payment processor held for you in your books then, so each fund gives exactly what it had there.",
+};
+
+export const sharedInWords = ({
+  byBalance,
+}: Pick<ReviewedPayout, "byBalance">) =>
+  byBalance?.rule
+    ? SHARED[byBalance.rule](inDollars(byBalance.held ?? 0))
+    : null;
+
+const ofABalance = (reason: PayoutWait, held: number | null) => {
+  if (reason === "movements_waiting") {
+    return {
+      title:
+        "Not everything your payment processor held for you when this payout left is in your books yet",
+      who: WAITS.movements_waiting.who,
+    };
+  }
+
+  return reason === "balance_differs" && held !== null
+    ? {
+        title: `${WAITS.balance_differs.title}: ${inDollars(held)} then`,
+        who: WAITS.balance_differs.who,
+      }
+    : null;
+};
+
+export function waitInWords(
+  {
+    reason,
+    byBalance,
+    reconciledUntil,
+  }: Pick<ReviewedPayout, "reason" | "byBalance" | "reconciledUntil">,
+  dayName: (day: string) => string,
+): LeftOutWords | null {
+  if (reason === "bank_balance_reconciled") {
+    return {
+      title: reconciledUntil
+        ? `Its bank account is already reconciled to ${dayName(reconciledUntil)}`
+        : "Its bank account is already reconciled for that day",
+      who: "Your team reopens that reconciliation first, under “Bank reconciliation”.",
+    };
+  }
+
+  if (!isWait(reason)) {
+    return null;
+  }
+
+  return (
+    (byBalance ? ofABalance(reason, byBalance.held) : null) ?? WAITS[reason]
+  );
+}
+
+export const waitsByItself = ({ reason }: Pick<ReviewedPayout, "reason">) =>
+  reason === "bank_balance_reconciled" || isWait(reason);
+
+const NOT_IN_YET = (one: string, many: string, under: string) => ({
+  title: (count: number) =>
+    `${count === 1 ? `1 ${one} isn’t` : `${count.toLocaleString("en-US")} ${many} aren’t`} released yet`,
+  who: `Your team releases ${under}.`,
+});
+
+const asOnThePayout = (reason: keyof typeof REASONS) => ({
+  title: (count: number) =>
+    `${count === 1 ? "1 transaction" : `${count.toLocaleString("en-US")} transactions`}: ${REASONS[reason].title.toLowerCase()}`,
+  who: REASONS[reason].says,
+});
+
+const some = (says: (what: string) => string) => (count: number) =>
+  says(
+    count === 1
+      ? "1 transaction is"
+      : `${count.toLocaleString("en-US")} transactions are`,
+  );
+
+const MOVEMENTS: Record<
+  MovementWait,
+  { title: (count: number) => string; who: string }
+> = {
+  gift_not_released: NOT_IN_YET("gift", "gifts", "gifts under “Releases”"),
+  refund_not_released: NOT_IN_YET(
+    "refund",
+    "refunds",
+    "refunds under “Refunds and disputes”",
+  ),
+  dispute_not_released: NOT_IN_YET(
+    "step of a dispute",
+    "steps of disputes",
+    "disputes under “Refunds and disputes”",
+  ),
+  cost_not_released: NOT_IN_YET("fee", "fees", "fees under “Processing fees”"),
+  payout_not_released: NOT_IN_YET(
+    "earlier payout step",
+    "earlier payout steps",
+    "payouts here",
+  ),
+  dispute_above_gift: {
+    title: some(
+      (what) => `${what} part of a dispute above what its gift had left`,
+    ),
+    who: NOT_RECORDED_YET,
+  },
+  before_the_opening: {
+    title: some((what) => `${what} only partly in your opening balances`),
+    who: NOT_RECORDED_YET,
+  },
+  movement_not_ready: {
+    title: some((what) => `${what} of a kind Asym can’t record yet`),
+    who: "Nothing for your team to do.",
+  },
+  already_taken: {
+    title: some((what) => `${what} already in another payout in your books`),
+    who: "Asym can’t tell which payout holds it. Contact support.",
+  },
+  other_currency: {
+    title: some((what) => `${what} in another currency`),
+    who: NOT_RECORDED_YET,
+  },
+  payment_failed: asOnThePayout("payment_failed"),
+  identity_differs: asOnThePayout("identity_differs"),
+  repeated: asOnThePayout("repeated"),
+  not_in_giving: asOnThePayout("not_in_giving"),
+  gift_not_posted: asOnThePayout("gift_not_posted"),
+  amount_differs: asOnThePayout("amount_differs"),
+};
+
+export function movementInWords({
+  reason,
+  count,
+  amount,
+}: ReviewedPayout["waits"][number]): LeftOutWords {
+  const { title, who } = MOVEMENTS[reason];
+
+  return { title: `${title(count)}, ${inDollars(amount)}`, who };
+}
+
+export const payoutsIn = ({ payouts }: Pick<PayoutReview, "payouts">) =>
+  payouts.filter(({ state }) => state === "in");
+
+export const listedPayout = ({
+  factId,
+  happenedOn,
+  amount,
+}: Pick<ReviewedPayout, "factId" | "happenedOn" | "amount">): ListedGift => ({
+  postedGiftId: factId,
+  contributionId: null,
+  date: happenedOn,
+  amount,
+  currency: "usd",
+  returned: 0,
+});
+
+const recordedAs = ({ amount, accountingDate, bank, shares }: ReviewedPayout) =>
+  JSON.stringify([amount, accountingDate, bank, shares]);
+
+export function payoutChanges(seen: PayoutReview, now: PayoutReview) {
+  const before = new Map(payoutsIn(seen).map((one) => [one.factId, one]));
+  const after = new Map(payoutsIn(now).map((one) => [one.factId, one]));
+  const had = [...before.values()];
+  const has = [...after.values()];
+
+  return [
+    {
+      label: "No longer in this release",
+      steps: had.filter(({ factId }) => !after.has(factId)),
+    },
+    {
+      label: "New in this release",
+      steps: has.filter(({ factId }) => !before.has(factId)),
+    },
+    {
+      label: "Now with other funds, another bank account or another date",
+      steps: has.filter((one) => {
+        const was = before.get(one.factId);
+
+        return was !== undefined && recordedAs(was) !== recordedAs(one);
+      }),
+    },
+  ].map(({ label, steps }) => ({
+    label,
+    sums: payoutsInWords(steps),
+    gifts: steps.map(listedPayout),
+  }));
+}
+
+export function payoutLineInWords({
+  side,
+  accountRole,
+}: Pick<RecordedLine, "side" | "accountRole">) {
+  const change = side === "debit" ? "More" : "Less";
+
+  if (accountRole === "bank") {
+    return `${change} in your bank account`;
+  }
+
+  return accountRole === "payout_in_transit"
+    ? `${change} on its way to your bank`
+    : `${change} held by your payment processor`;
+}
+
+export const payoutPartWords = ({
+  stoppedBy,
+  limit,
+}: {
+  stoppedBy: string | null;
+  limit: number;
+}) => {
+  if (stoppedBy === null) {
+    return "These are the last payouts of this month.";
+  }
+
+  return stoppedBy === "payouts"
+    ? `One release takes up to ${limit} payout steps, so this part stops there.`
+    : "The next payout doesn’t fit in one release anymore, so this part stops before it.";
+};
+
+export const payoutsBeforeTheBooks = (count: number) =>
+  count === 1
+    ? "1 payout from before your books opened is already in your opening balances, so it isn’t released here."
+    : `${payoutsCounted(count)} from before your books opened are already in your opening balances, so they aren’t released here.`;
+
+export const payoutsInOtherCurrency = (count: number) =>
+  count === 1
+    ? "1 payout in another currency isn’t released here. Asym can’t record it yet."
+    : `${payoutsCounted(count)} in another currency aren’t released here. Asym can’t record these yet.`;

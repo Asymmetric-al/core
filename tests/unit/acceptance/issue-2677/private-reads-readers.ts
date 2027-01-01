@@ -642,14 +642,18 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
   read_accounting_periods:
     "the months of a legal entity's books, which are closed, the shared costs each has still to divide by fund, account and region, and who closed or reopened each and why, never another balance or a gift",
+  read_payout_destinations:
+    "where the payment processor's payouts to a legal entity went, the newest one's amount and day, and the bank account a person said each is, never a gift or a donor",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_accounting_cost_review:
     "the payment processor's costs that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, never a donor's name",
+  read_accounting_payout_review:
+    "the payment processor's payouts that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, what each fund has in them, and the label and last digits of the bank account, never a donor's or a missionary's name",
   read_accounting_refund_review:
     "the refunds, failed refunds and steps of disputes that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, and which funds have a donor restriction left short, never a donor's or a worker's name",
   read_accounting_release:
-    "one release to a legal entity's books: its gifts, its refunds and disputes or the payment processor's costs, by date, amount and ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
+    "one release to a legal entity's books: its gifts, its refunds and disputes, the payment processor's costs or its payouts, by date, amount and ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
   read_accounting_release_review:
     "the gifts of one month that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, never a donor's name",
   read_accounting_releases:
@@ -758,7 +762,7 @@ export const CHANGES_SOMETHING = {
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
   create_accounting_release:
-    "fixes which posted gifts, which refunds and steps of disputes, or which costs of the payment processor, of one month go into a legal entity's books and how, and posts one entry for each",
+    "fixes which posted gifts, which refunds and steps of disputes, or which costs or payouts of the payment processor, of one month go into a legal entity's books and how, and posts one entry for each",
   create_crm_table_named_view: "saves a personal CRM layout",
   create_field_support_assignment:
     "creates a support assignment and its field account",
@@ -802,6 +806,8 @@ export const CHANGES_SOMETHING = {
   keep_opening_file:
     "keeps a file that shows a balance a legal entity's books in Asym open with",
   import_bank_statement: "adds the rows of a bank statement",
+  link_payout_destination:
+    "says which bank account the payment processor's payouts to one destination go to",
   link_bank_ledger:
     "says which account of a legal entity's books a bank account is",
   save_bank_reconciliation:

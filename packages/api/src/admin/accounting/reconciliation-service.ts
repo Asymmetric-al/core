@@ -134,7 +134,10 @@ const settlementCommand = z.strictObject({
 
 const namesOf = (schema: z.ZodObject) => Object.keys(schema.shape);
 
-function foundIn<Found>(data: Json, row: z.ZodType<Found>): ReadResult<Found> {
+export function foundIn<Found>(
+  data: Json,
+  row: z.ZodType<Found>,
+): ReadResult<Found> {
   const refusal = refusalOf(data);
 
   if (refusal) {

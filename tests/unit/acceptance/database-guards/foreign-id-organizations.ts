@@ -513,6 +513,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       account_id: rows.get("private.accounting_accounts")?.account_id,
       reason: "The bank's name is on the account.",
     }),
+    "private.payout_destination_links": ({ rows, marker }) => ({
+      legal_entity_id: rows.get("private.settlement_accounts")?.legal_entity_id,
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      destination_id: `ba_${marker}`,
+      revision: 1,
+      bank_account_id: rows.get("private.tenant_bank_accounts")?.id,
+      reason: "The bank's name is on the account.",
+    }),
     "private.bank_reconciliations": ({ rows, cents, year }) => ({
       ...accountOf(rows),
       native_preparation: 1,
@@ -773,6 +781,22 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         coverage_sha256: digest,
       };
     },
+    "private.accounting_payout_sources": ({ rows }) => ({
+      payout_intent_id: rows.get("payout in the books")?.id,
+      posting_intent_id: rows.get("private.accounting_posting_intents")?.id,
+      component_id: rows.get("private.settlement_components")?.component_id,
+    }),
+    "private.accounting_payout_balances": ({ rows }) => ({
+      payout_intent_id: rows.get("payout without a list")?.id,
+      settlement_account_id: rows.get("payout without a list")
+        ?.settlement_account_id,
+      after_intent_id: null,
+    }),
+    "private.accounting_payout_counted": ({ rows }) => ({
+      payout_intent_id: rows.get("payout without a list")?.id,
+      posting_intent_id: rows.get("private.accounting_posting_intents")?.id,
+      component_id: rows.get("private.settlement_components")?.component_id,
+    }),
     "private.accounting_releases": ({ marker, cents, year }) => {
       const content = JSON.stringify({ note: `${marker} review` });
       const digest = createHash("sha256").update(content).digest("hex");
@@ -1801,6 +1825,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       amount: cents,
       currency: "usd",
       status: "paid",
+      destination_id: `ba_${marker}`,
       evidence_sha256: hexDigest(),
     }),
     "private.settlement_accounts": ({ side }) => ({
@@ -2469,6 +2494,40 @@ async function insertFieldAccountEntries(
   );
 }
 
+const PAYOUT_IN_THE_BOOKS: (typeof NAMED_ROWS)[number] = [
+  "payout in the books",
+  "private.accounting_posting_intents",
+  ({ rows }) => {
+    const snapshot = rows.get("private.settlement_snapshots");
+
+    return {
+      ...rows.get("private.accounting_posting_intents"),
+      id: randomUUID(),
+      command_id: randomUUID(),
+      source_event: "payout_left",
+      source_revision: rows.get("private.processor_payouts")?.revision,
+      source_fact_id: randomUUID(),
+      posted_gift_id: null,
+      settlement_account_id: snapshot?.settlement_account_id,
+      payout_id: snapshot?.payout_id,
+      snapshot_revision: snapshot?.revision,
+    };
+  },
+];
+
+const PAYOUT_WITHOUT_A_LIST: (typeof NAMED_ROWS)[number] = [
+  "payout without a list",
+  "private.accounting_posting_intents",
+  (organization) => ({
+    ...organization.rows.get("payout in the books"),
+    id: randomUUID(),
+    command_id: randomUUID(),
+    source_fact_id: randomUUID(),
+    payout_id: `po_${organization.marker.toLowerCase()}_by_hand`,
+    snapshot_revision: null,
+  }),
+];
+
 async function seedMembership(
   db: pg.Client,
   side: Side,
@@ -2999,6 +3058,27 @@ async function seedOrganization(
         continue;
       }
 
+      if (table === "private.accounting_payout_sources") {
+        if (
+          !organization.rows.has("private.accounting_posting_intents") ||
+          !organization.rows.has("private.settlement_snapshots") ||
+          !organization.rows.has("private.settlement_components")
+        ) {
+          refusals.set(table, "waits for a payout and what it holds");
+          continue;
+        }
+
+        await insertNamed([PAYOUT_IN_THE_BOOKS, PAYOUT_WITHOUT_A_LIST]);
+      }
+
+      if (
+        table === "private.accounting_payout_balances" &&
+        !organization.rows.has("payout without a list")
+      ) {
+        refusals.set(table, "waits for a payout in the books");
+        continue;
+      }
+
       if (ordered && lacksParent(table)) {
         refusals.set(table, "waits for its parent row");
         continue;
@@ -3062,6 +3142,14 @@ async function seedOrganization(
   );
 
   organization.rows.set("cost of the processor", readRow(costs[0]));
+
+  const { rows: payouts } = await db.query(
+    `SELECT private.accounting_payout_fact_id(settlement_account_id, payout_id, 'payout_left') AS id
+       FROM private.processor_payouts WHERE tenant_id = $1`,
+    [side.tenant],
+  );
+
+  organization.rows.set("payout that left", readRow(payouts[0]));
   await db.query(
     "DELETE FROM private.crm_donor_giving_pending WHERE tenant_id = $1",
     [side.tenant],

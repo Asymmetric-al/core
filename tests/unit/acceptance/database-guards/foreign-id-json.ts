@@ -339,6 +339,11 @@ const jsonArguments = {
       "A release holds one kind of fact. This sweep sends gifts. The processor-fees test checks who can review and release costs.",
     value: null,
   },
+  "create_accounting_release.payouts": {
+    namesNoRow:
+      "A release holds one kind of fact. This sweep sends gifts. The payout-release-routes test submits another organization's payout.",
+    value: null,
+  },
   "create_accounting_release.refunds": {
     namesNoRow:
       "A release holds gifts or refunds, never both. This call sends gifts. The AL-1091 refund-release-routes test submits another organization's refund.",

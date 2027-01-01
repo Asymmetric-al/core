@@ -1,7 +1,5 @@
 import type {
-  CostDecision,
   CostReview,
-  CostTreatment,
   LateCost,
   ReviewedCost,
   UnreadCost,
@@ -16,8 +14,15 @@ import type {
 import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
 
 import { inDollars } from "./amounts";
-import { HELD } from "./release-words";
+import {
+  DATE_TO_COME,
+  NEEDS_SUPPORT,
+  NOT_RECORDED_YET,
+  READS_AGAIN,
+  lateMonthWords,
+} from "./evidence-words";
 
+import type { EvidenceNames } from "./evidence-words";
 import type { ListedGift } from "./release-lines";
 import type { LeftOutWords } from "./release-words";
 
@@ -113,12 +118,6 @@ export const revisedInWords = ({
     ? null
     : `The payment processor changed this fee: from ${inDollars(bookedBefore)}, already in your books, to ${inDollars(whole)}.`;
 
-const READS_AGAIN =
-  "Asym reads it again by itself. Contact support if this doesn’t change.";
-
-const NEEDS_SUPPORT =
-  "Your team can’t settle this. Contact support so Asym can add it.";
-
 const UNCLEAR: LeftOutWords = {
   title: "Its details don’t add up",
   who: `Asym never guesses a fee. ${READS_AGAIN}`,
@@ -139,7 +138,7 @@ const UNREAD: Record<UnreadCost, LeftOutWords> = {
   },
   cost_other_currency: {
     title: "Part of it is in another currency",
-    who: "Asym can’t record these yet. Nothing for your team to do.",
+    who: NOT_RECORDED_YET,
   },
   cost_transfer_conflict: UNCLEAR,
   cost_two_costs: UNCLEAR,
@@ -148,75 +147,15 @@ const UNREAD: Record<UnreadCost, LeftOutWords> = {
   cost_fee_differs: UNCLEAR,
 };
 
-const LATE: Record<LateCost, LeftOutWords> = {
-  restore_check_due: HELD,
-  restore_check_failed: HELD,
-  cost_date_not_usable: {
-    title: "One of their dates is still to come",
-    who: "They come in once that day is here.",
-  },
-  choice_needs_permission: {
-    title: "You can’t choose where these fees go",
-    who: "Someone who may post to closed months can.",
-  },
-  correction_rules_not_confirmed: {
-    title: "This month is closed, and you have no rules for later changes yet",
-    who: "Your team confirms them under “When something changes later”.",
-  },
-  month_soft_closed: {
-    title: "This month is soft closed",
-    who: "Someone who may post to closed months can release its fees, or reopen the month under “Periods”.",
-  },
-  month_must_be_reopened: {
-    title: "This month is hard closed",
-    who: "Reopen the month under “Periods”. Then each fee goes in on its own day.",
-  },
-  policy_names_no_treatment: {
-    title: "This month is closed, and your accountant decides",
-    who: "Ask your accountant. Then reopen the month under “Periods”, or confirm other rules under “When something changes later”.",
-  },
-  no_open_month: {
-    title: "No month is open",
-    who: "Ask your accountant. Then reopen a month under “Periods”.",
-  },
-  later_fiscal_year: {
-    title:
-      "This month is hard closed, and the first open month is in a later fiscal year",
-    who: "Choose where its fees go.",
-  },
-  several_ways: {
-    title: "This month is hard closed",
-    who: "Choose where its fees go.",
-  },
+export const COSTS: EvidenceNames = { one: "fee", many: "fees" };
+
+export const LATE_COST_WORDS: Record<LateCost, LeftOutWords> = {
+  ...lateMonthWords(COSTS),
+  cost_date_not_usable: DATE_TO_COME,
 };
 
 const isUnread = (reason: ReviewedCost["reason"]): reason is UnreadCost =>
   reason !== null && Object.hasOwn(UNREAD, reason);
-
-export function decisionInWords(
-  { state, reason }: CostDecision,
-  mayChoose: boolean,
-): LeftOutWords | null {
-  if (reason === null) {
-    return null;
-  }
-
-  return state === "choose" && !mayChoose
-    ? {
-        ...LATE[reason],
-        who: "Someone who may post to closed months chooses where its fees go.",
-      }
-    : LATE[reason];
-}
-
-export const COST_TREATMENT_WORDS = {
-  first_open_month: (month: string | null) =>
-    month === null
-      ? "The first open month"
-      : `The first day of the first open month, ${month}`,
-  reopen_own_month: () => "Their own month, once a person reopens it",
-  own_date: () => "Their own days",
-} satisfies Record<CostTreatment, (month: string | null) => string>;
 
 export interface CostGroup {
   key: string;
@@ -340,7 +279,10 @@ export function costLineInWords({
 export const costPartWords = ({
   stoppedBy,
   limit,
-}: Pick<CostReview, "stoppedBy" | "limit">) =>
+}: {
+  stoppedBy: string | null;
+  limit: number;
+}) =>
   stoppedBy === null
     ? "These are the last fees of this month."
     : `One release takes up to ${limit} fees, so this part stops there.`;

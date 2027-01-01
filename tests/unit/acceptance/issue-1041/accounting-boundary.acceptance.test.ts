@@ -35,6 +35,12 @@ const CORRECTIONS_SERVICE =
 const COSTS_SERVICE =
   "packages/api/src/admin/accounting/cost-releases-service.ts";
 
+const PAYOUT_RELEASES_SERVICE =
+  "packages/api/src/admin/accounting/payout-releases-service.ts";
+
+const DESTINATIONS_SERVICE =
+  "packages/api/src/admin/accounting/payout-destinations-service.ts";
+
 const OPENING_SERVICE = "packages/api/src/admin/accounting/opening-service.ts";
 
 const RECONCILIATION_SERVICE =
@@ -77,6 +83,8 @@ describe("AL-1041: one way in to Accounting", () => {
       COSTS_SERVICE,
       TRANSFERS_SERVICE,
       OPENING_SERVICE,
+      DESTINATIONS_SERVICE,
+      PAYOUT_RELEASES_SERVICE,
       PAYOUTS_SERVICE,
       RECONCILIATION_SERVICE,
       REFUNDS_SERVICE,
@@ -249,6 +257,11 @@ describe("AL-1041: one way in to Accounting", () => {
       COSTS_SERVICE,
       "read_accounting_cost_review",
     ],
+    [
+      "the payment processor's payouts",
+      PAYOUT_RELEASES_SERVICE,
+      "read_accounting_payout_review",
+    ],
   ])(
     "releases %s through the two commands of such a release alone",
     (_what, file, review) => {
@@ -262,6 +275,20 @@ describe("AL-1041: one way in to Accounting", () => {
       ).toStrictEqual([`.rpc("${review}"`, '.rpc("create_accounting_release"']);
     },
   );
+
+  it("reads and links the bank accounts of the payouts through two commands alone", () => {
+    const service = read(DESTINATIONS_SERVICE);
+
+    expect(service).not.toMatch(/private\.|\.from\(/u);
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_payout_destinations"',
+      '.rpc("link_payout_destination"',
+    ]);
+  });
 
   it("never touches a table of the restrictions from their service, only its five commands", () => {
     const service = read(RESTRICTIONS_SERVICE);
@@ -375,6 +402,9 @@ describe("AL-1041: one way in to Accounting", () => {
       ["releases", "GET, POST", "releases"],
       ["releases/costs", "POST", "cost-releases"],
       ["releases/costs/review", "REVIEW as POST", "cost-releases"],
+      ["releases/payouts", "POST", "payout-releases"],
+      ["releases/payouts/review", "REVIEW as POST", "payout-releases"],
+      ["payout-destinations", "GET, POST", "payout-destinations"],
       ["releases/refunds", "POST", "refund-releases"],
       ["releases/refunds/review", "REVIEW as POST", "refund-releases"],
       ["releases/release", "GET", "release"],
@@ -387,9 +417,19 @@ describe("AL-1041: one way in to Accounting", () => {
       );
     }
 
-    for (const file of ["cost-releases.ts", "refund-releases.ts"]) {
+    for (const file of [
+      "cost-releases.ts",
+      "payout-releases.ts",
+      "refund-releases.ts",
+    ]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).toContain(
         '{ capability: "accounting.release", roleClasses: ["staff"] }',
+      );
+    }
+
+    for (const file of ["payout-destinations.ts"]) {
+      expect(read(`packages/api/src/admin/accounting/${file}`)).toContain(
+        '{ capability: "accounting.manage_setup", roleClasses: ["staff"] }',
       );
     }
 
@@ -548,16 +588,25 @@ describe("AL-1041: one way in to Accounting", () => {
       "connection-setup.ts",
       "cost-releases-answer.ts",
       "cost-releases-rows.ts",
+      "evidence-review-answer.ts",
+      "evidence-review-rows.ts",
       "cost-releases.ts",
       "fund-transfers.ts",
       "fund-transfers-answer.ts",
       "mapping.ts",
+      "payout-destinations-answer.ts",
+      "payout-destinations-rows.ts",
+      "payout-destinations.ts",
+      "payout-releases-answer.ts",
+      "payout-releases-rows.ts",
+      "payout-releases.ts",
       "payouts.ts",
       "payouts-answer.ts",
       "payouts-rows.ts",
       "periods.ts",
       "provider.ts",
       "processor-costs.ts",
+      "processor-payouts.ts",
       "reconciled-balance.ts",
       "reconciliation.ts",
       "reconciliation-answer.ts",
@@ -646,6 +695,8 @@ describe("AL-1041: one way in to Accounting", () => {
       "entry-page.tsx",
       "entry-writer.tsx",
       "evidence-picker.tsx",
+      "evidence-releases.tsx",
+      "evidence-words.ts",
       "fund-mapping-api.ts",
       "fund-mapping-list.tsx",
       "fund-mapping-review.tsx",
@@ -655,6 +706,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "gift-rules-words.ts",
       "gift-rules.tsx",
       "moment.tsx",
+      "month-decision.tsx",
       "month-select.tsx",
       "native-fields.tsx",
       "native-words.ts",
@@ -669,10 +721,16 @@ describe("AL-1041: one way in to Accounting", () => {
       "opening-look.tsx",
       "opening-merge.ts",
       "opening-missing.tsx",
+      "opening-processor.tsx",
       "opening-words.ts",
       "opening.tsx",
       "page-client.tsx",
       "page.tsx",
+      "payout-destinations-api.ts",
+      "payout-destinations.tsx",
+      "payout-release-words.ts",
+      "payout-releases.tsx",
+      "payout-review.tsx",
       "periods-words.ts",
       "periods.tsx",
       "posting-steps.tsx",
@@ -762,6 +820,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "use-donor-terms.ts",
       "use-entries.tsx",
       "use-fund-mapping.ts",
+      "use-payout-destinations.ts",
       "use-periods.tsx",
       "use-releases.ts",
       "use-restrictions.ts",
@@ -781,6 +840,10 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/cost-releases-answer",
         "@asym/api/admin/accounting/entries-answer",
         "@asym/api/admin/accounting/expense-answers",
+        "@asym/api/admin/accounting/evidence-review-answer",
+        "@asym/api/admin/accounting/payout-destinations-answer",
+        "@asym/api/admin/accounting/payout-releases-answer",
+        "@asym/api/admin/accounting/processor-payouts",
         "@asym/api/admin/accounting/processor-costs",
         "@asym/api/admin/accounting/fund-transfers-answer",
         "@asym/api/admin/accounting/native-choices",

@@ -21947,6 +21947,7 @@ export type Database = {
           p_correlation_id: string | null;
           p_costs?: Json | null;
           p_legal_entity_id: string | null;
+          p_payouts?: Json | null;
           p_posted_gift_ids: string[] | null;
           p_reason: string | null;
           p_refunds?: Json | null;
@@ -24113,6 +24114,20 @@ export type Database = {
       link_names_giving_history: {
         Args: { p_selector: string | null };
         Returns: boolean;
+      };
+      link_payout_destination: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_destination_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_settlement_account_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       list_agent_connections: {
         Args: { p_agent_id: string | null; p_tenant_id: string };
@@ -26292,6 +26307,16 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_payout_review: {
+        Args: {
+          p_after_fact_id: string | null;
+          p_legal_entity_id: string | null;
+          p_month_start: string | null;
+          p_tenant_id: string;
+          p_treatment: string | null;
+        };
+        Returns: Json;
+      };
       read_accounting_periods: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -26814,6 +26839,10 @@ export type Database = {
           p_payout_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      read_payout_destinations: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_payouts: {
