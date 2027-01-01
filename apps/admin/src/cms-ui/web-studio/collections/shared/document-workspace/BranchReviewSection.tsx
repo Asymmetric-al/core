@@ -255,31 +255,29 @@ export function BranchReviewPanel({
     );
   }
 
-  if (error) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t check moving pages</AlertTitle>
-        <AlertDescription>
-          <div className="flex flex-col gap-2">
-            <span>{error}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="self-start"
-              disabled={disabled}
-              onClick={onRetry}
-            >
-              Check again
-            </Button>
-          </div>
-        </AlertDescription>
-      </Alert>
-    );
-  }
+  const failure = error ? (
+    <Alert variant="destructive">
+      <AlertTitle>Couldn’t check moving pages</AlertTitle>
+      <AlertDescription>
+        <div className="flex flex-col gap-2">
+          <span>{error}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            disabled={disabled}
+            onClick={onRetry}
+          >
+            Check again
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
   if (!review) {
-    return null;
+    return failure;
   }
 
   const pageSize = budgetLimit("publish.branchReviewRows");
@@ -460,6 +458,7 @@ export function BranchReviewPanel({
           ) : null}
         </section>
       ) : null}
+      {failure}
     </div>
   );
 }

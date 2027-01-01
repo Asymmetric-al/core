@@ -1210,6 +1210,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         const head = randomUUID();
         const savedAt = new Date().toISOString();
         const steps: number[] = [];
+        const interrupted = Promise.withResolvers<boolean>();
         let published: string | undefined;
         let confirmations = 0;
 
@@ -1297,6 +1298,14 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
               .parse(route.request().postDataJSON());
 
             steps.push(step.prepared);
+
+            if (steps.length === 1) {
+              await interrupted.promise;
+              await route.fulfill({ status: 503, json: {} });
+
+              return;
+            }
+
             await beginAsUser(
               publisher,
               f.publisher,
@@ -1398,10 +1407,27 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
 
         await expect(trigger).toBeEnabled();
         await trigger.press("Enter");
+
+        try {
+          await search.focus();
+        } finally {
+          interrupted.resolve(true);
+        }
+
+        const retry = dialog.getByRole("button", { name: "Check again" });
+        await expect(retry).toBeVisible();
+        await expect(search).toBeFocused();
+        await expect(
+          dialog.getByRole("link", { name: "A letter" }).first(),
+        ).toBeVisible();
+        await expect(confirm).toBeDisabled();
+        await retry.click();
+
         await expect(
           dialog.getByText("All pages are ready to publish."),
         ).toBeVisible();
-        expect(steps).toEqual([0, 250]);
+
+        expect(steps).toEqual([0, 0, 250]);
         await search.focus();
         await page.keyboard.type("page-1");
         await expect(

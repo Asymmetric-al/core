@@ -4297,26 +4297,82 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       );
     });
 
+    const largeReview = {
+      path: "/who-we-are",
+      count: 251,
+      matches: 251,
+      blockerCount: 0,
+      tooLarge: false,
+      digest: DIGEST_B,
+      search: "story",
+      offset: 0,
+      rows: [
+        {
+          pageId: DOC_ID,
+          title: "New story",
+          oldPath: "/about/new",
+          newPath: "/who-we-are/new",
+          blocker: null,
+        },
+      ],
+    };
+
+    it("keeps the search focused and the list available when a batch fails", async () => {
+      const batch = Promise.withResolvers<Response>();
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockReturnValueOnce(batch.promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      const link = dialog.getByRole("link", { name: "New story" });
+      search.focus();
+      batch.reject(new TypeError("Interrupted"));
+      await dialog.findByRole("button", { name: "Check again" });
+      expect(document.activeElement).toBe(search);
+      expect(search).toHaveProperty("value", "story");
+      expect(dialog.getByRole("link", { name: "New story" })).toBe(link);
+      expect(
+        dialog.getByRole("button", { name: /Publish and change/ }),
+      ).toHaveProperty("disabled", true);
+    });
+
+    it("keeps Publish available when only saving the new search fails", async () => {
+      const ready = { ...largeReview, prepared: 251 };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockRejectedValueOnce(new TypeError("Interrupted"));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      search.focus();
+      fireEvent.change(search, { target: { value: "new" } });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      expect(document.activeElement).toBe(search);
+      expect(dialog.queryByRole("button", { name: "Check again" })).toBeNull();
+      expect(dialog.getByRole("link", { name: "New story" })).toBeTruthy();
+      expect(
+        dialog.getByRole("button", { name: /Publish and change/ }),
+      ).toHaveProperty("disabled", false);
+    });
+
     it("announces a changed review and keeps the new list open after an interrupted batch", async () => {
-      const review = {
-        path: "/who-we-are",
-        count: 251,
-        matches: 251,
-        blockerCount: 0,
-        tooLarge: false,
-        digest: DIGEST_B,
-        search: "",
-        offset: 0,
-        rows: [
-          {
-            pageId: DOC_ID,
-            title: "New story",
-            oldPath: "/about/new",
-            newPath: "/who-we-are/new",
-            blocker: null,
-          },
-        ],
-      };
+      const review = { ...largeReview, search: "" };
 
       fetchMock
         .mockResolvedValueOnce(
