@@ -10,10 +10,12 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import { Tabs, TabsList, TabsTrigger } from "@asym/ui/components/shadcn/tabs";
 
+import { useSupportAgents } from "../../hooks/use-support-agents";
 import { useSupportConversations } from "../../hooks/use-support-conversations";
+import { useUnassignedConversations } from "../../hooks/use-unassigned-conversations";
 import { useCurrentSupportAgentId } from "../../lib/current-agent";
 import { useSupportNow } from "../../lib/now";
-import { selectByView, selectConversations } from "../../lib/selectors";
+import { asksForOwnWork, selectConversations } from "../../lib/selectors";
 import { INBOX_VIEW_LABELS } from "../../lib/status-labels";
 
 import type { SupportConversationFilter } from "../../lib/selectors";
@@ -43,47 +45,54 @@ const TABS: TabDefinition[] = [
   { view: "escalated", label: INBOX_VIEW_LABELS.escalated },
 ];
 
+const NO_FILTER: Omit<SupportConversationFilter, "agentId" | "view"> = {
+  status: "all",
+  q: "",
+  labelSlugs: [],
+  assignee: "",
+};
+
 /**
  * Inbox view switcher on the shared Tabs, each view with its count under
  * the other active filters (`baseFilter`).
  */
 export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
   const currentAgentId = useCurrentSupportAgentId();
+  const agents = useSupportAgents();
   const conversations = useSupportConversations();
-  const showCounts = conversations.isReady;
+  const unassigned = useUnassignedConversations(baseFilter ?? {});
   const nowIso = useSupportNow();
 
-  const effectiveNow = baseFilter?.now ?? nowIso;
+  const countOf = (view: SupportInboxView): number | null => {
+    if (view === "unassigned") {
+      return unassigned.counts?.total ?? null;
+    }
 
-  const rows = baseFilter
-    ? selectConversations(conversations.data, {
-        ...baseFilter,
-        view: "all",
-        now: effectiveNow,
-      })
-    : conversations.data;
+    const filter = {
+      ...(baseFilter ?? NO_FILTER),
+      agentId: currentAgentId,
+      now: baseFilter?.now ?? nowIso,
+      view,
+    };
 
-  const counts: Record<SupportInboxView, number> = {
-    all: 0,
-    mine: 0,
-    unassigned: 0,
-    "past-due": 0,
-    escalated: 0,
-  };
+    if (!conversations.isReady || (!agents.isReady && asksForOwnWork(filter))) {
+      return null;
+    }
 
-  for (const tab of TABS) {
-    counts[tab.view] = selectByView(
-      rows,
-      tab.view,
-      currentAgentId,
-      effectiveNow,
+    return selectConversations(
+      conversations.data,
+      filter,
+      conversations.restOfMine,
     ).length;
-  }
+  };
 
   // Phones choose the view from a select (every view and count fits);
   // wider screens keep the tab strip.
-  const selectLabel = (tab: TabDefinition) =>
-    showCounts ? `${tab.label} (${counts[tab.view]})` : tab.label;
+  const selectLabel = (tab: TabDefinition) => {
+    const count = countOf(tab.view);
+
+    return count === null ? tab.label : `${tab.label} (${count})`;
+  };
 
   return (
     <>
@@ -127,13 +136,13 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
           <div className="max-w-full overflow-x-auto p-1">
             <TabsList aria-label="Inbox views">
               {TABS.map((tab) => {
-                const count = counts[tab.view];
+                const count = countOf(tab.view);
                 const isActive = value === tab.view;
 
                 return (
                   <TabsTrigger key={tab.view} value={tab.view}>
                     {tab.label}
-                    {showCounts ? (
+                    {count === null ? null : (
                       <>
                         <Badge
                           variant={isActive ? "default" : "secondary"}
@@ -146,7 +155,7 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
                           {count === 1 ? "conversation" : "conversations"}
                         </span>
                       </>
-                    ) : null}
+                    )}
                   </TabsTrigger>
                 );
               })}

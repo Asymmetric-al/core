@@ -15,6 +15,7 @@ const conversation = {
   tenant_id: TENANT,
   id: "conv-1",
   inbox_id: "care",
+  channel: "email",
   subject: "Private subject",
   external_contact_email: "private@example.org",
   status: "open",
@@ -115,6 +116,7 @@ test("shows each arrival once on the live conversation across moves and short au
   await expect(response.json()).resolves.toMatchObject({
     conversation: {
       inboxId: "care",
+      channel: "email",
       messageCount: 1,
       moves: [
         {

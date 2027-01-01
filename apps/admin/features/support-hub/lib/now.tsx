@@ -21,13 +21,23 @@ export function SupportNowProvider({
   children,
 }: SupportNowProviderProps) {
   const [nowIso, setNowIso] = React.useState(() => new Date().toISOString());
+  const wasStopped = React.useRef(false);
 
-  React.useEffect(() => {
-    const handle = window.setInterval(() => {
+  React.useLayoutEffect(() => {
+    const tick = () => {
       setNowIso(new Date().toISOString());
-    }, intervalMs);
+    };
 
-    return () => window.clearInterval(handle);
+    if (wasStopped.current) {
+      tick();
+    }
+
+    const handle = window.setInterval(tick, intervalMs);
+
+    return () => {
+      window.clearInterval(handle);
+      wasStopped.current = true;
+    };
   }, [intervalMs]);
 
   return (

@@ -179,6 +179,71 @@ describe("Saved views settings list", () => {
     expect(screen.queryByText(/view:|status:|layout:/)).toBeNull();
   });
 
+  it("asks for no inbox names while no view is narrowed to one", () => {
+    expect(renderList()).not.toHaveBeenCalled();
+  });
+
+  it("names the inbox a view is narrowed to, and links to it", async () => {
+    const { client, wrapper, fetchSupport } = savedViews();
+    const gifts = view("gifts", "Gifts to take", "personal", "agent-david");
+    client.setQueryData(keys.savedViews, {
+      access: personalAccess,
+      savedViews: [
+        {
+          ...gifts,
+          filter: {
+            ...gifts.filter,
+            view: "unassigned",
+            inboxId: "inbox-gifts",
+          },
+        },
+      ],
+    });
+    const names = pendingSupportResponse();
+    fetchSupport.mockReturnValue(names.promise);
+    render(
+      <ConfirmProvider>
+        <SavedViewsList />
+      </ConfirmProvider>,
+      { wrapper },
+    );
+
+    expect(
+      screen.getByText("Unassigned · One inbox · Open · Table layout"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Gifts to take" }).getAttribute("href"),
+    ).toBe(
+      "/support?view=unassigned&layout=table&status=open&inbox=inbox-gifts",
+    );
+    names.resolve(
+      Response.json({
+        inboxes: [
+          {
+            id: "inbox-gifts",
+            tenantId: "tenant-1",
+            name: "Gifts",
+            channel: "email",
+            inboundAddress: null,
+            fromAddress: null,
+            fromName: null,
+            replyToAddress: null,
+            description: null,
+            isDefault: false,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    await expect(
+      screen.findByText("Unassigned · Inbox: Gifts · Open · Table layout"),
+    ).resolves.toBeTruthy();
+    expect(fetchSupport.mock.calls.map(([path]) => path)).toEqual([
+      "/api/admin/support/inboxes",
+    ]);
+  });
+
   it("names the scope, and the owner of someone else's personal view", () => {
     renderList({ agentId: "agent-david", canManageAll: true });
     expect(screen.getByText("Personal")).toBeTruthy();

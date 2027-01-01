@@ -24,10 +24,10 @@ import {
   Shuffle,
   RefreshCw,
 } from "lucide-react";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
 
-import { useSupportAgents } from "../../hooks/use-support-agents";
+import { useAssignableSupportAgents } from "../../hooks/use-assignable-support-agents";
 import {
   useApplyRoundRobinAssignment,
   useAssignSupportConversation,
@@ -46,16 +46,22 @@ interface ConversationAssigneeMenuProps {
 export function ConversationAssigneeMenu({
   conversation,
 }: ConversationAssigneeMenuProps) {
-  const { data: agents } = useSupportAgents();
+  const agents = useAssignableSupportAgents();
   const currentAgentId = useCurrentSupportAgentId();
   const assign = useAssignSupportConversation();
   const roundRobin = useApplyRoundRobinAssignment();
+  const assignee = conversation.assignee;
+
+  const [expectedAssigneeAgentId, setExpectedAssigneeAgentId] = useState(
+    assignee?.id ?? null,
+  );
 
   const handleRoundRobin = async () => {
     try {
       const next = await roundRobin.mutateAsync({
         conversationId: conversation.id,
         authorAgentId: currentAgentId ?? undefined,
+        expectedAssigneeAgentId,
       });
 
       if (!next) {
@@ -77,17 +83,28 @@ export function ConversationAssigneeMenu({
   }, [assign.error]);
 
   const assignTo = (assigneeAgentId: string | null) =>
-    assign.mutate({ conversationId: conversation.id, assigneeAgentId });
+    assign.mutate({
+      conversationId: conversation.id,
+      assigneeAgentId,
+      expectedAssigneeAgentId,
+    });
 
   const held = assign.heldFor({
     conversationId: conversation.id,
     assigneeAgentId: null,
+    expectedAssigneeAgentId,
   });
 
-  const assignee = conversation.assignee;
+  const isAgent = agents.some(({ id }) => id === currentAgentId);
 
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) {
+          setExpectedAssigneeAgentId(assignee?.id ?? null);
+        }
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
@@ -128,7 +145,7 @@ export function ConversationAssigneeMenu({
               Read again
             </DropdownMenuItem>
           ) : null}
-          {currentAgentId ? (
+          {currentAgentId && isAgent ? (
             <DropdownMenuItem onClick={() => assignTo(currentAgentId)}>
               <UserCheck className="size-3.5 text-muted-foreground" />
               Assign to me
@@ -151,7 +168,7 @@ export function ConversationAssigneeMenu({
         </DropdownMenuGroup>
         <DropdownMenuRadioGroup
           aria-label="Agents"
-          value={assignee?.id ?? null}
+          value={expectedAssigneeAgentId}
           onValueChange={(assigneeAgentId: string) => assignTo(assigneeAgentId)}
         >
           {agents.map((agent) => (

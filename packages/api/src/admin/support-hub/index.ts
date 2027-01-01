@@ -43,6 +43,8 @@ export type {
 
 export * from "./reads/conversations";
 
+export * from "./reads/unassigned";
+
 export * from "./reads/registry";
 
 export { missingSupportConversation } from "./transfer";

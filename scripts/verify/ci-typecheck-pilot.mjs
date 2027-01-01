@@ -71,7 +71,7 @@ export function compareTypecheckPlans(summary, proposed, command) {
   return root.cache?.status === "HIT" ? "cached" : "unverified";
 }
 
-function typecheckEvidence(tail, started, filters) {
+function typecheckEvidence(tail, started, filters, affectedBase) {
   try {
     const file = stripVTControlCharacters(tail).match(
       /^Summary:\s+(.+\.json)\s*$/mu,
@@ -108,7 +108,7 @@ function typecheckEvidence(tail, started, filters) {
         ],
         {
           cwd: REPO_ROOT,
-          env: { ...process.env, TURBO_SCM_BASE: "origin/develop" },
+          env: { ...process.env, TURBO_SCM_BASE: affectedBase },
           stdio: ["ignore", "pipe", "ignore"],
           maxBuffer: 64 * 1024 * 1024,
           timeout: 15_000,
@@ -131,10 +131,22 @@ function typecheckEvidence(tail, started, filters) {
   }
 }
 
-export function reportTypecheckPilot(samples, filters, started, only) {
+export function reportTypecheckPilot(
+  samples,
+  filters,
+  started,
+  only,
+  affectedBase,
+) {
   const completed = Date.now();
   const [affected, direct] = samples;
-  const evidence = typecheckEvidence(affected.tail, started, filters);
+
+  const evidence = typecheckEvidence(
+    affected.tail,
+    started,
+    filters,
+    affectedBase,
+  );
 
   console.log(
     "==> TYPECHECK PILOT",

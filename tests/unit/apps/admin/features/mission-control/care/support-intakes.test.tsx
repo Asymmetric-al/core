@@ -337,6 +337,24 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
     expect(screen.getByText("A private matter")).toBeTruthy();
   });
 
+  it("names a recorded request by whoever asked, or says that they gave no name", async () => {
+    answer(`GET ${API}/intakes?closed=false`, {
+      ...list,
+      items: [
+        { ...waiting, sender_email: null },
+        { ...waiting, id: id("a2"), sender_name: null, sender_email: null },
+      ],
+    });
+    show(<SupportIntakes />);
+
+    const [named, nameless] = within(
+      await screen.findByRole("region", { name: "Conversations from Support" }),
+    ).getAllByRole("link");
+
+    expect(named?.textContent).toContain("Sam Sender");
+    expect(nameless?.textContent).toContain("No name given");
+  });
+
   it("shows closed ones only when asked", async () => {
     answer(`GET ${API}/intakes?closed=false`, { ...list, items: [] });
     answer(`GET ${API}/intakes?closed=true`, {
@@ -541,6 +559,60 @@ describe("one conversation from Support", () => {
     expect(
       screen.getByRole("button", { name: "Reopen conversation" }),
     ).toBeTruthy();
+  });
+
+  it.each([
+    [
+      "by phone, with what was said about it",
+      {
+        sender_name: "Sam Sender",
+        request: {
+          channel: "phone",
+          callback: "+1 555 0100, evenings",
+          received_at: null,
+          received_on: "2026-12-20",
+          recorded_at: AT,
+        },
+      },
+      [
+        "From Sam Sender · Handed over by",
+        "Asked by phone on Dec 20, 2026 · Recorded in Support Hub on Dec 24, 2026",
+        "How to reach them: +1 555 0100, evenings",
+      ],
+    ],
+    [
+      "in person, by somebody who left nothing",
+      {
+        sender_name: null,
+        request: {
+          channel: "in_person",
+          callback: null,
+          received_at: null,
+          received_on: null,
+          recorded_at: AT,
+        },
+      },
+      [
+        "From somebody who gave no name · Handed over by",
+        "Asked in person · Recorded in Support Hub on Dec 24, 2026",
+        "How to reach them: not recorded",
+      ],
+    ],
+  ])("says how a request was made: %s", async (_how, facts, said) => {
+    answer(`GET ${API}/intakes/${INTAKE}`, {
+      ...intake,
+      ...facts,
+      sender_email: null,
+      messages: [{ ...message, kind: "note", author_name: "Ada Agent" }],
+    });
+    show(<SealedIntakeView intakeId={INTAKE} />);
+    await screen.findByText(SECRET);
+
+    for (const words of said) {
+      expect(document.body.textContent).toContain(words);
+    }
+
+    expect(document.body.textContent).not.toContain("null");
   });
 
   it("reads oldest first, says who can see it and that files stayed behind", async () => {

@@ -212,6 +212,27 @@ describe("buildReportSeries", () => {
     expect(medianOf([])).toBe(0);
   });
 
+  it("counts the resolution of a recorded request from when it was recorded", () => {
+    const series = buildReportSeries(buildRequest({ slice: "resolution" }), {
+      conversations: [
+        {
+          ...buildConversation({
+            resolvedAt: new Date(Date.parse(NOW) + 20 * 60_000).toISOString(),
+          }),
+          channel: "phone",
+          firstMessageAt: null,
+          lastMessageAt: null,
+          createdAt: NOW,
+        },
+      ],
+      messages: [],
+      labels: [],
+      now: NOW,
+    });
+
+    expect(series.buckets.map(({ value }) => value)).toContain(20);
+  });
+
   it("groups team mix by team within the selected range and scope, keeping No team", () => {
     const team = {
       id: "team-care",

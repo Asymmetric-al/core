@@ -21,6 +21,7 @@ import { Bookmark, Copy, Inbox, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { useSupportAgents } from "../../../hooks/use-support-agents";
+import { useSupportInboxes } from "../../../hooks/use-support-inbox-settings";
 import { useDeleteSupportSavedView } from "../../../hooks/use-support-mutations";
 import { useSupportSavedViews } from "../../../hooks/use-support-saved-views";
 import {
@@ -45,10 +46,18 @@ export function SavedViewsList() {
   const query = useSupportSavedViews();
   const savedViews = query.data;
   const agents = useSupportAgents().data;
+
+  const inboxes = useSupportInboxes({
+    enabled: savedViews.some(({ filter }) => Boolean(filter.inboxId)),
+  }).data;
+
   const deleteView = useDeleteSupportSavedView();
 
   const agentName = (agentId: string) =>
     agents.find((agent) => agent.id === agentId)?.name;
+
+  const inboxName = (inboxId: string) =>
+    inboxes.find((inbox) => inbox.id === inboxId)?.name;
 
   const confirm = useConfirm();
   const copiedLinkHref = useCopiedLinkHref();
@@ -150,7 +159,10 @@ export function SavedViewsList() {
                       <Badge variant="outline">{scopeLabel}</Badge>
                     </ItemTitle>
                     <ItemDescription>
-                      {describeSavedViewFilter(view.filter, { agentName })}
+                      {describeSavedViewFilter(view.filter, {
+                        agentName,
+                        inboxName,
+                      })}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>

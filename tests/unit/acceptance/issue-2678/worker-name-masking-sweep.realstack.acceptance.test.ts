@@ -891,6 +891,25 @@ const READERS = {
           )(org, x),
         ),
     },
+  "private.support_person_name(uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      GUARD,
+      (o, l) =>
+        `select private.support_person_name(${t(o)}, '${w(o, l).user}') as r`,
+      own,
+    ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        [t(x), t(org)].flatMap((tenant) =>
+          crossAs(
+            GUARD,
+            () =>
+              `select private.support_person_name(${tenant}, '${w(x, level).user}') as r`,
+          )(org, x),
+        ),
+      ),
+  },
   "private.support_reply_author(uuid,uuid)": {
     audience: "public",
     calls: perWorker(
@@ -969,6 +988,20 @@ const NOT_CALLED = {
     "needs a received email and a saved reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
   "tenant_guard.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)":
     "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
+  "private.support_staff(uuid,uuid)":
+    "names staff; a worker who is staff too only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker",
+  "tenant_guard.read_support_cover(uuid)":
+    "names the staff that private.support_staff answers",
+  "tenant_guard.create_support_inbox(uuid,uuid,text,uuid[])":
+    "answers what read_support_cover does",
+  "tenant_guard.set_support_agent(uuid,uuid,uuid,boolean)":
+    "answers what read_support_cover does",
+  "tenant_guard.set_support_inbox_cover(uuid,uuid,text,uuid[],uuid[])":
+    "answers what read_support_cover does",
+  "tenant_guard.assign_support_conversation(uuid,uuid,text,text,text,text)":
+    "names the agent who has the conversation only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker with and without a public name",
+  "tenant_guard.record_support_request(uuid,uuid,text,text,text,text,text,text,timestamp with time zone,date)":
+    "names the agent who records the request as private.support_staff names staff; issue-2681/support-request.realstack covers a restricted worker",
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
@@ -1031,6 +1064,8 @@ const SERVES_NO_WORKER_NAME = {
     "the ids of the donors it matched; no name of anyone",
   "public.search_support_tickets(uuid,text,text[],text,text,uuid,integer)":
     "support tickets, with the contact's name as it was given",
+  "public.unassigned_support_conversations(uuid,text,text,text[],text,timestamp with time zone,text,integer)":
+    "support conversations, with the contact's name as it was given",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",
   "public.staff_gift_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":

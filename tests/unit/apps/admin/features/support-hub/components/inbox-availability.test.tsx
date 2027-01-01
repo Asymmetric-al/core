@@ -16,7 +16,9 @@ describe("unknown inbox counts", () => {
       const { client, staffWrapper, fetchSupport } = supportQueries();
       client.setQueryData(keys.agents, []);
       const request = pendingSupportResponse();
-      fetchSupport.mockReturnValueOnce(request.promise);
+      fetchSupport.mockImplementation(async () =>
+        (await request.promise).clone(),
+      );
 
       const view = render(
         <>

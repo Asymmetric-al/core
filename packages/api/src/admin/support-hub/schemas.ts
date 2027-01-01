@@ -21,14 +21,61 @@ import { z } from "zod";
 
 const idSchema = z.string().min(1);
 
-export const assignConversationSchema = z.object({
+const assignmentChoice = {
   conversationId: idSchema,
   assigneeAgentId: idSchema.nullable(),
-  teamId: idSchema.nullable().optional(),
-  reason: z
-    .enum(["manual", "round_robin", "macro", "inbound"])
-    .default("manual"),
+  reason: z.enum(["manual", "round_robin"]).default("manual"),
+};
+
+export const assignConversationSchema = z.object({
+  ...assignmentChoice,
+  requestId: z.guid(),
+  expectedAssigneeAgentId: idSchema.nullable(),
 });
+
+export const assignConversationBodySchema = z.union([
+  assignConversationSchema,
+  z.strictObject(assignmentChoice).transform(() => null),
+]);
+
+const people = z.array(z.guid()).max(200);
+
+export const setSupportAgentSchema = z.object({
+  requestId: z.guid(),
+  userId: z.guid(),
+  isAgent: z.boolean(),
+});
+
+export const saveInboxCoverSchema = z.object({
+  requestId: z.guid(),
+  userIds: people,
+  expectedUserIds: people,
+});
+
+export const createSupportInboxSchema = z.object({
+  requestId: z.guid(),
+  name: z.string().trim().min(1).max(80),
+  userIds: people,
+});
+
+const optionalLine = z.string().trim().max(200).nullable();
+
+export const recordSupportRequestSchema = z
+  .object({
+    requestId: z.guid(),
+    inboxId: idSchema,
+    channel: z.enum(["phone", "in_person"]),
+    title: z.string().trim().min(1).max(200),
+    account: z.string().trim().min(1).max(5000),
+    personName: optionalLine,
+    callback: optionalLine,
+    receivedAt: z.iso.datetime({ offset: true }).nullable(),
+    receivedOn: z.iso.date().nullable(),
+  })
+  .refine(
+    ({ receivedAt, receivedOn }) => receivedAt === null || receivedOn === null,
+    { path: ["receivedOn"], error: "Give the exact time or only the day." },
+  );
 
 const wakeTime = z.iso
   .datetime({ offset: true })
@@ -193,6 +240,7 @@ export const savedViewFilterSchema = z.object({
   view: z.enum(SUPPORT_INBOX_VIEWS),
   layout: z.enum(SUPPORT_INBOX_LAYOUTS),
   status: z.union([z.enum(SUPPORT_CONVERSATION_STATUSES), z.literal("all")]),
+  inboxId: z.string().optional(),
   q: z.string(),
   labelSlugs: z.array(z.string()),
   assignee: z.string(),

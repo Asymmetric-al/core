@@ -44,15 +44,19 @@ describe("support-hub adapter — mutations", () => {
     }
 
     const assigned = await inMemorySupportHubAdapter.conversations.assign({
+      requestId: "6b1f7a0e-7d0a-4b43-9d7c-3f6d0d6b9a01",
       conversationId: conversation.id,
       assigneeAgentId: "agent-emily-thompson",
+      expectedAssigneeAgentId: conversation.assignee?.id ?? null,
     });
 
     expect(assigned.assignee?.id).toBe("agent-emily-thompson");
 
     const unassigned = await inMemorySupportHubAdapter.conversations.assign({
+      requestId: "6b1f7a0e-7d0a-4b43-9d7c-3f6d0d6b9a01",
       conversationId: conversation.id,
       assigneeAgentId: null,
+      expectedAssigneeAgentId: "agent-emily-thompson",
     });
 
     expect(unassigned.assignee).toBeNull();

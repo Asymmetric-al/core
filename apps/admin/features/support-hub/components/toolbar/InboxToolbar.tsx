@@ -11,9 +11,11 @@ import { RotateCcw, Search, X } from "lucide-react";
 import * as React from "react";
 
 import { AssigneeFilter } from "./AssigneeFilter";
+import { InboxFilter } from "./InboxFilter";
 import { LabelFilter } from "./LabelFilter";
 import { LayoutToggle } from "./LayoutToggle";
 import { StatusFilter } from "./StatusFilter";
+import type { InboxChoice } from "../../lib/inbox-choices";
 import { useSupportInboxState } from "../../lib/route-state";
 
 /**
@@ -23,8 +25,10 @@ import { useSupportInboxState } from "../../lib/route-state";
  */
 export function InboxToolbar({
   searchRef: searchRefProp,
+  inboxes,
 }: {
   searchRef?: React.RefObject<HTMLInputElement | null>;
+  inboxes?: InboxChoice[] | undefined;
 } = {}) {
   const { state, setState } = useSupportInboxState();
   const ownSearchRef = React.useRef<HTMLInputElement | null>(null);
@@ -65,6 +69,7 @@ export function InboxToolbar({
 
   const hasActiveFilters = Boolean(
     searchDraft ||
+    state.inboxId ||
     state.status !== "all" ||
     state.labelSlugs.length > 0 ||
     state.assignee,
@@ -119,7 +124,13 @@ export function InboxToolbar({
               searchRef.current?.focus();
               setSearchDraft("");
               setSentQueries((sent) => [...sent, ""]);
-              setState({ q: "", status: "all", labelSlugs: [], assignee: "" });
+              setState({
+                q: "",
+                inboxId: "",
+                status: "all",
+                labelSlugs: [],
+                assignee: "",
+              });
             }}
           >
             <RotateCcw aria-hidden="true" className="sm:hidden" />
@@ -129,6 +140,11 @@ export function InboxToolbar({
       </div>
 
       <div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-2 lg:ml-auto">
+        <InboxFilter
+          inboxes={inboxes}
+          value={state.inboxId}
+          onValueChange={(next) => setState({ inboxId: next })}
+        />
         <div className="min-w-0 grow basis-36 sm:flex-none">
           <StatusFilter
             value={state.status}

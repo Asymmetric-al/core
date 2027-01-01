@@ -85,6 +85,10 @@ export function useSupportAgents() {
   return { data: agents };
 }
 
+export function useAssignableSupportAgents() {
+  return agents;
+}
+
 export function useSupportTeams() {
   return {
     data: [],
