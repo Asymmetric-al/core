@@ -16,6 +16,7 @@ import { siteConfig } from "@asym/config/site";
 import { pageMetadata } from "@asym/lib/seo";
 import {
   CoreFooterIntroduction,
+  Footer,
   FooterBrand,
   FooterCredit,
 } from "@asym/ui/components/public/footer";
@@ -31,7 +32,7 @@ import {
 import { headers } from "next/headers";
 import { cache } from "react";
 
-import { portalHref } from "./website-portal-link";
+import { footerPortalSection, portalHref } from "./website-portal-link";
 
 import type { PublicSite } from "@asym/api/cms/public";
 import type { Metadata } from "next";
@@ -145,7 +146,7 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
     return <SiteNavbar site={served.site} />;
   }
 
-  async function SiteFooterBrand() {
+  async function siteFooterBrand() {
     const served = await servedSite();
 
     if (served.kind === "core") {
@@ -172,14 +173,14 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
     return <SiteFooterBrandSlot initialName={served.site?.name ?? null} />;
   }
 
-  return { servedSite, SiteHeader, SiteFooterBrand };
+  return { servedSite, SiteHeader, siteFooterBrand };
 }
 
-export const { servedSite, SiteHeader, SiteFooterBrand } = createSiteChrome(
+export const { servedSite, SiteHeader, siteFooterBrand } = createSiteChrome(
   verifySiteChromeProof,
 );
 
-export async function SiteFooterMenu() {
+export async function siteFooterMenu() {
   const served = await servedSite();
 
   return served.kind === "organization" ? (
@@ -187,7 +188,7 @@ export async function SiteFooterMenu() {
   ) : null;
 }
 
-export async function SiteFooterCredit() {
+export async function siteFooterCredit() {
   const served = await servedSite();
 
   if (served.kind === "core") {
@@ -201,6 +202,17 @@ export async function SiteFooterCredit() {
   return (
     <SiteFooterCreditSlot initialCredit={served.site?.footerCredit ?? false} />
   );
+}
+
+export async function SiteFooter() {
+  const [menu, brand, giving, credit] = await Promise.all([
+    siteFooterMenu(),
+    siteFooterBrand(),
+    footerPortalSection(),
+    siteFooterCredit(),
+  ]);
+
+  return <Footer menu={menu} brand={brand} giving={giving} credit={credit} />;
 }
 
 export async function SiteChromeSync() {

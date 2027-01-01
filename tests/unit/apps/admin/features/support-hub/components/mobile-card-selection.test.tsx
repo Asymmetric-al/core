@@ -107,3 +107,54 @@ test("announces selection without replacing the focused card or its stable conve
   expect(card.hasAttribute("aria-pressed")).toBe(false);
   expect(document.activeElement).toBe(card);
 });
+
+test("shows a snoozed conversation’s status and reminder on its phone card", () => {
+  vi.setSystemTime(new Date(2026, 3, 15, 12));
+  const { client, staffWrapper } = supportQueries();
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.labels, []);
+  render(
+    <SupportTableView
+      conversations={[
+        {
+          ...conversation,
+          status: "snoozed",
+          snoozedUntil: new Date(2026, 3, 16, 8).toISOString(),
+        },
+      ]}
+      selectedConversationId={null}
+      onSelectConversation={vi.fn<() => void>()}
+    />,
+    { wrapper: staffWrapper },
+  );
+
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByText("Snoozed")).toBeTruthy();
+  expect(screen.getByText(/^Reminder: Tomorrow, 8:00/)).toBeTruthy();
+});
+
+test("says on a phone card which inbox a conversation is in while several are mixed", () => {
+  const { client, staffWrapper } = supportQueries();
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.labels, []);
+
+  const view = render(
+    <SupportTableView
+      conversations={[conversation]}
+      inboxNames={new Map([["inbox-one", "Gifts"]])}
+      selectedConversationId={null}
+      onSelectConversation={vi.fn<() => void>()}
+    />,
+    { wrapper: staffWrapper },
+  );
+
+  expect(screen.getByText("Inbox: Gifts")).toBeTruthy();
+  view.rerender(
+    <SupportTableView
+      conversations={[conversation]}
+      selectedConversationId={null}
+      onSelectConversation={vi.fn<() => void>()}
+    />,
+  );
+  expect(screen.queryByText(/^Inbox/)).toBeNull();
+});

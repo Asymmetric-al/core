@@ -1719,6 +1719,63 @@ describe.skipIf(!ADMIN_URL)(
 
     const homeLink = { label: "Home", href: "/" };
 
+    const checkMenusForRollback = async (body: JsonBodyObject) => {
+      const undo = readFileSync(
+        "supabase/migrations/rollback_20270357366805_al1356_two_menus.sql",
+        "utf-8",
+      );
+
+      const site = await newSite("menu rollback");
+      await published({ site, page: { slug: "home" }, nav: { body } });
+
+      await sessA.query("begin");
+      await sessA.query(
+        `update public.site_release_heads
+            set head_revision = head_revision + 1, status = 'withdrawn',
+                release_id = null, withdrawal_cause = 'manual'
+          where doc_kind = 'navigation' and status = 'live' and site_id <> $1`,
+        [site],
+      );
+      await sessA.query(
+        undo.slice(0, undo.indexOf("DROP FUNCTION")).replace(/^BEGIN;$/m, ""),
+      );
+    };
+
+    it.each([
+      [
+        "a main menu has a group",
+        { ...grouped("/privacy"), purpose: "primary" },
+        "Publish every live menu without groups before rolling back.",
+      ],
+      [
+        "a footer menu is live",
+        { ...navBody([homeLink]), purpose: "footer" },
+        "Withdraw all footer menus before rolling back.",
+      ],
+    ])(
+      "AL-1356: the rollback of the two menus refuses while %s",
+      async (_case, body, refusal) => {
+        await race([sessA], async () => {
+          await expect(checkMenusForRollback(body)).rejects.toThrow(refusal);
+        });
+      },
+    );
+
+    it("AL-1356: the rollback of the two menus goes on with plain main menus and has the live releases to itself by then", async () => {
+      await race([sessA], async () => {
+        await checkMenusForRollback(navBody([homeLink]));
+
+        const locks = await db.query(
+          `select granted from pg_locks
+            where pid = $1 and relation = 'public.site_release_heads'::regclass
+              and mode = 'AccessExclusiveLock'`,
+          [await pidOf(sessA)],
+        );
+
+        expect(locks.rows).toEqual([{ granted: true }]);
+      });
+    });
+
     it.each([
       ["an item outside a list", { items: homeLink }],
       [

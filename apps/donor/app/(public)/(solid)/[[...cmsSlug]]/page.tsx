@@ -19,6 +19,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ProjectFrame, WorkerFrame } from "./release-frames";
+import { RELEASE_ARTICLE_ID } from "./release-landmarks";
 import { releaseSurface } from "./release-surface";
 import { SupportOurMinistry } from "./support-our-ministry";
 import { servedSite, SiteChromeSync } from "../../site-chrome";
@@ -225,7 +226,10 @@ export default async function PublicReleasePageView({ params }: PageProps) {
       <Suspense fallback={null}>
         <SiteChromeSync />
       </Suspense>
-      <article className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 wrap-anywhere sm:px-6 sm:pt-28 lg:px-8">
+      <article
+        id={RELEASE_ARTICLE_ID}
+        className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 wrap-anywhere sm:px-6 sm:pt-28 lg:px-8"
+      >
         <header className="mb-8 space-y-3">
           {page.articleDate ? (
             <time

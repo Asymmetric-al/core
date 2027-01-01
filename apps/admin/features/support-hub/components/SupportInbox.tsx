@@ -1,6 +1,7 @@
 "use client";
 
 import { useIsDesktop } from "@asym/lib/hooks/use-mobile";
+import { useMC } from "@asym/lib/mission-control/context";
 import { DATA_GRID_ROW_PRIMARY_ATTRIBUTE } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
@@ -17,19 +18,31 @@ import { ConversationWindowNotice } from "./alerts/ConversationWindowNotice";
 import { ForYouNotice } from "./alerts/ForYouNotice";
 import { SupportAgentSetupNotice } from "./alerts/SupportAgentSetupNotice";
 import { InboxMoveHistory } from "./InboxMoveHistory";
+import {
+  needsCoverNotice,
+  SupportCoverNotice,
+} from "./alerts/SupportCoverNotice";
+import { LoadMoreConversations } from "./LoadMoreConversations";
 import { SupportFailureBanner } from "./SupportFailureBanner";
 import { SupportInboxEmptyState } from "./SupportInboxEmptyState";
-import { SupportInboxSkeleton } from "./SupportInboxSkeleton";
+import {
+  SupportInboxSkeleton,
+  SupportLanesSkeleton,
+} from "./SupportInboxSkeleton";
 import { useResolveSupportConversation } from "../hooks/use-resolve-support-conversation";
 import { useSupportAgents } from "../hooks/use-support-agents";
 import { useSelectedSupportConversation } from "../hooks/use-support-conversation";
 import { useSupportConversations } from "../hooks/use-support-conversations";
 import { SupportFailureRecoveryProvider } from "../hooks/use-support-failure-recovery";
+import { useSupportInboxCover } from "../hooks/use-support-inbox-settings";
 import { useSupportSavedViews } from "../hooks/use-support-saved-views";
+import { useUnassignedConversations } from "../hooks/use-unassigned-conversations";
 import { useCurrentSupportAgentId } from "../lib/current-agent";
+import { inboxChoices } from "../lib/inbox-choices";
 import { inboxContentState } from "../lib/inbox-content-state";
 import { SupportNowProvider, useSupportNow } from "../lib/now";
 import { useSupportInboxState } from "../lib/route-state";
+import { asksForOwnWork, isForOwnWork } from "../lib/selectors";
 import type { SupportConversationFilter } from "../lib/selectors";
 import {
   SupportSnoozeMenuRequestProvider,
@@ -278,18 +291,32 @@ function clampIndex(value: number, length: number): number {
   return value;
 }
 
+function noticeSurface(filter: SupportConversationFilter) {
+  if (filter.view === "unassigned") {
+    return "unassigned";
+  }
+
+  return isForOwnWork(filter) ? "mine" : "inbox";
+}
+
 function SupportInboxBody({
   currentAgentId,
   conversations,
   agentSetup,
+  cover,
+  coverNoticeAfterInbox,
   setupNoticeAfterInbox,
 }: {
   currentAgentId: string | null;
   conversations: ReturnType<typeof useSupportConversations>;
   agentSetup: React.ComponentProps<typeof SupportAgentSetupNotice>;
+  cover: React.ComponentProps<typeof SupportCoverNotice>["cover"];
+  coverNoticeAfterInbox: boolean;
   setupNoticeAfterInbox: boolean;
 }) {
   const { state, setState, resetState } = useSupportInboxState();
+  const { user } = useMC();
+  const agents = useSupportAgents();
   // From lg the conversation opens in the side pane, below lg in the phone
   // sheet; each renders only at its size. The sheet portals out of its
   // wrapper, so CSS cannot hide it, and a CSS-hidden pane would still open
@@ -368,6 +395,7 @@ function SupportInboxBody({
 
   const baseFilter: Omit<SupportConversationFilter, "view"> = {
     status: state.status,
+    inboxId: state.inboxId,
     q: state.q,
     labelSlugs: state.labelSlugs,
     assignee: state.assignee,
@@ -375,9 +403,27 @@ function SupportInboxBody({
     now: nowIso,
   };
 
-  const filteredConversations = useSupportConversations({
-    filter: { ...baseFilter, view: state.view },
-  });
+  const filter = { ...baseFilter, view: state.view };
+  const filteredConversations = useSupportConversations({ filter });
+  const unassigned = useUnassignedConversations(baseFilter);
+  const onUnassigned = state.view === "unassigned";
+  const shown = onUnassigned ? unassigned : filteredConversations;
+
+  const listed = React.useMemo(
+    () => [...conversations.data, ...conversations.restOfMine],
+    [conversations.data, conversations.restOfMine],
+  );
+
+  const tracked = onUnassigned ? unassigned.data : listed;
+  const inboxes = inboxChoices(cover, user?.id);
+
+  const inboxNames =
+    onUnassigned && state.inboxId === "" && inboxes && inboxes.length > 1
+      ? new Map(inboxes.map(({ id, name }) => [id, name]))
+      : undefined;
+
+  const selectedId = state.selectedConversationId;
+  const selection = useSelectedSupportConversation(selectedId);
 
   const handleSelectConversation = React.useCallback(
     (id: string) => {
@@ -406,8 +452,18 @@ function SupportInboxBody({
     return target;
   };
 
-  const isLoading = conversations.isLoading || filteredConversations.isLoading;
-  const isError = conversations.isError || filteredConversations.isError;
+  const ownAgentUnknown =
+    !agents.isReady && !onUnassigned && asksForOwnWork(filter);
+
+  const isLoading =
+    shown.isLoading ||
+    (shown.data.length === 0 && conversations.isLoading) ||
+    (ownAgentUnknown && !agents.isError);
+
+  const isError =
+    conversations.isError ||
+    shown.isError ||
+    (ownAgentUnknown && agents.isError);
 
   const retrying =
     retryState === "pending" || (retryState === "settling" && isError);
@@ -415,8 +471,11 @@ function SupportInboxBody({
   const contentState = inboxContentState({
     isError: isError || retryState === "pending",
     isLoading,
-    total: conversations.data.length,
-    matching: filteredConversations.data.length,
+    total:
+      shown.isReady && !ownAgentUnknown
+        ? Math.max(conversations.data.length, shown.data.length)
+        : 0,
+    matching: shown.data.length,
   });
 
   const clearRetryTimer = React.useCallback(() => {
@@ -432,7 +491,12 @@ function SupportInboxBody({
     let failed = true;
 
     try {
-      const results = await Promise.allSettled([conversations.refetch()]);
+      const results = await Promise.allSettled([
+        conversations.refetch(),
+        ...(onUnassigned ? [unassigned.refetch()] : []),
+        ...(ownAgentUnknown ? [agents.refetch()] : []),
+      ]);
+
       failed = results.some(refetchFailed);
     } finally {
       // Still failing: Try again stays, so a later recovery must not move focus.
@@ -480,7 +544,7 @@ function SupportInboxBody({
   };
 
   const stepConversation = (direction: 1 | -1) => {
-    const list = filteredConversations.data;
+    const list = shown.data;
 
     if (list.length === 0) {
       return;
@@ -535,9 +599,8 @@ function SupportInboxBody({
   const focusViewSwitcher = () => focusViewControl(viewSwitcherRef.current);
 
   const selectedConversation = () =>
-    conversations.data.find(
-      (conversation) => conversation.id === state.selectedConversationId,
-    );
+    tracked.find((conversation) => conversation.id === selectedId) ??
+    selection.detail.data;
 
   const noteMove = (
     conversation: SupportConversation | undefined,
@@ -578,8 +641,6 @@ function SupportInboxBody({
   // Opening a conversation on desktop brings the whole pane on screen,
   // scrolling only as far as needed (nothing moves once it is in view), so
   // the reply box is visible without hunting for it below the board.
-  const selectedId = state.selectedConversationId;
-  const selection = useSelectedSupportConversation(selectedId);
   React.useEffect(() => {
     if (!isDesktop || !selectedId) {
       return;
@@ -631,7 +692,7 @@ function SupportInboxBody({
       return;
     }
 
-    const moved = conversations.data.find((row) => row.id === leaving.id);
+    const moved = tracked.find((row) => row.id === leaving.id);
 
     if (moved?.status === leaving.status) {
       return;
@@ -675,7 +736,7 @@ function SupportInboxBody({
     } else {
       focusViewControl(viewSwitcherRef.current);
     }
-  }, [conversations.data, selectedId, setState, laneScrollOffset]);
+  }, [tracked, selectedId, setState, laneScrollOffset]);
 
   // Runs again when the list changes, so the place follows the card into
   // another lane and stays where it was once the card leaves the list.
@@ -684,9 +745,7 @@ function SupportInboxBody({
       return;
     }
 
-    const place = filteredConversations.data.some(
-      (row) => row.id === selectedId,
-    )
+    const place = shown.data.some((row) => row.id === selectedId)
       ? itemPlace(inboxRef.current, selectedId, state.layout)
       : null;
 
@@ -699,7 +758,7 @@ function SupportInboxBody({
     } else if (sheetPlaceRef.current?.id !== selectedId) {
       sheetPlaceRef.current = { id: selectedId, list: null, index: -1 };
     }
-  }, [isDesktop, selectedId, filteredConversations.data, state.layout]);
+  }, [isDesktop, selectedId, shown.data, state.layout]);
 
   // The saves are not optimistic, so Escape can close the sheet onto the
   // card before the move lands and remounts it: focus then follows it again.
@@ -710,7 +769,7 @@ function SupportInboxBody({
       return;
     }
 
-    const moved = conversations.data.find((row) => row.id === move.id);
+    const moved = tracked.find((row) => row.id === move.id);
 
     if (moved?.status === move.status) {
       return;
@@ -740,7 +799,7 @@ function SupportInboxBody({
     } else {
       focusViewControl(viewSwitcherRef.current);
     }
-  }, [conversations.data, selectedId, laneScrollOffset]);
+  }, [tracked, selectedId, laneScrollOffset]);
 
   React.useLayoutEffect(() => {
     if (!viewFocusRef.current || state.view !== "mine") {
@@ -809,6 +868,8 @@ function SupportInboxBody({
     },
   });
 
+  const coverNotice = <SupportCoverNotice cover={cover} />;
+
   const setupNotice = (
     <SupportAgentSetupNotice
       visible={agentSetup.visible}
@@ -818,7 +879,9 @@ function SupportInboxBody({
 
   let inboxContent: React.ReactNode = (
     <SupportTableView
-      conversations={filteredConversations.data}
+      conversations={shown.data}
+      total={onUnassigned ? unassigned.counts?.total : undefined}
+      inboxNames={inboxNames}
       isLoading={isLoading}
       selectedConversationId={state.selectedConversationId}
       onSelectConversation={handleSelectConversation}
@@ -839,10 +902,23 @@ function SupportInboxBody({
     inboxContent = (
       <SupportInboxEmptyState onResetFilters={handleResetFilters} />
     );
+  } else if (state.layout === "board" && contentState === "loading") {
+    inboxContent = (
+      <div
+        className="@container"
+        role="status"
+        aria-label="Loading conversations"
+      >
+        <span className="sr-only">Loading conversations…</span>
+        <SupportLanesSkeleton />
+      </div>
+    );
   } else if (state.layout === "board") {
     inboxContent = (
       <SupportBoardView
-        conversations={filteredConversations.data}
+        conversations={shown.data}
+        laneTotals={onUnassigned ? unassigned.counts?.byStatus : undefined}
+        inboxNames={inboxNames}
         selectedConversationId={state.selectedConversationId}
         onSelectConversation={handleSelectConversation}
         // The board's own move takes over from an earlier e or s, and
@@ -870,11 +946,15 @@ function SupportInboxBody({
         }
       }}
     >
-      <SupportCommandPalette searchRef={paletteSearchRef} />
+      <SupportCommandPalette
+        openConversation={selection.detail.data}
+        searchRef={paletteSearchRef}
+      />
       <SupportFailureBanner returnFocus={focusViewSwitcher} />
+      {coverNoticeAfterInbox ? null : coverNotice}
       {setupNoticeAfterInbox ? null : setupNotice}
       <ConversationWindowNotice
-        surface="inbox"
+        surface={noticeSurface(filter)}
         truncatedAt={conversations.truncatedAt}
       />
       <StatsStrip />
@@ -915,7 +995,7 @@ function SupportInboxBody({
               <InboxMoveHistory />
             </div>
 
-            <InboxToolbar searchRef={searchRef} />
+            <InboxToolbar searchRef={searchRef} inboxes={inboxes} />
           </div>
 
           {/* The in-app channel of Notification preferences. It sits under
@@ -955,6 +1035,9 @@ function SupportInboxBody({
             </Alert>
           ) : null}
           {inboxContent}
+          {onUnassigned && contentState === "ready" ? (
+            <LoadMoreConversations list={unassigned} />
+          ) : null}
         </div>
 
         {isDesktop && state.selectedConversationId ? (
@@ -984,10 +1067,13 @@ function SupportInboxBody({
           finalFocus={sheetFinalFocus}
         />
       )}
+      {coverNoticeAfterInbox ? coverNotice : null}
       {setupNoticeAfterInbox ? setupNotice : null}
     </div>
   );
 }
+
+type NoticePlacement = "before-stats" | "after-inbox";
 
 function SupportInboxSelection() {
   const { state } = useSupportInboxState();
@@ -995,10 +1081,13 @@ function SupportInboxSelection() {
   const agents = useSupportAgents();
   const savedViews = useSupportSavedViews();
   const conversations = useSupportConversations({ refresh: true });
+  const cover = useSupportInboxCover({ refresh: true });
 
-  const [setupNoticePlacement, setSetupNoticePlacement] = React.useState<
-    "before-stats" | "after-inbox" | null
-  >(null);
+  const [setupNoticePlacement, setSetupNoticePlacement] =
+    React.useState<NoticePlacement | null>(null);
+
+  const [coverNoticePlacement, setCoverNoticePlacement] =
+    React.useState<NoticePlacement | null>(null);
 
   const showSetupNotice =
     !currentAgentId && agents.isReady && savedViews.isReady;
@@ -1017,6 +1106,14 @@ function SupportInboxSelection() {
     setSetupNoticePlacement(showSetupNotice ? "before-stats" : "after-inbox");
   }
 
+  if (coverNoticePlacement === null) {
+    if (needsCoverNotice(cover)) {
+      setCoverNoticePlacement("before-stats");
+    } else if (!conversations.isLoading) {
+      setCoverNoticePlacement("after-inbox");
+    }
+  }
+
   return (
     <SupportSnoozeMenuRequestProvider
       selectedConversationId={state.selectedConversationId}
@@ -1028,6 +1125,8 @@ function SupportInboxSelection() {
           visible: showSetupNotice,
           canManageAll: savedViews.access.canManageAll,
         }}
+        cover={cover}
+        coverNoticeAfterInbox={coverNoticePlacement === "after-inbox"}
         setupNoticeAfterInbox={setupNoticePlacement === "after-inbox"}
       />
     </SupportSnoozeMenuRequestProvider>

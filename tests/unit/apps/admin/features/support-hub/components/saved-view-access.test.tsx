@@ -136,6 +136,23 @@ test("submits the save view form once from the name field", async () => {
   );
 });
 
+test("saves the inbox the list is narrowed to", async () => {
+  const { save: saveView } = renderDialog({
+    ...ROUTE_STATE,
+    view: "unassigned",
+    inboxId: "inbox-gifts",
+  });
+
+  fireEvent.change(screen.getByLabelText("Name"), {
+    target: { value: "Gifts to take" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save view" }));
+  await waitFor(() => expect(saveView).toHaveBeenCalledOnce());
+  expect(saveView.mock.lastCall?.[0]).toMatchObject({
+    filter: { view: "unassigned", inboxId: "inbox-gifts" },
+  });
+});
+
 test("keeps Save available and ties the missing name error to the field", () => {
   const { save: saveView, fetchSupport } = renderDialog(ROUTE_STATE);
   const name = screen.getByLabelText("Name");

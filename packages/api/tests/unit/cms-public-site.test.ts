@@ -401,8 +401,7 @@ test("reads groups and one button separately from the footer, skipping unknown a
     ],
     error: null,
   };
-  await expect(readPublicSite(HOST)).resolves.toMatchObject({
-    menu: [group, button],
-    footerMenu: [group, { label: "Legal", href: "/terms" }],
-  });
+  const site = await readPublicSite(HOST);
+  expect(site?.menu).toEqual([group, button]);
+  expect(site?.footerMenu).toEqual([group, { label: "Legal", href: "/terms" }]);
 });

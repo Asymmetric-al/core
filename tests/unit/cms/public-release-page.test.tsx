@@ -651,7 +651,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       ).createSiteChrome(verifySiteChromeProofSpy);
 
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
-      const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      const footerHtml = renderToStaticMarkup(await chrome.siteFooterBrand());
 
       const proofCalls = verifySiteChromeProofSpy.mock.calls;
       expect(proofCalls.length > 0).toBe(reachesProofCheck);
@@ -676,7 +676,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       );
 
       const productionFooterHtml = renderToStaticMarkup(
-        await production.SiteFooterBrand(),
+        await production.siteFooterBrand(),
       );
 
       expect(readPublicSite).not.toHaveBeenCalled();
@@ -743,7 +743,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       );
 
       const productionFooterHtml = renderToStaticMarkup(
-        await production.SiteFooterBrand(),
+        await production.siteFooterBrand(),
       );
 
       expect(readPublicSite).not.toHaveBeenCalled();
@@ -1174,14 +1174,14 @@ describe("footer credit slot obeys default-off on organization hosts and always-
   it("hides the credit by default on an organization host and when the Site cannot be read", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
 
-    const { SiteFooterCredit } =
+    const { siteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
 
     for (const site of [SITE, null]) {
       state.site = site;
 
       const html = renderToStaticMarkup(
-        <Footer credit={await SiteFooterCredit()} />,
+        <Footer credit={await siteFooterCredit()} />,
       );
 
       expect(html).not.toContain("https://asymmetric.al/");
@@ -1192,13 +1192,13 @@ describe("footer credit slot obeys default-off on organization hosts and always-
   it("shows the credit on an organization host only when that Site turns footerCredit on", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
 
-    const { SiteFooterCredit } =
+    const { siteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
 
     state.site = { ...SITE, footerCredit: true };
 
     const html = renderToStaticMarkup(
-      <Footer credit={await SiteFooterCredit()} />,
+      <Footer credit={await siteFooterCredit()} />,
     );
 
     expect(html).toContain("https://asymmetric.al/");
@@ -1208,7 +1208,7 @@ describe("footer credit slot obeys default-off on organization hosts and always-
   it("always shows the credit on Core's own host without calling readPublicSite", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
 
-    const { SiteFooterCredit } =
+    const { siteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
 
     state.headers = new Headers({
@@ -1217,7 +1217,7 @@ describe("footer credit slot obeys default-off on organization hosts and always-
     });
 
     const html = renderToStaticMarkup(
-      <Footer credit={await SiteFooterCredit()} />,
+      <Footer credit={await siteFooterCredit()} />,
     );
 
     expect(readPublicSite).not.toHaveBeenCalled();
@@ -1254,10 +1254,10 @@ describe("Y1: chrome belongs to the admitted Site and generation of the request"
       const page = await loadPage();
 
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
-      const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      const brandHtml = renderToStaticMarkup(await chrome.siteFooterBrand());
 
       const footerHtml = renderToStaticMarkup(
-        <Footer credit={await chrome.SiteFooterCredit()} />,
+        <Footer credit={await chrome.siteFooterCredit()} />,
       );
 
       const syncEl = await chrome.SiteChromeSync();

@@ -333,6 +333,31 @@ function GroupDisclosure({
   );
 }
 
+interface FooterColumn {
+  key: string;
+  heading?: string;
+  links: NavLink[];
+}
+
+function footerColumns(items: readonly PublicMenuItem[]) {
+  const columns: FooterColumn[] = [];
+
+  for (const item of items) {
+    const key = itemKey(item);
+    const last = columns.at(-1);
+
+    if ("items" in item) {
+      columns.push({ key, heading: item.label, links: [...item.items] });
+    } else if (last && last.heading === undefined) {
+      last.links.push(item);
+    } else {
+      columns.push({ key, links: [item] });
+    }
+  }
+
+  return columns;
+}
+
 export function FooterNavigation({
   items,
 }: {
@@ -340,8 +365,6 @@ export function FooterNavigation({
 }) {
   const isHydrated = useIsHydrated();
   const [pathname, setPathname] = useState<string | null>(null);
-  const singles = items.filter((item) => "href" in item);
-  const groups = items.filter((item) => "items" in item);
 
   if (items.length === 0) {
     return null;
@@ -353,17 +376,10 @@ export function FooterNavigation({
       className="grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-2 lg:flex-1 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none lg:gap-12"
     >
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
-      {singles.length > 0 ? (
-        <GroupLinks items={singles} pathname={pathname} placement="footer" />
-      ) : null}
-      {groups.map((group) => (
-        <div key={itemKey(group)} className="min-w-0">
-          <FooterHeading>{group.label}</FooterHeading>
-          <GroupLinks
-            items={group.items}
-            pathname={pathname}
-            placement="footer"
-          />
+      {footerColumns(items).map(({ key, heading, links }) => (
+        <div key={key} className="min-w-0">
+          {heading ? <FooterHeading>{heading}</FooterHeading> : null}
+          <GroupLinks items={links} pathname={pathname} placement="footer" />
         </div>
       ))}
     </nav>

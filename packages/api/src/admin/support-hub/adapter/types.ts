@@ -56,8 +56,31 @@ export const SUPPORT_CONVERSATION_WINDOW_LIMIT = 2000;
 
 export interface SupportConversationWindow {
   conversations: SupportConversation[];
+  restOfMine?: SupportConversation[];
   truncated: boolean;
   limit: number;
+}
+
+export const UNASSIGNED_CONVERSATION_PAGE_SIZE = 100;
+
+export interface SupportConversationPosition {
+  updatedAt: string;
+  id: string;
+}
+
+export interface UnassignedSupportConversationFilter {
+  inboxId: string | null;
+  status: SupportConversationStatus | null;
+  labelSlugs: string[] | null;
+  term: string | null;
+  after: SupportConversationPosition | null;
+}
+
+export interface UnassignedSupportConversationPage {
+  conversations: SupportConversation[];
+  total: number;
+  byStatus: Record<Exclude<SupportConversationStatus, "resolved">, number>;
+  next: SupportConversationPosition | null;
 }
 
 export interface SupportConversationCounts {
@@ -71,10 +94,11 @@ export interface SupportConversationCounts {
 }
 
 export interface AssignConversationInput {
+  requestId: string;
   conversationId: string;
   assigneeAgentId: string | null;
-  teamId?: string | null;
-  reason?: "manual" | "round_robin" | "macro" | "inbound";
+  expectedAssigneeAgentId: string | null;
+  reason?: "manual" | "round_robin";
 }
 
 export interface SetConversationStatusInput {
@@ -248,8 +272,12 @@ export interface SupportHubAdapter {
     list: (filter: SupportConversationFilter) => Promise<SupportConversation[]>;
     listWindow: (
       filter: SupportConversationFilter,
+      readOwnAgentId?: () => Promise<string | null>,
     ) => Promise<SupportConversationWindow>;
     count: () => Promise<SupportConversationCounts>;
+    listUnassigned: (
+      filter: UnassignedSupportConversationFilter,
+    ) => Promise<UnassignedSupportConversationPage>;
     get: (id: string) => Promise<SupportConversation | null>;
     listMessages: (conversationId: string) => Promise<SupportMessage[]>;
     assign: (input: AssignConversationInput) => Promise<SupportConversation>;

@@ -74,11 +74,11 @@ const conversationRow = supportConversationSchema.extend({
   labels: z.array(labelRow),
 });
 
-const inboxRow = supportInboxSchema.extend({
+const inboxRow = supportInboxSchema.safeExtend({
   id: storedText,
   tenantId: storedText,
   name: storedText,
-  fromName: storedText,
+  fromName: storedText.nullable(),
 });
 
 const inboxSettingsRow = supportInboxSettingsSchema.extend({
@@ -150,6 +150,30 @@ const settingsAccess = z.object({
   canManageAll: z.boolean(),
 });
 
+const coverPerson = z.object({ id: z.string(), name: z.string().nullable() });
+
+export const supportCoverAnswer = z.object({
+  inboxes: z.array(
+    z.object({
+      id: storedText,
+      name: storedText,
+      people: z.array(coverPerson),
+    }),
+  ),
+  agents: z.array(storedText),
+  staff: z
+    .array(
+      coverPerson.extend({
+        email: z.string().nullable(),
+        isAgent: z.boolean(),
+      }),
+    )
+    .nullable(),
+  takesRequests: z.boolean().optional(),
+});
+
+export type SupportCover = z.output<typeof supportCoverAnswer>;
+
 const conversationWindow = {
   truncated: z.boolean().optional(),
   limit: z.number().int().positive().optional(),
@@ -157,6 +181,7 @@ const conversationWindow = {
 
 export const supportConversationsAnswer = z.object({
   conversations: z.array(conversationRow),
+  restOfMine: z.array(conversationRow).optional(),
   ...conversationWindow,
 });
 
@@ -169,6 +194,15 @@ const conversationDetailRow = conversationRow.extend({
 });
 
 export type SupportConversationDetail = z.output<typeof conversationDetailRow>;
+
+const howMany = z.number().int().nonnegative();
+
+export const supportUnassignedConversationsAnswer = z.object({
+  conversations: z.array(conversationRow),
+  total: howMany,
+  byStatus: z.object({ open: howMany, pending: howMany, snoozed: howMany }),
+  nextCursor: z.string().min(1).nullable(),
+});
 
 export const supportConversationAnswerFor = (conversationId: string) =>
   z
@@ -246,6 +280,8 @@ export const supportNotificationPreferencesListAnswer = z.object({
 });
 
 export const supportConversationWriteAnswer = supportConversationAnswer;
+
+export const recordedRequestAnswer = z.object({ conversationId: writtenId });
 
 export const supportMessageWriteAnswer = z.object({
   message: messageRow

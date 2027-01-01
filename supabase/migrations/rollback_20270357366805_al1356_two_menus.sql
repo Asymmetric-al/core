@@ -3,10 +3,21 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+-- The strongest lock of this file comes first, so no menu goes live between the check and the change.
+LOCK TABLE public.site_release_heads IN ACCESS EXCLUSIVE MODE;
 DO $guard$
 BEGIN
   IF EXISTS (SELECT FROM public.site_release_heads WHERE status='live' AND menu_purpose='footer') THEN
     RAISE EXCEPTION 'Withdraw all footer menus before rolling back.';
+  END IF;
+  -- The version before reads and checks only the top level of a menu.
+  IF EXISTS (
+    SELECT FROM public.site_release_heads h
+      JOIN public.site_releases r ON r.tenant_id = h.tenant_id AND r.id = h.release_id
+     WHERE h.status = 'live' AND h.doc_kind = 'navigation'
+       AND pg_catalog.jsonb_path_exists(r.body, '$.items[*].items')
+  ) THEN
+    RAISE EXCEPTION 'Publish every live menu without groups before rolling back.';
   END IF;
 END;
 $guard$;

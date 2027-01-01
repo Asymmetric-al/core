@@ -27,6 +27,7 @@ import { PATCH as patchPriority } from "../../../../apps/admin/app/api/admin/sup
 import { POST as postReply } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/replies/route";
 import { PATCH as patchStatus } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/status/route";
 import { POST as postTransfer } from "../../../../apps/admin/app/api/admin/support/conversations/[id]/transfer/route";
+import { GET as getUnassigned } from "../../../../apps/admin/app/api/admin/support/conversations/unassigned/route";
 import { GET as getCounts } from "../../../../apps/admin/app/api/admin/support/counts/route";
 import { GET as getInboxes } from "../../../../apps/admin/app/api/admin/support/inboxes/route";
 import { GET as getReports } from "../../../../apps/admin/app/api/admin/support/reports/route";
@@ -294,6 +295,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         ["Support open list", getConversations, "?status=open"],
         ["Support search", getConversations, `?status=all&q=${WORD}`],
         ["Support search by sender", getConversations, `?q=${SENDER}`],
+        ["Support unassigned", getUnassigned],
+        ["Support unassigned search", getUnassigned, `?q=${WORD}`],
+        ["Support unassigned search by sender", getUnassigned, `?q=${SENDER}`],
         ["Support counts", getCounts],
         ["Support inboxes", getInboxes],
         ["Support reports", getReports],
@@ -532,6 +536,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(Object.fromEntries(before.get(name) ?? [])).toMatchObject({
           "Support list": { status: 200, answer: { conversations: [{}] } },
           "Support search": { status: 200, answer: { conversations: [] } },
+          "Support unassigned": {
+            status: 200,
+            answer: { conversations: [], total: 0 },
+          },
           "Support export of volume as csv": { status: 200 },
           "CRM export": { status: 200 },
           ...(name === "outsider"
@@ -567,6 +575,16 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(seen.get("Support counts")).not.toEqual(
           before.get(name)?.get("Support counts"),
         );
+
+        for (const read of [
+          "Support unassigned",
+          "Support unassigned search",
+          "Support unassigned search by sender",
+        ]) {
+          expect(seen.get(read), read).toMatchObject({
+            answer: { conversations: [{ id: conversation }], total: 1 },
+          });
+        }
       }
 
       for (const name of ["helper", "colleague"] as const) {
@@ -645,7 +663,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       const conversationActions: [Handler, (id: string) => Ask][] = [
         [
           patchAssignee,
-          (id) => patch({ conversationId: id, assigneeAgentId: "helper" }),
+          (id) =>
+            patch({
+              conversationId: id,
+              assigneeAgentId: "helper",
+              expectedAssigneeAgentId: null,
+              ...newRequest(),
+            }),
         ],
         [
           patchStatus,

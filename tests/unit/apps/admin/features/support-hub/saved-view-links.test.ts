@@ -26,6 +26,7 @@ describe("savedViewHref", () => {
       view: "mine",
       layout: "table",
       status: "open",
+      inboxId: "inbox-gifts",
       q: "receipt",
       labelSlugs: ["receipts", "address"],
       assignee: "agent-1",
@@ -37,6 +38,7 @@ describe("savedViewHref", () => {
       view: "mine",
       layout: "table",
       status: "open",
+      inbox: "inbox-gifts",
       q: "receipt",
       label: "receipts,address",
       assignee: "agent-1",
@@ -84,6 +86,23 @@ describe("describeSavedViewFilter", () => {
         layout: "table",
       }),
     ).toBe("All conversations · Any status · No assignee · Table layout");
+  });
+
+  it("names the inbox, falling back while its name is unknown", () => {
+    const inGifts = {
+      ...defaults,
+      view: "unassigned",
+      inboxId: "inbox-1",
+    } as const;
+
+    expect(
+      describeSavedViewFilter(inGifts, {
+        inboxName: (id) => (id === "inbox-1" ? "Gifts" : undefined),
+      }),
+    ).toBe("Unassigned · Inbox: Gifts · Any status · Board layout");
+    expect(describeSavedViewFilter(inGifts)).toBe(
+      "Unassigned · One inbox · Any status · Board layout",
+    );
   });
 
   it("never prints a raw key such as past-due", () => {

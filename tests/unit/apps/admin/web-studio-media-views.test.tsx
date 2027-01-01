@@ -26,6 +26,7 @@ import { PicturePanel } from "../../../../apps/admin/src/cms-ui/web-studio/media
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -334,7 +335,7 @@ describe("a picture answer that Core does not confirm", () => {
 
   const core = {
     reads: vi.fn<() => Promise<Response>>(),
-    writes: vi.fn<() => Promise<Response>>(),
+    writes: vi.fn<(signal: AbortSignal) => Promise<Response>>(),
   };
 
   const down = async () => new Response(null, { status: 503 });
@@ -360,8 +361,11 @@ describe("a picture answer that Core does not confirm", () => {
     core.writes.mockReset();
     vi.stubGlobal(
       "fetch",
-      async (_url: string, { body }: { body: string }) =>
-        await (body.includes('"action"') ? core.writes() : core.reads()),
+      async (
+        _url: string,
+        { body, signal }: { body: string; signal: AbortSignal },
+      ) =>
+        await (body.includes('"action"') ? core.writes(signal) : core.reads()),
     );
   });
 
@@ -459,6 +463,105 @@ describe("a picture answer that Core does not confirm", () => {
       ),
     ).resolves.toBeTruthy();
     expect(panel().getAllByRole("radio")).toHaveLength(3);
+  });
+
+  it("doesn't settle a lost withdrawal with an older read while there is no connection", async () => {
+    await chooseReason();
+    core.reads.mockResolvedValueOnce(Response.json([withdrawn]));
+    fireEvent(window, new Event("offline"));
+    fireEvent(window, new Event("online"));
+    await screen.findByRole("heading", { name: "your website · Blocked" });
+
+    onTestFinished(() => onlineManager.setOnline(true));
+    onlineManager.setOnline(false);
+    core.writes.mockRejectedValueOnce(new TypeError("no connection"));
+    press("Withdraw permission");
+    await expect(
+      screen.findByText(
+        "We couldn’t confirm the withdrawal. This picture may still be public. Try again.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(core.reads).toHaveBeenCalledTimes(2);
+    expect(panel().getAllByRole("radio")).toHaveLength(3);
+  });
+
+  it("stops waiting for a save that never ends, so the publisher can try again or cancel", async () => {
+    const limit = new AbortController();
+
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(limit.signal);
+
+    onTestFinished(() => timeout.mockRestore());
+    core.reads.mockResolvedValue(Response.json([live]));
+    core.writes.mockImplementationOnce(async (signal) => {
+      const { promise, reject } = Promise.withResolvers<Response>();
+      signal.addEventListener("abort", () => reject(new Error("too long")));
+
+      return await promise;
+    });
+    await withdraw();
+    await waitFor(() => expect(core.writes).toHaveBeenCalledOnce());
+    expect(panel().getByRole("button", { name: "Cancel" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    limit.abort();
+    await screen.findByText(
+      "We couldn’t confirm the withdrawal. This picture may still be public. Try again.",
+    );
+    expect(panel().getByRole("button", { name: "Cancel" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("keeps Try again and the keyboard's place while a picture still can't be checked", async () => {
+    core.reads.mockReset().mockImplementation(down);
+    render(<PicturePanel assetId={live.assetId} />);
+    await panel().findByText("We couldn’t check this picture.");
+
+    const slow = Promise.withResolvers<Response>();
+    core.reads.mockReturnValueOnce(slow.promise);
+    press("Try again");
+
+    const tryingAgain = await panel().findByRole("button", {
+      name: "Trying again…",
+    });
+
+    expect(document.activeElement).toBe(tryingAgain);
+    slow.resolve(new Response(null, { status: 503 }));
+
+    const tryAgain = await panel().findByRole("button", { name: "Try again" });
+
+    expect(document.activeElement).toBe(tryAgain);
+  });
+
+  it("leaves the keyboard where somebody went on during a slow second try", async () => {
+    core.reads.mockImplementation(down);
+    core.writes.mockImplementation(down);
+    render(<PicturePanel assetId={live.assetId} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Answer the questions" }),
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "We were given permission to use it" }),
+    );
+    press("Save answers");
+    await screen.findByText("We couldn’t read the latest answers.");
+
+    const slow = Promise.withResolvers<Response>();
+    core.reads.mockReturnValueOnce(slow.promise);
+    press("Try again");
+    const lastDay = screen.getByLabelText("Last day of use (optional)");
+    lastDay.focus();
+    slow.resolve(Response.json([live]));
+    await waitFor(() =>
+      expect(
+        screen.queryByText("We couldn’t read the latest answers."),
+      ).toBeNull(),
+    );
+    expect(document.activeElement).toBe(lastDay);
   });
 
   async function sendSlowly(open: string, answer: string, send: string) {

@@ -494,6 +494,12 @@ function requestSeen(page: Page, pathname: string) {
   return () => seen;
 }
 
+async function openMissionControl(page: Page, organization: string) {
+  const started = requestSeen(page, "/api/admin/workers/unreviewed-count");
+  await page.goto(`${base}/${organization}`);
+  await expect.poll(started).toBe(true);
+}
+
 function autosaveOf(collection: string, id: string) {
   return (url: URL) =>
     url.pathname === `/web-studio/api/${collection}/${id}` &&
@@ -2632,13 +2638,7 @@ test("@cms a link from Mission Control into Web Studio asks before working in an
   await enter(page, SECOND);
 
   // Mission Control, in the demo organization, at its own address.
-  const missionControlStarted = requestSeen(
-    page,
-    "/api/admin/workers/unreviewed-count",
-  );
-
-  await page.goto(`${base}/${DEMO}`);
-  await expect.poll(missionControlStarted).toBe(true);
+  await openMissionControl(page, DEMO);
   const link = page.locator('a[href^="/web-studio"]').first();
   await expect(link).toHaveAttribute(
     "href",
@@ -3223,7 +3223,7 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     await expect.poll(() => clipboardOf(page)).toBeNull();
 
     await signIn(page);
-    await page.goto(`${base}/${DEMO}`);
+    await openMissionControl(page, DEMO);
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
     await page.getByRole("button", { name: "Open profile menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -3291,7 +3291,7 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
   try {
     await watcher.goto(`${base}/icon.svg`);
     expect(await storedIn(watcher)).not.toBeNull();
-    await page.goto(`${base}/${DEMO}`);
+    await openMissionControl(page, DEMO);
     await page.route(signInPage, (route) => {
       if (route.request().isNavigationRequest()) {
         stoppedSignInPageLoads += 1;

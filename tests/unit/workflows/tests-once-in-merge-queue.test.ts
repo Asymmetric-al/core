@@ -439,6 +439,14 @@ describe("a change to Web Studio runs its browser steps before it joins the queu
     ]);
   });
 
+  it("shares the tests between the same runners as test-e2e-cms, and keeps the report of each", () => {
+    for (const { job, steps } of [cms(), full()]) {
+      expect(job.strategy).toEqual(full().job.strategy);
+      expect(job.strategy).toMatchObject({ "fail-fast": false });
+      expect(steps.at(-1)?.with?.name).toMatch(/-\$\{\{ matrix\.shard \}\}$/);
+    }
+  });
+
   it("is red when either step fails, and still runs the other", () => {
     expect(outcome([])).toEqual({ result: "success", ran: BROWSER_STEPS });
 

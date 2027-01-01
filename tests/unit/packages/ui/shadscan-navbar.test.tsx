@@ -784,6 +784,38 @@ test("the footer names the organization before the menu and giving columns", () 
   }
 });
 
+test("footer columns stand in the saved order, and links next to each other share one", () => {
+  render(
+    <SiteFooterMenuSlot
+      initialMenu={[
+        { label: "Contact", href: "/contact" },
+        {
+          label: "Work",
+          items: [
+            { label: "Letters", href: "/letters" },
+            { label: "Team", href: "/team" },
+          ],
+        },
+        { label: "Privacy", href: "/privacy" },
+        { label: "Terms", href: "/terms" },
+      ]}
+    />,
+  );
+
+  const footer = screen.getByRole("navigation", { name: "Footer navigation" });
+
+  const columns = [...footer.children].map((column) => ({
+    heading: column.querySelector("h2")?.textContent,
+    links: [...column.querySelectorAll("a")].map((link) => link.textContent),
+  }));
+
+  expect(columns).toEqual([
+    { heading: undefined, links: ["Contact"] },
+    { heading: "Work", links: ["Letters", "Team"] },
+    { heading: undefined, links: ["Privacy", "Terms"] },
+  ]);
+});
+
 test("main and footer lists use a disclosure and a heading for the same one-link group", async () => {
   navigation.pathname = "/letters";
 

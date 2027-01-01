@@ -246,6 +246,8 @@ const OVERRIDES = {
   support_conversations: {
     channel: "'email'",
     external_contact_email: "'contact@example.org'",
+    first_message_at: "now()",
+    last_message_at: "now()",
     last_message_direction: "'inbound'",
     priority: "'normal'",
     status: "'open'",
@@ -253,6 +255,7 @@ const OVERRIDES = {
   support_inboxes: {
     channel: "'email'",
     from_address: "'from@example.org'",
+    from_name: "'Support'",
     inbound_address: "'in@example.org'",
   },
   support_messages: {

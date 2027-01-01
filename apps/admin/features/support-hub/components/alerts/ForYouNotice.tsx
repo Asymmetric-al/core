@@ -38,7 +38,7 @@ export function ForYouNotice({
   }
 
   const alerts = computeInAppAlerts({
-    conversations: conversations.data,
+    conversations: [...conversations.data, ...conversations.restOfMine],
     agentId,
     preferences: preferences.for(agentId) ?? DEFAULT_IN_APP_PREFERENCES,
     now: nowIso,

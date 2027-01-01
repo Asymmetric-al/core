@@ -5,6 +5,7 @@ import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
 
 import { NoGiftsHere } from "./no-gifts-here";
+import { RELEASE_SECTION_ID } from "./release-landmarks";
 import { SupportFragmentScroll } from "./support-fragment-scroll";
 
 export async function SupportOurMinistry({
@@ -28,7 +29,7 @@ export async function SupportOurMinistry({
 
   return (
     <section
-      data-release-section=""
+      id={RELEASE_SECTION_ID}
       aria-labelledby="support-our-ministry-heading"
       className="border-t border-border bg-background py-16"
     >

@@ -12,9 +12,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../shadcn/alert-dialog";
+import { Button } from "../shadcn/button";
+
+interface HeldLink {
+  readonly link: HTMLAnchorElement;
+  readonly href: string;
+}
 
 /** The link a plain left click would follow to another in-app page. */
-function inAppLink(event: MouseEvent) {
+function inAppLink(event: MouseEvent): HeldLink | null {
   if (
     event.defaultPrevented ||
     event.button !== 0 ||
@@ -48,7 +54,7 @@ function inAppLink(event: MouseEvent) {
     return null;
   }
 
-  return link;
+  return { link, href: `${url.pathname}${url.search}${url.hash}` };
 }
 
 /**
@@ -59,14 +65,20 @@ function inAppLink(event: MouseEvent) {
 export function UnsavedChangesGuard({
   when,
   description = "Your changes haven’t been saved and will be lost.",
+  follow,
+  onSave,
+  onDiscard,
 }: {
   when: boolean;
   description?: string;
+  follow: (href: string) => void;
+  onSave?: () => Promise<boolean>;
+  onDiscard?: () => void;
 }) {
-  const [pendingLink, setPendingLink] =
-    React.useState<HTMLAnchorElement | null>(null);
-
+  const [held, setHeld] = React.useState<HeldLink | null>(null);
+  const [saving, setSaving] = React.useState(false);
   const leaving = React.useRef(false);
+  const leavesAfterSave = React.useRef(false);
 
   React.useEffect((): (() => void) | undefined => {
     if (!when) {
@@ -78,14 +90,14 @@ export function UnsavedChangesGuard({
         return;
       }
 
-      const link = inAppLink(event);
+      const next = inAppLink(event);
 
-      if (!link) {
+      if (!next) {
         return;
       }
 
       event.preventDefault();
-      setPendingLink(link);
+      setHeld(next);
     };
 
     document.addEventListener("click", holdNavigation, true);
@@ -93,38 +105,84 @@ export function UnsavedChangesGuard({
     return () => document.removeEventListener("click", holdNavigation, true);
   }, [when]);
 
-  const leave = () => {
-    const link = pendingLink;
-    setPendingLink(null);
+  const stay = () => {
+    leavesAfterSave.current = false;
+    setHeld(null);
+  };
 
-    if (!link?.isConnected) {
+  const leave = () => {
+    stay();
+
+    if (!held) {
+      return;
+    }
+
+    if (!held.link.isConnected) {
+      follow(held.href);
+
       return;
     }
 
     leaving.current = true;
-    link.click();
+    held.link.click();
     leaving.current = false;
+  };
+
+  const saveAndLeave = async (save: () => Promise<boolean>) => {
+    let saved = false;
+    leavesAfterSave.current = true;
+    setSaving(true);
+
+    try {
+      saved = await save();
+    } finally {
+      setSaving(false);
+
+      if (leavesAfterSave.current) {
+        (saved ? leave : stay)();
+      }
+    }
   };
 
   return (
     <AlertDialog
-      open={pendingLink !== null}
+      open={held !== null}
       onOpenChange={(open) => {
         if (!open) {
-          setPendingLink(null);
+          stay();
         }
       }}
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {onSave ? "Save your changes?" : "Leave without saving?"}
+          </AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep editing</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={leave}>
-            Leave
+          <AlertDialogAction
+            variant="destructive"
+            disabled={saving}
+            onClick={() => {
+              onDiscard?.();
+              leave();
+            }}
+          >
+            {onSave ? "Discard" : "Leave"}
           </AlertDialogAction>
+          {onSave ? (
+            <Button
+              disabled={saving}
+              focusableWhenDisabled
+              onClick={() => {
+                saveAndLeave(onSave).catch(globalThis.reportError);
+              }}
+            >
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          ) : null}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

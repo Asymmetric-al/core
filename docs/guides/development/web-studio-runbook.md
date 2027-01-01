@@ -423,9 +423,10 @@ in the same organization. Before retrying a menu creation, **check Menus
 first** if the original attempt was at least 30 days ago or if the app
 rolled back to a release from 28 December 2026 or earlier. Those releases
 have no save receipts. Without the original receipt or support for checking it,
-a retry can’t bring back the first answer. It is refused when the website
-already has that main or footer menu. Open that menu instead of submitting
-the form again.
+a retry can’t bring back the first answer. A release that knows main and footer
+menus refuses a second one of the same kind, so open the menu that is there
+instead of submitting the form again. An older release can save a second menu,
+so there the check in Menus is the only protection.
 
 For a recent save on a version that supports receipts, check the connection
 and choose **Try again**. Web Studio checks the original request first.
@@ -462,7 +463,8 @@ Each website has a Main menu at the top and a Footer menu at the bottom.
 Existing menus are main menus. Open the existing menu to change it. Publish
 each menu separately, or choose one to publish with a page. Publishing one
 leaves the other in place. A group holds up to eight links. One link at the
-top of the main menu can appear as a button.
+top of the main menu can appear as a button. The footer shows its columns in
+the saved order: each group is a column, and links next to each other share one.
 
 On a saved page, **Where visitors find this page** compares the menus that
 visitors see with the drafts on this website. **Show in the menu** takes you
