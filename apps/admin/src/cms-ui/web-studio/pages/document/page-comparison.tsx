@@ -1,5 +1,6 @@
 "use client";
 
+import { videoNode, videoUrls } from "@asym/database/cms-video";
 import { MENU_NAMES, SITE_DESTINATIONS } from "@asym/lib/cms/public-menu";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { useLoadRetry } from "@asym/ui/hooks";
@@ -225,20 +226,19 @@ function words(
       .join(value.type === "root" || value.type === "list" ? "\n" : "");
 
     if (value.type === "video") {
-      const source = JSON.stringify([
-        value.provider,
-        value.videoId,
-        value.hash,
-      ]);
+      const video = videoNode.safeParse(value).data;
+
+      if (!video) {
+        return ["Video without an address", content].filter(Boolean).join("\n");
+      }
+
+      const { name, watch } = videoUrls(video);
 
       return [
-        identify("Video", source),
+        `${name} video: ${watch}`,
         content,
-        isNumber(value.start) && `Start at ${value.start} seconds`,
-        value.disposition === "captions" ? "Captions" : "Equivalent text",
-      ]
-        .filter(Boolean)
-        .join("\n");
+        video.disposition === "captions" ? "Captions" : "Equivalent text",
+      ].join("\n");
     }
 
     const link = words(value.fields ?? value.url ?? null, identify, plain);
@@ -402,7 +402,15 @@ function comparisonText(
       ? sections.get(section.blockType)
       : null;
 
-    const heading = `Section ${index + 1} · ${type ?? "Unrecognized section"}`;
+    const name = isString(section.blockName) ? section.blockName.trim() : "";
+
+    const heading = [
+      `Section ${index + 1}`,
+      type ?? "Unrecognized section",
+      name,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
     return [heading, words(section, identify, plain)]
       .filter(Boolean)

@@ -629,6 +629,63 @@ describe("The changes a restore would make", () => {
     expect(document.body.textContent).not.toContain("Do not show this");
   });
 
+  it("shows and copies the name of a section and the address of its video", () => {
+    const named = (blockName: string, videoId: string) => ({
+      layout: [
+        {
+          blockType: "rich-text",
+          blockName,
+          content: {
+            root: {
+              type: "root",
+              children: [
+                {
+                  type: "video",
+                  version: 1,
+                  provider: "youtube",
+                  videoId,
+                  start: 90,
+                  disposition: "captions",
+                  children: [{ type: "text", version: 1, text: "Our work" }],
+                },
+              ],
+            },
+          },
+        },
+        { blockType: "form", blockName: " ", form: null },
+      ],
+    });
+
+    const text = comparePages(
+      named("How it began", "dQw4w9WgXcQ"),
+      named("How we began", "aqz-KE-bpKQ"),
+    );
+
+    const begun = (name: string, id: string) =>
+      `Section 1 · Rich text · ${name}\nYouTube video: https://www.youtube.com/watch?v=${id}&t=90s\nOur work\nCaptions\n\nSection 2 · Form`;
+
+    expect(text.original).toBe(begun("How it began", "dQw4w9WgXcQ"));
+    expect(text.current).toBe(begun("How we began", "aqz-KE-bpKQ"));
+    expect(text.copy.original()).toBe(text.original);
+    expect(text.hasReferences).toBe(false);
+  });
+
+  it("says so when the address of a video can't be read", () => {
+    const text = comparePages(
+      {
+        content: {
+          root: {
+            type: "root",
+            children: [{ type: "video", provider: "other", children: [] }],
+          },
+        },
+      },
+      null,
+    );
+
+    expect(text.original).toBe("Video without an address");
+  });
+
   it("shows an entire removed section and the switches even when only the settings change", async () => {
     const call = { blockType: "call-to-action", buttonLabel: "Read" };
 
