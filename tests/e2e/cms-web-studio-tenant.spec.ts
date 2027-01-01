@@ -3766,7 +3766,6 @@ test("@cms Switch website clears a copied block, selection and open confirmation
     expect(late.request().headers()["x-asym-web-studio-site"]).toBe(
       first.website,
     );
-    await late.finished();
     await expectCleanList();
     await openStarted(page, `${base}/web-studio/collections/pages/${target}`);
     await expect(
