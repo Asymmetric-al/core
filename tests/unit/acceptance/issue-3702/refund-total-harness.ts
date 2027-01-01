@@ -120,7 +120,7 @@ export function refundTotalKit() {
 
   const migrations = [
     refundTotals,
-    "20270357366700_al3702_provider_message_reads.sql",
+    "20270357366728_al3702_provider_message_reads.sql",
     ...filesFrom("20270357366842_al1051_change_of_books.sql"),
   ];
 
