@@ -53,7 +53,12 @@ export function CreateRetryEditView({
         problem ? (
           <>
             {props.BeforeDocumentMeta}
-            <Alert variant="destructive" data-create-retry="">
+            <Alert
+              variant={
+                problem.reason === "correcting" ? "default" : "destructive"
+              }
+              data-create-retry=""
+            >
               <AlertDescription>{saveAdvice(problem)}</AlertDescription>
             </Alert>
           </>

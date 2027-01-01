@@ -10,6 +10,7 @@ import {
   saved,
   state,
   failed,
+  held,
   openStudioEditor,
   pass,
   type,
@@ -164,3 +165,29 @@ test.each([true, false])(
     expect(network.saves.at(-1)?.method).toBe("PATCH");
   },
 );
+
+test("replaces the first refusal as soon as the menu is created, before the correction returns", async () => {
+  const network = connectStudio();
+  await openStudioEditor({ collection: "navigation", isNew: true });
+  type("label", "One");
+  await pass(200);
+  const correction = held();
+  network.answers.push(disconnected, failed(403), saved, correction.answer);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(1500);
+
+  const message = () =>
+    document.querySelector("[data-create-retry]")?.textContent;
+
+  expect(message()).toContain("access to save this");
+  type("label", "Two");
+  await pass(200);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await pass(500);
+  expect(network.saves.at(-1)?.method).toBe("PATCH");
+  expect(screen.queryByText(/access to save this/)).toBeNull();
+  expect(message()).toContain("This was created. Saving your latest changes");
+  correction.release(saved);
+  await pass(1500);
+  expect(screen.queryByText(/Saving your latest changes/)).toBeNull();
+});

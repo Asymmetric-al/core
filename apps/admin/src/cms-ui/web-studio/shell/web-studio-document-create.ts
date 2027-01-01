@@ -233,6 +233,14 @@ export function createRequests() {
       }
 
       form.created = { ...doc, by: form.created?.by ?? command };
+      form.problem = {
+        ...CREATING,
+        created: true,
+        reason: "correcting",
+        unconfirmed: false,
+      };
+
+      notify();
       form.pending = await commandFor(request, text, doc);
     }
   }

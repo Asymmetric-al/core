@@ -39,7 +39,7 @@ const RECOVERY: Record<WebStudioRefusal, string> = {
 export type SaveProblem = {
   action: "autosave" | "menu" | "save" | "try" | "restore";
   created?: boolean;
-  reason: SaveStopReason | "paused";
+  reason: SaveStopReason | "paused" | "correcting";
   unconfirmed: boolean;
   atRisk: boolean;
   notice?: boolean;
@@ -133,14 +133,14 @@ const RESTORE_REASON: Partial<Record<SaveStopReason, string>> = {
   too_large: "This request is too large.",
 };
 
-function restoreAdvice({ unconfirmed, reason }: SaveProblem) {
+function restoreAdvice(reason: SaveStopReason, unconfirmed: boolean) {
   if (isWebStudioRefusal(reason)) {
     const prefix = unconfirmed ? "We couldn’t confirm the restore. " : "";
 
     return `${prefix}${RECOVERY[reason]} Then choose Restore as a new draft again.`;
   }
 
-  const why = reason === "paused" ? REASON.server : RESTORE_REASON[reason];
+  const why = RESTORE_REASON[reason];
 
   if (unconfirmed) {
     return [
@@ -158,8 +158,12 @@ function restoreAdvice({ unconfirmed, reason }: SaveProblem) {
 export function saveAdvice(problem: SaveProblem) {
   const { action, reason, unconfirmed, created, atRisk } = problem;
 
+  if (reason === "correcting") {
+    return "This was created. Saving your latest changes.";
+  }
+
   if (action === "restore") {
-    return restoreAdvice(problem);
+    return restoreAdvice(reason === "paused" ? "server" : reason, unconfirmed);
   }
 
   if (isWebStudioRefusal(reason)) {
@@ -233,6 +237,10 @@ export function saveAdvice(problem: SaveProblem) {
 
 export function describeSaveProblem(problem: SaveProblem) {
   const description = saveAdvice(problem);
+
+  if (problem.reason === "correcting") {
+    return { description, label: "Saving", announcement: description };
+  }
 
   return {
     description,
