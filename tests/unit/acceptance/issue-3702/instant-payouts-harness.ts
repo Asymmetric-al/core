@@ -46,7 +46,7 @@ export function advance(
       payment_intent: null,
       available_on: available,
     },
-    -60,
+    0,
   );
 }
 
@@ -119,4 +119,36 @@ export async function nextGift(
   await processor.counts(charge);
 
   return charge;
+}
+
+export const loanOrders = ["LFD", "FLD", "LDF", "FDL", "DLF", "DFL"] as const;
+
+export function sameSecond(
+  day: string,
+  amount: number,
+  borrowed: number,
+  due: number,
+  order: (typeof loanOrders)[number],
+  later = 0,
+) {
+  const base = instant(day, amount);
+  const now = secondsOn(day, later);
+
+  const at = (part: string, id: string) =>
+    id.replace("txn_", `txn_${order.indexOf(part)}`);
+
+  const paid = {
+    ...base,
+    created: now,
+    balance_transaction: at("D", base.balance_transaction ?? ""),
+  };
+
+  const loan = advance(day, borrowed, "advance", now, paid);
+  const funding = advance(day, -borrowed, "advance_funding", due, paid);
+
+  return {
+    paid,
+    loan: { ...loan, created: now, id: at("L", loan.id) },
+    funding: { ...funding, created: now, id: at("F", funding.id) },
+  };
 }

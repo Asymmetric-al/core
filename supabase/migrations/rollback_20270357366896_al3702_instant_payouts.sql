@@ -35,32 +35,102 @@ BEGIN
          $new$ELSE l.declared_return END AS conflict$new$]
       ]),
       ('private.accounting_payout_window(uuid,uuid,date,private.settlement_components,boolean,private.settlement_components,boolean,uuid[],uuid[],jsonb,jsonb)', TRUE, ARRAY[
-        [$old$OUT later_change bigint, OUT unavailable bigint)$old$,
+        [$old$OUT later_change bigint, OUT unavailable bigint, OUT pending jsonb)$old$,
          $new$OUT later_change bigint)$new$],
         [$old$n.net, n.created_at, n.recorded_at, n.revised, n.available_on,$old$,
          $new$n.net, n.created_at, n.recorded_at, n.revised,$new$],
         [$old$t.net, t.revised, t.early, t.available, t.available_on,$old$,
          $new$t.net, t.revised, t.early, t.available,$new$],
+        [$old$private.accounting_before_payout(n.created_at, k.class, n.id,
+              (p_before).provider_created_at, (p_before).component_id)$old$,
+         $new$(n.created_at, n.id COLLATE "C")
+              < ((p_before).provider_created_at, (p_before).component_id COLLATE "C")$new$],
+        [$old$private.accounting_before_payout(n.created_at, k.class, n.id,
+             (p_debit).provider_created_at, (p_debit).component_id)$old$,
+         $new$(n.created_at, n.id COLLATE "C")
+             < ((p_debit).provider_created_at, (p_debit).component_id COLLATE "C")$new$],
+        [$old$private.accounting_before_payout(t.created_at, t.class, t.id,
+             (p_before).provider_created_at, (p_before).component_id)$old$,
+         $new$(t.created_at, t.id COLLATE "C")
+             < ((p_before).provider_created_at, (p_before).component_id COLLATE "C")$new$],
+        [$old$private.accounting_before_payout(c.created_at, c.class, m.id, e.created_at, e.id)$old$,
+         $new$(c.created_at, m.id COLLATE "C") < (e.created_at, e.id COLLATE "C")$new$],
+        [$old$  ), pending AS MATERIALIZED (
+    -- Use the fee at the debit just as held does, including on the retry with later costs.
+    -- Exclude future gifts that have not entered the balance at all.
+    SELECT n.id, (n.available_on AT TIME ZONE 'UTC')::DATE AS due,
+           n.net + COALESCE(r.latest - r.fee, 0) AS net
+      FROM known AS n
+      LEFT JOIN revised AS r ON r.id = n.id AND (p_booked ->> 'latest') IS NULL
+     WHERE (n.seen OR n.available) AND n.class <> 'payout'
+       AND n.available_on > (p_debit).provider_created_at
+       AND EXISTS (
+         SELECT 1 FROM private.processor_payouts AS q
+          WHERE q.settlement_account_id = (p_debit).settlement_account_id
+            AND q.method = 'instant'
+            AND q.balance_transaction_id IN (
+              SELECT k.id FROM known AS k WHERE k.class = 'payout'))
+  ), awaiting AS MATERIALIZED (
+    -- Reuse the same posted lines that made up held, whether they were counted in
+    -- an earlier release, earlier in this one, or for the first time here.
+    SELECT p.due, l.fund_id, COALESCE(l.debit_amount, -l.credit_amount) AS amount
+      FROM pending AS p
+      JOIN (
+        SELECT k.component_id, k.posting_intent_id
+          FROM private.accounting_payout_counted AS k
+          JOIN private.accounting_payout_balances AS b
+            ON b.tenant_id = k.tenant_id AND b.payout_intent_id = k.payout_intent_id
+         WHERE k.tenant_id = p_tenant_id
+           AND b.settlement_account_id = (p_debit).settlement_account_id
+           AND k.payout_intent_id <> ALL (p_later_intents)
+        UNION ALL
+        SELECT k.component_id, k.posting_intent_id
+          FROM pg_catalog.jsonb_to_recordset(p_booked -> 'earlier')
+            AS k(component_id TEXT, posting_intent_id UUID)
+        UNION ALL
+        SELECT n.id, n.intent_id FROM new AS n
+      ) AS f ON f.component_id = p.id
+      JOIN private.accounting_effect_lines AS l
+        ON l.tenant_id = p_tenant_id AND l.posting_intent_id = f.posting_intent_id
+       AND l.account_role = 'processor_clearing'
+    UNION ALL
+    SELECT p.due, t.fund_id, t.amount FROM pending AS p JOIN together AS t ON t.id = p.id
+  ), by_day AS (
+    SELECT d.due, d.net, COALESCE(pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('fund_id', a.fund_id, 'amount', a.amount)
+             ORDER BY a.fund_id) FILTER (WHERE a.amount <> 0), '[]'::JSONB) AS funds
+      FROM (SELECT p.due, pg_catalog.sum(p.net)::BIGINT AS net FROM pending AS p GROUP BY p.due) AS d
+      LEFT JOIN (
+        SELECT a.due, a.fund_id, pg_catalog.sum(a.amount)::BIGINT AS amount
+          FROM awaiting AS a GROUP BY a.due, a.fund_id
+      ) AS a ON a.due = d.due
+     GROUP BY d.due, d.net
+  ), remaining AS (
+    -- Repayment has no Fund. Share it over the positive amounts due on the same
+    -- day. Keep the cost in the Fund that paid it, including a negative balance.
+    SELECT (s.part ->> 'fund_id')::UUID AS fund_id,
+           pg_catalog.sum((s.part ->> 'amount')::BIGINT)::BIGINT AS amount
+      FROM by_day AS d
+     CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+       private.accounting_shares_joined(d.funds,
+         private.accounting_opening_part(d.funds, d.funds,
+           private.accounting_shares_total(d.funds) - d.net), -1)) AS s(part)
+     GROUP BY (s.part ->> 'fund_id')::UUID
+  ), unready AS MATERIALIZED ($old$,
+         $new$  ), unready AS MATERIALIZED ($new$],
         [$old$FROM revised AS r LEFT JOIN owed AS o ON o.id = r.id),
-         -- An instant payout can count a gift early. Until the gift is due the processor
-         -- holds back its net less the loan it takes back then. Reversals have opposite signs.
-         -- Count only movements in the balance. If a second pass includes new gifts due later,
-         -- leave their net out too. A payout is gone at once.
-         (SELECT NULLIF(pg_catalog.sum(n.net), 0)::BIGINT
-            FROM known AS n
-           WHERE (n.seen OR n.available) AND n.class <> 'payout'
-             AND n.available_on > (p_debit).provider_created_at
-             AND EXISTS (
-               SELECT 1 FROM private.processor_payouts AS q
-                WHERE q.settlement_account_id = (p_debit).settlement_account_id
-                  AND q.method = 'instant'
-                  AND q.balance_transaction_id IN (
-                    SELECT k.id FROM known AS k WHERE k.class = 'payout')));$old$,
+         (SELECT NULLIF(pg_catalog.sum(p.net), 0)::BIGINT FROM pending AS p),
+         (SELECT pg_catalog.jsonb_agg(
+                   pg_catalog.jsonb_build_object('fund_id', r.fund_id, 'amount', r.amount)
+                   ORDER BY r.fund_id) FROM remaining AS r WHERE r.amount <> 0);$old$,
          $new$FROM revised AS r LEFT JOIN owed AS o ON o.id = r.id);$new$]
       ]),
       ('private.accounting_payout_balance(uuid,uuid,uuid,text,date,uuid,jsonb,jsonb)', TRUE, ARRAY[
-        [$old$OUT deferred jsonb, OUT unavailable bigint)$old$,
+        [$old$OUT deferred jsonb, OUT unavailable bigint, OUT pending jsonb)$old$,
          $new$OUT deferred jsonb)$new$],
+        [$old$'took_all', COALESCE(p_last -> 'took_all', '[]'::JSONB),
+            'earlier', COALESCE(p_last -> 'earlier', '[]'::JSONB),$old$,
+         $new$'took_all', COALESCE(p_last -> 'took_all', '[]'::JSONB),$new$],
         [$old$v_window RECORD;
   v_automatic BOOLEAN;$old$,
          $new$v_window RECORD;$new$],
@@ -68,33 +138,86 @@ BEGIN
     INTO v_amount, v_debit_id, v_automatic$old$,
          $new$SELECT p.amount, p.balance_transaction_id INTO v_amount, v_debit_id$new$],
         [$old$opening := v_window.opening;
-    unavailable := CASE WHEN v_automatic THEN v_window.unavailable END;$old$,
+    -- A debit for the entire balance is conclusive, even if a due time is later.
+    unavailable := CASE WHEN v_automatic
+      AND v_amount <> private.accounting_shares_total(held) + COALESCE(opening, 0)
+      THEN v_window.unavailable END;
+    pending := CASE WHEN unavailable IS NOT NULL THEN v_window.pending END;$old$,
          $new$opening := v_window.opening;$new$]
       ]),
       ('private.accounting_payout_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text)', FALSE, ARRAY[
         [$old$v_held, v_step.amount, v_step.automatic AND v_step.method = 'standard',
-          v_balance.unavailable);$old$,
+          v_balance.unavailable, v_balance.pending);$old$,
          $new$v_held, v_step.amount, v_step.automatic AND v_step.method = 'standard');$new$],
         [$old$'rule', v_split.rule) ||
           CASE WHEN v_balance.unavailable IS NOT NULL
-            THEN pg_catalog.jsonb_build_object('unavailable', v_balance.unavailable)
+            THEN pg_catalog.jsonb_build_object('unavailable', v_balance.unavailable,
+                 'pending', v_balance.pending)
             ELSE '{}'::JSONB END || CASE WHEN v_balance.deferred$old$,
-         $new$'rule', v_split.rule) || CASE WHEN v_balance.deferred$new$]
+         $new$'rule', v_split.rule) || CASE WHEN v_balance.deferred$new$],
+        [$old$v_exact.snapshot_revision,
+             v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'earlier']) THEN$old$,
+         $new$v_exact.snapshot_revision) THEN$new$],
+        [$old$'earlier', COALESCE(
+                v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'earlier'], '[]'::JSONB)
+              || v_counted,
+            'counted', COALESCE($old$,
+         $new$'counted', COALESCE($new$]
       ]),
       ('private.accounting_payout_complete(private.accounting_posting_intents)', FALSE, ARRAY[
         [$old$v_shares, v_payout.amount, v_payout.automatic AND v_payout.method = 'standard',
-        v_balance.unavailable);$old$,
+        v_balance.unavailable, v_balance.pending);$old$,
          $new$v_shares, v_payout.amount, v_payout.automatic AND v_payout.method = 'standard');$new$],
         [$old$'rule', v_split.rule) ||
         CASE WHEN v_balance.unavailable IS NOT NULL
-            THEN pg_catalog.jsonb_build_object('unavailable', v_balance.unavailable)
+            THEN pg_catalog.jsonb_build_object('unavailable', v_balance.unavailable,
+                 'pending', v_balance.pending)
             ELSE '{}'::JSONB END || CASE WHEN v_balance.deferred$old$,
-         $new$'rule', v_split.rule) || CASE WHEN v_balance.deferred$new$]
+         $new$'rule', v_split.rule) || CASE WHEN v_balance.deferred$new$],
+        [$old$AND v_detail.waits = '[]'::JSONB
+        AND NOT private.accounting_payout_goes_by_balance(
+          (p_intent).settlement_account_id, (p_intent).payout_id, 'exact',
+          (p_intent).snapshot_revision)$old$,
+         $new$AND v_detail.waits = '[]'::JSONB$new$]
       ]),
       ('private.accounting_payout_balance_holds(private.accounting_posting_intents,bigint,boolean)', FALSE, ARRAY[
         [$old$t.balance -> 'held', p_amount, p_everything,
-            (t.balance ->> 'unavailable')::BIGINT) AS s)$old$,
-         $new$t.balance -> 'held', p_amount, p_everything) AS s)$new$]
+            (t.balance ->> 'unavailable')::BIGINT, t.balance -> 'pending') AS s)$old$,
+         $new$t.balance -> 'held', p_amount, p_everything) AS s)$new$],
+        [$old$THEN t.balance IS NULL AND NOT EXISTS (SELECT 1 FROM own)
+      AND ((p_intent).snapshot_revision IS NULL OR NOT private.accounting_payout_goes_by_balance(
+            (p_intent).settlement_account_id, (p_intent).payout_id, 'exact',
+            (p_intent).snapshot_revision))$old$,
+         $new$THEN t.balance IS NULL AND NOT EXISTS (SELECT 1 FROM own)$new$]
+      ]),
+      ('private.accounting_payout_goes_by_balance(uuid,text,text,integer)', FALSE, ARRAY[
+        [$old$  SELECT private.accounting_payout_goes_by_balance(
+    p_account_id, p_payout_id, p_state, p_snapshot_revision, '[]'::JSONB);$old$,
+         $new$  SELECT CASE p_state
+    WHEN 'not_attributable' THEN TRUE
+    WHEN 'differs' THEN EXISTS (
+      SELECT 1
+        FROM private.settlement_snapshot_members AS m
+        JOIN private.processor_payouts AS p
+          ON p.settlement_account_id = m.settlement_account_id
+         AND p.balance_transaction_id = m.component_id
+         AND p.payout_id <> m.payout_id
+       WHERE m.settlement_account_id = p_account_id
+         AND m.payout_id = p_payout_id
+         AND m.snapshot_revision = p_snapshot_revision
+         AND NOT private.settlement_payout_listed(p.automatic, p.method, p.reconciliation_status))
+    WHEN 'exact' THEN (
+      SELECT pg_catalog.sum(c.net) <> 0
+        FROM private.settlement_snapshot_members AS m
+        JOIN private.settlement_components AS c
+          ON c.settlement_account_id = m.settlement_account_id
+         AND c.component_id = m.component_id
+         AND c.revision = m.component_revision
+       WHERE m.settlement_account_id = p_account_id
+         AND m.payout_id = p_payout_id
+         AND m.snapshot_revision = p_snapshot_revision
+         AND c.reporting_category IN ('advance', 'advance_funding')) IS TRUE
+    ELSE FALSE END;$new$]
       ])
       ) AS v(target, new_result, fragments)
   LOOP
@@ -122,7 +245,28 @@ BEGIN
 END;
 $patch$;
 
-DROP FUNCTION private.accounting_balance_shares(JSONB, BIGINT, BOOLEAN, BIGINT);
+-- The four-argument function now has its earlier body. Keep the new rule if
+-- a released exact list needed it, even when no money was still unavailable.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM private.accounting_payout_balances AS b
+    JOIN private.accounting_posting_intents AS i
+      ON i.tenant_id = b.tenant_id AND i.id = b.payout_intent_id
+    CROSS JOIN LATERAL private.settlement_exact_snapshot(b.settlement_account_id, i.payout_id) AS s
+    WHERE s.state = 'exact'
+      AND NOT private.accounting_payout_goes_by_balance(
+        b.settlement_account_id, i.payout_id, s.state, s.snapshot_revision)
+      AND private.accounting_payout_goes_by_balance(
+        b.settlement_account_id, i.payout_id, s.state, s.snapshot_revision, '[]'::JSONB)) THEN
+    RAISE EXCEPTION 'a payout list shared the remaining balance; repair forward instead'
+      USING ERRCODE = '23514';
+  END IF;
+END;
+$$;
+DROP FUNCTION private.accounting_payout_goes_by_balance(UUID, TEXT, TEXT, INTEGER, JSONB);
+DROP FUNCTION private.accounting_before_payout(TIMESTAMPTZ, TEXT, TEXT, TIMESTAMPTZ, TEXT);
+DROP FUNCTION private.accounting_balance_shares(JSONB, BIGINT, BOOLEAN, BIGINT, JSONB);
 DROP DOMAIN private.undo_20270357366896_before_20270357366895;
 
 NOTIFY pgrst, 'reload schema';
