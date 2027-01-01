@@ -684,6 +684,9 @@ describe("AL-2898: the endpoint for agents", () => {
           additionalProperties: false,
         });
         expect(serverKnownFields(described.inputSchema)).toEqual([]);
+        expect(JSON.stringify(described.outputSchema)).not.toContain(
+          "additionalProperties",
+        );
       }
     });
 

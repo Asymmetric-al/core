@@ -19,12 +19,12 @@ import {
 } from "../command-registry/accounting";
 import type { OpenRead } from "../command-registry/entry";
 import {
+  answerWithRoom,
   fieldPaths,
   holdsLists,
   keepFields,
   longestList,
   rowsFrom,
-  withOptionalFields,
 } from "./shape";
 
 const USUAL_ROWS = 100;
@@ -197,11 +197,10 @@ function toolOf(entry: OpenRead, read: Read) {
       outputSchema: {
         type: "object",
         properties: {
-          answer: withOptionalFields(answer),
+          answer: answerWithRoom(answer),
           nextCursor: { type: "string" },
         },
         required: ["answer"],
-        additionalProperties: false,
       },
       annotations: {
         title: label,

@@ -152,8 +152,7 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "currency": {
@@ -193,8 +192,7 @@
                             "maximum": 9007199254740991
                           }
                         },
-                        "required": [],
-                        "additionalProperties": false
+                        "required": []
                       },
                       "cashDefinition": {
                         "type": "string",
@@ -257,8 +255,7 @@
                               ]
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "accounts": {
@@ -311,8 +308,7 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "funds": {
@@ -327,8 +323,7 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "designations": {
@@ -345,8 +340,7 @@
                               "maximum": 9007199254740991
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "figures": {
@@ -403,19 +397,16 @@
                               "description": "Total credits in cents during the selected months, including any opening balances when firstMonth equals openingDate."
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       }
                     },
-                    "required": [],
-                    "additionalProperties": false
+                    "required": []
                   }
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -467,19 +458,16 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       }
                     },
-                    "required": [],
-                    "additionalProperties": false
+                    "required": []
                   }
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -491,8 +479,7 @@
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -512,8 +499,7 @@
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               }
             ]
           },
@@ -523,8 +509,7 @@
         },
         "required": [
           "answer"
-        ],
-        "additionalProperties": false
+        ]
       }
     },
     {
@@ -678,12 +663,10 @@
                     "description": "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide."
                   }
                 },
-                "required": [],
-                "additionalProperties": false
+                "required": []
               }
             },
-            "required": [],
-            "additionalProperties": false
+            "required": []
           },
           "nextCursor": {
             "type": "string"
@@ -691,8 +674,7 @@
         },
         "required": [
           "answer"
-        ],
-        "additionalProperties": false
+        ]
       }
     }
   ]

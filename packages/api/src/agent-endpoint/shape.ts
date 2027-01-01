@@ -53,9 +53,9 @@ const isText = (value: Json | undefined): value is string =>
 const isFixed = (schema: Json | undefined) =>
   schema !== undefined && isObject(schema) && Object.hasOwn(schema, "const");
 
-export function withOptionalFields(schema: Json): Json {
+export function answerWithRoom(schema: Json): Json {
   if (Array.isArray(schema)) {
-    return schema.map(withOptionalFields);
+    return schema.map(answerWithRoom);
   }
 
   if (!isObject(schema)) {
@@ -68,10 +68,11 @@ export function withOptionalFields(schema: Json): Json {
     properties !== undefined && isObject(properties) ? properties : {};
 
   const changed = Object.fromEntries(
-    Object.entries(schema).map(([name, child = null]) => [
-      name,
-      withOptionalFields(child),
-    ]),
+    Object.entries(schema).flatMap(([name, child = null]) =>
+      name === "additionalProperties" && child === false
+        ? []
+        : [[name, answerWithRoom(child)]],
+    ),
   );
 
   return Array.isArray(required)
