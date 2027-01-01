@@ -489,8 +489,10 @@ Token rotation is serialized and monotonic. Workers pin an authorization epoch
 and may not commit evidence after quarantine or replacement. Same-company
 reconnect restores authorization only for the same exact destination.
 Destination replacement is an explicit prospective operation. Disconnect
-quarantines new calls immediately and removes the narrowest provider access
-without deleting historical evidence.
+quarantines new calls immediately and removes the narrowest provider access.
+Core keeps its own record of each entry and deletes the provider's names, lists and
+texts within 30 days
+([ADR-0055](../../adr/0055-destination-pinned-provider-native-authorization-lifecycle.md)).
 
 ### 5. Typed semantic accounting model
 
@@ -1673,7 +1675,7 @@ rollback/kill switches.
 - Local quarantine blocks new calls immediately while existing artifacts remain
   accessible to authorized users. Of historical readbacks Core keeps what it sent,
   the entry's number, the time, the result "agreed", and a fingerprint of what it
-  read. Everything that came from the provider is deleted within 30 days (working
+  read. The provider's names, lists and texts are deleted within 30 days (working
   default, to be confirmed by a lawyer before the first real customer).
 
 ### AC20-06 - Posting setup preserves tenant flexibility

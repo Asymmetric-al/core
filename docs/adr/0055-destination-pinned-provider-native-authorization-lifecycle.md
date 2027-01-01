@@ -39,14 +39,20 @@ connection there. This is why rotation is serialized.
 ([Xero token types](https://developer.xero.com/documentation/guides/oauth2/token-types/))
 
 **Data after a disconnect: working default, to be confirmed by a lawyer before the
-first real customer.** Intuit's developer terms, section 8.2(f), want user data
-deleted within 30 days, except what law requires to be kept. So for both providers:
+first real customer.** Section 8.2(f) of
+[Intuit's developer terms of 12 November 2026](https://developer.intuit.com/app/developer/qbo/docs/legal-agreements/intuit-terms-of-service-for-intuit-developer-services)
+wants user data deleted within 30 days, except what law requires to be kept. So for
+both providers:
 
-- At the disconnect, Core stops at once, revokes the access and deletes the keys.
-- Within 30 days, Core deletes everything that came from the provider: company
-  details, lists of accounts and classes, and texts read back.
-- Core keeps its own record: what it sent, the entry's number, the time, the result
-  "agreed", and a fingerprint of what it read. It does not keep the provider's text.
+- **Order.** Core stops at once, revokes the access, and then deletes the key. If the
+  provider cannot be reached, the sealed key stays only for the revocation, with a
+  fixed limit inside the 30 days.
+- **What goes within 30 days.** Names, lists and texts that came from the provider:
+  company details, lists of accounts, classes and tracking, and texts read back.
+- **What stays.** The company's ID or its fingerprint, so that a reconnect can prove
+  the same company; the IDs inside what Core sent and inside pinned versions; and
+  Core's own record of each entry: what it sent, the entry's number, the time, the
+  result "agreed", and a fingerprint of what it read.
 
-The provider evidence that this record preserves after a disconnect is Core's own
-record in the last point, and not the provider's data.
+The provider evidence that this record preserves after a disconnect is what stays in
+this list. The agent doorway follows the same list: what goes is never readable there.

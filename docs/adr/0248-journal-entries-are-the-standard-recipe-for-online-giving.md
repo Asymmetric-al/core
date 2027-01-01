@@ -35,39 +35,39 @@ on how many to send:
 For books in QuickBooks Online or Xero, the certified standard recipe for online
 giving is a balanced journal entry at fund summary: `JournalEntry` in QuickBooks
 Online and `ManualJournal` in Xero. It covers gifts, refunds, disputes, processor
-fees and payouts, except that a payout in Xero has no entry from Core (rule 3).
+fees and payouts, except that a payout in Xero has no entry from Core (rule 6).
 
-The owner decided the recipe. The rules below are how Core applies it.
+The owner decided the recipe. The rules below are how Core applies it. The OpenSpec
+change has each of them with amounts.
 
-1. **Gifts, refunds and disputes, and fees.** One summary entry for each release and
-   kind. Gifts are gross for each Fund, and fees are their own expense. The other side
-   is the account **Stripe balance**, a current asset that serves as the clearing
-   account. One release covers one calendar month, so no entry covers two. The time
-   zone of the Legal Entity decides the month, as in Core's own books. The entry's
-   date is the last day that the release covers.
-2. **Payouts in QuickBooks Online.** One entry for each payout, never summed. It
-   debits the real bank account and credits Stripe balance with the exact amount, so
-   that QuickBooks can suggest the match. Its date is the arrival day that Stripe
-   names (the UTC date of `arrival_date`). Core sends it once Stripe says that the
-   payout is paid, and does not wait for bank evidence. A failed payout is its own
-   entry the other way, dated the day the money came back to the processor.
-3. **Payouts in Xero.** Core sends no entry. The bookkeeper's bank line, coded to
-   Stripe balance, is the entry. Setup names that bank line as the posting owner of
-   payouts, and the month's page lists the expected deposits with day and amount. An
-   entry from Core as well would count the payout twice.
-4. **What is between two months stays in Stripe balance.** So instant payouts,
-   payouts by hand and a payout over the end of a month need no special case. The
-   page shows what the account should hold at the end of the month: the money at the
-   processor and the payouts on their way to the bank.
-5. **Every entry names its release, month and number** in `DocNumber` (QuickBooks
-   Online) or `Narration` (Xero) and links to the release in Core. No entry holds a
-   donor's name.
-6. **Too many lines** are split by whole Funds, and each part balances by itself.
-7. **No fallback.** Work that cannot be compiled waits with a reason. Core never
+1. **The basis.** Core's own effects count, with their days. Inside, Core has three
+   accounts for money that is not in the bank yet: at the processor, on its way, and
+   open disputes. Outside they are one current asset, **Stripe balance**, the clearing
+   account. What only moves between the three gets no entry. The sum of the three on
+   the last day is what Stripe balance should hold at the end of the month.
+2. **Releases.** One for each kind and month (gifts; refunds and disputes; fees) and
+   one for each payout. Each has one intent and one effect. Gifts are gross for each
+   Fund, and fees are their own expense. Too many lines are split by whole Funds.
+3. **Disputes.** An open or won dispute has no entry. A loss debits the Fund on the day
+   of the loss. A win after a loss is its own entry the other way. The dispute fee is a
+   cost on its own day.
+4. **Days.** Each fact counts on its own day in the time zone of the Legal Entity, and
+   an entry is dated the day of its latest fact. A payout counts on the arrival day
+   that Stripe names, which is never converted and never earlier than the day it left.
+   An entry in a closed period waits for the accountant.
+5. **Payouts in QuickBooks Online.** One entry for each, never summed, debits the real
+   bank account and credits Stripe balance, so that QuickBooks can suggest the match.
+   Core sends it once Stripe says paid. A failed payout is its own entry the other way.
+6. **Payouts in Xero.** Core sends no entry, or the payout would count twice. The
+   bookkeeper's bank line, coded to Stripe balance, is the entry and the named posting
+   owner. The month's page lists the expected deposits and returns.
+7. **Start and change of books.** A person confirms the three parts of Stripe balance
+   and the gifts that the other owner has already booked.
+8. **Sending.** Each entry has a short unique reference and a link to the release, and
+   no donor's name. Xero journals are sent as posted. After a lost answer Core looks for
+   the entry first. When the facts stay unclear, a person decides.
+9. **No fallback.** Work that cannot be compiled waits with a reason. Core never
    switches silently to another object.
-8. **A lost answer never books twice.** Core looks for the entry first and keeps the
-   key of the first attempt as long as the provider honors it. When the facts stay
-   unclear, a person decides.
 
 Only fund summary is offered for online giving until another grain has its own
 certified recipe.
@@ -106,7 +106,7 @@ in the month it was given.
 - Neither provider publishes a largest number of journal lines, so the limit must be
   measured.
 - Two things must be tried with real test companies: that QuickBooks suggests the
-  match for rule 2, and that a Xero bank line can be coded as rule 3 says.
+  match for rule 5, and that a Xero bank line can be coded as rule 6 says.
 
 ## Amendments
 

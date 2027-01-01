@@ -395,12 +395,13 @@ Direct operations use operation-granular provider idempotency where available,
 read-before-retry after uncertainty, exact provider identity, exact readback,
 and later drift detection. An HTTP success or batch response is not sufficient
 proof. Reading from a provider stops after 10 seconds. A write waits longer than the
-provider's own limit, which is 45 seconds at QuickBooks Online, because a write can
-still succeed after Core stops waiting. Staff-mediated packages derive from the
-same plan, have immutable exact bytes and control totals while retained, and are
-Ready to import only for a
-current, unquarantined exact-destination capability and conformance record.
-Historical availability never implies current readiness.
+provider's own limit, which is
+[45 seconds at QuickBooks Online](https://developer.intuit.com/app/developer/qbo/docs/learn/limits-and-throttles),
+because a write can still succeed after Core stops waiting. Staff-mediated packages
+derive from the same plan, have immutable exact bytes and control totals while
+retained, and are Ready to import only for a current, unquarantined
+exact-destination capability and conformance record. Historical availability never
+implies current readiness.
 
 Posting Ownership Cutover uses a final bounded pre-activation inspection and
 post-activation overlap monitor. It claims only the provider-visible inspected

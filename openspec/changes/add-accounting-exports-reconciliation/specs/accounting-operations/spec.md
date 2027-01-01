@@ -484,19 +484,18 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-9c2c404274
 
 ### Requirement: Online Giving Is Sent As Balanced Journal Entries
 
-Online giving at fund summary, its standard grain, MUST go to QuickBooks Online as balanced `JournalEntry` objects and to Xero as balanced `ManualJournal` objects. Gifts, refunds and disputes, and processor fees MUST each have one summary entry for each release, against the clearing account **Stripe balance**, a current asset. Gifts MUST be gross for each Fund, and fees MUST be their own expense. This MUST NOT decide the recipe for offline deposits or expenses.
+Online giving at fund summary, its standard grain, MUST go to QuickBooks Online as balanced `JournalEntry` objects and to Xero as balanced `ManualJournal` objects. Each entry MUST stand against the clearing account **Stripe balance**, a current asset. Gifts MUST be gross for each Fund, and fees MUST be their own expense. This MUST NOT decide the recipe for offline deposits or expenses.
 
-#### Scenario: A release holds gifts, a refund and fees of one month
+#### Scenario: October has gifts, a refund and fees
 
-- GIVEN one release of October with gifts of 100.00 to Fund A and 50.00 to Fund
+- GIVEN the releases of October hold gifts of 100.00 to Fund A and 50.00 to Fund
   B, a refund of 20.00 from Fund A, and processor fees of 4.65
-- WHEN its entries are compiled
+- WHEN their entries are compiled
 - THEN the gift entry debits Stripe balance 150.00 and credits Fund A 100.00 and
   Fund B 50.00
 - AND the refund entry debits Fund A 20.00 and credits Stripe balance 20.00
 - AND the fee entry debits processing expense 4.65 and credits Stripe balance
   4.65
-- AND each entry balances and equals its part of the Canonical Accounting Effect
 
 #### Scenario: Online giving cannot be compiled
 
@@ -513,24 +512,111 @@ Online giving at fund summary, its standard grain, MUST go to QuickBooks Online 
 - THEN it waits with a typed reason
 - AND the journal recipe for online giving is not used for it
 
-### Requirement: An Online Giving Entry Covers One Month And Names Its Release
+### Requirement: Stripe Balance Stands For Three Accounts Of Core
 
-A release of online giving for QuickBooks Online or Xero MUST cover one calendar month in the time zone of the Legal Entity, and each summary entry MUST be dated the last day that its release covers. Every entry MUST name its release, month, and number in QBO `DocNumber` or Xero `Narration` and link to the release in Core, and it MUST NOT hold a donor's name.
+In QuickBooks Online and Xero, Stripe balance MUST stand for three accounts in Core's own effects: at the processor, on its way, and open disputes. What only moves between them MUST NOT have an entry, and the evidence MUST say so. What Stripe balance should hold at the end of a month MUST be the sum of the three on its last day. It MUST be compared in total and not by tracking option.
 
-#### Scenario: Gifts of two months are compiled
+#### Scenario: A month ends with money in all three accounts
 
-- GIVEN eligible gifts from 30 October to 2 November
+- GIVEN on 31 October the processor holds 200.00, a payout of 500.00 is on its
+  way, and 100.00 is held in an open dispute
+- WHEN staff open the page for October
+- THEN it shows that Stripe balance should hold 800.00 on 31 October, with the
+  three parts
+
+#### Scenario: A payout leaves the processor
+
+- WHEN a payout of 500.00 leaves the processor and has not arrived
+- THEN Core sends no entry
+- AND the evidence says that the money only moved inside Stripe balance
+
+### Requirement: An Online Giving Release Holds One Kind And One Month
+
+A release of online giving for QuickBooks Online or Xero MUST hold one calendar month of one kind: gifts, refunds and disputes, or fees. Each payout MUST be a release of its own. Each release MUST have one intent and one effect, so that a kind that waits does not hold back another. The month's page MUST show its releases together, with one action that sends all that are ready.
+
+#### Scenario: One Fund has no account
+
+- GIVEN the gifts of October wait because a Fund has no account, and the fees of
+  October are ready
+- WHEN staff send what is ready for October
+- THEN the fees are sent, and the gifts wait with their reason
+
+#### Scenario: A month is released twice
+
+- GIVEN a release of gifts was made on 10 October
+- WHEN later gifts of October are released on 2 November
+- THEN the second release has its own number and holds only the later gifts
+
+### Requirement: Online Giving Counts On Its Own Day
+
+Every gift, refund, dispute result and fee MUST count in the month of its own day in the time zone of the Legal Entity, whatever month its gift was in. A changed fee counts the same way. A summary entry MUST be dated the day of the latest fact in it.
+
+#### Scenario: Gifts of two months are released
+
+- GIVEN gifts on 30 and 31 October and on 1 and 2 November
 - WHEN they are released
-- THEN one release covers 30 and 31 October, and its gift entry is dated 31
-  October
-- AND another release covers 1 and 2 November, and its gift entry is dated 2
-  November
+- THEN the gift entry of October is dated 31 October
+- AND the gift entry of November is dated 2 November
+
+#### Scenario: A gift of October is refunded in November
+
+- GIVEN a gift of 100.00 from October is refunded on 5 November
+- WHEN the refund is released
+- THEN it stands in a release of November and debits the Fund 100.00
+- AND nothing in October changes
+
+### Requirement: A Dispute Is Booked When It Is Lost
+
+An open dispute MUST NOT have an entry. A loss MUST debit the Fund and credit Stripe balance on the day of the loss. A win MUST NOT have an entry. A win after a loss MUST be its own entry the other way, on the day the money is back. The dispute fee MUST be a cost on its own day.
+
+#### Scenario: A dispute is opened in October and won in November
+
+- GIVEN a gift of 100.00 to Fund A, a dispute of it opened on 20 October with a
+  fee of 15.00, and a win on 10 November
+- WHEN October and November are released
+- THEN the only entry for the dispute is its fee of 15.00 in October
+- AND Fund A keeps 100.00 in both months, and the figure for 31 October holds
+  100.00 in open disputes
+
+#### Scenario: A dispute is lost
+
+- GIVEN a dispute of 100.00 from Fund A was opened on 20 October
+- WHEN it is lost on 10 November
+- THEN an entry of November debits Fund A 100.00 and credits Stripe balance 100.00
+- AND nothing in October changes
+
+#### Scenario: A lost dispute is won later
+
+- GIVEN a dispute of 100.00 from Fund A was lost on 10 November and has its entry
+- WHEN it is won, and the money is back on 4 December
+- THEN an entry of December debits Stripe balance 100.00 and credits Fund A 100.00
+- AND the entry of November does not change
+
+### Requirement: An Online Giving Entry Is Never Moved Out Of A Closed Period
+
+An entry whose day lies in a closed or locked period MUST wait for the accountant. Core MUST NOT change its day by itself. An authorized person MAY choose the first open month where the Correction Posting Policy allows it, and the text of the entry MUST then name the true day.
+
+#### Scenario: October is closed before a payout is known
+
+- GIVEN October was closed on 2 November
+- WHEN a payout that arrived on 31 October becomes known on 3 November
+- THEN its entry waits for the accountant, and Core does not date it 1 November
+
+#### Scenario: The accountant chooses the open month
+
+- GIVEN that entry waits, and the policy allows the first open month
+- WHEN an authorized person chooses November
+- THEN the entry is dated in November, and its text names 31 October
+
+### Requirement: An Online Giving Entry Carries A Short Reference
+
+Every entry MUST carry a reference of at most 21 characters that is unique in the company, as `DocNumber` in QuickBooks Online and inside `Narration` in Xero. The text of the entry MUST name its month and number. `PrivateNote` in QuickBooks Online and `Url` in Xero MUST hold the link to the release in Core. An entry MUST NOT hold a donor's name.
 
 #### Scenario: A bookkeeper opens an entry
 
 - WHEN a bookkeeper reads a delivered entry in QuickBooks Online or Xero
-- THEN its number or narration names the release, the month, and the entry's
-  number, and a link leads to the release in Core
+- THEN it shows the reference, the month and the number, and a link leads to the
+  release in Core
 - AND no field holds a donor's name
 
 ### Requirement: An Online Giving Entry With Too Many Lines Is Split By Whole Funds
@@ -544,9 +630,19 @@ Work with more lines than the certified limit MUST be split by whole Funds befor
 - THEN it becomes several numbered entries, and no Fund is divided between them
 - AND each entry balances by itself, and together they equal the whole
 
+### Requirement: A Xero Entry Is Sent As Posted
+
+Core MUST send every Xero `ManualJournal` with the status `POSTED`, because Xero makes a draft otherwise. The readback MUST show that status before the entry counts as agreed.
+
+#### Scenario: Xero holds a draft
+
+- GIVEN Xero accepted an entry
+- WHEN the readback shows the status `DRAFT`
+- THEN the entry does not count as agreed, and one exception opens
+
 ### Requirement: Each Payout Is Booked Once And Meets The Bank Line
 
-For QuickBooks Online, each payout MUST have its own entry for its exact amount, debiting the real bank account and crediting Stripe balance. Core MUST send it once Stripe says paid, dated the UTC day of Stripe's `arrival_date`, without waiting for bank evidence. For Xero, Core MUST NOT send a payout entry, and setup MUST name the bookkeeper's bank line, coded to Stripe balance, as the posting owner.
+For QuickBooks Online, each payout MUST have its own entry for its exact amount, debiting the real bank account and crediting Stripe balance. Core MUST send it once Stripe says paid, without waiting for bank evidence. For Xero, Core MUST NOT send a payout entry, and setup MUST name the bookkeeper's bank line, coded to Stripe balance, as the posting owner.
 
 #### Scenario: Two payouts reach the bank on one day in QuickBooks Online
 
@@ -557,7 +653,7 @@ For QuickBooks Online, each payout MUST have its own entry for its exact amount,
 - THEN there is one entry of 500.00 and one of 300.00, both dated 3 November
 - AND each debits the real bank account and credits Stripe balance
 
-#### Scenario: A payout is still on its way
+#### Scenario: Stripe does not yet say paid
 
 - GIVEN Stripe names 3 November as the arrival day and does not yet say paid
 - WHEN delivery planning runs
@@ -576,19 +672,47 @@ For QuickBooks Online, each payout MUST have its own entry for its exact amount,
   posting owner of payouts
 - THEN activation is blocked with that reason
 
-#### Scenario: A payout crosses the end of a month
+### Requirement: A Payout Counts On The Arrival Day That Stripe Names
 
-- GIVEN at the end of October the processor holds 200.00, and a payout of 500.00
-  has left it and arrives on 2 November
-- WHEN staff open the page for October
-- THEN it shows that Stripe balance should hold 700.00 on 31 October
-- AND no entry moves that amount to another account
+The arrival day of a payout is the calendar day in Stripe's `arrival_date`, read in UTC. Core MUST NOT convert it to another time zone. It MUST NOT be earlier than the day the payout left in the time zone of the Legal Entity; then that day counts. The day MUST decide the payout's date and month. The return of a payout MUST NOT be dated before the arrival that it follows.
+
+#### Scenario: A payout arrives on 1 November for New York
+
+- GIVEN a Legal Entity in New York, and an `arrival_date` of 1 November, 00:00 UTC
+- WHEN the payout is released
+- THEN its entry is dated 1 November and belongs to November, although it was
+  still 31 October in New York
+
+#### Scenario: An instant payout on 1 November for Auckland
+
+- GIVEN a Legal Entity in Auckland, and an instant payout of 500.00 that leaves on
+  1 November at 09:00 there, when it is still 31 October in UTC
+- WHEN Stripe names 31 October as its arrival day
+- THEN the payout counts on 1 November
+- AND the figure for 31 October still holds the 500.00 at the processor
+
+#### Scenario: The money is back before the arrival day
+
+- GIVEN a Legal Entity in New York, and a payout dated 1 November
+- WHEN the money is back at the processor on 31 October at 21:00 in New York
+- THEN the return is dated 1 November
+
+### Requirement: A Payout That Takes Money From The Bank Swaps The Sides
+
+When Stripe takes money from the bank with a payout, the QuickBooks Online entry MUST debit Stripe balance and credit the bank account. For Xero the month's page MUST list an expected withdrawal, and Core MUST NOT send an entry.
+
+#### Scenario: Stripe takes 40.00 from the bank
+
+- GIVEN refunds were larger than gifts, and Stripe takes 40.00 from the bank
+- WHEN the payout is paid
+- THEN the QuickBooks Online entry debits Stripe balance 40.00 and credits the
+  bank account 40.00
 
 ### Requirement: A Failed Payout Is Its Own Entry
 
-For QuickBooks Online, a payout that failed after its entry was sent MUST be its own entry the other way, dated the day the money came back to the processor. The first entry MUST NOT change.
+In QuickBooks Online, a payout that fails or is reversed after its entry was sent MUST have its own entry the other way, dated the day the money is back at the processor. If its entry was not sent, Core MUST send neither. If the result of sending is unknown, Core MUST settle that first. For Xero, Core MUST withdraw the expected deposit, or list the expected return with its day.
 
-#### Scenario: A payout fails
+#### Scenario: A payout fails after its entry was sent
 
 - GIVEN a payout of 500.00 has its entry in QuickBooks Online
 - WHEN the bank returns the money, and it is back at the processor on 6 November
@@ -596,16 +720,57 @@ For QuickBooks Online, a payout that failed after its entry was sent MUST be its
   account
 - AND the first entry does not change
 
-### Requirement: A Lost Answer Never Books An Entry Twice
+#### Scenario: A payout fails before its entry was sent
 
-After a lost answer, Core MUST look for the entry before it sends anything again, by `DocNumber` in QuickBooks Online and by exact `Narration` in Xero. If it is not there, Core MUST repeat the same request with the same key: in QuickBooks Online always, in Xero for 6 minutes from the first call. Later in Xero, Core MAY use a new key after two lookups. After a definite refusal Core MUST use a new key. If it stays unclear, a person MUST decide.
+- GIVEN a payout is paid and its entry still waits for review
+- WHEN the payout fails
+- THEN Core sends neither an entry for the payout nor one for its return
 
-#### Scenario: QuickBooks Online shows the entry late
+#### Scenario: A payout fails while the result of sending is unknown
 
-- GIVEN the answer to an entry is lost, and the lookup by `DocNumber` does not
-  show the entry although QuickBooks Online has it
-- WHEN Core sends the same request with the same `requestid`
-- THEN QuickBooks Online returns the first answer and holds one entry
+- GIVEN the answer to the payout's entry is lost
+- WHEN the payout fails
+- THEN Core first finds out if the entry exists, and only then sends the return or
+  nothing
+
+#### Scenario: A payout fails for a Xero organization
+
+- GIVEN the page lists an expected deposit of 500.00 on 3 November
+- WHEN the payout fails
+- THEN the page withdraws it if the money never reached the bank
+- AND otherwise it also lists the expected return of 500.00 with its day
+
+### Requirement: Setup Confirms What Stripe Balance Holds
+
+Before Core posts online giving to an outside company, and at every change of books, an authorized person MUST confirm the amount of Stripe balance in its three parts: at the processor, on its way, and open disputes. Setup MUST list the gifts that the other owner has already booked, and Core MUST leave them out.
+
+#### Scenario: The other owner booked the first payout
+
+- GIVEN Core starts on 1 November, and the other connector has booked the payout
+  of 2 November with its gifts of 300.00 from 31 October and 200.00 from 1
+  November
+- WHEN setup is confirmed
+- THEN both gifts stand on the list, and Core sends neither them nor that payout
+
+#### Scenario: The other owner did not book the first payout
+
+- GIVEN the same payout, and proof that nobody has booked it or its gifts
+- WHEN Core takes over the whole payout
+- THEN the gift of 300.00 counts on 31 October and the gift of 200.00 on 1
+  November, each once
+- AND the confirmed amount does not also hold the 300.00
+
+#### Scenario: An entity changes to Core's own books
+
+- GIVEN a payout of 500.00 leaves on 30 September and arrives on 2 October, and
+  Core's own books open on 1 October
+- WHEN the amount of Stripe balance is confirmed
+- THEN the 500.00 stands as on its way and not as at the processor
+- AND the arrival on 2 October brings on its way to zero
+
+### Requirement: A Lost Answer Is Looked Up First
+
+After a lost answer, Core MUST look for the entry before it sends anything again, by `DocNumber` in QuickBooks Online and by exact `Narration` in Xero. A found entry MUST count only if its day, lines and amounts agree. After a definite refusal Core MUST use a new key. If the outcome stays unclear, Core MUST send nothing, and a person MUST decide.
 
 #### Scenario: The provider refuses the entry
 
@@ -613,20 +778,11 @@ After a lost answer, Core MUST look for the entry before it sends anything again
 - WHEN the cause is fixed and the entry is sent again
 - THEN Core uses a new `requestid` or `Idempotency-Key`
 
-#### Scenario: A lost answer from Xero is less than 6 minutes old
+#### Scenario: Another entry has the same number
 
-- GIVEN the first call was 3 minutes ago, and the lookup by `Narration` does not
-  show the entry
-- WHEN Core sends the same request again
-- THEN it uses the same `Idempotency-Key`
-
-#### Scenario: A lost answer from Xero is older than 6 minutes
-
-- GIVEN Xero no longer keeps the key of the first call
-- WHEN the first attempt can no longer be running, and two lookups with a pause
-  between them do not show the entry
-- THEN Core may send it with a new `Idempotency-Key`
-- AND it sends nothing when either lookup shows the entry
+- GIVEN a bookkeeper used the same `DocNumber` for another entry
+- WHEN the lookup finds it with other amounts
+- THEN Core does not take it for its own, and a person decides
 
 #### Scenario: The outcome stays unclear
 
@@ -635,15 +791,52 @@ After a lost answer, Core MUST look for the entry before it sends anything again
 - THEN it sends nothing, and a person decides
 - AND the screen shows that person what Core sent and what the provider shows
 
+### Requirement: QuickBooks Online Gets The Same Key After A Lost Answer
+
+Intuit does not say how long QuickBooks Online remembers a `requestid`. For a short set time after the first attempt, Core MUST repeat the same request with the same `requestid` when the lookup does not show the entry. After that time it MUST first look twice, with a pause between, and only then repeat the request with the same `requestid`.
+
+#### Scenario: QuickBooks Online shows the entry late
+
+- GIVEN the set time has not passed, and the lookup does not show the entry
+  although QuickBooks Online has it
+- WHEN Core sends the same request with the same `requestid`
+- THEN QuickBooks Online returns the first answer and holds one entry
+
+#### Scenario: A worker resumes days later
+
+- GIVEN the set time has passed
+- WHEN the first of two lookups does not show the entry and the second does
+- THEN Core sends nothing and takes the entry if day, lines and amounts agree
+
+### Requirement: Xero Gets The Old Key For Five Minutes Only
+
+Xero keeps an `Idempotency-Key` for 6 minutes. Core MUST repeat a request with the old key only up to 5 minutes after the first call. Later it MUST wait until the first attempt can no longer be running and look twice, with a pause between. Only then MAY it use a new key.
+
+#### Scenario: A lost answer is 3 minutes old
+
+- GIVEN the first call was 3 minutes ago, and the lookup by `Narration` does not
+  show the entry
+- WHEN Core sends the same request again
+- THEN it uses the old `Idempotency-Key`
+
+#### Scenario: A lost answer is more than 5 minutes old
+
+- GIVEN the first call was 5 minutes and 30 seconds ago
+- WHEN Core wants to send the entry again
+- THEN it does not use the old key, and sends with a new one only after two lookups
+  do not show the entry
+
 ### Requirement: Xero Tracking Stands On Both Sides Of An Entry
 
 When a line of a Xero `ManualJournal` has tracking, Core MUST put the same tracking on the other side of the entry, with equal totals for each option. Where a Carrier Plan cannot do that, the preview MUST show the lines that Xero adds through Tracking Transfers, and the readback MUST expect them.
 
-#### Scenario: Two Funds use tracking
+#### Scenario: Gifts and fees use tracking
 
-- GIVEN a gift entry credits 100.00 with option A and 50.00 with option B
-- WHEN it is compiled for Xero
-- THEN Stripe balance is debited 100.00 with option A and 50.00 with option B
+- GIVEN a gift entry credits 100.00 with option A and 50.00 with option B, and a
+  fee entry debits processing expense 4.65 with option C
+- WHEN they are compiled for Xero
+- THEN Stripe balance is debited 100.00 with option A and 50.00 with option B, and
+  credited 4.65 with option C
 - AND Xero has no difference to book through Tracking Transfers
 
 #### Scenario: Tracking can stand on one side only
@@ -672,24 +865,49 @@ The check for later changes in Xero MUST recognize that a journal Core sent was 
 - THEN an exception shows the voided journal as voided without a replacement
 - AND Core does not send it again by itself
 
+### Requirement: Provider Data Is Deleted After A Disconnect
+
+After a disconnect Core MUST revoke the access first and then delete the key. Within 30 days it MUST delete the names, lists and texts that came from the provider. It MUST keep the company's ID or its fingerprint, the IDs inside what it sent and inside pinned versions, and its own record of each entry. This is a working default, to be confirmed by a lawyer before the first real customer.
+
+#### Scenario: The provider cannot be reached
+
+- GIVEN staff disconnect, and the provider does not answer the revocation
+- WHEN Core tries again later
+- THEN the sealed key serves only the revocation and nothing else
+- AND the key is deleted after the revocation, or at a fixed limit inside the 30
+  days
+
+#### Scenario: Thirty days have passed
+
+- WHEN a search runs over all tables 30 days after the disconnect
+- THEN it finds no company name, no list of accounts, classes or tracking, and no
+  text read back
+- AND Core still has what it sent, the entry's number, the time, the result
+  "agreed", and a fingerprint of what it read
+
+#### Scenario: The same company is connected again
+
+- GIVEN the data was deleted after a disconnect
+- WHEN staff reconnect
+- THEN the kept ID or fingerprint proves that it is the same company
+
 ### Requirement: Provider Data Stays Out Of The Agent Doorway
 
-Data that came from QuickBooks Online or Xero MUST NOT be readable through the agent doorway. This covers company details, lists of accounts, classes and tracking, and texts read back. Core's own record of what it sent MAY be readable under the permissions of the person that the agent serves.
+Names, lists and texts that came from QuickBooks Online or Xero MUST NOT be readable through the agent doorway. This is the same list that is deleted after a disconnect. Core's own record of what it sent, with the IDs inside it, MAY be readable under the permissions of the person that the agent serves.
 
 #### Scenario: An agent asks for provider data
 
 - GIVEN an agent acts for a person who may see the accounting pages
-- WHEN it asks for a company's details, accounts, classes, tracking, or an entry
+- WHEN it asks for a company's name, its accounts, classes or tracking, or an entry
   as the provider returned it
-- THEN every provider field is refused
-- AND the refusal does not reveal its value
+- THEN each of them is refused, and the refusal does not reveal its value
 
 #### Scenario: An agent asks what Core sent
 
 - GIVEN the same agent and person
 - WHEN it asks for a release
-- THEN it may read Core's own record of it
-- AND the answer holds no provider field
+- THEN it may read Core's own record, with the IDs inside what Core sent
+- AND the answer holds no name, list or text that came from the provider
 
 ### Requirement: D6 Every Source Allocation Resolves Exactly Once Through Exact Or Proved Grouped Mapping
 
@@ -1124,10 +1342,9 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-a821a83eea
   grants/connections are disclosed
 - AND immutable releases, artifacts, and any certified staff-mediated lane remain
   available under their own permissions
-- AND of prior readback Core keeps what it sent, the entry's number, the time, the
-  result "agreed", and a fingerprint of what it read, while everything that came
-  from the provider is deleted within 30 days (working default, to be confirmed
-  by a lawyer before the first real customer)
+- AND of prior readback Core keeps its own record of each entry, while the
+  provider's names, lists and texts are deleted within 30 days (working default,
+  to be confirmed by a lawyer before the first real customer)
 
 ### Requirement: D15 Direct-delivery Capacity Is Workload-shaped Certified Fair And Recovery-safe
 
