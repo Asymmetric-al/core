@@ -25,6 +25,7 @@ import {
   RootProviders,
   RouterAdapterContext,
   SelectionProvider,
+  toast,
   useSelection,
 } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
@@ -250,7 +251,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
       ).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
     });
     expect(controls.current.selection.selectedIDs).toEqual(
-      deletedCount > 0 ? [] : [101],
+      deletedCount === 0 && errors.length > 0 ? [101] : [],
     );
 
     return toggleAll;
@@ -291,20 +292,26 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  it("calls neither clearSelection nor onDeleted when bulk delete deletes zero documents", async () => {
+  it("clears the selection, reloads and explains when no selected record still matches", async () => {
     const onDeleted = vi.fn<() => void>();
+    const start = toast.getHistory().length;
 
-    const toggleAll = await deleteSelected(onDeleted, {
-      pages: {
-        deletedCount: 0,
-        errors: [],
-        ids: [],
-        totalCount: 0,
+    const toggleAll = await deleteSelected(
+      onDeleted,
+      {
+        pages: { deletedCount: 0, errors: [], ids: [], totalCount: 0 },
       },
-    });
+      true,
+    );
 
-    expect(toggleAll).not.toHaveBeenCalled();
-    expect(onDeleted).not.toHaveBeenCalled();
+    expect(toggleAll).toHaveBeenCalledOnce();
+    expect(onDeleted).toHaveBeenCalledOnce();
+    expect(toast.getHistory().slice(start)).toContainEqual(
+      expect.objectContaining({
+        title:
+          "Nothing was deleted. The selected records no longer match this list.",
+      }),
+    );
   });
 
   it("clears selection and notifies onDeleted when bulk delete deletes documents without errors", async () => {
