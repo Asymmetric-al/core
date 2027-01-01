@@ -101,6 +101,8 @@ vi.mock(
         typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
       >()
     ).ServerFunctionsContext,
+    ConfigProvider: ({ children }: { children: ReactNode }) => children,
+    useRouteCache: () => ({}),
     DefaultEditView: ({
       BeforeDocumentControls,
     }: {
@@ -116,6 +118,8 @@ vi.mock(
     useAuth: () => ({ user: null }),
     useConfig: () => ({
       config: {
+        collections: [],
+        globals: [],
         admin: { routes: { account: "/account", logout: "/logout" } },
         routes: { admin: "/web-studio", api: "/web-studio/api" },
       },

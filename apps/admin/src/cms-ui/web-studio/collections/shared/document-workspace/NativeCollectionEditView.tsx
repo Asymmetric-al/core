@@ -65,6 +65,7 @@ import { DocumentLeaveGuard } from "./document-leave-guard";
 import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { MenuHistory } from "../../../pages/document/PageHistory";
+import { LockedDocumentFields } from "./locked-document-fields";
 import { OtherEditingTab, useDocumentTakeover } from "./other-editing-tab";
 import { OldAddresses } from "./old-addresses";
 import {
@@ -1346,6 +1347,8 @@ function NativeCollectionEditor({
 
   const {
     collectionSlug,
+    currentEditor,
+    documentIsLocked,
     data,
     docPermissions,
     hasSavePermission,
@@ -1379,7 +1382,7 @@ function NativeCollectionEditor({
   );
 
   const [lockTarget, setLockTarget] = useState<HTMLDivElement | null>(null);
-  const [readOnly, setReadOnly] = useState(false);
+  const [otherTab, setReadOnly] = useState(false);
   const takeover = useDocumentTakeover();
 
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
@@ -1388,8 +1391,20 @@ function NativeCollectionEditor({
 
   usePopupTriggerRoles(payloadEditRoot);
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
-  const isStale = useStaleDocument() !== null;
+  const conflict = useStaleDocument();
+  const isStale = conflict !== null;
   const documentId = documentIdFromData(documentData);
+
+  const readOnly =
+    otherTab ||
+    (conflict?.code === "locked" &&
+      conflict.id === documentId &&
+      conflict.collection === studioCollection) ||
+    isLockedByAnotherEditor({
+      currentEditor,
+      documentIsLocked: documentId !== null && Boolean(documentIsLocked),
+      userId: user?.id,
+    });
 
   useLayoutEffect(() => {
     if (studioCollection !== "media" && isCreateForm(id) && documentId) {
@@ -1626,11 +1641,10 @@ function NativeCollectionEditor({
                 isStale && "[&_.autosave]:hidden",
               )}
             >
-              <fieldset
+              <LockedDocumentFields
                 onClickCapture={takeover.capture}
-                disabled={readOnly}
-                inert={readOnly}
-                className="contents"
+                readOnly={readOnly}
+                collection={studioCollection}
               >
                 <DefaultEditView
                   key={takeover.taken}
@@ -1682,7 +1696,7 @@ function NativeCollectionEditor({
                   PublishButton={<NoPayloadPublishButton />}
                   UnpublishButton={<NoPayloadPublishButton />}
                 />
-              </fieldset>
+              </LockedDocumentFields>
               <DocumentPageData
                 textRef={documentTextRef}
                 takeover={takeover.taken}

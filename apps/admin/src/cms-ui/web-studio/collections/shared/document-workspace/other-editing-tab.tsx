@@ -126,7 +126,13 @@ export function useDocumentTakeover() {
           )
         : null;
 
-    if (!button || !user || !id || !isSaveCheckedCollection(collectionSlug)) {
+    if (
+      !button ||
+      !user ||
+      id === undefined ||
+      id === null ||
+      !isSaveCheckedCollection(collectionSlug)
+    ) {
       return;
     }
 
@@ -141,7 +147,7 @@ export function useDocumentTakeover() {
     busy.current = true;
 
     const transfer = async () => {
-      const lock = await readLock(String(collectionSlug), String(id));
+      const lock = await readLock(collectionSlug, String(id));
       const holder = extractID(currentEditor);
 
       return Boolean(
@@ -234,7 +240,7 @@ export function OtherEditingTab({
 
   const ownTab = row?.anotherTab && (!row.user || row.user.value === user?.id);
   const lock = ownTab && (state !== "taken" || displaced) ? row : null;
-  const blocked = Boolean(lock || failed || displaced);
+  const blocked = Boolean(lock) || Boolean(failed) || displaced;
 
   useEffect(() => {
     if (blocked) {

@@ -65,6 +65,7 @@ function documentInfo() {
 }
 
 const fixture = {
+  setDisabled: vi.fn<(disabled: boolean) => void>(),
   info: documentInfo(),
   modified: false,
   user: { id: ME },
@@ -98,6 +99,8 @@ vi.mock(
     useAuth: () => ({ user: fixture.user }),
     useConfig: () => ({
       config: {
+        collections: [],
+        globals: [],
         admin: { routes: { account: "/account" } },
         serverURL: "",
         routes: { api: "/web-studio/api", admin: "/web-studio" },
@@ -106,7 +109,7 @@ vi.mock(
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => ({ code: "en" }),
-    useForm: () => ({ isValid: true }),
+    useForm: () => ({ isValid: true, setDisabled: fixture.setDisabled }),
     useFormBackgroundProcessing: () => false,
     useFormInitializing: () => false,
     useFormModified: () => fixture.modified,
@@ -146,6 +149,7 @@ beforeEach(() => {
       );
     }
   });
+  fixture.setDisabled.mockClear();
   fixture.user = { id: ME };
   fixture.info = documentInfo();
   fixture.modified = false;
@@ -403,6 +407,7 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
   it("asks nothing with unsaved text once another person holds the lock", () => {
     fixture.modified = true;
     editorHoldingLock(OTHER);
+    expect(fixture.setDisabled).toHaveBeenCalledWith(true);
     hidePage(false);
     expect(released).toEqual([]);
   });

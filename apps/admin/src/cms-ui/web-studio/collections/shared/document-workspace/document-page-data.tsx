@@ -92,8 +92,8 @@ export function DocumentTextRecord({
 
     const remounted =
       !modified &&
-      typed &&
-      saveKey &&
+      typed !== null &&
+      saveKey !== null &&
       saveKey === textRef.current.saveKey &&
       form?.setModified !== setModified;
 

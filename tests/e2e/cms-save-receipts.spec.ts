@@ -899,10 +899,29 @@ test("@cms a second tab takes over a saved page by keyboard", async ({
     await second.goto(address);
     const take = second.getByRole("button", { name: "Take over editing" });
     await expect(take).toBeVisible();
-    const next = second.locator('input[name="title"]').first();
-    await expect(next).toBeDisabled();
+    const next = second.getByRole("textbox", { name: /^Title/ }).first();
+    await expect(next).toHaveJSProperty("readOnly", true);
+    await next.focus();
+    await expect(next).toBeFocused();
+    await next.press("ControlOrMeta+a");
+    await expect(next).toHaveJSProperty("selectionEnd", "A saved title".length);
+    await next.press("x");
+    await expect(next).toHaveValue("A saved title");
+    const body = second.locator('[data-lexical-editor="true"]').first();
+    await expect(body).toHaveAttribute("contenteditable", "false");
+    await expect(body).toHaveAttribute("aria-readonly", "true");
+    await body.focus();
+    await expect(body).toBeFocused();
+    const savedBody = await body.textContent();
+    await body.press("x");
+    await expect(body).toHaveText(savedBody ?? "");
+    await expect(
+      second.getByRole("button", { name: /add layout section/i }),
+    ).toHaveCount(0);
     await take.press("Enter");
     await expect(next).toBeFocused();
+    await expect(next).toBeEditable();
+    await expect(body).toHaveAttribute("contenteditable", "true");
     await expect(next).toHaveValue("A saved title");
     await expect(second.locator('[data-ui-sdk-announcer=""]')).toHaveText(
       "You can edit this draft now.",
@@ -916,6 +935,9 @@ test("@cms a second tab takes over a saved page by keyboard", async ({
       comparison.getByRole("button", { name: "Copy Your unsaved work" }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(title).toHaveJSProperty("readOnly", true);
+    await title.focus();
+    await expect(title).toBeFocused();
     const resumed = nextAutosave();
     await page
       .getByRole("button", { name: "Take over editing" })

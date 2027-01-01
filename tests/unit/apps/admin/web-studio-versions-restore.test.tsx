@@ -680,6 +680,76 @@ test("matches the same reference across all three drafts even while the current 
   expect(JSON.stringify(complete)).not.toContain(VERSION);
 });
 
+function expectReadableField(name: string) {
+  const control = field(name);
+  expect(control.closest("[inert]")).toBeNull();
+  expect(control.matches(":disabled")).toBe(false);
+  expect(control.readOnly).toBe(true);
+  expect(control.tabIndex).toBe(0);
+  control.focus();
+  expect(document.activeElement).toBe(control);
+  control.select();
+  expect(control.selectionStart).toBe(0);
+  expect(control.selectionEnd).toBe(control.value.length);
+}
+
+test("exposes the title and body for copying while blocking changes to text and sections", async () => {
+  const lock = {
+    id: VERSION,
+    document: { relationTo: "pages", value: DOC },
+    editorGeneration: 1,
+    anotherTab: true,
+  };
+
+  network.session = (pathname) =>
+    pathname.endsWith("/payload-locked-documents")
+      ? Response.json({ docs: [lock] })
+      : null;
+  let changes = 0;
+
+  await openStudioEditor({
+    summaryField: (
+      <>
+        <div
+          role="textbox"
+          aria-label="Body"
+          contentEditable
+          suppressContentEditableWarning
+          data-lexical-editor="true"
+        >
+          A paragraph to copy
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            changes += 1;
+          }}
+        >
+          Add Layout section
+        </button>
+      </>
+    ),
+  });
+
+  await pass(200);
+  expect(screen.getByRole("textbox", { name: /^Title/ })).toBe(field("title"));
+  expectReadableField("title");
+  const body = screen.getByRole("textbox", { name: "Body" });
+  expect(body.getAttribute("contenteditable")).toBe("false");
+  expect(body.getAttribute("aria-readonly")).toBe("true");
+  expect(body.textContent).toBe("A paragraph to copy");
+  body.focus();
+  expect(document.activeElement).toBe(body);
+  const add = screen.getByRole("button", { name: "Add Layout section" });
+  expect(add.matches(":disabled")).toBe(true);
+  fireEvent.click(add);
+  expect(changes).toBe(0);
+  type("title", "Unwanted");
+  await pass(3500);
+  expect(field("title").value).toBe("The title");
+  expect(network.saves).toHaveLength(0);
+});
+
 test("checks for the other editing tab again when a newer menu is loaded in place", async () => {
   let heldElsewhere = false;
 
@@ -707,7 +777,7 @@ test("checks for the other editing tab again when a newer menu is loaded in plac
   expect(
     screen.getByRole("button", { name: "Take over editing" }),
   ).toBeTruthy();
-  expect(field("label").matches(":disabled")).toBe(true);
+  expectReadableField("label");
 });
 
 test("records takeover announcements and only open alert dialogs", async () => {
@@ -831,6 +901,7 @@ test.each([
     );
     await pass(3500);
     expect(field(name).value).toBe("Keep my words here");
+    expectReadableField(name);
     expect(network.saves).toHaveLength(Number(sentRequest));
     expect(document.querySelector("header h1 + span")?.textContent).not.toBe(
       "Saved",
@@ -1075,11 +1146,12 @@ test("keeps displaced words read-only for comparison and a deliberate return", a
   expect(network.saves).toHaveLength(1);
   expect(screen.getByText(/Editing moved to another tab/)).toBeTruthy();
   expect(screen.queryAllByText(/saved somewhere else/)).toHaveLength(0);
-  expect(field("title").matches(":disabled")).toBe(true);
+  expectReadableField("title");
   expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
   await pass(150);
   expect(field("title").matches(":disabled")).toBe(false);
+  expect(field("title").readOnly).toBe(false);
   expect(field("title").value).toBe("Keep these words");
   expect(screen.queryAllByText(/Editing moved to another tab/)).toHaveLength(0);
   await pass(3500);
@@ -1167,7 +1239,7 @@ test.each([
     await pass(150);
     expect(patches).toBe(answer.endsWith("list") ? 0 : 1);
     expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
-    expect(field(name).matches(":disabled")).toBe(true);
+    expectReadableField(name);
     await editor.pageDataArrives({}, otherHolder());
     await pass(250);
     expect(screen.queryByText("Editing taken over")).toBeNull();
@@ -1177,7 +1249,7 @@ test.each([
     expect(
       screen.getByRole("button", { name: "Reload" }).closest("[inert]"),
     ).toBeNull();
-    expect(field(name).matches(":disabled")).toBe(true);
+    expectReadableField(name);
     type(name, "Still waiting");
     await pass(3500);
     expect(network.saves).toHaveLength(0);
@@ -1211,7 +1283,7 @@ test.each([undefined, PERSON])(
     fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
     await pass(50);
     expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
-    expect(field("title").matches(":disabled")).toBe(true);
+    expectReadableField("title");
     type("title", "Refused");
     await pass(3500);
     expect(network.saves).toHaveLength(0);
