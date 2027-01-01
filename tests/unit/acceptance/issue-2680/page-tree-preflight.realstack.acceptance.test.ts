@@ -53,6 +53,15 @@ test.skipIf(!ADMIN_URL)(
         "drop trigger check_site_page_address on public.site_release_heads; drop trigger record_site_page_address on public.site_release_heads",
       );
 
+      await insertRelease(db, id, {
+        tenant,
+        site,
+        kind: "page",
+        path: "/visit",
+        status: "withdrawn",
+        subject: { kind: "project", fund: id.funds.open },
+      });
+
       const releasedPages: [string, string][] = [];
 
       for (const path of ["/first", "/second"]) {
@@ -189,6 +198,12 @@ test.skipIf(!ADMIN_URL)(
       };
 
       await checkInstalled();
+      await db.query("savepoint address_table_only");
+      await db.query(
+        "alter table public.publish_intents rename column branch_digest to saved_branch_digest",
+      );
+      await checkInstalled();
+      await db.query("rollback to address_table_only");
       await db.query(
         "alter table private.site_page_addresses rename to saved_page_addresses",
       );

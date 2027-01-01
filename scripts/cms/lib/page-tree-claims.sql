@@ -35,24 +35,24 @@ WITH drafts AS (
   UNION ALL
   SELECT tenant_id::text, site_id, locale, 'release:' || id, body, doc_kind = 'navigation', live, NOT live, NULL, false
     FROM releases
-), claims(tenant,site,locale,kind,source,page,path,live,issue,archived,cta,superseded) AS (
+), claims(tenant,site,locale,kind,source,page,path,live,issue,archived,cta,superseded,"subjectKind") AS (
   SELECT tenant, site, 'en', 'draft', coalesce(version,page)::text, page::text,
-         CASE WHEN slug = 'home' THEN '/' ELSE '/' || slug END, false, issue, false, NULL::jsonb, false
+         CASE WHEN slug = 'home' THEN '/' ELSE '/' || slug END, false, issue, false, NULL::jsonb, false, NULL::text
     FROM drafts
   UNION ALL
   SELECT DISTINCT tenant, site, 'en', 'stored', page::text, page::text,
-         CASE WHEN stored = 'home' THEN '/' ELSE '/' || stored END, false, NULL, false, NULL::jsonb, false
+         CASE WHEN stored = 'home' THEN '/' ELSE '/' || stored END, false, NULL, false, NULL::jsonb, false, NULL::text
     FROM drafts WHERE stored IS NOT NULL AND stored IS DISTINCT FROM slug
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'release', id::text, doc_id::text, path, live, NULL, false, NULL, false
+  SELECT tenant_id::text, site_id, locale, 'release', id::text, doc_id::text, path, live, NULL, false, NULL, false, subject_kind::text
     FROM releases WHERE doc_kind = 'page'
   UNION ALL
-  SELECT tenant_id::text, site_id, locale, 'head', id::text, doc_id::text, path, true, 'unmatched live head', false, NULL, false
+  SELECT tenant_id::text, site_id, locale, 'head', id::text, doc_id::text, path, true, 'unmatched live head', false, NULL, false, NULL
     FROM public.site_release_heads h WHERE status = 'live'
      AND NOT EXISTS (SELECT FROM releases r WHERE r.id = h.release_id AND r.live)
   UNION ALL
   SELECT n.tenant, n.site_id, 'en', 'menu', i.id, i.page_id::text, nullif(i.href,''), false,
-         CASE WHEN i.page_id IS NOT NULL AND nullif(i.href,'') IS NOT NULL THEN 'multiple menu targets' END, false, NULL, false
+         CASE WHEN i.page_id IS NOT NULL AND nullif(i.href,'') IS NOT NULL THEN 'multiple menu targets' END, false, NULL, false, NULL
     FROM cms.navigation_items i LEFT JOIN cms.navigation n ON n.id = i._parent_id
   UNION ALL
   SELECT d.tenant, d.site, d.locale, 'literal',
@@ -61,7 +61,7 @@ WITH drafts AS (
          CASE WHEN link.key IN ('primaryCtaHref', 'buttonHref') THEN
            d.subject || jsonb_build_object('label', obj.entry ->> CASE link.key
              WHEN 'primaryCtaHref' THEN 'primaryCtaLabel' ELSE 'buttonLabel' END)
-         END, d.superseded
+         END, d.superseded, NULL
     FROM documents d
     CROSS JOIN LATERAL jsonb_path_query(d.body, 'strict $.** ? (@.type() == "object")')
       WITH ORDINALITY AS obj(entry, ordinal)
@@ -70,7 +70,7 @@ WITH drafts AS (
      AND jsonb_typeof(link.value) = 'string'
   UNION ALL
   SELECT d.tenant, d.site, d.locale, 'menu', d.source || ':' || link.ordinal,
-         link.entry ->> 'pageId', link.entry ->> 'href', d.live, NULL, d.archived, NULL, false
+         link.entry ->> 'pageId', link.entry ->> 'href', d.live, NULL, d.archived, NULL, false, NULL
     FROM documents d
     CROSS JOIN LATERAL jsonb_path_query(d.body,
       'strict $.** ? (@.type() == "object") ? (exists (@.href) || exists (@.pageId))')

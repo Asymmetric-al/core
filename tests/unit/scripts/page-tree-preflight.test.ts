@@ -431,3 +431,105 @@ test("lists a home fragment without a home page and maps it once the home page e
     }).exitCode,
   ).toBe(1);
 });
+
+test.each(["/operator", "/old address"])(
+  "keeps an immutable past address %s unassigned and blocks it when live",
+  (path) => {
+    const release = { ...draft, path, kind: "release", source: "past" };
+
+    const inspect = (live: boolean) =>
+      reconcilePageTree({
+        ...inventory,
+        claims: [draft, { ...release, live }],
+        total: 2,
+      });
+
+    expect(inspect(false).exitCode).toBe(0);
+    expect(inspect(false).unassigned).toContainEqual(
+      expect.objectContaining({ path, source: "past" }),
+    );
+    expect(inspect(true).exitCode).toBe(1);
+  },
+);
+
+test.each(["project", "missionary"])(
+  "only a live %s release prevents another page from using its address",
+  (subjectKind) => {
+    const release = {
+      ...draft,
+      kind: "release",
+      page: rival,
+      source: "release",
+      subjectKind,
+    };
+
+    const previous = {
+      ...draft,
+      page: rival,
+      path: "/elsewhere",
+      source: rival,
+    };
+
+    const inspect = (live: boolean) =>
+      reconcilePageTree({
+        ...inventory,
+        claims: [draft, previous, { ...release, live }],
+        total: 3,
+        pages: 2,
+      });
+
+    const clear = inspect(false);
+
+    expect(clear.exitCode).toBe(0);
+    expect(clear.claims).toContainEqual(
+      expect.objectContaining({ source: page, disposition: "mapped" }),
+    );
+    expect(clear.unassigned).toContainEqual(
+      expect.objectContaining({ source: "release" }),
+    );
+    expect(inspect(true).blocking).toContainEqual(
+      expect.objectContaining({ source: page, reason: "another page is live" }),
+    );
+  },
+);
+
+test("blocks a draft at a disputed address unless it is the live owner", () => {
+  const claims = [
+    draft,
+    {
+      ...draft,
+      kind: "release",
+      subjectKind: "article",
+      source: "first",
+      page: other,
+    },
+    {
+      ...draft,
+      kind: "release",
+      subjectKind: "standard",
+      source: "second",
+      page: rival,
+    },
+  ];
+
+  const report = reconcilePageTree({
+    ...inventory,
+    total: claims.length,
+    claims,
+  });
+
+  expect(report.exitCode).toBe(1);
+  expect(report.blocking).toEqual([
+    expect.objectContaining({ source: page, reason: "disputed history" }),
+  ]);
+
+  const live = [
+    ...claims,
+    { ...draft, kind: "release", source: "current", live: true },
+  ];
+
+  expect(
+    reconcilePageTree({ ...inventory, total: live.length, claims: live })
+      .exitCode,
+  ).toBe(0);
+});

@@ -39,6 +39,7 @@ const inventorySchema = z.object({
       live: z.boolean(),
       archived: z.boolean().default(false),
       superseded: z.boolean().default(false),
+      subjectKind: z.string().nullable().default("standard"),
       cta: z
         .object({
           label: z.string().nullish(),
@@ -113,6 +114,10 @@ function missingPage(row, existingPages) {
   return row.kind === "release" && !existingPages.has(key(row, row.page));
 }
 
+function reservesAddress(row) {
+  return row.subjectKind === "standard" || row.subjectKind === "article";
+}
+
 function routeIndex(rows) {
   const routes = new Map();
 
@@ -135,7 +140,7 @@ function routeIndex(rows) {
 
     if (row.kind === "draft") {
       route.drafts.add(row.page);
-    } else {
+    } else if (reservesAddress(row)) {
       route.history.add(row.page);
     }
 
@@ -162,10 +167,6 @@ function retired(reason) {
 }
 
 function classifyRoute(row, route) {
-  if (reservedPath(row.path)) {
-    return quarantine("reserved or source-owned route");
-  }
-
   if (route.live.size > 1) {
     return quarantine("multiple live owners");
   }
@@ -185,7 +186,9 @@ function classifyRoute(row, route) {
   }
 
   if (route.history.size > 1) {
-    return unassigned("disputed history");
+    return row.kind === "draft"
+      ? quarantine("disputed history")
+      : unassigned("disputed history");
   }
 
   if (
@@ -217,8 +220,19 @@ function routeDisposition(row, routes, existingPages) {
     return retired("superseded stored spelling");
   }
 
+  const past = row.kind === "release" && !row.live;
+  const invalid = past ? unassigned : quarantine;
+
   if (!validPath(row.path, row.kind === "draft")) {
-    return quarantine("invalid address");
+    return invalid("invalid address");
+  }
+
+  if (reservedPath(row.path)) {
+    return invalid("reserved or source-owned route");
+  }
+
+  if (past && !reservesAddress(row)) {
+    return unassigned("this page kind does not reserve past addresses");
   }
 
   return classifyRoute(row, routes.get(key(row, row.path)));
