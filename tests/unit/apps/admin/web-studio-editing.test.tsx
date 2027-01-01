@@ -63,12 +63,9 @@ beforeEach(() => {
   formStateServer.editing = editing;
   formStateServer.load = async (collection, id) => {
     const { updatedAt, values } = editing.read(collection, id);
-    const lock = editing.lockOnOpen(collection, id);
 
     return {
       fields: await realFields(collection, id, values),
-      lockedAt: lock?.lastUpdateTime,
-      lockedBy: lock?.currentEditor.id,
       pageData: { updatedAt, values },
     };
   };

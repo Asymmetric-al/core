@@ -441,13 +441,6 @@ export function startEditingServer(me: Person) {
       ),
     holder: (collection: EditedCollection, id: string) =>
       activeRow(keyOf(collection, id))?.holder,
-    lockOnOpen: (collection: EditedCollection, id: string) => {
-      const row = activeRow(keyOf(collection, id));
-
-      return row && row.holder.id !== me.id
-        ? { currentEditor: row.holder, lastUpdateTime: row.updatedAt }
-        : null;
-    },
     meet: (method: string, path: string, meeting: Meeting) => {
       meetings.push({ answer: meeting, method, path });
     },

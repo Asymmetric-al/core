@@ -240,12 +240,11 @@ export const ownLockInOrganization: Access = async ({ req }) =>
       }
     : false;
 
-function releasedDocument(where: Where | undefined): EditedDocument | null {
-  const asked = (path: string): JsonBodyValue => {
-    const condition: unknown = where?.[path];
+function namedDocument(where: Where | undefined): EditedDocument | null {
+  const conditions = [where, ...(where?.and ?? [])];
 
-    return isJsonBodyRecord(condition) ? condition.equals : undefined;
-  };
+  const asked = (path: string): JsonBodyValue =>
+    conditions.map((group) => group?.[path]).find(isJsonBodyRecord)?.equals;
 
   const collection = asked("document.relationTo");
   const id = asked("document.value");
@@ -254,6 +253,22 @@ function releasedDocument(where: Where | undefined): EditedDocument | null {
     ? { collection, id }
     : null;
 }
+
+export const hideFromOpeningEditor: CollectionBeforeOperationHook = ({
+  args,
+  operation,
+  req,
+}) => {
+  if (
+    operation === "read" &&
+    "where" in args &&
+    req.payloadAPI === "local" &&
+    req.headers.has("cookie") &&
+    namedDocument(args.where)
+  ) {
+    args.where = { id: { exists: false } };
+  }
+};
 
 type LockDelete = Extract<
   Parameters<CollectionBeforeOperationHook>[0],
@@ -270,7 +285,7 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
   }
 
   const { args, req } = hook;
-  const document = releasedDocument(args.where);
+  const document = namedDocument(args.where);
 
   if (!document || !req.user) {
     return;
@@ -487,7 +502,11 @@ export function keepDocumentLocksInOrganization(
       lockHeldByCaller,
     ],
     afterRead: [...(locks.hooks?.afterRead ?? []), lockGeneration],
-    beforeOperation: [...(locks.hooks?.beforeOperation ?? []), noteLeftEditor],
+    beforeOperation: [
+      ...(locks.hooks?.beforeOperation ?? []),
+      hideFromOpeningEditor,
+      noteLeftEditor,
+    ],
   };
 
   return config;

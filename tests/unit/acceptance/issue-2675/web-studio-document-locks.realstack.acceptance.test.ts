@@ -399,6 +399,70 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("shows a lock to the check while typing, the list and the browser, not to the editor that Payload opens", async () => {
+      const { getIsLocked } =
+        await import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/getIsLocked.js");
+
+      const held = await locksOn(documentOfA);
+      const { id } = documentOfA;
+      const { config: collectionConfig } = payload.collections.navigation;
+
+      const browser = async (payloadAPI: "local" | "REST" = "local") =>
+        await createPayloadRequest({
+          payload,
+          req: {
+            headers: new Headers({ cookie: "session=second-editor" }),
+            payloadAPI,
+            user: editorA2,
+          },
+        });
+
+      await expect(
+        getIsLocked({
+          id,
+          collectionConfig,
+          isEditing: true,
+          req: await browser(),
+        }),
+      ).resolves.toEqual({ isLocked: false });
+
+      await webStudioFormState({
+        ...formStateArgs(editorA2, documentOfA),
+        req: await browser(),
+      });
+      await expect(locksOn(documentOfA)).resolves.toEqual(held);
+
+      const list = await payload.find({
+        collection: "navigation",
+        depth: 0,
+        includeLockStatus: true,
+        overrideAccess: false,
+        req: await browser(),
+        where: { id: { equals: id } },
+      });
+
+      expect(list.docs).toMatchObject([
+        { _isLocked: true, _userEditing: editorA1.id },
+      ]);
+
+      await expect(
+        payload.find({
+          collection: LOCKS,
+          depth: 0,
+          overrideAccess: false,
+          req: await browser("REST"),
+          where: {
+            and: [
+              { "document.relationTo": { equals: "navigation" } },
+              { "document.value": { equals: id } },
+            ],
+          },
+        }),
+      ).resolves.toMatchObject({
+        docs: [{ id: readRequiredRow(held[0]).id }],
+      });
+    });
+
     it("an editor releases only the lock they hold", async () => {
       const held = await locksOn(documentOfA);
 
