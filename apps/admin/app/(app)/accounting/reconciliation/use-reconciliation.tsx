@@ -308,9 +308,8 @@ export function useReconciliationChange(
     acts.attempts,
   );
 
-  const canTryAgain =
-    unanswered !== null &&
-    (checked || unanswered.asked.body.expectedRevision !== shown?.revision);
+  const waitsForTick =
+    !checked && unanswered?.asked.body.expectedRevision === shown?.revision;
 
   const send = (asked: ReconciliationAsked) => {
     clear();
@@ -329,11 +328,13 @@ export function useReconciliationChange(
     problem: change.problem ? (
       <>
         {change.problem}
-        {canTryAgain ? (
+        {unanswered ? (
           <Button
             type="button"
             variant="outline"
             className="self-start"
+            disabled={waitsForTick}
+            focusableWhenDisabled
             autoFocus={unanswered.again}
             onClick={() => {
               isRetry.current = true;

@@ -554,21 +554,26 @@ describe("AL-3702: two people at one reconciliation", () => {
       { figures: FINISHED.figures },
     ]);
 
+    const again = () => view.getByRole("button", { name: "Try again" });
     answers.write = lost;
+    click(view, button);
+    await view.findByText("Finishing isn’t confirmed");
+    again().focus();
     answers.one = one({
       figures: { ...FINISHED.figures, linesOpen: 2, bookCents: 1 },
     });
-    click(view, button);
-    await view.findByText("Finishing isn’t confirmed");
+    await reload();
     await view.findByText(CHANGED_MEANWHILE);
-    expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(again().getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(again());
+    fireEvent.click(again());
     click(view, button);
     await view.findByText("This can’t be saved yet");
     expect(sent).toHaveBeenCalledOnce();
     answers.write = saved;
     fireEvent.click(view.getByRole("checkbox", { name: CHECKED_AGAIN }));
-    expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
-    click(view, button);
+    expect(again().getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(again());
     await view.findByText("The reconciliation is finished");
     expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
   });
@@ -605,6 +610,25 @@ describe("AL-3702: two people at one reconciliation", () => {
       expect(sent).toHaveBeenCalledOnce();
     });
     expect(lastSent().body).toMatchObject({ expectedRevision: 7 });
+  });
+
+  it("opens the reopening clean when a colleague finished it meanwhile", async () => {
+    const { view } = await writing("finish", [{ figures: FINISHED.figures }]);
+    answers.one = one({ revision: 4 }, FINISHED);
+    await reload();
+    await view.findByText("This one is finished");
+    click(view, "Reopen");
+    type(view, "Why are you reopening it?", "One check is missing.");
+    expect(view.queryByText(CHANGED_MEANWHILE)).toBeNull();
+    expect(view.queryByRole("checkbox", { name: CHECKED_AGAIN })).toBeNull();
+    click(view, "Reopen");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(lastSent().body).toMatchObject({
+      action: "reopen",
+      expectedRevision: 4,
+    });
   });
 
   it("says that it was given up when a colleague changed the account", async () => {

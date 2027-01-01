@@ -124,7 +124,11 @@ export function Finish({ shown }: { shown: Reconciliation }) {
   const mayFinish = mayAsk && isWorking && problems.length === 0;
   const mayReopen = mayAsk && !isWorking && shown.canReopen;
 
-  const changes = useChangesSince(asking === null ? null : versionOf(shown));
+  const changes = useChangesSince(
+    asking === null ? null : versionOf(shown),
+    asking ?? undefined,
+  );
+
   const checked = checkedAt === changes;
 
   const change = useReconciliationChange(
