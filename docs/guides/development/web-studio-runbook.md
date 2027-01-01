@@ -463,7 +463,8 @@ Each website has a Main menu at the top and a Footer menu at the bottom.
 Existing menus are main menus. Open the existing menu to change it. Publish
 each menu separately, or choose one to publish with a page. Publishing one
 leaves the other in place. A group holds up to eight links. One link at the
-top of the main menu can appear as a button.
+top of the main menu can appear as a button. The footer shows its columns in
+the saved order: each group is a column, and links next to each other share one.
 
 When you take down a page or change it to Shared by link, visitors stop
 seeing links to it in either menu. A group disappears when it has no links
