@@ -198,7 +198,7 @@ AS $$
                FROM public.posted_gift_entries AS e
               WHERE e.tenant_id = p_tenant_id AND e.posted_gift_id = p_gift_id
                 AND e.entry_kind = c.provider_kind
-                AND pg_catalog.split_part(e.source_key, '/', 1) = c.provider_source
+                AND private.gift_change_source(e.entry_kind, e.source_key) = c.provider_source
            ) END AS happened_at,
            CASE WHEN c.provider_kind IN ('refund_reversal', 'refund_reinstatement') THEN (
              SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a) ORDER BY a.told_at, pg_catalog.to_jsonb(a))
@@ -209,7 +209,7 @@ AS $$
              SELECT pg_catalog.to_jsonb(d) FROM public.gift_disputes AS x
                CROSS JOIN LATERAL private.gift_dispute_days(x) AS d
               WHERE x.tenant_id = p_tenant_id AND x.donation_id = g.donation_id
-                AND x.dispute_id = c.provider_source) END AS evidence
+                AND x.dispute_id = pg_catalog.split_part(c.provider_source, '/', 1)) END AS evidence
       FROM private.field_account_line_changes(p_tenant_id, p_gift_id) AS c CROSS JOIN gift AS g
       LEFT JOIN waiting AS w
         ON w.field_account_id = c.account_id AND w.posted_gift_line_id = c.line_id

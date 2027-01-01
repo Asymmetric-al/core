@@ -29,6 +29,7 @@ import {
 import { effectsKit } from "../issue-1041/accounting-effects-harness";
 import {
   chargeOf,
+  disputedInParts,
   giftOn,
   movedTo,
   processorFor,
@@ -62,6 +63,7 @@ import {
   serviceFor,
   shadowOrg,
   withAccounts,
+  ZONE,
 } from "../issue-1219/opening-shadow-harness";
 import type { OwnScope, ShadowOrg } from "../issue-1219/opening-shadow-harness";
 import { reviewed, sampleSchedules } from "../issue-1221/start-harness";
@@ -617,6 +619,41 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           serviceFor(db, org.finance).correctOpening(command),
         ).resolves.toEqual({ outcome: "stale" });
+      }));
+
+    it("keeps a later dispute loss on its own day in the opening correction", () =>
+      inTx(db, async () => {
+        const org = await withAccounts(
+          db,
+          await effectsKit(db).books({ ready: false, confirmed: false }),
+        );
+
+        const opening = await start(org);
+
+        const gift = await giftOn(db, org, "2026-02-25", [
+          { amount: 10_000, fund: org.water },
+        ]);
+
+        const { dispute, loseMore } = await disputedInParts(db, org, gift);
+        await flush(db);
+        await loseMore();
+        await flush(db);
+        await flush(db);
+
+        const { rows } = await db.query(
+          `SELECT fact ->> 'day' AS day, fact ->> 'amountMinor' AS amount,
+                  jsonb_typeof(fact -> 'evidence') = 'object' AS proved
+             FROM jsonb_array_elements(private.field_account_correction_proof(
+               $1,$2,$3,$5) -> 'facts') AS fact
+            WHERE split_part(fact ->> 'providerSource', '/', 1) = $4
+            ORDER BY day`,
+          [org.tenant, gift.gift, opening.manifestId, dispute, ZONE],
+        );
+
+        expect(rows).toEqual([
+          { day: "2026-11-14", amount: "-6000", proved: true },
+          { day: "2026-12-10", amount: "-2000", proved: true },
+        ]);
       }));
 
     it("retains the charge and refund independently for a provider gift, once each", () =>
