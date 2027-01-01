@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 
+import { VERIFIED_NAME_TIMEOUT_MS } from "../../packages/auth/verified-name";
 import {
   claimSql,
   setProofsSql,
@@ -433,18 +434,36 @@ async function expectPageRestsAtSupportPlace(page: Page) {
   await expect.poll(pixelsToGo).toBe(0);
 }
 
-async function whileGivingListIsOnItsWay(work: () => Promise<void>) {
-  const activeDb = requireDb();
-  await activeDb.query("BEGIN");
+const orgFundLink = (page: Page) =>
+  supportPlace(page).getByRole("link", {
+    name: `Give to ${FRAME_WORDS.orgFund}`,
+  });
 
-  try {
-    await activeDb.query(
-      "LOCK TABLE public.payment_account_bindings IN ACCESS EXCLUSIVE MODE",
-    );
-    await work();
-  } finally {
-    await activeDb.query("ROLLBACK");
-  }
+async function whileGivingListIsOnItsWay(
+  page: Page,
+  work: () => Promise<void>,
+) {
+  const activeDb = requireDb();
+
+  await expect(async () => {
+    await page.goto("about:blank");
+    await activeDb.query("BEGIN");
+    const heldSince = performance.now();
+
+    try {
+      await activeDb.query(
+        "LOCK TABLE public.payment_account_bindings IN ACCESS EXCLUSIVE MODE",
+      );
+      await work();
+    } finally {
+      await activeDb.query("ROLLBACK");
+    }
+
+    expect(
+      performance.now() - heldSince,
+      "the site had stopped waiting for the list",
+    ).toBeLessThan(VERIFIED_NAME_TIMEOUT_MS);
+  }).toPass({ timeout: 60_000 });
 }
 
 async function whileNoFundTakesAGift(work: () => Promise<void>) {
@@ -500,17 +519,11 @@ test("AL-1356: a visitor sent to Support our ministry rests there, though its li
   const title = page.getByRole("heading", { name: "Home", level: 1 });
 
   for (const visit of ["first", "second", "third", "fourth"]) {
-    await page.goto("about:blank");
-    await whileGivingListIsOnItsWay(async () => {
+    await whileGivingListIsOnItsWay(page, async () => {
       await page.goto(at("/#support-our-ministry"), { waitUntil: "commit" });
       await title.waitFor();
     });
-    await expect(
-      supportPlace(page).getByRole("link", {
-        name: `Give to ${FRAME_WORDS.orgFund}`,
-      }),
-      visit,
-    ).toBeVisible();
+    await expect(orgFundLink(page), visit).toBeVisible();
     await expectPageRestsAtSupportPlace(page);
   }
 });
@@ -518,7 +531,7 @@ test("AL-1356: a visitor sent to Support our ministry rests there, though its li
 test("AL-1356: a visitor who opens the home page sees no empty room where its giving list is still missing", async ({
   page,
 }) => {
-  await whileGivingListIsOnItsWay(async () => {
+  await whileGivingListIsOnItsWay(page, async () => {
     await page.goto(at("/"), { waitUntil: "commit" });
     await page.getByRole("heading", { name: "Home", level: 1 }).waitFor();
     await expect(page.locator("#main-content #support-our-ministry")).toHaveCSS(
@@ -526,7 +539,7 @@ test("AL-1356: a visitor who opens the home page sees no empty room where its gi
       "0px",
     );
   });
-  await expect(supportPlace(page)).toBeVisible();
+  await expect(orgFundLink(page)).toBeVisible();
 });
 
 test("AL-2671: while no fund of the organization takes a gift, Give leads to a sentence that says so, and on to the missionaries only while that page is listed", async ({
@@ -773,7 +786,7 @@ test("AL-1356: Give pressed before the page's own code arrives finds a whole scr
   await page.setViewportSize({ width: 390, height: 844 });
   const sendCode = await holdThePagesCode(page);
 
-  await whileGivingListIsOnItsWay(async () => {
+  await whileGivingListIsOnItsWay(page, async () => {
     await page.goto(at("/"), { waitUntil: "commit" });
     await giveButton(page).click();
     await expect(page).toHaveURL(at("/#support-our-ministry"));
@@ -788,7 +801,7 @@ test("AL-1356: Give pressed before the page's own code arrives finds a whole scr
       )
       .toBe(true);
   });
-  await expect(supportPlace(page)).toBeVisible();
+  await expect(orgFundLink(page)).toBeVisible();
   await expectPageRestsAtSupportPlace(page);
   sendCode();
   await expectRouterKnowsEntry(page);
