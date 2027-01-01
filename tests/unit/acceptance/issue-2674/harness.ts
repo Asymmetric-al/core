@@ -51,7 +51,6 @@ const EXPENSE_CLAIMS_NEWEST_FIRST = filesFrom(
 ).toReversed();
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
-  ...EXPENSE_CLAIMS_NEWEST_FIRST,
   ...DONOR_MOVES_NEWEST_FIRST,
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
@@ -90,11 +89,42 @@ const undoAndRedo = (newestFirst: readonly string[]) => ({
     .join("\n"),
 });
 
-export const expenseClaims = undoAndRedo(EXPENSE_CLAIMS_NEWEST_FIRST);
+const swapImportRights = (from: string, to: string) => `
+  DO $swap$
+  BEGIN
+    IF pg_catalog.to_regprocedure('authz.${from}(uuid)') IS NOT NULL THEN
+      ALTER FUNCTION authz.assignment_capabilities(uuid) RENAME TO ${to};
+      ALTER FUNCTION authz.${from}(uuid) RENAME TO assignment_capabilities;
+    END IF;
+  END
+  $swap$;`;
+
+const beneathImportRights = (sql: string) =>
+  [
+    swapImportRights("before_import_test", "import_test_wrapper"),
+    sql,
+    swapImportRights("import_test_wrapper", "before_import_test"),
+  ].join("\n");
+
+const claimSteps = undoAndRedo(EXPENSE_CLAIMS_NEWEST_FIRST);
+
+export const expenseClaims = {
+  back: beneathImportRights(claimSteps.back),
+  forward: beneathImportRights(claimSteps.forward),
+};
+
+const withExpenseClaims = (newestFirst: readonly string[]) => {
+  const { back, forward } = undoAndRedo(newestFirst);
+
+  return {
+    back: [expenseClaims.back, back].join("\n"),
+    forward: [forward, expenseClaims.forward].join("\n"),
+  };
+};
 
 export const donorMoves = undoAndRedo(DONOR_MOVES_NEWEST_FIRST);
 
-export const laterWorkflowReaders = undoAndRedo(
+export const laterWorkflowReaders = withExpenseClaims(
   LATER_WORKFLOW_READERS_NEWEST_FIRST,
 );
 
@@ -105,7 +135,7 @@ export function stepsAfter(file: string) {
     throw new Error(`${file} is not in the order of the import steps`);
   }
 
-  return undoAndRedo(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place));
+  return withExpenseClaims(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place));
 }
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */
