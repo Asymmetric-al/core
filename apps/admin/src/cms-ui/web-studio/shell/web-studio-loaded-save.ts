@@ -27,6 +27,7 @@ type DelayedAnswer = {
 };
 
 export type LoadedSave = {
+  readonly takeoverFailed?: boolean;
   readonly conflict: StaleDocument | null;
   readonly original?: Data | null;
   readonly loadedAt: string | null;
@@ -54,6 +55,14 @@ function publish(key: string, next: LoadedSave | null) {
 
   for (const listener of listeners) {
     listener();
+  }
+}
+
+export function refuseTakeover(key: string) {
+  const current = loadedSaves.get(key);
+
+  if (current) {
+    publish(key, { ...current, takeoverFailed: true });
   }
 }
 
@@ -128,7 +137,10 @@ function openLoadedSave(
     requests.unconfirmed !== null &&
     !isOutdatedRestore(requests.unconfirmed.request, savedAt);
 
-  if (isSameForm && (current.seen.has(instant) || mustAsk)) {
+  if (
+    isSameForm &&
+    (current.takeoverFailed || current.seen.has(instant) || mustAsk)
+  ) {
     return;
   }
 

@@ -23,7 +23,11 @@ import {
 
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { z } from "zod";
-import { loadedSaveKey, readLoadedSave } from "./web-studio-loaded-save";
+import {
+  loadedSaveKey,
+  readLoadedSave,
+  refuseTakeover,
+} from "./web-studio-loaded-save";
 import { WEB_STUDIO_LOADED_AT_HEADER } from "../../../cms/stale-document";
 import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
@@ -278,8 +282,17 @@ function trackEditorLocks() {
         headers.set(LOCK_GENERATION_HEADER, String(acquired.get(key)));
       }
     },
+    failed(lockId: string | undefined) {
+      const lock = lockId ? reviewed.get(lockId) : undefined;
+
+      if (lock) {
+        refuseTakeover(lock.key);
+      }
+    },
     async remember(response: Response, lockId: string | undefined) {
       if (!response.ok) {
+        this.failed(lockId);
+
         return;
       }
 
@@ -291,6 +304,8 @@ function trackEditorLocks() {
 
         if (transfer?.id === lockId && lock) {
           acquired.set(lock.key, transfer.editorGeneration);
+        } else {
+          this.failed(lockId);
         }
 
         return;
@@ -460,7 +475,7 @@ export function installWebStudioDocumentFetch(
         headers,
       });
 
-    const sendOther = () => {
+    const sendOther = async () => {
       if (!isCreate) {
         const response = (isRelease ? call.send : send)(input, {
           ...init,
@@ -468,17 +483,21 @@ export function installWebStudioDocumentFetch(
         });
 
         if (checksLock || lockId) {
-          return response.then(async (answer) => {
+          try {
+            const answer = await response;
             await locks.remember(answer, lockId);
 
             return answer;
-          });
+          } catch (error) {
+            locks.failed(lockId);
+            throw error;
+          }
         }
 
-        return response;
+        return await response;
       }
 
-      return sendDocumentCreate({
+      return await sendDocumentCreate({
         request: request(),
         location: target.location,
         scope,
@@ -486,6 +505,10 @@ export function installWebStudioDocumentFetch(
         refused,
       });
     };
+
+    if (save && readLoadedSave(save.key)?.takeoverFailed) {
+      return Promise.resolve(Response.json({ errors: [] }, { status: 409 }));
+    }
 
     const answered = save
       ? sendDocumentSave(save, {

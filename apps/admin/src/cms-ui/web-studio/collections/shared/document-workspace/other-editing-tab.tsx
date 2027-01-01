@@ -18,9 +18,13 @@ const locks = z.object({
 
 export function OtherEditingTab({
   collection,
+  failed,
+  setReadOnly,
   id,
 }: {
   collection: string;
+  failed?: boolean;
+  setReadOnly: (value: boolean) => void;
   id: string;
 }) {
   const { setDisabled } = useForm();
@@ -55,17 +59,23 @@ export function OtherEditingTab({
   });
 
   const lock = state === "taken" ? null : query.data;
-  useEffect(() => {
-    if (lock) {
-      setDisabled(true);
+  const blocked = Boolean(lock || failed);
 
-      return () => setDisabled(false);
+  useEffect(() => {
+    if (blocked) {
+      setDisabled(true);
+      setReadOnly(true);
+
+      return () => {
+        setReadOnly(false);
+        setDisabled(false);
+      };
     }
 
     return () => undefined;
-  }, [lock, setDisabled]);
+  }, [blocked, setDisabled, setReadOnly]);
 
-  if (!lock) {
+  if (!blocked) {
     return null;
   }
 
@@ -88,7 +98,7 @@ export function OtherEditingTab({
   return (
     <Alert variant="warning">
       <AlertDescription>
-        {state === "failed" ? (
+        {failed || state === "failed" ? (
           <>
             We couldn’t confirm the change. Reload before taking over.{" "}
             <Button type="button" onClick={() => reloadWebStudioDocument()}>

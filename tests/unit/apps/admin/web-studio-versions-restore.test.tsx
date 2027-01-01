@@ -15,6 +15,8 @@ import {
   closeStudio,
   connectStudio,
   disconnected,
+  field,
+  type,
   DOC,
   failed,
   held,
@@ -631,6 +633,56 @@ test("matches the same reference across all three drafts even while the current 
   expect(JSON.stringify(complete)).not.toContain(DOC);
   expect(JSON.stringify(complete)).not.toContain(VERSION);
 });
+
+test.each(["refused", "offline"])(
+  "keeps the locked document read-only when takeover is %s",
+  async (answer) => {
+    const path = "/web-studio/api/payload-locked-documents";
+
+    const lock = {
+      id: VERSION,
+      document: { relationTo: "pages", value: DOC },
+      editorGeneration: 1,
+      anotherTab: false,
+    };
+
+    let patches = 0;
+
+    network.session = (pathname) => {
+      if (pathname === path) {
+        return Response.json({ docs: [lock] });
+      }
+
+      if (pathname === `${path}/${VERSION}`) {
+        patches += 1;
+
+        if (answer === "offline") {
+          throw new TypeError("Disconnected");
+        }
+
+        return Response.json({}, { status: 409 });
+      }
+
+      return null;
+    };
+
+    await openStudioEditor({
+      lockedBy: VERSION,
+      locking: true,
+      lockedAt: Date.now(),
+    });
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: /^Take over$/i }));
+    await pass(150);
+    expect(patches).toBe(1);
+    expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(field("title").matches(":disabled")).toBe(true);
+    type("title", "Still waiting");
+    await pass(3500);
+    expect(network.saves).toHaveLength(0);
+  },
+);
 
 test.each([undefined, PERSON])(
   "offers a separate editing tab a deliberate takeover and keeps the draft available on refusal with initial lock %s",

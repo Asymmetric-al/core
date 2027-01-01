@@ -104,7 +104,7 @@ payload.config = await buildConfig({
       slug: "pages",
       admin: { useAsTitle: "title" },
       fields: [textField("title", true), textField("summary")],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: {
         maxPerDoc: 50,
         drafts: {
@@ -147,6 +147,15 @@ const clientConfig = createClientConfig({
   importMap: {},
   user: true,
 });
+
+const unlockedClient = {
+  ...clientConfig,
+  collections: clientConfig.collections.map((entry) =>
+    entry.slug === "pages"
+      ? { ...entry, lockDocuments: false as const }
+      : entry,
+  ),
+};
 
 const bodySchema = z
   .looseObject({
@@ -614,6 +623,8 @@ type EditorOptions = {
   isNew?: boolean;
   isPublished?: boolean;
   lockedBy?: string;
+  lockedAt?: number;
+  locking?: boolean;
   pageData?: PageData;
   payloadOnly?: boolean;
   search?: string;
@@ -688,6 +699,7 @@ function Editor({
   isNew = false,
   isPublished = false,
   lockedBy,
+  lockedAt = 0,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
@@ -771,7 +783,7 @@ function Editor({
           initialState={initialState}
           isEditing={!isNew}
           isLocked={lockedBy !== undefined}
-          lastUpdateTime={0}
+          lastUpdateTime={lockedAt}
           mostRecentVersionIsAutosaved={autosaved}
           redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
           unpublishedVersionCount={0}
@@ -901,7 +913,9 @@ export async function openStudioEditor(options: EditorOptions = {}) {
       <QueryClientProvider client={queryClient}>
         <RootProviders
           data={{
-            clientConfig: formStateServer.config ?? clientConfig,
+            clientConfig:
+              formStateServer.config ??
+              (shown.locking ? clientConfig : unlockedClient),
             dateFNSKey: "en-US",
             dir: "ltr",
             fallbackLang: "en",

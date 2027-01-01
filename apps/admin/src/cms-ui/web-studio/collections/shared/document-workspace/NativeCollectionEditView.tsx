@@ -920,6 +920,8 @@ function NoPayloadPublishButton() {
  * nothing in Payload's bar.
  */
 function NativeDocumentFormBridge({
+  lockTarget,
+  setReadOnly,
   documentTextRef,
   model,
   previewSupported,
@@ -933,6 +935,8 @@ function NativeDocumentFormBridge({
   stripStateTarget,
   studioConfig,
 }: {
+  lockTarget: HTMLDivElement | null;
+  setReadOnly: (value: boolean) => void;
   documentTextRef: RefObject<DocumentText>;
   model: NativeCollectionEditModel;
   previewSupported: boolean;
@@ -1125,14 +1129,20 @@ function NativeDocumentFormBridge({
     <>
       {isPublishableCollection &&
       documentId &&
-      !isLockedByAnother &&
-      !isCreateForm(id) ? (
-        <OtherEditingTab
-          key={documentId}
-          id={documentId}
-          collection={studioConfig.slug}
-        />
-      ) : null}
+      (!isLockedByAnother || loadedSave?.takeoverFailed) &&
+      !isCreateForm(id) &&
+      lockTarget
+        ? createPortal(
+            <OtherEditingTab
+              setReadOnly={setReadOnly}
+              failed={loadedSave?.takeoverFailed}
+              key={documentId}
+              id={documentId}
+              collection={studioConfig.slug}
+            />,
+            lockTarget,
+          )
+        : null}
       <DocumentTextRecord
         isSending={
           processing ||
@@ -1292,6 +1302,9 @@ function NativeCollectionEditor({
   const [publishTarget, setPublishTarget] = useState<HTMLSpanElement | null>(
     null,
   );
+
+  const [lockTarget, setLockTarget] = useState<HTMLDivElement | null>(null);
+  const [readOnly, setReadOnly] = useState(false);
 
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
     null,
@@ -1498,6 +1511,7 @@ function NativeCollectionEditor({
             </Alert>
           ) : null}
 
+          <div className="contents" ref={setLockTarget} />
           {documentSummary}
           <NativeDocumentWorkspaceSettingsDialog
             open={settingsOpen}
@@ -1536,53 +1550,61 @@ function NativeCollectionEditor({
                 isStale && "[&_.autosave]:hidden",
               )}
             >
-              <DefaultEditView
-                {...props}
-                SaveButton={
-                  !isCreateForm(id) && collectionSlug === "navigation" ? (
-                    <DocumentSaveButton />
-                  ) : (
-                    props.SaveButton
-                  )
-                }
-                SaveDraftButton={
-                  !isCreateForm(id) && collectionSlug === "pages" ? (
-                    <DocumentSaveButton />
-                  ) : (
-                    props.SaveDraftButton
-                  )
-                }
-                BeforeDocumentMeta={
-                  <>
-                    {props.BeforeDocumentMeta}
-                    <div className="contents" ref={setAdviceTarget} />
-                  </>
-                }
-                BeforeDocumentControls={
-                  <NativeDocumentFormBridge
-                    adviceTarget={adviceTarget}
-                    documentTextRef={documentTextRef}
-                    model={model}
-                    previewSupported={previewSupported}
-                    publishTarget={publishTarget}
-                    releaseHead={releaseHead}
-                    inspectorOpen={workspace.inspectorOpen}
-                    stateTarget={stateTarget}
-                    statusTarget={statusTarget}
-                    stripCompactTarget={stripCompactTarget}
-                    stripStateTarget={stripStateTarget}
-                    studioConfig={studioConfig}
-                  />
-                }
-                Status={<NativeRevertToPublished />}
-                // Preview is offered by the workspace (Details "Open preview"
-                // and the phone Preview menu). Payload's unnamed icon-only
-                // link button would duplicate it, so its slot stays empty
-                // (a null slot falls back to Payload's default button).
-                PreviewButton={<NoPayloadPreviewButton />}
-                PublishButton={<NoPayloadPublishButton />}
-                UnpublishButton={<NoPayloadPublishButton />}
-              />
+              <fieldset
+                disabled={readOnly}
+                inert={readOnly}
+                className="contents"
+              >
+                <DefaultEditView
+                  {...props}
+                  SaveButton={
+                    !isCreateForm(id) && collectionSlug === "navigation" ? (
+                      <DocumentSaveButton />
+                    ) : (
+                      props.SaveButton
+                    )
+                  }
+                  SaveDraftButton={
+                    !isCreateForm(id) && collectionSlug === "pages" ? (
+                      <DocumentSaveButton />
+                    ) : (
+                      props.SaveDraftButton
+                    )
+                  }
+                  BeforeDocumentMeta={
+                    <>
+                      {props.BeforeDocumentMeta}
+                      <div className="contents" ref={setAdviceTarget} />
+                    </>
+                  }
+                  BeforeDocumentControls={
+                    <NativeDocumentFormBridge
+                      lockTarget={lockTarget}
+                      setReadOnly={setReadOnly}
+                      adviceTarget={adviceTarget}
+                      documentTextRef={documentTextRef}
+                      model={model}
+                      previewSupported={previewSupported}
+                      publishTarget={publishTarget}
+                      releaseHead={releaseHead}
+                      inspectorOpen={workspace.inspectorOpen}
+                      stateTarget={stateTarget}
+                      statusTarget={statusTarget}
+                      stripCompactTarget={stripCompactTarget}
+                      stripStateTarget={stripStateTarget}
+                      studioConfig={studioConfig}
+                    />
+                  }
+                  Status={<NativeRevertToPublished />}
+                  // Preview is offered by the workspace (Details "Open preview"
+                  // and the phone Preview menu). Payload's unnamed icon-only
+                  // link button would duplicate it, so its slot stays empty
+                  // (a null slot falls back to Payload's default button).
+                  PreviewButton={<NoPayloadPreviewButton />}
+                  PublishButton={<NoPayloadPublishButton />}
+                  UnpublishButton={<NoPayloadPublishButton />}
+                />
+              </fieldset>
               <DocumentPageData textRef={documentTextRef} />
               {documentPanel}
             </div>
