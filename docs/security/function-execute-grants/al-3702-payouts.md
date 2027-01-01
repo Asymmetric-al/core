@@ -43,6 +43,7 @@
 | `private.payout_bank_account(uuid, uuid, bigint, uuid, text)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.settlement_exact_snapshot(uuid, text)`                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.settlement_payout_state(uuid, text, jsonb, boolean, text, text, integer, text[])`                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_costs_at(uuid, uuid, text[], integer[])`                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
 Migration `20270357366860_al3702_payouts.sql`. Three commands are new. The first statement of each enters the organization and asks for its right. `read_accounting_payout_review` and `read_payout_destinations` ask for `accounting.view` and write nothing. `link_payout_destination` asks for `accounting.manage_setup`: it says which bank account a destination of the payouts is, and why, and writes one row and one audit row, or nothing. `create_accounting_release` is dropped and created again in one transaction with one more argument, `p_payouts`, that has a default. It still asks for `accounting.release` first, and a caller that leaves the argument out gets what it got before.
 
@@ -59,7 +60,3 @@ No other table's grants change. No answer names a donor, a gift or a missionary'
 ### Fees on a payout
 
 Migration `20270357366863_al3702_payout_own_costs.sql` counts the processor's fee separately from money sent or returned. It keeps the signatures and grants above on `private.accounting_payout_candidate`, `private.accounting_payout_complete` and `private.close_payouts`, keeps the eight-argument `private.accounting_payout_members` from 862 and replaces the fee reader with its existing rights.
-
-| Function                                                     | Security | EXECUTE grantees (exact)           |
-| ------------------------------------------------------------ | -------- | ---------------------------------- |
-| `private.settlement_costs_at(uuid, uuid, text[], integer[])` | INVOKER  | `postgres` (owner), `tenant_guard` |
