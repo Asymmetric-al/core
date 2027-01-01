@@ -363,6 +363,39 @@ describe("The changes a restore would make", () => {
     expect(text.local).toBe("Below South");
   });
 
+  it.each([
+    { fields: { linkType: "custom", url: "/plan" }, destination: "/plan" },
+    {
+      fields: {
+        linkType: "internal",
+        doc: { relationTo: "pages", value: DOC },
+      },
+      destination: "Page 1",
+    },
+  ])(
+    "keeps the link text and destination without the $fields.linkType label",
+    ({ fields, destination }) => {
+      const link = {
+        type: "link",
+        children: [{ type: "text", text: "Read our plan" }],
+        fields,
+      };
+
+      const page = {
+        content: {
+          root: {
+            type: "root",
+            children: [{ type: "paragraph", children: [link] }],
+          },
+        },
+      };
+
+      expect(comparePages(page, null).original).toBe(
+        `Read our plan ${destination}`,
+      );
+    },
+  );
+
   it("distinguishes different forms and pictures with identical text, without revealing their IDs", async () => {
     const version = (id: string) => ({
       title: "Same",

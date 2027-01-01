@@ -62,6 +62,7 @@ const ignored = new Set([
   "textStyle",
   "tag",
   "fieldsType",
+  "linkType",
   "relationTo",
   "target",
 ]);
