@@ -37,6 +37,8 @@ import {
 } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
 import {
+  createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -241,6 +243,8 @@ type StructureLevelProps = {
   renderLink: StructureLinkRenderer;
 };
 
+const CheckStructureFocus = createContext<(() => void) | null>(null);
+
 function StructureLevel({
   firstLink: rootLink,
   levels,
@@ -263,6 +267,7 @@ function StructureLevel({
     placement: "before" | "after";
   } | null>(null);
 
+  const checkFocus = useContext(CheckStructureFocus);
   const localLink = useRef<HTMLAnchorElement>(null);
   const firstLink = rootLink ?? localLink;
 
@@ -276,6 +281,11 @@ function StructureLevel({
   const slice = nodes.slice(start, end);
   const siblings = levels?.get(parentId) ?? nodes;
   const siblingIds = siblings.map((node) => node.id);
+
+  function closePosition() {
+    setPosition(null);
+    checkFocus?.();
+  }
 
   function changePage(next: number) {
     const offset = next * LEVEL_PAGE_SIZE;
@@ -572,9 +582,9 @@ function StructureLevel({
           {...position}
           siblings={siblings}
           disabled={reordering}
-          onClose={() => setPosition(null)}
+          onClose={closePosition}
           onChoose={(sibling) => {
-            setPosition(null);
+            closePosition();
             onReorder(parentId, siblingIds, position.page, {
               placement: position.placement,
               sibling,
@@ -1126,14 +1136,26 @@ export function PageStructureWorkspace() {
 
   const publication = usePagePublication(publicationRows);
 
-  useLayoutEffect(() => {
+  const focusFrame = useRef<number | null>(null);
+
+  const cancelFocusCheck = useCallback(() => {
+    if (focusFrame.current !== null) {
+      cancelAnimationFrame(focusFrame.current);
+      focusFrame.current = null;
+    }
+  }, []);
+
+  const checkFocus = useCallback(() => {
+    cancelFocusCheck();
     const lost = place.current;
 
     if (!lost) {
-      return () => undefined;
+      return;
     }
 
-    const frame = requestAnimationFrame(() => {
+    focusFrame.current = requestAnimationFrame(() => {
+      focusFrame.current = null;
+
       if (place.current !== lost || !focusIsLost()) {
         return;
       }
@@ -1162,8 +1184,12 @@ export function PageStructureWorkspace() {
           (search?.value ? search : structureRef.current),
       );
     });
+  }, [cancelFocusCheck]);
 
-    return () => cancelAnimationFrame(frame);
+  useLayoutEffect(() => {
+    checkFocus();
+
+    return cancelFocusCheck;
   });
 
   function cancelReveal() {
@@ -1350,7 +1376,7 @@ export function PageStructureWorkspace() {
             </div>
           </div>
         ) : null}
-        {content}
+        <CheckStructureFocus value={checkFocus}>{content}</CheckStructureFocus>
       </div>
     );
   }

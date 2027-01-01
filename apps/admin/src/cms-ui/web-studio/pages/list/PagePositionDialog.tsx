@@ -59,13 +59,7 @@ export function PagePositionDialog({
         }
       }}
     >
-      <DialogContent
-        data-page-id={page.id}
-        scrollable
-        finalFocus={() =>
-          document.querySelector<HTMLButtonElement>(`#page-actions-${page.id}`)
-        }
-      >
+      <DialogContent data-page-id={page.id} scrollable finalFocus={false}>
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">
             Move “{page.title}” {placement}…

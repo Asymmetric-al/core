@@ -1404,9 +1404,11 @@ describe("PageStructureWorkspace", () => {
     "waits a frame for the person to move on after a row disappears (%s)",
     async (where) => {
       const pending = await refuseReorder();
+      await waitForFocusFrames();
       const frames = controlFrames();
       const row = screen.getByText("About");
       row.focus();
+      expect(document.activeElement).toBe(row);
       frames.hold(true);
       pending.reload.resolve(
         Response.json({
@@ -1679,6 +1681,28 @@ describe("PageStructureWorkspace", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Actions for Team" }),
     );
+  });
+
+  it("returns to the nearest sibling after the position dialog loses its page", async () => {
+    const pending = await renderWithPageReload();
+    const menu = await openActions("Team");
+    fireEvent.click(menu.getByRole("menuitem", { name: "Move before…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const search = dialog.getByRole("searchbox");
+    search.focus();
+
+    const reading = pending.client.refetchQueries({
+      queryKey: SITE_PAGES_QUERY_KEY,
+    });
+
+    await pending.reading;
+    await pending.finish(PAGES.filter(({ id }) => id !== TEAM_PAGE.id));
+    await reading;
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitForFocusFrames();
+    expect(document.activeElement).toBe(screen.getByText("Board"));
   });
 
   it("leaves focus alone if the person leaves the workspace while saving", async () => {
