@@ -37,7 +37,7 @@ const RECOVERY: Record<WebStudioRefusal, string> = {
 };
 
 export type SaveProblem = {
-  action: "autosave" | "menu" | "save" | "try";
+  action: "autosave" | "menu" | "save" | "try" | "restore";
   created?: boolean;
   reason: SaveStopReason | "paused";
   unconfirmed: boolean;
@@ -124,8 +124,43 @@ function gateAdvice(problem: SaveProblem, reason: WebStudioRefusal) {
   return words.filter(Boolean).join(" ");
 }
 
+const RESTORE_REASON: Partial<Record<SaveStopReason, string>> = {
+  access: "You don't have access to this version.",
+  connection: "",
+  locked: "Someone else is editing this page.",
+  missing: "This version is no longer available to you.",
+  server: REASON.server,
+  too_large: "This request is too large.",
+};
+
+function restoreAdvice({ unconfirmed, reason }: SaveProblem) {
+  if (isWebStudioRefusal(reason)) {
+    const prefix = unconfirmed ? "We couldn’t confirm the restore. " : "";
+
+    return `${prefix}${RECOVERY[reason]} Then choose Restore as a new draft again.`;
+  }
+
+  const why = reason === "paused" ? REASON.server : RESTORE_REASON[reason];
+
+  if (unconfirmed) {
+    return [
+      "We couldn’t confirm the restore.",
+      why ?? "The server refused the check.",
+      "Choose Restore as a new draft again to check it.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  return `${why ?? "This version was not restored."} Choose Restore as a new draft again.`;
+}
+
 export function saveAdvice(problem: SaveProblem) {
   const { action, reason, unconfirmed, created, atRisk } = problem;
+
+  if (action === "restore") {
+    return restoreAdvice(problem);
+  }
 
   if (isWebStudioRefusal(reason)) {
     return gateAdvice(problem, reason);

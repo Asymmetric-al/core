@@ -24,7 +24,6 @@ import {
   dismissWebStudioRefusal,
   useRefusedCall,
   useWebStudioRefusalNotice,
-  useWebStudioStaleRefusal,
 } from "./web-studio-refusal-notice";
 import { useUnconfirmedSave } from "./web-studio-save-status";
 import { saveAdvice } from "./web-studio-save-message";
@@ -74,26 +73,26 @@ function WebStudioStaleNotice({
 
 export function WebStudioRefusalDialog() {
   const refusal = useWebStudioRefusalNotice();
-  const stale = useWebStudioStaleRefusal();
   const call = useRefusedCall();
   const creation = useCreateRecovery(call?.savedKey);
   const retry = creation?.action === "try";
 
-  const unsaved = useSyncExternalStore(
+  const hasEdits = useSyncExternalStore(
     subscribeUnsavedForms,
     hasUnsavedForm,
     () => false,
   );
 
   const pending = useUnconfirmedSave(call?.savedKey);
-  const reason = refusal ?? stale;
+  const unsaved = hasEdits && !call?.restore;
+  const reason = call?.refusal;
 
   if (!reason) {
     return null;
   }
 
   const message = saveAdvice({
-    action: "save",
+    action: call.restore ? "restore" : "save",
     unconfirmed: pending,
     ...creation,
     reason,
@@ -101,10 +100,10 @@ export function WebStudioRefusalDialog() {
     notice: true,
   });
 
-  if (stale) {
+  if (!refusal) {
     return (
       <WebStudioStaleNotice
-        refusal={stale}
+        refusal={reason}
         unsaved={unsaved}
         message={message}
       />

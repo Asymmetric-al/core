@@ -238,9 +238,24 @@ describe("Restore from the page comparison", () => {
     expect(network.saves).toHaveLength(2);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain(
-      "This page was opened for a website that isn't open now",
+      "Switch back to the original website",
     );
   });
+
+  it.each([408, 425, 429])(
+    "does not call an answered %i restore unconfirmed",
+    async (status) => {
+      const trigger = await compare();
+      network.answers.push(failed(status));
+      await confirmRestore(trigger);
+
+      const message = screen.getByRole("alert").textContent;
+      expect(message).not.toMatch(/confirm|save again/i);
+      expect(message).toContain("server is busy");
+      expect(message).toContain("Restore as a new draft");
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
 
   it("announces a lost answer once and returns focus to the action that checks it", async () => {
     const trigger = await compare();
@@ -286,32 +301,55 @@ describe("Restore from the page comparison", () => {
   });
 });
 
-test("preserves a pending confirmation through sign-in and checks it before a new write", async () => {
-  const trigger = await compare();
-  network.answers.push(
-    disconnected,
-    failed(401),
-    failed(403),
-    failed(423, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
-  );
-  await confirmRestore(trigger);
-  await confirmRestore(trigger);
-  expect(screen.getByRole("alert").textContent).toContain("Sign in again");
-  expect(screen.getByRole("alert").textContent).toContain(
-    "We couldn’t confirm the restore.",
-  );
-  expect(asksBeforeUnload()).toBe(true);
-  await confirmRestore(trigger);
-  expect(screen.getByRole("alert").textContent).toContain(
-    "We couldn’t confirm the restore.",
-  );
-  expect(screen.getByRole("alert").textContent).toContain("access");
-  expect(asksBeforeUnload()).toBe(true);
-  await confirmRestore(trigger);
-  expect(sent("loaded-at")).toEqual([OPENED, OPENED, OPENED, OPENED]);
-  expect(new Set(sent("save-key")).size).toBe(1);
-  expectUnconfirmed(false);
-});
+test.each([
+  ["no_session", "Sign in again"],
+  ["site_mismatch", "original website"],
+] as const)(
+  "keeps the restore action and the %s prerequisite after dismissal",
+  async (reason, instruction) => {
+    const trigger = await compare();
+    const refused = () => webStudioRefusalResponse(reason);
+    network.answers.push(
+      disconnected,
+      refused,
+      refused,
+      failed(403),
+      failed(423),
+    );
+    await confirmRestore(trigger);
+    await confirmRestore(trigger);
+    const dialog = screen.getByRole("alertdialog");
+
+    const checkAdvice = (message: string | null) => {
+      expect(message).toContain("We couldn’t confirm the restore.");
+      expect(message).toContain(instruction);
+      expect(message).toContain("Restore as a new draft");
+      expect(message).not.toMatch(
+        /save again|confirm the save|copy your text|discard your changes/i,
+      );
+    };
+
+    checkAdvice(dialog.textContent);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
+    await pass(100);
+    const notice = screen.getByText(UNCONFIRMED).closest('[role="status"]');
+    checkAdvice(notice?.textContent ?? null);
+    expect(asksBeforeUnload()).toBe(true);
+    await confirmRestore(trigger);
+    checkAdvice(screen.getByRole("alert").textContent);
+    await confirmRestore(trigger);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "We couldn’t confirm the restore.",
+    );
+    expect(screen.getByRole("alert").textContent).toContain("access");
+    expect(screen.queryByText(new RegExp(instruction, "i"))).toBeNull();
+    expect(asksBeforeUnload()).toBe(true);
+    await confirmRestore(trigger);
+    expect(sent("loaded-at")).toEqual([OPENED, OPENED, OPENED, OPENED, OPENED]);
+    expect(new Set(sent("save-key")).size).toBe(1);
+    expectUnconfirmed(false);
+  },
+);
 
 test("distinguishes two links for equally titled drafts saved in the same second", async () => {
   const version = {

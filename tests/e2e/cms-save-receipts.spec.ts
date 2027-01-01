@@ -253,6 +253,14 @@ async function loseAnswer(
       .poll(() => snapshots.length, { timeout: 30_000 })
       .toBeGreaterThanOrEqual(1);
 
+    if (path.startsWith("pages/versions/")) {
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: "We couldn’t confirm the restore." }),
+      ).toContainText("Choose Restore as a new draft again");
+    }
+
     if (!autosave) {
       await send();
     }

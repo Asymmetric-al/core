@@ -28,11 +28,15 @@ import {
 import {
   isWebStudioRefusal,
   WEB_STUDIO_REFUSAL_HEADER,
-  WEB_STUDIO_REFUSAL_MESSAGES,
 } from "../../../../cms/auth/web-studio-refusal";
 import { historyNameInSentence } from "../../../../cms/page-history-name";
 import { useWebStudioRefusalNotice } from "../../shell/web-studio-refusal-notice";
-import { readSaveStatus } from "../../shell/web-studio-save-status";
+import { saveAdvice } from "../../shell/web-studio-save-message";
+import {
+  readSaveStatus,
+  saveStopReason,
+  useSaveStatus,
+} from "../../shell/web-studio-save-status";
 import { sameInstant } from "../../../../cms/stale-document";
 import { Link, usePathname } from "../../routing";
 import { versionsDocumentId } from "../../shell/web-studio-document-save";
@@ -106,20 +110,20 @@ const refusal = z.object({
   ),
 });
 
-const checkRefusals = new Map([
-  [401, "Sign in again."],
-  [403, "You don't have access to this version."],
-  [404, "This version is no longer available to you."],
-  [413, "This request is too large."],
-  [423, "Someone else is editing this page."],
-]);
+async function restoreProblem(
+  response: Response,
+  unconfirmed: boolean,
+  busy: boolean,
+) {
+  const message = saveAdvice({
+    action: "restore",
+    atRisk: false,
+    reason: busy ? "server" : saveStopReason(response.status),
+    unconfirmed,
+  });
 
-async function restoreProblem(response: Response, unconfirmed: boolean) {
-  if (unconfirmed) {
-    const reason =
-      checkRefusals.get(response.status) ?? "The server refused the check.";
-
-    return `We couldn’t confirm the restore. ${reason} Choose Restore as a new draft again to check it.`;
+  if (unconfirmed || busy) {
+    return message;
   }
 
   if (response.status === 400) {
@@ -147,7 +151,7 @@ async function restoreProblem(response: Response, unconfirmed: boolean) {
     return "Sign in again to restore this version.";
   }
 
-  return "We couldn’t confirm the restore. Choose Restore as a new draft again to check it.";
+  return message;
 }
 
 function focusReload(button: HTMLButtonElement | null) {
@@ -169,6 +173,7 @@ function RestoreDraft({
   const [changed, setChanged] = useState(false);
   const key = loadedSaveKey("pages", id);
   const openRefusal = useWebStudioRefusalNotice();
+  const status = useSaveStatus(key);
 
   if (error === openRefusal) {
     setError("");
@@ -194,17 +199,21 @@ function RestoreDraft({
       );
 
       if (!response.ok) {
-        const status = readSaveStatus(key);
+        const result = readSaveStatus(key);
         const reason = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
 
         if (isWebStudioRefusal(reason)) {
           setError(reason);
         } else if (
           !readLoadedSave(key)?.conflict &&
-          !(status?.outcome.kind === "retrying" && status.hasUnconfirmedSave)
+          !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave)
         ) {
           setError(
-            await restoreProblem(response, Boolean(status?.hasUnconfirmedSave)),
+            await restoreProblem(
+              response,
+              Boolean(result?.hasUnconfirmedSave),
+              result?.outcome.kind === "retrying",
+            ),
           );
         }
 
@@ -214,7 +223,12 @@ function RestoreDraft({
       loadDocument(documentUrl(id), { replace: true });
     } catch {
       setError(
-        "We couldn’t confirm the restore. Choose Restore as a new draft again to check it.",
+        saveAdvice({
+          action: "restore",
+          reason: "connection",
+          unconfirmed: true,
+          atRisk: false,
+        }),
       );
     } finally {
       setSaving(false);
@@ -264,7 +278,12 @@ function RestoreDraft({
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {isWebStudioRefusal(error)
-            ? WEB_STUDIO_REFUSAL_MESSAGES[error]
+            ? saveAdvice({
+                action: "restore",
+                reason: error,
+                unconfirmed: Boolean(status?.hasUnconfirmedSave),
+                atRisk: false,
+              })
             : error}
         </p>
       ) : null}

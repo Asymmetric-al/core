@@ -316,6 +316,7 @@ export function installWebStudioDocumentFetch(
     const call = followCall({
       fetch: original,
       provesChoice: !ANSWERS_ANYBODY.test(pathname),
+      restore: Boolean(save && method === "POST"),
       savedKey: save?.key ?? (isCreate ? endpoint(url) : undefined),
       isSaveAnswer: isCreate ? isCreateAnswer : undefined,
     });

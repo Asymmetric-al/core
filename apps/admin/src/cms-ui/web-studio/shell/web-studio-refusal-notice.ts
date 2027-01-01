@@ -11,6 +11,7 @@ type Refused = {
   readonly order: number;
   readonly refusal: WebStudioRefusal;
   readonly savedKey?: string;
+  readonly restore: boolean;
 };
 
 type Fetch = (
@@ -110,11 +111,13 @@ export function followCall({
   fetch,
   provesChoice,
   savedKey,
+  restore = false,
   isSaveAnswer,
 }: {
   fetch: Fetch;
   provesChoice: boolean;
   savedKey?: string;
+  restore?: boolean;
   isSaveAnswer?: (response: Response) => boolean;
 }) {
   const savedBy = savedKey === undefined ? [] : openEditors(savedKey);
@@ -138,7 +141,7 @@ export function followCall({
     accepted: () => recordAccepted(order, savedBy),
     refused: (refusal: string | null): boolean => {
       if (order > 0 && isWebStudioRefusal(refusal)) {
-        return recordRefused({ order, refusal, savedKey }, savedBy);
+        return recordRefused({ order, refusal, savedKey, restore }, savedBy);
       }
 
       if (clearEarlierRefusals(order, savedBy)) {
@@ -191,7 +194,7 @@ export function useWebStudioStaleRefusal(): WebStudioRefusal | null {
 export function useRefusedCall() {
   return useSyncExternalStore(
     subscribe,
-    () => openRefusal ?? newestRefused(),
+    () => openRefusal ?? (documentCreates.recovery() ? null : newestRefused()),
     () => null,
   );
 }
