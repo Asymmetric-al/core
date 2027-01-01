@@ -1358,13 +1358,13 @@ test("sends the reviewed draft and the tab's new generation only after takeover 
   );
 });
 
-function menuAnswers() {
+function menuAnswers(version = VERSION) {
   network.session = (pathname) =>
     pathname.endsWith("/menu-history")
       ? Response.json({
           entries: [
             {
-              id: VERSION,
+              id: version,
               title: "Old menu",
               cause: "Saved",
               by: "You",
@@ -1400,15 +1400,20 @@ function menuAnswers() {
       : null;
 }
 
-async function openMenuVersion() {
-  menuAnswers();
-  await openStudioEditor({ collection: "navigation" });
+async function chooseMenuVersion() {
   fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
   await pass(100);
   fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
   await pass(100);
 
   return within(screen.getByRole("dialog", { name: "Compare versions" }));
+}
+
+async function openMenuVersion() {
+  menuAnswers();
+  await openStudioEditor({ collection: "navigation" });
+
+  return await chooseMenuVersion();
 }
 
 async function restoreMenu() {
@@ -1576,6 +1581,68 @@ test.each(["another editor", "unsaved changes"])(
 
     await expectMenuBlocked(new RegExp(reason, "i"));
     expect(network.saves).toHaveLength(0);
+  },
+);
+
+async function closeMenuHistory() {
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(150);
+}
+
+test("returns to the original saved status when the server refuses both restores", async () => {
+  await openMenuVersion();
+  network.answers.push(disconnected, failed(423), failed(423));
+  await restoreMenu();
+  await closeMenuHistory();
+  menuAnswers(DOC);
+  const dialog = await chooseMenuVersion();
+  await restoreMenu();
+  expect(dialog.getByRole("alert").textContent).toContain(
+    "Someone else is editing",
+  );
+  expect(network.saves.map(({ body }) => body.restoreVersion)).toEqual([
+    VERSION,
+    VERSION,
+    DOC,
+  ]);
+  await closeMenuHistory();
+  expect(state().badge).toBe("Saved");
+  expect(screen.queryByText(/check your connection/i)).toBeNull();
+});
+
+test.each([404, 400, 423])(
+  "does not blame unsent text for a restore repeat refused while away with %i",
+  async (status) => {
+    menuAnswers();
+    const editor = await openStudioEditor({ collection: "navigation" });
+    await chooseMenuVersion();
+    const gate = held();
+    network.answers.push(disconnected, gate.answer);
+    await restoreMenu();
+    await closeMenuHistory();
+    type("label", "Keep this menu");
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(150);
+    await editor.leave();
+    gate.release(failed(status));
+    await pass(150);
+    await editor.returnTo();
+    await pass(150);
+    expect(network.saves).toHaveLength(2);
+    expect(field("label").value).toBe("Keep this menu");
+    expect(
+      screen.queryByText(
+        /Your latest changes are not saved|Someone else is editing|check your connection/i,
+      ),
+    ).toBeNull();
+    expect(readSaveStatus(loadedSaveKey("navigation", DOC))?.outcome.kind).toBe(
+      "none",
+    );
+    expect(asksBeforeUnload()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(250);
+    expect(network.saves[2]?.body).toMatchObject({ label: "Keep this menu" });
   },
 );
 

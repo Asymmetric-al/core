@@ -36,6 +36,7 @@ import {
   readFinalRefusal,
   readSaveResult,
   refuseSave,
+  resetSaveStatus,
   settleEarlierSave,
   settleSave,
   STALE_SAVE,
@@ -466,8 +467,14 @@ export function sendDocumentSave(
         onAccepted();
       }
 
+      const restoreRefused =
+        command.menuRestore &&
+        read &&
+        [400, 404, 423].includes(read.response.status) &&
+        !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
+
       if (!isOpen()) {
-        if (loaded?.whileAway) {
+        if (loaded?.whileAway && !restoreRefused) {
           loaded.whileAway.current = {
             attempt,
             key,
@@ -498,17 +505,16 @@ export function sendDocumentSave(
         keepSavedForm(key, savedAt, command.sentForm);
       }
 
-      const restoreRefused =
-        command.menuRestore &&
-        read &&
-        [400, 404, 423].includes(read.response.status) &&
-        !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
-
       const isOver =
         isSettled || restoreRefused || read?.response.status === 413;
 
       if (command !== wanted && isOver && !(await sameSave(command, wanted))) {
-        settleEarlierSave(key);
+        if (restoreRefused) {
+          resetSaveStatus(key);
+        } else {
+          settleEarlierSave(key);
+        }
+
         command = wanted;
         continue;
       }
