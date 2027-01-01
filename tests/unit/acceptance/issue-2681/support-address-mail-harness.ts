@@ -24,7 +24,7 @@ export type Arrival = {
   replyTo?: string[] | null;
   received?: Date;
   receiptKnown?: boolean;
-  files?: number | "not listed";
+  files?: number | "not listed" | "not confirmed";
 };
 
 export const UNDELIVERABLE = Array.from(
@@ -60,6 +60,9 @@ export function addressMail(db: Client, place: () => Place) {
   }: Arrival = {}) {
     const { owners, tenant } = place();
     const id = randomUUID();
+    const isConfirmed = files !== "not confirmed";
+    const counted = isConfirmed ? files : 0;
+
     await db.query(
       `INSERT INTO public.email_inbound_messages
          (id, tenant_id, resend_email_id, from_email, subject, to_recipients, cc_recipients, parsed_text,
@@ -69,7 +72,7 @@ export function addressMail(db: Client, place: () => Place) {
        VALUES ($1::uuid, $2, $1::uuid::text, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'available',
                jsonb_build_object('subject', $4::text), COALESCE($14::integer, 0),
                CASE WHEN $14 IS NULL THEN 'failed' WHEN $14 = 0 THEN 'none' ELSE 'available' END,
-               CASE WHEN $14 IS NOT NULL THEN now() END, 1)`,
+               CASE WHEN $14 IS NOT NULL AND NOT $15::boolean THEN now() END, 1)`,
       [
         id,
         tenant,
@@ -84,7 +87,8 @@ export function addressMail(db: Client, place: () => Place) {
         replyTo,
         received,
         references,
-        files === "not listed" ? null : files,
+        counted === "not listed" ? null : counted,
+        !isConfirmed,
       ],
     );
 

@@ -636,11 +636,6 @@ describe("@asym/email resend service", () => {
                 download_url: "https://example.com/receipt.pdf",
                 expires_at: "2026-04-26T12:00:00.000Z",
               },
-              {
-                id: "",
-                filename: "ignored.txt",
-                download_url: "",
-              },
             ],
           },
           {

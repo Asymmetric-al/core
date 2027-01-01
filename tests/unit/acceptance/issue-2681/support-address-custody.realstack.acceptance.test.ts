@@ -691,6 +691,9 @@ describe.skipIf(!ADMIN_URL)(
         [1, 0],
         [0, "not listed"],
         ["not listed", 0],
+        [0, "not confirmed"],
+        ["not confirmed", 0],
+        ["not confirmed", "not confirmed"],
       ])(
         "never takes mail with files for a copy, because the files can differ: %s, then %s",
         async (earlier, later) => {
