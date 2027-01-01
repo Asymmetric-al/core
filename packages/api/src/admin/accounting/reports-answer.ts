@@ -96,7 +96,14 @@ const placeSchema = z.object({
   months: z.array(reportMonthSchema),
 });
 
+const BOOKS_CURRENCIES = ["usd"] as const;
+
+const booksCurrencySchema = z.enum(BOOKS_CURRENCIES).optional();
+
 export const accountingReportSchema = placeSchema.extend({
+  currency: booksCurrencySchema.describe(
+    "The currency of every amount in this report, as its three-letter code. Amounts are in cents of it.",
+  ),
   firstMonth: z.iso.date(),
   lastMonth: z.iso.date(),
   mark: markSchema,
@@ -169,6 +176,22 @@ export const REPORT_REFUSED: Record<ReportRefusal, string> = {
     "Your books changed since this report was read. Read the report again.",
 };
 
+export type Refusal =
+  | { readonly reason: ReportRefusal }
+  | { readonly reason: "before_opening"; readonly openingDate: string };
+
+const dayFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export const refusalInWords = (refusal: Refusal) =>
+  refusal.reason === "before_opening"
+    ? `Your books start on ${dayFormat.format(new Date(refusal.openingDate))}. Choose that month or a later one.`
+    : REPORT_REFUSED[refusal.reason];
+
 export interface Behind {
   firstDay?: string;
   lastDay?: string;
@@ -233,6 +256,9 @@ const count = z.number().int().nonnegative();
 
 export const reportGapsSchema = z.object({
   legalEntityId: z.string(),
+  currency: booksCurrencySchema.describe(
+    "The currency of these books, as its three-letter code. This answer holds counts and no amounts.",
+  ),
   entries: count.describe(
     "Ledger entries from the opening through the last month, inclusive.",
   ),
@@ -254,6 +280,18 @@ export const reportGapsSchema = z.object({
     "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased.",
   ),
   sharedCostMonths: count.describe("Months with shared costs still to divide."),
+  sharedCostMonthStarts: z
+    .array(z.iso.date())
+    .optional()
+    .describe(
+      "The first day of each month with shared costs still to divide, newest first. At most the newest 24.",
+    ),
+  moreSharedCostMonths: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when older months than the ones in sharedCostMonthStarts also have shared costs still to divide.",
+    ),
   feesNotReleased: count
     .optional()
     .describe(

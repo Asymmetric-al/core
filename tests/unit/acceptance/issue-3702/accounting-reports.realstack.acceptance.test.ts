@@ -80,6 +80,7 @@ import {
   reportsServiceFor,
 } from "./accounting-reports-harness";
 import type { BookEntry, BookLine } from "./accounting-reports-harness";
+import type { Org } from "./chart-of-accounts-harness";
 import { NO_WORDS, decide, termsKit, termsOf } from "./donor-terms-harness";
 import {
   addDonor,
@@ -1078,6 +1079,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("what is missing", () => {
+      const currencyOf = async ({ entity }: Org) =>
+        (
+          await db.query<{ currency: string }>(
+            "SELECT currency FROM public.legal_entities WHERE id = $1",
+            [entity],
+          )
+        ).rows[0]?.currency;
+
       const gapsOf = async (
         { org }: { org: { finance: Staff } },
         lastMonth: string,
@@ -1100,6 +1109,9 @@ describe.skipIf(!ADMIN_URL)(
               termsNotDecided: 0,
               giftsWithoutTerms: 0,
               sharedCostMonths: 1,
+              sharedCostMonthStarts: [month(-5)],
+              moreSharedCostMonths: false,
+              currency: await currencyOf(org),
               activityLocation: "not_decided",
             },
           });
@@ -1107,19 +1119,78 @@ describe.skipIf(!ADMIN_URL)(
             gaps: { giftsNotReleased: 2 },
           });
           await expect(gapsOf(book, month(-6))).resolves.toMatchObject({
-            gaps: { giftsNotReleased: 0, sharedCostMonths: 0 },
+            gaps: {
+              giftsNotReleased: 0,
+              sharedCostMonths: 0,
+              sharedCostMonthStarts: [],
+              moreSharedCostMonths: false,
+            },
           });
           const report = await reportOf(db, org);
+          expect(report.currency).toBe(await currencyOf(org));
           await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
             gaps: { entries: report.mark.entries },
           });
 
-          for (const lastMonth of [month(-21), month(24)]) {
+          for (const lastMonth of [month(-21), month(-40)]) {
             await expect(gapsOf(book, lastMonth)).resolves.toEqual({
               outcome: "refused",
-              reason: "month_unknown",
+              reason: "before_opening",
+              openingDate: OPENED,
             });
           }
+
+          await expect(gapsOf(book, month(24))).resolves.toEqual({
+            outcome: "refused",
+            reason: "month_unknown",
+          });
+        });
+      });
+
+      it("names the newest 24 months of undivided shared costs, and says when there are more", async () => {
+        await inTx(db, async () => {
+          const book = await emptyBook(db, month(-32));
+          const { chart, general, org } = book;
+
+          const pooled = (date: string, cents: number): BookEntry => ({
+            date,
+            origin: "by_hand",
+            lines: [
+              {
+                account: chart.expense,
+                fund: general,
+                cents,
+                restriction: WITHOUT,
+                purpose: "shared_cost_pool",
+              },
+              { account: chart.bank, fund: general, cents: -cents },
+            ],
+          });
+
+          const months = Array.from({ length: 25 }, (_, back) =>
+            month(-1 - back),
+          );
+
+          await fillBooks(db, org, [
+            ...months.map((date) => pooled(date, 900)),
+            pooled(month(-27), 900),
+            pooled(month(-27), -900),
+          ]);
+
+          await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
+            gaps: {
+              sharedCostMonths: 25,
+              sharedCostMonthStarts: months.slice(0, 24),
+              moreSharedCostMonths: true,
+            },
+          });
+          await expect(gapsOf(book, month(-2))).resolves.toMatchObject({
+            gaps: {
+              sharedCostMonths: 24,
+              sharedCostMonthStarts: months.slice(1),
+              moreSharedCostMonths: false,
+            },
+          });
         });
       });
 

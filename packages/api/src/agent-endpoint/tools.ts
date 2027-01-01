@@ -6,7 +6,10 @@ import { toJson } from "@asym/database/types";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
-import { REPORT_REFUSED } from "../admin/accounting/reports-answer";
+import {
+  REPORT_REFUSED,
+  refusalInWords,
+} from "../admin/accounting/reports-answer";
 import { readReportForAgent, readReportGapsForAgent } from "../agents/database";
 import type { AgentRead, AgentRequest } from "../agents/database";
 import { publishedSchemas } from "../command-registry";
@@ -102,7 +105,7 @@ function refusalOf(
     }
 
     case "refused": {
-      return refused(read.reason, REPORT_REFUSED[read.reason]);
+      return refused(read.reason, refusalInWords(read));
     }
 
     case "not_permitted_or_not_found": {

@@ -34,10 +34,11 @@ export const hasWebAddress = ({ clientId }: { clientId: string }) =>
 export const COMMAND_LINE =
   "Core’s own command line. It has no web address, so Core can’t check that it is the real one.";
 
+const KEEPS_WHAT_IT_READ = "It may still have what it already read.";
+
 const disconnect = (connection: AgentConnection): Ending => ({
   title: `Disconnect ${connection.programHost}?`,
-  description:
-    "This ends its access to this agent now and for good. To use it again, connect it again in the program.",
+  description: `This ends its access to this agent now and for good. This program can’t read anything new through this agent after this. ${KEEPS_WHAT_IT_READ} To use it again, connect it again in the program.`,
   action: "Disconnect",
   pending: "Disconnecting…",
   run: async () => {
@@ -54,8 +55,7 @@ const countOf = (connections: number) =>
 
 const disconnectEverywhere = (connection: AgentConnection): Ending => ({
   title: `Disconnect ${connection.programHost} everywhere?`,
-  description:
-    "This ends every connection of this program in your organization, for every agent and every person, now and for good.",
+  description: `This ends every connection of this program in your organization, for every agent and every person, now and for good. This program can’t read anything new after this. ${KEEPS_WHAT_IT_READ}`,
   action: "Disconnect everywhere",
   pending: "Disconnecting…",
   run: async () => {
