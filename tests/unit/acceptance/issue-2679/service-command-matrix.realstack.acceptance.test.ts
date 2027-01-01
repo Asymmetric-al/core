@@ -964,9 +964,16 @@ const matrix: Proof[] = [
   {
     name: "The publisher seals only the chosen autosave",
     reads: [],
-    writes: ["readPublishDocuments"],
+    writes: ["readPublishDocuments", "recordPublishCapacity"],
     exercise: source,
     evidence: [
+      {
+        file: "../issue-2680/publish-endpoint",
+        title:
+          "keeps the serving build and budget for every interrupted, completed and repeated publication",
+        proves:
+          "attempts, retries, interruptions and replays keep their own profile",
+      },
       {
         file: "../issue-2680/registered-command",
         title:

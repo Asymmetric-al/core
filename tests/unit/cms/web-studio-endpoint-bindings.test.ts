@@ -96,6 +96,7 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
       },
     ]);
     expect(objectProperties(PUBLISH_ENDPOINTS, "publishPorts")).toMatchObject({
+      audit: "recordPublishCapacity",
       open: "openCoreSession",
       find: "actorFind",
     });

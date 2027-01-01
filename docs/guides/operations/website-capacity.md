@@ -38,7 +38,7 @@ A few numbers live in two places, because a database function cannot read the li
 
 1. Change the number in the profile and in every other place that holds it. The tests that compare the pairs name them.
 2. Raise `version` by one.
-3. Add a migration that sets the default of `public.site_releases.capacity_profile` to the new version.
+3. Add a migration that sets the default of `public.site_releases.capacity_profile` to the new version. Update the matching default in the field-policy manifest.
 4. Add the fingerprint of the new version to `tests/unit/cms/capacity-profile.test.ts`. Keep the older lines.
 5. Say why in `basis`. For a measured number, add the measurement to `docs/ops/phase-evidence/`.
 
@@ -53,6 +53,14 @@ During a deployment the database can be some minutes ahead of the application. A
 For a completed publication, match the tenant and `intent_id` in the `site_release.published` audit event to the publication intent. Use the event’s `page_release_id` and `navigation_release_id` to read `capacity_profile` on each corresponding release with the same tenant and intent. Use those immutable releases even if a newer version is live. Visitors and signed-in browser sessions cannot read the version.
 
 When recording any operation as capacity evidence, include the exact build and its `CAPACITY_PROFILE.version` from `packages/lib/cms/capacity-profile.ts`. Keep the qualification attachment digest with the deployment evidence. During a rollout record the database version separately. A refusal or an unfinished operation has no release to look up. If the serving build is unknown, mark the application version unknown. The current profile and a later successful retry cannot establish which limits ran.
+
+### Trace a publication attempt
+
+Apply Payload migration `20270101_000200_publish_capacity` before rolling out the publisher. An operator can read `cms.publish_capacity_audit` with the database owner role. The runtime can only append. Filter by `tenant` and `site_id`, then by `request_key` or `intent_id`. Use the resulting `attempt` IDs to retrieve every phase in order of `recorded_at`, including rows written before an intent existed. For a request without a key, start with the document ID and time.
+
+Each authenticated, in-scope publication with valid input records `started` before publication checks, then `intent` before delivery if it opens an intent. Failure to record either step stops that attempt. A terminal row records `published`, `refused`, `replay` or `unknown`. A missing final row or an unknown outcome calls for checking the Core receipt. A failed final audit write leaves the publication result intact. Every retry has a separate attempt ID, including a replay of an earlier result.
+
+`build` holds the serving commit SHA or null if unavailable. `app_profile` comes from that process. `database_profile` samples the release column default at each event. For the version actually stamped on a release, use the release itself. Keep earlier attempts when a later build succeeds. Rollback refuses to drop recorded evidence.
 
 ### Take the migration back
 

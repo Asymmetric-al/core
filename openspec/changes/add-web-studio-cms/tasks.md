@@ -334,8 +334,10 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       numeric Minimum, Typical and Measured maximum workload, UX, correctness,
       freshness, recovery, fairness, headroom and unit-cost outcomes.
       As of 2026-12-29 (AL-1416): `packages/lib/cms/capacity-profile.ts` holds
-      the versioned limits, including the complete folder tree budget, the three sizes and every required result, and each
-      release records the version. Every production result still says "not
+      the versioned limits, including the complete folder tree budget, the
+      three sizes and every required result. Publication attempts record the
+      serving build, application profile and database default, including
+      refusals and replays. Each release records the database version. Every production result still says "not
       measured", so no size is supported and this task stays open.
 - [ ] 9.2 Add one exact Vercel Qualification Attachment covering public routes,
       staff/Preview functions, build/cache/transform behavior, Postgres

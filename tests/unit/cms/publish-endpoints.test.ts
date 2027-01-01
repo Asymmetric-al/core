@@ -37,6 +37,7 @@ const mocks = {
   unchangedParent: vi.fn<() => boolean>(),
   redirects: vi.fn<() => Record<string, "repair" | "replacement">>(),
   returning: vi.fn<(paths: string[]) => Record<string, "page" | "repair">>(),
+  audit: vi.fn<Ports["audit"]>(),
   open: vi.fn<Ports["open"]>(),
   readPublishDocuments: vi.fn<Ports["read"]>(),
   fulfilSitePublish: vi.fn<Ports["fulfil"]>(),
@@ -64,6 +65,7 @@ const {
   webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,
 } = createPublishEndpoints({
+  audit: mocks.audit,
   open: mocks.open,
   read: mocks.readPublishDocuments,
   fulfil: mocks.fulfilSitePublish,
@@ -314,6 +316,7 @@ const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.audit.mockReset();
   mocks.rpc.mockReset();
   mocks.links.mockReturnValue({});
   mocks.unchangedParent.mockReturnValue(false);
@@ -915,6 +918,34 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       );
     },
   );
+
+  it("does not start a publication without a durable attempt and discards an invalid build identifier", async () => {
+    const previous = process.env.VERCEL_GIT_COMMIT_SHA;
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "unavailable");
+
+    try {
+      mocks.audit.mockRejectedValueOnce(new Error("Unavailable"));
+
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          { siteId: SITE, page: { docId: PAGE_DOC, versionId: PAGE_VER } },
+        ),
+      );
+
+      expect(response.status).toBe(503);
+      expect(mocks.audit.mock.calls[0]?.[1]).toMatchObject({
+        phase: "started",
+        build: null,
+        intentId: null,
+      });
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    } finally {
+      vi.stubEnv("VERCEL_GIT_COMMIT_SHA", previous);
+    }
+  });
 
   it("refuses empty publish set or moved version before calling fulfilSitePublish", async () => {
     const empty = await webStudioPublishEndpoint.handler(

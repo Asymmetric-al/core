@@ -52,6 +52,7 @@ const TARGET_TABLES = [
   "payload_preferences",
   "payload_preferences_rels",
   "principal_links",
+  "publish_capacity_audit",
   "save_receipts",
   "site_presentations",
   "site_presentations_rels",
@@ -515,6 +516,43 @@ INSERT INTO cms._pages_v (parent_id,version_tenant,version_site_id,version_famil
       },
     );
 
+    it.each([
+      [
+        "library_folder_audit",
+        "20270101_000100_folder_generation",
+        `with site as (
+          insert into cms.site_presentations (tenant) values (gen_random_uuid()::text) returning id, tenant
+        )
+        insert into cms.library_folder_audit (tenant,site_id,actor,command_key,action)
+          select tenant, id, gen_random_uuid(), gen_random_uuid(), 'create' from site`,
+      ],
+      [
+        "publish_capacity_audit",
+        "20270101_000200_publish_capacity",
+        `insert into cms.publish_capacity_audit (tenant,site_id,actor,attempt,page_id,phase,app_profile)
+          values (gen_random_uuid()::text,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'started',1)`,
+      ],
+    ] as const)(
+      "rolls back an unused migration and preserves evidence in %s after the first write",
+      async (table, migration, insert) => {
+        const { migrations } =
+          await import("../../../../apps/admin/src/migrations");
+
+        const index = migrations.findIndex(({ name }) => name === migration);
+        expect(index).toBeGreaterThan(0);
+        const db = clone(table);
+        expect(migratePayload(db.url, index).ok).toBe(true);
+        const before = catalog(db.url);
+        expect(migratePayload(db.url, index + 1).ok).toBe(true);
+        expect(migratePayload(db.url, "down").ok).toBe(true);
+        expect(catalog(db.url)).toEqual(before);
+        expect(migratePayload(db.url, index + 1).ok).toBe(true);
+        psql(db.url, insert, "cms_runtime");
+        expect(migratePayload(db.url, "down").ok).toBe(false);
+        expect(psql(db.url, `select count(*) from cms.${table}`)).toBe("1");
+      },
+    );
+
     it("test 12: the upgraded database equals a fresh replay, and holds exactly the target's tables, sequences and enums", async () => {
       const upgraded = clone("upgraded");
       const before = ledger(upgraded.url);
@@ -550,6 +588,15 @@ INSERT INTO cms._pages_v (parent_id,version_tenant,version_site_id,version_famil
           "SELECT to_regclass('cms.payload_migrations_id_seq') IS NULL;",
         ),
       ).toBe("t");
+
+      expect(
+        psql(
+          upgraded.url,
+          `select has_table_privilege('cms_runtime','cms.publish_capacity_audit','SELECT, UPDATE, DELETE')
+            or has_table_privilege('authenticated','cms.publish_capacity_audit','SELECT, INSERT')
+            or has_table_privilege('anon','cms.publish_capacity_audit','SELECT, INSERT')`,
+        ),
+      ).toBe("f");
 
       const gates = runCatalogGates({ databaseUrl: upgraded.url });
       expect(gates.ok, gates.report).toBe(true);

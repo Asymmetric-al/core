@@ -14,6 +14,8 @@ import {
 import { MAX_BULK_MOVE_ITEMS, SERVICE_LIMITS } from "./service-commands";
 import {
   PRINCIPAL_LINKS_SLUG,
+  outsideWebsite,
+  readPublishingActor,
   readEditingActor,
 } from "../access/tenant-context";
 import { normalizeSitePagePath } from "../publish-serializer";
@@ -51,6 +53,53 @@ import {
   serviceContext,
   isServicePortRequest as hasServiceMarker,
 } from "./service-context";
+
+type PublishCapacityEvent = {
+  siteId: string;
+  attempt: string;
+  requestKey: string | null;
+  pageId: string | null;
+  navigationId: string | null;
+  intentId: string | null;
+  phase: "started" | "intent" | "published" | "replay" | "refused" | "unknown";
+  build: string | null;
+  profile: number;
+};
+
+export async function recordPublishCapacity(
+  req: PayloadRequest,
+  event: PublishCapacityEvent,
+) {
+  const actor = readPublishingActor(req);
+
+  if (!actor || outsideWebsite(actor, event.siteId)) {
+    throw new APIError("You no longer have permission to publish here.", 403);
+  }
+
+  await req.payload.db.pool.query(
+    `INSERT INTO cms.publish_capacity_audit
+       (tenant, site_id, actor, attempt, request_key, page_id, navigation_id,
+        intent_id, phase, build, app_profile, database_profile)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(
+       SELECT pg_get_expr(d.adbin, d.adrelid)::smallint
+         FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid=d.adrelid AND a.attnum=d.adnum
+        WHERE d.adrelid='public.site_releases'::regclass AND a.attname='capacity_profile'
+     ))`,
+    [
+      actor.tenantId,
+      event.siteId,
+      actor.userId,
+      event.attempt,
+      event.requestKey,
+      event.pageId,
+      event.navigationId,
+      event.intentId,
+      event.phase,
+      event.build,
+      event.profile,
+    ],
+  );
+}
 
 export function isServicePortRequest(
   req: Pick<PayloadRequest, "context"> | null | undefined,

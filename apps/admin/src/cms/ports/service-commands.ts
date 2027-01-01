@@ -489,6 +489,19 @@ export const SERVICE_COMMANDS = {
     expiry: request,
     callers: ["page-history-endpoint"],
   }),
+  recordPublishCapacity: command({
+    purpose: "Keep the build and limits that governed each publication attempt",
+    collection: "publish_capacity_audit",
+    scope: "Publishing actor in the selected organization and website",
+    effect: "write",
+    input:
+      "One attempt, one phase, document and intent identifiers, build and profile.",
+    expectedState: "A validated publish request and a current publisher.",
+    repeat: "Each phase is recorded once per attempt",
+    retry: "Keep the confirmation key and start a new attempt.",
+    expiry: "Retain as publication evidence.",
+    callers: ["publish-endpoints"],
+  }),
   readPublishDocuments: command({
     purpose: "Serialize the exact publication inputs",
     collection: "pages, navigation, media",
