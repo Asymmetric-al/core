@@ -1,8 +1,8 @@
 -- Down for 20270357366830 (AL-1806). It refuses until the down files of 20270357366845, which changes its
--- commands, and of 20270357366831 have run, because a live address needs it. It refuses too while Support keeps mail, because nothing would let that mail in or remove
--- its words any more. End the setups, or let the mail go, first. What became of earlier test mail, copies,
--- confirmations of a forwarding and expired mail is deleted with the table; the messages stay as they are.
--- Older mail that waits for a setup waits as mail without a route.
+-- commands, and of 20270357366831 have run, because a live address needs it. It refuses too while Support keeps
+-- mail, because nothing would let that mail in or remove its words any more. End the setups, or let the mail go,
+-- first. What became of earlier test mail, copies, confirmations of a forwarding and expired mail is deleted with
+-- the table; the messages stay as they are. Older mail that waits for a setup waits as mail without a route.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

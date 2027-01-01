@@ -202,6 +202,11 @@ describe.skipIf(!ADMIN_URL)(
           message: "al1806: roll back 20270357366845 first",
         });
 
+        await expect(asked(activation ?? "")).rejects.toMatchObject({
+          code: "55000",
+          message: "al1806: roll back 20270357366845 first",
+        });
+
         await db.query(down(ends ?? ""));
 
         await expect(asked(custody ?? "")).rejects.toMatchObject({
@@ -231,6 +236,7 @@ describe.skipIf(!ADMIN_URL)(
       await owners.routeProof(desk.tenant, setup);
 
       await undone(async () => {
+        await db.query(down(FILES[4] ?? ""));
         await db.query(down(FILES[3] ?? ""));
 
         await expect(asked(FILES[2] ?? "")).rejects.toMatchObject({
@@ -242,6 +248,8 @@ describe.skipIf(!ADMIN_URL)(
       await activate(desk.admin, setup);
 
       await undone(async () => {
+        await db.query(down(FILES[4] ?? ""));
+
         await expect(asked(FILES[3] ?? "")).rejects.toMatchObject({
           code: "55000",
           message: "support_address_is_live",
