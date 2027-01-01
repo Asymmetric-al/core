@@ -58,6 +58,7 @@ change has each of them with amounts.
 5. **Payouts in QuickBooks Online.** One entry for each, never summed, debits the real
    bank account and credits Stripe balance, so that QuickBooks can suggest the match.
    Core sends it once Stripe says paid. A failed payout is its own entry the other way.
+   Core sends neither if nothing was sent yet and the money never reached the bank.
 6. **Payouts in Xero.** Core sends no entry, or the payout would count twice. The
    bookkeeper's bank line, coded to Stripe balance, is the entry and the named posting
    owner. The month's page lists the expected deposits and returns.

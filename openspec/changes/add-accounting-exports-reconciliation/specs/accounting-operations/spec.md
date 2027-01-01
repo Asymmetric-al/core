@@ -711,7 +711,7 @@ When Stripe takes money from the bank with a payout, the QuickBooks Online entry
 
 ### Requirement: A Failed Payout Is Its Own Entry
 
-In QuickBooks Online, a payout that fails or is reversed after its entry was sent MUST have its own entry the other way, dated the day the money is back at the processor. If its entry was not sent, Core MUST send neither. If the result of sending is unknown, Core MUST settle that first. For Xero, Core MUST withdraw the expected deposit, or list the expected return with its day.
+In QuickBooks Online, a failed payout MUST have two entries if the payout's entry was sent or its money reached the bank: the payout's own, and one the other way, dated the day the money is back at the processor. Core MUST send the one that is missing, or both. Otherwise Core MUST send neither, and no month-end amount of Stripe balance may count the arrival. If the result of sending is unknown, Core MUST settle that first.
 
 #### Scenario: A payout fails after its entry was sent
 
@@ -723,9 +723,21 @@ In QuickBooks Online, a payout that fails or is reversed after its entry was sen
 
 #### Scenario: A payout fails before its entry was sent
 
-- GIVEN a payout is paid and its entry still waits for review
-- WHEN the payout fails
+- GIVEN Stripe says that a payout of 500.00 is paid on 31 October, and its entry
+  still waits for review
+- WHEN the payout fails, the money is back at the processor on 6 November, and it
+  never reached the bank
 - THEN Core sends neither an entry for the payout nor one for its return
+- AND what Stripe balance should hold on 31 October still includes the 500.00
+
+#### Scenario: The bank took the money before the payout failed
+
+- GIVEN the same payout, and staff say that the bank statement shows 500.00 in on
+  31 October and 500.00 out on 6 November
+- WHEN the two entries are released
+- THEN the payout has its entry of 31 October and the return its entry of 6
+  November, although neither was sent before the payout failed
+- AND what Stripe balance should hold on 31 October does not include the 500.00
 
 #### Scenario: A payout fails while the result of sending is unknown
 
@@ -738,8 +750,27 @@ In QuickBooks Online, a payout that fails or is reversed after its entry was sen
 
 - GIVEN the page lists an expected deposit of 500.00 on 3 November
 - WHEN the payout fails
-- THEN the page withdraws it if the money never reached the bank
-- AND otherwise it also lists the expected return of 500.00 with its day
+- THEN the page withdraws the deposit if the money never reached the bank
+- AND otherwise it keeps the deposit and also lists the expected return of 500.00
+  with its day
+
+### Requirement: A Failed Payout Did Not Reach The Bank Unless Staff Say So
+
+Stripe calls a payout failed when the bank could not take it, and may first call it paid. Core MUST take the money as never having reached the bank, unless staff say that the bank statement shows it. The page MUST ask this for each payout that was paid and then failed. If staff answer after Core sent nothing, both entries MUST be released then. A reversal is a payout of its own, because its money did reach the bank.
+
+#### Scenario: Nobody has answered yet
+
+- GIVEN a payout was paid, its entry was not sent, and then it failed
+- WHEN staff open the month's page
+- THEN it says that Core sends nothing for this payout, and asks if the bank
+  statement shows the money
+
+#### Scenario: A payout is reversed
+
+- GIVEN a payout of 500.00 reached the bank on 3 November
+- WHEN Stripe takes the 500.00 back with a reversal that arrives on 9 November
+- THEN the payout has its entry of 3 November, and the reversal has an entry of 9
+  November that credits the bank account
 
 ### Requirement: Setup Confirms What Stripe Balance Holds
 
@@ -1357,7 +1388,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-a821a83eea
 
 #### Scenario: A connection is disconnected during an outage
 
-- WHEN authorized staff disconnect or security quarantine a destination
+- WHEN authorized staff disconnect a destination
 - THEN new direct work is stopped locally before remote revocation and affected
   grants/connections are disclosed
 - AND immutable releases, artifacts, and any certified staff-mediated lane remain
@@ -1365,6 +1396,15 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-a821a83eea
 - AND of prior readback Core keeps its own record of each entry, while the
   provider's names, lists and texts are deleted within 30 days (working default,
   to be confirmed by a lawyer before the first real customer)
+
+#### Scenario: A connection is quarantined for security
+
+- WHEN authorized staff security quarantine a destination that stays connected
+- THEN new direct work is stopped locally before any remote revocation and affected
+  grants/connections are disclosed
+- AND immutable releases, artifacts, prior readback, and any certified staff-
+  mediated lane remain available under their own permissions
+- AND the quarantine alone deletes nothing that came from the provider
 
 ### Requirement: D15 Direct-delivery Capacity Is Workload-shaped Certified Fair And Recovery-safe
 
