@@ -370,6 +370,39 @@ describe("The changes a restore would make", () => {
     expect(document.body.textContent).not.toContain(south);
   });
 
+  it.each([
+    [
+      "both addresses are known",
+      "south",
+      "Team (/north/team)",
+      "Team (/south/team)",
+    ],
+    ["one address is missing", "", "Page 1", "Page 2"],
+  ])(
+    "distinguishes two parents called Team when %s",
+    (_, slug, first, second) => {
+      const page = { family: "standard", updatedAt: OPENED, parentPage: null };
+      const team = { ...page, title: "Team", slug: "team" };
+
+      const text = comparePages(
+        { parentPage: DOC },
+        { parentPage: VERSION },
+        { parentPage: { id: DOC, title: "Team" } },
+        [
+          { ...page, id: "north", title: "North", slug: "north" },
+          { ...page, id: "south", title: "South", slug },
+          { ...team, id: DOC, parentPage: "north" },
+          { ...team, id: VERSION, parentPage: "south" },
+        ],
+      );
+
+      expect(text.original).toBe(`Below ${first}`);
+      expect(text.current).toBe(`Below ${second}`);
+      expect(text.local).toBe(text.original);
+      expect(text.hasReferences).toBe(slug === "");
+    },
+  );
+
   it("names the parent supplied with an unsaved change", () => {
     const text = comparePages(
       { parentPage: { id: DOC, title: "North" } },

@@ -18,6 +18,7 @@ import type {
   JsonBodyObject,
   JsonBodyValue,
 } from "../../../../../lib/value-guards";
+import { buildPageAddressMap } from "../../../../cms/page-address";
 import { idOf } from "../../../../cms/tenancy/reference-id";
 import { runDetached } from "../../../../../lib/detached";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
@@ -26,13 +27,9 @@ import { useSitePages } from "../shared/use-site-pages";
 
 const pageValue = z.custom<JsonBodyObject>(isJsonBodyRecord);
 
-const parentPage = z.union([
-  z.object({ title: z.string().trim().min(1) }),
-  documentReferenceId,
-]);
+const namedParent = z.object({ title: z.string().trim().min(1) });
 
 const pageText = z.object({
-  parentPage,
   title: z.string().nullish().catch(null),
   slug: z.string().nullish().catch(null),
   articleDate: z.string().nullish().catch(null),
@@ -200,10 +197,61 @@ function words(value: JsonBodyValue, identify: Identify): string {
 
 type PageInput = Data | null | undefined;
 
+type ComparisonParent = { id: string | undefined; title: string | undefined };
+
+function comparisonParents(
+  inputs: PageInput[],
+  pages: readonly SitePageSummary[] = [],
+) {
+  const parents = inputs.map((input) => {
+    const value: unknown = input?.parentPage;
+    const id = documentReferenceId.parse(value)?.toLowerCase();
+    const supplied = namedParent.safeParse(value).data?.title;
+
+    if (!id || supplied) {
+      return { id, title: supplied };
+    }
+
+    const match = pages.find((page) => page.id.toLowerCase() === id);
+
+    return {
+      id,
+      title: match && match.title !== match.id ? match.title : undefined,
+    };
+  });
+
+  const ambiguous = parents.filter(
+    ({ id, title }) =>
+      id !== undefined &&
+      title !== undefined &&
+      parents.some(
+        (other) =>
+          other.id !== undefined && other.id !== id && other.title === title,
+      ),
+  );
+
+  if (ambiguous.length > 0) {
+    const addresses = buildPageAddressMap(pages);
+
+    const known = ambiguous.every(
+      ({ id }) => id !== undefined && addresses.has(id),
+    );
+
+    for (const parent of ambiguous) {
+      parent.title =
+        known && parent.id
+          ? `${parent.title} (${addresses.get(parent.id)})`
+          : undefined;
+    }
+  }
+
+  return parents;
+}
+
 function comparisonText(
   input: PageInput,
   identify: Identify,
-  pages: readonly SitePageSummary[],
+  parent: ComparisonParent | undefined,
 ) {
   const parsed = pageText.safeParse(input);
 
@@ -212,21 +260,9 @@ function comparisonText(
   }
 
   const page = parsed.data;
-  const parent = page.parentPage;
-  let parentTitle = null;
 
-  if (isString(parent)) {
-    const match = pages.find(
-      ({ id }) => id.toLowerCase() === parent.toLowerCase(),
-    );
-
-    parentTitle =
-      match && match.title !== match.id
-        ? match.title
-        : identify("Page", parent);
-  } else {
-    parentTitle = parent?.title;
-  }
+  const parentTitle =
+    parent?.title ?? (parent?.id ? identify("Page", parent.id) : null);
 
   const layout = (page.layout ?? []).map((section, index) => {
     const type = isString(section.blockType)
@@ -267,10 +303,15 @@ export function comparePages(
 ) {
   const references = new Map<string, Map<string, number>>();
   const identify = identifyReferences(references);
-  const original = comparisonText(base, identify, pages);
-  const local = comparisonText(unsaved, identify, pages);
 
-  const remote = comparisonText(current, identify, pages);
+  const [before, pending, now] = comparisonParents(
+    [base, unsaved, current],
+    pages,
+  );
+
+  const original = comparisonText(base, identify, before);
+  const local = comparisonText(unsaved, identify, pending);
+  const remote = comparisonText(current, identify, now);
 
   return {
     original,
@@ -285,8 +326,8 @@ export function usePageComparison(
   current: PageInput,
   unsaved?: PageInput,
 ) {
-  const needsTitle = [base, current, unsaved].some((page) =>
-    isString(parentPage.parse(page?.parentPage)),
+  const needsTitle = comparisonParents([base, current, unsaved]).some(
+    ({ id, title }) => id !== undefined && !title,
   );
 
   const site = documentReferenceId.parse(current?.site ?? base?.site);
