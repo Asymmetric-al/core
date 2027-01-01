@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { POST as START } from "../../../../../packages/api/src/admin/accounting";
 import { POST as CONFIRM_CORRECTIONS } from "../../../../../packages/api/src/admin/accounting/corrections";
 import { POST as CONFIRM } from "../../../../../packages/api/src/admin/accounting/policy";
+import { POST as RELEASE_REFUNDS } from "../../../../../packages/api/src/admin/accounting/refund-releases";
 import { POST as RELEASE } from "../../../../../packages/api/src/admin/accounting/releases";
 import { staffRequests, staffRpc } from "../admin/staff-requests";
 
@@ -18,6 +19,12 @@ const RELEASED = {
   postedGiftIds: [randomUUID()],
   reviewSha256: "a".repeat(64),
   reason: "All checked.",
+};
+
+const RELEASED_REFUNDS = {
+  refunds: [{ refundId: randomUUID(), treatment: null }],
+  reviewSha256: RELEASED.reviewSha256,
+  reason: RELEASED.reason,
 };
 
 const CONFIRMED = {
@@ -33,6 +40,12 @@ const CONFIRMED = {
 
 const WRITES = [
   ["a release", RELEASE, RELEASED, "create_accounting_release"],
+  [
+    "a release of refunds",
+    RELEASE_REFUNDS,
+    RELEASED_REFUNDS,
+    "create_accounting_release",
+  ],
   [
     "the start of the setup",
     START,
@@ -56,6 +69,8 @@ const WRITES = [
 
 describe("AL-3702: what a write that failed in the database says", () => {
   let code = "";
+  let message = "cut off";
+  let details: string | null = null;
   let called: string[] = [];
 
   const caller = staffRequests(
@@ -66,13 +81,15 @@ describe("AL-3702: what a write that failed in the database says", () => {
 
         return await Promise.resolve({
           data: null,
-          error: { code, message: "cut off", details: null, hint: null },
+          error: { code, message, details, hint: null },
         });
       }),
   );
 
   beforeEach(() => {
     called = [];
+    message = "cut off";
+    details = null;
     caller.select({
       tenantId: TENANT,
       userId: USER,
@@ -123,6 +140,36 @@ describe("AL-3702: what a write that failed in the database says", () => {
       await expect(answerOf(post, body)).resolves.toMatchObject({
         status: 503,
         body: { code: "unavailable" },
+      });
+    },
+  );
+
+  it("names the bank account and the day when a release would change a reconciled balance", async () => {
+    code = "23R01";
+    message = "accounting_entry_changes_reconciled_balance";
+    details = JSON.stringify({
+      account_id: randomUUID(),
+      end_date: "2026-01-31",
+      bank_account: "Main checking",
+    });
+    await expect(answerOf(RELEASE, RELEASED)).resolves.toMatchObject({
+      status: 422,
+      body: {
+        code: "balance_is_reconciled",
+        error:
+          "“Main checking” is reconciled to January 31, 2026, so nothing dated on or before that day can change its balance. Reopen that reconciliation first, or use a later date.",
+      },
+    });
+  });
+
+  it.each([null, "not JSON", "{}"])(
+    "says only that nothing was saved when the refusal names no account: %s",
+    async (given) => {
+      code = "23R01";
+      details = given;
+      await expect(answerOf(RELEASE, RELEASED)).resolves.toMatchObject({
+        status: 409,
+        body: { code: "not_saved" },
       });
     },
   );

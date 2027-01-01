@@ -394,6 +394,13 @@ A release MUST NOT exceed what is left of its expense, or of the cost of its ass
 - **THEN** an agent may prepare that release for a person
 - **AND** an agent may not prepare one that needs judgment
 
+#### Scenario: Restricted money of an opening has a last day
+
+- **WHEN** an opening brings restricted money with the last day of its restriction
+- **THEN** a person says whether the day alone ends the restriction or the money must
+  also be spent on its purpose
+- **AND** the opening is not approved before that is said
+
 ### Requirement: Board Designations Stay Inside Unrestricted Net Assets
 
 A board designation MUST stay inside net assets without donor restrictions and MUST create neither income nor a release. Core MUST test each designation at close and disclose a shortfall. A shortfall MUST NOT stop the close.

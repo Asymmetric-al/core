@@ -31,10 +31,19 @@ const CORRECTIONS_SERVICE =
 
 const OPENING_SERVICE = "packages/api/src/admin/accounting/opening-service.ts";
 
+const RECONCILIATION_SERVICE =
+  "packages/api/src/admin/accounting/reconciliation-service.ts";
+
 const PAYOUTS_SERVICE = "packages/api/src/admin/accounting/payouts-service.ts";
 
 const SETTLEMENT_SERVICE =
   "packages/api/src/admin/accounting/settlement-schedule.ts";
+
+const REFUNDS_SERVICE =
+  "packages/api/src/admin/accounting/refund-releases-service.ts";
+
+const RESTRICTIONS_SERVICE =
+  "packages/api/src/admin/accounting/restrictions-service.ts";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -57,6 +66,9 @@ describe("AL-1041: one way in to Accounting", () => {
       CORRECTIONS_SERVICE,
       OPENING_SERVICE,
       PAYOUTS_SERVICE,
+      RECONCILIATION_SERVICE,
+      REFUNDS_SERVICE,
+      RESTRICTIONS_SERVICE,
       SERVICE,
       SETTLEMENT_SERVICE,
       AGENTS_READS,
@@ -174,6 +186,63 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
+  it("never touches a table of a bank reconciliation from its service, only its eight commands", () => {
+    const service = read(RECONCILIATION_SERVICE);
+
+    expect(service).not.toMatch(
+      /bank_ledger_links|bank_reconciliation_(open_items|members|events)|tenant_bank_accounts|bank_statements|bank_evidence_observations|accounting_entr/u,
+    );
+    expect(service).not.toContain(".from(");
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_bank_reconciliations"',
+      '.rpc("read_bank_reconciliation"',
+      '.rpc("read_bank_reconciliation_list"',
+      '.rpc("read_finished_bank_reconciliation"',
+      '.rpc("link_bank_ledger"',
+      '.rpc("save_bank_reconciliation"',
+      '.rpc("change_bank_matches"',
+      '.rpc("settle_bank_reconciliation"',
+    ]);
+  });
+
+  it.each([["refunds", REFUNDS_SERVICE, "read_accounting_refund_review"]])(
+    "releases %s through the two commands of such a release alone",
+    (_what, file, review) => {
+      const service = read(file);
+
+      expect(service).not.toMatch(/private\.|\.from\(/u);
+      expect(
+        service
+          .match(/\.rpc\(\s*"[a-z_]+"/gu)
+          ?.map((call) => call.replace(/\s+/u, "")),
+      ).toStrictEqual([`.rpc("${review}"`, '.rpc("create_accounting_release"']);
+    },
+  );
+
+  it("never touches a table of the restrictions from their service, only its five commands", () => {
+    const service = read(RESTRICTIONS_SERVICE);
+
+    expect(service).not.toMatch(
+      /accounting_release_reviews|accounting_entry_lines|accounting_terms_decisions/u,
+    );
+    expect(service).not.toContain(".from(");
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_accounting_restrictions"',
+      '.rpc("read_restriction_evidence"',
+      '.rpc("preview_restriction_release"',
+      '.rpc("post_restriction_release"',
+      '.rpc("review_restriction_evidence"',
+    ]);
+  });
+
   it("keeps the app route a re-export and the route's own code free of database calls", () => {
     expect(read("apps/admin/app/api/admin/accounting/route.ts").trim()).toBe(
       'export { GET, POST } from "@asym/api/admin/accounting";',
@@ -238,6 +307,8 @@ describe("AL-1041: one way in to Accounting", () => {
 
     for (const [route, exported, module] of [
       ["releases", "GET, POST", "releases"],
+      ["releases/refunds", "POST", "refund-releases"],
+      ["releases/refunds/review", "REVIEW as POST", "refund-releases"],
       ["releases/release", "GET", "release"],
       ["releases/review", "GET", "release-review"],
     ]) {
@@ -245,6 +316,12 @@ describe("AL-1041: one way in to Accounting", () => {
         read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
       ).toBe(
         `export { ${exported} } from "@asym/api/admin/accounting/${module}";`,
+      );
+    }
+
+    for (const file of ["refund-releases.ts"]) {
+      expect(read(`packages/api/src/admin/accounting/${file}`)).toContain(
+        '{ capability: "accounting.release", roleClasses: ["staff"] }',
       );
     }
 
@@ -276,6 +353,23 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const [route, exported] of [
+      ["reconciliation", "GET"],
+      ["reconciliation/finished", "FINISHED as GET"],
+      ["reconciliation/links", "LINK as POST"],
+      ["reconciliation/list", "LIST as GET"],
+      ["reconciliation/matches", "MATCHES as POST"],
+      ["reconciliation/one", "ONE as GET"],
+      ["reconciliation/settlements", "SETTLEMENT as POST"],
+      ["reconciliation/statements", "STATEMENT as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(
+        `export { ${exported} } from "@asym/api/admin/accounting/reconciliation";`,
+      );
+    }
+
+    for (const [route, exported] of [
       ["payouts", "GET"],
       ["payouts/[payoutId]", "PAYOUT as GET"],
     ]) {
@@ -295,6 +389,20 @@ describe("AL-1041: one way in to Accounting", () => {
         read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
       ).toBe(
         `export { ${exported} } from "@asym/api/admin/accounting/entries";`,
+      );
+    }
+
+    for (const [route, exported] of [
+      ["restrictions", "GET"],
+      ["restrictions/evidence", "EVIDENCE as GET"],
+      ["restrictions/releases", "POST"],
+      ["restrictions/releases/preview", "PREVIEW as POST"],
+      ["restrictions/reviews", "REVIEW as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(
+        `export { ${exported} } from "@asym/api/admin/accounting/restrictions";`,
       );
     }
 
@@ -333,6 +441,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "bank-words.ts",
       "entries.ts",
       "entries-rows.ts",
+      "expense-answers.ts",
       "index.ts",
       "policy.ts",
       "policy-responses.ts",
@@ -352,6 +461,13 @@ describe("AL-1041: one way in to Accounting", () => {
       "payouts-rows.ts",
       "periods.ts",
       "provider.ts",
+      "reconciled-balance.ts",
+      "reconciliation.ts",
+      "reconciliation-answer.ts",
+      "reconciliation-rows.ts",
+      "refund-releases-answer.ts",
+      "refund-releases-rows.ts",
+      "refund-releases.ts",
       "release-review.ts",
       "release.ts",
       "releases.ts",
@@ -359,6 +475,9 @@ describe("AL-1041: one way in to Accounting", () => {
       "reports-results.ts",
       "reports-rows.ts",
       "reports.ts",
+      "restrictions.ts",
+      "restrictions-answer.ts",
+      "restrictions-rows.ts",
       "terms.ts",
       "responses.ts",
     ]) {
@@ -395,6 +514,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "books-words.ts",
       "books.tsx",
       "change-form.tsx",
+      "changed-notice.tsx",
       "chart-fields.tsx",
       "chart-list.tsx",
       "chart-words.ts",
@@ -419,6 +539,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "entry-lines.tsx",
       "entry-page.tsx",
       "entry-writer.tsx",
+      "evidence-picker.tsx",
       "fund-mapping-api.ts",
       "fund-mapping-list.tsx",
       "fund-mapping-review.tsx",
@@ -428,6 +549,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "gift-rules-words.ts",
       "gift-rules.tsx",
       "moment.tsx",
+      "month-select.tsx",
       "native-fields.tsx",
       "native-words.ts",
       "opening-answers.tsx",
@@ -447,11 +569,39 @@ describe("AL-1041: one way in to Accounting", () => {
       "page.tsx",
       "periods-words.ts",
       "periods.tsx",
+      "posting-steps.tsx",
       "reading-failed.tsx",
+      "reconciliation/chosen.tsx",
+      "reconciliation/enter-row.tsx",
+      "reconciliation/evidence.tsx",
+      "reconciliation/figures.tsx",
+      "reconciliation/finish.tsx",
+      "reconciliation/held.tsx",
+      "reconciliation/list-filters.tsx",
+      "reconciliation/matches.tsx",
+      "reconciliation/matching.tsx",
+      "reconciliation/overview.tsx",
+      "reconciliation/page-client.tsx",
+      "reconciliation/page.tsx",
+      "reconciliation/pages.tsx",
+      "reconciliation/proposals.tsx",
+      "reconciliation/reconciliation-address.ts",
+      "reconciliation/reconciliation-api.ts",
+      "reconciliation/reconciliation-words.ts",
+      "reconciliation/side-items.tsx",
+      "reconciliation/side-list.tsx",
+      "reconciliation/statement-form.tsx",
+      "reconciliation/unanswered.tsx",
+      "reconciliation/use-reconciliation.tsx",
+      "reconciliation/work.tsx",
+      "refund-releases.tsx",
+      "refund-review.tsx",
+      "refund-words.ts",
       "release-lines.tsx",
       "release-list.tsx",
       "release-review.tsx",
       "release-words.ts",
+      "release-writer.tsx",
       "releases-api.ts",
       "releases.tsx",
       "reports/activities.tsx",
@@ -467,6 +617,12 @@ describe("AL-1041: one way in to Accounting", () => {
       "reports/reports-api.ts",
       "reports/trial-balance.tsx",
       "reports/use-reports.ts",
+      "restriction-field.tsx",
+      "restriction-item.tsx",
+      "restriction-review.tsx",
+      "restrictions-api.ts",
+      "restrictions-words.ts",
+      "restrictions.tsx",
       "rule-list.tsx",
       "settlements/page-client.tsx",
       "settlements/page.tsx",
@@ -491,6 +647,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "use-fund-mapping.ts",
       "use-periods.tsx",
       "use-releases.ts",
+      "use-restrictions.ts",
     ]
       .map((file) => read(`apps/admin/app/(app)/accounting/${file}`))
       .join("\n");
@@ -513,9 +670,12 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/files/uploads-closed",
         "@asym/api/money",
         "@asym/api/admin/accounting/native-choices",
+        "@asym/api/admin/accounting/reconciliation-answer",
+        "@asym/api/admin/accounting/refund-releases-answer",
         "@asym/api/admin/accounting/releases-answer",
         "@asym/api/admin/accounting/reports-answer",
         "@asym/api/admin/accounting/reports-figures",
+        "@asym/api/admin/accounting/restrictions-answer",
       ]),
     );
   });

@@ -205,6 +205,7 @@ export function RadioQuestion({
   value,
   onChange,
   problem,
+  required = false,
 }: {
   id: string;
   question: string;
@@ -213,6 +214,7 @@ export function RadioQuestion({
   value: string | undefined;
   onChange: (value: string) => void;
   problem: string | undefined;
+  required?: boolean;
 }) {
   const describedBy = [
     description ? `${id}-description` : null,
@@ -232,6 +234,7 @@ export function RadioQuestion({
         </FieldDescription>
       ) : null}
       <RadioGroup
+        required={required}
         aria-labelledby={`${id}-legend`}
         aria-describedby={describedBy || undefined}
         aria-invalid={problem !== undefined}

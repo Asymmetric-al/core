@@ -94,6 +94,8 @@ export const versionOne: TermsDecision = {
   donorRestriction: "with_donor_restrictions",
   supportCondition: "unconditional",
   heldAs: "own",
+  endsBy: null,
+  endsOn: null,
   reason: REASON,
   reasonKeptBack: false,
   decidedAt: "2026-12-23T10:00:00Z",
@@ -110,6 +112,13 @@ export const versionTwo: TermsDecision = {
 };
 
 export const decided: DonorTermsSet = { ...water, decisions: [versionOne] };
+const { endsBy: _endsBy, endsOn: _endsOn, ...legacyDecision } = versionOne;
+export const beforeEndQuestion = { ...water, decisions: [legacyDecision] };
+
+export const previousDecisions = [
+  ["an earlier decision", beforeEndQuestion],
+  ["an explicit unknown end", decided],
+] as const;
 
 export const decidedOutOfSight: DonorTermsSet = {
   ...water,
@@ -333,6 +342,11 @@ export function answerAll(
   restriction = "Yes, with donor restrictions",
 ) {
   pick(view, restriction);
+
+  if (restriction.startsWith("Yes")) {
+    pick(view, "We don’t know yet");
+  }
+
   pick(view, "No, it’s unconditional");
   pick(view, "Your organization’s own");
   fireEvent.change(view.getByRole("textbox"), {

@@ -12,6 +12,15 @@ import {
   reviewOf,
 } from "../issue-1041/accounting-release-harness";
 import { addFund, closeFund } from "../issue-1055/fund-mapping-harness";
+import {
+  dayIn,
+  giftOn,
+  recordedAt,
+  refundBooks,
+  refundReview,
+  refunded,
+  releasingRefunds,
+} from "../issue-1091/refunds-harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -27,10 +36,20 @@ import {
   send,
   spending,
 } from "./accounting-entries-harness";
-import { tenantAdmin } from "./accounting-periods-harness";
+import { month, tenantAdmin } from "./accounting-periods-harness";
 import { NO_WORDS_TO_A_FUND, decided } from "./missionary-gifts-harness";
+import { setTaxTimeZone } from "./native-books-harness";
 import { APPLIED, disputesKit } from "./openings-disputes-harness";
-import { BANK, NET_ASSETS, carried, open, saved } from "./openings-harness";
+import {
+  BANK,
+  NET_ASSETS,
+  carried,
+  open,
+  opened,
+  saved,
+  simple,
+} from "./openings-harness";
+import { released } from "./posted-gifts-harness";
 
 const CENTS = 4000;
 
@@ -121,6 +140,34 @@ describe.skipIf(!ADMIN_URL)(
       ];
     }
 
+    async function aReleaseOfRefunds(): Promise<Prepared> {
+      const org = await refundBooks(db);
+      const funds = await twoFunds(org);
+
+      for (const [place, fund] of [funds.high, funds.low].entries()) {
+        const date = dayIn(-2 - place, 10);
+        const gift = await giftOn(db, org, date, [{ amount: CENTS, fund }]);
+        await decided(db, org, fund, NO_WORDS_TO_A_FUND);
+        await released(db, org, {}, month(-2 - place));
+        await refunded(db, org, gift, CENTS, dayIn(-1, 20 + place));
+        await recordedAt(
+          db,
+          gift.gift,
+          "refund_reversal",
+          `created_at - interval '${2 - place} minutes'`,
+        );
+      }
+
+      const args = releasingRefunds(org, await refundReview(db, org));
+      expect(args.p_refunds).toHaveLength(2);
+
+      return [
+        org,
+        funds,
+        async (session) => readRow(await release(session, org, args)),
+      ];
+    }
+
     async function anEntryByHand(): Promise<Prepared> {
       const books = await entryBooks(db);
       const { org } = books;
@@ -147,12 +194,13 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it.each([
-      ["an opening", anOpening],
-      ["a release of two gifts", aRelease],
-      ["an entry by hand", anEntryByHand],
+      ["an opening", anOpening, CENTS],
+      ["a release of two gifts", aRelease, CENTS],
+      ["a release of two refunds", aReleaseOfRefunds, 2 * CENTS],
+      ["an entry by hand", anEntryByHand, CENTS],
     ])(
       "never meets %s in a circle: both wait their turn, and both are done",
-      async (_, prepared) => {
+      async (_, prepared, debited) => {
         const session = () => new Client({ connectionString: copy.url });
         const [holder, giving, books] = [session(), session(), session()];
 
@@ -219,8 +267,8 @@ describe.skipIf(!ADMIN_URL)(
               readRow(row).cents,
             ]),
           ).toEqual([
-            [low, CENTS],
-            [high, CENTS],
+            [low, debited],
+            [high, debited],
           ]);
         } finally {
           await db.query("ROLLBACK");
@@ -229,5 +277,46 @@ describe.skipIf(!ADMIN_URL)(
       },
       60_000,
     );
+
+    it("lets a change of the tax time zone wait for an approval that has read it", async () => {
+      const giving = new Client({ connectionString: copy.url });
+      await giving.connect();
+
+      try {
+        await db.query("BEGIN");
+        const org = await disputesKit(db).ready();
+        const zone = "Pacific/Auckland";
+        await setTaxTimeZone(db, org.entity, zone);
+        await saved(db, org, simple(org.fund), { attested: true });
+        await commit(db);
+        await db.query("BEGIN");
+        await giving.query("BEGIN");
+        const givingPid = await pidOf(giving);
+        await opened(db, org);
+
+        const changing = setTaxTimeZone(giving, org.entity, "America/Chicago");
+
+        const approving = async () => {
+          await expect(blockedBy(db, givingPid)).resolves.toBe(true);
+          await commit(db);
+        };
+
+        await Promise.all([changing, approving()]);
+        await commit(giving);
+
+        const { rows } = await db.query(
+          `SELECT d.tax_time_zone AS kept, le.tax_time_zone AS now
+             FROM private.accounting_native_decisions AS d
+             JOIN public.legal_entities AS le ON le.id = d.legal_entity_id
+            WHERE d.tenant_id = $1 AND d.outcome = 'approved'`,
+          [org.tenant],
+        );
+
+        expect(rows).toStrictEqual([{ kept: zone, now: "America/Chicago" }]);
+      } finally {
+        await db.query("ROLLBACK");
+        await giving.end();
+      }
+    }, 60_000);
   },
 );

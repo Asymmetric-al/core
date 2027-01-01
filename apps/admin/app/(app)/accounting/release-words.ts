@@ -5,6 +5,7 @@ import type {
   ReleaseHeld,
   ReleaseReview,
   ReleaseRole,
+  ReviewMonth,
   ReviewedGift,
 } from "@asym/api/admin/accounting/releases-answer";
 
@@ -25,6 +26,12 @@ export function inMoney(amount: number, currency: string) {
   return format.format(amount / 10 ** digits);
 }
 
+export const CLOSED: Record<ReviewMonth["state"], string> = {
+  open: "",
+  soft_closed: ", soft closed",
+  hard_closed: ", hard closed",
+};
+
 export const giftsInWords = (count: number) =>
   count === 1 ? "1 gift" : `${count.toLocaleString("en-US")} gifts`;
 
@@ -37,12 +44,12 @@ const NEVER = "Nothing to settle: they never go into these books.";
 const NEWER_RULES =
   "Your team confirms the newest rules under “How your books record gifts”.";
 
-interface LeftOutWords {
+export interface LeftOutWords {
   title: string;
   who: string;
 }
 
-const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
+export const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   gift_recorded_outside_asym: {
     title: "Recorded outside Asym first",
     who: NEVER,
@@ -116,7 +123,7 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
 };
 
-const HELD: LeftOutWords = {
+export const HELD: LeftOutWords = {
   title: "Wait for the points above",
   who: "They come in once those are settled.",
 };
@@ -165,7 +172,7 @@ export function returnedInWords(gifts: readonly ReviewedGift[]) {
 
   return back.length === 0
     ? null
-    : `Money went back for ${giftsInWords(back.length)}: ${sums}. This release still records the full amount of every gift, because these books don’t record refunds and disputes yet.`;
+    : `Money went back for ${giftsInWords(back.length)}: ${sums}. This release still records the full amount of every gift. Each refund gets a release of its own, under “Refunds”. These books don’t record disputes yet.`;
 }
 
 const ROLE_WORDS: Record<ReleaseRole, string> = {
@@ -173,37 +180,70 @@ const ROLE_WORDS: Record<ReleaseRole, string> = {
   contribution_income: "contribution income",
   conditional_gift_liability: "gifts with a condition",
   agent_gift_liability: "gifts you hold for someone else",
+  refund: "refunds",
+  promise_receivable: "promises donors still owe",
 };
 
-export const heldInWords = ({ reason, accountRole }: ReleaseHeld) =>
+export const heldInWords = (
+  { reason, accountRole }: ReleaseHeld,
+  blocked: typeof RELEASE_BLOCKED = RELEASE_BLOCKED,
+) =>
   accountRole
-    ? `For ${ROLE_WORDS[accountRole]}: ${RELEASE_BLOCKED[reason]}`
-    : RELEASE_BLOCKED[reason];
+    ? `For ${ROLE_WORDS[accountRole]}: ${blocked[reason]}`
+    : blocked[reason];
 
-export function lineInWords({
-  accountRole,
+const LOWERED: Partial<Record<ReleaseRole, string>> = {
+  conditional_gift_liability: "Less owed on gifts with a condition",
+  agent_gift_liability: "Less held for someone else",
+};
+
+const ROLE_LINES: Partial<Record<ReleaseRole, string>> = {
+  conditional_gift_liability: "Gifts with a condition, not income yet",
+  agent_gift_liability: "Gifts you hold for someone else, never income",
+  refund: "Refunds, shown under contribution income",
+};
+
+function giftsLine({
+  side,
   purpose,
   donorRestriction,
-}: RecordedLine) {
-  if (accountRole === "processor_clearing") {
-    return "Money on its way from the payment processor";
-  }
-
-  if (accountRole === "conditional_gift_liability") {
-    return "Gifts with a condition, not income yet";
-  }
-
-  if (accountRole === "agent_gift_liability") {
-    return "Gifts you hold for someone else, never income";
-  }
+}: Pick<RecordedLine, "side" | "purpose" | "donorRestriction">) {
+  const less = side === "debit";
 
   if (purpose === "fee_cover") {
-    return "Fees the donors covered";
+    return less
+      ? "Less from fees the donors covered"
+      : "Fees the donors covered";
   }
 
-  return donorRestriction === "with_donor_restrictions"
-    ? "Gifts with donor restrictions"
-    : "Gifts without donor restrictions";
+  const restricted =
+    donorRestriction === "with_donor_restrictions"
+      ? "with donor restrictions"
+      : "without donor restrictions";
+
+  return less ? `Less from gifts ${restricted}` : `Gifts ${restricted}`;
+}
+
+export function lineInWords(line: RecordedLine) {
+  const { side, accountRole } = line;
+
+  if (accountRole === "processor_clearing") {
+    return side === "debit"
+      ? "Money on its way from the payment processor"
+      : "Money going back through the payment processor";
+  }
+
+  if (accountRole === "promise_receivable") {
+    return side === "debit"
+      ? "Promises the donors owe again"
+      : "Promises the donors have paid again";
+  }
+
+  return (
+    (side === "debit" ? LOWERED[accountRole] : undefined) ??
+    ROLE_LINES[accountRole] ??
+    giftsLine(line)
+  );
 }
 
 export function fundsOf(lines: readonly RecordedLine[]) {

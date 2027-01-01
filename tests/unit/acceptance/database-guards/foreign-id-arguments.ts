@@ -337,6 +337,22 @@ const NAMED_ROW = new Map<string, string | null>(
     "sealed_care_case_files.before_id": "private.sealed_care_files:file_id",
     "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "change_bank_matches.reconciliation_id": "private.bank_reconciliations",
+    "change_bank_matches.undo": "private.bank_reconciliation_members:group_id",
+    "link_bank_ledger.bank_account_id": "private.tenant_bank_accounts:id",
+    "link_bank_ledger.chart_entry_id": "private.accounting_accounts:account_id",
+    "read_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
+    "read_bank_reconciliation_list.reconciliation_id":
+      "private.bank_reconciliations",
+    "read_finished_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
+    "save_bank_reconciliation.bank_account_id":
+      "private.tenant_bank_accounts:id",
+    "save_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
+    "settle_bank_reconciliation.reconciliation_id":
+      "private.bank_reconciliations",
     "read_bank_evidence.before_observation_id":
       "private.bank_evidence_observations:observation_id",
     "read_bank_evidence.statement_id": "live bank statement:statement_id",
@@ -351,6 +367,7 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_period_changes:period_start",
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
+    "read_accounting_refund_review.after_refund_id": "recorded refund",
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
       "public.posted_gifts",
@@ -361,6 +378,12 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_accounting_entries.period_start":
       "private.accounting_entries:entry_date",
     "read_accounting_entry.entry_id": "private.accounting_entries",
+    "read_accounting_restrictions.fund_id": "public.funds",
+    "read_restriction_evidence.after_entry_id": "private.accounting_entries",
+    "read_restriction_evidence.fund_id": "public.funds",
+    "review_restriction_evidence.evidence_entry_id":
+      "private.accounting_entries",
+    "review_restriction_evidence.fund_id": "public.funds",
     "read_accounting_report.first_month":
       "private.accounting_entries:entry_date",
     "read_accounting_report.last_month":
@@ -425,6 +448,12 @@ const NEW_ROW_ID = new Map(
     "confirm_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
     "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "change_bank_matches.command_id": "private.bank_reconciliations:command_id",
+    "link_bank_ledger.command_id": "private.bank_ledger_links:command_id",
+    "save_bank_reconciliation.command_id":
+      "private.bank_reconciliations:command_id",
+    "settle_bank_reconciliation.command_id":
+      "private.bank_reconciliation_events:command_id",
     "withdraw_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
     "withdraw_bank_statement.command_id":
@@ -434,6 +463,10 @@ const NEW_ROW_ID = new Map(
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
     "post_accounting_entry.command_id": "private.accounting_entries:command_id",
+    "post_restriction_release.command_id":
+      "private.accounting_entries:command_id",
+    "review_restriction_evidence.command_id":
+      "private.accounting_release_reviews:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -774,6 +807,19 @@ const VALUES = new Map<string, Json>(
     "read_payout.limit": 50,
     "read_payouts.before_created_at": "2100-01-01",
     "read_payouts.limit": 50,
+    "read_bank_reconciliation_list.amount": null,
+    "read_bank_reconciliation_list.from": null,
+    "read_bank_reconciliation_list.limit": 50,
+    "read_bank_reconciliation_list.list": "books",
+    "read_bank_reconciliation_list.offset": 0,
+    "read_bank_reconciliation_list.only_open": false,
+    "read_bank_reconciliation_list.to": null,
+    "read_finished_bank_reconciliation.limit": 50,
+    "read_finished_bank_reconciliation.offset": 0,
+    "read_finished_bank_reconciliation.sequence": 1,
+    "save_bank_reconciliation.expected_revision": 1,
+    "settle_bank_reconciliation.action": "finish",
+    "settle_bank_reconciliation.expected_revision": 1,
     "change_accounting_account.action": "change",
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",
@@ -781,6 +827,13 @@ const VALUES = new Map<string, Json>(
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
+    "post_restriction_release.preview_sha256": "a".repeat(64),
+    "read_accounting_restrictions.set_aside_skip": 0,
+    "read_accounting_restrictions.skip": 0,
+    "read_restriction_evidence.after_ordinal": 1,
+    "review_restriction_evidence.evidence_ordinal": 1,
+    "review_restriction_evidence.finding": "not_released",
+    "review_restriction_evidence.restriction_key": "no_words_saved",
     "read_accounting_report_lines.after_ordinal": 1,
     "read_accounting_report_lines.chart_roles": null,
     "read_accounting_report_lines.donor_restriction": null,
@@ -803,6 +856,7 @@ const VALUES = new Map<string, Json>(
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
     "read_accounting_entries.origin": null,
+    "read_accounting_refund_review.period_start": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
@@ -822,6 +876,8 @@ const VALUES = new Map<string, Json>(
     "create_worker.public_alias": null,
     "decide_accounting_donor_terms.donor_restriction":
       "with_donor_restrictions",
+    "decide_accounting_donor_terms.ends_by": "purpose",
+    "decide_accounting_donor_terms.ends_on": null,
     "decide_accounting_donor_terms.held_as": "own",
     "decide_accounting_donor_terms.support_condition": "unconditional",
     "decide_accounting_donor_terms.terms_key": "no_words_saved",
@@ -1060,7 +1116,10 @@ export function buildCall(
       return [
         {
           parameter,
-          value: JSON.stringify(named ? json.names(organization) : json.value),
+          value:
+            !named && json.value === null
+              ? null
+              : JSON.stringify(named ? json.names(organization) : json.value),
           named,
         },
       ];

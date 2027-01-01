@@ -16,18 +16,13 @@ import { AlertCircle } from "lucide-react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import {
-  ENTRIES_QUERY_KEY,
-  loadEntries,
-  loadEntry,
-  postEntry,
-} from "./accounting-api";
+import { ENTRIES_QUERY_KEY, loadEntries, loadEntry } from "./accounting-api";
 import { useChange } from "./use-change";
 
 import { ENTRY_CHANGED } from "@asym/api/admin/accounting/entries-answer";
 import type { EntryPosted } from "@asym/api/admin/accounting/entries-answer";
-import type { EntriesScope, EntryFilters, EntryToPost } from "./accounting-api";
-import type { Attempts, ChangeRules } from "./use-change";
+import type { EntriesScope, EntryFilters } from "./accounting-api";
+import type { Attempts, ChangeTitles } from "./use-change";
 
 export function useEntries(scope: EntriesScope, filters: EntryFilters) {
   const query = useInfiniteQuery({
@@ -115,13 +110,14 @@ export const LoadingChoice = ({ title }: { title: string }) => (
   </p>
 );
 
-const keyOf = ({ legalEntityId, entry }: EntryToPost) =>
-  JSON.stringify([legalEntityId, entry]);
-
-export function unansweredPostings(): Attempts<EntryToPost> {
+export function unansweredPostings<
+  Body extends { previewSha256: string },
+>(): Attempts<Body> {
   const kept = new Map<string, { commandId: string; unsure: boolean }>();
 
-  const attemptOf = (change: EntryToPost) => {
+  const keyOf = ({ previewSha256: _, ...asked }: Body) => JSON.stringify(asked);
+
+  const attemptOf = (change: Body) => {
     const key = keyOf(change);
 
     const attempt = kept.get(key) ?? {
@@ -145,27 +141,25 @@ export function unansweredPostings(): Attempts<EntryToPost> {
   };
 }
 
-const RULES = {
-  latest: () => null,
-  fateOf: () => "unknown",
-  titlesOf: () => ({
-    refused: "The entry wasn’t posted",
-    lost: "The entry isn’t confirmed",
-    saved: "The entry was posted",
-  }),
-  overtaken: ENTRY_CHANGED,
-} satisfies Omit<ChangeRules<EntryToPost, null, EntryPosted>, "send">;
+export interface PostingRules<Body> {
+  send: (body: Body, commandId: string) => Promise<EntryPosted>;
+  titles: ChangeTitles;
+}
 
-export const usePosting = (
+export const usePosting = <Body,>(
+  { send, titles }: PostingRules<Body>,
   heading: RefObject<HTMLHeadingElement | null>,
   onPosted: (posted: EntryPosted) => void,
-  unanswered: Attempts<EntryToPost>,
+  unanswered: Attempts<Body>,
 ) =>
-  useChange<EntryToPost, null, EntryPosted>(
+  useChange<Body, null, EntryPosted>(
     {
-      ...RULES,
+      latest: () => null,
+      fateOf: () => "unknown",
+      titlesOf: () => titles,
+      overtaken: ENTRY_CHANGED,
       send: async (change, commandId) => {
-        const posted = await postEntry(change, commandId);
+        const posted = await send(change, commandId);
         unanswered.forget(change);
 
         return posted;

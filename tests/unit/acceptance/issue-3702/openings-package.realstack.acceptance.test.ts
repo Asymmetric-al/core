@@ -91,6 +91,35 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
 
   const kindly = { purpose: "Wells", perpetual: false };
 
+  it("keeps the purpose of a dated opening restriction saved before the date-alone question", () =>
+    inTx(db, async () => {
+      const { org, fund } = await openingOrg(db);
+      const endsOn = "2040-01-01";
+
+      const preparation = await saved(db, org, [
+        carried(RESTRICTED_NET_ASSETS, fund, -5000, {
+          ...kindly,
+          ends_on: endsOn,
+        }),
+      ]);
+
+      await role(db, null);
+
+      const { rows } = await db.query(
+        `SELECT restriction_key, ends_by, ends_on::TEXT
+           FROM private.native_restriction_ends($1, $2, $3)`,
+        [org.tenant, org.entity, preparation],
+      );
+
+      expect(rows).toStrictEqual([
+        {
+          restriction_key: "opening:1",
+          ends_by: "purpose_and_date",
+          ends_on: endsOn,
+        },
+      ]);
+    }));
+
   describe("what a line still lacks", () => {
     it.each<
       [string, (fund: string) => JsonObject[], JsonObject[] | JsonObject]
@@ -189,12 +218,41 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
         ],
       ],
       [
+        "a restriction with a last day that does not say what the day does",
+        against(RESTRICTED_NET_ASSETS, { ...kindly, ends_on: "2040-01-01" }),
+        [
+          { reason: "date_effect_missing", line: 2 },
+          { reason: "evidence_missing", line: 2 },
+        ],
+      ],
+      [
+        "a restriction that a date alone ends, without the date",
+        against(RESTRICTED_NET_ASSETS, { ...kindly, date_alone: true }),
+        [
+          { reason: "duration_missing", line: 2 },
+          { reason: "evidence_missing", line: 2 },
+        ],
+      ],
+      [
         "a restriction that ended before the opening",
-        against(RESTRICTED_NET_ASSETS, { ...kindly, ends_on: YEAR_BEFORE }),
+        against(RESTRICTED_NET_ASSETS, {
+          ...kindly,
+          ends_on: YEAR_BEFORE,
+          date_alone: true,
+        }),
         [
           { reason: "restriction_ended", line: 2 },
           { reason: "evidence_missing", line: 2 },
         ],
+      ],
+      [
+        "a purpose that outlasts a day before the opening",
+        against(RESTRICTED_NET_ASSETS, {
+          ...kindly,
+          ends_on: YEAR_BEFORE,
+          date_alone: false,
+        }),
+        { reason: "evidence_missing", line: 2 },
       ],
       [
         "a restriction without evidence",
@@ -715,6 +773,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       ["part of a cent", packageOf([{ balance: 10.5 }])],
       ["an amount in words", packageOf([{ balance: "10" }])],
       ["a day that does not exist", packageOf([{ ends_on: "2027-02-30" }])],
+      ["an answer in words", packageOf([{ date_alone: "yes" }])],
       ["an identifier that is none", packageOf([{ fund_id: "general" }])],
       ["a line break", packageOf([{ reason: "one\ntwo" }])],
       ["an empty reason", packageOf([{ reason: "  " }])],

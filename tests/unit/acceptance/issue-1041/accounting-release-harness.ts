@@ -42,6 +42,14 @@ const ARGUMENTS = {
     "p_reason",
     "p_command_id",
     "p_correlation_id",
+    "p_refunds",
+  ],
+  read_accounting_refund_review: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_period_start",
+    "p_after_refund_id",
+    "p_refunds",
   ],
   read_accounting_releases: [
     "p_tenant_id",
@@ -56,6 +64,7 @@ type ReleaseCall = keyof typeof ARGUMENTS;
 export const RELEASE_CALLS = [
   "read_accounting_release_review",
   "create_accounting_release",
+  "read_accounting_refund_review",
   "read_accounting_releases",
   "read_accounting_release",
 ] as const satisfies readonly ReleaseCall[];
@@ -72,20 +81,27 @@ export async function callReleases(
     throw new Error(`Unexpected call ${name}`);
   }
 
-  if (
-    Object.keys(args).toSorted().join(",") !==
-    [...ARGUMENTS[name]].toSorted().join(",")
-  ) {
+  const named = ARGUMENTS[name].filter(
+    (argument) => argument !== "p_refunds" || argument in args,
+  );
+
+  if (Object.keys(args).toSorted().join(",") !== named.toSorted().join(",")) {
     throw new Error(`Unexpected arguments for ${name}`);
   }
 
   const answer = await asCaller(
     db,
     who,
-    `SELECT public.${name}(${ARGUMENTS[name]
+    `SELECT public.${name}(${named
       .map((argument, index) => `${argument} => $${index + 1}`)
       .join(", ")}) AS r`,
-    ARGUMENTS[name].map((argument) => args[argument] ?? null),
+    named.map((argument) => {
+      const value = args[argument] ?? null;
+
+      return argument === "p_refunds" && value !== null
+        ? JSON.stringify(value)
+        : value;
+    }),
   );
 
   return answer.ok

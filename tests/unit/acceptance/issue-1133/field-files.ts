@@ -7,6 +7,7 @@ const FILES = [
   "20270357366790_al1139_reader_proof.sql",
   "20270357366791_al1139_support_updates.sql",
   "20270357366792_al1161_publication_off.sql",
+  "20270357366807_al3702_late_refund_excess.sql",
 ] as const;
 
 export type FieldFile = (typeof FILES)[number];
@@ -16,3 +17,6 @@ export const filesFrom = (first: FieldFile): readonly string[] =>
 
 export const undoing = (files: readonly string[]) =>
   files.toReversed().map((name) => `rollback_${name}`);
+
+export const newestFirst = (...lists: readonly (readonly string[])[]) =>
+  [...new Set(lists.flat())].toSorted().toReversed();
