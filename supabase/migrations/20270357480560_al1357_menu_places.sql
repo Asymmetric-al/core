@@ -1,9 +1,7 @@
--- AL-1357. Show staff where a page stands in the menus visitors see.
--- The answer keeps the visitor body of each live menu and marks the links to
--- one page before the public reader removes page IDs and hidden links. Labels
--- a visitor cannot see never leave the database, and a menu that shows visitors
--- no link to the page is left out. The caller applies the same
--- display rules as the public website and keeps only this page's places.
+-- AL-1357. Show staff where a page stands in live and draft menus.
+-- The database marks live links to this page and removes page IDs. A typed
+-- top-level link to a closed fund can keep its label with an empty address.
+-- The API reader applies the public display rules and drops that link.
 -- The signature, owner and grants from AL-1356 stay as they are.
 -- Draft menus use the same rule to follow typed links to this page.
 --

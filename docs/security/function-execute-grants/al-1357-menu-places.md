@@ -7,7 +7,7 @@
 
 Migration `20270357480560_al1357_menu_places.sql` replaces the body of `web_studio_menu_placements`. Its signature, owner and grants stay the same. It still requires Web Studio editing rights in the current organization and a website of that organization.
 
-For each live menu that links to the page and that visitors can see, it now returns the menu ID, its purpose and the menu body after the public reader has removed page IDs and every link visitors don't get. Each remaining link is marked with whether it opens the selected page. Hidden labels never leave the database. Rollback restores the answer that holds menu IDs only. The editor treats that answer as a failed check.
+For live menus, the database returns the menu ID, purpose and body with links to the selected page marked and page IDs removed. A typed top-level link to a closed fund can still carry its label with an empty address. The reader in `packages/api/src/cms/publish/reads.ts` applies the public website’s display rules and drops that link before reporting the page’s places. Rollback restores the answer that holds menu IDs only. The editor treats that answer as a failed check.
 
 The new `web_studio_links_to_page` requires the same editing rights and website. It checks up to 500 typed links against the public menu rule and returns only those that lead to the selected page and contain no withheld name. It counts pages that are live or were taken offline by hand. A safety withdrawal leaves no matches.
 
